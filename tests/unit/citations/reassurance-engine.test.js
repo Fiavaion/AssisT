@@ -1,0 +1,73 @@
+/**
+ * Reassurance-engine tests — green/amber/red verdicts and worst-level selection. Pure and
+ * deterministic (no chrome, no AI).
+ */
+
+import { assessCitation, LEVELS } from '../../../src/features/citations/reassurance-engine.js';
+
+const base = {
+  type: 'website',
+  title: 'A Good Source',
+  authors: ['Smith, J.'],
+  publicationDate: '2021',
+  url: 'https://example.com/x',
+  accessDate: '2024-01-01',
+};
+
+describe('reassurance-engine', () => {
+  it('green for a complete citation', () => {
+    const r = assessCitation(base);
+    expect(r.level).toBe(LEVELS.GREEN);
+    expect(r.reasons[0].message).toMatch(/complete/i);
+  });
+
+  it('red when the title is missing', () => {
+    const r = assessCitation({ ...base, title: '' });
+    expect(r.level).toBe(LEVELS.RED);
+    expect(r.reasons.some(x => /title/i.test(x.message))).toBe(true);
+  });
+
+  it('red for an implausible 4-digit year', () => {
+    expect(assessCitation({ ...base, publicationDate: '3000' }).level).toBe(LEVELS.RED);
+  });
+
+  it('amber for a date with no readable year (silent-fallback trap)', () => {
+    const r = assessCitation({ ...base, publicationDate: '21' });
+    expect(r.level).toBe(LEVELS.AMBER);
+    expect(r.reasons.some(x => /read a year/i.test(x.message))).toBe(true);
+  });
+
+  it('amber for an Anon author', () => {
+    expect(assessCitation({ ...base, authors: ['Anon.'] }).level).toBe(LEVELS.AMBER);
+  });
+
+  it('amber for a malformed author entry', () => {
+    const r = assessCitation({ ...base, authors: ['Contact info@x.com'] });
+    expect(r.level).toBe(LEVELS.AMBER);
+    expect(r.reasons.some(x => /author/i.test(x.message))).toBe(true);
+  });
+
+  it('amber when there is no link or DOI', () => {
+    const r = assessCitation({
+      type: 'website',
+      title: 'T',
+      authors: ['Smith, J.'],
+      publicationDate: '2020',
+      url: '',
+      accessDate: '',
+    });
+    expect(r.level).toBe(LEVELS.AMBER);
+  });
+
+  it('reports the worst level when multiple issues exist', () => {
+    const r = assessCitation({
+      type: 'website',
+      title: '',
+      authors: ['Anon.'],
+      publicationDate: '',
+      url: '',
+    });
+    expect(r.level).toBe(LEVELS.RED);
+    expect(r.reasons.length).toBeGreaterThan(1);
+  });
+});
