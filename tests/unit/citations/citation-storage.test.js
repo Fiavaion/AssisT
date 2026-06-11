@@ -8,7 +8,12 @@
  */
 
 import 'fake-indexeddb/auto';
-import { CitationStorage, ProjectStorage } from '../../../src/features/citations/citation-storage.js';
+import Dexie from 'dexie';
+import {
+  CitationStorage,
+  ProjectStorage,
+  tokenizeRecord,
+} from '../../../src/features/citations/citation-storage.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -223,5 +228,91 @@ describe('ProjectStorage', () => {
       const result = await ProjectStorage.get('88888');
       expect(result).toBeNull();
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// search() — index-backed token-prefix AND-match
+// ---------------------------------------------------------------------------
+
+describe('CitationStorage.search()', () => {
+  test('finds by a title token prefix', async () => {
+    await CitationStorage.add(makeCitation({ title: 'Working Memory and Dyslexia' }));
+    await CitationStorage.add(makeCitation({ title: 'Unrelated Topic' }));
+
+    const hits = await CitationStorage.search('memo');
+    expect(hits).toHaveLength(1);
+    expect(hits[0].title).toBe('Working Memory and Dyslexia');
+  });
+
+  test('finds by an author token prefix', async () => {
+    await CitationStorage.add(makeCitation({ authors: ['Okonkwo, Amara'] }));
+
+    const hits = await CitationStorage.search('okon');
+    expect(hits.map(h => h.authors[0])).toContain('Okonkwo, Amara');
+  });
+
+  test('AND-matches every query token', async () => {
+    await CitationStorage.add(makeCitation({ title: 'Working Memory in ADHD' }));
+    await CitationStorage.add(makeCitation({ title: 'Working Alone' }));
+
+    const hits = await CitationStorage.search('working memory');
+    expect(hits).toHaveLength(1);
+    expect(hits[0].title).toBe('Working Memory in ADHD');
+  });
+
+  test('returns [] for an empty or punctuation-only query', async () => {
+    await CitationStorage.add(makeCitation());
+    expect(await CitationStorage.search('   ')).toEqual([]);
+    expect(await CitationStorage.search('!!!')).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// v1 → v2 migration — backfills the searchTokens index on existing rows.
+// Reproduces the production upgrade (same schema + tokenizeRecord) on a throwaway db, since the
+// singleton opens fresh at v2 (so its upgrade callback never runs in tests).
+// ---------------------------------------------------------------------------
+
+describe('schema migration v1 → v2', () => {
+  test('backfills searchTokens on a pre-existing row and makes it index-searchable', async () => {
+    const name = `MigrationProbe_${Math.random().toString(36).slice(2)}`;
+
+    // Phase 1 — open at v1 (no searchTokens index) and insert a legacy row.
+    const v1 = new Dexie(name);
+    v1.version(1).stores({ citations: '++id, url', projects: '++id, name' });
+    await v1.open();
+    await v1.table('citations').add({
+      title: 'Legacy Source',
+      authors: ['Brown, B.'],
+      url: 'https://legacy.test/1',
+      publisher: '',
+      siteName: '',
+      notes: '',
+    });
+    v1.close();
+
+    // Phase 2 — reopen at v2 with the index + the same backfill the production class uses.
+    const v2 = new Dexie(name);
+    v2.version(1).stores({ citations: '++id, url', projects: '++id, name' });
+    v2.version(2)
+      .stores({ citations: '++id, url, *searchTokens', projects: '++id, name' })
+      .upgrade(tx =>
+        tx
+          .table('citations')
+          .toCollection()
+          .modify(row => {
+            row.searchTokens = tokenizeRecord(row);
+          })
+      );
+    await v2.open();
+
+    const row = await v2.table('citations').toCollection().first();
+    expect(row.searchTokens).toEqual(expect.arrayContaining(['legacy', 'source', 'brown']));
+
+    const hit = await v2.table('citations').where('searchTokens').startsWith('legac').first();
+    expect(hit.title).toBe('Legacy Source');
+
+    v2.close();
   });
 });

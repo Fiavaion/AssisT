@@ -14,6 +14,55 @@
 
 import Dexie from 'dexie';
 import { createCitation, validateCitation } from './citation-model.js';
+import { normalizeCitation } from './citation-types.js';
+
+/**
+ * Tokenise free text into deduped, lowercased word tokens for the prefix-search index.
+ * @param {...(string|string[])} parts
+ * @returns {string[]}
+ */
+export function tokenize(...parts) {
+  const text = parts.flat().filter(Boolean).join(' ').toLowerCase();
+  return [...new Set(text.split(/[^a-z0-9]+/i).filter(Boolean))];
+}
+
+/**
+ * Build the `searchTokens` index array for a citation record (title, authors, publisher,
+ * siteName, notes). Normalises first so legacy/malformed rows still index cleanly.
+ * @param {Object} record
+ * @returns {string[]}
+ */
+export function tokenizeRecord(record) {
+  const c = normalizeCitation(record) || {};
+  return tokenize(c.title, c.authors, c.publisher, c.siteName, c.notes);
+}
+
+// ---------------------------------------------------------------------------
+// In-realm change signal. IndexedDB has no cross-context change event, so mutations notify
+// same-realm listeners synchronously; citation-index.js turns this into the cross-context
+// chrome.storage projection. Storage never imports its listeners — no circular dependency.
+// ---------------------------------------------------------------------------
+const _changeListeners = new Set();
+
+/**
+ * Subscribe to citation mutations in this JS realm (add/update/delete/import/clear).
+ * @param {() => void} listener
+ * @returns {() => void} unsubscribe
+ */
+export function onCitationsChanged(listener) {
+  _changeListeners.add(listener);
+  return () => _changeListeners.delete(listener);
+}
+
+function notifyChanged() {
+  for (const fn of _changeListeners) {
+    try {
+      fn();
+    } catch (error) {
+      console.error('[citation-storage] change listener failed:', error);
+    }
+  }
+}
 
 /**
  * Initialize Dexie database for citations
@@ -22,10 +71,28 @@ class CitationDatabase extends Dexie {
   constructor() {
     super('AssistCitations');
 
+    // v1 — original schema (retained so existing installs upgrade cleanly to v2).
     this.version(1).stores({
       citations: '++id, url, *authors, publicationDate, projectId, *tags, createdAt',
       projects: '++id, name, createdAt',
     });
+
+    // v2 — add the multi-entry `searchTokens` index for index-backed prefix search, and backfill
+    // it on existing rows. Idempotent: re-running the backfill produces identical tokens.
+    this.version(2)
+      .stores({
+        citations:
+          '++id, url, *authors, publicationDate, projectId, *tags, createdAt, *searchTokens',
+        projects: '++id, name, createdAt',
+      })
+      .upgrade(tx =>
+        tx
+          .table('citations')
+          .toCollection()
+          .modify(row => {
+            row.searchTokens = tokenizeRecord(row);
+          })
+      );
 
     this.citations = this.table('citations');
     this.projects = this.table('projects');
@@ -55,7 +122,9 @@ export const CitationStorage = {
     // Let Dexie assign the numeric auto-increment key. The model's UUID `id` would otherwise
     // be used as an inbound key, breaking the Number(id) lookups in get/update/delete.
     const { id: _modelId, ...record } = citation;
+    record.searchTokens = tokenizeRecord(record);
     const id = await db.citations.add(record);
+    notifyChanged();
     return String(id);
   },
 
@@ -163,7 +232,9 @@ export const CitationStorage = {
       throw new Error(`Invalid citation: ${validation.errors.join(', ')}`);
     }
 
+    updated.searchTokens = tokenizeRecord(updated);
     await db.citations.update(Number(id), updated);
+    notifyChanged();
   },
 
   /**
@@ -173,25 +244,36 @@ export const CitationStorage = {
    */
   async delete(id) {
     await db.citations.delete(Number(id));
+    notifyChanged();
   },
 
   /**
-   * Search citations by text query
-   * Searches across: title, authors, publisher, notes
+   * Search citations by text query (index-backed, token-prefix AND-match).
+   *
+   * The query is tokenised; a citation matches when, for EVERY query token, one of its indexed
+   * tokens (from title/authors/publisher/siteName/notes) starts with that query token. The first
+   * token is resolved through the `searchTokens` index (narrowing the candidate set); the rest are
+   * AND-filtered in memory. This is word-boundary aware — it does not match mid-word substrings.
    * @param {string} query
    * @returns {Promise<Array<CitationMetadata>>}
    */
   async search(query) {
-    const lowerQuery = query.toLowerCase();
-    const allCitations = await db.citations.toArray();
-
-    return allCitations.filter(citation => {
-      return (
-        citation.title.toLowerCase().includes(lowerQuery) ||
-        citation.authors.some(author => author.toLowerCase().includes(lowerQuery)) ||
-        citation.publisher?.toLowerCase().includes(lowerQuery) ||
-        citation.notes?.toLowerCase().includes(lowerQuery)
-      );
+    const tokens = tokenize(query);
+    if (tokens.length === 0) {
+      return [];
+    }
+    const [first, ...rest] = tokens;
+    const candidates = await db.citations
+      .where('searchTokens')
+      .startsWith(first)
+      .distinct()
+      .toArray();
+    if (rest.length === 0) {
+      return candidates;
+    }
+    return candidates.filter(c => {
+      const ct = c.searchTokens && c.searchTokens.length ? c.searchTokens : tokenizeRecord(c);
+      return rest.every(qt => ct.some(t => t.startsWith(qt)));
     });
   },
 
@@ -224,6 +306,7 @@ export const CitationStorage = {
    */
   async clear() {
     await db.citations.clear();
+    notifyChanged();
   },
 
   /**
@@ -231,7 +314,13 @@ export const CitationStorage = {
    * @returns {Promise<Array<CitationMetadata>>}
    */
   async export() {
-    return await db.citations.toArray();
+    const rows = await db.citations.toArray();
+    // Strip the internal search index from user-facing backups.
+    return rows.map(row => {
+      // eslint-disable-next-line no-unused-vars
+      const { searchTokens, ...rest } = row;
+      return rest;
+    });
   },
 
   /**
@@ -245,14 +334,16 @@ export const CitationStorage = {
       await this.clear();
     }
 
-    // Regenerate IDs to avoid conflicts
+    // Regenerate IDs to avoid conflicts; (re)build the search index for each imported row.
     const citationsWithoutIds = citations.map(citation => {
       // eslint-disable-next-line no-unused-vars
-      const { id, ...rest } = citation;
+      const { id, searchTokens, ...rest } = citation;
+      rest.searchTokens = tokenizeRecord(rest);
       return rest;
     });
 
     await db.citations.bulkAdd(citationsWithoutIds);
+    notifyChanged();
     return citationsWithoutIds.length;
   },
 

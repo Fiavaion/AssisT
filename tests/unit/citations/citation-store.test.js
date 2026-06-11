@@ -1,0 +1,103 @@
+/**
+ * Citation store tests — initial load, the CRUD intents, subscriber notification, and the
+ * in-memory project/text view filter.
+ */
+
+import 'fake-indexeddb/auto';
+import { CitationStorage } from '../../../src/features/citations/citation-storage.js';
+import { createCitationStore } from '../../../src/features/citations/citation-store.js';
+
+let store = null;
+
+afterEach(async () => {
+  if (store) {
+    store.destroy();
+    store = null;
+  }
+  await CitationStorage.clear();
+});
+
+function makeData(overrides = {}) {
+  return {
+    title: 'T',
+    url: `https://example.test/${Math.random().toString(36).slice(2)}`,
+    authors: ['Smith, J.'],
+    ...overrides,
+  };
+}
+
+describe('createCitationStore', () => {
+  it('init loads existing citations and projects', async () => {
+    await CitationStorage.add(makeData({ title: 'Pre-existing' }));
+
+    store = createCitationStore();
+    await store.init();
+
+    const s = store.getState();
+    expect(s.citations).toHaveLength(1);
+    expect(s.citations[0].title).toBe('Pre-existing');
+    expect(s.loading).toBe(false);
+  });
+
+  it('add() persists, updates state, and notifies subscribers', async () => {
+    store = createCitationStore();
+    await store.init();
+
+    const seen = [];
+    store.subscribe(s => seen.push(s.citations.length));
+
+    await store.add(makeData({ title: 'New' }));
+
+    expect(store.getState().citations.map(c => c.title)).toContain('New');
+    expect(seen[seen.length - 1]).toBe(1);
+  });
+
+  it('update() and remove() reflect in state', async () => {
+    store = createCitationStore();
+    await store.init();
+
+    const id = await store.add(makeData({ title: 'Editable' }));
+    await store.update(id, { title: 'Edited' });
+    expect(store.getState().citations[0].title).toBe('Edited');
+
+    await store.remove(id);
+    expect(store.getState().citations).toHaveLength(0);
+  });
+
+  it('setFilter + getVisibleCitations filters the loaded list', async () => {
+    store = createCitationStore();
+    await store.init();
+    await store.add(makeData({ title: 'Working Memory' }));
+    await store.add(makeData({ title: 'Unrelated' }));
+
+    store.setFilter('memory');
+    const vis = store.getVisibleCitations();
+    expect(vis).toHaveLength(1);
+    expect(vis[0].title).toBe('Working Memory');
+  });
+
+  it('setActiveProject filters by project', async () => {
+    store = createCitationStore();
+    await store.init();
+    await store.add(makeData({ title: 'P1', projectId: 'proj-1' }));
+    await store.add(makeData({ title: 'P2', projectId: 'proj-2' }));
+
+    store.setActiveProject('proj-1');
+    expect(store.getVisibleCitations().map(c => c.title)).toEqual(['P1']);
+  });
+
+  it('subscribe returns a working unsubscribe', async () => {
+    store = createCitationStore();
+    await store.init();
+
+    let count = 0;
+    const unsub = store.subscribe(() => {
+      count += 1;
+    });
+    store.setStyle('apa7');
+    const after = count;
+    unsub();
+    store.setStyle('mla9');
+    expect(count).toBe(after);
+  });
+});
