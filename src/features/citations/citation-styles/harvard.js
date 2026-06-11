@@ -96,6 +96,12 @@ export function formatInText(citation) {
 }
 
 /**
+ * Per-type renderer map. Canonical types not listed (website/pdf/other) fall back to `website`,
+ * so adding a citation type needs an entry here only when it formats differently.
+ */
+const RENDERERS = { book, journal, newspaper, video, social_media: social };
+
+/**
  * Full reference-list entry.
  * @param {Object} citation - normalised citation
  * @param {{html?: boolean}} [options]
@@ -103,23 +109,8 @@ export function formatInText(citation) {
  */
 export function formatReference(citation, options = {}) {
   const html = options.html === true;
-  switch (citation.type) {
-    case 'book':
-      return book(citation, html);
-    case 'journal':
-      return journal(citation, html);
-    case 'newspaper':
-      return newspaper(citation, html);
-    case 'video':
-      return video(citation, html);
-    case 'social_media':
-      return social(citation, html);
-    case 'website':
-    case 'pdf':
-    case 'other':
-    default:
-      return website(citation, html);
-  }
+  const render = RENDERERS[citation.type] || website;
+  return render(citation, html);
 }
 
 function website(c, html) {

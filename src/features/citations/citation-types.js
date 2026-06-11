@@ -20,51 +20,32 @@
  *   so credibility weighting and BibTeX/RIS export keep their fidelity.
  */
 
+import { getTypeIds, getTypes, getType, UI_ORDER } from './type-registry.js';
+
 /**
- * Canonical citation types used for formatting. Aligned with citation-model.js `CitationType`.
+ * Canonical citation types used for formatting. Derived from the type registry (single source of
+ * truth); aligned with citation-model.js `CitationType`. Adding a canonical type is one
+ * registerType() call in type-registry.js — these tables follow automatically.
  * @enum {string}
  */
-export const CITATION_TYPES = Object.freeze({
-  WEBSITE: 'website',
-  BOOK: 'book',
-  JOURNAL: 'journal',
-  NEWSPAPER: 'newspaper',
-  VIDEO: 'video',
-  SOCIAL_MEDIA: 'social_media',
-  PDF: 'pdf',
-  OTHER: 'other',
-});
+export const CITATION_TYPES = Object.freeze(
+  Object.fromEntries(getTypeIds().map(id => [id.toUpperCase(), id]))
+);
 
 /** Set of canonical values for fast membership checks. */
-const CANONICAL = new Set(Object.values(CITATION_TYPES));
+const CANONICAL = new Set(getTypeIds());
 
-/** Human-readable labels for canonical types (UI display). */
-export const TYPE_LABELS = Object.freeze({
-  website: 'Web Page',
-  book: 'Book',
-  journal: 'Journal Article',
-  newspaper: 'Newspaper Article',
-  video: 'Video',
-  social_media: 'Social Media',
-  pdf: 'PDF Document',
-  other: 'Other',
-});
+/** Human-readable labels for canonical types (UI display), derived from the registry. */
+export const TYPE_LABELS = Object.freeze(Object.fromEntries(getTypes().map(t => [t.id, t.label])));
 
 /**
  * Options for the edit-modal <select>. These MUST emit canonical values so a saved
- * citation never carries a non-canonical type again.
+ * citation never carries a non-canonical type again. Ordered per the registry's UI_ORDER.
  * @type {Array<{value: string, label: string}>}
  */
-export const UI_TYPE_OPTIONS = Object.freeze([
-  { value: CITATION_TYPES.WEBSITE, label: TYPE_LABELS.website },
-  { value: CITATION_TYPES.JOURNAL, label: TYPE_LABELS.journal },
-  { value: CITATION_TYPES.BOOK, label: TYPE_LABELS.book },
-  { value: CITATION_TYPES.NEWSPAPER, label: TYPE_LABELS.newspaper },
-  { value: CITATION_TYPES.PDF, label: TYPE_LABELS.pdf },
-  { value: CITATION_TYPES.VIDEO, label: TYPE_LABELS.video },
-  { value: CITATION_TYPES.SOCIAL_MEDIA, label: TYPE_LABELS.social_media },
-  { value: CITATION_TYPES.OTHER, label: TYPE_LABELS.other },
-]);
+export const UI_TYPE_OPTIONS = Object.freeze(
+  UI_ORDER.map(id => ({ value: id, label: (getType(id) || {}).label }))
+);
 
 /**
  * Normalise a raw type token to a stable lookup key: lower-cased, with underscores and
@@ -176,14 +157,14 @@ export function normalizeType(raw) {
 }
 
 /**
- * Fine-grained credibility weights keyed by sub-type (normalizeKey form). Used by
- * source-evaluator so a CrossRef `journal-article` or `report` keeps its true weight even
- * though it formats as `journal` / `website`.
+ * Fine-grained credibility weights. Canonical weights come from the type registry; the keys below
+ * are academic SUB-types and legacy aliases that carry a different weight from their canonical
+ * parent. Used by source-evaluator so a CrossRef `journal-article` or `report` keeps its true
+ * weight even though it formats as `journal` / `website`.
  */
 const SUBTYPE_WEIGHTS = Object.freeze({
+  ...Object.fromEntries(getTypes().map(t => [t.id, t.weight])),
   'journal-article': 1.0,
-  journal: 1.0,
-  book: 0.95,
   'book-chapter': 0.9,
   booksection: 0.9,
   thesis: 0.85,
@@ -194,31 +175,16 @@ const SUBTYPE_WEIGHTS = Object.freeze({
   preprint: 0.7,
   'posted-content': 0.7,
   dataset: 0.7,
-  newspaper: 0.6,
   'news-article': 0.6,
-  website: 0.5,
   webpage: 0.5,
-  pdf: 0.5,
   'blog-post': 0.4,
   blog: 0.4,
-  video: 0.4,
-  social_media: 0.3,
   'social-media': 0.3,
-  other: 0.5,
   unknown: 0.5,
 });
 
-/** Canonical-type fallback weights when no sub-type is recorded. */
-const CANONICAL_WEIGHTS = Object.freeze({
-  website: 0.5,
-  book: 0.95,
-  journal: 1.0,
-  newspaper: 0.6,
-  video: 0.4,
-  social_media: 0.3,
-  pdf: 0.5,
-  other: 0.5,
-});
+/** Canonical-type fallback weights when no sub-type is recorded (from the registry). */
+const CANONICAL_WEIGHTS = Object.freeze(Object.fromEntries(getTypes().map(t => [t.id, t.weight])));
 
 /**
  * Get the credibility weight (0..1) for a citation, preferring the preserved sub-type.
@@ -234,13 +200,11 @@ export function getSourceTypeWeight(citation) {
   return CANONICAL_WEIGHTS[canonical] ?? 0.5;
 }
 
-/** BibTeX entry types keyed by sub-type (normalizeKey form). */
+/** BibTeX entry types. Canonical types come from the registry; sub-types/aliases override. */
 const BIBTEX_TYPES = Object.freeze({
-  journal: 'article',
+  ...Object.fromEntries(getTypes().map(t => [t.id, t.bibtex])),
   'journal-article': 'article',
-  newspaper: 'article',
   'news-article': 'article',
-  book: 'book',
   booksection: 'inbook',
   'book-chapter': 'inbook',
   thesis: 'phdthesis',
@@ -249,35 +213,23 @@ const BIBTEX_TYPES = Object.freeze({
   conferencepaper: 'inproceedings',
   'proceedings-article': 'inproceedings',
   report: 'techreport',
-  website: 'misc',
   webpage: 'misc',
-  video: 'misc',
-  social_media: 'misc',
   'social-media': 'misc',
-  pdf: 'misc',
-  other: 'misc',
 });
 
-/** RIS reference types keyed by sub-type (normalizeKey form). */
+/** RIS reference types. Canonical types come from the registry; sub-types/aliases override. */
 const RIS_TYPES = Object.freeze({
-  journal: 'JOUR',
+  ...Object.fromEntries(getTypes().map(t => [t.id, t.ris])),
   'journal-article': 'JOUR',
-  book: 'BOOK',
   booksection: 'CHAP',
   'book-chapter': 'CHAP',
   thesis: 'THES',
   'conference-paper': 'CONF',
   conferencepaper: 'CONF',
   report: 'RPRT',
-  newspaper: 'NEWS',
   'news-article': 'NEWS',
-  website: 'ELEC',
   webpage: 'ELEC',
-  video: 'VIDEO',
-  social_media: 'ELEC',
   'social-media': 'ELEC',
-  pdf: 'ELEC',
-  other: 'GEN',
 });
 
 /**
