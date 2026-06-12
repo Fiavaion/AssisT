@@ -38,10 +38,13 @@ import { createStyleSwitcher } from './style-switcher.js';
  * @param {Function} [options.onEditCitation]   - called with citation when Edit is activated
  * @param {Function} [options.onNewCitation]    - called when "New citation" is activated
  * @param {Function} [options.onInsertCitation] - called with citation when Insert is activated
+ * @param {Object} [options.sentinel]           - AI Claim Sentinel orchestrator (createCitationSentinel()).
+ *                                                Injected ONLY when AI is enabled; when absent, cards
+ *                                                render no sentinel badge (no-stub guarantee, AI off).
  * @returns {{ el: HTMLDivElement, destroy: Function }}
  */
 export function createLibraryView(options = {}) {
-  const { store, onEditCitation, onNewCitation, onInsertCitation } = options;
+  const { store, onEditCitation, onNewCitation, onInsertCitation, sentinel } = options;
 
   // ── Inject shared stylesheet (idempotent) ─────────────────────────────────
 
@@ -110,6 +113,9 @@ export function createLibraryView(options = {}) {
 
   const list = createCitationList({
     style: initialStyle,
+    // Threaded to every card so the Claim Sentinel badge appears and verifies. When `sentinel`
+    // is undefined (AI off), the card creates no badge — the deterministic UI is unaffected.
+    sentinel,
     onInsert: typeof onInsertCitation === 'function' ? onInsertCitation : undefined,
     onEdit: typeof onEditCitation === 'function' ? onEditCitation : undefined,
     onRemove: c => store.remove(c.id),

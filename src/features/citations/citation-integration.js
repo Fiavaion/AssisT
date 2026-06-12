@@ -20,6 +20,8 @@ import { initCitationIndex } from './citation-index.js';
 import { createCitationVoiceTrigger } from './capture/citation-voice-trigger.js';
 import { createCaptureButtons } from './capture/citation-capture-buttons.js';
 import { assessCitation, FIELDS } from './reassurance-engine.js';
+import { getAIMode } from '../shared/ai-feature-client.js';
+import { createCitationSentinel } from './sentinel/claim-sentinel.js';
 
 /** Maps a flagged reassurance field to the wizard step that fixes it (for the tray's "Fix" link). */
 const FIELD_STEP = {
@@ -44,12 +46,29 @@ function getStore() {
 }
 
 /**
+ * Build an AI Claim Sentinel when AI is enabled, else null. The sentinel is the ONLY bridge
+ * between the deterministic library and the CrossRef verification plane — when AI is off we pass
+ * nothing, so the cards render no sentinel badge (the no-stub guarantee) and behaviour is unchanged.
+ * A failed AI-mode read degrades to "no sentinel" rather than blocking the library from opening.
+ * @returns {Promise<Object|null>}
+ */
+async function buildSentinel() {
+  try {
+    const mode = await getAIMode('citationAnalyzer');
+    return mode && !mode.isOff ? createCitationSentinel() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Open the in-page citation library overlay. Replaces the retired bibliography-manager and
  * project-manager overlays (projects are a filter inside the one library).
  * @returns {Promise<void>}
  */
-async function openLibrary() {
-  openCitationLibrary({ store: getStore() });
+export async function openLibrary() {
+  const sentinel = await buildSentinel();
+  openCitationLibrary({ store: getStore(), sentinel: sentinel || undefined });
 }
 
 /**

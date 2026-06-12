@@ -344,6 +344,59 @@ describe('createLibraryView() — subscription / re-render', () => {
   });
 });
 
+// ── Sentinel wiring (M7.5) ──────────────────────────────────────────────────────
+
+describe('createLibraryView() — AI Claim Sentinel wiring', () => {
+  /** A fake sentinel orchestrator matching the createCitationSentinel() contract. */
+  function fakeSentinel() {
+    return {
+      verify: jest.fn(() => Promise.resolve({ status: 'verified', details: {} })),
+      getStatus: jest.fn(() => null),
+      invalidate: jest.fn(),
+    };
+  }
+
+  test('forwards options.sentinel to each card: verify is called once per visible citation', () => {
+    const sentinel = fakeSentinel();
+    const store = makeFakeStore({ citations: [CITE_A, CITE_B], visibleCitations: [CITE_A, CITE_B] });
+
+    createLibraryView({ store, sentinel });
+
+    expect(sentinel.verify).toHaveBeenCalledTimes(2);
+  });
+
+  test('renders a claim-sentinel badge on each card when a sentinel is provided', () => {
+    const sentinel = fakeSentinel();
+    const store = makeFakeStore({ citations: [CITE_A], visibleCitations: [CITE_A] });
+
+    const { el } = createLibraryView({ store, sentinel });
+
+    expect(el.querySelector('.assist-cite-sentinel')).not.toBeNull();
+  });
+
+  test('renders NO claim-sentinel badge when no sentinel is provided (AI off, no-stub guarantee)', () => {
+    const store = makeFakeStore({ citations: [CITE_A], visibleCitations: [CITE_A] });
+
+    const { el } = createLibraryView({ store });
+
+    expect(el.querySelector('.assist-cite-sentinel')).toBeNull();
+  });
+
+  test('verifies a citation that first appears via a later store emit', () => {
+    const sentinel = fakeSentinel();
+    const store = makeFakeStore({ citations: [], visibleCitations: [] });
+
+    createLibraryView({ store, sentinel });
+    expect(sentinel.verify).not.toHaveBeenCalled();
+
+    // A citation arrives after construction (e.g. a content-script save propagating in).
+    store._setVisibleCitations([CITE_A]);
+    store._emit();
+
+    expect(sentinel.verify).toHaveBeenCalledTimes(1);
+  });
+});
+
 // ── destroy() ─────────────────────────────────────────────────────────────────
 
 describe('createLibraryView() — destroy()', () => {

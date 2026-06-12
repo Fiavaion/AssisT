@@ -77,6 +77,23 @@ describe('openCitationLibrary()', () => {
     expect(document.querySelector('.assist-cite-wizard')).toBeTruthy();
   });
 
+  test('forwards a provided sentinel to the view so cards render a sentinel badge', () => {
+    const sentinel = {
+      verify: jest.fn(() => Promise.resolve({ status: 'verified', details: {} })),
+      getStatus: jest.fn(() => null),
+      invalidate: jest.fn(),
+    };
+    openCitationLibrary({ store: fakeStore([CITATION]), sentinel });
+
+    expect(document.querySelector('.assist-cite-card .assist-cite-sentinel')).toBeTruthy();
+    expect(sentinel.verify).toHaveBeenCalledTimes(1);
+  });
+
+  test('renders no sentinel badge when no sentinel is provided (AI off)', () => {
+    openCitationLibrary({ store: fakeStore([CITATION]) });
+    expect(document.querySelector('.assist-cite-card .assist-cite-sentinel')).toBeNull();
+  });
+
   test('close() removes the overlay and destroys the view', () => {
     const { close } = openCitationLibrary({ store: fakeStore([CITATION]) });
     close();

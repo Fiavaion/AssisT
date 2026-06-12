@@ -6,7 +6,7 @@
  * project-manager overlays — projects are a filter inside the one library, not a separate screen.
  *
  * Public API:
- *   openCitationLibrary({ store }) -> { close() }
+ *   openCitationLibrary({ store, sentinel }) -> { close() }
  */
 
 import { openOverlay } from './citation-overlay.js';
@@ -19,13 +19,15 @@ import { formatReference } from '../citation-styles/index.js';
  * Open the citation library overlay.
  * @param {Object} options
  * @param {Object} options.store - a citation store (already init'd) backing the view
+ * @param {Object} [options.sentinel] - AI Claim Sentinel orchestrator; omit when AI is off
  * @returns {{ close: () => void }}
  */
 export function openCitationLibrary(options = {}) {
-  const { store } = options;
+  const { store, sentinel } = options;
 
   const library = createLibraryView({
     store,
+    sentinel,
     onNewCitation: async () => {
       const created = await showCitationWizard({});
       if (created) {
