@@ -292,6 +292,29 @@ export const CITATION_CSS = `
   .assist-cite-sentinel--supported  { background: var(--ac-green-bg); color: var(--ac-green-text); border-color: var(--ac-green-border); }
   .assist-cite-sentinel--unsupported{ background: var(--ac-red-bg);   color: var(--ac-red-text);   border-color: var(--ac-red-border); }
 
+  /* ── AI analysis (optional; on-demand educational source assessment) ────── */
+  .assist-cite-btn--ai { border-color: #6366f1; color: #3730a3; }
+  .assist-cite-btn--ai:hover { background: #e0e7ff; }
+  .assist-cite-card__analysis {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    border: 1px solid var(--ac-border);
+    border-left-width: 6px;
+    border-left-color: #6366f1;
+    border-radius: var(--ac-radius);
+    background: var(--ac-surface-sunken);
+  }
+  .assist-cite-card__analysis-summary { margin: 0; overflow-wrap: anywhere; }
+  .assist-cite-card__analysis-list {
+    margin: 0;
+    padding-left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
   /* ── Style switcher (radiogroup + live preview) ────────────────────────── */
   .assist-cite-switcher { display: flex; flex-direction: column; gap: 10px; }
   .assist-cite-switcher__options {
@@ -438,6 +461,7 @@ export const CITATION_CSS = `
   @media (prefers-contrast: more) {
     .assist-cite-card,
     .assist-cite-reassure,
+    .assist-cite-card__analysis,
     .assist-cite-btn { border-width: 2px; }
   }
   @media (forced-colors: active) {

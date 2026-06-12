@@ -35,6 +35,8 @@ const CITATION = {
   publicationDate: '2019',
   url: 'https://example.com/lib',
   type: 'website',
+  // DOI-bearing so the DOI-gated sentinel badge mounts in the forwarding test.
+  doi: '10.1000/lib',
 };
 
 afterEach(() => {
@@ -92,6 +94,24 @@ describe('openCitationLibrary()', () => {
   test('renders no sentinel badge when no sentinel is provided (AI off)', () => {
     openCitationLibrary({ store: fakeStore([CITATION]) });
     expect(document.querySelector('.assist-cite-card .assist-cite-sentinel')).toBeNull();
+  });
+
+  test('forwards a provided analyser so cards get an "Analyse with AI" button', () => {
+    const analyser = { analyse: jest.fn(() => Promise.resolve({ available: true })) };
+    openCitationLibrary({ store: fakeStore([CITATION]), analyser });
+
+    const analyseBtn = [...document.querySelectorAll('.assist-cite-card__actions button')].find(b =>
+      b.textContent.includes('Analyse with AI')
+    );
+    expect(analyseBtn).toBeTruthy();
+  });
+
+  test('renders no "Analyse with AI" button when no analyser is provided (AI off)', () => {
+    openCitationLibrary({ store: fakeStore([CITATION]) });
+    const analyseBtn = [...document.querySelectorAll('.assist-cite-card__actions button')].find(b =>
+      b.textContent.includes('Analyse')
+    );
+    expect(analyseBtn).toBeUndefined();
   });
 
   test('close() removes the overlay and destroys the view', () => {

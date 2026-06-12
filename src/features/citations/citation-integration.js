@@ -22,6 +22,7 @@ import { createCaptureButtons } from './capture/citation-capture-buttons.js';
 import { assessCitation, FIELDS } from './reassurance-engine.js';
 import { getAIMode } from '../shared/ai-feature-client.js';
 import { createCitationSentinel } from './sentinel/claim-sentinel.js';
+import { analyseCitation } from './citation-ai-analyser.js';
 
 /** Maps a flagged reassurance field to the wizard step that fixes it (for the tray's "Fix" link). */
 const FIELD_STEP = {
@@ -46,29 +47,37 @@ function getStore() {
 }
 
 /**
- * Build an AI Claim Sentinel when AI is enabled, else null. The sentinel is the ONLY bridge
- * between the deterministic library and the CrossRef verification plane — when AI is off we pass
- * nothing, so the cards render no sentinel badge (the no-stub guarantee) and behaviour is unchanged.
- * A failed AI-mode read degrades to "no sentinel" rather than blocking the library from opening.
- * @returns {Promise<Object|null>}
+ * Whether AI is switched on, from a single fast storage read. Gates BOTH AI affordances in the
+ * library (the CrossRef sentinel badge and the "Analyse with AI" button) so opening the library
+ * never waits on a network availability probe — the precise "is it actually usable" check happens
+ * lazily at click time (analyseCitation re-checks and explains any gap). A failed read → AI off.
+ * @returns {Promise<boolean>}
  */
-async function buildSentinel() {
+async function aiIsOn() {
   try {
     const mode = await getAIMode('citationAnalyzer');
-    return mode && !mode.isOff ? createCitationSentinel() : null;
+    return !!(mode && !mode.isOff);
   } catch {
-    return null;
+    return false;
   }
 }
 
 /**
  * Open the in-page citation library overlay. Replaces the retired bibliography-manager and
  * project-manager overlays (projects are a filter inside the one library).
+ *
+ * When AI is on, each card gets the CrossRef sentinel badge AND an "Analyse with AI" button (the
+ * educational source assessment). When AI is off, neither is created — the deterministic library is
+ * unchanged (no-stub guarantee).
  * @returns {Promise<void>}
  */
 export async function openLibrary() {
-  const sentinel = await buildSentinel();
-  openCitationLibrary({ store: getStore(), sentinel: sentinel || undefined });
+  const aiOn = await aiIsOn();
+  openCitationLibrary({
+    store: getStore(),
+    sentinel: aiOn ? createCitationSentinel() : undefined,
+    analyser: aiOn ? { analyse: analyseCitation } : undefined,
+  });
 }
 
 /**

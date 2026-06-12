@@ -293,22 +293,32 @@ describe('createCitationCard()', () => {
     expect(onInsert).not.toHaveBeenCalled();
   });
 
-  // ── Claim Sentinel badge ───────────────────────────────────────────────────
+  // ── Claim Sentinel badge (DOI-bearing citations only) ──────────────────────
+
+  /** A DOI-bearing citation — the sentinel badge applies only to these (CrossRef needs a DOI). */
+  const WITH_DOI = { ...COMPLETE, doi: '10.1000/xyz123' };
 
   test('no sentinel badge when sentinel option is not provided (AI off)', () => {
-    const card = createCitationCard(COMPLETE);
+    const card = createCitationCard(WITH_DOI);
     expect(card.el.querySelector('.assist-cite-sentinel')).toBeNull();
   });
 
-  test('sentinel badge is mounted in badgesEl when sentinel is provided', () => {
+  test('no sentinel badge for a DOI-less citation even when a sentinel is provided', () => {
     const sentinel = { verify: jest.fn().mockReturnValue(new Promise(() => {})) };
     const card = createCitationCard(COMPLETE, { sentinel });
+    expect(card.el.querySelector('.assist-cite-sentinel')).toBeNull();
+    expect(sentinel.verify).not.toHaveBeenCalled();
+  });
+
+  test('sentinel badge is mounted in badgesEl for a DOI citation when a sentinel is provided', () => {
+    const sentinel = { verify: jest.fn().mockReturnValue(new Promise(() => {})) };
+    const card = createCitationCard(WITH_DOI, { sentinel });
     expect(card.el.querySelector('.assist-cite-sentinel')).not.toBeNull();
   });
 
   test('badge starts as checking immediately after create (before verify resolves)', () => {
     const sentinel = { verify: jest.fn().mockReturnValue(new Promise(() => {})) };
-    const card = createCitationCard(COMPLETE, { sentinel });
+    const card = createCitationCard(WITH_DOI, { sentinel });
     const badge = card.el.querySelector('.assist-cite-sentinel');
     const word = badge.querySelector('.assist-cite-sentinel__word');
     expect(word.textContent).toBe('Checking…');
@@ -316,7 +326,7 @@ describe('createCitationCard()', () => {
 
   test('badge moves to supported when verifier returns verified', async () => {
     const sentinel = { verify: jest.fn().mockResolvedValue({ status: 'verified', details: {} }) };
-    const card = createCitationCard(COMPLETE, { sentinel });
+    const card = createCitationCard(WITH_DOI, { sentinel });
     await new Promise(r => setTimeout(r, 0));
     const word = card.el.querySelector('.assist-cite-sentinel__word');
     expect(word.textContent).toBe('Source supports this');
@@ -324,7 +334,7 @@ describe('createCitationCard()', () => {
 
   test('badge moves to unsupported when verifier returns flagged', async () => {
     const sentinel = { verify: jest.fn().mockResolvedValue({ status: 'flagged', details: {} }) };
-    const card = createCitationCard(COMPLETE, { sentinel });
+    const card = createCitationCard(WITH_DOI, { sentinel });
     await new Promise(r => setTimeout(r, 0));
     const word = card.el.querySelector('.assist-cite-sentinel__word');
     expect(word.textContent).toBe('Source may not support this');
@@ -334,7 +344,7 @@ describe('createCitationCard()', () => {
     const sentinel = {
       verify: jest.fn().mockResolvedValue({ status: 'unverifiable', details: {} }),
     };
-    const card = createCitationCard(COMPLETE, { sentinel });
+    const card = createCitationCard(WITH_DOI, { sentinel });
     await new Promise(r => setTimeout(r, 0));
     const word = card.el.querySelector('.assist-cite-sentinel__word');
     expect(word.textContent).toBe('Not checked');
@@ -342,16 +352,173 @@ describe('createCitationCard()', () => {
 
   test('sentinel.verify is called with the normalised citation on create', () => {
     const sentinel = { verify: jest.fn().mockReturnValue(new Promise(() => {})) };
-    createCitationCard(COMPLETE, { sentinel });
+    createCitationCard(WITH_DOI, { sentinel });
     expect(sentinel.verify).toHaveBeenCalledTimes(1);
     expect(sentinel.verify).toHaveBeenCalledWith(expect.objectContaining({ id: 'abc-123' }));
   });
 
   test('update() re-triggers sentinel verification', async () => {
     const sentinel = { verify: jest.fn().mockResolvedValue({ status: 'verified', details: {} }) };
-    const card = createCitationCard(COMPLETE, { sentinel });
+    const card = createCitationCard(WITH_DOI, { sentinel });
     await new Promise(r => setTimeout(r, 0));
-    card.update({ ...COMPLETE, title: 'Updated Title' }, { sentinel });
+    card.update({ ...WITH_DOI, title: 'Updated Title' }, { sentinel });
     expect(sentinel.verify).toHaveBeenCalledTimes(2);
+  });
+
+  test('update() adding a DOI mounts the badge; removing the DOI removes it', async () => {
+    const sentinel = { verify: jest.fn().mockResolvedValue({ status: 'verified', details: {} }) };
+    const card = createCitationCard(COMPLETE, { sentinel });
+    expect(card.el.querySelector('.assist-cite-sentinel')).toBeNull();
+
+    card.update(WITH_DOI, { sentinel });
+    expect(card.el.querySelector('.assist-cite-sentinel')).not.toBeNull();
+
+    card.update(COMPLETE, { sentinel });
+    expect(card.el.querySelector('.assist-cite-sentinel')).toBeNull();
+  });
+});
+
+// ── AI analyser (on-demand educational source assessment) ───────────────────────
+
+describe('createCitationCard() — AI analyser', () => {
+  const flush = () => new Promise(r => setTimeout(r, 0));
+
+  /** A fake analyser matching the injected contract: { analyse(citation) -> Promise<result> }. */
+  function fakeAnalyser(result) {
+    return { analyse: jest.fn(() => Promise.resolve(result)) };
+  }
+
+  /** Find the "Analyse with AI" button (label changes after a run, so match the stem). */
+  function analyseButton(el) {
+    return [...el.querySelectorAll('button')].find(b => /Analyse/.test(b.textContent));
+  }
+
+  test('no "Analyse with AI" button when no analyser is injected (AI off, no-stub)', () => {
+    const card = createCitationCard(COMPLETE);
+    expect(analyseButton(card.el)).toBeUndefined();
+    expect(card.el.querySelector('.assist-cite-card__analysis')).toBeNull();
+  });
+
+  test('renders an "Analyse with AI" button when an analyser is injected', () => {
+    const card = createCitationCard(COMPLETE, {
+      analyser: fakeAnalyser({ available: true, signal: 'high', summary: 's', considerations: [] }),
+    });
+    expect(analyseButton(card.el).textContent).toContain('Analyse with AI');
+  });
+
+  test('activating analyse calls analyser.analyse with the citation and renders signal + summary + considerations', async () => {
+    const analyser = fakeAnalyser({
+      available: true,
+      signal: 'medium',
+      summary: 'A balanced source for an undergraduate essay.',
+      considerations: ['Peer-reviewed journal', 'Older than ten years'],
+    });
+    const card = createCitationCard(COMPLETE, { analyser });
+
+    fireMousedown(analyseButton(card.el));
+    expect(analyser.analyse).toHaveBeenCalledTimes(1);
+    expect(analyser.analyse.mock.calls[0][0].id).toBe('abc-123');
+
+    await flush();
+
+    const panel = card.el.querySelector('.assist-cite-card__analysis');
+    expect(panel.hidden).toBe(false);
+    expect(panel.querySelector('.assist-cite-chip')).not.toBeNull();
+    expect(panel.textContent).toContain('A balanced source for an undergraduate essay.');
+    expect(panel.textContent).toContain('Peer-reviewed journal');
+    expect(panel.textContent).toContain('Older than ten years');
+  });
+
+  test('analysis text is rendered via textContent — model output is never parsed as HTML', async () => {
+    const analyser = fakeAnalyser({
+      available: true,
+      signal: 'low',
+      summary: '<b>bold</b>',
+      considerations: ['<img src=x onerror=alert(1)>'],
+    });
+    const card = createCitationCard(COMPLETE, { analyser });
+
+    fireMousedown(analyseButton(card.el));
+    await flush();
+
+    const panel = card.el.querySelector('.assist-cite-card__analysis');
+    expect(panel.querySelector('img')).toBeNull();
+    expect(panel.querySelector('b')).toBeNull();
+    expect(panel.textContent).toContain('<img src=x onerror=alert(1)>');
+  });
+
+  test('shows an unavailable message when analyse resolves available:false', async () => {
+    const analyser = fakeAnalyser({ available: false, reason: 'No AI mode configured' });
+    const card = createCitationCard(COMPLETE, { analyser });
+
+    fireMousedown(analyseButton(card.el));
+    await flush();
+
+    const panel = card.el.querySelector('.assist-cite-card__analysis');
+    expect(panel.hidden).toBe(false);
+    expect(panel.textContent.toLowerCase()).toContain('available');
+  });
+
+  test('shows a friendly error and re-enables the button when analyse rejects', async () => {
+    const analyser = { analyse: jest.fn(() => Promise.reject(new Error('network'))) };
+    const card = createCitationCard(COMPLETE, { analyser });
+    const btn = analyseButton(card.el);
+
+    fireMousedown(btn);
+    await flush();
+
+    const panel = card.el.querySelector('.assist-cite-card__analysis');
+    expect(panel.textContent.toLowerCase()).toMatch(/again|could not|sorry/);
+    expect(btn.disabled).toBe(false);
+  });
+
+  test('update() clears a prior analysis (stale for the new metadata)', async () => {
+    const analyser = fakeAnalyser({
+      available: true,
+      signal: 'high',
+      summary: 'Old analysis text',
+      considerations: [],
+    });
+    const card = createCitationCard(COMPLETE, { analyser });
+
+    fireMousedown(analyseButton(card.el));
+    await flush();
+    const panel = card.el.querySelector('.assist-cite-card__analysis');
+    expect(panel.textContent).toContain('Old analysis text');
+
+    card.update({ ...COMPLETE, title: 'Changed Title' }, { analyser });
+    expect(panel.hidden).toBe(true);
+    expect(panel.textContent).not.toContain('Old analysis text');
+  });
+
+  test('update() KEEPS the analysis when the metadata is unchanged (e.g. a style/filter re-render)', async () => {
+    const analyser = fakeAnalyser({
+      available: true,
+      signal: 'high',
+      summary: 'Stable analysis text',
+      considerations: [],
+    });
+    const card = createCitationCard(COMPLETE, { analyser, style: 'harvard' });
+
+    fireMousedown(analyseButton(card.el));
+    await flush();
+    const panel = card.el.querySelector('.assist-cite-card__analysis');
+    expect(panel.textContent).toContain('Stable analysis text');
+
+    // Same citation, only the style changed (what the list does on a store re-emit).
+    card.update({ ...COMPLETE }, { analyser, style: 'apa7' });
+
+    expect(panel.hidden).toBe(false);
+    expect(panel.textContent).toContain('Stable analysis text');
+  });
+
+  test('destroy() removes the analyse button handler', () => {
+    const analyser = fakeAnalyser({ available: true, signal: 'high', summary: 's', considerations: [] });
+    const card = createCitationCard(COMPLETE, { analyser });
+    const btn = analyseButton(card.el);
+
+    card.destroy();
+    fireMousedown(btn);
+    expect(analyser.analyse).not.toHaveBeenCalled();
   });
 });

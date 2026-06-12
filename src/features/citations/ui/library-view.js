@@ -41,10 +41,13 @@ import { createStyleSwitcher } from './style-switcher.js';
  * @param {Object} [options.sentinel]           - AI Claim Sentinel orchestrator (createCitationSentinel()).
  *                                                Injected ONLY when AI is enabled; when absent, cards
  *                                                render no sentinel badge (no-stub guarantee, AI off).
+ * @param {Object} [options.analyser]            - AI source analyser { analyse(citation) }. Injected
+ *                                                ONLY when AI is available; when absent, cards render
+ *                                                no "Analyse with AI" affordance.
  * @returns {{ el: HTMLDivElement, destroy: Function }}
  */
 export function createLibraryView(options = {}) {
-  const { store, onEditCitation, onNewCitation, onInsertCitation, sentinel } = options;
+  const { store, onEditCitation, onNewCitation, onInsertCitation, sentinel, analyser } = options;
 
   // ── Inject shared stylesheet (idempotent) ─────────────────────────────────
 
@@ -116,6 +119,9 @@ export function createLibraryView(options = {}) {
     // Threaded to every card so the Claim Sentinel badge appears and verifies. When `sentinel`
     // is undefined (AI off), the card creates no badge — the deterministic UI is unaffected.
     sentinel,
+    // Likewise threaded to every card so the "Analyse with AI" affordance appears. Undefined when
+    // AI is unavailable, so the card creates no analyse button.
+    analyser,
     onInsert: typeof onInsertCitation === 'function' ? onInsertCitation : undefined,
     onEdit: typeof onEditCitation === 'function' ? onEditCitation : undefined,
     onRemove: c => store.remove(c.id),

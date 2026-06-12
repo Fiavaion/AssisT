@@ -50,7 +50,37 @@ const CHIP_CONFIG = Object.freeze({
   red: { icon: '✕', word: 'Needs fixing' },
 });
 
+/**
+ * Maps the AI analyser's credibility signal to a card chip (colour + icon + word).
+ * The words are plain-language and non-judgemental — this is a teaching affordance, not a verdict.
+ */
+const SIGNAL_CONFIG = Object.freeze({
+  high: { level: 'green', icon: '✓', word: 'Strong source' },
+  medium: { level: 'amber', icon: '!', word: 'Use with care' },
+  low: { level: 'red', icon: '✕', word: 'Weak source' },
+  unknown: { level: 'amber', icon: '?', word: 'Unclear' },
+});
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+/**
+ * A signature of the fields the AI analyser actually reads. Used to decide whether a prior analysis
+ * is still valid after update(): the list re-runs update() on every store emit (filter/add/style),
+ * so we must NOT discard a result unless the underlying metadata genuinely changed.
+ * @param {Object} c - normalised citation
+ * @returns {string}
+ */
+function analysisSignature(c) {
+  return JSON.stringify([
+    c.title || '',
+    (c.authors || []).join('|'),
+    c.type || '',
+    c.siteName || c.publisher || '',
+    c.publicationDate || '',
+    c.doi || '',
+    c.url || '',
+  ]);
+}
 
 /**
  * Build the meta line tokens from a normalised citation.
@@ -121,6 +151,11 @@ function makeButton(label, extraClasses, cb, citationRef) {
  * @param {Function} [options.onInsert] - called with citation when Insert is clicked
  * @param {Function} [options.onEdit]   - called with citation when Edit is clicked
  * @param {Function} [options.onRemove] - called with citation when Remove is clicked
+ * @param {Object} [options.sentinel] - CrossRef verification orchestrator (badge shown only when set)
+ * @param {Object} [options.analyser] - AI analyser { analyse(citation) -> Promise<result> }; injected
+ *                                      ONLY when AI is available. When absent, no "Analyse with AI"
+ *                                      affordance is created (no-stub guarantee — deterministic card
+ *                                      works fully with AI off).
  * @returns {{ id: string, el: HTMLLIElement, update: Function, destroy: Function }}
  */
 export function createCitationCard(citation, options = {}) {
@@ -183,22 +218,21 @@ export function createCitationCard(citation, options = {}) {
 
   badgesEl.appendChild(chip);
 
-  // Sentinel badge — only when a sentinel orchestrator is provided (i.e. AI is available).
-  // When AI is off opts.sentinel is absent and no DOM node is created (no-stub guarantee).
+  // Sentinel badge — CrossRef verification only applies to citations WITH a DOI, so the badge is
+  // shown for those only. createClaimSentinelBadge returns el:null when AI is off (no-stub). For a
+  // DOI-less source (most web pages) the badge is never mounted, sparing the card a noisy
+  // "Not checked". syncSentinel() mounts/verifies or removes it as the citation's DOI changes.
   const sentinelBadge = createClaimSentinelBadge({ available: !!opts.sentinel });
-  if (sentinelBadge.el) {
-    badgesEl.appendChild(sentinelBadge.el);
-  }
 
   el.appendChild(badgesEl);
 
   /**
    * Kick off async sentinel verification for the current citation `c`.
    * Sets the badge to 'checking' immediately, then resolves to the correct state.
-   * No-op when no sentinel is configured.
+   * No-op when no sentinel is configured or the citation has no DOI.
    */
   function triggerSentinel() {
-    if (!opts.sentinel || !sentinelBadge.el) {
+    if (!opts.sentinel || !sentinelBadge.el || !c.doi) {
       return;
     }
     sentinelBadge.setState('checking');
@@ -208,7 +242,150 @@ export function createCitationCard(citation, options = {}) {
       .catch(() => sentinelBadge.setState('unchecked'));
   }
 
-  triggerSentinel();
+  /** Mount + verify the sentinel badge for a DOI-bearing citation; remove it otherwise. */
+  function syncSentinel() {
+    if (!sentinelBadge.el) {
+      return;
+    }
+    if (opts.sentinel && c.doi) {
+      if (!sentinelBadge.el.parentNode) {
+        badgesEl.appendChild(sentinelBadge.el);
+      }
+      triggerSentinel();
+    } else if (sentinelBadge.el.parentNode) {
+      sentinelBadge.el.remove();
+    }
+  }
+
+  syncSentinel();
+
+  // ── AI analysis panel (optional; only when an analyser is injected — i.e. AI available) ──
+  // A live region so a screen reader announces the assessment when it lands. Stays empty + hidden
+  // until the student asks for it. All model text reaches the DOM via textContent only — the model
+  // output is untrusted, so it is NEVER set as innerHTML.
+  let analyseBtn = null;
+  let analyseCleanup = null;
+  // Signature of the citation the displayed analysis belongs to; null when no result is shown.
+  let analysedSig = null;
+  const analysisPanel = document.createElement('div');
+  analysisPanel.className = 'assist-cite-card__analysis';
+  analysisPanel.setAttribute('role', 'status');
+  analysisPanel.setAttribute('aria-live', 'polite');
+  analysisPanel.hidden = true;
+  if (opts.analyser) {
+    el.appendChild(analysisPanel);
+  }
+
+  /** Empty the panel and hide it (fresh state, and whenever the citation changes under it). */
+  function clearAnalysis() {
+    analysisPanel.replaceChildren();
+    analysisPanel.hidden = true;
+    analysisPanel.removeAttribute('aria-busy');
+    analysedSig = null;
+  }
+
+  /** Show the in-progress state while the model runs. */
+  function showAnalysisLoading() {
+    analysisPanel.replaceChildren();
+    const p = document.createElement('p');
+    p.className = 'assist-cite-card__analysis-summary';
+    p.textContent = 'Looking at this source with AI…';
+    analysisPanel.appendChild(p);
+    analysisPanel.hidden = false;
+    analysisPanel.setAttribute('aria-busy', 'true');
+  }
+
+  /** Render a friendly, non-blocking error — the deterministic card is unaffected. */
+  function renderAnalysisError() {
+    analysisPanel.replaceChildren();
+    const p = document.createElement('p');
+    p.className = 'assist-cite-card__analysis-summary';
+    p.textContent = 'Sorry — could not analyse this source right now. Please try again.';
+    analysisPanel.appendChild(p);
+    analysisPanel.hidden = false;
+    analysisPanel.removeAttribute('aria-busy');
+  }
+
+  /**
+   * Render the analyser result: a signal chip (colour + icon + word) over a plain-language summary
+   * and the considerations as a list, so the student sees WHY — the teaching goal of the feature.
+   * @param {{available:boolean, reason?:string, signal?:string, summary?:string, considerations?:string[]}} result
+   */
+  function renderAnalysis(result) {
+    analysisPanel.replaceChildren();
+    analysisPanel.removeAttribute('aria-busy');
+    analysisPanel.hidden = false;
+
+    if (!result || result.available === false) {
+      const p = document.createElement('p');
+      p.className = 'assist-cite-card__analysis-summary';
+      p.textContent =
+        result && result.reason
+          ? `AI analysis isn’t available: ${result.reason}`
+          : 'AI analysis isn’t available right now.';
+      analysisPanel.appendChild(p);
+      return;
+    }
+
+    const cfg = SIGNAL_CONFIG[result.signal] || SIGNAL_CONFIG.unknown;
+
+    const chip = document.createElement('span');
+    chip.className = `assist-cite-chip assist-cite-chip--${cfg.level}`;
+    const cIcon = document.createElement('span');
+    cIcon.className = 'assist-cite-chip__icon';
+    cIcon.setAttribute('aria-hidden', 'true');
+    cIcon.textContent = cfg.icon;
+    const cWord = document.createElement('span');
+    cWord.className = 'assist-cite-chip__word';
+    cWord.textContent = cfg.word;
+    chip.appendChild(cIcon);
+    chip.appendChild(cWord);
+    analysisPanel.appendChild(chip);
+
+    if (result.summary) {
+      const p = document.createElement('p');
+      p.className = 'assist-cite-card__analysis-summary';
+      p.textContent = result.summary;
+      analysisPanel.appendChild(p);
+    }
+
+    if (Array.isArray(result.considerations) && result.considerations.length > 0) {
+      const ul = document.createElement('ul');
+      ul.className = 'assist-cite-card__analysis-list';
+      for (const point of result.considerations) {
+        const li = document.createElement('li');
+        li.textContent = String(point);
+        ul.appendChild(li);
+      }
+      analysisPanel.appendChild(ul);
+    }
+
+    // Bind this result to the current metadata so a re-render (filter/style change) keeps it,
+    // while a genuine metadata edit discards it (see update()).
+    analysedSig = analysisSignature(c);
+  }
+
+  /**
+   * Run the on-demand AI analysis for the CURRENT citation. Disables the button while in flight,
+   * relabels it for re-runs, and degrades gracefully on error. No-op when no analyser is injected.
+   */
+  async function runAnalysis() {
+    if (!opts.analyser || !analyseBtn) {
+      return;
+    }
+    analyseBtn.disabled = true;
+    analyseBtn.textContent = 'Analysing…';
+    showAnalysisLoading();
+    try {
+      const result = await opts.analyser.analyse(c);
+      renderAnalysis(result);
+    } catch {
+      renderAnalysisError();
+    } finally {
+      analyseBtn.disabled = false;
+      analyseBtn.textContent = 'Re-analyse with AI';
+    }
+  }
 
   // Actions row — only render buttons whose callbacks were provided
   const actionsEl = document.createElement('div');
@@ -234,6 +411,20 @@ export function createCitationCard(citation, options = {}) {
   mountButton('insert', 'Insert', ['assist-cite-btn--primary']);
   mountButton('edit', 'Edit', []);
   mountButton('remove', 'Remove', ['assist-cite-btn--ghost']);
+
+  // "Analyse with AI" — only when an analyser is injected. Sits with the other actions; its result
+  // lands in the analysis panel above. cb ignores its arg and reads the live citation via closure.
+  if (opts.analyser) {
+    const { el: btnEl, cleanup } = makeButton(
+      'Analyse with AI',
+      ['assist-cite-btn--ai'],
+      () => runAnalysis(),
+      citationRef
+    );
+    analyseBtn = btnEl;
+    analyseCleanup = cleanup;
+    actionsEl.appendChild(btnEl);
+  }
 
   el.appendChild(actionsEl);
 
@@ -261,8 +452,20 @@ export function createCitationCard(citation, options = {}) {
     const next = assessCitation(c);
     applyChip(chip, next.level);
 
-    // Re-run sentinel verification with the updated citation.
-    triggerSentinel();
+    // Re-sync the sentinel: mount/verify or remove it as the updated citation's DOI dictates.
+    syncSentinel();
+
+    // Only discard a shown analysis when the analysed metadata actually changed — the list calls
+    // update() on every store emit (filter/add/style), and wiping a valid result each time would
+    // lose it and force a needless (paid) re-run. A transient loading/error message (analysedSig
+    // null) is always cleared.
+    if (analysedSig === null || analysisSignature(c) !== analysedSig) {
+      if (analyseBtn) {
+        analyseBtn.textContent = 'Analyse with AI';
+        analyseBtn.disabled = false;
+      }
+      clearAnalysis();
+    }
 
     // Rewire any buttons whose callbacks changed.
     for (const [key, label, extraClasses] of [
@@ -306,6 +509,10 @@ export function createCitationCard(citation, options = {}) {
         buttons[key].cleanup();
         buttons[key] = null;
       }
+    }
+    if (analyseCleanup) {
+      analyseCleanup();
+      analyseCleanup = null;
     }
     el.remove();
   }

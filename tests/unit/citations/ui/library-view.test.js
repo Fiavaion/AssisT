@@ -28,6 +28,8 @@ function makeCitation(id, title = `Citation ${id}`) {
     siteName: 'Example',
     publisher: 'Publisher Co',
     journal: 'Test Journal',
+    // DOI-bearing so the sentinel badge (DOI-gated) mounts for these fixtures.
+    doi: `10.1000/${id}`,
   };
 }
 
@@ -380,6 +382,29 @@ describe('createLibraryView() — AI Claim Sentinel wiring', () => {
     const { el } = createLibraryView({ store });
 
     expect(el.querySelector('.assist-cite-sentinel')).toBeNull();
+  });
+
+  test('forwards options.analyser to cards: an "Analyse with AI" button appears on each card', () => {
+    const analyser = { analyse: jest.fn(() => Promise.resolve({ available: true })) };
+    const store = makeFakeStore({ citations: [CITE_A, CITE_B], visibleCitations: [CITE_A, CITE_B] });
+
+    const { el } = createLibraryView({ store, analyser });
+
+    const analyseButtons = [...el.querySelectorAll('.assist-cite-card button')].filter(b =>
+      /Analyse/.test(b.textContent)
+    );
+    expect(analyseButtons).toHaveLength(2);
+  });
+
+  test('renders NO "Analyse with AI" button when no analyser is provided (AI off)', () => {
+    const store = makeFakeStore({ citations: [CITE_A], visibleCitations: [CITE_A] });
+
+    const { el } = createLibraryView({ store });
+
+    const analyseButtons = [...el.querySelectorAll('.assist-cite-card button')].filter(b =>
+      /Analyse/.test(b.textContent)
+    );
+    expect(analyseButtons).toHaveLength(0);
   });
 
   test('verifies a citation that first appears via a later store emit', () => {
