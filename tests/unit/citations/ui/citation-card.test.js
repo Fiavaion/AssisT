@@ -292,4 +292,66 @@ describe('createCitationCard()', () => {
     expect(() => fireMousedown(btn)).not.toThrow();
     expect(onInsert).not.toHaveBeenCalled();
   });
+
+  // ── Claim Sentinel badge ───────────────────────────────────────────────────
+
+  test('no sentinel badge when sentinel option is not provided (AI off)', () => {
+    const card = createCitationCard(COMPLETE);
+    expect(card.el.querySelector('.assist-cite-sentinel')).toBeNull();
+  });
+
+  test('sentinel badge is mounted in badgesEl when sentinel is provided', () => {
+    const sentinel = { verify: jest.fn().mockReturnValue(new Promise(() => {})) };
+    const card = createCitationCard(COMPLETE, { sentinel });
+    expect(card.el.querySelector('.assist-cite-sentinel')).not.toBeNull();
+  });
+
+  test('badge starts as checking immediately after create (before verify resolves)', () => {
+    const sentinel = { verify: jest.fn().mockReturnValue(new Promise(() => {})) };
+    const card = createCitationCard(COMPLETE, { sentinel });
+    const badge = card.el.querySelector('.assist-cite-sentinel');
+    const word = badge.querySelector('.assist-cite-sentinel__word');
+    expect(word.textContent).toBe('Checking…');
+  });
+
+  test('badge moves to supported when verifier returns verified', async () => {
+    const sentinel = { verify: jest.fn().mockResolvedValue({ status: 'verified', details: {} }) };
+    const card = createCitationCard(COMPLETE, { sentinel });
+    await new Promise(r => setTimeout(r, 0));
+    const word = card.el.querySelector('.assist-cite-sentinel__word');
+    expect(word.textContent).toBe('Source supports this');
+  });
+
+  test('badge moves to unsupported when verifier returns flagged', async () => {
+    const sentinel = { verify: jest.fn().mockResolvedValue({ status: 'flagged', details: {} }) };
+    const card = createCitationCard(COMPLETE, { sentinel });
+    await new Promise(r => setTimeout(r, 0));
+    const word = card.el.querySelector('.assist-cite-sentinel__word');
+    expect(word.textContent).toBe('Source may not support this');
+  });
+
+  test('badge reverts to unchecked when verifier returns unverifiable', async () => {
+    const sentinel = {
+      verify: jest.fn().mockResolvedValue({ status: 'unverifiable', details: {} }),
+    };
+    const card = createCitationCard(COMPLETE, { sentinel });
+    await new Promise(r => setTimeout(r, 0));
+    const word = card.el.querySelector('.assist-cite-sentinel__word');
+    expect(word.textContent).toBe('Not checked');
+  });
+
+  test('sentinel.verify is called with the normalised citation on create', () => {
+    const sentinel = { verify: jest.fn().mockReturnValue(new Promise(() => {})) };
+    createCitationCard(COMPLETE, { sentinel });
+    expect(sentinel.verify).toHaveBeenCalledTimes(1);
+    expect(sentinel.verify).toHaveBeenCalledWith(expect.objectContaining({ id: 'abc-123' }));
+  });
+
+  test('update() re-triggers sentinel verification', async () => {
+    const sentinel = { verify: jest.fn().mockResolvedValue({ status: 'verified', details: {} }) };
+    const card = createCitationCard(COMPLETE, { sentinel });
+    await new Promise(r => setTimeout(r, 0));
+    card.update({ ...COMPLETE, title: 'Updated Title' }, { sentinel });
+    expect(sentinel.verify).toHaveBeenCalledTimes(2);
+  });
 });

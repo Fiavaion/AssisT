@@ -22,6 +22,24 @@ import { assessCitation } from '../reassurance-engine.js';
 import { parseAuthor } from '../citation-styles/shared.js';
 import { extractYear } from '../citation-model.js';
 import { attachAccessibleHandler } from '../../../utils/event-handlers.js';
+import { createClaimSentinelBadge } from './claim-sentinel-badge.js';
+
+// ── Sentinel helpers ──────────────────────────────────────────────────────────
+
+/**
+ * Map a sentinel verifier status to the badge's state vocabulary.
+ * @param {string} status - 'verified' | 'flagged' | 'unverifiable'
+ * @returns {string} badge state
+ */
+function sentinelStatusToBadgeState(status) {
+  if (status === 'verified') {
+    return 'supported';
+  }
+  if (status === 'flagged') {
+    return 'unsupported';
+  }
+  return 'unchecked';
+}
 
 // ── Chip configuration ────────────────────────────────────────────────────────
 
@@ -142,7 +160,7 @@ export function createCitationCard(citation, options = {}) {
   refEl.textContent = formatReference(c, opts.style);
   el.appendChild(refEl);
 
-  // Badges row — reassurance chip
+  // Badges row — reassurance chip + optional AI Claim Sentinel badge
   const badgesEl = document.createElement('div');
   badgesEl.className = 'assist-cite-card__badges';
 
@@ -164,7 +182,33 @@ export function createCitationCard(citation, options = {}) {
   chip.appendChild(wordEl);
 
   badgesEl.appendChild(chip);
+
+  // Sentinel badge — only when a sentinel orchestrator is provided (i.e. AI is available).
+  // When AI is off opts.sentinel is absent and no DOM node is created (no-stub guarantee).
+  const sentinelBadge = createClaimSentinelBadge({ available: !!opts.sentinel });
+  if (sentinelBadge.el) {
+    badgesEl.appendChild(sentinelBadge.el);
+  }
+
   el.appendChild(badgesEl);
+
+  /**
+   * Kick off async sentinel verification for the current citation `c`.
+   * Sets the badge to 'checking' immediately, then resolves to the correct state.
+   * No-op when no sentinel is configured.
+   */
+  function triggerSentinel() {
+    if (!opts.sentinel || !sentinelBadge.el) {
+      return;
+    }
+    sentinelBadge.setState('checking');
+    opts.sentinel
+      .verify(c)
+      .then(result => sentinelBadge.setState(sentinelStatusToBadgeState(result.status)))
+      .catch(() => sentinelBadge.setState('unchecked'));
+  }
+
+  triggerSentinel();
 
   // Actions row — only render buttons whose callbacks were provided
   const actionsEl = document.createElement('div');
@@ -216,6 +260,9 @@ export function createCitationCard(citation, options = {}) {
     // Patch the reassurance chip in place.
     const next = assessCitation(c);
     applyChip(chip, next.level);
+
+    // Re-run sentinel verification with the updated citation.
+    triggerSentinel();
 
     // Rewire any buttons whose callbacks changed.
     for (const [key, label, extraClasses] of [
