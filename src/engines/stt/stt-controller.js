@@ -100,6 +100,10 @@ export class STTController {
     this.onInterimResult = options.onInterimResult || (() => {});
     this.onCommandExecuted = options.onCommandExecuted || (() => {}); // Callback for voice commands
     this.onPunctuationAdded = options.onPunctuationAdded || (() => {}); // Callback for auto-punctuation
+    // Citation voice-capture hook. Given a final transcript, returns true if it was a citation
+    // trigger phrase (e.g. "cite this") that it consumed — in which case the phrase is NOT inserted
+    // as dictated text. Default no-op so STT behaves identically when citation capture is unwired.
+    this.onCitationTrigger = options.onCitationTrigger || (() => false);
     this.onConfidenceUpdate = options.onConfidenceUpdate || (() => {}); // Callback for confidence feedback
     this.onLowConfidence = options.onLowConfidence || (() => {}); // Callback for low confidence warning
     this.onStatsUpdate = options.onStatsUpdate || (() => {}); // Callback for session stats update
@@ -354,6 +358,12 @@ export class STTController {
           }
           return;
         }
+      }
+
+      // Citation voice-capture: a trigger phrase snapshots a draft and must NOT be inserted as
+      // dictated text. If the hook consumes it, stop here.
+      if (this.onCitationTrigger(finalTranscript)) {
+        return;
       }
 
       // No command detected - process as regular text

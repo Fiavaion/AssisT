@@ -3,7 +3,11 @@
  * deterministic (no chrome, no AI).
  */
 
-import { assessCitation, LEVELS } from '../../../src/features/citations/reassurance-engine.js';
+import {
+  assessCitation,
+  LEVELS,
+  FIELDS,
+} from '../../../src/features/citations/reassurance-engine.js';
 
 const base = {
   type: 'website',
@@ -25,6 +29,18 @@ describe('reassurance-engine', () => {
     const r = assessCitation({ ...base, title: '' });
     expect(r.level).toBe(LEVELS.RED);
     expect(r.reasons.some(x => /title/i.test(x.message))).toBe(true);
+  });
+
+  it('tags every reason with the field it concerns (for deep-linking a fix)', () => {
+    // Green carries the positive "none" field.
+    expect(assessCitation(base).reasons[0].field).toBe(FIELDS.NONE);
+    // Each problem reason carries a machine-readable field, never undefined.
+    const messy = assessCitation({ type: 'website', title: '', authors: ['Anon.'], publicationDate: '', url: '' });
+    expect(messy.reasons.every(r => Object.values(FIELDS).includes(r.field))).toBe(true);
+    expect(messy.reasons.find(r => r.field === FIELDS.TITLE)).toBeTruthy();
+    // A wrong year is tagged to the year field so a "Fix the year" link can target it.
+    const badYear = assessCitation({ ...base, publicationDate: '3000' });
+    expect(badYear.reasons.find(r => r.field === FIELDS.YEAR)).toBeTruthy();
   });
 
   it('red for an implausible 4-digit year', () => {

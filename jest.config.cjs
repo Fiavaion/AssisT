@@ -69,7 +69,14 @@ module.exports = {
   // Ignore patterns
   testPathIgnorePatterns: [
     '/node_modules/',
-    '/Output/'
+    '/Output/',
+    '/.claude/'
+  ],
+
+  // Keep jest-haste-map out of agent worktrees under .claude/ — they hold duplicate copies of
+  // manual mocks (tests/__mocks__/styleMock.js) and configs that otherwise collide in the map.
+  modulePathIgnorePatterns: [
+    '<rootDir>/.claude/'
   ],
 
   // Verbose output for debugging

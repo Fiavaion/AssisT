@@ -1955,7 +1955,7 @@ class PopupController {
 
       if (citationEnabled && citationOptionsContainer) {
         // Set initial state from settings
-        citationEnabled.checked = this.settings.citation?.enabled !== false; // Default to true
+        citationEnabled.checked = this.settings.citation?.enabled === true; // Opt-in: default OFF
 
         // Initial visibility
         if (citationEnabled.checked) {

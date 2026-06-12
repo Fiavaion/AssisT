@@ -161,6 +161,49 @@ describe('STTController', () => {
       expect(controller.onResult).toBe(onResult);
       expect(controller.onError).toBe(onError);
     });
+
+    it('defaults onCitationTrigger to a no-op that never suppresses', () => {
+      controller = new STTController({});
+      expect(controller.onCitationTrigger('any words')).toBe(false);
+    });
+  });
+
+  // ==========================================
+  // Citation voice-capture suppression
+  // ==========================================
+  describe('Citation voice-capture trigger', () => {
+    /** Build a final-result event the way the Web Speech API delivers one. */
+    function finalEvent(text) {
+      const alt = { transcript: text, confidence: 0.9 };
+      const result = [alt];
+      result.isFinal = true;
+      return { resultIndex: 0, results: [result] };
+    }
+
+    it('suppresses insertion of a transcript the citation hook consumes', () => {
+      const onCitationTrigger = jest.fn().mockReturnValue(true);
+      controller = new STTController({ onCitationTrigger });
+      controller.targetElement = mockElement;
+      controller.isPaused = false;
+
+      controller.handleResult(finalEvent('cite this'));
+
+      expect(onCitationTrigger).toHaveBeenCalledWith('cite this');
+      // The trigger phrase must NOT be dictated into the document.
+      expect(mockElement.value).toBe('');
+    });
+
+    it('inserts the transcript as normal when the hook does not consume it', () => {
+      const onCitationTrigger = jest.fn().mockReturnValue(false);
+      controller = new STTController({ onCitationTrigger });
+      controller.targetElement = mockElement;
+      controller.isPaused = false;
+
+      controller.handleResult(finalEvent('the actual sentence'));
+
+      expect(onCitationTrigger).toHaveBeenCalledWith('the actual sentence');
+      expect(mockElement.value).toContain('actual sentence');
+    });
   });
 
   // ==========================================

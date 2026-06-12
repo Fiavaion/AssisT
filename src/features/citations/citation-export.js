@@ -13,7 +13,7 @@
 
 import { CitationStorage } from './citation-storage.js';
 import { formatBibliography } from './citation-styles/index.js';
-import { showSuccessToast, showErrorToast } from './citation-ui.js';
+import { showSuccessToast, showErrorToast } from './citation-toast.js';
 import { normalizeCitation, getBibTeXType, getRISType } from './citation-types.js';
 import { extractYear } from './citation-model.js';
 

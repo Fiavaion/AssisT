@@ -1,0 +1,85 @@
+/**
+ * @jest-environment jsdom
+ *
+ * Unit tests for ui/citation-library-overlay.js — LibraryView mounted in the overlay, wired to a
+ * store + the wizard.
+ */
+
+import { openCitationLibrary } from '../../../../src/features/citations/ui/citation-library-overlay.js';
+
+function fireMousedown(el) {
+  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+}
+
+/** A minimal store implementing the contract the view + overlay use. */
+function fakeStore(citations = []) {
+  let subscriber = null;
+  const state = { citations, projects: [], filter: '', activeProjectId: null, style: 'harvard', loading: false };
+  return {
+    _emit() { if (subscriber) subscriber({ ...state }); },
+    subscribe(fn) { subscriber = fn; return () => { subscriber = null; }; },
+    getState() { return { ...state }; },
+    getVisibleCitations() { return [...state.citations]; },
+    setFilter: jest.fn(),
+    setStyle: jest.fn(),
+    add: jest.fn(),
+    update: jest.fn(),
+    remove: jest.fn(),
+  };
+}
+
+const CITATION = {
+  id: 'c1',
+  title: 'A Library Source',
+  authors: ['Doe, Jane'],
+  publicationDate: '2019',
+  url: 'https://example.com/lib',
+  type: 'website',
+};
+
+afterEach(() => {
+  document.querySelectorAll('.assist-cite-overlay-backdrop').forEach(el => el.remove());
+  jest.restoreAllMocks();
+});
+
+describe('openCitationLibrary()', () => {
+  test('mounts the library view inside an overlay labelled "Your citations"', () => {
+    openCitationLibrary({ store: fakeStore([CITATION]) });
+    const dialog = document.querySelector('.assist-cite-overlay-backdrop [role="dialog"]');
+    expect(dialog.getAttribute('aria-label')).toBe('Your citations');
+    expect(dialog.querySelector('.assist-cite-library')).toBeTruthy();
+    expect(dialog.querySelector('.assist-cite-card__title').textContent).toBe('A Library Source');
+  });
+
+  test('Insert copies the formatted reference to the clipboard and toasts', async () => {
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+
+    openCitationLibrary({ store: fakeStore([CITATION]) });
+    const insertBtn = [...document.querySelectorAll('.assist-cite-card__actions button')].find(
+      b => b.textContent === 'Insert'
+    );
+    fireMousedown(insertBtn);
+    await Promise.resolve();
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText.mock.calls[0][0]).toContain('Library Source'.split(' ')[1]);
+    expect(document.querySelector('.citation-toast-success')).toBeTruthy();
+  });
+
+  test('New citation opens the wizard overlay on top', () => {
+    openCitationLibrary({ store: fakeStore([]) });
+    const newBtn = [...document.querySelectorAll('.assist-cite-toolbar button')].find(
+      b => b.textContent === 'New citation'
+    );
+    fireMousedown(newBtn);
+    // A second overlay (the wizard) is now present.
+    expect(document.querySelectorAll('.assist-cite-overlay-backdrop')).toHaveLength(2);
+    expect(document.querySelector('.assist-cite-wizard')).toBeTruthy();
+  });
+
+  test('close() removes the overlay and destroys the view', () => {
+    const { close } = openCitationLibrary({ store: fakeStore([CITATION]) });
+    close();
+    expect(document.querySelector('.assist-cite-overlay-backdrop')).toBeNull();
+  });
+});

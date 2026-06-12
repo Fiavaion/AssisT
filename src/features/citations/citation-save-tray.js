@@ -73,6 +73,13 @@ function injectStyles() {
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    .citation-save-tray-status {
+      font-size: 12.5px;
+      margin-top: 2px;
+      color: #e5e7eb;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
     .citation-save-tray-actions {
       display: flex;
       gap: 6px;
@@ -164,8 +171,12 @@ function buildShell(icon) {
   actions.className = 'citation-save-tray-actions';
   tray.appendChild(actions);
 
-  return { tray, textWrap, actions };
+  return { tray, textWrap, actions, iconEl };
 }
+
+/** Icon + colour per reassurance level (rendered on the dark tray surface). */
+const LEVEL_ICON = { green: '✓', amber: '!', red: '✕' };
+const LEVEL_COLOR = { green: '#4ade80', amber: '#fbbf24', red: '#f87171' };
 
 function mount(tray, duration) {
   document.body.appendChild(tray);
@@ -177,23 +188,43 @@ function mount(tray, duration) {
 }
 
 /**
- * Show the "saved" tray with Undo + Edit actions.
+ * Show the "saved" tray with Undo + Edit/Fix actions and an optional reassurance verdict.
  * @param {Object} opts
  * @param {string} opts.title - citation title (shown, truncated by CSS)
  * @param {string} opts.projectName - destination project/library name
+ * @param {'green'|'amber'|'red'} [opts.level='green'] - reassurance level (sets the icon + colour)
+ * @param {string} [opts.statusMessage] - plain-language verdict line ("Looks complete", "Add a year")
  * @param {Function} [opts.onUndo] - called when the user clicks Undo
- * @param {Function} [opts.onEdit] - called when the user clicks Edit
+ * @param {Function} [opts.onEdit] - called when the user clicks the edit/fix action
+ * @param {string} [opts.editLabel='Edit'] - label for the edit action (e.g. "Fix")
  * @param {number} [opts.duration=6000] - auto-dismiss delay (ms); 0 keeps it open
  */
 export function showSaveTray(opts = {}) {
-  const { title = '', projectName = 'Library', onUndo, onEdit, duration = 6000 } = opts;
+  const {
+    title = '',
+    projectName = 'Library',
+    level = 'green',
+    statusMessage = '',
+    onUndo,
+    onEdit,
+    editLabel = 'Edit',
+    duration = 6000,
+  } = opts;
   clearActive();
-  const { tray, textWrap, actions } = buildShell('✓');
+  const { tray, textWrap, actions, iconEl } = buildShell(LEVEL_ICON[level] || '✓');
+  iconEl.style.color = LEVEL_COLOR[level] || '';
 
   const titleEl = document.createElement('div');
   titleEl.className = 'citation-save-tray-title';
   titleEl.textContent = `Saved to ${projectName}`;
   textWrap.appendChild(titleEl);
+
+  if (statusMessage) {
+    const statusEl = document.createElement('div');
+    statusEl.className = 'citation-save-tray-status';
+    statusEl.textContent = statusMessage;
+    textWrap.appendChild(statusEl);
+  }
 
   if (title) {
     const subEl = document.createElement('div');
@@ -204,7 +235,7 @@ export function showSaveTray(opts = {}) {
 
   if (typeof onEdit === 'function') {
     actions.appendChild(
-      makeButton('Edit', 'Edit this citation', () => {
+      makeButton(editLabel, `${editLabel} this citation`, () => {
         clearActive();
         onEdit();
       })

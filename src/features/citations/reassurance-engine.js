@@ -15,6 +15,20 @@ import { extractYear } from './citation-model.js';
 
 export const LEVELS = Object.freeze({ GREEN: 'green', AMBER: 'amber', RED: 'red' });
 
+/**
+ * The field each reason concerns, so a UI can deep-link a "Fix this" action to the right
+ * capture/edit step without parsing the prose message. `none` is the positive (green) verdict.
+ * @enum {string}
+ */
+export const FIELDS = Object.freeze({
+  TITLE: 'title',
+  AUTHOR: 'author',
+  YEAR: 'year',
+  LINK: 'link',
+  CONTAINER: 'container',
+  NONE: 'none',
+});
+
 const RANK = { green: 0, amber: 1, red: 2 };
 
 /** Earliest plausible publication year (printing press era) — guards against typos like "21". */
@@ -46,21 +60,25 @@ function looksMalformed(author) {
 export function assessCitation(citation) {
   const c = normalizeCitation(citation) || {};
   const issues = [];
-  const add = (level, message) => issues.push({ level, message });
+  const add = (level, field, message) => issues.push({ level, field, message });
 
   // Title — the one truly required field.
   if (!c.title || !c.title.trim()) {
-    add(LEVELS.RED, 'Missing the title.');
+    add(LEVELS.RED, FIELDS.TITLE, 'Missing the title.');
   }
 
   // Authors.
   const authors = Array.isArray(c.authors) ? c.authors : [];
   if (authors.length === 0 || authors.every(a => /^anon/i.test(String(a).trim()))) {
-    add(LEVELS.AMBER, 'No author listed — it will read as “Anon.”.');
+    add(LEVELS.AMBER, FIELDS.AUTHOR, 'No author listed — it will read as “Anon.”.');
   } else {
     const bad = authors.find(looksMalformed);
     if (bad) {
-      add(LEVELS.AMBER, `An author entry looks off: “${bad}”. Check it’s just a name.`);
+      add(
+        LEVELS.AMBER,
+        FIELDS.AUTHOR,
+        `An author entry looks off: “${bad}”. Check it’s just a name.`
+      );
     }
   }
 
@@ -69,31 +87,35 @@ export function assessCitation(citation) {
   const pubRaw = String(c.publicationDate || '').trim();
   const pubYear = extractYear(pubRaw);
   if (pubRaw && !pubYear) {
-    add(LEVELS.AMBER, `Couldn’t read a year from the date “${pubRaw}”.`);
+    add(LEVELS.AMBER, FIELDS.YEAR, `Couldn’t read a year from the date “${pubRaw}”.`);
   }
   const year = Number(pubYear || extractYear(c.accessDate));
   const nextYear = new Date().getFullYear() + 1;
   if (!year) {
-    add(LEVELS.AMBER, 'No publication year — add one if you can find it.');
+    add(LEVELS.AMBER, FIELDS.YEAR, 'No publication year — add one if you can find it.');
   } else if (year < MIN_YEAR || year > nextYear) {
-    add(LEVELS.RED, `The year ${year} looks wrong.`);
+    add(LEVELS.RED, FIELDS.YEAR, `The year ${year} looks wrong.`);
   }
 
   // Locatability — a reader needs a way to find the source.
   if (!String(c.doi || '').trim() && !String(c.url || '').trim()) {
-    add(LEVELS.AMBER, 'No link or DOI, so the source can’t be located.');
+    add(LEVELS.AMBER, FIELDS.LINK, 'No link or DOI, so the source can’t be located.');
   }
 
   // Journal articles need a container title.
   if (c.type === 'journal' && !String(c.siteName || '').trim()) {
-    add(LEVELS.AMBER, 'No journal name for this article.');
+    add(LEVELS.AMBER, FIELDS.CONTAINER, 'No journal name for this article.');
   }
 
   if (issues.length === 0) {
     return {
       level: LEVELS.GREEN,
       reasons: [
-        { level: LEVELS.GREEN, message: 'Looks complete — title, author and year are all there.' },
+        {
+          level: LEVELS.GREEN,
+          field: FIELDS.NONE,
+          message: 'Looks complete — title, author and year are all there.',
+        },
       ],
     };
   }
@@ -105,4 +127,4 @@ export function assessCitation(citation) {
   return { level, reasons: issues };
 }
 
-export default { LEVELS, assessCitation };
+export default { LEVELS, FIELDS, assessCitation };
