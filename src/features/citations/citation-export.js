@@ -12,6 +12,7 @@
  */
 
 import { CitationStorageRPC as CitationStorage } from './citation-rpc.js';
+import { exportAsCSL, importFromCSL } from './citation-csl-io.js';
 import { formatBibliography } from './citation-styles/index.js';
 import { showSuccessToast, showErrorToast } from './citation-toast.js';
 import { normalizeCitation, getBibTeXType, getRISType } from './citation-types.js';
@@ -575,7 +576,7 @@ function downloadFile(content, filename, mimeType) {
 
 /**
  * Export all citations to a file
- * @param {string} format - Export format (json, csv, bibtex, ris, txt, html)
+ * @param {string} format - Export format (json, csv, bibtex, ris, csl, txt)
  * @param {Array} citations - Optional specific citations (defaults to all)
  */
 async function exportCitations(format, citations = null) {
@@ -615,6 +616,13 @@ async function exportCitations(format, citations = null) {
         mimeType = 'application/x-research-info-systems';
         break;
 
+      case 'csl':
+      case 'csl-json':
+        content = exportAsCSL(data);
+        filename = 'citations.csl.json';
+        mimeType = 'application/vnd.citationstyles.csl+json';
+        break;
+
       case 'txt':
       case 'text':
         content = formatBibliography(data);
@@ -636,6 +644,37 @@ async function exportCitations(format, citations = null) {
 }
 
 /**
+ * Heuristic: does this parsed JSON look like CSL-JSON rather than AssisT's own export? CSL items
+ * carry distinctive capitalised identifiers (DOI/URL/ISBN/ISSN) and CSL-only fields (issued,
+ * container-title), and AssisT's own CSL export tags items with an `assist:extras` overflow key.
+ * AssisT's native shape uses lowercase doi/url/title and string authors, so it never matches.
+ * @param {*} data - parsed JSON: an array, a single item, or an { items: [...] } wrapper
+ * @returns {boolean}
+ */
+function looksLikeCSL(data) {
+  let first;
+  if (Array.isArray(data)) {
+    first = data[0];
+  } else if (data && Array.isArray(data.items)) {
+    first = data.items[0];
+  } else if (data && typeof data === 'object' && !data.citations) {
+    first = data;
+  }
+  if (!first || typeof first !== 'object') {
+    return false;
+  }
+  return (
+    'DOI' in first ||
+    'URL' in first ||
+    'ISBN' in first ||
+    'ISSN' in first ||
+    'issued' in first ||
+    'container-title' in first ||
+    'assist:extras' in first
+  );
+}
+
+/**
  * Import citations from a file
  * @param {File} file - File to import
  * @returns {Promise<number>} Number of imported citations
@@ -650,19 +689,28 @@ async function importCitations(file) {
       citations = parseRIS(content);
     } else if (filename.endsWith('.bib') || filename.endsWith('.bibtex')) {
       citations = parseBibTeX(content);
+    } else if (filename.endsWith('.csl') || filename.endsWith('.csl.json')) {
+      citations = importFromCSL(content);
     } else if (filename.endsWith('.json')) {
       const data = JSON.parse(content);
-      citations = data.citations || data;
-      // Clean up imported citations - remove internal IDs that may conflict
-      citations = citations.map(c => {
-        const cleaned = { ...c };
-        delete cleaned._exportedId;
-        delete cleaned.id;
-        cleaned.createdAt = Date.now();
-        return cleaned;
-      });
+      // A .json file may be AssisT's own export or a CSL-JSON file. CSL items use distinctive
+      // capitalised keys (DOI/URL/ISBN) and CSL-only fields (issued, container-title), so sniff the
+      // first item and route CSL through the adapter; otherwise treat it as the native shape.
+      if (looksLikeCSL(data)) {
+        citations = importFromCSL(content);
+      } else {
+        citations = data.citations || data;
+        // Clean up imported citations - remove internal IDs that may conflict
+        citations = citations.map(c => {
+          const cleaned = { ...c };
+          delete cleaned._exportedId;
+          delete cleaned.id;
+          cleaned.createdAt = Date.now();
+          return cleaned;
+        });
+      }
     } else {
-      throw new Error('Unsupported file format. Please use .ris, .bib, or .json files.');
+      throw new Error('Unsupported file format. Please use .ris, .bib, .csl, or .json files.');
     }
 
     // Save imported citations
@@ -764,6 +812,7 @@ export {
   exportAsRIS,
   parseRIS,
   parseBibTeX,
+  looksLikeCSL,
   exportCitations,
   importCitations,
   createBackup,

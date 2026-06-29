@@ -9,6 +9,7 @@ import {
   exportAsRIS,
   parseRIS,
   parseBibTeX,
+  looksLikeCSL,
 } from '../../../src/features/citations/citation-export.js';
 
 // Mock citation data
@@ -356,5 +357,33 @@ ER  - `;
       expect(exported).toContain('title = {');
       expect(exported).toContain(mockCitations[0].title);
     });
+  });
+});
+
+describe('looksLikeCSL (CSL-vs-native import routing)', () => {
+  it('detects a bare CSL array by capitalised keys / CSL-only fields', () => {
+    expect(looksLikeCSL([{ type: 'article-journal', title: 'X', DOI: '10.1/x' }])).toBe(true);
+    expect(looksLikeCSL([{ type: 'webpage', title: 'X', URL: 'https://x' }])).toBe(true);
+    expect(looksLikeCSL([{ type: 'book', title: 'X', issued: { 'date-parts': [[2020]] } }])).toBe(
+      true
+    );
+  });
+
+  it('detects a CSL { items: [...] } wrapper and a single CSL item', () => {
+    expect(looksLikeCSL({ items: [{ title: 'X', 'container-title': 'Journal' }] })).toBe(true);
+    expect(looksLikeCSL({ title: 'X', 'assist:extras': { type: 'journal' } })).toBe(true);
+  });
+
+  it("does NOT match AssisT's native shape (lowercase doi/url, string authors)", () => {
+    expect(looksLikeCSL([{ title: 'X', url: 'https://x', doi: '10.1/x', authors: ['Smith, J.'] }])).toBe(
+      false
+    );
+    expect(looksLikeCSL({ citations: [{ title: 'X', url: 'https://x' }] })).toBe(false);
+  });
+
+  it('is false for empty / non-object input', () => {
+    expect(looksLikeCSL([])).toBe(false);
+    expect(looksLikeCSL(null)).toBe(false);
+    expect(looksLikeCSL('nope')).toBe(false);
   });
 });
