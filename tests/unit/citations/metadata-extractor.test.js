@@ -73,3 +73,45 @@ describe('title fallback (never empty)', () => {
     expect(merged.title).toBe('Untitled page');
   });
 });
+
+describe('HTML entity decoding in merged text fields', () => {
+  test("decodes numeric character references in a JSON-LD title (the &#x27; leak)", () => {
+    const merged = mergeMetadata(
+      { jsonLD: { headline: "Spain crash &#x27;devastating&#x27;" } },
+      'https://news.example.com/x'
+    );
+    expect(merged.title).toBe("Spain crash 'devastating'");
+  });
+
+  test('decodes named references in authors and publisher', () => {
+    const merged = mergeMetadata(
+      {
+        jsonLD: {
+          headline: 'Tom &amp; Jerry',
+          author: 'Smith &amp; Jones',
+          publisher: { name: 'Faber &amp; Faber' },
+        },
+      },
+      'https://example.org/a'
+    );
+    expect(merged.title).toBe('Tom & Jerry');
+    expect(merged.authors).toContain('Smith & Jones');
+    expect(merged.publisher).toBe('Faber & Faber');
+  });
+
+  test('leaves a literal ampersand (not an entity) untouched', () => {
+    const merged = mergeMetadata(
+      { jsonLD: { headline: 'Marks & Spencer report' } },
+      'https://example.org/b'
+    );
+    expect(merged.title).toBe('Marks & Spencer report');
+  });
+
+  test('leaves plain text with no entities unchanged (fast path)', () => {
+    const merged = mergeMetadata(
+      { jsonLD: { headline: 'A perfectly ordinary title' } },
+      'https://example.org/c'
+    );
+    expect(merged.title).toBe('A perfectly ordinary title');
+  });
+});

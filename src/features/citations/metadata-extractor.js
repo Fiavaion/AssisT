@@ -323,9 +323,11 @@ export function mergeMetadata(metadata, url = window.location.href) {
   for (const source of authorSources) {
     if (source) {
       if (Array.isArray(source)) {
-        citation.authors = source.map(a => (typeof a === 'object' ? a.name : a));
+        citation.authors = source.map(a => decodeEntities(typeof a === 'object' ? a.name : a));
       } else if (typeof source === 'string') {
-        citation.authors = parseAuthorString(source);
+        // Decode BEFORE parsing — an entity like &amp; contains a ';' that would otherwise be
+        // mistaken for an author separator.
+        citation.authors = parseAuthorString(decodeEntities(source));
       }
       break;
     }
@@ -383,7 +385,37 @@ export function mergeMetadata(metadata, url = window.location.href) {
     citation.type = 'journal';
   }
 
+  // Decode HTML character references in the human-readable text fields. Some sources — notably
+  // JSON-LD, whose <script> text is NOT HTML-decoded by the parser — deliver entity-encoded values,
+  // so without this a raw "&#x27;" leaks into a title. URL and date are left untouched.
+  citation.title = decodeEntities(citation.title);
+  citation.publisher = decodeEntities(citation.publisher);
+  citation.siteName = decodeEntities(citation.siteName);
+  // authors are decoded at parse time above (entity ';' must not be read as a separator).
+
   return citation;
+}
+
+/**
+ * Decode HTML character references (e.g. `&#x27;` `&amp;` `&quot;`) in a text value.
+ *
+ * Safe by construction: a <textarea>'s content model is RCDATA, so setting its innerHTML parses only
+ * character references (and `</textarea>`) — no markup or script is created or executed — and we read
+ * back the decoded text via `.value`. The element is never inserted into the document. A fast path
+ * skips values with no `&`, and it degrades to a no-op where there is no document (e.g. tests/SW).
+ * @param {string} value
+ * @returns {string}
+ */
+function decodeEntities(value) {
+  if (typeof value !== 'string' || value.indexOf('&') === -1) {
+    return value;
+  }
+  if (typeof document === 'undefined') {
+    return value;
+  }
+  const el = document.createElement('textarea');
+  el.innerHTML = value;
+  return el.value;
 }
 
 /**
