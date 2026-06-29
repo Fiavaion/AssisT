@@ -64,6 +64,8 @@ export default defineConfig({
         // Shared offscreen document (stable extension-origin DOM context): owns the canonical
         // citation Dexie DB and hosts WebLLM/WebGPU (lazy-loaded). One doc — Chrome allows only one.
         'assist-offscreen': 'src/pages/assist-offscreen/offscreen.html',
+        // Full-page citation library (Phase 2, behind the new-experience toggle).
+        'citation-library': 'src/pages/citation-library/library.html',
       },
     }
   },

@@ -160,7 +160,7 @@ export function createCitationStore() {
       const tokens = f.split(/\s+/).filter(Boolean);
       list = list.filter(c => {
         const hay =
-          `${c.title} ${(c.authors || []).join(' ')} ${c.siteName} ${c.publisher}`.toLowerCase();
+          `${c.title} ${(c.authors || []).join(' ')} ${c.siteName} ${c.publisher} ${(c.tags || []).join(' ')}`.toLowerCase();
         return tokens.every(t => hay.includes(t));
       });
     }

@@ -14,6 +14,7 @@ import {
   CitationMigrationRPC,
 } from './citation-rpc.js';
 import { showMigrationPrompt } from './ui/migration-prompt.js';
+import { isNewExperienceEnabled } from '../new-experience/new-experience.js';
 import { showSuccessToast, showErrorToast } from './citation-toast.js';
 import { enrichMetadataWithDOI } from './crossref-api.js';
 import { normalizeCitation } from './citation-types.js';
@@ -78,6 +79,12 @@ async function aiIsOn() {
  */
 export async function openLibrary() {
   await maybeOfferMigration();
+  // New-experience opt-in: open the full-page library in its own tab. Default OFF keeps the proven
+  // in-page overlay so 1.0 ships on the current UI (and the existing how-to videos stay accurate).
+  if (await isNewExperienceEnabled()) {
+    chrome.runtime.sendMessage({ type: 'OPEN_CITATION_LIBRARY' });
+    return;
+  }
   const aiOn = await aiIsOn();
   openCitationLibrary({
     store: getStore(),

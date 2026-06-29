@@ -93,6 +93,17 @@ describe('createCitationStore', () => {
     expect(store.getVisibleCitations().map(c => c.title)).toEqual(['P1']);
   });
 
+  it('the text filter also matches a tag (so a sidebar tag chip can filter)', async () => {
+    store = createCitationStore();
+    await store.init();
+    await store.add(makeData({ title: 'Has tag', tags: ['neuroscience'] }));
+    await store.add(makeData({ title: 'No tag', tags: [] }));
+
+    store.setFilter('neuroscience');
+    const vis = store.getVisibleCitations();
+    expect(vis.map(c => c.title)).toEqual(['Has tag']);
+  });
+
   it('subscribe returns a working unsubscribe', async () => {
     store = createCitationStore();
     await store.init();

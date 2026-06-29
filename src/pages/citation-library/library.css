@@ -1,0 +1,165 @@
+/*
+ * Full-page citation library — page chrome only.
+ *
+ * The citation components (cards, list, switcher, wizard) bring their own styles via
+ * injectCitationStyles(); this file styles the page shell: header, sidebar rail, and main column.
+ * Colours mirror the citation design tokens and meet WCAG 2.2 AA contrast; layout wraps freely so
+ * Text-Spacing (SC 1.4.12) never clips, and forced-colors / reduced-motion are honoured.
+ */
+
+:root {
+  --lib-surface: #ffffff;
+  --lib-sunken: #f3f4f6;
+  --lib-text: #1f2937;
+  --lib-border: #d1d5db;
+  --lib-accent: #2563eb;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--lib-sunken);
+  color: var(--lib-text);
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  line-height: 1.6;
+}
+
+/* Skip link — visible on focus only. */
+.assist-lib-skip {
+  position: absolute;
+  left: 8px;
+  top: -48px;
+  z-index: 10;
+  padding: 8px 14px;
+  background: var(--lib-surface);
+  color: var(--lib-accent);
+  border: 2px solid var(--lib-accent);
+  border-radius: 6px;
+  text-decoration: none;
+  transition: top 0.15s ease;
+}
+.assist-lib-skip:focus {
+  top: 8px;
+}
+
+.assist-lib-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  background: var(--lib-surface);
+  border-bottom: 1px solid var(--lib-border);
+}
+.assist-lib-header__title {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.assist-lib-header__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.assist-lib-header__export {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.assist-lib-layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px 20px;
+  max-width: 1100px;
+}
+
+.assist-lib-sidebar {
+  flex: 0 0 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  background: var(--lib-surface);
+  border: 1px solid var(--lib-border);
+  border-radius: 10px;
+}
+.assist-lib-sidebar__heading {
+  margin: 12px 0 4px;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #4b5563;
+}
+.assist-lib-sidebar__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.assist-lib-sidebar__tags {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.assist-lib-sidebar__all,
+.assist-lib-sidebar__item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  min-height: 36px;
+  background: transparent;
+  color: var(--lib-text);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font: inherit;
+  cursor: pointer;
+}
+.assist-lib-sidebar__all:hover,
+.assist-lib-sidebar__item:hover,
+.assist-lib-sidebar__tag:hover {
+  background: var(--lib-sunken);
+}
+.assist-lib-sidebar__tag {
+  cursor: pointer;
+}
+
+.assist-lib-main {
+  flex: 1 1 420px;
+  min-width: 0;
+}
+.assist-lib-main:focus {
+  outline: none;
+}
+
+/* Reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+  .assist-lib-skip {
+    transition: none;
+  }
+}
+
+/* Forced colors / high contrast — keep visible borders + system colors. */
+@media (forced-colors: active) {
+  .assist-lib-header,
+  .assist-lib-sidebar {
+    border-color: CanvasText;
+  }
+  .assist-lib-sidebar__all,
+  .assist-lib-sidebar__item {
+    border: 1px solid CanvasText;
+  }
+}

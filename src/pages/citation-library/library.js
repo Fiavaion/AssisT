@@ -1,0 +1,207 @@
+/**
+ * Full-page citation library (Phase 2).
+ *
+ * A standalone extension-origin page (opened in its own tab) that hosts the whole citation library:
+ * the tested M6 library view (search, style switcher, cards, AI affordances) plus a collections/tags
+ * sidebar and a header with import / export / dedupe. It reads and writes through the same store +
+ * RPC client as the in-page overlay, so every context shares the one canonical offscreen-owned DB.
+ *
+ * Ships behind the new-experience toggle: the popup/overlay only routes here when the user has opted
+ * in (see citation-integration.openLibrary).
+ */
+
+import { createCitationStore } from '../../features/citations/citation-store.js';
+import { createLibraryView } from '../../features/citations/ui/library-view.js';
+import { showCitationWizard } from '../../features/citations/ui/citation-wizard-modal.js';
+import { showSuccessToast, showErrorToast } from '../../features/citations/citation-toast.js';
+import { formatReference } from '../../features/citations/citation-styles/index.js';
+import { injectCitationStyles } from '../../features/citations/ui/citation-styles.js';
+import { exportCitations, importCitations } from '../../features/citations/citation-export.js';
+import { findDuplicateGroups, dedupeCitations } from '../../features/citations/citation-dedupe.js';
+import { getAIMode } from '../../features/shared/ai-feature-client.js';
+import { createCitationSentinel } from '../../features/citations/sentinel/claim-sentinel.js';
+import { analyseCitation } from '../../features/citations/citation-ai-analyser.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { createLibrarySidebar } from './library-sidebar.js';
+
+/** Whether AI is switched on (gates the sentinel + analyser, exactly like the overlay). */
+async function aiIsOn() {
+  try {
+    const mode = await getAIMode('citationAnalyzer');
+    return !(mode && mode.isOff);
+  } catch {
+    return false;
+  }
+}
+
+/** Build the header (title + import / export / dedupe), wiring each action to the store. */
+function buildHeader(store) {
+  const header = document.getElementById('assist-lib-header');
+  header.classList.add('assist-cite-root');
+
+  const title = document.createElement('h1');
+  title.className = 'assist-lib-header__title';
+  title.textContent = 'Your citation library';
+  header.appendChild(title);
+
+  const actions = document.createElement('div');
+  actions.className = 'assist-lib-header__actions';
+  header.appendChild(actions);
+
+  // Import (hidden file input + a labelled button).
+  const fileInput = document.createElement('input');
+  fileInput.type = 'file';
+  fileInput.accept = '.ris,.bib,.bibtex,.json,.csl';
+  fileInput.className = 'assist-cite-sr-only';
+  fileInput.id = 'assist-lib-import-input';
+  fileInput.setAttribute('aria-label', 'Import citations from a .ris, .bib, .csl or .json file');
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) {
+      return;
+    }
+    try {
+      const n = await importCitations(file);
+      await store.refresh();
+      showSuccessToast(`Imported ${n} citation${n === 1 ? '' : 's'}`, 3000);
+    } catch (err) {
+      showErrorToast(`Import failed: ${err?.message || 'unknown error'}`, 4000);
+    } finally {
+      fileInput.value = '';
+    }
+  });
+  const importBtn = document.createElement('button');
+  importBtn.type = 'button';
+  importBtn.className = 'assist-cite-btn';
+  importBtn.textContent = 'Import…';
+  attachAccessibleHandler(importBtn, 'Import citations', () => fileInput.click());
+  actions.appendChild(importBtn);
+  actions.appendChild(fileInput);
+
+  // Export — a labelled format menu.
+  const exportLabel = document.createElement('label');
+  exportLabel.className = 'assist-lib-header__export';
+  const exportText = document.createElement('span');
+  exportText.textContent = 'Export as ';
+  const exportSelect = document.createElement('select');
+  exportSelect.className = 'assist-cite-btn';
+  exportSelect.setAttribute('aria-label', 'Export all citations as');
+  for (const [value, label] of [
+    ['', 'Choose format…'],
+    ['bibtex', 'BibTeX (.bib)'],
+    ['ris', 'RIS (.ris)'],
+    ['csl', 'CSL-JSON (.json)'],
+    ['csv', 'CSV (.csv)'],
+    ['json', 'AssisT JSON (.json)'],
+  ]) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = label;
+    exportSelect.appendChild(opt);
+  }
+  exportSelect.addEventListener('change', async () => {
+    const format = exportSelect.value;
+    if (!format) {
+      return;
+    }
+    await exportCitations(format, store.getState().citations);
+    exportSelect.value = '';
+  });
+  exportLabel.appendChild(exportText);
+  exportLabel.appendChild(exportSelect);
+  actions.appendChild(exportLabel);
+
+  // Dedupe.
+  const dedupeBtn = document.createElement('button');
+  dedupeBtn.type = 'button';
+  dedupeBtn.className = 'assist-cite-btn';
+  dedupeBtn.textContent = 'Remove duplicates';
+  attachAccessibleHandler(dedupeBtn, 'Remove duplicate citations', async () => {
+    const all = store.getState().citations;
+    const groups = findDuplicateGroups(all);
+    if (groups.length === 0) {
+      showSuccessToast('No duplicates found', 2500);
+      return;
+    }
+    const { removed } = dedupeCitations(all);
+    const ok = window.confirm(
+      `Found ${removed.length} duplicate citation${removed.length === 1 ? '' : 's'} across ` +
+        `${groups.length} group${groups.length === 1 ? '' : 's'}. Remove the duplicates, keeping ` +
+        `the first of each?`
+    );
+    if (!ok) {
+      return;
+    }
+    for (const c of removed) {
+      if (c.id !== undefined && c.id !== null) {
+        await store.remove(c.id);
+      }
+    }
+    showSuccessToast(`Removed ${removed.length} duplicate${removed.length === 1 ? '' : 's'}`, 3000);
+  });
+  actions.appendChild(dedupeBtn);
+}
+
+async function main() {
+  injectCitationStyles();
+
+  const store = createCitationStore();
+  await store.init();
+
+  buildHeader(store);
+
+  const aiAvailable = await aiIsOn();
+  const view = createLibraryView({
+    store,
+    sentinel: aiAvailable ? createCitationSentinel() : undefined,
+    analyser: aiAvailable ? { analyse: analyseCitation } : undefined,
+    onNewCitation: async () => {
+      const created = await showCitationWizard({});
+      if (created) {
+        await store.add(created);
+      }
+    },
+    onEditCitation: async citation => {
+      const edited = await showCitationWizard({ ...citation, _isEdit: true });
+      if (edited) {
+        await store.update(citation.id, edited);
+      }
+    },
+    onInsertCitation: async citation => {
+      // On a standalone page, "Insert" copies the formatted reference for pasting into a document.
+      try {
+        await navigator.clipboard.writeText(formatReference(citation, store.getState().style));
+        showSuccessToast('Citation copied — paste it into your work', 2500);
+      } catch {
+        showErrorToast('Could not copy the citation', 3000);
+      }
+    },
+  });
+
+  const sidebar = createLibrarySidebar({
+    onAll: () => {
+      store.setActiveProject(null);
+      store.setFilter('');
+    },
+    onProject: pid => store.setActiveProject(pid),
+    onTag: tag => store.setFilter(tag),
+  });
+  store.subscribe(snap => sidebar.update(snap));
+  sidebar.update(store.getState());
+
+  document.getElementById('assist-lib-sidebar-host').appendChild(sidebar.el);
+  const mainEl = document.getElementById('assist-lib-main');
+  const loading = document.getElementById('assist-lib-loading');
+  if (loading) {
+    loading.remove();
+  }
+  mainEl.appendChild(view.el);
+}
+
+main().catch(err => {
+  console.error('[citation-library] failed to start:', err);
+  const mainEl = document.getElementById('assist-lib-main');
+  if (mainEl) {
+    mainEl.textContent = 'Sorry — the citation library could not load. Please reopen it.';
+  }
+});
