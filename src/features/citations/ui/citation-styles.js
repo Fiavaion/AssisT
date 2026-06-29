@@ -331,11 +331,16 @@ export const CITATION_CSS = `
     border: 1px solid var(--ac-border-strong);
     border-radius: var(--ac-radius-sm);
     background: var(--ac-surface-raised);
+    /* Explicit colour + font so host-page button styles can't leak in (some sites set white
+       button text, which made these labels invisible on the light option background). */
+    color: var(--ac-text);
+    font: inherit;
     cursor: pointer;
   }
   .assist-cite-switcher__option[aria-checked="true"] {
     border-color: var(--ac-accent);
     background: #eff6ff;
+    color: var(--ac-text);
     box-shadow: inset 0 0 0 1px var(--ac-accent);
   }
   .assist-cite-switcher__preview {
@@ -476,6 +481,18 @@ export const CITATION_CSS = `
     }
     .assist-cite-switcher__option[aria-checked="true"] { outline: 2px solid Highlight; }
     .assist-cite-switcher__diff { color: Highlight; background: Canvas; }
+  }
+
+  /* First-run migration prompt */
+  .assist-cite-migration { max-width: 32rem; }
+  .assist-cite-migration__title { margin: 0 0 0.5rem; font-size: 1.15rem; }
+  .assist-cite-migration__intro { margin: 0 0 0.75rem; }
+  .assist-cite-migration__note { font-size: 0.9rem; opacity: 0.85; margin: 0.75rem 0 0; }
+  .assist-cite-migration__actions {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-top: 1rem;
   }
 `;
 

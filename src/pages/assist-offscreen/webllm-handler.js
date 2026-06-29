@@ -1,11 +1,17 @@
 /**
- * WebLLM Offscreen Document
+ * WebLLM handler — runs inside the shared AssisT offscreen document.
  *
- * Chrome extension service workers cannot access WebGPU. This page runs in a
- * hidden DOM context (chrome.offscreen) where WebGPU is available, and relays
- * results back to the service worker via chrome.runtime.sendMessage.
+ * Chrome extension service workers cannot access WebGPU. This module runs in the hidden offscreen
+ * DOM context (where WebGPU is available) and relays results back to the service worker. It is
+ * **lazy-loaded** by the offscreen host (offscreen.js) only when the first `offscreen-webllm`
+ * message arrives, so a citation-only session never pulls in the heavy `@mlc-ai/web-llm` bundle.
  *
- * Message protocol:
+ * Behaviour is unchanged from the previous standalone webllm-offscreen document — the only change is
+ * that the host owns the single `chrome.runtime.onMessage` listener and dispatches here via the
+ * exported `handleWebLLMMessage`. The `source: 'webllm-offscreen'` tag on broadcasts is preserved
+ * verbatim (ai-setup.js keys its progress UI off it — it is a message identity, not a file path).
+ *
+ * Message protocol (unchanged):
  *   SW → here:   { target: 'offscreen-webllm', action, requestId, ...payload }
  *   here → SW:   { action: 'WEBLLM_OFFSCREEN_RESPONSE', requestId, ...result }
  *   here → all:  { action: 'WEBLLM_PROGRESS', source: 'webllm-offscreen', modelKey, progress }
@@ -21,13 +27,11 @@ let currentModel = null;
 let isReady = false;
 let isLoading = false;
 
-// ── Message handler ──────────────────────────────────────────────────────────
-
-chrome.runtime.onMessage.addListener((message, _sender, _sendResponse) => {
-  if (message.target !== 'offscreen-webllm') {
-    return false;
-  }
-
+/**
+ * Dispatch one `offscreen-webllm` message. Called by the offscreen host's single listener.
+ * @param {Object} message - { action, requestId, ...payload }
+ */
+export function handleWebLLMMessage(message) {
   const { action, requestId } = message;
 
   switch (action) {
@@ -52,9 +56,7 @@ chrome.runtime.onMessage.addListener((message, _sender, _sendResponse) => {
     default:
       break;
   }
-
-  return false;
-});
+}
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 

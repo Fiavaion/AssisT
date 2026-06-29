@@ -11,7 +11,7 @@
  * @version 1.1.0
  */
 
-import { CitationStorage } from './citation-storage.js';
+import { CitationStorageRPC as CitationStorage } from './citation-rpc.js';
 import { formatBibliography } from './citation-styles/index.js';
 import { showSuccessToast, showErrorToast } from './citation-toast.js';
 import { normalizeCitation, getBibTeXType, getRISType } from './citation-types.js';

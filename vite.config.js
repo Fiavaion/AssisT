@@ -61,8 +61,9 @@ export default defineConfig({
       // Additional HTML pages (not in manifest fields) are listed here so
       // Vite/CRXJS fully bundles them with their imports resolved.
       input: {
-        // Offscreen document for WebLLM — needs WebGPU (DOM context, not SW)
-        'webllm-offscreen': 'src/pages/webllm-offscreen/offscreen.html',
+        // Shared offscreen document (stable extension-origin DOM context): owns the canonical
+        // citation Dexie DB and hosts WebLLM/WebGPU (lazy-loaded). One doc — Chrome allows only one.
+        'assist-offscreen': 'src/pages/assist-offscreen/offscreen.html',
       },
     }
   },

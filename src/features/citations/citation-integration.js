@@ -8,7 +8,12 @@
  */
 
 import { extractMetadata, mergeMetadata, isPDF, extractPDFMetadata } from './metadata-extractor.js';
-import { CitationStorage, ProjectStorage } from './citation-storage.js';
+import {
+  CitationStorageRPC as CitationStorage,
+  ProjectStorageRPC as ProjectStorage,
+  CitationMigrationRPC,
+} from './citation-rpc.js';
+import { showMigrationPrompt } from './ui/migration-prompt.js';
 import { showSuccessToast, showErrorToast } from './citation-toast.js';
 import { enrichMetadataWithDOI } from './crossref-api.js';
 import { normalizeCitation } from './citation-types.js';
@@ -16,7 +21,6 @@ import { showSaveTray, showInfoTray } from './citation-save-tray.js';
 import { showCitationWizard } from './ui/citation-wizard-modal.js';
 import { openCitationLibrary } from './ui/citation-library-overlay.js';
 import { createCitationStore } from './citation-store.js';
-import { initCitationIndex } from './citation-index.js';
 import { createCitationVoiceTrigger } from './capture/citation-voice-trigger.js';
 import { createCaptureButtons } from './capture/citation-capture-buttons.js';
 import { assessCitation, FIELDS } from './reassurance-engine.js';
@@ -33,15 +37,16 @@ const FIELD_STEP = {
   [FIELDS.CONTAINER]: 'where',
 };
 
-// Lazily-created store backing the library overlay. Lives in the content-script (page) origin —
-// the same origin as CitationStorage — so the view reads the student's real citations. Creating it
-// also starts the cross-context index projection so a save here propagates to an open popup.
+// Lazily-created store backing the library overlay. Reads/writes go through the RPC client to the
+// canonical store in the shared offscreen document (extension origin) — NOT a page-origin Dexie DB,
+// which is what used to silo citations per website. The cross-context index projection is driven by
+// the offscreen handler, so this realm only listens for its chrome.storage.onChanged signal (wired
+// in createCitationStore) — it must NOT call initCitationIndex here (the DB no longer lives here).
 let _store = null;
 function getStore() {
   if (!_store) {
     _store = createCitationStore();
     _store.init();
-    initCitationIndex();
   }
   return _store;
 }
@@ -72,12 +77,31 @@ async function aiIsOn() {
  * @returns {Promise<void>}
  */
 export async function openLibrary() {
+  await maybeOfferMigration();
   const aiOn = await aiIsOn();
   openCitationLibrary({
     store: getStore(),
     sentinel: aiOn ? createCitationSentinel() : undefined,
     analyser: aiOn ? { analyse: analyseCitation } : undefined,
   });
+}
+
+/**
+ * First time the library is opened after the canonical store comes online, offer the migration
+ * choice (start fresh / best-effort import). Resolves once the student chooses or dismisses; an
+ * import lands before the library reads, so recovered stubs appear immediately. Never blocks the
+ * library — any failure is logged and the library still opens.
+ */
+async function maybeOfferMigration() {
+  try {
+    const status = await CitationMigrationRPC.getStatus();
+    if (status && status.done) {
+      return;
+    }
+    await showMigrationPrompt({ migration: CitationMigrationRPC });
+  } catch (err) {
+    console.warn('[citation-integration] migration prompt skipped:', err);
+  }
 }
 
 /**

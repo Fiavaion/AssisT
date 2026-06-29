@@ -11,7 +11,10 @@
  * is unavailable (tests, restricted pages).
  */
 
-import { CitationStorage, ProjectStorage } from './citation-storage.js';
+import {
+  CitationStorageRPC as CitationStorage,
+  ProjectStorageRPC as ProjectStorage,
+} from './citation-rpc.js';
 import { normalizeCitation } from './citation-types.js';
 import { INDEX_KEY } from './citation-index.js';
 

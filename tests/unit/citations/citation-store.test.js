@@ -6,8 +6,15 @@
 import 'fake-indexeddb/auto';
 import { CitationStorage } from '../../../src/features/citations/citation-storage.js';
 import { createCitationStore } from '../../../src/features/citations/citation-store.js';
+import { installCitationRpcBridge } from './helpers/rpc-bridge.js';
 
 let store = null;
+
+// The store now reads/writes through the RPC client; route it to the real (fake-indexeddb) storage,
+// simulating the service-worker → offscreen relay. Re-installed each test (setup.js clears mocks).
+beforeEach(() => {
+  installCitationRpcBridge();
+});
 
 afterEach(async () => {
   if (store) {

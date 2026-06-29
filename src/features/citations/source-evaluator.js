@@ -15,7 +15,7 @@
  * @version 1.0.0
  */
 
-import { CitationStorage } from './citation-storage.js';
+import { CitationStorageRPC as CitationStorage } from './citation-rpc.js';
 import { getSourceTypeWeight } from './citation-types.js';
 import { attachInteractiveHandler, attachQuietHandler } from '../../utils/event-handlers.js';
 import { trapFocus } from './citation-focus-trap.js';

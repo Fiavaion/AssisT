@@ -151,6 +151,7 @@ import { REGISTRY } from '../ai/model-registry.js';
 
 import { cloudGenerate, cloudFetchModels, checkCloudAvailability } from '../ai/cloud-router.js';
 import { saveSecureAPIKey } from '../core/storage/secure-key-storage.js';
+import { CITATION_DB_OP, CITATION_OFFSCREEN_RESPONSE } from '../config/citation-messages.js';
 
 // WebLLM — static data helpers only (no WebGPU needed in service worker)
 import {
@@ -158,16 +159,18 @@ import {
   getCachedModels as getWebLLMCachedModels,
 } from '../ai/webllm-client.js';
 
-// ── WebLLM Offscreen Document helpers ────────────────────────────────────────
-// WebGPU is unavailable in service workers; all model operations run in a
-// hidden offscreen page and communicate back via chrome.runtime.sendMessage.
+// ── Shared offscreen document helpers ────────────────────────────────────────
+// Chrome permits only ONE offscreen document per extension. A single shared document
+// (src/pages/assist-offscreen) hosts both the canonical citation Dexie DB (extension origin, fixing
+// the per-website siloing bug) and WebLLM/WebGPU inference (unavailable in service workers). Both
+// relays call the one idempotent creator below.
 
-const WEBLLM_OFFSCREEN_URL = 'src/pages/webllm-offscreen/offscreen.html';
+const ASSIST_OFFSCREEN_URL = 'src/pages/assist-offscreen/offscreen.html';
 const pendingWebLLMRequests = new Map();
 let _webllmReqCounter = 0;
 
-async function ensureWebLLMOffscreen() {
-  const url = chrome.runtime.getURL(WEBLLM_OFFSCREEN_URL);
+async function ensureAssistOffscreen() {
+  const url = chrome.runtime.getURL(ASSIST_OFFSCREEN_URL);
   try {
     const existing = await chrome.runtime.getContexts({
       contextTypes: ['OFFSCREEN_DOCUMENT'],
@@ -181,9 +184,9 @@ async function ensureWebLLMOffscreen() {
   }
   try {
     await chrome.offscreen.createDocument({
-      url: WEBLLM_OFFSCREEN_URL,
+      url: ASSIST_OFFSCREEN_URL,
       reasons: ['WORKERS'],
-      justification: 'WebLLM model inference via WebGPU',
+      justification: 'Citation database (IndexedDB) and WebLLM model inference via WebGPU',
     });
   } catch (err) {
     if (!err.message?.includes('Only a single')) {
@@ -204,13 +207,44 @@ function sendToOffscreen(action, payload = {}) {
       resolve(result);
     });
     try {
-      await ensureWebLLMOffscreen();
+      await ensureAssistOffscreen();
       chrome.runtime
         .sendMessage({ ...payload, action, target: 'offscreen-webllm', requestId })
         .catch(() => {});
     } catch (err) {
       clearTimeout(timer);
       pendingWebLLMRequests.delete(requestId);
+      reject(err);
+    }
+  });
+}
+
+// ── Citation store offscreen relay ───────────────────────────────────────────
+// Content scripts and the popup call the RPC client → CITATION_DB_OP (handled in the onMessage
+// listener) → here → the offscreen citation handler → reply matched back by requestId.
+
+const pendingCitationRequests = new Map();
+let _citationReqCounter = 0;
+
+function sendToCitationOffscreen(action, args = []) {
+  return new Promise(async (resolve, reject) => {
+    const requestId = `cit_${++_citationReqCounter}`;
+    const timer = setTimeout(() => {
+      pendingCitationRequests.delete(requestId);
+      reject(new Error('Citation offscreen request timed out'));
+    }, 25_000);
+    pendingCitationRequests.set(requestId, result => {
+      clearTimeout(timer);
+      resolve(result);
+    });
+    try {
+      await ensureAssistOffscreen();
+      chrome.runtime
+        .sendMessage({ target: 'offscreen-citations', action, requestId, args })
+        .catch(() => {});
+    } catch (err) {
+      clearTimeout(timer);
+      pendingCitationRequests.delete(requestId);
       reject(err);
     }
   });
@@ -351,6 +385,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     console.warn('[AssisT Security] Rejected message from untrusted sender:', sender);
     sendResponse({ success: false, error: 'Unauthorized sender' });
     return false;
+  }
+
+  // Citation DB operations from content scripts / popup — relay to the canonical store in the shared
+  // offscreen document. The reply is the offscreen handler's { ok, result?, error? } envelope.
+  if (message.type === CITATION_DB_OP) {
+    sendToCitationOffscreen(message.op, message.args || [])
+      .then(result => sendResponse(result))
+      .catch(err => sendResponse({ ok: false, error: err?.message || String(err) }));
+    return true; // async response
   }
 
   // Handle opening discovery quiz page
@@ -1102,6 +1145,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const resolve = pendingWebLLMRequests.get(requestId);
     if (resolve) {
       pendingWebLLMRequests.delete(requestId);
+      resolve(result);
+    }
+    return false;
+  }
+
+  // Citation DB responses from the offscreen handler — resolve the matching pending request.
+  if (message.action === CITATION_OFFSCREEN_RESPONSE) {
+    const { requestId, ...result } = message;
+    const resolve = pendingCitationRequests.get(requestId);
+    if (resolve) {
+      pendingCitationRequests.delete(requestId);
       resolve(result);
     }
     return false;
