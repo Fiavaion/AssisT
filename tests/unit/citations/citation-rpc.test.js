@@ -90,6 +90,17 @@ describe('CitationStorageRPC — error handling', () => {
     chrome.runtime.sendMessage.mockRejectedValue(new Error('Could not establish connection'));
     await expect(CitationStorageRPC.count()).rejects.toThrow('Could not establish connection');
   });
+
+  it('rejects with a timeout when the offscreen reply never settles', async () => {
+    jest.useFakeTimers();
+    // A never-settling reply simulates an idle SW / missing offscreen document.
+    chrome.runtime.sendMessage.mockReturnValue(new Promise(() => {}));
+    const pending = CitationStorageRPC.count();
+    const assertion = expect(pending).rejects.toThrow(/timed out/i);
+    await jest.advanceTimersByTimeAsync(10000);
+    await assertion;
+    jest.useRealTimers();
+  });
 });
 
 describe('ProjectStorageRPC — wire envelope', () => {

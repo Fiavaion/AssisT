@@ -721,14 +721,25 @@ async function importCitations(file) {
         : c
     );
 
-    // Save imported citations
+    // Save imported citations. Isolate each add so one malformed record (missing
+    // title, bad URL) can't abort the whole import and silently drop the rest.
     let imported = 0;
+    let failed = 0;
     for (const citation of citations) {
-      await CitationStorage.add(citation);
-      imported++;
+      try {
+        await CitationStorage.add(citation);
+        imported++;
+      } catch (addError) {
+        failed++;
+        console.warn('[CitationExport] Skipped an unimportable citation:', addError);
+      }
     }
 
-    showSuccessToast(`Imported ${imported} citations`);
+    if (failed > 0) {
+      showSuccessToast(`Imported ${imported} citations — ${failed} could not be imported`);
+    } else {
+      showSuccessToast(`Imported ${imported} citations`);
+    }
     return imported;
   } catch (error) {
     console.error('[CitationExport] Import error:', error);

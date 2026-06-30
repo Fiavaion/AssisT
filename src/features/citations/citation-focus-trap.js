@@ -82,7 +82,7 @@ export function trapFocus(container, options = {}) {
 
   // Move focus into the dialog (after the current paint so the node is laid out).
   const target = initialFocus || getFocusable(container)[0] || container;
-  setTimeout(() => {
+  const focusTimer = setTimeout(() => {
     if (target && typeof target.focus === 'function') {
       target.focus();
     }
@@ -93,6 +93,9 @@ export function trapFocus(container, options = {}) {
       return;
     }
     released = true;
+    // Cancel the pending initial-focus if the dialog closed before it fired,
+    // so focus isn't yanked into a now-detached node.
+    clearTimeout(focusTimer);
     container.removeEventListener('keydown', onKeydown);
     if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
       try {

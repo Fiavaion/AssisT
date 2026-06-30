@@ -267,12 +267,32 @@ export class WAIAdaptManager {
     }
 
     if (mode === 'custom') {
-      styleElement.textContent = `
-        .assist-adapted-colors {
-          background-color: ${backgroundColor} !important;
-          color: ${textColor} !important;
+      // Validate user-supplied colours before interpolating into a <style> on the host
+      // page — an unvalidated value containing CSS metacharacters could break out of the
+      // rule and inject arbitrary CSS into a FERPA-regulated LMS page.
+      const safeColor = value => {
+        if (typeof value !== 'string') {
+          return '';
         }
-      `;
+        const v = value.trim();
+        const ok =
+          /^#[0-9a-f]{3,8}$/i.test(v) ||
+          /^rgba?\([\d.,\s%]+\)$/i.test(v) ||
+          /^hsla?\([\d.,\s%]+\)$/i.test(v) ||
+          /^[a-z]+$/i.test(v);
+        return ok ? v : '';
+      };
+      const bg = safeColor(backgroundColor);
+      const fg = safeColor(textColor);
+      styleElement.textContent =
+        bg && fg
+          ? `
+        .assist-adapted-colors {
+          background-color: ${bg} !important;
+          color: ${fg} !important;
+        }
+      `
+          : '';
     } else if (mode === 'high-contrast') {
       styleElement.textContent = `
         .assist-adapted-colors {

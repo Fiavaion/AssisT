@@ -20,19 +20,35 @@
 
 import { CITATION_DB_OP, CIT } from '../../config/citation-messages.js';
 
+/** Max time to wait for the offscreen document to answer before failing the op. */
+const RPC_TIMEOUT_MS = 10000;
+
 /**
  * Forward one operation to the service worker, which relays it to the offscreen document.
+ * Races the message against a timeout so a never-settling reply (idle SW / missing offscreen
+ * document) surfaces as an error the caller can handle, rather than hanging the UI forever.
  * @param {string} op - one of the CIT.* operation codes
  * @param {Array<any>} [args] - positional arguments, mirroring the storage method signature
  * @returns {Promise<any>} the operation's result
- * @throws {Error} when the offscreen op failed (ok:false) or the channel is unavailable
+ * @throws {Error} when the offscreen op failed (ok:false), timed out, or the channel is unavailable
  */
 async function call(op, args = []) {
-  const reply = await chrome.runtime.sendMessage({ type: CITATION_DB_OP, op, args });
-  if (!reply || reply.ok !== true) {
-    throw new Error(reply?.error || `Citation RPC failed: ${op}`);
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Citation RPC timed out: ${op}`)), RPC_TIMEOUT_MS);
+  });
+  try {
+    const reply = await Promise.race([
+      chrome.runtime.sendMessage({ type: CITATION_DB_OP, op, args }),
+      timeout,
+    ]);
+    if (!reply || reply.ok !== true) {
+      throw new Error(reply?.error || `Citation RPC failed: ${op}`);
+    }
+    return reply.result;
+  } finally {
+    clearTimeout(timer);
   }
-  return reply.result;
 }
 
 /**

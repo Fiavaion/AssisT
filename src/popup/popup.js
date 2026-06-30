@@ -6954,6 +6954,12 @@ class PopupController {
     const canvasIntegrationDescription = document.getElementById('canvas-integration-description');
     const canvasIntegrationOptions = document.getElementById('canvas-integration-options');
 
+    // Guard: if the Canvas section isn't present in this popup variant, skip wiring it
+    // rather than throwing and aborting the whole popup init chain.
+    if (!canvasIntegrationEnabled) {
+      return;
+    }
+
     // Set initial state
     canvasIntegrationEnabled.checked = this.settings.canvasIntegration.enabled || false;
 

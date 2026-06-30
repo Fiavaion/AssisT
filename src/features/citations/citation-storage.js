@@ -158,7 +158,7 @@ export const CitationStorage = {
     // Filter by tags
     if (options.tags && options.tags.length > 0) {
       collection = collection.filter(citation =>
-        options.tags.some(tag => citation.tags.includes(tag))
+        options.tags.some(tag => (citation.tags || []).includes(tag))
       );
     }
 
@@ -174,16 +174,16 @@ export const CitationStorage = {
 
       switch (sortBy) {
         case 'title':
-          aVal = a.title.toLowerCase();
-          bVal = b.title.toLowerCase();
+          aVal = (a.title || '').toLowerCase();
+          bVal = (b.title || '').toLowerCase();
           break;
         case 'author':
-          aVal = a.authors[0]?.toLowerCase() || '';
-          bVal = b.authors[0]?.toLowerCase() || '';
+          aVal = (a.authors && a.authors[0] ? a.authors[0] : '').toLowerCase();
+          bVal = (b.authors && b.authors[0] ? b.authors[0] : '').toLowerCase();
           break;
         case 'date':
-          aVal = a.publicationDate || a.accessDate;
-          bVal = b.publicationDate || b.accessDate;
+          aVal = a.publicationDate || a.accessDate || '';
+          bVal = b.publicationDate || b.accessDate || '';
           break;
         default:
           aVal = a.createdAt;

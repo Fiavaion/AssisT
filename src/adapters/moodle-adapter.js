@@ -33,11 +33,12 @@ export function isMoodlePage() {
   // Check for common Moodle domains
   const moodlePatterns = [/moodle/i, /\.lms\./, /learning\./, /elearning\./];
 
-  // Check if body has Moodle-specific classes
+  // Check if body has Moodle-specific classes.
+  // NOTE: 'dir-ltr' is deliberately excluded — it's a generic directionality class set by
+  // many non-Moodle frameworks, so it produced false positives on unrelated sites.
   const hasMoodleClass =
     document.body?.classList.contains('pagelayout-standard') ||
     document.body?.classList.contains('path-mod-') ||
-    document.body?.classList.contains('dir-ltr') ||
     document.querySelector('meta[name="Moodle"]') !== null ||
     document.querySelector('.page-footer-content-container') !== null ||
     document.getElementById('page-wrapper') !== null;

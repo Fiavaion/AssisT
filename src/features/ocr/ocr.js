@@ -1432,23 +1432,25 @@ async function ocr_performOCR(options = {}) {
       // PDF.js already renders at 2.0x scale, so skip upscaling for PDF pages
       const pdfOptions = { ...mergedOptions, skipUpscaling: true };
 
-      for (let i = 0; i < imageDataUrl.length; i++) {
-        console.log(`[OCR] Processing page ${i + 1}/${imageDataUrl.length}...`);
+      try {
+        for (let i = 0; i < imageDataUrl.length; i++) {
+          console.log(`[OCR] Processing page ${i + 1}/${imageDataUrl.length}...`);
 
-        // Update progress
-        const elapsed = (Date.now() - startTime) / 1000; // seconds
-        const avgTimePerPage = i > 0 ? elapsed / i : 15; // Estimate 15s for first page
-        const remainingPages = imageDataUrl.length - i;
-        const estimatedTimeRemaining = Math.ceil(avgTimePerPage * remainingPages);
+          // Update progress
+          const elapsed = (Date.now() - startTime) / 1000; // seconds
+          const avgTimePerPage = i > 0 ? elapsed / i : 15; // Estimate 15s for first page
+          const remainingPages = imageDataUrl.length - i;
+          const estimatedTimeRemaining = Math.ceil(avgTimePerPage * remainingPages);
 
-        ocr_updateProgress(progressModal, i + 1, imageDataUrl.length, estimatedTimeRemaining);
+          ocr_updateProgress(progressModal, i + 1, imageDataUrl.length, estimatedTimeRemaining);
 
-        const pageResult = await ocr_recognizeText(imageDataUrl[i], pdfOptions);
-        pageResults.push(pageResult);
+          const pageResult = await ocr_recognizeText(imageDataUrl[i], pdfOptions);
+          pageResults.push(pageResult);
+        }
+      } finally {
+        // Always remove the progress modal — a page failure must not orphan it on the page.
+        progressModal.remove();
       }
-
-      // Close progress modal
-      progressModal.remove();
 
       // Concatenate all page texts
       const combinedText = pageResults.map(r => r.text).join('\n\n--- Page Break ---\n\n');
@@ -2674,9 +2676,11 @@ async function ocr_showResultModal(result, imageDataUrl) {
 
     // Auto-play TTS if enabled in settings
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-      chrome.storage.local.get('assist_settings', result => {
-        const autoTTS = result.assist_settings?.ocr?.autoTTS ?? true; // Default to true
-        if (autoTTS && result.text) {
+      chrome.storage.local.get('assist_settings', stored => {
+        const autoTTS = stored.assist_settings?.ocr?.autoTTS ?? true; // Default to true
+        // NB: use the OCR text (ocrMediaPlayer.fullText), NOT the storage result —
+        // a prior bug checked `result.text` here, which was always undefined.
+        if (autoTTS && ocrMediaPlayer.fullText) {
           // Auto-start playback after a brief delay to ensure modal is fully rendered
           setTimeout(() => {
             const playPauseBtn = document.getElementById('ocr-play-pause');

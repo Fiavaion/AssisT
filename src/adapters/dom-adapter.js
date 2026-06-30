@@ -185,6 +185,11 @@ export class DOMAdapter {
     const highlights = document.querySelectorAll('[data-assist-highlight="true"]');
     highlights.forEach(span => {
       const parent = span.parentNode;
+      // The span may already be detached (e.g. an SPA navigation replaced the subtree
+      // between query and iteration) — skip it rather than throwing.
+      if (!parent) {
+        return;
+      }
       const textNode = document.createTextNode(span.textContent);
       parent.replaceChild(textNode, span);
     });
