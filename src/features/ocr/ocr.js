@@ -33,6 +33,7 @@ import {
   generateWithAI,
   getUnavailableStatusMessage,
 } from '../shared/ai-feature-client.js';
+import { getPrompt } from '../../ai/prompts/registry.js';
 
 let ocr_tesseractInstance = null;
 let ocr_isInitialized = false;
@@ -1594,6 +1595,90 @@ function ocr_confidenceMeta(confidence) {
   return { label: 'Low confidence', color: '#842029', bg: '#f8d7da', icon: '!' };
 }
 
+/** Detect image media type from base64 magic bytes (vision APIs need an accurate type). */
+function ocr_visionMediaType(base64) {
+  if (base64.startsWith('iVBORw0KGgo')) {
+    return 'image/png';
+  }
+  if (base64.startsWith('/9j/')) {
+    return 'image/jpeg';
+  }
+  if (base64.startsWith('R0lGOD')) {
+    return 'image/gif';
+  }
+  if (base64.startsWith('UklGR')) {
+    return 'image/webp';
+  }
+  return 'image/png';
+}
+
+/**
+ * High-fidelity OCR via a cloud/local vision model (Phase 5, B3). Sends the captured image (not the
+ * Tesseract text) to the configured vision model with the structure-preserving `ocrLayout` prompt and
+ * returns format-preserving Markdown. Routes by the user's AI mode: cloud → Claude vision, local →
+ * Ollama LLaVA. Reuses the existing vision pipeline — no new endpoint or permission.
+ *
+ * @param {string} imageDataUrl - the captured image as a data URL
+ * @returns {Promise<string>} format-preserving Markdown
+ */
+async function ocr_visionLayout(imageDataUrl) {
+  const base64 = String(imageDataUrl || '').replace(/^data:image\/\w+;base64,/, '');
+  if (!base64) {
+    throw new Error('No image to read.');
+  }
+
+  let mode = 'off';
+  let cloudModel = 'claude-sonnet-4-6';
+  try {
+    const stored = await chrome.storage.local.get(['aiMode', 'cloudModel']);
+    mode = stored.aiMode || 'off';
+    cloudModel = stored.cloudModel || 'claude-sonnet-4-6';
+  } catch {
+    // fall through to the unsupported-mode error below
+  }
+
+  const prompt =
+    getPrompt('ocrLayout') ||
+    'Transcribe the text in this image as clean Markdown, preserving headings, paragraphs and tables. Return only the Markdown.';
+
+  if (mode === 'cloud') {
+    const response = await chrome.runtime.sendMessage({
+      action: 'CLOUD_LLM_VISION',
+      image: base64,
+      imageMediaType: ocr_visionMediaType(base64),
+      prompt,
+      options: {
+        model: cloudModel,
+        maxTokens: 4000,
+        temperature: 0.1,
+        feature: 'ocr',
+        noCache: true,
+      },
+    });
+    if (response?.success) {
+      return response.data;
+    }
+    throw new Error(response?.error || 'Cloud vision request failed.');
+  }
+
+  if (mode === 'local') {
+    const response = await chrome.runtime.sendMessage({
+      action: 'LOCAL_LLM_VISION',
+      image: base64,
+      prompt,
+      options: { maxTokens: 1500, temperature: 0.1 },
+    });
+    if (response?.success) {
+      return response.data;
+    }
+    throw new Error(response?.error || 'Local vision model unavailable — run: ollama pull llava');
+  }
+
+  throw new Error(
+    'AI vision needs Cloud (Claude) or Local (Ollama) mode — choose one in AI setup.'
+  );
+}
+
 /**
  * New-experience OCR result modal: renders the format-preserving Markdown (B1) with a sanitized
  * preview, an editable view, a confidence indicator, and copy/save — fully accessible (role=dialog,
@@ -1676,6 +1761,8 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
     const editBtn = makeButton('Edit');
     const copyBtn = makeButton('Copy');
     const saveBtn = makeButton('Save');
+    const visionBtn = makeButton('🔍 AI vision');
+    visionBtn.style.display = 'none'; // shown only for cloud/local AI modes (set below)
     const aiBtn = makeButton('✨ AI clean-up');
     const undoBtn = makeButton('Undo AI');
     undoBtn.style.display = 'none';
@@ -1692,7 +1779,16 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
     summarizeCheck.id = 'assist-ocr-summarize';
     summarizeLabel.append(summarizeCheck, document.createTextNode('Summarize'));
 
-    toolbar.append(previewBtn, editBtn, copyBtn, saveBtn, aiBtn, undoBtn, summarizeLabel);
+    toolbar.append(
+      previewBtn,
+      editBtn,
+      copyBtn,
+      saveBtn,
+      visionBtn,
+      aiBtn,
+      undoBtn,
+      summarizeLabel
+    );
 
     // Body: collapsible screenshot, rendered preview, editable source.
     const body = document.createElement('div');
@@ -1908,7 +2004,9 @@ Do not add comments, explanations, or code fences. Return only the cleaned Markd
           status.textContent = 'AI returned nothing — keeping the original text.';
           return;
         }
-        preAiMarkdown = original;
+        if (preAiMarkdown === null) {
+          preAiMarkdown = original; // stash the original scan so Undo always returns to it
+        }
         editor.value = cleaned;
         showPreview();
         undoBtn.style.display = '';
@@ -1931,6 +2029,51 @@ Do not add comments, explanations, or code fences. Return only the cleaned Markd
       undoBtn.style.display = 'none';
       status.textContent = 'Reverted to the original text.';
     });
+
+    // AI vision (B3): re-read the captured IMAGE with a vision model for high-fidelity layout —
+    // far better than text clean-up on busy pages, since it never sees the jumbled Tesseract output.
+    attachAccessibleHandler(visionBtn, 'OCR AI Vision', async () => {
+      const previousLabel = visionBtn.textContent;
+      visionBtn.disabled = true;
+      visionBtn.textContent = 'Reading image…';
+      status.textContent = 'Re-reading the image with AI vision…';
+      try {
+        const markdown = (await ocr_visionLayout(imageDataUrl)).trim();
+        if (!markdown) {
+          status.textContent = 'AI vision returned nothing — keeping the original text.';
+          return;
+        }
+        if (preAiMarkdown === null) {
+          preAiMarkdown = editor.value; // stash so Undo returns to the Tesseract result
+        }
+        editor.value = markdown;
+        showPreview();
+        undoBtn.style.display = '';
+        status.textContent =
+          'AI vision result applied. Compare with the original; use Undo AI to revert.';
+      } catch (error) {
+        status.textContent = `AI vision failed: ${error.message || 'unknown error'}`;
+      } finally {
+        visionBtn.disabled = false;
+        visionBtn.textContent = previousLabel;
+      }
+    });
+
+    // Gate the AI affordances on the current AI mode (ADR: absent when AI off). Text clean-up works
+    // on any AI provider; vision needs cloud (Claude) or local (Ollama).
+    chrome.storage.local
+      .get('aiMode')
+      .then(({ aiMode }) => {
+        const mode = aiMode || 'off';
+        if (mode === 'off') {
+          aiBtn.style.display = 'none';
+          summarizeLabel.style.display = 'none';
+        }
+        if (mode === 'cloud' || mode === 'local') {
+          visionBtn.style.display = '';
+        }
+      })
+      .catch(() => {});
 
     // Backdrop click (only when the backdrop itself is clicked, not the modal contents).
     overlay.addEventListener('mousedown', e => {
