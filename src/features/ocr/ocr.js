@@ -25,6 +25,7 @@ import { Z } from '../../utils/z-index.js';
 import { attachInteractiveHandler, attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { reconstructLayout, linesFromTesseract } from './ocr-layout.js';
 import { renderMarkdownToHtml, stripMarkdownForSpeech } from './ocr-markdown.js';
+import { splitIntoUnits, takeChunk, adaptChunkChars, combineChunks } from './ocr-chunk.js';
 import { isNewExperienceEnabled } from '../new-experience/new-experience.js';
 import { trapFocus } from '../citations/citation-focus-trap.js';
 import {
@@ -1982,36 +1983,72 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
         }
         // Strict (default): aggressively drop non-article chrome and restore reading order, but keep
         // the article's own sentences verbatim (no summarizing/rewording). Summarize (opt-in): condense.
-        const proofreadPrompt = `You are cleaning up text captured by OCR of a web page so it can be read aloud. The capture mixes the real article with interface text and may be jumbled or out of order.
+        const proofreadPromptFor =
+          part => `You are cleaning up a SECTION of text captured by OCR of a web page so it can be read aloud. The capture mixes the real content with interface text and may be jumbled.
 
-1. REMOVE everything that is not the main article body: the site name, menus, breadcrumbs, the table of contents / section list, tabs like "Article", "Talk", "Read", "View source", "View history", search, donate, "create account", "log in", language lists and counts, edit links, appearance / text-size / colour controls and their options (e.g. "Small", "Standard", "Large", "Wide", "Automatic", "Light", "Dark"), sidebars and info-box labels, advertisements, cookie or consent notices, headers and footers.
-2. KEEP the actual article text. You MAY restore its natural top-to-bottom reading order and join lines that were split mid-sentence, but do NOT summarize, shorten, paraphrase, reword, or change the meaning of the article's sentences — keep them as written.
-3. Only mark a line as a heading (with #) if it is a genuine article section heading. Do NOT turn stray words or interface labels into headings.
+1. REMOVE everything that is not the main content: site name, menus, breadcrumbs, table of contents / section lists, tabs like "Article", "Talk", "Read", "View source", "View history", search, donate, "create account", "log in", language lists, edit links, appearance / text-size / colour controls and their options (e.g. "Small", "Standard", "Large", "Wide", "Automatic", "Light", "Dark"), sidebars, info-box labels, adverts, cookie or consent notices, headers and footers.
+2. KEEP the actual content text. You MAY fix OCR errors, rejoin lines split mid-sentence, and restore reading order WITHIN this section, but do NOT summarize, shorten, paraphrase, reword, or change the meaning — keep the sentences as written.
+3. Only mark a line as a heading (with #) if it is a genuine section heading. Do NOT turn stray words or interface labels into headings.
 
-Do not add comments, explanations, or code fences. Return only the cleaned Markdown.\n\nText:\n${original}`;
-        const summarizePrompt = `Summarize the main content of this page so it can be read aloud. Capture the key points and keep a logical structure (use headings with # and short paragraphs). Ignore navigation and interface text — site names, menus, "search", "donate", "log in", cookie notices, sidebars, advertisements, headers and footers. Do not add commentary or code fences. Return only the summary in Markdown.\n\nText:\n${original}`;
-        const { text } = await generateWithAI(
-          summarize ? summarizePrompt : proofreadPrompt,
-          modeInfo,
-          {
-            feature: 'ocr',
-            maxTokens: 2000,
-            temperature: summarize ? 0.4 : 0.1,
+This is one section of a larger page; do not add an intro or conclusion. Do not add comments or code fences. Return only the cleaned Markdown.\n\nSection:\n${part}`;
+        const summarizePromptFor = part =>
+          `Summarize the main content in this SECTION of a page so it can be read aloud. Keep the key points and a logical structure (headings with #, short paragraphs). Ignore navigation and interface text — site names, menus, "search", "donate", "log in", cookie notices, sidebars, adverts, headers and footers. This is one section of a larger page; do not add an intro or conclusion. Do not add commentary or code fences. Return only the Markdown.\n\nSection:\n${part}`;
+
+        // Chunk for "Read entire page": a full page can exceed what a local model handles inside the
+        // 30s message timeout. Process model-sized pieces sequentially, sizing each from the last
+        // piece's latency, then recombine. Small captures stay a single piece.
+        const units = splitIntoUnits(original);
+        const isLocal = modeInfo.isLocal;
+        const perChunkTokens = isLocal ? 800 : 4000;
+        const adaptOpts = isLocal
+          ? { min: 600, max: 3000, targetMs: 20000 }
+          : { min: 3000, max: 8000, targetMs: 20000 };
+        let chunkChars = isLocal ? 1200 : 6000;
+
+        const cleanedParts = [];
+        let unitIndex = 0;
+        let failedChunks = 0;
+        while (unitIndex < units.length) {
+          const { chunk, next } = takeChunk(units, unitIndex, chunkChars);
+          unitIndex = next;
+          const pct = Math.round((unitIndex / units.length) * 100);
+          const verb = summarize ? 'Summarizing' : 'Cleaning up';
+          status.textContent = units.length > 0 ? `${verb} with AI… ${pct}%` : `${verb} with AI…`;
+
+          const startedAt = Date.now();
+          try {
+            const { text } = await generateWithAI(
+              summarize ? summarizePromptFor(chunk) : proofreadPromptFor(chunk),
+              modeInfo,
+              { feature: 'ocr', maxTokens: perChunkTokens, temperature: summarize ? 0.4 : 0.1 }
+            );
+            const cleaned = (text || '').trim();
+            cleanedParts.push(cleaned || chunk); // empty reply → keep the raw section
+          } catch (chunkError) {
+            failedChunks++;
+            cleanedParts.push(chunk); // keep the raw section so no content is lost
+            console.warn('[OCR] AI cleanup chunk failed, kept raw:', chunkError);
           }
-        );
-        const cleaned = (text || '').trim();
-        if (!cleaned) {
+          chunkChars = adaptChunkChars(Date.now() - startedAt, chunkChars, adaptOpts);
+        }
+
+        const combined = combineChunks(cleanedParts);
+        if (!combined) {
           status.textContent = 'AI returned nothing — keeping the original text.';
           return;
         }
         if (preAiMarkdown === null) {
           preAiMarkdown = original; // stash the original scan so Undo always returns to it
         }
-        editor.value = cleaned;
+        editor.value = combined;
         showPreview();
         undoBtn.style.display = '';
         const action = summarize ? 'AI summary' : 'AI clean-up';
-        status.textContent = `${action} applied (${modeInfo.displayLabel || 'AI'}). Review it; use Undo AI to revert.`;
+        const note =
+          failedChunks > 0
+            ? ` (${failedChunks} section${failedChunks > 1 ? 's' : ''} kept as-is)`
+            : '';
+        status.textContent = `${action} applied (${modeInfo.displayLabel || 'AI'})${note}. Review it; use Undo AI to revert.`;
       } catch (error) {
         status.textContent = `AI ${summarize ? 'summary' : 'clean-up'} failed: ${error.message || 'unknown error'}`;
       } finally {
