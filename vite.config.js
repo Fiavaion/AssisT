@@ -20,6 +20,12 @@
 import { defineConfig } from 'vite';
 import { crx } from '@crxjs/vite-plugin';
 import manifest from './manifest.json' with { type: 'json' };
+import pkg from './package.json' with { type: 'json' };
+
+// package.json is the single source of truth for the version. Override the manifest's
+// version at build time so the shipped extension version can never drift from
+// package.json / CHANGELOG (the manifest's own version field is otherwise hand-maintained).
+manifest.version = pkg.version;
 
 const isDev = process.env.NODE_ENV === 'development';
 const browser = process.env.BROWSER ?? 'chrome';

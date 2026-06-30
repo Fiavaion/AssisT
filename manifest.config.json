@@ -45,7 +45,6 @@
   },
   "base": {
     "manifest_version": 3,
-    "version": "0.1.0",
     "author": "AssisT Development Team",
     "icons": {
       "16": "public/icons/icon16.png",

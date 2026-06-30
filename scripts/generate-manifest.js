@@ -29,6 +29,12 @@ const variant = process.argv[2] || 'assist';
 const configPath = path.join(__dirname, '../manifest.config.json');
 const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 
+// package.json is the single source of truth for the version. The build stamps the
+// extension version from the manifest, so sourcing it here keeps manifest.json,
+// package.json, CHANGELOG and the Chrome Web Store from ever drifting apart.
+const pkgPath = path.join(__dirname, '../package.json');
+const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+
 // Validate variant exists
 if (!config.variants[variant]) {
   console.error(`❌ Error: Variant "${variant}" not found in manifest.config.json`);
@@ -40,6 +46,7 @@ if (!config.variants[variant]) {
 const variantConfig = config.variants[variant];
 const manifest = {
   ...config.base,
+  version: pkg.version, // single source of truth — overrides any stale base.version
   name: variantConfig.name,
   description: variantConfig.description,
   permissions: variantConfig.permissions,
