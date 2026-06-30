@@ -22,8 +22,11 @@
 
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { Z } from '../../utils/z-index.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachInteractiveHandler, attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { reconstructLayout, linesFromTesseract } from './ocr-layout.js';
+import { renderMarkdownToHtml } from './ocr-markdown.js';
+import { isNewExperienceEnabled } from '../new-experience/new-experience.js';
+import { trapFocus } from '../citations/citation-focus-trap.js';
 
 let ocr_tesseractInstance = null;
 let ocr_isInitialized = false;
@@ -1469,12 +1472,208 @@ function ocr_splitTextIntoChunks(text, maxChunkSize = 3000) {
 }
 
 /**
+ * Map a confidence score to an accessible badge (word + icon + colour, never colour alone — SC 1.4.1).
+ * @param {number} confidence - 0–100
+ * @returns {{label: string, color: string, bg: string, icon: string}}
+ */
+function ocr_confidenceMeta(confidence) {
+  if (confidence >= 85) {
+    return { label: 'High confidence', color: '#0f5132', bg: '#d1e7dd', icon: '✓' };
+  }
+  if (confidence >= 60) {
+    return { label: 'Medium confidence', color: '#664d03', bg: '#fff3cd', icon: '◐' };
+  }
+  return { label: 'Low confidence', color: '#842029', bg: '#f8d7da', icon: '!' };
+}
+
+/**
+ * New-experience OCR result modal: renders the format-preserving Markdown (B1) with a sanitized
+ * preview, an editable view, a confidence indicator, and copy/save — fully accessible (role=dialog,
+ * aria-modal, focus trap, Escape/backdrop close, keyboard-operable controls, status live region).
+ *
+ * @param {Object} result - OCR result (uses layoutMarkdown, text, confidence)
+ * @param {string} imageDataUrl - original image data URL (collapsible preview)
+ * @returns {Promise<void>} resolves when the modal closes
+ */
+async function ocr_showLayoutResultModal(result, imageDataUrl) {
+  return new Promise(resolve => {
+    const previouslyFocused = document.activeElement;
+    let releaseTrap = null;
+
+    const onKeydown = e => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close();
+      }
+    };
+    const close = () => {
+      if (releaseTrap) {
+        releaseTrap();
+      }
+      document.removeEventListener('keydown', onKeydown);
+      overlay.remove();
+      if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
+        previouslyFocused.focus();
+      }
+      resolve();
+    };
+
+    const overlay = document.createElement('div');
+    overlay.id = 'assist-ocr-layout-modal';
+    overlay.style.cssText = `position:fixed;inset:0;background:rgba(0,0,0,0.8);z-index:${Z.MODAL};display:flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;`;
+
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', 'assist-ocr-layout-title');
+    modal.style.cssText = `background:#fff;color:#1a1a1a;border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,0.4);max-width:820px;width:92%;max-height:90vh;display:flex;flex-direction:column;`;
+
+    // Header: title + confidence badge + close.
+    const meta = ocr_confidenceMeta(result.confidence);
+    const header = document.createElement('div');
+    header.style.cssText =
+      'padding:16px 20px;border-bottom:1px solid #e0e0e0;display:flex;justify-content:space-between;align-items:center;gap:12px;';
+    header.innerHTML = sanitizeHTML(`
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <h2 id="assist-ocr-layout-title" style="margin:0;font-size:18px;font-weight:600;">Extracted text</h2>
+        <span style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding:3px 10px;border-radius:999px;color:${meta.color};background:${meta.bg};">
+          <span aria-hidden="true">${meta.icon}</span>${meta.label} (${result.confidence.toFixed(0)}%)
+        </span>
+      </div>
+    `);
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', 'Close');
+    closeBtn.textContent = '×';
+    closeBtn.style.cssText =
+      'background:#eee;border:none;width:36px;height:36px;border-radius:8px;font-size:22px;line-height:1;cursor:pointer;color:#333;flex-shrink:0;';
+    header.appendChild(closeBtn);
+
+    // Toolbar: view toggle + actions.
+    const toolbar = document.createElement('div');
+    toolbar.setAttribute('role', 'toolbar');
+    toolbar.setAttribute('aria-label', 'Result actions');
+    toolbar.style.cssText =
+      'display:flex;gap:8px;padding:12px 20px;border-bottom:1px solid #f0f0f0;flex-wrap:wrap;';
+    const makeButton = label => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.style.cssText =
+        'padding:8px 14px;min-height:40px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#1a1a1a;font-size:13px;font-weight:600;cursor:pointer;';
+      return b;
+    };
+    const previewBtn = makeButton('Preview');
+    const editBtn = makeButton('Edit');
+    const copyBtn = makeButton('Copy');
+    const saveBtn = makeButton('Save');
+    previewBtn.setAttribute('aria-pressed', 'true');
+    editBtn.setAttribute('aria-pressed', 'false');
+    toolbar.append(previewBtn, editBtn, copyBtn, saveBtn);
+
+    // Body: collapsible screenshot, rendered preview, editable source.
+    const body = document.createElement('div');
+    body.style.cssText = 'padding:20px;flex:1;overflow-y:auto;background:#fff;';
+
+    if (imageDataUrl) {
+      const details = document.createElement('details');
+      details.style.cssText = 'margin-bottom:16px;';
+      const summary = document.createElement('summary');
+      summary.textContent = '📷 View screenshot';
+      summary.style.cssText = 'cursor:pointer;font-weight:600;font-size:13px;color:#475569;';
+      const shot = document.createElement('img');
+      shot.src = imageDataUrl;
+      shot.alt = 'Captured image';
+      shot.style.cssText =
+        'display:block;margin-top:12px;max-width:100%;max-height:240px;border:1px solid #e0e0e0;border-radius:8px;';
+      details.append(summary, shot);
+      body.appendChild(details);
+    }
+
+    const preview = document.createElement('div');
+    preview.setAttribute('aria-label', 'Formatted preview');
+    preview.style.cssText = 'line-height:1.6;font-size:15px;';
+    preview.innerHTML = sanitizeHTML(renderMarkdownToHtml(result.layoutMarkdown || ''));
+
+    const editor = document.createElement('textarea');
+    editor.setAttribute('aria-label', 'Editable extracted text (Markdown)');
+    editor.value = result.layoutMarkdown || '';
+    editor.style.cssText =
+      'width:100%;min-height:340px;box-sizing:border-box;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.5;padding:12px;border:1px solid #cbd5e1;border-radius:8px;resize:vertical;display:none;';
+
+    body.append(preview, editor);
+
+    // Status live region.
+    const status = document.createElement('div');
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    status.style.cssText = 'padding:8px 20px;font-size:13px;color:#475569;min-height:20px;';
+
+    const showPreview = () => {
+      preview.innerHTML = sanitizeHTML(renderMarkdownToHtml(editor.value));
+      preview.style.display = '';
+      editor.style.display = 'none';
+      previewBtn.setAttribute('aria-pressed', 'true');
+      editBtn.setAttribute('aria-pressed', 'false');
+    };
+    const showEdit = () => {
+      preview.style.display = 'none';
+      editor.style.display = '';
+      previewBtn.setAttribute('aria-pressed', 'false');
+      editBtn.setAttribute('aria-pressed', 'true');
+      editor.focus();
+    };
+
+    attachAccessibleHandler(previewBtn, 'OCR Preview View', showPreview);
+    attachAccessibleHandler(editBtn, 'OCR Edit View', showEdit);
+    attachAccessibleHandler(copyBtn, 'OCR Copy Text', async () => {
+      try {
+        await navigator.clipboard.writeText(editor.value);
+        status.textContent = 'Copied to clipboard.';
+      } catch {
+        status.textContent = 'Copy failed — select the text and copy manually.';
+      }
+    });
+    attachAccessibleHandler(saveBtn, 'OCR Save Text', () => {
+      ocr_saveAsFile(editor.value);
+      status.textContent = 'Saved.';
+    });
+    attachAccessibleHandler(closeBtn, 'OCR Close', close);
+
+    // Backdrop click (only when the backdrop itself is clicked, not the modal contents).
+    overlay.addEventListener('mousedown', e => {
+      if (e.target === overlay) {
+        close();
+      }
+    });
+
+    modal.append(header, toolbar, body, status);
+    overlay.appendChild(modal);
+    document.body.appendChild(overlay);
+
+    document.addEventListener('keydown', onKeydown);
+    releaseTrap = trapFocus(modal);
+    closeBtn.focus();
+  });
+}
+
+/**
  * Shows OCR result modal with extracted text and media player controls
  *
  * @param {Object} result - OCR result object
  * @param {string} imageDataUrl - Original image data URL
  */
 async function ocr_showResultModal(result, imageDataUrl) {
+  // New experience: show the format-preserving layout modal when we have structured output.
+  // The current audio-player modal stays the default (OFF path), so today's videos stay accurate.
+  try {
+    if (result.layoutMarkdown && (await isNewExperienceEnabled())) {
+      return await ocr_showLayoutResultModal(result, imageDataUrl);
+    }
+  } catch (error) {
+    console.warn('[OCR] New-experience modal check failed, using the classic view:', error);
+  }
+
   return new Promise(resolve => {
     // Initialize media player state
     ocrMediaPlayer.fullText = result.text;
