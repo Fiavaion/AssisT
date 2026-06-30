@@ -1481,6 +1481,14 @@ function wireButtons() {
   });
 
   attachAccessibleHandler($('btn-done-open'), 'Open AssisT', () => {
+    // When launched as an onboarding step (?onboarding=1), return to the welcome
+    // front door so the orchestrator can mark this track done and continue.
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('onboarding') === '1' && chrome?.runtime?.getURL) {
+      window.location.href =
+        chrome.runtime.getURL('src/pages/welcome/welcome.html') + '?resume=1&done=coursework';
+      return;
+    }
     // Signal popup to open (best-effort; may not work in all contexts)
     chrome.runtime.sendMessage({ action: 'OPEN_POPUP' }, () => {
       /* ignore errors */

@@ -651,7 +651,7 @@ async function applyAndClose() {
     showSuccessMessage('Your settings have been applied!');
 
     setTimeout(() => {
-      window.close();
+      finishOnboardingOrClose();
     }, 1500);
   } catch (error) {
     console.error('[Discovery] Failed to apply profile:', error);
@@ -677,12 +677,26 @@ async function applyPresetAndClose() {
     showSuccessMessage(`${preset.name} preset applied!`);
 
     setTimeout(() => {
-      window.close();
+      finishOnboardingOrClose();
     }, 1500);
   } catch (error) {
     console.error('[Discovery] Failed to apply preset:', error);
     alert('There was an error applying the preset. Please try again.');
   }
+}
+
+/**
+ * After applying settings, either return to the onboarding front door (when this
+ * quiz was launched as an onboarding step via ?onboarding=1) or close the tab.
+ */
+function finishOnboardingOrClose() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('onboarding') === '1' && typeof chrome !== 'undefined' && chrome.runtime) {
+    window.location.href =
+      chrome.runtime.getURL('src/pages/welcome/welcome.html') + '?resume=1&done=accessibility';
+    return;
+  }
+  window.close();
 }
 
 function openDemoPage() {

@@ -66,6 +66,9 @@ export default defineConfig({
         'assist-offscreen': 'src/pages/assist-offscreen/offscreen.html',
         // Full-page citation library (Phase 2, behind the new-experience toggle).
         'citation-library': 'src/pages/citation-library/library.html',
+        // Onboarding front door (Phase 3): bundled so it can import the queue module
+        // and src/utils freely. Opened in its own tab (no web_accessible_resources entry needed).
+        welcome: 'src/pages/welcome/welcome.html',
       },
     }
   },

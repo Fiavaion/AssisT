@@ -300,6 +300,29 @@ const SETTING_KEY_MAP = {
   darkModeEnabled: 'screenOverlay.enabled',
 };
 
+// Layer 2 — popup section visibility. Enabling a feature (Layer 1,
+// assist_settings.<f>.enabled) must also surface its popup section
+// (assist_settings.ui_visibility.show_*, read by popup.js). Maps the SETTING_KEY_MAP
+// vocabulary to its show_* key; only features that HAVE a popup section appear here
+// (e.g. TTS is always shown, so it has no entry).
+const VISIBILITY_KEY_MAP = {
+  sttEnabled: 'show_stt',
+  textCustomizationEnabled: 'show_text_customization',
+  readingGuideEnabled: 'show_reading_guide',
+  focusModeEnabled: 'show_focus_mode',
+  dyslexiaEnabled: 'show_dyslexia_mode',
+  screenOverlayEnabled: 'show_screen_overlay',
+  reducedMotionEnabled: 'show_reduced_motion',
+  pomodoroEnabled: 'show_pomodoro',
+  mediaControlEnabled: 'show_media_control',
+  citationsEnabled: 'show_citations',
+  highlightMenuEnabled: 'show_highlight_menu',
+  simplifyEnabled: 'show_simplify',
+  readingProgressEnabled: 'show_reading_progress',
+  dictionaryEnabled: 'show_dictionary',
+  darkModeEnabled: 'show_screen_overlay',
+};
+
 function applyNestedPath(obj, dotPath, value) {
   const keys = dotPath.split('.');
   let node = obj;
@@ -329,6 +352,11 @@ export async function applyProfile(profile) {
     const path = SETTING_KEY_MAP[settingKey];
     if (path) {
       applyNestedPath(settings, path, true);
+    }
+    // Two-layer bridge: also surface the feature's popup section.
+    const showKey = VISIBILITY_KEY_MAP[settingKey];
+    if (showKey) {
+      applyNestedPath(settings, `ui_visibility.${showKey}`, true);
     }
   });
 
@@ -389,6 +417,11 @@ export async function applyPreset(preset) {
     const path = SETTING_KEY_MAP[settingKey];
     if (path) {
       applyNestedPath(settings, path, true);
+    }
+    // Two-layer bridge: also surface the feature's popup section.
+    const showKey = VISIBILITY_KEY_MAP[settingKey];
+    if (showKey) {
+      applyNestedPath(settings, `ui_visibility.${showKey}`, true);
     }
   });
 

@@ -8,6 +8,7 @@ import browser from '../core/browser-api.js';
 import { StorageManager } from '../utils/storage-manager.js';
 import { MessageRouter } from '../utils/message-router.js';
 import { sanitizeError } from '../utils/sanitize-error.js';
+import { isNewExperienceEnabled } from '../features/new-experience/new-experience.js';
 import { checkGeminiAvailability, generateText as geminiGenerateText } from '../ai/nano-client.js';
 
 self.addEventListener('unhandledrejection', event => {
@@ -258,12 +259,18 @@ chrome.runtime.onInstalled.addListener(async details => {
 
     console.log('[AssisT] Installation complete! Opening AI setup wizard...');
 
-    // Open AI setup wizard on first install
-    // Guard: only open if onboarding hasn't been completed (safety net for re-installs)
+    // Open onboarding on first install.
+    // Guard: only open if onboarding hasn't been completed (safety net for re-installs).
+    // New-experience ON → the unified welcome front door (Phase 3); OFF (default, incl. every
+    // fresh install) → the current AI-setup wizard, so the OFF path is byte-unchanged.
     const storage = await chrome.storage.local.get('onboardingComplete');
     if (!storage.onboardingComplete) {
+      const useWelcome = await isNewExperienceEnabled();
+      const onboardingPage = useWelcome
+        ? 'src/pages/welcome/welcome.html'
+        : 'src/pages/ai-setup/ai-setup.html';
       chrome.tabs.create({
-        url: chrome.runtime.getURL('src/pages/ai-setup/ai-setup.html'),
+        url: chrome.runtime.getURL(onboardingPage),
       });
     }
   }
@@ -395,6 +402,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === 'OPEN_AI_SETUP') {
     chrome.tabs.create({
       url: chrome.runtime.getURL('src/pages/ai-setup/ai-setup.html'),
+    });
+    sendResponse({ success: true });
+    return false;
+  }
+
+  // Handle opening the unified onboarding front door (Phase 3, new experience).
+  if (message.action === 'OPEN_WELCOME') {
+    chrome.tabs.create({
+      url: chrome.runtime.getURL('src/pages/welcome/welcome.html'),
     });
     sendResponse({ success: true });
     return false;
