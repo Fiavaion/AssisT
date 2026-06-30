@@ -22,6 +22,7 @@ import {
   generateWithAI,
 } from '../features/shared/ai-feature-client.js';
 import { getCompatibleModels } from '../pages/ai-setup/ollama-catalog.js';
+import { initNewExperienceToggle } from './new-experience-toggle.js';
 
 // Make DOMPurify available for sanitize.js (popup runs in separate context from content script)
 window.DOMPurify = DOMPurify;
@@ -2346,6 +2347,13 @@ class PopupController {
           this.updateStatus(enabled ? 'Text stats visible' : 'Text stats hidden');
         });
       }
+
+      // "Try the new AssisT" opt-in toggle (Phase 4) — gates the new 1.0 experience (default OFF).
+      // The controller owns its own state read, persistence and cross-context sync.
+      this.newExperienceToggleCleanup = initNewExperienceToggle({
+        checkbox: document.getElementById('new-experience-toggle'),
+        onStatus: message => this.updateStatus(message),
+      });
 
       // Options button
       this.attachInteractiveHandler(

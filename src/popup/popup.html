@@ -3382,6 +3382,28 @@
 
       <!-- Footer -->
       <footer class="popup-footer">
+        <!-- "Try the new AssisT" opt-in (Phase 4) — gates the new 1.0 experience; default OFF -->
+        <div class="new-experience-bar">
+          <label for="new-experience-toggle" class="toggle-label">
+            <span class="label-text">
+              ✨ Try the new AssisT
+              <span id="new-experience-desc-text" class="new-experience-desc"
+                >Preview the new experience. Reload your page after switching; you can switch back
+                anytime.</span
+              >
+            </span>
+            <div class="toggle-switch">
+              <input
+                type="checkbox"
+                id="new-experience-toggle"
+                role="switch"
+                aria-label="Try the new AssisT experience"
+                aria-describedby="new-experience-desc-text"
+              />
+              <span class="toggle-slider"></span>
+            </div>
+          </label>
+        </div>
         <div class="status-bar">
           <span class="status-indicator" id="status-indicator">Ready</span>
         </div>
