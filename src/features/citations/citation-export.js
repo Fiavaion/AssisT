@@ -713,6 +713,14 @@ async function importCitations(file) {
       throw new Error('Unsupported file format. Please use .ris, .bib, .csl, or .json files.');
     }
 
+    // Give DOI-bearing imports a resolvable URL when they have none (RIS/BibTeX often omit it), so
+    // the reference links out. Citations with neither URL nor DOI still validate via their ISBN.
+    citations = citations.map(c =>
+      !c.url && c.doi
+        ? { ...c, url: `https://doi.org/${String(c.doi).replace(/^https?:\/\/doi\.org\//i, '')}` }
+        : c
+    );
+
     // Save imported citations
     let imported = 0;
     for (const citation of citations) {

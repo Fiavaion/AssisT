@@ -113,8 +113,15 @@ export function validateCitation(citation) {
     errors.push('Title is required');
   }
 
-  if (!citation.url || citation.url.trim() === '') {
-    errors.push('URL is required');
+  // A source needs at least one locator. Web captures have a URL; journal articles a DOI; books an
+  // ISBN. Requiring a URL specifically would wrongly reject imported books/articles (e.g. a Zotero
+  // RIS/BibTeX export, which often has no URL).
+  const hasLocator =
+    (citation.url && citation.url.trim() !== '') ||
+    (citation.doi && String(citation.doi).trim() !== '') ||
+    (citation.isbn && String(citation.isbn).trim() !== '');
+  if (!hasLocator) {
+    errors.push('A URL, DOI, or ISBN is required');
   }
 
   if (citation.authors.length === 0) {

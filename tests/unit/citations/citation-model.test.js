@@ -79,7 +79,7 @@ describe('Citation Model', () => {
       expect(result.errors).toContain('Title is required');
     });
 
-    test('should reject citation without URL', () => {
+    test('should reject a citation with no locator at all (no URL, DOI or ISBN)', () => {
       const citation = createCitation({
         title: 'Test',
         authors: ['Smith, J.'],
@@ -89,7 +89,27 @@ describe('Citation Model', () => {
       const result = validateCitation(citation);
 
       expect(result.valid).toBe(false);
-      expect(result.errors).toContain('URL is required');
+      expect(result.errors).toContain('A URL, DOI, or ISBN is required');
+    });
+
+    test('accepts a DOI-bearing article with no URL (Zotero-style import)', () => {
+      const citation = createCitation({
+        title: 'Working Memory',
+        authors: ['Smith, J.'],
+        doi: '10.1234/x',
+      });
+      citation.url = '';
+      expect(validateCitation(citation).valid).toBe(true);
+    });
+
+    test('accepts an ISBN-bearing book with no URL', () => {
+      const citation = createCitation({
+        title: 'A Book',
+        authors: ['Okonkwo, A.'],
+        isbn: '978-0-13-468599-1',
+      });
+      citation.url = '';
+      expect(validateCitation(citation).valid).toBe(true);
     });
 
     test('should reject citation without authors', () => {
