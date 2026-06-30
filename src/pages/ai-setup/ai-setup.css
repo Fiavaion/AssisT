@@ -748,41 +748,6 @@ p {
   font-size: var(--font-size-sm);
 }
 
-/* ============================================
-   Feature Recommendations (Step 6)
-   ============================================ */
-.feature-recs {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  margin-top: var(--space-lg);
-}
-
-.feature-rec-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--space-md) var(--space-lg);
-}
-
-.feature-rec-info {
-  flex: 1;
-}
-
-.feature-rec-name {
-  font-weight: 600;
-  color: var(--color-text);
-}
-
-.feature-rec-desc {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-}
-
 /* Toggle switch */
 .toggle {
   position: relative;

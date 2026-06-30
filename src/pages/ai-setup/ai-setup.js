@@ -116,7 +116,6 @@ const state = {
   recommendation: null,
   selectedMode: 'cloud',
   profile: { verbosity: 'moderate', readingLevel: 'standard', modality: 'both' },
-  features: {},
   testPassed: false,
   taskModels: {}, // per-task WebLLM model overrides
 };
@@ -128,61 +127,9 @@ const STEPS = [
   { id: 'screen-setup', name: 'Configure' },
   { id: 'screen-needs', name: 'Your Needs' },
   { id: 'screen-test', name: 'AI Test' },
-  { id: 'screen-features', name: 'Features' },
   { id: 'screen-done', name: 'Done' },
 ];
 const TOTAL_STEPS = STEPS.length - 1; // Welcome is step 0, not counted
-
-const ALL_FEATURES = [
-  {
-    key: 'summarization',
-    name: 'AI Summarisation',
-    desc: 'Condense long texts into key points',
-    always: true,
-  },
-  {
-    key: 'textSimplification',
-    name: 'Text Simplification',
-    desc: 'Rewrite complex text in plain language',
-    always: true,
-  },
-  {
-    key: 'assignmentBreakdown',
-    name: 'Assignment Breakdown',
-    desc: 'Break complex tasks into manageable steps',
-    verbosity: ['moderate', 'brief'],
-  },
-  {
-    key: 'socraticTutor',
-    name: 'Socratic Tutor',
-    desc: 'Get guided hints rather than direct answers',
-    verbosity: ['detailed', 'moderate'],
-  },
-  {
-    key: 'studyPathGenerator',
-    name: 'Study Path Generator',
-    desc: 'Create a personalised learning roadmap',
-    verbosity: ['detailed'],
-  },
-  {
-    key: 'citationAnalyzer',
-    name: 'Citation Analyser',
-    desc: 'Verify and format academic references',
-    readingLevel: ['standard', 'advanced'],
-  },
-  {
-    key: 'knowledgeGraph',
-    name: 'Knowledge Graph',
-    desc: 'Visualise connections between concepts',
-    modality: ['visual', 'both'],
-  },
-  {
-    key: 'multiDocCompare',
-    name: 'Multi-Document Compare',
-    desc: 'Find similarities and differences across sources',
-    readingLevel: ['advanced', 'standard'],
-  },
-];
 
 function showScreen(index) {
   state.step = index;
@@ -218,8 +165,7 @@ function showScreen(index) {
     2: initRecommend,
     3: initSetup,
     5: initTest,
-    6: initFeatures,
-    7: initDone,
+    6: initDone,
   };
   if (inits[index]) {
     inits[index]();
@@ -1080,61 +1026,6 @@ function runAITest() {
   });
 }
 
-function initFeatures() {
-  const container = document.getElementById('feature-recs');
-  if (!container) {
-    return;
-  }
-  container.innerHTML = '';
-
-  const p = state.profile;
-
-  const shown = ALL_FEATURES.filter(f => {
-    if (f.always) {
-      return true;
-    }
-    if (f.modality && !f.modality.includes(p.modality)) {
-      return false;
-    }
-    if (f.readingLevel && !f.readingLevel.includes(p.readingLevel)) {
-      return false;
-    }
-    if (f.verbosity && !f.verbosity.includes(p.verbosity)) {
-      return false;
-    }
-    return true;
-  });
-
-  shown.forEach(f => {
-    if (state.features[f.key] === undefined) {
-      state.features[f.key] = true;
-    }
-  });
-
-  shown.forEach(f => {
-    const isOn = state.features[f.key] !== false;
-    const checkId = `feat-${f.key}`;
-
-    const div = document.createElement('div');
-    div.className = 'feature-rec-item';
-    div.innerHTML = `
-      <div class="feature-rec-info">
-        <div class="feature-rec-name">${escapeHtml(f.name)}</div>
-        <div class="feature-rec-desc">${escapeHtml(f.desc)}</div>
-      </div>
-      <label class="toggle" for="${checkId}" aria-label="Enable ${escapeHtml(f.name)}">
-        <input type="checkbox" id="${checkId}" ${isOn ? 'checked' : ''} />
-        <span class="toggle-track" aria-hidden="true"></span>
-      </label>`;
-
-    div.querySelector('input').addEventListener('change', e => {
-      state.features[f.key] = e.target.checked;
-    });
-
-    container.appendChild(div);
-  });
-}
-
 function initDone() {
   saveSettings();
 
@@ -1149,7 +1040,6 @@ async function saveSettings() {
   const settings = {
     aiMode: state.selectedMode || 'cloud',
     userProfile: state.profile,
-    enabledFeatures: state.features,
     systemPromptPrefix: buildSystemPromptFromProfile(state.profile),
     aiSetupComplete: true,
     onboardingComplete: true,
@@ -1473,13 +1363,6 @@ function wireButtons() {
   attachAccessibleHandler($('btn-test-skip'), 'Test Skip', skipToEnd);
   attachAccessibleHandler($('btn-rerun-test'), 'Rerun Test', initTest);
 
-  attachAccessibleHandler($('btn-features-back'), 'Features Back', prevScreen);
-  attachAccessibleHandler($('btn-features-skip'), 'Features Skip', skipToEnd);
-  attachAccessibleHandler($('btn-features-apply'), 'Apply Features', () => {
-    saveSettings();
-    showScreen(STEPS.length - 1);
-  });
-
   attachAccessibleHandler($('btn-done-open'), 'Open AssisT', () => {
     // When launched as an onboarding step (?onboarding=1), return to the welcome
     // front door so the orchestrator can mark this track done and continue.
@@ -1524,16 +1407,13 @@ function escapeHtml(str) {
 
 async function init() {
   const stored = await new Promise(resolve => {
-    chrome.storage.local.get(['aiMode', 'userProfile', 'enabledFeatures'], resolve);
+    chrome.storage.local.get(['aiMode', 'userProfile'], resolve);
   });
   if (stored.aiMode) {
     state.selectedMode = stored.aiMode;
   }
   if (stored.userProfile) {
     Object.assign(state.profile, stored.userProfile);
-  }
-  if (stored.enabledFeatures) {
-    state.features = stored.enabledFeatures;
   }
 
   wireButtons();
