@@ -135,10 +135,53 @@ export function combineChunks(chunks) {
   return dedupeRepeatedLines(joined.replace(/\n{3,}/g, '\n\n').trim());
 }
 
+// Lines that are AI framing/commentary rather than content. Kept tight to avoid eating real text:
+// encyclopedic content is third-person, so first-person "I removed/corrected/hope…" is almost always
+// the model talking about its own work.
+const META_LINE =
+  /^(here['’]?s?\b.*\b(cleaned|corrected|formatted|markdown|text|version)\b.*:?|note\s*[:—-].*|disclaimer\s*[:—-].*|i\s+(have\s+)?(removed|corrected|cleaned|rejoined|kept|left|also|hope|did|made)\b.*|the following\s+(was|were|has been|are|is)\b.*|i made the following\b.*|sure[,!.].*|certainly[,!.].*|of course[,!.].*|here you go[,!.:].*|```.*)$/i;
+// Meta lines that introduce a bullet list of "what I removed" — strip the list that follows too.
+const META_LIST_INTRO = /^(i\s+(have\s+)?(removed|made)|the following)\b/i;
+
+/**
+ * Remove AI commentary the model leaks despite "return only the Markdown" — "Here is the cleaned
+ * Markdown:", "Note: I removed…", "I removed the following:" + its bullet list, code fences, etc.
+ * Local models ignore the instruction per chunk, so this is enforced deterministically. Tight by
+ * design: only clear first-person/framing lines are removed, not genuine content.
+ * @param {string} text
+ * @returns {string}
+ */
+export function stripAiCommentary(text) {
+  const lines = String(text === null || text === undefined ? '' : text).split('\n');
+  const out = [];
+  let skippingList = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (skippingList) {
+      if (trimmed === '' || /^[-*•]\s+/.test(trimmed)) {
+        continue; // still inside the "what I removed" list
+      }
+      skippingList = false;
+    }
+    if (META_LINE.test(trimmed)) {
+      if (META_LIST_INTRO.test(trimmed)) {
+        skippingList = true;
+      }
+      continue;
+    }
+    out.push(line);
+  }
+  return out
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export default {
   splitIntoUnits,
   takeChunk,
   adaptChunkChars,
   dedupeRepeatedLines,
   combineChunks,
+  stripAiCommentary,
 };

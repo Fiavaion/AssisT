@@ -12,6 +12,7 @@ import {
   adaptChunkChars,
   dedupeRepeatedLines,
   combineChunks,
+  stripAiCommentary,
 } from '../../../src/features/ocr/ocr-chunk.js';
 
 describe('splitIntoUnits', () => {
@@ -101,5 +102,41 @@ describe('combineChunks', () => {
 
   it('drops empty chunks', () => {
     expect(combineChunks(['one', '', null, 'two'])).toBe('one\n\ntwo');
+  });
+});
+
+describe('stripAiCommentary', () => {
+  it('removes leading "Here is the cleaned Markdown:" framing', () => {
+    expect(stripAiCommentary('Here is the cleaned Markdown:\n\nReal content.')).toBe('Real content.');
+  });
+
+  it('removes "Note:" disclaimer lines', () => {
+    const text = 'Real content.\nNote: I removed most of the OCR errors, but some may remain.';
+    expect(stripAiCommentary(text)).toBe('Real content.');
+  });
+
+  it('removes an "I removed the following:" header and the bullet list it introduces', () => {
+    const text =
+      'Body text.\nI removed the following:\n* Interface text\n* Menus and breadcrumbs\n\nMore body.';
+    const out = stripAiCommentary(text);
+    expect(out).toContain('Body text.');
+    expect(out).toContain('More body.');
+    expect(out).not.toContain('Interface text');
+    expect(out).not.toContain('I removed the following');
+  });
+
+  it('removes first-person meta lines and code fences', () => {
+    const text = '```markdown\nReal content.\nI also corrected some OCR errors and rejoined lines.\nI hope this helps!\n```';
+    expect(stripAiCommentary(text)).toBe('Real content.');
+  });
+
+  it('keeps genuine content, including third-person sentences and real bullet lists', () => {
+    const text =
+      'This article was submitted to WikiJournal of Medicine.\n\n- First real point\n- Second real point';
+    expect(stripAiCommentary(text)).toBe(text);
+  });
+
+  it('returns empty when the input is only commentary', () => {
+    expect(stripAiCommentary('Here is the cleaned text:\nI hope this helps!')).toBe('');
   });
 });

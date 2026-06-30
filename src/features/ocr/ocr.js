@@ -31,6 +31,7 @@ import {
   adaptChunkChars,
   combineChunks,
   dedupeRepeatedLines,
+  stripAiCommentary,
 } from './ocr-chunk.js';
 import { isNewExperienceEnabled } from '../new-experience/new-experience.js';
 import { trapFocus } from '../citations/citation-focus-trap.js';
@@ -1995,13 +1996,14 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
         const proofreadPromptFor =
           part => `You are cleaning up a SECTION of text captured by OCR of a web page so it can be read aloud. The capture mixes the real content with interface text and may be jumbled.
 
-1. REMOVE everything that is not the main content: site name, menus, breadcrumbs, table of contents / section lists, tabs like "Article", "Talk", "Read", "View source", "View history", search, donate, "create account", "log in", language lists, edit links, appearance / text-size / colour controls and their options (e.g. "Small", "Standard", "Large", "Wide", "Automatic", "Light", "Dark"), sidebars, info-box labels, adverts, cookie or consent notices, headers and footers.
-2. KEEP the actual content text. You MAY fix OCR errors, rejoin lines split mid-sentence, and restore reading order WITHIN this section, but do NOT summarize, shorten, paraphrase, reword, or change the meaning — keep the sentences as written.
-3. Only mark a line as a heading (with #) if it is a genuine section heading. Do NOT turn stray words or interface labels into headings.
+1. REMOVE everything that is not the main reading content: site name, menus, breadcrumbs, table of contents / section lists, tabs like "Article", "Talk", "Read", "View source", "View history", search, donate, "create account", "log in", language lists, edit links, appearance / text-size / colour controls and their options (e.g. "Small", "Standard", "Large", "Wide", "Automatic", "Light", "Dark"), sidebars, info-box labels, adverts, cookie or consent notices, headers and footers.
+2. ALSO REMOVE reference apparatus, which is not readable prose: numbered or bulleted citation/reference lists, footnotes, bibliographies, "doi:", "ISBN", "PMID", "PMC", "Archived from the original" and "Retrieved <date>" entries, and the "References", "Notes", "Citations", "Further reading", "External links" and "See also" sections in their entirety.
+3. KEEP the actual prose content. You MAY fix OCR errors, rejoin lines split mid-sentence, and restore reading order WITHIN this section, but do NOT summarize, shorten, paraphrase, reword, or change the meaning — keep the sentences as written.
+4. Only mark a line as a heading (with #) if it is a genuine section heading. Do NOT turn stray words or interface labels into headings.
 
-This is one section of a larger page; do not add an intro or conclusion. Do not add comments or code fences. Return only the cleaned Markdown.\n\nSection:\n${part}`;
+This is one section of a larger page; do not add an intro or conclusion, and do not describe what you removed. Output ONLY the cleaned content as Markdown — no preamble, no "Here is", no notes, no code fences.\n\nSection:\n${part}`;
         const summarizePromptFor = part =>
-          `Summarize the main content in this SECTION of a page so it can be read aloud. Keep the key points and a logical structure (headings with #, short paragraphs). Ignore navigation and interface text — site names, menus, "search", "donate", "log in", cookie notices, sidebars, adverts, headers and footers. This is one section of a larger page; do not add an intro or conclusion. Do not add commentary or code fences. Return only the Markdown.\n\nSection:\n${part}`;
+          `Summarize the main reading content in this SECTION of a page so it can be read aloud. Keep the key points and a logical structure (headings with #, short paragraphs). Ignore navigation and interface text (site names, menus, search, donate, log in, cookie notices, sidebars, adverts, headers, footers) AND reference apparatus (citation/reference lists, footnotes, bibliographies, "References", "Further reading", "External links", "See also"). This is one section of a larger page; do not add an intro or conclusion, and do not describe what you did. Output ONLY the Markdown — no preamble or commentary.\n\nSection:\n${part}`;
 
         // Chunk for "Read entire page": a full page can exceed what a local model handles inside the
         // 30s message timeout. Process model-sized pieces sequentially, sizing each from the last
@@ -2031,7 +2033,7 @@ This is one section of a larger page; do not add an intro or conclusion. Do not 
               modeInfo,
               { feature: 'ocr', maxTokens: perChunkTokens, temperature: summarize ? 0.4 : 0.1 }
             );
-            const cleaned = (text || '').trim();
+            const cleaned = stripAiCommentary((text || '').trim());
             cleanedParts.push(cleaned || chunk); // empty reply → keep the raw section
           } catch (chunkError) {
             failedChunks++;
