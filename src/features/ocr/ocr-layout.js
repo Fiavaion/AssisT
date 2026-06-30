@@ -158,6 +158,41 @@ function blocksToMarkdown(blocks) {
 }
 
 /**
+ * Adapt a Tesseract.js v5 result `data` into the normalized line model `reconstructLayout` consumes.
+ * Prefers the flat `data.lines` array (populated when recognize is called with `{ blocks: true }`)
+ * and falls back to walking the nested blocks → paragraphs → lines tree. Returns [] when no geometry
+ * is present, so reconstruction degrades gracefully to a joined paragraph.
+ *
+ * @param {Object} data - Tesseract result `data`
+ * @returns {Array<{text: string, bbox: {x0:number,y0:number,x1:number,y1:number}}>}
+ */
+export function linesFromTesseract(data) {
+  if (!data) {
+    return [];
+  }
+  let lines = Array.isArray(data.lines) ? data.lines : null;
+  if (!lines && Array.isArray(data.blocks)) {
+    lines = [];
+    for (const block of data.blocks) {
+      for (const paragraph of block.paragraphs || []) {
+        for (const line of paragraph.lines || []) {
+          lines.push(line);
+        }
+      }
+    }
+  }
+  if (!lines) {
+    return [];
+  }
+  return lines
+    .filter(line => line && line.bbox && typeof line.text === 'string')
+    .map(line => ({
+      text: line.text,
+      bbox: { x0: line.bbox.x0, y0: line.bbox.y0, x1: line.bbox.x1, y1: line.bbox.y1 },
+    }));
+}
+
+/**
  * Reconstruct format-preserving Markdown from recognised line geometry.
  *
  * @param {Object} ocrData - { lines: [{ text, bbox }] }
@@ -193,4 +228,4 @@ export function reconstructLayout(ocrData, options = {}) {
   return { markdown: blocksToMarkdown(blocks), blocks };
 }
 
-export default { reconstructLayout };
+export default { reconstructLayout, linesFromTesseract };

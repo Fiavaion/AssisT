@@ -23,6 +23,7 @@
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { Z } from '../../utils/z-index.js';
 import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { reconstructLayout, linesFromTesseract } from './ocr-layout.js';
 
 let ocr_tesseractInstance = null;
 let ocr_isInitialized = false;
@@ -997,9 +998,10 @@ async function ocr_recognizeText(imageDataUrl, options = {}) {
       preserve_interword_spaces: '1', // Better word spacing detection
     });
 
-    // Perform OCR on the upscaled image
+    // Perform OCR on the upscaled image. Request blocks so per-line/word bbox geometry is populated
+    // (Tesseract.js v5 omits it otherwise) — the layout reconstruction needs it.
     console.log('[OCR] Recognizing text...');
-    const result = await worker.recognize(processedImage);
+    const result = await worker.recognize(processedImage, {}, { blocks: true });
 
     // Terminate worker
     await worker.terminate();
@@ -1029,9 +1031,14 @@ async function ocr_recognizeText(imageDataUrl, options = {}) {
       `[OCR] Extracted ${result.data.text.length} characters (cleaned: ${filteredText.length})`
     );
 
+    // Reconstruct format-preserving Markdown from the line geometry (additive — `text` is unchanged).
+    const layout = reconstructLayout({ lines: linesFromTesseract(result.data) });
+
     return {
       text: filteredText,
       originalText: result.data.text,
+      layoutMarkdown: layout.markdown,
+      layoutBlocks: layout.blocks,
       confidence: result.data.confidence,
       words: result.data.words,
       lines: result.data.lines,
@@ -1337,6 +1344,9 @@ async function ocr_performOCR(options = {}) {
       result = {
         text: combinedText,
         originalText: pageResults.map(r => r.originalText).join('\n\n--- Page Break ---\n\n'),
+        layoutMarkdown: pageResults
+          .map(r => r.layoutMarkdown || '')
+          .join('\n\n--- Page Break ---\n\n'),
         confidence: avgConfidence,
         pages: pageResults.length,
         pageResults: pageResults,

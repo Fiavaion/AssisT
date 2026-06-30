@@ -6,7 +6,10 @@
  * basic column detection. No Tesseract, no DOM, no network.
  */
 
-import { reconstructLayout } from '../../../src/features/ocr/ocr-layout.js';
+import {
+  reconstructLayout,
+  linesFromTesseract,
+} from '../../../src/features/ocr/ocr-layout.js';
 
 /** Build a normalized line. bbox is {x0,y0,x1,y1}. */
 const line = (text, x0, y0, x1, y1, extra = {}) => ({
@@ -121,5 +124,58 @@ describe('reconstructLayout', () => {
     });
     expect(result.blocks).toEqual([{ type: 'paragraph', text: 'one two' }]);
     expect(result.markdown).toBe('one two');
+  });
+});
+
+describe('linesFromTesseract', () => {
+  it('returns [] for missing or geometry-less data', () => {
+    expect(linesFromTesseract(null)).toEqual([]);
+    expect(linesFromTesseract({})).toEqual([]);
+    expect(linesFromTesseract({ text: 'plain', lines: null, blocks: null })).toEqual([]);
+  });
+
+  it('reads the flat lines array (v5 with { blocks: true })', () => {
+    const data = {
+      lines: [
+        { text: 'Hello', bbox: { x0: 0, y0: 0, x1: 50, y1: 20 }, confidence: 95 },
+        { text: 'world', bbox: { x0: 0, y0: 24, x1: 50, y1: 44 } },
+      ],
+    };
+    expect(linesFromTesseract(data)).toEqual([
+      { text: 'Hello', bbox: { x0: 0, y0: 0, x1: 50, y1: 20 } },
+      { text: 'world', bbox: { x0: 0, y0: 24, x1: 50, y1: 44 } },
+    ]);
+  });
+
+  it('walks the nested blocks tree when no flat lines are present', () => {
+    const data = {
+      blocks: [
+        {
+          paragraphs: [
+            {
+              lines: [
+                { text: 'Nested', bbox: { x0: 1, y0: 2, x1: 3, y1: 4 } },
+                { text: 'no bbox skipped' }, // no bbox → filtered out
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    expect(linesFromTesseract(data)).toEqual([
+      { text: 'Nested', bbox: { x0: 1, y0: 2, x1: 3, y1: 4 } },
+    ]);
+  });
+
+  it('feeds reconstructLayout end-to-end', () => {
+    const data = {
+      lines: [
+        { text: 'Title', bbox: { x0: 0, y0: 0, x1: 200, y1: 40 } },
+        { text: 'Body', bbox: { x0: 0, y0: 50, x1: 200, y1: 70 } },
+        { text: 'text', bbox: { x0: 0, y0: 74, x1: 200, y1: 94 } },
+      ],
+    };
+    const result = reconstructLayout({ lines: linesFromTesseract(data) });
+    expect(result.markdown).toBe('# Title\n\nBody text');
   });
 });
