@@ -2316,6 +2316,17 @@ class PopupController {
         });
       });
 
+      // Report a Bug button — opens the GitHub bug-report template in a new tab.
+      this.attachInteractiveHandler(
+        document.getElementById('btn-report-bug'),
+        'Report a Bug Button',
+        () => {
+          chrome.tabs.create({
+            url: 'https://github.com/Fiavaion/AssisT/issues/new?template=bug_report.md',
+          });
+        }
+      );
+
       // Discovery Quiz button - opens adaptive quiz to discover best tools
       const btnDiscovery = document.getElementById('btn-discovery');
       if (btnDiscovery) {
@@ -2373,8 +2384,8 @@ class PopupController {
       // Minimize UI Clutter toggle button
       this.setupMinimizeClutterButton();
 
-      // Popup Dark Mode toggle button
-      this.setupPopupDarkModeButton();
+      // Apply the saved popup dark-mode theme on load (the control lives in Advanced Options).
+      this.applyPopupDarkModeOnLoad();
 
       console.log('[Popup][setupEventListeners] ✓ Event listener setup complete');
     } catch (error) {
@@ -2549,66 +2560,51 @@ class PopupController {
   }
 
   /**
-   * Setup Popup Dark Mode toggle button in header
-   * Toggles dark mode theme for the extension popup UI
+   * Apply the saved popup dark-mode theme on load. The toggle control itself lives in Advanced
+   * Options → Preferences (see setupDarkModeToggle); this just reflects the stored choice at startup.
    */
-  setupPopupDarkModeButton() {
-    const btn = document.getElementById('btn-popup-darkmode');
-    if (!btn) {
-      console.log('[Popup] Dark mode button not found');
-      return;
-    }
-
-    // Load saved dark mode state from storage (defaults to light mode/OFF)
+  applyPopupDarkModeOnLoad() {
     chrome.storage.local.get(['popup_dark_mode'], result => {
-      // Default to light mode (OFF) - only enable dark mode if explicitly set to true
-      const isDarkMode = result.popup_dark_mode === true;
-      this.updatePopupDarkModeState(btn, isDarkMode);
+      // Default to light mode (OFF) — only enable dark mode if explicitly set to true.
+      this.applyPopupTheme(result.popup_dark_mode === true);
     });
-
-    // Toggle handler
-    this.attachInteractiveHandler(btn, 'Popup Dark Mode Toggle', () => {
-      const container = document.querySelector('.popup-container');
-      const currentState = container.classList.contains('dark-mode');
-      const newState = !currentState;
-
-      // Update UI state
-      this.updatePopupDarkModeState(btn, newState);
-
-      // Save to storage
-      chrome.storage.local.set({ popup_dark_mode: newState });
-
-      // Show feedback
-      this.updateStatus(newState ? 'Popup dark theme enabled' : 'Popup light theme enabled');
-      console.log(`[Popup] Popup Dark Mode: ${newState ? 'enabled' : 'disabled'}`);
-    });
-
-    console.log('[Popup] Dark mode button initialized');
   }
 
   /**
-   * Update the visual state of the popup dark mode button and apply theme
-   * @param {HTMLElement} btn - The button element
+   * Apply or remove the popup dark-mode theme classes. Pure DOM, no persistence.
    * @param {boolean} isDarkMode - Whether dark mode should be active
    */
-  updatePopupDarkModeState(btn, isDarkMode) {
+  applyPopupTheme(isDarkMode) {
     const container = document.querySelector('.popup-container');
-
-    if (isDarkMode) {
-      btn.classList.add('active');
-      btn.setAttribute('aria-pressed', 'true');
-      btn.title = 'Dark mode (ON) - Click for light mode';
-      btn.querySelector('.header-btn-icon').textContent = '☀️';
-      container.classList.add('dark-mode');
-      document.body.classList.add('dark-mode');
-    } else {
-      btn.classList.remove('active');
-      btn.setAttribute('aria-pressed', 'false');
-      btn.title = 'Dark mode (OFF) - Click for dark mode';
-      btn.querySelector('.header-btn-icon').textContent = '🌙';
-      container.classList.remove('dark-mode');
-      document.body.classList.remove('dark-mode');
+    if (container) {
+      container.classList.toggle('dark-mode', isDarkMode);
     }
+    document.body.classList.toggle('dark-mode', isDarkMode);
+  }
+
+  /**
+   * Wire the Dark Mode toggle in the Advanced Options → Preferences tab. Reads the saved state,
+   * then applies + persists live on each change (dark mode is stored separately in
+   * chrome.storage.local.popup_dark_mode, not in the batched appearance settings).
+   * @param {HTMLElement} modal - The advanced options modal element
+   */
+  setupDarkModeToggle(modal) {
+    const checkbox = modal.querySelector('#popup-dark-mode');
+    if (!checkbox) {
+      return;
+    }
+
+    chrome.storage.local.get(['popup_dark_mode'], result => {
+      checkbox.checked = result.popup_dark_mode === true;
+    });
+
+    // Checkboxes use 'change' (not attachInteractiveHandler) so .checked reflects the new state.
+    checkbox.addEventListener('change', () => {
+      const isDarkMode = checkbox.checked;
+      this.applyPopupTheme(isDarkMode);
+      chrome.storage.local.set({ popup_dark_mode: isDarkMode });
+      this.updateStatus(isDarkMode ? 'Popup dark theme enabled' : 'Popup light theme enabled');
+    });
   }
 
   showAdvancedOptions() {
@@ -2733,7 +2729,7 @@ class PopupController {
                 </label>
               </div>
 
-              <!-- Dark Mode feature removed - extension UI dark mode remains in popup header -->
+              <!-- Extension popup dark mode is a toggle in the Preferences tab, not a feature-visibility item -->
 
               <div class="feature-item">
                 <label class="feature-label">
@@ -3026,6 +3022,17 @@ class PopupController {
             <div class="preferences-section">
               <h4>UI Preferences</h4>
               <div class="appearance-options">
+                <div class="option-group">
+                  <label for="popup-dark-mode">Dark Mode</label>
+                  <div class="option-control">
+                    <label class="toggle-switch-small">
+                      <input type="checkbox" id="popup-dark-mode">
+                      <span class="toggle-slider-small"></span>
+                    </label>
+                    <span class="option-desc">Use a dark theme for the extension popup</span>
+                  </div>
+                </div>
+
                 <div class="option-group">
                   <label>Compact Mode</label>
                   <div class="option-control">
@@ -3339,6 +3346,9 @@ class PopupController {
 
     // Setup modal actions
     this.setupModalActions(modal);
+
+    // Wire the Dark Mode toggle (Preferences tab; applies + persists live)
+    this.setupDarkModeToggle(modal);
 
     // Load current settings into modal
     this.loadModalSettings();

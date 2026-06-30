@@ -329,24 +329,14 @@ body {
   background: var(--surface);
 }
 
-/* "Try the new AssisT" opt-in bar (Phase 4) — discoverable but unobtrusive, in the footer. */
+/*
+ * "Try the new AssisT" opt-in (Phase 4) — discoverable but unobtrusive, in the footer. A thin
+ * separator wrapping the standard .toggle-control card pattern used throughout the popup, so it
+ * reads as a native part of the extension.
+ */
 .new-experience-bar {
-  padding: 8px var(--spacing-md);
+  padding: var(--spacing-sm) var(--spacing-md);
   border-top: 1px solid var(--border);
-  background: var(--surface);
-}
-
-.new-experience-bar .toggle-label {
-  align-items: flex-start;
-  gap: var(--spacing-md);
-}
-
-.new-experience-desc {
-  display: block;
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--text-secondary);
-  margin-top: 2px;
 }
 
 /*
@@ -4146,20 +4136,6 @@ body.dark-mode .ai-panel-key-input {
 /* EXTENSION POPUP DARK MODE                    */
 /* Uses header color #223b56 as base            */
 /* ============================================ */
-
-/* Dark Mode Button States */
-#btn-popup-darkmode {
-  transition: all 0.2s ease;
-}
-
-#btn-popup-darkmode.active {
-  background: rgba(255, 255, 255, 0.25);
-  border-color: rgba(255, 255, 255, 0.4);
-}
-
-#btn-popup-darkmode.active .header-btn-icon {
-  filter: brightness(1.2);
-}
 
 /* Dark Mode Theme Variables */
 .popup-container.dark-mode {
