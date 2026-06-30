@@ -15,6 +15,7 @@ import {
 import { migrateAnnotations } from '../features/annotations/migration-manager.js';
 import { CitationManagerPanel } from './citation-manager-panel.js';
 import { sanitizeHTML, sanitizeText } from '../utils/sanitize.js';
+import { filterChatModels, pickDefaultChatModel } from '../utils/ollama-models.js';
 import Sortable from 'sortablejs';
 import {
   getAIMode,
@@ -10627,20 +10628,21 @@ class PopupController {
     const populateModels = detectedModels => {
       lastDetectedModels = detectedModels || [];
       modelSel.innerHTML = '';
-      const models =
-        detectedModels && detectedModels.length > 0
-          ? detectedModels
-          : ['llama3.2', 'phi3:mini', 'mistral', 'llava'];
+      // Exclude embeddings-only models (e.g. nomic-embed-text) — they can't
+      // generate text and would 400 if auto-selected as the active model.
+      const detected = filterChatModels(detectedModels);
+      const models = detected.length > 0 ? detected : ['llama3.2', 'phi3:mini', 'mistral', 'llava'];
+      const defaultModel = savedModel || pickDefaultChatModel(models) || models[0];
       models.forEach(name => {
         const opt = document.createElement('option');
         opt.value = name;
         opt.textContent = name;
-        opt.selected = name === (savedModel || models[0]);
+        opt.selected = name === defaultModel;
         modelSel.appendChild(opt);
       });
       // Persist initial selection if nothing saved yet
       if (!savedModel && models.length > 0) {
-        chrome.storage.local.set({ ollamaModel: models[0] });
+        chrome.storage.local.set({ ollamaModel: defaultModel });
       }
     };
 

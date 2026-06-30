@@ -1,0 +1,97 @@
+/**
+ * Tests for Ollama model classification helpers.
+ *
+ * Regression guard: an embeddings-only model (e.g. nomic-embed-text) must never
+ * be offered or auto-selected in a text-generation picker — Ollama returns a 400
+ * "<model> does not support generate" when one is used for /api/generate.
+ */
+
+import {
+  isEmbeddingModel,
+  filterChatModels,
+  pickDefaultChatModel,
+} from '../../../src/utils/ollama-models.js';
+
+describe('isEmbeddingModel', () => {
+  test.each([
+    'nomic-embed-text:latest',
+    'nomic-embed-text',
+    'mxbai-embed-large',
+    'snowflake-arctic-embed2',
+    'granite-embedding:278m',
+    'bge-m3',
+    'bge-large:latest',
+    'gte-large',
+    'all-minilm:latest',
+  ])('flags embeddings-only model %s', name => {
+    expect(isEmbeddingModel(name)).toBe(true);
+  });
+
+  test.each([
+    'qwen3:8b-q4_K_M',
+    'llama3.1:8b-instruct-q4_K_M',
+    'mistral:7b-instruct',
+    'gemma3:4b',
+    'phi3:mini',
+    'llava:latest',
+    'llama3.2:3b',
+    'deepseek-r1:8b',
+  ])('does not flag chat-capable model %s', name => {
+    expect(isEmbeddingModel(name)).toBe(false);
+  });
+
+  test('returns false for empty / non-string input', () => {
+    expect(isEmbeddingModel('')).toBe(false);
+    expect(isEmbeddingModel(null)).toBe(false);
+    expect(isEmbeddingModel(undefined)).toBe(false);
+    expect(isEmbeddingModel(42)).toBe(false);
+  });
+});
+
+describe('filterChatModels', () => {
+  test('removes embeddings-only models, keeps chat models in order', () => {
+    const input = [
+      'qwen3:8b-q4_K_M',
+      'nomic-embed-text:latest',
+      'llama3.2:3b',
+      'mxbai-embed-large',
+    ];
+    expect(filterChatModels(input)).toEqual(['qwen3:8b-q4_K_M', 'llama3.2:3b']);
+  });
+
+  test('returns [] for non-array input', () => {
+    expect(filterChatModels(null)).toEqual([]);
+    expect(filterChatModels(undefined)).toEqual([]);
+  });
+
+  test('returns [] when only embeddings models are installed', () => {
+    expect(filterChatModels(['nomic-embed-text:latest', 'bge-m3'])).toEqual([]);
+  });
+});
+
+describe('pickDefaultChatModel', () => {
+  test('prefers the project default qwen3 when installed', () => {
+    const models = ['llama3.2:3b', 'qwen3:8b-q4_K_M', 'nomic-embed-text:latest'];
+    expect(pickDefaultChatModel(models)).toBe('qwen3:8b-q4_K_M');
+  });
+
+  test('matches the preferred model by base name regardless of tag', () => {
+    const models = ['nomic-embed-text', 'qwen3:latest'];
+    expect(pickDefaultChatModel(models)).toBe('qwen3:latest');
+  });
+
+  test('falls back to the first chat model when the preferred is absent', () => {
+    const models = ['nomic-embed-text:latest', 'mistral:7b-instruct', 'llama3.2:3b'];
+    expect(pickDefaultChatModel(models)).toBe('mistral:7b-instruct');
+  });
+
+  test('returns "" when no chat model is installed', () => {
+    expect(pickDefaultChatModel(['nomic-embed-text:latest'])).toBe('');
+    expect(pickDefaultChatModel([])).toBe('');
+  });
+
+  test('honours an explicit preferred override', () => {
+    const models = ['llama3.2:3b', 'mistral:7b-instruct'];
+    expect(pickDefaultChatModel(models, 'mistral')).toBe('mistral:7b-instruct');
+  });
+});

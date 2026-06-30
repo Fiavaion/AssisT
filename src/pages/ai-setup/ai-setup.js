@@ -12,6 +12,7 @@
 import { assess } from './system-detector.js';
 import { recommend, getModeInfo, buildSystemPromptFromProfile } from './recommendation-engine.js';
 import { attachAccessibleHandler, attachDelegatedHandler } from '../../utils/event-handlers.js';
+import { filterChatModels, pickDefaultChatModel } from '../../utils/ollama-models.js';
 import { getCompatibleModels } from './ollama-catalog.js';
 
 // ─── WebLLM Model Data ────────────────────────────────────────────────────────
@@ -478,9 +479,21 @@ function renderOllamaPanel() {
       modelsSection.hidden = false;
       const select = document.getElementById('ollama-model-select');
       if (select) {
-        select.innerHTML = ollama.models
-          .map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`)
-          .join('');
+        // Embeddings-only models (e.g. nomic-embed-text) can't generate text —
+        // exclude them so "Test Your AI" can't pick one and hit a 400.
+        const chatModels = filterChatModels(ollama.models);
+        if (chatModels.length > 0) {
+          const defaultModel = pickDefaultChatModel(ollama.models);
+          select.innerHTML = chatModels
+            .map(
+              m =>
+                `<option value="${escapeHtml(m)}"${m === defaultModel ? ' selected' : ''}>${escapeHtml(m)}</option>`
+            )
+            .join('');
+        } else {
+          select.innerHTML =
+            '<option value="">No text-generation model installed — download one below</option>';
+        }
       }
     }
     if (installSteps) {
@@ -661,8 +674,9 @@ function renderOllamaTaskModels(installedModels) {
   }
   container.hidden = false;
 
-  const defaultModel = installedModels[0] || '';
-  const opts = installedModels
+  const chatModels = filterChatModels(installedModels);
+  const defaultModel = pickDefaultChatModel(installedModels);
+  const opts = chatModels
     .map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`)
     .join('');
 

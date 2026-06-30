@@ -7,6 +7,7 @@
 import browser from '../core/browser-api.js';
 import { StorageManager } from '../utils/storage-manager.js';
 import { MessageRouter } from '../utils/message-router.js';
+import { sanitizeError } from '../utils/sanitize-error.js';
 import { checkGeminiAvailability, generateText as geminiGenerateText } from '../ai/nano-client.js';
 
 self.addEventListener('unhandledrejection', event => {
@@ -110,39 +111,6 @@ function validateURL(url, options = {}) {
   }
 
   return { valid: false, error: `Unsupported protocol: ${parsed.protocol}` };
-}
-
-/**
- * Return a generic error message safe to forward to content scripts.
- * Full error detail is always logged in the service worker console.
- * @param {Error} err
- * @returns {string}
- */
-function sanitizeError(err) {
-  const msg = err?.message ?? String(err) ?? 'Unknown error';
-  console.error('[AssisT] sanitizeError — full error:', err);
-  if (msg.includes('Failed to fetch') || msg.includes('NetworkError')) {
-    return 'Network error — check your internet connection';
-  }
-  if (msg.includes('timeout') || msg.includes('timed out') || msg.includes('AbortError')) {
-    return 'Request timed out — try again';
-  }
-  if (msg.includes('RESOURCE_EXHAUSTED')) {
-    return 'Gemini API quota unavailable — your API key does not have active quota. Check your plan at console.cloud.google.com.';
-  }
-  if (msg.includes('quota') || msg.includes('rate') || msg.includes('429')) {
-    return 'API rate limit reached — wait a moment then try again';
-  }
-  if (
-    msg.includes('API key') ||
-    msg.includes('Unauthorized') ||
-    msg.includes('401') ||
-    msg.includes('403') ||
-    msg.includes('INVALID_ARGUMENT')
-  ) {
-    return `API key error — ${msg}`;
-  }
-  return msg;
 }
 
 // Cloud AI imports
