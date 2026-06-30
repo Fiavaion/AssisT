@@ -349,6 +349,18 @@ body {
   margin-top: 2px;
 }
 
+/*
+ * New-experience popup presentation (Phase 4). When the `.new-experience` class is present on the
+ * root, School Tools collapses to three simple per-LMS injection toggles: the dense per-feature
+ * sub-option panels are hidden (the enable toggles and adapters are untouched, so injection
+ * behaviour is unchanged — only the controls shown). Nested panels hide with their parent.
+ */
+.popup-container.new-experience .canvas-integration-options,
+.popup-container.new-experience .moodle-integration-options,
+.popup-container.new-experience .google-classroom-integration-options {
+  display: none !important;
+}
+
 /* Main Content */
 .popup-main {
   flex: 1;

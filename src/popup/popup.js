@@ -22,7 +22,7 @@ import {
   generateWithAI,
 } from '../features/shared/ai-feature-client.js';
 import { getCompatibleModels } from '../pages/ai-setup/ollama-catalog.js';
-import { initNewExperienceToggle } from './new-experience-toggle.js';
+import { initNewExperienceToggle, applyNewExperienceClass } from './new-experience-toggle.js';
 
 // Make DOMPurify available for sanitize.js (popup runs in separate context from content script)
 window.DOMPurify = DOMPurify;
@@ -2353,6 +2353,12 @@ class PopupController {
       this.newExperienceToggleCleanup = initNewExperienceToggle({
         checkbox: document.getElementById('new-experience-toggle'),
         onStatus: message => this.updateStatus(message),
+      });
+
+      // Reflect the flag onto the popup root so CSS can present the new experience (e.g. the
+      // simplified School Tools). Kept live so flipping the toggle restyles without a reopen.
+      this.newExperienceClassCleanup = applyNewExperienceClass({
+        root: document.querySelector('.popup-container'),
       });
 
       // Options button

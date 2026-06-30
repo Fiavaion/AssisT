@@ -63,4 +63,34 @@ export function initNewExperienceToggle({ checkbox, onStatus } = {}) {
   };
 }
 
-export default { initNewExperienceToggle };
+/**
+ * Reflect the new-experience flag onto a popup root element as a `new-experience` class, kept live.
+ *
+ * The class is the gate for the popup's new-experience presentation (Phase 4): CSS hides the dense
+ * per-LMS sub-options when it is present, leaving the three simple injection toggles. The adapters
+ * and their stored settings are untouched, so removing the controls never changes injection
+ * behaviour — only what the popup shows.
+ *
+ * @param {Object} opts
+ * @param {HTMLElement} [opts.root] - the popup root (`.popup-container`); absent → no-op.
+ * @returns {() => void} cleanup — unsubscribes from cross-context changes.
+ */
+export function applyNewExperienceClass({ root } = {}) {
+  if (!root) {
+    return () => {};
+  }
+
+  const set = enabled => {
+    root.classList.toggle('new-experience', enabled === true);
+  };
+
+  isNewExperienceEnabled()
+    .then(set)
+    .catch(() => {});
+
+  const unsubscribe = onNewExperienceChanged(set);
+
+  return () => unsubscribe();
+}
+
+export default { initNewExperienceToggle, applyNewExperienceClass };

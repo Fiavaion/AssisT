@@ -17,7 +17,10 @@ import {
   setNewExperienceEnabled,
   onNewExperienceChanged,
 } from '../../../src/features/new-experience/new-experience.js';
-import { initNewExperienceToggle } from '../../../src/popup/new-experience-toggle.js';
+import {
+  initNewExperienceToggle,
+  applyNewExperienceClass,
+} from '../../../src/popup/new-experience-toggle.js';
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -102,5 +105,58 @@ describe('initNewExperienceToggle', () => {
     checkbox.checked = true;
     checkbox.dispatchEvent(new Event('change'));
     expect(setNewExperienceEnabled).not.toHaveBeenCalled();
+  });
+});
+
+describe('applyNewExperienceClass', () => {
+  let root;
+  let unsubscribe;
+
+  beforeEach(() => {
+    root = document.createElement('div');
+    root.className = 'popup-container';
+    unsubscribe = jest.fn();
+    isNewExperienceEnabled.mockResolvedValue(false);
+    onNewExperienceChanged.mockReturnValue(unsubscribe);
+  });
+
+  it('returns a no-op cleanup and does not subscribe when no root is given', () => {
+    const cleanup = applyNewExperienceClass({});
+    expect(typeof cleanup).toBe('function');
+    expect(() => cleanup()).not.toThrow();
+    expect(onNewExperienceChanged).not.toHaveBeenCalled();
+  });
+
+  it('adds the new-experience class when the flag is on at init', async () => {
+    isNewExperienceEnabled.mockResolvedValue(true);
+    applyNewExperienceClass({ root });
+    await flush();
+    expect(root.classList.contains('new-experience')).toBe(true);
+  });
+
+  it('does not add the class when the flag is off at init', async () => {
+    isNewExperienceEnabled.mockResolvedValue(false);
+    applyNewExperienceClass({ root });
+    await flush();
+    expect(root.classList.contains('new-experience')).toBe(false);
+  });
+
+  it('reflects cross-context changes live (on then off)', async () => {
+    applyNewExperienceClass({ root });
+    await flush();
+    const listener = onNewExperienceChanged.mock.calls[0][0];
+
+    listener(true);
+    expect(root.classList.contains('new-experience')).toBe(true);
+
+    listener(false);
+    expect(root.classList.contains('new-experience')).toBe(false);
+  });
+
+  it('cleanup unsubscribes from cross-context changes', async () => {
+    const cleanup = applyNewExperienceClass({ root });
+    await flush();
+    cleanup();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
 });
