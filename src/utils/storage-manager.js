@@ -105,14 +105,14 @@ export class StorageManager {
     },
     // Sprint 9 Features - Multi-Platform LMS Support
     moodleIntegration: {
-      enabled: false, // Default OFF - EXPERIMENTAL feature
+      enabled: false, // Default OFF (opt-in)
       assignmentReader: true, // Auto-reader for Moodle assignments
       forumReader: true, // Read forum posts
       pageReader: true, // Read page resources
       quizHelper: false, // Future: Quiz content extraction
     },
     googleClassroomIntegration: {
-      enabled: false, // Default OFF - EXPERIMENTAL feature
+      enabled: false, // Default OFF (opt-in)
       assignmentReader: true, // Auto-reader for Google Classroom assignments
       streamReader: true, // Read stream posts/announcements
       classworkReader: true, // Read classwork items

@@ -1205,21 +1205,20 @@ class PopupController {
     toggleSection('focus-mode-section', 'show_focus_mode');
     toggleSection('stt-section', 'show_stt', true);
     toggleSection('screen-overlay-section', 'show_screen_overlay');
-    toggleSection('canvas-integration-section', 'show_canvas_integration', false); // EXPERIMENTAL - hidden by default
-    toggleSection('moodle-integration-section', 'show_moodle_integration', false); // EXPERIMENTAL - hidden by default
+    toggleSection('canvas-integration-section', 'show_canvas_integration', false); // hidden by default (opt-in via Advanced Options)
+    toggleSection('moodle-integration-section', 'show_moodle_integration', false); // hidden by default (opt-in via Advanced Options)
     toggleSection(
       'google-classroom-integration-section',
       'show_google_classroom_integration',
       false
-    ); // EXPERIMENTAL - hidden by default
+    ); // hidden by default (opt-in via Advanced Options)
     toggleSection('dyslexia-mode-section', 'show_dyslexia_mode');
-    toggleSection('citation-section', 'show_citations', false); // Citation Manager toggle - EXPERIMENTAL default off
+    toggleSection('citation-section', 'show_citations', false); // Citation Manager toggle - default off (opt-in)
     toggleSection('citation-options-container', 'show_citations', false); // Citation Manager buttons
     // Dark Mode feature removed - extension UI dark mode remains in popup header
     toggleSection('simplify-section', 'show_simplify'); // Simplified Interface
     toggleSection('reading-progress-section', 'show_reading_progress'); // Reading Progress Tracker
     toggleSection('pomodoro-section', 'show_pomodoro'); // Pomodoro Timer
-    // toggleSection('stargardt-section', 'show_stargardt'); // Stargardt Support - HIDDEN FOR BETA
     toggleSection('reduced-motion-section', 'show_reduced_motion'); // Reduced Motion
     toggleSection('media-control-section', 'show_media_control'); // Media Control
 
@@ -2953,14 +2952,13 @@ class PopupController {
               </div>
 
               <div class="feature-section-header">
-                <span>🎓 School Tools & LMS Integration <span class="feature-badge beta">Beta</span></span>
+                <span>🎓 School Tools & LMS Integration</span>
               </div>
 
               <div class="feature-item">
                 <label class="feature-label">
                   <input type="checkbox" id="show-citations">
                   <span>Citation Manager</span>
-                  <span class="feature-badge beta">Beta</span>
                 </label>
               </div>
 
@@ -2968,7 +2966,6 @@ class PopupController {
                 <label class="feature-label">
                   <input type="checkbox" id="show-canvas-integration">
                   <span>Canvas LMS</span>
-                  <span class="feature-badge beta">Beta</span>
                 </label>
               </div>
 
@@ -2976,7 +2973,6 @@ class PopupController {
                 <label class="feature-label">
                   <input type="checkbox" id="show-moodle-integration">
                   <span>Moodle LMS</span>
-                  <span class="feature-badge beta">Beta</span>
                 </label>
               </div>
 
@@ -2984,7 +2980,6 @@ class PopupController {
                 <label class="feature-label">
                   <input type="checkbox" id="show-google-classroom-integration">
                   <span>Google Classroom</span>
-                  <span class="feature-badge beta">Beta</span>
                 </label>
               </div>
 
@@ -4516,9 +4511,9 @@ class PopupController {
     loadCheckbox('show-focus-mode', 'show_focus_mode');
     loadCheckbox('show-stt', 'show_stt', true);
     loadCheckbox('show-screen-overlay', 'show_screen_overlay');
-    loadCheckbox('show-canvas-integration', 'show_canvas_integration', false); // EXPERIMENTAL - hidden by default
-    loadCheckbox('show-moodle-integration', 'show_moodle_integration', false); // EXPERIMENTAL - hidden by default
-    loadCheckbox('show-google-classroom-integration', 'show_google_classroom_integration', false); // EXPERIMENTAL - hidden by default
+    loadCheckbox('show-canvas-integration', 'show_canvas_integration', false); // hidden by default (opt-in via Advanced Options)
+    loadCheckbox('show-moodle-integration', 'show_moodle_integration', false); // hidden by default (opt-in via Advanced Options)
+    loadCheckbox('show-google-classroom-integration', 'show_google_classroom_integration', false); // hidden by default (opt-in via Advanced Options)
     loadCheckbox('show-dyslexia-mode', 'show_dyslexia_mode');
     loadCheckbox('show-annotations', 'show_annotations'); // Annotations
     loadCheckbox('show-citations', 'show_citations', false); // Citations — default off, matches applyVisibilitySettings

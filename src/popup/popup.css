@@ -1124,61 +1124,6 @@ body {
   font-weight: 500;
 }
 
-.feature-badge {
-  background: var(--primary-color);
-  color: white;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-}
-
-.feature-badge-soon {
-  background: var(--warning);
-  color: white;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-}
-
-.feature-badge-info {
-  background: var(--text-secondary);
-  color: white;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-}
-
-.experimental-badge {
-  background: var(--warning);
-  color: white;
-  padding: 2px 6px;
-  border-radius: 3px;
-  font-size: 9px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-left: 6px;
-  display: inline-block;
-  vertical-align: middle;
-  box-shadow: 0 1px 3px rgba(255, 152, 0, 0.3);
-}
-
-.feature-badge.beta {
-  background: var(--success);
-  color: white;
-}
-
-.feature-badge.experimental {
-  background: var(--warning);
-  color: white;
-}
-
 .feature-note {
   margin-top: 20px;
   padding: 12px;
@@ -1847,49 +1792,6 @@ body {
 
 .accordion-icon-left {
   font-size: 18px;
-}
-
-.alpha-badge {
-  display: inline-block;
-  padding: 2px 6px;
-  font-size: 10px;
-  font-weight: 600;
-  color: #fff;
-  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
-  border-radius: 4px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-left: 6px;
-  vertical-align: middle;
-}
-
-.beta-badge {
-  display: inline-block;
-  padding: 2px 6px;
-  font-size: 10px;
-  font-weight: 600;
-  color: #fff;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  border-radius: 4px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-left: 6px;
-  vertical-align: middle;
-}
-
-.future-badge {
-  display: inline-block;
-  padding: 2px 6px;
-  font-size: 10px;
-  font-weight: 600;
-  color: #fff;
-  background: linear-gradient(135deg, #64748b 0%, #475569 100%);
-  border-radius: 4px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-left: 6px;
-  vertical-align: middle;
-  opacity: 0.7;
 }
 
 .accordion-icon {
