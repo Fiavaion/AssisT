@@ -351,6 +351,35 @@ body {
   display: none !important;
 }
 
+/*
+ * New-experience visual refresh (Phase 4, Slice 3) — a "calm refresh": same accordion IA, a
+ * quieter palette and softer surfaces. Implemented as scoped token overrides so the whole popup
+ * restyles through the existing var() usage. Colour tokens are gated with :not(.dark-mode) so dark
+ * mode keeps its own palette; structural tokens (radius) apply in both themes. The OFF path (no
+ * .new-experience class) is byte-identical to today.
+ */
+.popup-container.new-experience {
+  --border-radius: 12px;
+}
+
+.popup-container.new-experience:not(.dark-mode) {
+  --primary-color: #2c5d8a; /* calmer steel-blue, ~5.8:1 on white */
+  --primary-dark: #224a70;
+  --primary-light: #d6e4f0; /* soft tint for hover/expanded surfaces */
+  --surface: #f3f6fa; /* quiet cool-neutral */
+  --border-light: #e2e8f0; /* lighter decorative borders */
+}
+
+/* Flatten the busy multi-stop accordion gradients to calm solids. */
+.popup-container.new-experience:not(.dark-mode) .accordion-header {
+  background: var(--surface);
+}
+
+.popup-container.new-experience:not(.dark-mode) .accordion-header:hover,
+.popup-container.new-experience:not(.dark-mode) .accordion-header[aria-expanded='true'] {
+  background: var(--primary-light);
+}
+
 /* Main Content */
 .popup-main {
   flex: 1;
