@@ -25,7 +25,13 @@ import { Z } from '../../utils/z-index.js';
 import { attachInteractiveHandler, attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { reconstructLayout, linesFromTesseract } from './ocr-layout.js';
 import { renderMarkdownToHtml, stripMarkdownForSpeech } from './ocr-markdown.js';
-import { splitIntoUnits, takeChunk, adaptChunkChars, combineChunks } from './ocr-chunk.js';
+import {
+  splitIntoUnits,
+  takeChunk,
+  adaptChunkChars,
+  combineChunks,
+  dedupeRepeatedLines,
+} from './ocr-chunk.js';
 import { isNewExperienceEnabled } from '../new-experience/new-experience.js';
 import { trapFocus } from '../citations/citation-focus-trap.js';
 import {
@@ -1050,12 +1056,15 @@ async function ocr_recognizeText(imageDataUrl, options = {}) {
     );
 
     // Reconstruct format-preserving Markdown from the line geometry (additive — `text` is unchanged).
+    // Drop page furniture a stitched full-page capture repeats many times (sticky sidebars, repeated
+    // tables of contents) so even the default view is cleaner; genuine content rarely repeats 3+ times.
     const layout = reconstructLayout({ lines: linesFromTesseract(result.data) });
+    const layoutMarkdown = dedupeRepeatedLines(layout.markdown);
 
     return {
       text: filteredText,
       originalText: result.data.text,
-      layoutMarkdown: layout.markdown,
+      layoutMarkdown,
       layoutBlocks: layout.blocks,
       confidence: result.data.confidence,
       words: result.data.words,
