@@ -965,6 +965,8 @@ async function ocr_recognizeText(imageDataUrl, options = {}) {
     confidenceThreshold = 50,
     upscaleFactor = 1.5,
     skipUpscaling = false,
+    onProgress,
+    onStage,
   } = options;
 
   try {
@@ -988,7 +990,12 @@ async function ocr_recognizeText(imageDataUrl, options = {}) {
     const worker = await Tesseract.createWorker(lang, 1, {
       logger: m => {
         if (m.status === 'recognizing text') {
+          if (typeof onProgress === 'function') {
+            onProgress(m.progress);
+          }
           console.log(`[OCR] Progress: ${Math.round(m.progress * 100)}%`);
+        } else if (m.status && typeof onStage === 'function') {
+          onStage(ocr_stageLabel(m.status));
         }
       },
     });
@@ -1248,6 +1255,89 @@ function ocr_updateProgress(modal, currentPage, totalPages, estimatedSeconds) {
 }
 
 /**
+ * Map a Tesseract worker status to a friendly stage label.
+ * @param {string} status
+ * @returns {string}
+ */
+function ocr_stageLabel(status) {
+  const labels = {
+    'loading tesseract core': 'Loading the OCR engine…',
+    'initializing tesseract': 'Starting up…',
+    'initializing api': 'Starting up…',
+    'loading language traineddata': 'Loading language data…',
+    'recognizing text': 'Recognising text…',
+  };
+  return labels[status] || 'Preparing…';
+}
+
+/**
+ * Shows an accessible recognition-progress overlay for single-image OCR. Long pages can take a
+ * while, so this gives a live progress bar plus a rough time-remaining estimate. Returns handles to
+ * update it and close it; degrades to a no-op shape where there is no DOM (tests).
+ *
+ * @returns {{ update: (progress: number) => void, stage: (label: string) => void, close: () => void }}
+ */
+function ocr_showRecognitionProgress() {
+  if (typeof document === 'undefined' || !document.body) {
+    return { update() {}, stage() {}, close() {} };
+  }
+
+  const startTime = Date.now();
+  const overlay = document.createElement('div');
+  overlay.id = 'assist-ocr-recognition-progress';
+  overlay.style.cssText = `position:fixed;inset:0;background:rgba(0,0,0,0.8);z-index:${Z.MODAL};display:flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;`;
+  const modal = document.createElement('div');
+  modal.style.cssText =
+    'background:#fff;border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,0.4);max-width:460px;width:90%;padding:28px;';
+  modal.innerHTML = sanitizeHTML(`
+    <h2 style="margin:0 0 8px 0;font-size:18px;font-weight:600;color:#1a1a1a;">Reading text…</h2>
+    <p id="assist-ocr-rec-stage" role="status" aria-live="polite" style="margin:0 0 16px 0;color:#475569;font-size:13px;">Preparing…</p>
+    <div role="progressbar" aria-label="OCR progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="assist-ocr-rec-track" style="background:#e2e8f0;border-radius:8px;height:10px;overflow:hidden;margin-bottom:10px;">
+      <div id="assist-ocr-rec-bar" style="background:#2c5d8a;height:100%;width:0%;transition:width 0.3s ease;"></div>
+    </div>
+    <p id="assist-ocr-rec-eta" style="margin:0;color:#94a3b8;font-size:12px;text-align:center;">Pages with a lot of text take a little longer.</p>
+  `);
+  overlay.appendChild(modal);
+  document.body.appendChild(overlay);
+
+  const bar = overlay.querySelector('#assist-ocr-rec-bar');
+  const track = overlay.querySelector('#assist-ocr-rec-track');
+  const stageEl = overlay.querySelector('#assist-ocr-rec-stage');
+  const etaEl = overlay.querySelector('#assist-ocr-rec-eta');
+
+  return {
+    update(progress) {
+      const pct = Math.max(0, Math.min(100, Math.round((progress || 0) * 100)));
+      if (bar) {
+        bar.style.width = `${pct}%`;
+      }
+      if (track) {
+        track.setAttribute('aria-valuenow', String(pct));
+      }
+      if (stageEl) {
+        stageEl.textContent = `Recognising text… ${pct}%`;
+      }
+      if (etaEl && progress > 0.05 && progress < 1) {
+        const elapsed = (Date.now() - startTime) / 1000;
+        const remaining = Math.ceil((elapsed * (1 - progress)) / progress);
+        etaEl.textContent =
+          remaining > 60
+            ? `About ${Math.floor(remaining / 60)}m ${remaining % 60}s remaining`
+            : `About ${remaining}s remaining`;
+      }
+    },
+    stage(label) {
+      if (stageEl) {
+        stageEl.textContent = label;
+      }
+    },
+    close() {
+      overlay.remove();
+    },
+  };
+}
+
+/**
  * Main OCR workflow - captures screenshot and performs OCR
  *
  * @param {Object} options - OCR options
@@ -1368,8 +1458,17 @@ async function ocr_performOCR(options = {}) {
         `[OCR] Multi-page processing complete. Total: ${result.text.length} characters, Avg confidence: ${avgConfidence.toFixed(1)}%`
       );
     } else {
-      // Single image OCR
-      result = await ocr_recognizeText(imageDataUrl, mergedOptions);
+      // Single image OCR — show a live progress overlay (long pages can take a while).
+      const progressUI = ocr_showRecognitionProgress();
+      try {
+        result = await ocr_recognizeText(imageDataUrl, {
+          ...mergedOptions,
+          onStage: label => progressUI.stage(label),
+          onProgress: progress => progressUI.update(progress),
+        });
+      } finally {
+        progressUI.close();
+      }
     }
 
     // Show result modal (use first page image for multi-page PDFs)
