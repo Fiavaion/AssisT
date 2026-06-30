@@ -1785,8 +1785,15 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
           status.textContent = getUnavailableStatusMessage(availability);
           return;
         }
-        // Strict (default): correct OCR errors only, never reword or omit. Summarize (opt-in): condense.
-        const proofreadPrompt = `You are cleaning up text captured by OCR so it can be read aloud. Correct ONLY OCR recognition errors — misread characters, broken or run-together words, stray symbols, odd spacing. Do NOT summarize, shorten, paraphrase, reword, reorder, or omit any of the actual content; keep every sentence and detail exactly as written. You MAY remove text that is clearly not part of the content — site names, menus, breadcrumbs, "search", "donate", "create account", "log in", language lists, sidebars, advertisements, cookie or consent notices, headers and footers. Keep the content's headings (lines starting with #) and paragraph breaks. Do not add comments, explanations, or code fences. Return only the corrected Markdown.\n\nText:\n${original}`;
+        // Strict (default): aggressively drop non-article chrome and restore reading order, but keep
+        // the article's own sentences verbatim (no summarizing/rewording). Summarize (opt-in): condense.
+        const proofreadPrompt = `You are cleaning up text captured by OCR of a web page so it can be read aloud. The capture mixes the real article with interface text and may be jumbled or out of order.
+
+1. REMOVE everything that is not the main article body: the site name, menus, breadcrumbs, the table of contents / section list, tabs like "Article", "Talk", "Read", "View source", "View history", search, donate, "create account", "log in", language lists and counts, edit links, appearance / text-size / colour controls and their options (e.g. "Small", "Standard", "Large", "Wide", "Automatic", "Light", "Dark"), sidebars and info-box labels, advertisements, cookie or consent notices, headers and footers.
+2. KEEP the actual article text. You MAY restore its natural top-to-bottom reading order and join lines that were split mid-sentence, but do NOT summarize, shorten, paraphrase, reword, or change the meaning of the article's sentences — keep them as written.
+3. Only mark a line as a heading (with #) if it is a genuine article section heading. Do NOT turn stray words or interface labels into headings.
+
+Do not add comments, explanations, or code fences. Return only the cleaned Markdown.\n\nText:\n${original}`;
         const summarizePrompt = `Summarize the main content of this page so it can be read aloud. Capture the key points and keep a logical structure (use headings with # and short paragraphs). Ignore navigation and interface text — site names, menus, "search", "donate", "log in", cookie notices, sidebars, advertisements, headers and footers. Do not add commentary or code fences. Return only the summary in Markdown.\n\nText:\n${original}`;
         const { text } = await generateWithAI(
           summarize ? summarizePrompt : proofreadPrompt,
