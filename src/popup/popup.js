@@ -6995,8 +6995,13 @@ class PopupController {
       this.saveSettings();
     });
 
-    // Initialize quizHelper settings if they don't exist
-    if (!this.settings.canvasIntegration.quizHelper) {
+    // Initialize quizHelper settings if absent OR stored as a legacy boolean, so the
+    // sub-option reads below always operate on an object (a legacy boolean would yield
+    // wrong defaults). Runs before any quizHelper.<sub-option> access.
+    if (
+      typeof this.settings.canvasIntegration.quizHelper !== 'object' ||
+      this.settings.canvasIntegration.quizHelper === null
+    ) {
       this.settings.canvasIntegration.quizHelper = {
         enabled: false,
         readAnswers: true,
