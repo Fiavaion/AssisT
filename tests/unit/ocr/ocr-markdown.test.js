@@ -7,7 +7,11 @@
  * the call site adds DOMPurify as defense-in-depth.
  */
 
-import { renderMarkdownToHtml, escapeHtml } from '../../../src/features/ocr/ocr-markdown.js';
+import {
+  renderMarkdownToHtml,
+  escapeHtml,
+  stripMarkdownForSpeech,
+} from '../../../src/features/ocr/ocr-markdown.js';
 
 describe('escapeHtml', () => {
   it('escapes HTML-significant characters', () => {
@@ -61,6 +65,44 @@ describe('renderMarkdownToHtml', () => {
   it('escapes HTML inside headings too', () => {
     expect(renderMarkdownToHtml('# <img src=x onerror=alert(1)>')).toBe(
       '<h1>&lt;img src=x onerror=alert(1)&gt;</h1>'
+    );
+  });
+});
+
+describe('stripMarkdownForSpeech', () => {
+  it('returns empty for empty input', () => {
+    expect(stripMarkdownForSpeech('')).toBe('');
+    expect(stripMarkdownForSpeech(null)).toBe('');
+    expect(stripMarkdownForSpeech('   ')).toBe('');
+  });
+
+  it('removes heading markers so the reader does not say "hash"', () => {
+    expect(stripMarkdownForSpeech('# Title')).toBe('Title');
+    expect(stripMarkdownForSpeech('### Deep heading')).toBe('Deep heading');
+  });
+
+  it('removes emphasis, keeping the words', () => {
+    expect(stripMarkdownForSpeech('a **bold** and *italic* and _under_ word')).toBe(
+      'a bold and italic and under word'
+    );
+  });
+
+  it('keeps the visible text of links and images', () => {
+    expect(stripMarkdownForSpeech('See [Wikipedia](https://w.org) now')).toBe('See Wikipedia now');
+    expect(stripMarkdownForSpeech('![a cat](cat.png)')).toBe('a cat');
+  });
+
+  it('removes list, quote markers, inline code, and horizontal rules', () => {
+    expect(stripMarkdownForSpeech('- item one')).toBe('item one');
+    expect(stripMarkdownForSpeech('1. first')).toBe('first');
+    expect(stripMarkdownForSpeech('> quoted')).toBe('quoted');
+    expect(stripMarkdownForSpeech('use `code` here')).toBe('use code here');
+    expect(stripMarkdownForSpeech('---')).toBe('');
+  });
+
+  it('preserves paragraph breaks for natural pauses', () => {
+    expect(stripMarkdownForSpeech('# Title\n\nBody one\n\nBody two')).toBe(
+      'Title\n\nBody one\n\nBody two'
     );
   });
 });

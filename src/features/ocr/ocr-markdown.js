@@ -65,4 +65,45 @@ export function renderMarkdownToHtml(markdown) {
     .join('\n');
 }
 
-export default { renderMarkdownToHtml, escapeHtml };
+/**
+ * Strip Markdown syntax to plain spoken prose for text-to-speech, so the reader never voices symbols
+ * like "hash hash hash" for `###`. Removes heading/list/quote markers, emphasis, inline code, and
+ * link/image syntax (keeping the visible text), while preserving line and paragraph breaks so the
+ * reader still pauses naturally. The visual preview keeps its formatting — only what is *spoken*
+ * changes.
+ *
+ * @param {string} markdown
+ * @returns {string} plain text suitable for speech synthesis
+ */
+export function stripMarkdownForSpeech(markdown) {
+  const source = String(markdown === null || markdown === undefined ? '' : markdown);
+  if (!source.trim()) {
+    return '';
+  }
+  return source
+    .split('\n')
+    .map(rawLine => {
+      let line = rawLine;
+      // Horizontal rule (---, ***, ___) → drop the line entirely.
+      if (/^\s*([-*_])\1{2,}\s*$/.test(line)) {
+        return '';
+      }
+      line = line.replace(/^\s*#{1,6}\s+/, ''); // heading markers
+      line = line.replace(/^\s*>\s?/, ''); // blockquote
+      line = line.replace(/^\s*[-*+]\s+/, ''); // bullet list marker
+      line = line.replace(/^\s*\d+\.\s+/, ''); // ordered list marker
+      line = line.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1'); // image → alt text
+      line = line.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1'); // link → link text
+      line = line.replace(/\*\*([^*]+)\*\*/g, '$1'); // bold
+      line = line.replace(/\*([^*]+)\*/g, '$1'); // italic
+      line = line.replace(/__([^_]+)__/g, '$1'); // bold (underscore)
+      line = line.replace(/_([^_]+)_/g, '$1'); // italic (underscore)
+      line = line.replace(/`([^`]+)`/g, '$1'); // inline code
+      return line.trim();
+    })
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+export default { renderMarkdownToHtml, escapeHtml, stripMarkdownForSpeech };

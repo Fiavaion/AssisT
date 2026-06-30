@@ -24,7 +24,7 @@ import { sanitizeHTML } from '../../utils/sanitize.js';
 import { Z } from '../../utils/z-index.js';
 import { attachInteractiveHandler, attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { reconstructLayout, linesFromTesseract } from './ocr-layout.js';
-import { renderMarkdownToHtml } from './ocr-markdown.js';
+import { renderMarkdownToHtml, stripMarkdownForSpeech } from './ocr-markdown.js';
 import { isNewExperienceEnabled } from '../new-experience/new-experience.js';
 import { trapFocus } from '../citations/citation-focus-trap.js';
 import {
@@ -1710,7 +1710,8 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
         setPlayGlyph(true);
         status.textContent = 'Reading…';
       } else {
-        const text = (editor.value || '').trim();
+        // Speak plain prose — strip Markdown so the reader never voices "hash hash hash".
+        const text = stripMarkdownForSpeech(editor.value);
         if (!text) {
           status.textContent = 'Nothing to read.';
           return;
@@ -1769,7 +1770,16 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
           status.textContent = getUnavailableStatusMessage(availability);
           return;
         }
-        const prompt = `You are correcting text captured by OCR. Fix obvious recognition errors (misread characters, broken or run-together words, stray symbols, odd spacing) WITHOUT changing the wording, meaning, or tone. Preserve the Markdown structure exactly — keep headings (lines starting with #) and paragraph breaks. Do not add comments, explanations, or code fences. Return only the corrected Markdown.\n\nText:\n${original}`;
+        const prompt = `You are cleaning up text captured by OCR from a web page or document so it can be read aloud.
+
+1. Keep ONLY the main content. Remove the surrounding interface and navigation text that is not part of the actual article or document — for example site names, menus, breadcrumbs, "search", "donate", "create account", "log in", language lists, sidebars, related-links, advertisements, cookie or consent notices, and headers/footers.
+2. Fix obvious OCR recognition errors (misread characters, broken or run-together words, stray symbols, odd spacing) WITHOUT changing the wording, meaning, or tone of the real content.
+3. Keep the content's structure — headings (lines starting with #) and paragraph breaks.
+
+Do not add comments, explanations, or code fences. Return only the cleaned Markdown.
+
+Text:
+${original}`;
         const { text } = await generateWithAI(prompt, modeInfo, {
           feature: 'ocr',
           maxTokens: 2000,
