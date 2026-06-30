@@ -1515,21 +1515,20 @@ class PopupController {
           };
         }
 
-        // Get quality label for upscale factor
+        // Label the zoom level. Higher zoom helps small fonts but makes capture/recognition slower;
+        // a region capture is best for very small text.
         const getQualityLabel = factor => {
+          const x = `${factor.toFixed(1)}×`;
           if (factor <= 1.0) {
-            return 'Low (1.0x)';
-          }
-          if (factor <= 1.4) {
-            return 'Medium-Low (1.3x)';
+            return `${x} (none)`;
           }
           if (factor <= 1.6) {
-            return 'Medium (1.5x)';
+            return `${x} (medium)`;
           }
-          if (factor <= 1.8) {
-            return 'Medium-High (1.8x)';
+          if (factor <= 2.2) {
+            return `${x} (high)`;
           }
-          return 'High (2.0x)';
+          return `${x} (max — best for small text, slower)`;
         };
 
         // Set initial state from settings

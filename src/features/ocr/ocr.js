@@ -1262,6 +1262,7 @@ async function ocr_performOCR(options = {}) {
     let shouldAutoActivateReadingMode = true; // Default to true
     let ocrLanguage = 'eng'; // Default language
     let ocrConfidenceThreshold = 60; // Default confidence threshold
+    let ocrUpscaleFactor = 1.5; // Default zoom/upscale for capture
 
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
       const result = await chrome.storage.local.get('assist_settings');
@@ -1271,9 +1272,10 @@ async function ocr_performOCR(options = {}) {
       shouldAutoActivateReadingMode = ocrSettings.autoActivateReadingMode !== false;
       ocrLanguage = ocrSettings.language || 'eng';
       ocrConfidenceThreshold = ocrSettings.confidenceThreshold ?? 60;
+      ocrUpscaleFactor = ocrSettings.upscaleFactor ?? 1.5;
 
       console.log(
-        `[OCR] Settings loaded - Language: ${ocrLanguage}, Confidence: ${ocrConfidenceThreshold}%`
+        `[OCR] Settings loaded - Language: ${ocrLanguage}, Confidence: ${ocrConfidenceThreshold}%, Zoom: ${ocrUpscaleFactor}x`
       );
     }
 
@@ -1281,6 +1283,7 @@ async function ocr_performOCR(options = {}) {
     const mergedOptions = {
       lang: ocrLanguage,
       confidenceThreshold: ocrConfidenceThreshold,
+      upscaleFactor: ocrUpscaleFactor,
       ...options, // User-provided options override settings
     };
 
@@ -1574,12 +1577,23 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
     const editBtn = makeButton('Edit');
     const copyBtn = makeButton('Copy');
     const saveBtn = makeButton('Save');
-    const aiBtn = makeButton('✨ AI proofread');
+    const aiBtn = makeButton('✨ AI clean-up');
     const undoBtn = makeButton('Undo AI');
     undoBtn.style.display = 'none';
     previewBtn.setAttribute('aria-pressed', 'true');
     editBtn.setAttribute('aria-pressed', 'false');
-    toolbar.append(previewBtn, editBtn, copyBtn, saveBtn, aiBtn, undoBtn);
+
+    // Summarize toggle — OFF (default) keeps the text verbatim (OCR fidelity); ON lets the AI
+    // condense the page. Per-capture so the choice can be made after seeing the text.
+    const summarizeLabel = document.createElement('label');
+    summarizeLabel.style.cssText =
+      'display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#1a1a1a;cursor:pointer;margin-left:4px;';
+    const summarizeCheck = document.createElement('input');
+    summarizeCheck.type = 'checkbox';
+    summarizeCheck.id = 'assist-ocr-summarize';
+    summarizeLabel.append(summarizeCheck, document.createTextNode('Summarize'));
+
+    toolbar.append(previewBtn, editBtn, copyBtn, saveBtn, aiBtn, undoBtn, summarizeLabel);
 
     // Body: collapsible screenshot, rendered preview, editable source.
     const body = document.createElement('div');
@@ -1755,14 +1769,15 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
         status.textContent = 'Nothing to proofread.';
         return;
       }
+      const summarize = summarizeCheck.checked;
       const previousLabel = aiBtn.textContent;
       aiBtn.disabled = true;
-      aiBtn.textContent = 'Proofreading…';
-      status.textContent = 'Checking the text with AI…';
+      aiBtn.textContent = summarize ? 'Summarizing…' : 'Cleaning up…';
+      status.textContent = summarize ? 'Summarizing with AI…' : 'Cleaning up the text with AI…';
       try {
         const modeInfo = await getAIMode('summarization');
         if (modeInfo.isOff) {
-          status.textContent = 'AI is off — turn it on in AI setup to proofread.';
+          status.textContent = 'AI is off — turn it on in AI setup to use this.';
           return;
         }
         const availability = await checkAIAvailable(modeInfo);
@@ -1770,21 +1785,18 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
           status.textContent = getUnavailableStatusMessage(availability);
           return;
         }
-        const prompt = `You are cleaning up text captured by OCR from a web page or document so it can be read aloud.
-
-1. Keep ONLY the main content. Remove the surrounding interface and navigation text that is not part of the actual article or document — for example site names, menus, breadcrumbs, "search", "donate", "create account", "log in", language lists, sidebars, related-links, advertisements, cookie or consent notices, and headers/footers.
-2. Fix obvious OCR recognition errors (misread characters, broken or run-together words, stray symbols, odd spacing) WITHOUT changing the wording, meaning, or tone of the real content.
-3. Keep the content's structure — headings (lines starting with #) and paragraph breaks.
-
-Do not add comments, explanations, or code fences. Return only the cleaned Markdown.
-
-Text:
-${original}`;
-        const { text } = await generateWithAI(prompt, modeInfo, {
-          feature: 'ocr',
-          maxTokens: 2000,
-          temperature: 0.2,
-        });
+        // Strict (default): correct OCR errors only, never reword or omit. Summarize (opt-in): condense.
+        const proofreadPrompt = `You are cleaning up text captured by OCR so it can be read aloud. Correct ONLY OCR recognition errors — misread characters, broken or run-together words, stray symbols, odd spacing. Do NOT summarize, shorten, paraphrase, reword, reorder, or omit any of the actual content; keep every sentence and detail exactly as written. You MAY remove text that is clearly not part of the content — site names, menus, breadcrumbs, "search", "donate", "create account", "log in", language lists, sidebars, advertisements, cookie or consent notices, headers and footers. Keep the content's headings (lines starting with #) and paragraph breaks. Do not add comments, explanations, or code fences. Return only the corrected Markdown.\n\nText:\n${original}`;
+        const summarizePrompt = `Summarize the main content of this page so it can be read aloud. Capture the key points and keep a logical structure (use headings with # and short paragraphs). Ignore navigation and interface text — site names, menus, "search", "donate", "log in", cookie notices, sidebars, advertisements, headers and footers. Do not add commentary or code fences. Return only the summary in Markdown.\n\nText:\n${original}`;
+        const { text } = await generateWithAI(
+          summarize ? summarizePrompt : proofreadPrompt,
+          modeInfo,
+          {
+            feature: 'ocr',
+            maxTokens: 2000,
+            temperature: summarize ? 0.4 : 0.1,
+          }
+        );
         const cleaned = (text || '').trim();
         if (!cleaned) {
           status.textContent = 'AI returned nothing — keeping the original text.';
@@ -1794,9 +1806,10 @@ ${original}`;
         editor.value = cleaned;
         showPreview();
         undoBtn.style.display = '';
-        status.textContent = `AI proofread applied (${modeInfo.displayLabel || 'AI'}). Review it; use Undo AI to revert.`;
+        const action = summarize ? 'AI summary' : 'AI clean-up';
+        status.textContent = `${action} applied (${modeInfo.displayLabel || 'AI'}). Review it; use Undo AI to revert.`;
       } catch (error) {
-        status.textContent = `AI proofread failed: ${error.message || 'unknown error'}`;
+        status.textContent = `AI ${summarize ? 'summary' : 'clean-up'} failed: ${error.message || 'unknown error'}`;
       } finally {
         aiBtn.disabled = false;
         aiBtn.textContent = previousLabel;
