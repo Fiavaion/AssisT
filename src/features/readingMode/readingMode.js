@@ -23,6 +23,7 @@
 import { registerShortcut } from '../../utils/keyboard-shortcuts.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { attachQuietHandler } from '../../utils/event-handlers.js';
+import { Z } from '../../utils/z-index.js';
 
 let readingMode_isActive = false;
 let readingMode_overlay = null;
@@ -87,7 +88,7 @@ function readingMode_createOverlay(article) {
     width: 100%;
     height: 100%;
     background: ${readingMode_settings.backgroundColor};
-    z-index: 999996;
+    z-index: ${Z.OVERLAY};
     overflow-y: auto;
     padding: 40px 20px;
   `;
@@ -154,7 +155,7 @@ function readingMode_createOverlay(article) {
     color: #333;
     cursor: pointer;
     box-shadow: 0 2px 8px rgba(0,0,0,0.15);
-    z-index: 999997;
+    z-index: 2; /* above the article content within the reading-mode overlay's stacking context */
     display: flex;
     align-items: center;
     gap: 8px;
