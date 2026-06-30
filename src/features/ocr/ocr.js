@@ -27,6 +27,12 @@ import { reconstructLayout, linesFromTesseract } from './ocr-layout.js';
 import { renderMarkdownToHtml } from './ocr-markdown.js';
 import { isNewExperienceEnabled } from '../new-experience/new-experience.js';
 import { trapFocus } from '../citations/citation-focus-trap.js';
+import {
+  getAIMode,
+  checkAIAvailable,
+  generateWithAI,
+  getUnavailableStatusMessage,
+} from '../shared/ai-feature-client.js';
 
 let ocr_tesseractInstance = null;
 let ocr_isInitialized = false;
@@ -1507,6 +1513,7 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
       }
     };
     const close = () => {
+      ocr_stopPlayback();
       if (releaseTrap) {
         releaseTrap();
       }
@@ -1567,9 +1574,12 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
     const editBtn = makeButton('Edit');
     const copyBtn = makeButton('Copy');
     const saveBtn = makeButton('Save');
+    const aiBtn = makeButton('✨ AI proofread');
+    const undoBtn = makeButton('Undo AI');
+    undoBtn.style.display = 'none';
     previewBtn.setAttribute('aria-pressed', 'true');
     editBtn.setAttribute('aria-pressed', 'false');
-    toolbar.append(previewBtn, editBtn, copyBtn, saveBtn);
+    toolbar.append(previewBtn, editBtn, copyBtn, saveBtn, aiBtn, undoBtn);
 
     // Body: collapsible screenshot, rendered preview, editable source.
     const body = document.createElement('div');
@@ -1602,6 +1612,46 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
       'width:100%;min-height:340px;box-sizing:border-box;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.5;padding:12px;border:1px solid #cbd5e1;border-radius:8px;resize:vertical;display:none;';
 
     body.append(preview, editor);
+
+    // Read-aloud player: play/pause, stop, and speed (reuses the shared speech engine).
+    const playerBar = document.createElement('div');
+    playerBar.style.cssText =
+      'display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 20px;border-bottom:1px solid #f0f0f0;';
+    const transport = document.createElement('div');
+    transport.style.cssText = 'display:flex;align-items:center;gap:12px;';
+    const playBtn = document.createElement('button');
+    playBtn.type = 'button';
+    playBtn.textContent = '▶';
+    playBtn.setAttribute('aria-label', 'Read aloud');
+    playBtn.style.cssText =
+      'width:48px;height:48px;border-radius:50%;border:none;background:#2c5d8a;color:#fff;font-size:20px;cursor:pointer;display:flex;align-items:center;justify-content:center;';
+    const stopBtn = document.createElement('button');
+    stopBtn.type = 'button';
+    stopBtn.textContent = '■';
+    stopBtn.setAttribute('aria-label', 'Stop reading');
+    stopBtn.style.cssText =
+      'width:44px;height:44px;border-radius:50%;border:none;background:#c0392b;color:#fff;font-size:15px;cursor:pointer;display:flex;align-items:center;justify-content:center;';
+    transport.append(playBtn, stopBtn);
+    const speedRow = document.createElement('div');
+    speedRow.setAttribute('role', 'group');
+    speedRow.setAttribute('aria-label', 'Reading speed');
+    speedRow.style.cssText =
+      'display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;';
+    const speedLabel = document.createElement('span');
+    speedLabel.textContent = 'Speed:';
+    speedLabel.style.cssText = 'font-size:13px;color:#475569;margin-right:4px;';
+    speedRow.appendChild(speedLabel);
+    const speedButtons = [0.5, 0.75, 1, 1.25, 1.5, 2].map(speed => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = `${speed}x`;
+      b.dataset.speed = String(speed);
+      b.setAttribute('aria-pressed', speed === 1 ? 'true' : 'false');
+      b.style.cssText = `padding:6px 12px;min-height:36px;border-radius:8px;border:1px solid #cbd5e1;cursor:pointer;font-size:13px;font-weight:600;background:${speed === 1 ? '#2c5d8a' : '#f8fafc'};color:${speed === 1 ? '#fff' : '#1a1a1a'};`;
+      speedRow.appendChild(b);
+      return b;
+    });
+    playerBar.append(transport, speedRow);
 
     // Status live region.
     const status = document.createElement('div');
@@ -1640,6 +1690,119 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
     });
     attachAccessibleHandler(closeBtn, 'OCR Close', close);
 
+    // Read-aloud player wiring.
+    ocrMediaPlayer.rate = 1.0;
+    ocrMediaPlayer.isPlaying = false;
+    ocrMediaPlayer.isPaused = false;
+    const setPlayGlyph = playing => {
+      playBtn.textContent = playing ? '⏸' : '▶';
+      playBtn.setAttribute('aria-label', playing ? 'Pause reading' : 'Read aloud');
+    };
+    attachAccessibleHandler(playBtn, 'OCR Read Aloud', () => {
+      if (ocrMediaPlayer.isPlaying && !ocrMediaPlayer.isPaused) {
+        window.speechSynthesis.pause();
+        ocrMediaPlayer.isPaused = true;
+        setPlayGlyph(false);
+        status.textContent = 'Paused.';
+      } else if (ocrMediaPlayer.isPaused) {
+        window.speechSynthesis.resume();
+        ocrMediaPlayer.isPaused = false;
+        setPlayGlyph(true);
+        status.textContent = 'Reading…';
+      } else {
+        const text = (editor.value || '').trim();
+        if (!text) {
+          status.textContent = 'Nothing to read.';
+          return;
+        }
+        ocrMediaPlayer.fullText = text;
+        ocrMediaPlayer.chunks = ocr_splitTextIntoChunks(text);
+        ocrMediaPlayer.currentChunkIndex = 0;
+        ocr_playChunk(0, playBtn);
+        setPlayGlyph(true);
+        status.textContent = 'Reading…';
+      }
+    });
+    attachAccessibleHandler(stopBtn, 'OCR Stop Reading', () => {
+      ocr_stopPlayback();
+      setPlayGlyph(false);
+      status.textContent = 'Stopped.';
+    });
+    speedButtons.forEach(b => {
+      const speed = parseFloat(b.dataset.speed);
+      attachAccessibleHandler(b, `OCR speed ${speed}x`, () => {
+        ocrMediaPlayer.rate = speed;
+        speedButtons.forEach(other => {
+          const active = other === b;
+          other.setAttribute('aria-pressed', active ? 'true' : 'false');
+          other.style.background = active ? '#2c5d8a' : '#f8fafc';
+          other.style.color = active ? '#fff' : '#1a1a1a';
+        });
+        if (ocrMediaPlayer.utterance && ocrMediaPlayer.isPlaying) {
+          ocrMediaPlayer.utterance.rate = speed;
+        }
+        status.textContent = `Speed ${speed}×`;
+      });
+    });
+
+    // AI proofread: a second pass over the text using the AI configured in the extension. Optional;
+    // additive; reverts cleanly. Reuses the shared AI client (no new endpoint/permission).
+    let preAiMarkdown = null;
+    attachAccessibleHandler(aiBtn, 'OCR AI Proofread', async () => {
+      const original = editor.value;
+      if (!original.trim()) {
+        status.textContent = 'Nothing to proofread.';
+        return;
+      }
+      const previousLabel = aiBtn.textContent;
+      aiBtn.disabled = true;
+      aiBtn.textContent = 'Proofreading…';
+      status.textContent = 'Checking the text with AI…';
+      try {
+        const modeInfo = await getAIMode('summarization');
+        if (modeInfo.isOff) {
+          status.textContent = 'AI is off — turn it on in AI setup to proofread.';
+          return;
+        }
+        const availability = await checkAIAvailable(modeInfo);
+        if (!availability.available) {
+          status.textContent = getUnavailableStatusMessage(availability);
+          return;
+        }
+        const prompt = `You are correcting text captured by OCR. Fix obvious recognition errors (misread characters, broken or run-together words, stray symbols, odd spacing) WITHOUT changing the wording, meaning, or tone. Preserve the Markdown structure exactly — keep headings (lines starting with #) and paragraph breaks. Do not add comments, explanations, or code fences. Return only the corrected Markdown.\n\nText:\n${original}`;
+        const { text } = await generateWithAI(prompt, modeInfo, {
+          feature: 'ocr',
+          maxTokens: 2000,
+          temperature: 0.2,
+        });
+        const cleaned = (text || '').trim();
+        if (!cleaned) {
+          status.textContent = 'AI returned nothing — keeping the original text.';
+          return;
+        }
+        preAiMarkdown = original;
+        editor.value = cleaned;
+        showPreview();
+        undoBtn.style.display = '';
+        status.textContent = `AI proofread applied (${modeInfo.displayLabel || 'AI'}). Review it; use Undo AI to revert.`;
+      } catch (error) {
+        status.textContent = `AI proofread failed: ${error.message || 'unknown error'}`;
+      } finally {
+        aiBtn.disabled = false;
+        aiBtn.textContent = previousLabel;
+      }
+    });
+    attachAccessibleHandler(undoBtn, 'OCR Undo AI Proofread', () => {
+      if (preAiMarkdown === null) {
+        return;
+      }
+      editor.value = preAiMarkdown;
+      preAiMarkdown = null;
+      showPreview();
+      undoBtn.style.display = 'none';
+      status.textContent = 'Reverted to the original text.';
+    });
+
     // Backdrop click (only when the backdrop itself is clicked, not the modal contents).
     overlay.addEventListener('mousedown', e => {
       if (e.target === overlay) {
@@ -1647,7 +1810,7 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
       }
     });
 
-    modal.append(header, toolbar, body, status);
+    modal.append(header, toolbar, playerBar, body, status);
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
 
@@ -2266,12 +2429,22 @@ function ocr_playChunk(chunkIndex, playPauseBtn) {
         // Auto-advance to next chunk if available
         if (ocrMediaPlayer.currentChunkIndex < ocrMediaPlayer.chunks.length - 1) {
           ocrMediaPlayer.currentChunkIndex++;
-          document.getElementById('ocr-current-chunk').textContent =
-            ocrMediaPlayer.currentChunkIndex + 1;
-          document.getElementById('ocr-chunk-length').textContent =
-            ocrMediaPlayer.chunks[ocrMediaPlayer.currentChunkIndex].length;
-          document.getElementById('ocr-text-display').value =
-            ocrMediaPlayer.chunks[ocrMediaPlayer.currentChunkIndex];
+
+          // The classic modal shows chunk counters; the new-experience modal does not. Guard each
+          // lookup so this engine works for both.
+          const currentChunkEl = document.getElementById('ocr-current-chunk');
+          const chunkLengthEl = document.getElementById('ocr-chunk-length');
+          const textDisplayEl = document.getElementById('ocr-text-display');
+          if (currentChunkEl) {
+            currentChunkEl.textContent = ocrMediaPlayer.currentChunkIndex + 1;
+          }
+          if (chunkLengthEl) {
+            chunkLengthEl.textContent =
+              ocrMediaPlayer.chunks[ocrMediaPlayer.currentChunkIndex].length;
+          }
+          if (textDisplayEl) {
+            textDisplayEl.value = ocrMediaPlayer.chunks[ocrMediaPlayer.currentChunkIndex];
+          }
 
           // Update navigation buttons
           const prevBtn = document.getElementById('ocr-prev-chunk');
