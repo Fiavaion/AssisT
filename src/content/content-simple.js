@@ -103,9 +103,18 @@ import '../features/struggleDetection/struggleDetection.js'; // Self-initializin
 import '../features/citationAnalyzer/citationAnalyzer.js'; // Self-initializing AI citation analysis for source evaluation
 import '../features/multiDocCompare/multiDocCompare.js'; // Self-initializing multi-document comparison
 import '../features/studyPathGenerator/studyPathGenerator.js'; // Self-initializing study path generator
-import { initializeCanvasModule } from '../features/lms/canvas.js'; // Self-initializing module with Chrome storage listeners
-import '../features/lms/moodle.js'; // Self-initializing module with Chrome storage listeners
-import '../features/lms/googleClassroom.js'; // Self-initializing module with Chrome storage listeners
+import { initializeCanvasModule, canvas_reinit } from '../features/lms/canvas.js'; // Self-initializing module with Chrome storage listeners
+import { moodle_reinit } from '../features/lms/moodle.js'; // Self-initializing module with Chrome storage listeners
+import { googleClassroom_reinit } from '../features/lms/googleClassroom.js'; // Self-initializing module with Chrome storage listeners
+
+/**
+ * Re-detect the page and re-mount the LMS integrations after an SPA navigation.
+ * Each reinit cleans up its own stale FAB/listeners first and no-ops off its LMS,
+ * so calling all three on every route change is safe.
+ */
+function reinitLmsModules() {
+  Promise.allSettled([canvas_reinit(), moodle_reinit(), googleClassroom_reinit()]).catch(() => {});
+}
 
 // This section manages the core TTS state and configuration.
 // TTS is the foundation service provided by the orchestrator to all feature modules.
@@ -1558,6 +1567,8 @@ const _navObserver = new MutationObserver(() => {
     _voicesChangedHandler = loadVoices;
     document.addEventListener('click', _clickHandler, true);
     document.addEventListener('keydown', _keydownHandler, true);
+    // Re-detect + re-mount LMS integrations for the new route.
+    reinitLmsModules();
   }
 });
 _navObserver.observe(document, { subtree: true, childList: true });
@@ -1565,5 +1576,6 @@ window.addEventListener('popstate', () => {
   if (location.href !== _lastUrl) {
     _lastUrl = location.href;
     cleanupContentScript();
+    reinitLmsModules();
   }
 });

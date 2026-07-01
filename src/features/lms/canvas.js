@@ -196,6 +196,25 @@ export function canvas_removeFAB() {
 }
 
 /**
+ * Tear down everything this module injected into the page (FAB + quiz-helper
+ * listeners). Safe to call on any page. Used by the SPA-navigation handler so
+ * stale controls from the previous route don't linger.
+ */
+export function canvas_cleanup() {
+  canvas_removeFAB();
+  quizHelper_cleanup();
+}
+
+/**
+ * Re-detect the current page and re-mount Canvas features after an SPA navigation.
+ * Cleans up first so nothing is duplicated; no-ops off Canvas / when disabled.
+ */
+export async function canvas_reinit() {
+  canvas_cleanup();
+  await canvas_initialize();
+}
+
+/**
  * Initializes the Canvas module with required dependencies
  * @function initializeCanvasModule
  * @param {Function} readText - The TTS readText function from content-simple.js

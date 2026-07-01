@@ -342,6 +342,22 @@ export function moodle_removeFAB() {
   }
 }
 
+/**
+ * Tear down what this module injected (the FAB). Safe to call on any page.
+ */
+export function moodle_cleanup() {
+  moodle_removeFAB();
+}
+
+/**
+ * Re-detect the current page and re-mount Moodle features after an SPA navigation.
+ * Cleans up first so nothing is duplicated; no-ops off Moodle / when disabled.
+ */
+export async function moodle_reinit() {
+  moodle_cleanup();
+  await moodle_initialize();
+}
+
 // === SETTINGS MANAGEMENT ===
 
 /** @type {Object} Default settings for Moodle integration */

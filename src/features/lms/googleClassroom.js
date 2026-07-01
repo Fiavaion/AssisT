@@ -333,6 +333,22 @@ function googleClassroom_removeFAB() {
 }
 
 /**
+ * Tear down what this module injected (the FAB). Safe to call on any page.
+ */
+function googleClassroom_cleanup() {
+  googleClassroom_removeFAB();
+}
+
+/**
+ * Re-detect the current page and re-mount Classroom features after an SPA navigation.
+ * Cleans up first so nothing is duplicated; no-ops off Classroom / when disabled.
+ */
+async function googleClassroom_reinit() {
+  googleClassroom_cleanup();
+  await googleClassroom_initialize();
+}
+
+/**
  * Loads Google Classroom integration settings from Chrome Storage
  *
  * Reads the assist_settings.googleClassroomIntegration object and
@@ -405,4 +421,6 @@ export {
   googleClassroom_readPosts,
   googleClassroom_readClasswork,
   googleClassroom_removeFAB,
+  googleClassroom_cleanup,
+  googleClassroom_reinit,
 };
