@@ -16,6 +16,11 @@ import { migrateAnnotations } from '../features/annotations/migration-manager.js
 import { CitationManagerPanel } from './citation-manager-panel.js';
 import { sanitizeHTML, sanitizeText } from '../utils/sanitize.js';
 import { filterChatModels, pickDefaultChatModel } from '../utils/ollama-models.js';
+import {
+  DEFAULT_OLLAMA_BASE_URL,
+  getOllamaBaseUrl,
+  applyOllamaBaseUrlChange,
+} from '../utils/ollama-url.js';
 import Sortable from 'sortablejs';
 import {
   getAIMode,
@@ -4214,320 +4219,6 @@ class PopupController {
         `Installing model: ${modelName}\n\nRun this in your terminal:\n\nollama pull ${modelName}`
       );
     }
-  }
-
-  /**
-   * Check Ollama status
-   * @param {HTMLElement} modal - The modal element
-   */
-  async checkOllamaStatus(modal) {
-    const statusDot = modal.querySelector('#ollama-status .status-dot');
-    const statusText = modal.querySelector('#ollama-status .status-text');
-
-    try {
-      const response = await fetch('http://localhost:11434/api/tags', {
-        signal: AbortSignal.timeout(5000),
-      });
-      if (response.ok) {
-        const data = await response.json();
-        statusDot.style.backgroundColor = '#10b981';
-        statusText.textContent = `Connected (${data.models?.length || 0} models)`;
-
-        // Populate model list
-        this.populateModelList(modal, data.models || []);
-      } else {
-        throw new Error('Ollama not responding');
-      }
-    } catch {
-      statusDot.style.backgroundColor = '#ef4444';
-      statusText.textContent = 'Not connected';
-    }
-  }
-
-  /**
-   * Populate model list
-   * @param {HTMLElement} modal - The modal element
-   * @param {Array} models - List of Ollama models
-   */
-  populateModelList(modal, models) {
-    const listEl = modal.querySelector('#local-model-list');
-    if (!listEl) {
-      return;
-    }
-
-    listEl.innerHTML = '';
-
-    if (models.length === 0) {
-      const empty = document.createElement('div');
-      empty.className = 'local-model-list-empty';
-      empty.textContent = 'No models installed — click "+ Install New Model" below';
-      listEl.appendChild(empty);
-    } else {
-      models.forEach(model => {
-        const item = document.createElement('div');
-        item.className = 'local-model-item';
-        item.setAttribute('role', 'option');
-        item.setAttribute('aria-selected', 'false');
-        item.dataset.model = model.name;
-
-        const nameSpan = document.createElement('span');
-        nameSpan.className = 'local-model-item-name';
-        nameSpan.textContent = model.name;
-
-        const chip = document.createElement('span');
-        chip.className = 'local-model-default-chip';
-        chip.textContent = 'default';
-        chip.setAttribute('aria-hidden', 'true');
-
-        item.appendChild(nameSpan);
-        item.appendChild(chip);
-        listEl.appendChild(item);
-      });
-
-      // Single-click: visual focus highlight
-      listEl.addEventListener('click', e => {
-        const item = e.target.closest('.local-model-item');
-        if (!item) {
-          return;
-        }
-        listEl.querySelectorAll('.local-model-item').forEach(i => i.classList.remove('is-focused'));
-        item.classList.add('is-focused');
-      });
-
-      // Double-click: set as default (cascades to all task types)
-      listEl.addEventListener('dblclick', e => {
-        const item = e.target.closest('.local-model-item');
-        if (!item) {
-          return;
-        }
-        this.setDefaultModelCascade(modal, models, item.dataset.model);
-      });
-
-      // Keyboard: arrows to navigate, Enter to set default
-      listEl.addEventListener('keydown', e => {
-        const items = [...listEl.querySelectorAll('.local-model-item')];
-        if (!items.length) {
-          return;
-        }
-        const focused = listEl.querySelector('.local-model-item.is-focused');
-        let idx = focused ? items.indexOf(focused) : -1;
-
-        if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          idx = Math.min(idx + 1, items.length - 1);
-          items.forEach(i => i.classList.remove('is-focused'));
-          items[idx].classList.add('is-focused');
-          items[idx].scrollIntoView({ block: 'nearest' });
-        } else if (e.key === 'ArrowUp') {
-          e.preventDefault();
-          idx = Math.max(idx - 1, 0);
-          items.forEach(i => i.classList.remove('is-focused'));
-          items[idx].classList.add('is-focused');
-          items[idx].scrollIntoView({ block: 'nearest' });
-        } else if (e.key === 'Enter' && focused) {
-          this.setDefaultModelCascade(modal, models, focused.dataset.model);
-        }
-      });
-    }
-
-    // Populate the task-override dropdowns
-    this.populateModelPreferences(modal, models);
-  }
-
-  /**
-   * Populate model preference dropdowns for task types
-   * @param {HTMLElement} modal - The modal element
-   * @param {Array} models - List of Ollama models
-   */
-  async populateModelPreferences(modal, models) {
-    // Only Academic and Code are user-configurable overrides.
-    // General = the default model (set via double-click in the list).
-    // Vision = always auto (uses first available vision model).
-    const overrideTypes = ['academic', 'code'];
-
-    const savedPrefs = await new Promise(resolve => {
-      chrome.storage.local.get('modelPreferences', result => {
-        resolve(result.modelPreferences || {});
-      });
-    });
-
-    overrideTypes.forEach(taskType => {
-      const select = modal.querySelector(`#model-${taskType}`);
-      if (!select) {
-        return;
-      }
-
-      select.innerHTML = '';
-
-      // Auto option
-      const autoOption = document.createElement('option');
-      autoOption.value = 'auto';
-      autoOption.textContent = 'Auto (use default)';
-      select.appendChild(autoOption);
-
-      if (taskType === 'code') {
-        // Code models first, then all others
-        const codeModels = models.filter(
-          m => m.name.includes('code') || m.name.includes('coder') || m.name.includes('deepseek')
-        );
-        const otherModels = models.filter(
-          m => !m.name.includes('code') && !m.name.includes('coder') && !m.name.includes('deepseek')
-        );
-        if (codeModels.length > 0) {
-          const codeGroup = document.createElement('optgroup');
-          codeGroup.label = 'Code Models';
-          codeModels.forEach(m => {
-            const opt = document.createElement('option');
-            opt.value = m.name;
-            opt.textContent = m.name;
-            codeGroup.appendChild(opt);
-          });
-          select.appendChild(codeGroup);
-        }
-        if (otherModels.length > 0) {
-          const otherGroup = document.createElement('optgroup');
-          otherGroup.label = 'General Models';
-          otherModels.forEach(m => {
-            const opt = document.createElement('option');
-            opt.value = m.name;
-            opt.textContent = m.name;
-            otherGroup.appendChild(opt);
-          });
-          select.appendChild(otherGroup);
-        }
-      } else {
-        models.forEach(m => {
-          const opt = document.createElement('option');
-          opt.value = m.name;
-          opt.textContent = m.name;
-          select.appendChild(opt);
-        });
-      }
-
-      // Restore saved value
-      if (savedPrefs[taskType] && select.querySelector(`option[value="${savedPrefs[taskType]}"]`)) {
-        select.value = savedPrefs[taskType];
-      }
-
-      select.addEventListener('change', () => {
-        this.saveModelPreference(taskType, select.value);
-      });
-    });
-
-    // Show the active default model card
-    this.updateActiveModelDisplay(modal, models, savedPrefs.general);
-  }
-
-  /**
-   * Update the active/default model indicator in the local AI section
-   * @param {HTMLElement} modal - The modal element
-   * @param {Array} models - List of Ollama model objects
-   * @param {string} generalPref - Saved general preference ('auto' or model name)
-   */
-  updateActiveModelDisplay(modal, models, generalPref = 'auto') {
-    const cardEl = modal.querySelector('#active-model-info');
-    const nameEl = modal.querySelector('#active-model-name');
-    if (!cardEl || !nameEl) {
-      return;
-    }
-
-    // Resolve effective model: explicit pref → balanced auto-detect → first available
-    let effectiveModel;
-    if (generalPref && generalPref !== 'auto') {
-      effectiveModel = generalPref;
-    } else {
-      const balanced = ['llama3.2', 'llama3.2:latest', 'mistral', 'mistral:latest'];
-      effectiveModel = null;
-      for (const pref of balanced) {
-        const match = models.find(m => m.name === pref || m.name.startsWith(pref.split(':')[0]));
-        if (match) {
-          effectiveModel = match.name;
-          break;
-        }
-      }
-      if (!effectiveModel) {
-        effectiveModel = models[0]?.name || 'None available';
-      }
-    }
-
-    nameEl.textContent = effectiveModel;
-    cardEl.style.display = 'block';
-
-    // Highlight the default item in the custom list
-    const listEl = modal.querySelector('#local-model-list');
-    if (listEl) {
-      listEl.querySelectorAll('.local-model-item').forEach(item => {
-        const isDefault = item.dataset.model === effectiveModel;
-        item.classList.toggle('is-default', isDefault);
-        item.setAttribute('aria-selected', String(isDefault));
-        if (isDefault) {
-          item.scrollIntoView({ block: 'nearest' });
-        }
-      });
-    }
-  }
-
-  /**
-   * Set a model as the default and cascade to all task types (general, academic, code).
-   * Vision is intentionally excluded — it always auto-routes to llava.
-   */
-  async setDefaultModelCascade(modal, models, modelName) {
-    // Single storage write for all cascade types
-    const result = await new Promise(resolve => {
-      chrome.storage.local.get('modelPreferences', r => resolve(r));
-    });
-    const prefs = result.modelPreferences || {};
-    ['general', 'academic', 'code'].forEach(t => {
-      prefs[t] = modelName;
-    });
-    await chrome.storage.local.set({ modelPreferences: prefs });
-
-    // Notify service worker
-    ['general', 'academic', 'code'].forEach(t => {
-      chrome.runtime
-        .sendMessage({ action: 'SET_MODEL_PREFERENCE', taskType: t, model: modelName })
-        .catch(() => {});
-    });
-
-    // Sync the Academic and Code dropdowns
-    ['academic', 'code'].forEach(taskType => {
-      const select = modal.querySelector(`#model-${taskType}`);
-      if (select && select.querySelector(`option[value="${modelName}"]`)) {
-        select.value = modelName;
-      }
-    });
-
-    // Update the default model card and list highlight
-    this.updateActiveModelDisplay(modal, models, modelName);
-
-    console.log(`[Settings] Default model cascaded → ${modelName} (general, academic, code)`);
-  }
-
-  /**
-   * Save model preference for a task type
-   * @param {string} taskType - The task type (general, academic, vision, code)
-   * @param {string} modelName - The selected model name
-   */
-  async saveModelPreference(taskType, modelName) {
-    const result = await new Promise(resolve => {
-      chrome.storage.local.get('modelPreferences', r => resolve(r));
-    });
-
-    const prefs = result.modelPreferences || {};
-    prefs[taskType] = modelName;
-
-    await chrome.storage.local.set({ modelPreferences: prefs });
-
-    // Notify service worker of preference change
-    chrome.runtime
-      .sendMessage({
-        action: 'SET_MODEL_PREFERENCE',
-        taskType,
-        model: modelName,
-      })
-      .catch(() => {});
-
-    console.log(`[Settings] Model preference saved: ${taskType} → ${modelName}`);
   }
 
   setupModalTabs(modal) {
@@ -10787,6 +10478,64 @@ class PopupController {
     await checkOllama();
 
     this.attachInteractiveHandler(checkBtn, 'Check Ollama Status', checkOllama);
+
+    // Server endpoint — where Ollama lives. Default is the student's own machine; an
+    // institution can point every seat at one shared Ollama server on the LAN. A custom
+    // origin needs a one-time host-permission grant, requested on Apply (a user gesture).
+    const serverRow = document.createElement('div');
+    serverRow.className = 'ai-panel-row';
+    const serverLabel = document.createElement('span');
+    serverLabel.className = 'ai-panel-label';
+    serverLabel.textContent = 'Server';
+    const serverInput = document.createElement('input');
+    serverInput.type = 'text';
+    serverInput.setAttribute('aria-label', 'Ollama server URL');
+    serverInput.placeholder = DEFAULT_OLLAMA_BASE_URL;
+    serverInput.style.flex = '1';
+    serverInput.style.minWidth = '0';
+    serverInput.style.fontSize = '12px';
+    const serverApply = document.createElement('button');
+    serverApply.type = 'button';
+    serverApply.className = 'ai-panel-action-btn';
+    serverApply.textContent = 'Apply';
+    serverRow.appendChild(serverLabel);
+    serverRow.appendChild(serverInput);
+    serverRow.appendChild(serverApply);
+    container.appendChild(serverRow);
+
+    const serverStatus = document.createElement('p');
+    serverStatus.setAttribute('role', 'status');
+    serverStatus.style.margin = '2px 0 6px';
+    serverStatus.style.fontSize = '11px';
+    container.appendChild(serverStatus);
+
+    const describeServer = url => {
+      serverStatus.textContent =
+        url === DEFAULT_OLLAMA_BASE_URL
+          ? 'AI runs in Ollama on this computer — nothing leaves your machine.'
+          : `AI runs on the Ollama server at ${url} — text you analyse is sent to that server.`;
+    };
+    getOllamaBaseUrl().then(url => {
+      if (url !== DEFAULT_OLLAMA_BASE_URL) {
+        serverInput.value = url;
+      }
+      describeServer(url);
+    });
+
+    this.attachInteractiveHandler(serverApply, 'Apply Ollama Server URL', async () => {
+      const result = await applyOllamaBaseUrlChange(serverInput.value);
+      if (result.ok) {
+        serverInput.value = result.isDefault ? '' : result.url;
+        describeServer(result.url);
+        await checkOllama();
+      } else if (result.reason === 'permission') {
+        serverStatus.textContent =
+          'AssisT needs your permission to reach that server — Apply again and choose Allow.';
+      } else {
+        serverStatus.textContent =
+          'That doesn’t look like a server address — try host:port, e.g. 192.168.1.50:11434.';
+      }
+    });
 
     // ── Get more models ────────────────────────────────────────────────────────
     const catalogDetails = document.createElement('details');

@@ -8,6 +8,7 @@ import browser from '../core/browser-api.js';
 import { StorageManager } from '../utils/storage-manager.js';
 import { MessageRouter } from '../utils/message-router.js';
 import { sanitizeError } from '../utils/sanitize-error.js';
+import { getOllamaBaseUrl } from '../utils/ollama-url.js';
 import { isNewExperienceEnabled } from '../features/new-experience/new-experience.js';
 import { checkGeminiAvailability, generateText as geminiGenerateText } from '../ai/nano-client.js';
 
@@ -1363,21 +1364,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true; // Keep message channel open for async response
 });
 
-const OLLAMA_BASE_URL = 'http://localhost:11434';
-
 /**
- * Fetch wrapper for Ollama API with CORS handling and helpful error messages
+ * Fetch wrapper for Ollama API with CORS handling and helpful error messages.
+ * The endpoint is resolved per call from settings (default localhost, or an
+ * institution's central Ollama server) — see src/utils/ollama-url.js.
  * @param {string} endpoint - API endpoint (e.g., '/api/tags', '/api/generate')
  * @param {object} options - Fetch options (method, body, signal, etc.)
  * @returns {Promise<Response>} - Fetch response
  * @throws {Error} - With user-friendly error messages for common issues
  */
 async function ollamaFetch(endpoint, options = {}) {
-  const url = `${OLLAMA_BASE_URL}${endpoint}`;
+  const baseUrl = await getOllamaBaseUrl();
+  const url = `${baseUrl}${endpoint}`;
 
-  // http://localhost:11434 is declared in host_permissions, which grants the
-  // service worker an explicit CORS bypass for Ollama. Do not set mode:'cors'
-  // explicitly — let Chrome use its default so the host_permissions grant applies.
+  // The default localhost origin is declared in host_permissions; a custom origin
+  // is granted via optional_host_permissions when the user configures it. Either
+  // grant gives the service worker an explicit CORS bypass for Ollama. Do not set
+  // mode:'cors' explicitly — let Chrome use its default so the grant applies.
   const fetchOptions = {
     ...options,
     headers: {
@@ -1399,7 +1402,7 @@ async function ollamaFetch(endpoint, options = {}) {
   } catch (error) {
     // Network errors (Ollama not running or unreachable)
     if (error.name === 'TypeError' && error.message.includes('fetch')) {
-      throw new Error('Cannot connect to Ollama. Is Ollama running? (localhost:11434)');
+      throw new Error(`Cannot connect to Ollama. Is Ollama running? (${baseUrl})`);
     }
     // Re-throw our custom errors or other errors
     throw error;
@@ -1904,10 +1907,9 @@ async function runBenchmarkTest(params) {
         temperature: profile.temperature,
       });
 
-      const response = await fetch(`${OLLAMA_BASE_URL}/api/generate`, {
+      const response = await ollamaFetch('/api/generate', {
         method: 'POST',
         signal: AbortSignal.timeout(120000),
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: model,
           prompt: prompt,
