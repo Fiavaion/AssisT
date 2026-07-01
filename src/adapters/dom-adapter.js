@@ -224,6 +224,11 @@ export class DOMAdapter {
   simplifyDateTime(dateString) {
     try {
       const date = new Date(dateString);
+      // new Date('garbage') yields an Invalid Date (no throw) — return the input unchanged
+      // rather than the literal string "Invalid Date".
+      if (isNaN(date.getTime())) {
+        return dateString;
+      }
       const now = new Date();
       const diffDays = Math.floor((date - now) / (1000 * 60 * 60 * 24));
 
