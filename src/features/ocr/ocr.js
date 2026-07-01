@@ -1498,7 +1498,7 @@ async function ocr_performOCR(options = {}) {
     return result;
   } catch (error) {
     console.error('[OCR] OCR workflow failed:', error);
-    alert(`OCR failed: ${error.message}`);
+    ocr_notify(`OCR failed: ${error.message}`, true);
     return null;
   }
 }
@@ -2148,6 +2148,36 @@ This is one section of a larger page; do not add an intro or conclusion, and do 
  * @param {Object} result - OCR result object
  * @param {string} imageDataUrl - Original image data URL
  */
+/**
+ * Show a brief, accessible notification (replaces blocking alert() in OCR flows).
+ * Uses an ARIA live region so screen readers announce it; auto-dismisses.
+ * @param {string} message
+ * @param {boolean} [assertive=false] - true for errors (role=alert), false for status
+ */
+function ocr_notify(message, assertive = false) {
+  const el = document.createElement('div');
+  el.setAttribute('role', assertive ? 'alert' : 'status');
+  el.setAttribute('aria-live', assertive ? 'assertive' : 'polite');
+  el.textContent = message;
+  el.style.cssText = `
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: ${assertive ? '#7f1d1d' : '#1e293b'};
+    color: #fff;
+    padding: 12px 20px;
+    border-radius: 8px;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 14px;
+    max-width: 90%;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    z-index: ${Z.TOAST};
+  `;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 5000);
+}
+
 async function ocr_showResultModal(result, imageDataUrl) {
   // New experience: show the format-preserving layout modal when we have structured output.
   // The current audio-player modal stays the default (OFF path), so today's videos stay accurate.
@@ -2163,6 +2193,10 @@ async function ocr_showResultModal(result, imageDataUrl) {
     // Initialize media player state
     ocrMediaPlayer.fullText = result.text;
     ocrMediaPlayer.chunks = ocr_splitTextIntoChunks(result.text);
+    // Guarantee at least one chunk so chunk[0] reads (header length, textarea) can't throw on empty text.
+    if (!ocrMediaPlayer.chunks.length) {
+      ocrMediaPlayer.chunks = [''];
+    }
     ocrMediaPlayer.currentChunkIndex = 0;
     ocrMediaPlayer.isPlaying = false;
     ocrMediaPlayer.isPaused = false;
@@ -2186,6 +2220,9 @@ async function ocr_showResultModal(result, imageDataUrl) {
 
     // Create modal content
     const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', 'assist-ocr-modal-title');
     modal.style.cssText = `
       background: #fff;
       border-radius: 12px;
@@ -2211,7 +2248,7 @@ async function ocr_showResultModal(result, imageDataUrl) {
     `;
     header.innerHTML = sanitizeHTML(`
       <div>
-        <h2 style="margin: 0; font-size: 20px; font-weight: 600;">OCR Audio Player</h2>
+        <h2 id="assist-ocr-modal-title" style="margin: 0; font-size: 20px; font-weight: 600;">OCR Audio Player</h2>
         <p style="margin: 6px 0 0 0; opacity: 0.9; font-size: 13px;">
           Confidence: ${result.confidence.toFixed(1)}% |
           ${result.text.length.toLocaleString()} characters |
@@ -2522,6 +2559,16 @@ async function ocr_showResultModal(result, imageDataUrl) {
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
 
+    // Accessible dialog: trap focus within the modal and restore it on close.
+    // onEscape defers to closeModal (declared next) so both can be const.
+    const releaseFocus = trapFocus(modal, { onEscape: () => closeModal() });
+    const closeModal = () => {
+      ocr_stopPlayback();
+      releaseFocus();
+      overlay.remove();
+      resolve();
+    };
+
     // Helper function to update chunk display
     const updateChunkDisplay = () => {
       textArea.value = ocrMediaPlayer.chunks[ocrMediaPlayer.currentChunkIndex];
@@ -2623,9 +2670,7 @@ async function ocr_showResultModal(result, imageDataUrl) {
 
     // Utility buttons
     attachInteractiveHandler(document.getElementById('assist-ocr-close'), 'OCR Close', () => {
-      ocr_stopPlayback();
-      overlay.remove();
-      resolve();
+      closeModal();
     });
 
     // Study Path button — passes full OCR text directly to avoid textarea selection limitation
@@ -2634,20 +2679,18 @@ async function ocr_showResultModal(result, imageDataUrl) {
       attachInteractiveHandler(studyPathBtn, 'OCR Study Path', () => {
         const fullText = ocrMediaPlayer.fullText;
         if (window.assistFeatures?.studyPathGenerator) {
-          ocr_stopPlayback();
-          overlay.remove();
-          resolve();
+          closeModal();
           window.assistFeatures.studyPathGenerator.show(fullText);
         } else {
           console.warn('[OCR] Study Path Generator feature not loaded');
-          alert('Study Path Generator is not available. Please ensure it is enabled in settings.');
+          ocr_notify('Study Path Generator is not available — enable it in settings.', true);
         }
       });
     }
 
     attachInteractiveHandler(document.getElementById('assist-ocr-copy'), 'OCR Copy', () => {
       ocr_copyToClipboard(ocrMediaPlayer.fullText);
-      alert('Full text copied to clipboard!');
+      ocr_notify('Full text copied to clipboard');
     });
 
     attachInteractiveHandler(document.getElementById('assist-ocr-save'), 'OCR Save', () => {
@@ -2657,22 +2700,11 @@ async function ocr_showResultModal(result, imageDataUrl) {
     // Close on overlay click
     attachInteractiveHandler(overlay, 'OCR Modal Backdrop', e => {
       if (e.target === overlay) {
-        ocr_stopPlayback();
-        overlay.remove();
-        resolve();
+        closeModal();
       }
     });
 
-    // ESC key to close
-    const handleEsc = e => {
-      if (e.key === 'Escape') {
-        ocr_stopPlayback();
-        overlay.remove();
-        document.removeEventListener('keydown', handleEsc);
-        resolve();
-      }
-    };
-    document.addEventListener('keydown', handleEsc);
+    // Escape-to-close is handled by trapFocus({ onEscape: closeModal }) above.
 
     // Auto-play TTS if enabled in settings
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
