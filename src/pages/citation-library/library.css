@@ -1,18 +1,43 @@
 /*
- * Full-page citation library — page chrome only.
+ * Full-page citation library — page chrome + design language.
  *
- * The citation components (cards, list, switcher, wizard) bring their own styles via
- * injectCitationStyles(); this file styles the page shell: header, sidebar rail, and main column.
- * Colours mirror the citation design tokens and meet WCAG 2.2 AA contrast; layout wraps freely so
- * Text-Spacing (SC 1.4.12) never clips, and forced-colors / reduced-motion are honoured.
+ * The citation components (cards, list, switcher, wizard) bring their own base styles via
+ * injectCitationStyles(); this file styles the page shell (sticky brand header, hero band,
+ * collections rail, main column) AND — scoped to this page only — retunes the component
+ * `--ac-*` design tokens to the calm sage / off-white "Citation Library" language.
+ *
+ * The token override is deliberately page-scoped (`body .assist-cite-root { … }`) so the SAME
+ * components mounted in the in-page LMS overlay keep their existing look — this page is the only
+ * surface that adopts the new palette.
+ *
+ * Accessibility budget held throughout:
+ *   - SC 1.4.3 contrast: text + UI tokens meet ≥ 4.5:1 (≥ 3:1 large/UI). The reference palette's
+ *     lightest accents (mid-sage #5d7d86, muted #7f8880) fail white-text / body-text contrast, so
+ *     they are darkened here (accent #4e6f78, muted #5c655c) to stay AA.
+ *   - SC 1.4.12 text spacing: no fixed heights on text; the hero uses padding not a fixed band.
+ *   - SC 2.4.7 focus: the shared component focus ring is inherited; the skip link is visible on focus.
+ *   - prefers-reduced-motion + forced-colors honoured.
+ *   - Web fonts are NOT loaded remotely (CSP + privacy); Sora/Inter are named first in the stacks so
+ *     they activate automatically if ever bundled locally, with a system fallback until then.
  */
 
 :root {
-  --lib-surface: #ffffff;
-  --lib-sunken: #f3f4f6;
-  --lib-text: #1f2937;
-  --lib-border: #d1d5db;
-  --lib-accent: #2563eb;
+  /* Page palette (sage / warm off-white). */
+  --bg: #eef0ea;
+  --card: #faf9f4;
+  --field: #f6f5ee;
+  --inset: #f1f1e8;
+  --line: #dde0d3;
+  --line2: #c6c8b8;
+  --strong: #2c3a44;
+  --body: #4c5a62;
+  --muted: #5c655c; /* darkened from the reference #7f8880 to meet AA for small text */
+  --accent: #4e6f78; /* darkened from the reference #5d7d86 so white text hits ≥ 4.5:1 */
+  --accent-2: #4f6f58; /* gradient partner; also AA with white */
+  --accent-soft: rgba(78, 111, 120, 0.12);
+
+  --lib-display: 'Sora', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --lib-body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
 * {
@@ -21,15 +46,29 @@
 
 body {
   margin: 0;
-  background: var(--lib-sunken);
-  color: var(--lib-text);
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
+  background: var(--bg);
+  color: var(--body);
+  font-family: var(--lib-body);
   line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Page-scoped retune of the shared component tokens (see file header). Higher specificity than the
+   injected `.assist-cite-root` defaults, so it wins regardless of stylesheet insertion order. */
+body .assist-cite-root {
+  --ac-surface: var(--card);
+  --ac-surface-raised: var(--card);
+  --ac-surface-sunken: var(--inset);
+  --ac-text: var(--strong);
+  --ac-text-muted: var(--muted);
+  --ac-border: var(--line);
+  --ac-border-strong: var(--line2);
+  --ac-accent: var(--accent);
+  --ac-accent-text: #ffffff;
+  --ac-focus: var(--accent);
+  --ac-radius: 16px;
+  --ac-radius-sm: 11px;
+  --ac-font: var(--lib-body);
 }
 
 /* Skip link — visible on focus only. */
@@ -37,12 +76,12 @@ body {
   position: absolute;
   left: 8px;
   top: -48px;
-  z-index: 10;
+  z-index: 40;
   padding: 8px 14px;
-  background: var(--lib-surface);
-  color: var(--lib-accent);
-  border: 2px solid var(--lib-accent);
-  border-radius: 6px;
+  background: var(--card);
+  color: var(--accent);
+  border: 2px solid var(--accent);
+  border-radius: 8px;
   text-decoration: none;
   transition: top 0.15s ease;
 }
@@ -50,57 +89,164 @@ body {
   top: 8px;
 }
 
+/* ── Sticky brand header ─────────────────────────────────────────────────── */
 .assist-lib-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 16px 20px;
-  background: var(--lib-surface);
-  border-bottom: 1px solid var(--lib-border);
+  gap: 16px;
+  padding: 12px 28px;
+  background: rgba(250, 249, 244, 0.86);
+  backdrop-filter: blur(14px) saturate(1.05);
+  -webkit-backdrop-filter: blur(14px) saturate(1.05);
+  border-bottom: 1px solid var(--line);
 }
-.assist-lib-header__title {
+.assist-lib-header__brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.assist-lib-header__logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-family: var(--lib-display);
+  font-weight: 700;
+  font-size: 26px;
+  line-height: 1;
+  box-shadow: 0 6px 16px -8px rgba(46, 63, 68, 0.7);
+}
+.assist-lib-header__brandtext {
+  line-height: 1.2;
+}
+.assist-lib-header__brandtitle {
   margin: 0;
-  font-size: 1.25rem;
+  font-family: var(--lib-display);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--strong);
+  letter-spacing: -0.01em;
+}
+.assist-lib-header__brandsub {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 .assist-lib-header__actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 .assist-lib-header__export {
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
+.assist-lib-header .assist-cite-btn {
+  border-radius: 11px;
+}
 
+/* ── Hero band ───────────────────────────────────────────────────────────── */
+/* A painterly background image under a left-to-right fade. The fade is near-opaque over the text
+   column so the eyebrow/title/subline keep ≥ 4.5:1 contrast (SC 1.4.3); forced-colors drops the
+   image and falls back to system colours. Decorative image → CSS background (no alt needed). */
+.assist-lib-hero {
+  border-bottom: 1px solid var(--line);
+  background-image:
+    linear-gradient(
+      90deg,
+      #eef0ea 0%,
+      rgba(238, 240, 234, 0.86) 52%,
+      rgba(238, 240, 234, 0.35) 80%,
+      rgba(238, 240, 234, 0.06) 100%
+    ),
+    url('./assets/hero-painterly.webp');
+  background-size: cover;
+  background-position: center 32%;
+}
+.assist-lib-hero__inner {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 44px 28px;
+  min-height: 210px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.assist-lib-hero__eyebrow {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.assist-lib-hero__title {
+  margin: 0;
+  font-family: var(--lib-display);
+  font-size: clamp(30px, 5vw, 44px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--strong);
+  line-height: 1.04;
+}
+.assist-lib-hero__subline {
+  margin: 12px 0 0;
+  font-size: 15px;
+  color: var(--body);
+  max-width: 560px;
+}
+
+/* ── Layout ──────────────────────────────────────────────────────────────── */
 .assist-lib-layout {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: 16px;
-  padding: 16px 20px;
-  max-width: 1100px;
+  gap: 32px;
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 34px 28px 80px;
 }
 
+/* ── Collections rail ────────────────────────────────────────────────────── */
+#assist-lib-sidebar-host {
+  flex: 0 0 224px;
+  position: sticky;
+  top: 88px;
+}
 .assist-lib-sidebar {
-  flex: 0 0 220px;
+  width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px;
-  background: var(--lib-surface);
-  border: 1px solid var(--lib-border);
-  border-radius: 10px;
+  gap: 4px;
+  padding: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow:
+    0 1px 2px rgba(30, 40, 44, 0.03),
+    0 14px 34px -26px rgba(30, 40, 44, 0.4);
 }
 .assist-lib-sidebar__heading {
-  margin: 12px 0 4px;
-  font-size: 0.8rem;
+  margin: 12px 0 6px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #4b5563;
+  letter-spacing: 0.16em;
+  color: var(--muted);
 }
 .assist-lib-sidebar__list {
   list-style: none;
@@ -119,47 +265,167 @@ body {
   display: block;
   width: 100%;
   text-align: left;
-  padding: 8px 10px;
-  min-height: 36px;
+  padding: 10px 12px;
+  min-height: 40px;
   background: transparent;
-  color: var(--lib-text);
+  color: var(--body);
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 12px;
   font: inherit;
+  font-weight: 500;
   cursor: pointer;
 }
 .assist-lib-sidebar__all:hover,
 .assist-lib-sidebar__item:hover,
 .assist-lib-sidebar__tag:hover {
-  background: var(--lib-sunken);
+  background: var(--field);
 }
 .assist-lib-sidebar__tag {
   cursor: pointer;
 }
 
+/* ── Main column ─────────────────────────────────────────────────────────── */
 .assist-lib-main {
-  flex: 1 1 420px;
+  flex: 1 1 480px;
   min-width: 0;
 }
 .assist-lib-main:focus {
   outline: none;
 }
 
-/* Reduced motion. */
+/* The library view container fills the column (its default max-width/padding/panel bg are for the
+   narrower overlay context). */
+.assist-lib-main .assist-cite-library {
+  max-width: none;
+  padding: 0;
+  background: transparent;
+  gap: 22px;
+}
+.assist-lib-main .assist-cite-toolbar {
+  gap: 12px;
+}
+.assist-lib-main .assist-cite-toolbar__search {
+  min-height: 0;
+  padding: 13px 16px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--card);
+}
+/* Give the style switcher its own row under the search + New citation controls. */
+.assist-lib-main .assist-cite-switcher {
+  flex: 1 1 100%;
+}
+.assist-lib-main .assist-cite-switcher__option {
+  min-height: 0;
+  padding: 10px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--body);
+}
+.assist-lib-main .assist-cite-switcher__option[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--card);
+  color: var(--accent);
+  box-shadow: 0 4px 12px -8px rgba(78, 111, 120, 0.6);
+}
+
+/* ── Cards ───────────────────────────────────────────────────────────────── */
+.assist-lib-main .assist-cite-list {
+  gap: 18px;
+}
+.assist-lib-main .assist-cite-card {
+  gap: 14px;
+  padding: 24px 26px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow:
+    0 1px 2px rgba(30, 40, 44, 0.04),
+    0 16px 38px -28px rgba(30, 40, 44, 0.45);
+}
+.assist-lib-main .assist-cite-card__title {
+  font-family: var(--lib-display);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+.assist-lib-main .assist-cite-card__meta {
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.assist-lib-main .assist-cite-card__reference {
+  padding: 16px 18px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--strong);
+}
+.assist-lib-main .assist-cite-card__actions {
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+/* Push the optional "Analyse with AI" action to the trailing edge, mirroring the design. */
+.assist-lib-main .assist-cite-btn--ai {
+  margin-left: auto;
+}
+.assist-lib-main .assist-cite-empty {
+  padding: 64px 20px;
+  background: var(--card);
+  border: 1px dashed var(--line2);
+  border-radius: 20px;
+  color: var(--muted);
+}
+
+/* ── Buttons (gradient primary + outline AI), AA-safe stops ──────────────── */
+body .assist-cite-root .assist-cite-btn--primary {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  border: none;
+  color: #fff;
+  box-shadow: 0 8px 18px -10px rgba(46, 63, 68, 0.9);
+}
+body .assist-cite-root .assist-cite-btn--primary:hover {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  filter: brightness(1.06);
+}
+body .assist-cite-root .assist-cite-btn--ai {
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+}
+body .assist-cite-root .assist-cite-btn--ai:hover {
+  background: var(--accent-soft);
+}
+
+/* ── Reduced motion ──────────────────────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   .assist-lib-skip {
     transition: none;
   }
+  body .assist-cite-root .assist-cite-btn--primary:hover {
+    filter: none;
+  }
 }
 
-/* Forced colors / high contrast — keep visible borders + system colors. */
+/* ── Forced colours / high contrast — keep visible borders + system colours ── */
 @media (forced-colors: active) {
   .assist-lib-header,
+  .assist-lib-hero,
   .assist-lib-sidebar {
     border-color: CanvasText;
   }
   .assist-lib-sidebar__all,
   .assist-lib-sidebar__item {
+    border: 1px solid CanvasText;
+  }
+  .assist-lib-header__logo {
     border: 1px solid CanvasText;
   }
 }

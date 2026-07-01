@@ -36,15 +36,34 @@ async function aiIsOn() {
   }
 }
 
-/** Build the header (title + import / export / dedupe), wiring each action to the store. */
+/** Build the header (brand + import / export / dedupe), wiring each action to the store. */
 function buildHeader(store) {
   const header = document.getElementById('assist-lib-header');
   header.classList.add('assist-cite-root');
 
-  const title = document.createElement('h1');
-  title.className = 'assist-lib-header__title';
-  title.textContent = 'Your citation library';
-  header.appendChild(title);
+  // Brand block (left): a quotation-mark logo mark, the product name, and the institution.
+  // Not an <h1> — the page's single <h1> is the hero title, so this is a <p> pair.
+  const brand = document.createElement('div');
+  brand.className = 'assist-lib-header__brand';
+
+  const logo = document.createElement('span');
+  logo.className = 'assist-lib-header__logo';
+  logo.setAttribute('aria-hidden', 'true');
+  logo.textContent = '“';
+  brand.appendChild(logo);
+
+  const brandText = document.createElement('div');
+  brandText.className = 'assist-lib-header__brandtext';
+  const brandTitle = document.createElement('p');
+  brandTitle.className = 'assist-lib-header__brandtitle';
+  brandTitle.textContent = 'Citation Library';
+  const brandSub = document.createElement('p');
+  brandSub.className = 'assist-lib-header__brandsub';
+  brandSub.textContent = 'National College of Art and Design';
+  brandText.appendChild(brandTitle);
+  brandText.appendChild(brandSub);
+  brand.appendChild(brandText);
+  header.appendChild(brand);
 
   const actions = document.createElement('div');
   actions.className = 'assist-lib-header__actions';
@@ -151,6 +170,21 @@ async function main() {
   await store.init();
 
   buildHeader(store);
+
+  // Hero subline — reflects the real library size, kept live as citations are added/removed.
+  const subline = document.getElementById('assist-lib-hero-subline');
+  const updateSubline = snap => {
+    if (!subline) {
+      return;
+    }
+    const n = (snap && snap.citations ? snap.citations : []).length;
+    subline.textContent =
+      n === 0
+        ? 'Save a source to start building your library.'
+        : `${n} reference${n === 1 ? '' : 's'}, formatted and ready to cite.`;
+  };
+  updateSubline(store.getState());
+  store.subscribe(updateSubline);
 
   const aiAvailable = await aiIsOn();
   const view = createLibraryView({
