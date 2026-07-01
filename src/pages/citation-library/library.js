@@ -22,6 +22,10 @@ import { getAIMode } from '../../features/shared/ai-feature-client.js';
 import { createCitationSentinel } from '../../features/citations/sentinel/claim-sentinel.js';
 import { analyseCitation } from '../../features/citations/citation-ai-analyser.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import {
+  resolveInstitutionBranding,
+  onInstitutionKeyChanged,
+} from '../../features/institution/institution-resolver.js';
 import { createLibrarySidebar } from './library-sidebar.js';
 
 /** Whether AI is switched on (gates the sentinel + analyser, exactly like the overlay). */
@@ -36,8 +40,38 @@ async function aiIsOn() {
   }
 }
 
-/** Build the header (brand + import / export / dedupe), wiring each action to the store. */
-function buildHeader(store) {
+/**
+ * Render (or clear) the institution subtitle inside the brand block. Idempotent — safe to call again
+ * when the key changes, so applying/clearing a key updates an open library live.
+ * @param {HTMLElement} brandText
+ * @param {{ name: string|null }|null} branding
+ */
+function renderBrandSub(brandText, branding) {
+  if (!brandText) {
+    return;
+  }
+  const existing = brandText.querySelector('.assist-lib-header__brandsub');
+  const name = branding && branding.name;
+  if (!name) {
+    if (existing) {
+      existing.remove();
+    }
+    return;
+  }
+  const sub = existing || document.createElement('p');
+  sub.className = 'assist-lib-header__brandsub';
+  sub.textContent = name;
+  if (!existing) {
+    brandText.appendChild(sub);
+  }
+}
+
+/** Build the header (brand + import / export / dedupe), wiring each action to the store.
+ * @param {object} store
+ * @param {{ name: string|null }} [branding] - resolved institution branding; a `name` renders the
+ *   institution subtitle. Generic (unbranded) when absent, so the public build shows no institution.
+ */
+function buildHeader(store, branding) {
   const header = document.getElementById('assist-lib-header');
   header.classList.add('assist-cite-root');
 
@@ -57,11 +91,8 @@ function buildHeader(store) {
   const brandTitle = document.createElement('p');
   brandTitle.className = 'assist-lib-header__brandtitle';
   brandTitle.textContent = 'Citation Library';
-  const brandSub = document.createElement('p');
-  brandSub.className = 'assist-lib-header__brandsub';
-  brandSub.textContent = 'National College of Art and Design';
   brandText.appendChild(brandTitle);
-  brandText.appendChild(brandSub);
+  renderBrandSub(brandText, branding);
   brand.appendChild(brandText);
   header.appendChild(brand);
 
@@ -169,7 +200,16 @@ async function main() {
   const store = createCitationStore();
   await store.init();
 
-  buildHeader(store);
+  // Cosmetic institution branding (name/subtitle) from a verified key; generic when none.
+  const branding = await resolveInstitutionBranding().catch(() => null);
+  buildHeader(store, branding);
+
+  // Re-resolve + re-render the subtitle live when a key is applied or cleared in another context
+  // (popup paste/clear, or a managed policy change), so the UI resets without reopening the page.
+  onInstitutionKeyChanged(async () => {
+    const next = await resolveInstitutionBranding().catch(() => null);
+    renderBrandSub(document.querySelector('.assist-lib-header__brandtext'), next);
+  });
 
   // Hero subline — reflects the real library size, kept live as citations are added/removed.
   const subline = document.getElementById('assist-lib-hero-subline');

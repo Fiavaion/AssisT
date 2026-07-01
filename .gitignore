@@ -3,6 +3,13 @@ node_modules/
 package-lock.json
 yarn.lock
 
+# Institution signing — PRIVATE key must never be committed (public key is bundled in src).
+# The real private key lives outside this repo; these patterns are defence-in-depth in case
+# `scripts/issue-institution-key.mjs genkey` is ever pointed at a repo-relative path.
+secrets/
+*private-key*.jwk
+*institution*private*
+
 # Build outputs (only .vite/ should exist - see CLAUDE.md)
 dist/
 build/

@@ -24,6 +24,12 @@ import {
 } from '../features/shared/ai-feature-client.js';
 import { getCompatibleModels } from '../pages/ai-setup/ollama-catalog.js';
 import { initNewExperienceToggle, applyNewExperienceClass } from './new-experience-toggle.js';
+import {
+  saveInstitutionKey,
+  clearInstitutionKey,
+  getStoredInstitutionKey,
+  resolveBrandingFromToken,
+} from '../features/institution/institution-resolver.js';
 
 // Make DOMPurify available for sanitize.js (popup runs in separate context from content script)
 window.DOMPurify = DOMPurify;
@@ -2606,6 +2612,73 @@ class PopupController {
     });
   }
 
+  /**
+   * Wire the institution customization key field (Advanced Options → Preferences). Applying a key
+   * verifies it against the bundled public key before saving — an unrecognised or unverified key is
+   * rejected and nothing is stored, so the standard interface is never replaced by an unverified skin.
+   * The key is cosmetic-only (see institution-config.normaliseBranding); it grants no capability.
+   * @param {HTMLElement} modal - The advanced options modal element
+   */
+  async setupInstitutionKey(modal) {
+    const input = modal.querySelector('#institution-key-input');
+    const applyBtn = modal.querySelector('#institution-key-apply');
+    const clearBtn = modal.querySelector('#institution-key-clear');
+    const status = modal.querySelector('#institution-key-status');
+    if (!input || !applyBtn || !clearBtn || !status) {
+      return;
+    }
+    const setStatus = msg => {
+      status.textContent = msg;
+    };
+
+    // Prefill with any stored key and reflect whether it is currently recognised.
+    try {
+      const existing = await getStoredInstitutionKey();
+      if (existing) {
+        input.value = existing;
+        const branding = await resolveBrandingFromToken(existing);
+        setStatus(
+          branding && branding.name
+            ? `Active: ${branding.name}`
+            : 'A saved key was not recognised — the standard interface is in use.'
+        );
+      } else {
+        setStatus('No institution key applied — using the standard interface.');
+      }
+    } catch {
+      // Leave the field/status at their defaults on any read error.
+    }
+
+    this.attachInteractiveHandler(applyBtn, 'Apply institution key', async () => {
+      const token = (input.value || '').trim();
+      if (!token) {
+        setStatus('Paste a key first.');
+        return;
+      }
+      try {
+        const branding = await resolveBrandingFromToken(token);
+        if (branding && branding.name) {
+          await saveInstitutionKey(token);
+          setStatus(`Applied: ${branding.name}. The Citation Library will show it.`);
+        } else {
+          setStatus('That key was not recognised. Nothing was changed.');
+        }
+      } catch {
+        setStatus('That key could not be read. Check you copied it in full.');
+      }
+    });
+
+    this.attachInteractiveHandler(clearBtn, 'Clear institution key', async () => {
+      try {
+        await clearInstitutionKey();
+        input.value = '';
+        setStatus('Institution customization cleared — using the standard interface.');
+      } catch {
+        setStatus('Could not clear the key.');
+      }
+    });
+  }
+
   showAdvancedOptions() {
     console.log('[Popup] showAdvancedOptions called');
     // Create modal overlay
@@ -3063,6 +3136,25 @@ class PopupController {
               </div>
             </div>
 
+            <!-- Institution Customization Section -->
+            <div class="preferences-section" style="margin-top: 24px; padding-top: 24px; border-top: 1px solid #e0e0e0;">
+              <h4>🏛️ Institution</h4>
+              <p style="font-size: 13px; color: #666; margin-bottom: 12px;">
+                If your institution gave you a customization key, paste it here to apply their interface
+                (name and colours). This is cosmetic only — it does not change how the extension works
+                or what it can access.
+              </p>
+              <label for="institution-key-input" class="option-desc" style="display:block; margin-bottom:6px;">Institution key</label>
+              <textarea id="institution-key-input" rows="3" spellcheck="false" autocomplete="off"
+                style="width:100%; box-sizing:border-box; font-family:monospace; font-size:12px; resize:vertical;"
+                placeholder="Paste your institution key…"></textarea>
+              <div style="display:flex; gap:8px; margin-top:8px;">
+                <button id="institution-key-apply" type="button" class="btn-primary">Apply</button>
+                <button id="institution-key-clear" type="button" class="btn-secondary">Clear</button>
+              </div>
+              <p id="institution-key-status" role="status" aria-live="polite" style="font-size:12px; color:#555; margin-top:8px;"></p>
+            </div>
+
             <!-- Layout Organization Section -->
             <div class="preferences-section" style="margin-top: 24px; padding-top: 24px; border-top: 1px solid #e0e0e0;">
               <h4>📐 Section Organization</h4>
@@ -3344,6 +3436,9 @@ class PopupController {
 
     // Wire the Dark Mode toggle (Preferences tab; applies + persists live)
     this.setupDarkModeToggle(modal);
+
+    // Wire the institution customization key field (Preferences tab)
+    this.setupInstitutionKey(modal);
 
     // Load current settings into modal
     this.loadModalSettings();
