@@ -96,26 +96,37 @@ export class StorageManager {
       filterNoise: true,
       upscaleFactor: 1.5,
     },
+    // Citation manager — default ON and visible from 1.0.
+    citation: {
+      enabled: true,
+    },
     // Sprint 4 Features
     canvasIntegration: {
-      enabled: false, // Default OFF - user will test post-launch
+      enabled: true, // Default ON from 1.0
       assignmentReader: true, // Auto-reader for Canvas assignments
       quizHelper: false, // Future: Quiz content extraction
       keyboardNav: false, // Future: Keyboard navigation enhancements
     },
     // Sprint 9 Features - Multi-Platform LMS Support
     moodleIntegration: {
-      enabled: false, // Default OFF (opt-in)
+      enabled: true, // Default ON from 1.0
       assignmentReader: true, // Auto-reader for Moodle assignments
       forumReader: true, // Read forum posts
       pageReader: true, // Read page resources
       quizHelper: false, // Future: Quiz content extraction
     },
     googleClassroomIntegration: {
-      enabled: false, // Default OFF (opt-in)
+      enabled: true, // Default ON from 1.0
       assignmentReader: true, // Auto-reader for Google Classroom assignments
       streamReader: true, // Read stream posts/announcements
       classworkReader: true, // Read classwork items
+    },
+    // Popup section visibility — LMS + Citations surface by default from 1.0.
+    ui_visibility: {
+      show_citations: true,
+      show_canvas_integration: true,
+      show_moodle_integration: true,
+      show_google_classroom_integration: true,
     },
     // Local LLM Integration (AssisT LLM Edition)
     localLLM: {

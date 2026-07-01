@@ -326,15 +326,15 @@ const SETTINGS_KEY = 'assist_settings';
 let _captureButtons = null;
 
 /**
- * Whether the citation manager is enabled. The feature is OPT-IN (off by default): the bar shows
- * only when `citation.enabled === true`, so a fresh install — where `citation` is absent from the
- * default profile entirely — keeps it hidden until the student turns it on in Settings. Matches the
- * popup toggle, which defaults off the same way.
+ * Whether the citation manager is enabled. Default ON from 1.0: the capture bar shows unless the
+ * student has explicitly turned it off (`citation.enabled === false`), so a fresh install — where
+ * `citation` defaults to enabled — surfaces the feature. Matches the popup toggle, which defaults on
+ * the same way.
  * @param {Object} [settings] - the assist_settings object
  * @returns {boolean}
  */
 export function citationEnabledFrom(settings) {
-  return ((settings && settings.citation) || {}).enabled === true;
+  return ((settings && settings.citation) || {}).enabled !== false;
 }
 
 /**

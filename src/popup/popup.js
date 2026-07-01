@@ -1205,16 +1205,16 @@ class PopupController {
     toggleSection('focus-mode-section', 'show_focus_mode');
     toggleSection('stt-section', 'show_stt', true);
     toggleSection('screen-overlay-section', 'show_screen_overlay');
-    toggleSection('canvas-integration-section', 'show_canvas_integration', false); // hidden by default (opt-in via Advanced Options)
-    toggleSection('moodle-integration-section', 'show_moodle_integration', false); // hidden by default (opt-in via Advanced Options)
+    toggleSection('canvas-integration-section', 'show_canvas_integration', true); // visible by default from 1.0
+    toggleSection('moodle-integration-section', 'show_moodle_integration', true); // visible by default from 1.0
     toggleSection(
       'google-classroom-integration-section',
       'show_google_classroom_integration',
-      false
-    ); // hidden by default (opt-in via Advanced Options)
+      true
+    ); // visible by default from 1.0
     toggleSection('dyslexia-mode-section', 'show_dyslexia_mode');
-    toggleSection('citation-section', 'show_citations', false); // Citation Manager toggle - default off (opt-in)
-    toggleSection('citation-options-container', 'show_citations', false); // Citation Manager buttons
+    toggleSection('citation-section', 'show_citations', true); // Citation Manager toggle - visible by default from 1.0
+    toggleSection('citation-options-container', 'show_citations', true); // Citation Manager buttons
     // Dark Mode feature removed - extension UI dark mode remains in popup header
     toggleSection('simplify-section', 'show_simplify'); // Simplified Interface
     toggleSection('reading-progress-section', 'show_reading_progress'); // Reading Progress Tracker
@@ -1262,10 +1262,10 @@ class PopupController {
       },
       school: {
         features: [
-          { key: 'show_citations', default: false },
-          { key: 'show_canvas_integration', default: false },
-          { key: 'show_moodle_integration', default: false },
-          { key: 'show_google_classroom_integration', default: false },
+          { key: 'show_citations', default: true },
+          { key: 'show_canvas_integration', default: true },
+          { key: 'show_moodle_integration', default: true },
+          { key: 'show_google_classroom_integration', default: true },
         ],
       },
       'ai-assist': { alwaysVisible: true }, // AI mode has no visibility toggle
@@ -1955,7 +1955,7 @@ class PopupController {
 
       if (citationEnabled && citationOptionsContainer) {
         // Set initial state from settings
-        citationEnabled.checked = this.settings.citation?.enabled === true; // Opt-in: default OFF
+        citationEnabled.checked = this.settings.citation?.enabled !== false; // default ON from 1.0
 
         // Initial visibility
         if (citationEnabled.checked) {
@@ -4511,12 +4511,12 @@ class PopupController {
     loadCheckbox('show-focus-mode', 'show_focus_mode');
     loadCheckbox('show-stt', 'show_stt', true);
     loadCheckbox('show-screen-overlay', 'show_screen_overlay');
-    loadCheckbox('show-canvas-integration', 'show_canvas_integration', false); // hidden by default (opt-in via Advanced Options)
-    loadCheckbox('show-moodle-integration', 'show_moodle_integration', false); // hidden by default (opt-in via Advanced Options)
-    loadCheckbox('show-google-classroom-integration', 'show_google_classroom_integration', false); // hidden by default (opt-in via Advanced Options)
+    loadCheckbox('show-canvas-integration', 'show_canvas_integration', true); // visible by default from 1.0
+    loadCheckbox('show-moodle-integration', 'show_moodle_integration', true); // visible by default from 1.0
+    loadCheckbox('show-google-classroom-integration', 'show_google_classroom_integration', true); // visible by default from 1.0
     loadCheckbox('show-dyslexia-mode', 'show_dyslexia_mode');
     loadCheckbox('show-annotations', 'show_annotations'); // Annotations
-    loadCheckbox('show-citations', 'show_citations', false); // Citations — default off, matches applyVisibilitySettings
+    loadCheckbox('show-citations', 'show_citations', true); // Citations — visible by default from 1.0
     // Dark Mode feature removed - extension UI dark mode remains in popup header
     loadCheckbox('show-simplify', 'show_simplify'); // Simplified Interface
     loadCheckbox('show-reading-progress', 'show_reading_progress'); // Reading Progress Tracker
@@ -6961,7 +6961,7 @@ class PopupController {
     }
 
     // Set initial state
-    canvasIntegrationEnabled.checked = this.settings.canvasIntegration.enabled || false;
+    canvasIntegrationEnabled.checked = this.settings.canvasIntegration.enabled !== false; // default ON from 1.0
 
     // Show/hide description and options based on enabled state
     if (canvasIntegrationEnabled.checked) {
@@ -7122,7 +7122,7 @@ class PopupController {
       return;
     }
 
-    moodleEnabled.checked = this.settings.moodleIntegration.enabled || false;
+    moodleEnabled.checked = this.settings.moodleIntegration.enabled !== false; // default ON from 1.0
 
     const setMoodleVisibility = enabled => {
       if (enabled) {
@@ -7203,7 +7203,7 @@ class PopupController {
       return;
     }
 
-    classroomEnabled.checked = this.settings.googleClassroomIntegration.enabled || false;
+    classroomEnabled.checked = this.settings.googleClassroomIntegration.enabled !== false; // default ON from 1.0
 
     const setClassroomVisibility = enabled => {
       if (enabled) {
