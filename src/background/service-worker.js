@@ -2312,7 +2312,16 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   // Debounce: Wait 100ms before injecting (in case of rapid page changes)
   const timer = setTimeout(async () => {
     try {
-      await maybeInjectContentScript(tabId, tab.url);
+      // Re-fetch the tab's current URL — on a fast redirect/SPA nav the captured
+      // tab.url can be stale, which would inject against the wrong origin.
+      let url = tab.url;
+      try {
+        const fresh = await chrome.tabs.get(tabId);
+        url = fresh?.url || url;
+      } catch {
+        // Tab may have closed before the debounce fired — fall back to captured url.
+      }
+      await maybeInjectContentScript(tabId, url);
     } finally {
       // Clean up tracking
       injectionQueue.delete(tabId);

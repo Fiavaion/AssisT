@@ -251,9 +251,11 @@ function extractDOI(doc) {
     }
   }
 
-  // Check for DOI in page text (common patterns)
+  // Check for DOI in page text (common patterns). Scan only the first slice of the body —
+  // a canonical DOI appears near the top, and scanning a whole long article risks matching a
+  // false DOI mid-text before the real one.
   const doiRegex = /10\.\d{4,9}\/[-._;()\/:A-Z0-9]+/gi;
-  const bodyText = doc.body?.textContent || '';
+  const bodyText = (doc.body?.textContent || '').slice(0, 10000);
   const doiMatch = bodyText.match(doiRegex);
   if (doiMatch) {
     return doiMatch[0];

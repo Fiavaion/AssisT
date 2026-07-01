@@ -142,6 +142,10 @@ export class WAIAdaptManager {
    * Add visual indicator for focus mode
    */
   addFocusModeIndicator() {
+    // Idempotent — don't stack duplicate indicators/styles if called repeatedly.
+    if (document.getElementById('assist-focus-mode-indicator')) {
+      return;
+    }
     const indicator = document.createElement('div');
     indicator.id = 'assist-focus-mode-indicator';
     indicator.className = 'assist-focus-indicator';
@@ -150,6 +154,7 @@ export class WAIAdaptManager {
     indicator.textContent = 'Focus Mode Active';
 
     const style = document.createElement('style');
+    style.id = 'assist-focus-mode-style';
     style.textContent = `
       .assist-focus-indicator {
         position: fixed;
@@ -177,6 +182,11 @@ export class WAIAdaptManager {
     const indicator = document.getElementById('assist-focus-mode-indicator');
     if (indicator) {
       indicator.remove();
+    }
+    // Also remove the injected <style> so it can't accumulate across toggle cycles.
+    const style = document.getElementById('assist-focus-mode-style');
+    if (style) {
+      style.remove();
     }
   }
 

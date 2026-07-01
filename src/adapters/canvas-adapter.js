@@ -52,8 +52,8 @@ export function detectCanvasPageType() {
 
   const pathname = window.location.pathname;
 
-  // Assignment page
-  if (pathname.includes('/assignments/') && !pathname.includes('/assignments$')) {
+  // Assignment detail page (e.g. /assignments/123) — not the /assignments/ index.
+  if (pathname.includes('/assignments/') && !pathname.endsWith('/assignments/')) {
     return CanvasPageType.ASSIGNMENT;
   }
 

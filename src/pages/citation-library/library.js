@@ -28,7 +28,9 @@ import { createLibrarySidebar } from './library-sidebar.js';
 async function aiIsOn() {
   try {
     const mode = await getAIMode('citationAnalyzer');
-    return !(mode && mode.isOff);
+    // On only when a mode is configured AND not off — an absent/unconfigured mode is OFF
+    // (matches citation-integration.js so the two surfaces agree).
+    return !!(mode && !mode.isOff);
   } catch {
     return false;
   }

@@ -334,10 +334,12 @@ export const CitationStorage = {
       await this.clear();
     }
 
-    // Regenerate IDs to avoid conflicts; (re)build the search index for each imported row.
+    // Normalize each row to the canonical shape (fills tags:[], required fields) so bulk
+    // imports/restores can't store malformed records; regenerate IDs and rebuild the index.
     const citationsWithoutIds = citations.map(citation => {
+      const normalized = normalizeCitation(citation) || citation;
       // eslint-disable-next-line no-unused-vars
-      const { id, searchTokens, ...rest } = citation;
+      const { id, searchTokens, ...rest } = normalized;
       rest.searchTokens = tokenizeRecord(rest);
       return rest;
     });

@@ -35,12 +35,13 @@ export function isGoogleClassroomPage() {
     return false;
   }
 
-  // Verify Google Classroom app is loaded
+  // Verify Google Classroom app is loaded. Rely on stable semantic attributes only —
+  // a minified class name (e.g. .xSP5Vb) rotates with Google deploys and would silently
+  // make detection fail on a real Classroom page.
   const hasClassroomApp =
     document.querySelector('[data-focus-id="classroom-view"]') !== null ||
     document.querySelector('[data-id="app"]') !== null ||
-    document.querySelector('[aria-label*="Classroom"]') !== null ||
-    document.querySelector('.xSP5Vb') !== null; // Google class name (may change)
+    document.querySelector('[aria-label*="Classroom"]') !== null;
 
   return hasClassroomApp;
 }
