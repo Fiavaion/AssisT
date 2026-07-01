@@ -74,6 +74,7 @@ import '../features/customCursor/custom-cursor.js'; // Self-initializing custom 
 import '../features/magnifyingLens/magnifying-lens.js'; // Self-initializing magnifying lens for content magnification
 import '../features/stt/stt.js'; // Self-initializing module with Chrome storage listeners
 import '../features/ocr/ocr.js'; // Self-initializing OCR module with Tesseract.js lazy loading
+import '../features/maths/maths-feature.js'; // Self-initializing maths tools (calculator FAB + number formatting), lazy chunks
 import '../features/highlightMenu/highlightMenu.js'; // Self-initializing highlight menu with text selection actions
 import '../features/readingMode/readingMode.js'; // Self-initializing reading mode with Mozilla Readability
 import '../features/dictionary/dictionary.js'; // Self-initializing dictionary lookup with Free Dictionary API

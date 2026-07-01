@@ -95,6 +95,14 @@ export class StorageManager {
       autoActivateReadingMode: true,
       filterNoise: true,
       upscaleFactor: 1.5,
+      offlineAccuracy: false, // Opt-in image preprocessing (changes recognition output)
+    },
+    // Maths Support tools — opt-in accommodation set for dyscalculic students
+    maths: {
+      enabled: false, // Master toggle
+      calculator: true, // Floating calculator + scratchpad (when enabled)
+      numberFormat: false, // Group large numbers + screen-reader-correct labels
+      placeValue: false, // Colour place-value groups when formatting
     },
     // Citation manager — default ON and visible from 1.0.
     citation: {

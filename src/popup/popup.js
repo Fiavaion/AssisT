@@ -1436,6 +1436,53 @@ class PopupController {
         });
       }
 
+      // Maths Support — master toggle + sub-tools (content script converges via storage change)
+      const mathsEnabled = document.getElementById('maths-enabled');
+      const mathsOptionsContainer = document.getElementById('maths-options-container');
+      if (mathsEnabled && mathsOptionsContainer) {
+        if (!this.settings.maths) {
+          this.settings.maths = {
+            enabled: false,
+            calculator: true,
+            numberFormat: false,
+            placeValue: false,
+          };
+        }
+
+        const syncMathsVisibility = () => {
+          if (mathsEnabled.checked) {
+            mathsOptionsContainer.classList.remove('hidden');
+          } else {
+            mathsOptionsContainer.classList.add('hidden');
+          }
+        };
+        mathsEnabled.checked = this.settings.maths.enabled === true;
+        syncMathsVisibility();
+        mathsEnabled.addEventListener('change', e => {
+          this.settings.maths.enabled = e.target.checked;
+          this.saveSettings();
+          syncMathsVisibility();
+        });
+
+        [
+          ['maths-calculator', 'calculator', true],
+          ['maths-number-format', 'numberFormat', false],
+          ['maths-place-value', 'placeValue', false],
+        ].forEach(([id, key, defaultOn]) => {
+          const box = document.getElementById(id);
+          if (!box) {
+            return;
+          }
+          box.checked = defaultOn
+            ? this.settings.maths[key] !== false
+            : this.settings.maths[key] === true;
+          box.addEventListener('change', e => {
+            this.settings.maths[key] = e.target.checked;
+            this.saveSettings();
+          });
+        });
+      }
+
       // TTS Enable/Disable
       const ttsEnabled = document.getElementById('tts-enabled');
       ttsEnabled.checked = this.settings?.tts?.enabled || false;
@@ -1511,6 +1558,16 @@ class PopupController {
           this.settings.ocr.autoActivateReadingMode = e.target.checked;
           this.saveSettings();
           console.log('[Popup] OCR auto-activate reading mode:', e.target.checked);
+        });
+      }
+
+      // Opt-in image preprocessing before recognition (changes OCR output — default OFF)
+      const ocrOfflineAccuracy = document.getElementById('ocr-offline-accuracy');
+      if (ocrOfflineAccuracy) {
+        ocrOfflineAccuracy.checked = this.settings.ocr?.offlineAccuracy === true;
+        ocrOfflineAccuracy.addEventListener('change', e => {
+          this.settings.ocr.offlineAccuracy = e.target.checked;
+          this.saveSettings();
         });
       }
 

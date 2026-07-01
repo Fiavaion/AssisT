@@ -26,6 +26,13 @@ import { attachInteractiveHandler, attachAccessibleHandler } from '../../utils/e
 import { reconstructLayout, linesFromTesseract } from './ocr-layout.js';
 import { renderMarkdownToHtml, stripMarkdownForSpeech } from './ocr-markdown.js';
 import {
+  toGrayscale,
+  normalizeContrast,
+  otsuThreshold,
+  binarize,
+  computeUpscaleFactor,
+} from './ocr-preprocess.js';
+import {
   splitIntoUnits,
   takeChunk,
   adaptChunkChars,
@@ -957,6 +964,103 @@ async function ocr_showScreenshotUI() {
 }
 
 /**
+ * Reads the offline-accuracy preprocessing toggle. Default OFF (unset/false) — recognition output
+ * only changes when a user explicitly opts in (Phase 5 B1 ADR).
+ *
+ * @returns {Promise<boolean>}
+ */
+async function ocr_offlineAccuracyEnabled() {
+  if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) {
+    return false;
+  }
+  const result = await chrome.storage.local.get('assist_settings');
+  return result.assist_settings?.ocr?.offlineAccuracy === true;
+}
+
+/**
+ * Loads a data URL into an Image element.
+ *
+ * @param {string} dataUrl
+ * @returns {Promise<HTMLImageElement>}
+ */
+function ocr_loadImageElement(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Failed to load image for preprocessing'));
+    img.src = dataUrl;
+  });
+}
+
+/**
+ * Single shared preprocessing gate, called from ocr_recognizeText — the one function every capture
+ * path (region, full-page, and each page of a multi-page PDF) funnels through before Tesseract runs.
+ * Routing preprocessing through this one call site means there is exactly one preprocessing path, not
+ * one per capture mode.
+ *
+ * Off/unset (the default) is a byte-identical passthrough: the ocr-preprocess.js pure transforms are
+ * never invoked, so recognition output is unchanged from today. When
+ * `assist_settings.ocr.offlineAccuracy` is explicitly `true`, runs grayscale → contrast normalize →
+ * Otsu binarize → adaptive upscale (Phase 5 B1 module) on the image before Tesseract sees it.
+ *
+ * Any failure anywhere in this chain (settings read, image decode, canvas unavailable, a transform
+ * throwing) falls back to the original, unmodified image — preprocessing must never be able to break
+ * OCR.
+ *
+ * @param {string} imageDataUrl
+ * @returns {Promise<string>}
+ */
+async function ocr_prepareCanvas(imageDataUrl) {
+  let enabled = false;
+  try {
+    enabled = await ocr_offlineAccuracyEnabled();
+  } catch (error) {
+    console.warn('[OCR] Could not read offline-accuracy setting, skipping preprocessing:', error);
+    return imageDataUrl;
+  }
+  if (!enabled) {
+    return imageDataUrl;
+  }
+
+  try {
+    const img = await ocr_loadImageElement(imageDataUrl);
+    const sourceCanvas = document.createElement('canvas');
+    sourceCanvas.width = img.width;
+    sourceCanvas.height = img.height;
+    const sourceCtx = sourceCanvas.getContext('2d');
+    sourceCtx.drawImage(img, 0, 0);
+    let imageData = sourceCtx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
+
+    imageData = toGrayscale(imageData);
+    imageData = normalizeContrast(imageData);
+    const threshold = otsuThreshold(imageData);
+    imageData = binarize(imageData, threshold);
+
+    const processedCanvas = document.createElement('canvas');
+    processedCanvas.width = imageData.width;
+    processedCanvas.height = imageData.height;
+    processedCanvas.getContext('2d').putImageData(imageData, 0, 0);
+
+    const scale = computeUpscaleFactor(imageData.width, imageData.height);
+    if (scale <= 1) {
+      return processedCanvas.toDataURL('image/png');
+    }
+
+    const upscaledCanvas = document.createElement('canvas');
+    upscaledCanvas.width = imageData.width * scale;
+    upscaledCanvas.height = imageData.height * scale;
+    const upscaledCtx = upscaledCanvas.getContext('2d');
+    upscaledCtx.imageSmoothingEnabled = true;
+    upscaledCtx.imageSmoothingQuality = 'high';
+    upscaledCtx.drawImage(processedCanvas, 0, 0, upscaledCanvas.width, upscaledCanvas.height);
+    return upscaledCanvas.toDataURL('image/png');
+  } catch (error) {
+    console.warn('[OCR] Preprocessing failed, falling back to unprocessed image:', error);
+    return imageDataUrl;
+  }
+}
+
+/**
  * Performs OCR on an image
  *
  * @param {string} imageDataUrl - Image data URL to process
@@ -990,6 +1094,10 @@ async function ocr_recognizeText(imageDataUrl, options = {}) {
     } else if (skipUpscaling) {
       console.log('[OCR] Skipping upscaling (image already high-quality)');
     }
+
+    // Offline-accuracy preprocessing (grayscale/contrast/Otsu binarize/adaptive upscale), opt-in via
+    // assist_settings.ocr.offlineAccuracy. No-op (byte-identical passthrough) when off/unset.
+    processedImage = await ocr_prepareCanvas(processedImage);
 
     // Lazy load Tesseract
     const Tesseract = await ocr_loadTesseract();
@@ -2913,5 +3021,6 @@ if (typeof module !== 'undefined' && module.exports) {
     ocr_captureVisibleTab,
     ocr_captureFullPage,
     ocr_captureRegion,
+    ocr_prepareCanvas,
   };
 }

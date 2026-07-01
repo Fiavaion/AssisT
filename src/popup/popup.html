@@ -802,6 +802,98 @@
                     </div>
                   </label>
                 </div>
+                <div class="toggle-control" style="margin-top: 12px">
+                  <label for="ocr-offline-accuracy" class="toggle-label">
+                    <span class="label-text">Accuracy boost (offline)</span>
+                    <div class="toggle-switch">
+                      <input
+                        type="checkbox"
+                        id="ocr-offline-accuracy"
+                        data-testid="ocr-offline-accuracy-toggle"
+                        role="switch"
+                        aria-label="Extra image clean-up before reading text"
+                      />
+                      <span class="toggle-slider"></span>
+                    </div>
+                  </label>
+                </div>
+                <p class="feature-description">
+                  Cleans up the image (contrast, sharpening) before reading. Helps low-quality scans
+                  and small text; takes a little longer.
+                </p>
+              </section>
+            </div>
+
+            <!-- Maths Support -->
+            <section id="maths-section" class="control-section">
+              <div class="toggle-control main-toggle">
+                <label for="maths-enabled" class="toggle-label">
+                  <span class="label-text">🧮 Maths Support</span>
+                  <div class="toggle-switch">
+                    <input
+                      type="checkbox"
+                      id="maths-enabled"
+                      data-testid="maths-toggle"
+                      role="switch"
+                      aria-label="Enable maths support tools"
+                    />
+                    <span class="toggle-slider"></span>
+                  </div>
+                </label>
+              </div>
+            </section>
+            <div id="maths-options-container" class="options-container hidden">
+              <section class="control-section">
+                <p class="feature-description">
+                  Number-friendly tools: an on-page calculator with a scratchpad, and clearer large
+                  numbers that screen readers say correctly.
+                </p>
+                <div class="toggle-control">
+                  <label for="maths-calculator" class="toggle-label">
+                    <span class="label-text">Calculator & scratchpad</span>
+                    <div class="toggle-switch">
+                      <input
+                        type="checkbox"
+                        id="maths-calculator"
+                        data-testid="maths-calculator-toggle"
+                        role="switch"
+                        aria-label="Show the on-page calculator and scratchpad"
+                        checked
+                      />
+                      <span class="toggle-slider"></span>
+                    </div>
+                  </label>
+                </div>
+                <div class="toggle-control" style="margin-top: 12px">
+                  <label for="maths-number-format" class="toggle-label">
+                    <span class="label-text">Format large numbers</span>
+                    <div class="toggle-switch">
+                      <input
+                        type="checkbox"
+                        id="maths-number-format"
+                        data-testid="maths-number-format-toggle"
+                        role="switch"
+                        aria-label="Group large numbers on the page"
+                      />
+                      <span class="toggle-slider"></span>
+                    </div>
+                  </label>
+                </div>
+                <div class="toggle-control" style="margin-top: 12px">
+                  <label for="maths-place-value" class="toggle-label">
+                    <span class="label-text">Colour place values</span>
+                    <div class="toggle-switch">
+                      <input
+                        type="checkbox"
+                        id="maths-place-value"
+                        data-testid="maths-place-value-toggle"
+                        role="switch"
+                        aria-label="Colour place-value groups in formatted numbers"
+                      />
+                      <span class="toggle-slider"></span>
+                    </div>
+                  </label>
+                </div>
               </section>
             </div>
           </div>
