@@ -61,12 +61,18 @@ function cleanString(value, max) {
   if (typeof value !== 'string') {
     return null;
   }
-  // Drop control chars (0x00–0x1F and DEL) code-point by code-point — no control-char regex literal
-  // (keeps eslint's no-control-regex happy); then trim and cap length.
+  // Drop control chars (0x00–0x1F and DEL) plus Unicode bidi/zero-width format controls, code-point
+  // by code-point — no control-char regex literal (keeps eslint's no-control-regex happy). Stripping
+  // the bidi overrides / zero-width chars stops a signed key from visually spoofing the rendered
+  // institution name (e.g. an RTL-override that reverses trailing text). Then trim and cap length.
+  const FORMAT_CONTROLS = new Set([
+    0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067,
+    0x2068, 0x2069, 0xfeff,
+  ]);
   let cleaned = '';
   for (const ch of value) {
     const code = ch.codePointAt(0);
-    if (code >= 0x20 && code !== 0x7f) {
+    if (code >= 0x20 && code !== 0x7f && !FORMAT_CONTROLS.has(code)) {
       cleaned += ch;
     }
   }

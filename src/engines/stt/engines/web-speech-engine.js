@@ -279,10 +279,10 @@ export class WebSpeechEngine extends BaseSTTEngine {
         finalTranscript += transcript;
         totalConfidence += confidence || 1.0;
         confidenceCount++;
-        console.log(`[WebSpeech] Final: "${transcript}" (confidence: ${confidence})`);
+        // Log length only — never the dictated words (sensitive on shared machines).
+        console.log(`[WebSpeech] Final: ${transcript.length} chars (confidence: ${confidence})`);
       } else {
         interimTranscript += transcript;
-        console.log(`[WebSpeech] Interim: "${transcript}"`);
       }
     }
 

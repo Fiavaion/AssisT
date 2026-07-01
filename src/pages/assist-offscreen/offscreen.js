@@ -23,8 +23,16 @@ function loadWebLLM() {
   return _webllmModulePromise;
 }
 
-chrome.runtime.onMessage.addListener(message => {
+chrome.runtime.onMessage.addListener((message, sender) => {
   if (!message || typeof message !== 'object') {
+    return false;
+  }
+
+  // Only the service worker legitimately drives the offscreen document. Reject anything from a
+  // different extension (sender.id) or from a tab/content-script context (sender.tab is set for
+  // content scripts, never for the service worker) — a content script compromised by page XSS must
+  // not reach the citation DB (incl. delete/clear) directly, bypassing the SW's own sender gate.
+  if (sender?.id !== chrome.runtime.id || sender?.tab) {
     return false;
   }
 

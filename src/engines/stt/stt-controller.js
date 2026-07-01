@@ -321,10 +321,13 @@ export class STTController {
         finalTranscript += transcript;
         avgConfidence += confidence || 1.0;
         confidenceCount++;
-        console.log(`[STT] Final transcript: "${transcript}" (confidence: ${confidence})`);
+        // Don't log the transcript text — dictated speech is the student's own words and can be
+        // sensitive on a shared/lab machine. Log only length + confidence for debugging.
+        console.log(
+          `[STT] Final transcript: ${transcript.length} chars (confidence: ${confidence})`
+        );
       } else {
         interimTranscript += transcript;
-        console.log(`[STT] Interim transcript: "${transcript}"`);
       }
     }
 

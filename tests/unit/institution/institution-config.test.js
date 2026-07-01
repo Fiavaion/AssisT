@@ -110,6 +110,15 @@ describe('normaliseBranding (cosmetic-only enforcement)', () => {
     expect(out.name.startsWith('NCAD College')).toBe(true);
     expect(out.name.length).toBeLessThanOrEqual(120);
   });
+
+  test('strips Unicode bidi/zero-width format controls so a key cannot spoof the rendered name', () => {
+    const rlo = '‮'; // right-to-left override — reverses following text visually
+    const zwsp = '​'; // zero-width space
+    const bidiIsolate = '⁦';
+    const out = normaliseBranding({ name: `NCAD${rlo}${zwsp} College${bidiIsolate}` });
+    expect(out.name).not.toMatch(/[​-‏‪-‮⁦-⁩﻿]/);
+    expect(out.name).toBe('NCAD College');
+  });
 });
 
 describe('isBranded', () => {

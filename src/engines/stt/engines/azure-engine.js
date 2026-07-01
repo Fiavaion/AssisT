@@ -363,7 +363,6 @@ export class AzureEngine extends BaseSTTEngine {
   handleRecognizing(event) {
     if (event.result.reason === window.SpeechSDK.ResultReason.RecognizingSpeech) {
       const transcript = event.result.text;
-      console.log(`[Azure] Recognizing: "${transcript}"`);
       this.onInterimResult(transcript);
     }
   }
@@ -412,7 +411,8 @@ export class AzureEngine extends BaseSTTEngine {
         processingTime,
       });
 
-      console.log(`[Azure] Recognized: "${transcript}" (confidence: ${confidence})`);
+      // Log length only — dictated content stays out of the console.
+      console.log(`[Azure] Recognized: ${transcript.length} chars (confidence: ${confidence})`);
       this.onResult(result);
     } else if (event.result.reason === window.SpeechSDK.ResultReason.NoMatch) {
       console.log('[Azure] No speech recognized');
