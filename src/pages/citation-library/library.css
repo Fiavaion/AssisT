@@ -124,6 +124,19 @@ body .assist-cite-root {
   line-height: 1;
   box-shadow: 0 6px 16px -8px rgba(46, 63, 68, 0.7);
 }
+/* A verified institution logo replaces the glyph inside the same 40px mark — contained, never
+   stretched, on the neutral card surface so any logo art keeps its own contrast. */
+.assist-lib-header__logo:has(.assist-lib-header__brandlogo) {
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+.assist-lib-header__brandlogo {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  display: block;
+}
 .assist-lib-header__brandtext {
   line-height: 1.2;
 }

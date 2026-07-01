@@ -26,6 +26,7 @@ import {
   resolveInstitutionBranding,
   onInstitutionKeyChanged,
 } from '../../features/institution/institution-resolver.js';
+import { deriveInstitutionPalette } from '../../features/institution/institution-theme.js';
 import { createLibrarySidebar } from './library-sidebar.js';
 
 /** Whether AI is switched on (gates the sentinel + analyser, exactly like the overlay). */
@@ -66,6 +67,66 @@ function renderBrandSub(brandText, branding) {
   }
 }
 
+/**
+ * Render (or reset) the institution logo inside the brand mark. A verified https/raster logo
+ * replaces the quotation-mark glyph; anything else (or a failed load) restores it. Idempotent.
+ * The mark stays decorative (`aria-hidden` on the container) — the institution is named in the
+ * adjacent subtitle text, so the image carries no information of its own.
+ * @param {HTMLElement} logoEl - the `.assist-lib-header__logo` span
+ * @param {{ logo: string|null }|null} branding
+ */
+function renderBrandLogo(logoEl, branding) {
+  if (!logoEl) {
+    return;
+  }
+  const url = branding && branding.logo;
+  const existing = logoEl.querySelector('img');
+  if (!url) {
+    if (existing) {
+      existing.remove();
+      logoEl.textContent = '“';
+    }
+    return;
+  }
+  if (existing && existing.getAttribute('src') === url) {
+    return;
+  }
+  logoEl.textContent = '';
+  const img = document.createElement('img');
+  img.className = 'assist-lib-header__brandlogo';
+  img.alt = '';
+  img.referrerPolicy = 'no-referrer';
+  img.addEventListener('error', () => renderBrandLogo(logoEl, null), { once: true });
+  img.src = url;
+  logoEl.appendChild(img);
+}
+
+/**
+ * Paint (or reset) the institution accent onto the page's `:root` design tokens. The palette comes
+ * from `deriveInstitutionPalette`, which guarantees WCAG AA on every surface the tokens are used
+ * against — so a key can restyle the page but never make it unreadable. No accent → the inline
+ * overrides are removed and the stylesheet defaults win again. Idempotent.
+ * @param {{ accent: string|null, accentSecondary: string|null }|null} branding
+ */
+function applyInstitutionTheme(branding) {
+  const rootStyle = document.documentElement.style;
+  const palette = deriveInstitutionPalette(branding);
+  if (!palette) {
+    ['--accent', '--accent-2', '--accent-soft'].forEach(v => rootStyle.removeProperty(v));
+    return;
+  }
+  rootStyle.setProperty('--accent', palette.accent);
+  rootStyle.setProperty('--accent-2', palette.accentSecondary);
+  rootStyle.setProperty('--accent-soft', palette.accentSoft);
+}
+
+/** Re-render every branded surface (subtitle, logo, accent tokens) for a resolved branding. */
+function applyBranding(branding) {
+  renderBrandSub(document.querySelector('.assist-lib-header__brandtext'), branding);
+  renderBrandLogo(document.querySelector('.assist-lib-header__logo'), branding);
+  applyInstitutionTheme(branding);
+}
+
 /** Build the header (brand + import / export / dedupe), wiring each action to the store.
  * @param {object} store
  * @param {{ name: string|null }} [branding] - resolved institution branding; a `name` renders the
@@ -84,6 +145,7 @@ function buildHeader(store, branding) {
   logo.className = 'assist-lib-header__logo';
   logo.setAttribute('aria-hidden', 'true');
   logo.textContent = '“';
+  renderBrandLogo(logo, branding);
   brand.appendChild(logo);
 
   const brandText = document.createElement('div');
@@ -203,12 +265,13 @@ async function main() {
   // Cosmetic institution branding (name/subtitle) from a verified key; generic when none.
   const branding = await resolveInstitutionBranding().catch(() => null);
   buildHeader(store, branding);
+  applyInstitutionTheme(branding);
 
-  // Re-resolve + re-render the subtitle live when a key is applied or cleared in another context
-  // (popup paste/clear, or a managed policy change), so the UI resets without reopening the page.
+  // Re-resolve + re-render every branded surface live when a key is applied or cleared in another
+  // context (popup paste/clear, or a managed policy change), so the UI resets without reopening.
   onInstitutionKeyChanged(async () => {
     const next = await resolveInstitutionBranding().catch(() => null);
-    renderBrandSub(document.querySelector('.assist-lib-header__brandtext'), next);
+    applyBranding(next);
   });
 
   // Hero subline — reflects the real library size, kept live as citations are added/removed.
