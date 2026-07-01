@@ -1172,10 +1172,25 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               'main, article, [role="main"], .content, #content, body'
             );
             if (mainContent) {
-              const text = mainContent.innerText;
-              if (text) {
-                readText(text, mainContent, null);
-              }
+              const readPlain = () => {
+                const text = mainContent.innerText;
+                if (text) {
+                  readText(text, mainContent, null);
+                }
+              };
+              // Math-aware read: when the page has equations, speak them as structured maths
+              // ("x squared plus 1") instead of the character-soup innerText gives. The maths engine
+              // is lazy-loaded only when math is present; any failure falls back to the plain read.
+              import('../features/maths/math-speech.js')
+                .then(m => m.buildReadableText(mainContent))
+                .then(mathText => {
+                  if (mathText) {
+                    readText(mathText, mainContent, null);
+                  } else {
+                    readPlain();
+                  }
+                })
+                .catch(readPlain);
             }
           }
           break;
