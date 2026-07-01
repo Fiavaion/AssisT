@@ -346,6 +346,10 @@ export function mountMathCalculator(opts = {}) {
   panel.id = PANEL_ID;
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', 'Calculator and scratchpad');
+  // Focusable as a group so opening moves focus into the dialog and physical-keyboard input
+  // (digits, operators, Enter) resolves on the panel — not on a roving-focused keypad button,
+  // whose own Enter handler would otherwise swallow the evaluate.
+  panel.tabIndex = -1;
   panel.hidden = true;
 
   const display = doc.createElement('div');
@@ -682,7 +686,12 @@ export function mountMathCalculator(opts = {}) {
     }
     panel.hidden = false;
     fab.setAttribute('aria-expanded', 'true');
-    setActiveKey(state.activeKeyIndex);
+    // Prime roving tabindex without stealing focus onto a keypad key, then move focus to the
+    // dialog group so keyboard entry lands on the panel handler.
+    keyButtons.forEach((b, j) => {
+      b.tabIndex = j === state.activeKeyIndex ? 0 : -1;
+    });
+    panel.focus();
   }
   function close() {
     if (panel.hidden) {
