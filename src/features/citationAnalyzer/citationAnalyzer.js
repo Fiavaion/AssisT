@@ -86,24 +86,10 @@ Output ONLY the JSON object, starting with { and ending with }.`;
 
       // Parse JSON response
       try {
-        let parsed;
-
-        // Local mode with format:'json' — service worker pre-parses and returns an object directly.
-        // If it failed to parse, it returns { raw, parseError: true }.
-        if (typeof aiResult.text === 'object') {
-          if (aiResult.text.parseError) {
-            // SW couldn't parse — re-attempt with the raw string below
-            const rawStr = aiResult.text.raw || '';
-            const rawMatch = rawStr.replace(/<think>[\s\S]*?<\/think>/g, '').match(/\{[\s\S]*\}/);
-            if (rawMatch) {
-              const jsonStr = rawMatch[0].replace(/,\s*}/g, '}').replace(/,\s*]/g, ']');
-              parsed = JSON.parse(jsonStr);
-            }
-          } else {
-            parsed = aiResult.text;
-          }
-        } else {
-          // String response — clean markdown fences then extract JSON object
+        // Prefer the client-parsed object (populated when format:'json' is requested); otherwise
+        // clean Markdown fences off the string and extract the JSON object.
+        let parsed = aiResult.json || null;
+        if (!parsed) {
           const cleanedResponse = aiResult.text
             .replace(/<think>[\s\S]*?<\/think>/g, '')
             .replace(/```json\s*/gi, '')

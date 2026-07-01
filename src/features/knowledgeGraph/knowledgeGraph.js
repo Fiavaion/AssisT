@@ -172,20 +172,13 @@ async function graph_extractFromText(text, modeInfo) {
 
     console.log('[KnowledgeGraph] AI response received');
 
-    if (aiResult && aiResult.text) {
-      // Service-worker pre-parses JSON when format:'json' is used — handle object directly
-      if (typeof aiResult.text === 'object' && aiResult.text !== null) {
-        if (aiResult.text.parseError) {
-          console.error(
-            '[KnowledgeGraph] Service-worker JSON parse failed, raw:',
-            aiResult.text.raw?.substring(0, 200)
-          );
-          throw new Error('Service-worker could not parse AI JSON response');
-        }
-        console.log('[KnowledgeGraph] Received pre-parsed JSON object from service-worker');
-        return graph_validateAndEnhance(aiResult.text);
-      }
+    // The shared client returns a parsed object in `json` when format:'json' is requested.
+    if (aiResult && aiResult.json) {
+      console.log('[KnowledgeGraph] Using pre-parsed JSON from AI client');
+      return graph_validateAndEnhance(aiResult.json);
+    }
 
+    if (aiResult && aiResult.text) {
       let jsonStr = aiResult.text;
       console.log('[KnowledgeGraph] Raw AI data:', jsonStr);
 

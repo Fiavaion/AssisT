@@ -338,15 +338,83 @@ export async function checkAIAvailable(modeInfo) {
  */
 
 /**
+ * Extract a JSON object from a model's string output. Strips reasoning `<think>` blocks and Markdown
+ * code fences, tolerates leading/trailing prose, and repairs trailing commas. Returns null if no
+ * parseable object is found.
+ * @param {string} str
+ * @returns {Object|null}
+ */
+export function extractJsonObject(str) {
+  if (typeof str !== 'string') {
+    return null;
+  }
+  const cleaned = str.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+  const fence = cleaned.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
+  const body = (fence ? fence[1] : cleaned).trim();
+  const obj = body.match(/\{[\s\S]*\}/);
+  if (!obj) {
+    return null;
+  }
+  const candidate = obj[0].replace(/,\s*}/g, '}').replace(/,\s*]/g, ']');
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Normalise a raw provider payload into a consistent `{ text, json }`:
+ *   - `text` is ALWAYS a string.
+ *   - `json` is the parsed object when `wantJson`, else null.
+ * Handles all three payload shapes a provider can return: a string, an already-parsed object (the
+ * local Ollama service worker pre-parses `format:'json'`), and the `{ raw, parseError }` shape the
+ * service worker returns when its own parse fails.
+ * @param {string|Object} payload
+ * @param {boolean} wantJson
+ * @returns {{text: string, json: Object|null}}
+ */
+function normalisePayload(payload, wantJson) {
+  if (payload && typeof payload === 'object') {
+    if (payload.parseError) {
+      const raw = typeof payload.raw === 'string' ? payload.raw : '';
+      return { text: raw, json: wantJson ? extractJsonObject(raw) : null };
+    }
+    // Already-parsed JSON object (only produced when JSON was requested).
+    let text = '';
+    try {
+      text = JSON.stringify(payload);
+    } catch {
+      text = '';
+    }
+    return { text, json: payload };
+  }
+  const text =
+    typeof payload === 'string'
+      ? payload
+      : payload === null || payload === undefined
+        ? ''
+        : String(payload);
+  return { text, json: wantJson ? extractJsonObject(text) : null };
+}
+
+/**
  * Generate text using the current AI mode.
  *
  * Routes to the correct service-worker action based on modeInfo. Throws on
  * failure so callers can implement their own fallback / error display logic.
  *
+ * CONTRACT: `text` is ALWAYS a string, in every mode. When `format:'json'` is requested, `json`
+ * holds the parsed object (or null if it could not be parsed) — parsed centrally here, once, for
+ * ALL modes. This is deliberate: providers differ (the local Ollama service worker pre-parses
+ * `format:'json'` and returns an object, cloud/webllm/gemini return a raw string), and normalising
+ * here means callers never have to type-check `text` per mode. When `format` is not 'json', `json`
+ * is null. See the citation-analyser regression (2026-07-01) for why this matters.
+ *
  * @param {string}        prompt
  * @param {AIMode}        modeInfo - Result of getAIMode()
  * @param {GenerateOptions} [options={}]
- * @returns {Promise<{text: string, isCloud: boolean, isWebLLM: boolean, isGemini: boolean, isLocal: boolean}>}
+ * @returns {Promise<{text: string, json: Object|null, isCloud: boolean, isWebLLM: boolean, isGemini: boolean, isLocal: boolean}>}
  */
 export async function generateWithAI(prompt, modeInfo, options = {}) {
   const {
@@ -361,6 +429,7 @@ export async function generateWithAI(prompt, modeInfo, options = {}) {
     num_ctx,
   } = options;
 
+  const wantJson = format === 'json';
   let response;
 
   if (modeInfo.isGemini) {
@@ -370,13 +439,8 @@ export async function generateWithAI(prompt, modeInfo, options = {}) {
       options: { temperature, topK: 40 },
     });
     if (response?.success) {
-      return {
-        text: response.text,
-        isCloud: false,
-        isWebLLM: false,
-        isGemini: true,
-        isLocal: false,
-      };
+      const { text, json } = normalisePayload(response.text, wantJson);
+      return { text, json, isCloud: false, isWebLLM: false, isGemini: true, isLocal: false };
     }
     throw new Error(response?.error || 'Gemini Nano generation failed');
   }
@@ -388,13 +452,8 @@ export async function generateWithAI(prompt, modeInfo, options = {}) {
       options: { maxTokens, temperature },
     });
     if (response?.success) {
-      return {
-        text: response.data,
-        isCloud: false,
-        isWebLLM: true,
-        isGemini: false,
-        isLocal: false,
-      };
+      const { text, json } = normalisePayload(response.data, wantJson);
+      return { text, json, isCloud: false, isWebLLM: true, isGemini: false, isLocal: false };
     }
     if (response?.requiresInit) {
       throw new Error('Browser AI model not loaded — open AI settings to load a model.');
@@ -416,13 +475,8 @@ export async function generateWithAI(prompt, modeInfo, options = {}) {
       },
     });
     if (response?.success) {
-      return {
-        text: response.data,
-        isCloud: true,
-        isWebLLM: false,
-        isGemini: false,
-        isLocal: false,
-      };
+      const { text, json } = normalisePayload(response.data, wantJson);
+      return { text, json, isCloud: true, isWebLLM: false, isGemini: false, isLocal: false };
     }
     throw new Error(response?.error || 'Cloud AI generation failed');
   }
@@ -441,13 +495,8 @@ export async function generateWithAI(prompt, modeInfo, options = {}) {
       },
     });
     if (response?.success) {
-      return {
-        text: response.data,
-        isCloud: false,
-        isWebLLM: false,
-        isGemini: false,
-        isLocal: true,
-      };
+      const { text, json } = normalisePayload(response.data, wantJson);
+      return { text, json, isCloud: false, isWebLLM: false, isGemini: false, isLocal: true };
     }
     throw new Error(response?.error || 'Local AI generation failed');
   }
