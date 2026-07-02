@@ -24,6 +24,7 @@ const FEATURE_LOADERS = {
   flashcards: () => import('../flashcards/flashcards-ui.js'),
   authorship: () => import('../authorship/authorship-ui.js'),
   lecture: () => import('./lecture-ui.js'),
+  rubric: () => import('./rubric-ui.js'),
 };
 
 const loadedModules = new Map();
