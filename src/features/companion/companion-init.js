@@ -27,6 +27,7 @@ const FEATURE_LOADERS = {
   rubric: () => import('./rubric-ui.js'),
   preSubmit: () => import('./submit-check-ui.js'),
   voiceCommands: () => import('./voice-palette-ui.js'),
+  quizStudyPath: () => import('./quiz-study-path-ui.js'),
 };
 
 const loadedModules = new Map();
