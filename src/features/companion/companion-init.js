@@ -21,6 +21,7 @@ const FEATURE_LOADERS = {
   quizCalm: () => import('./quiz-calm-ui.js'),
   feedbackBuffer: () => import('./feedback-buffer-ui.js'),
   focusSessions: () => import('./focus-sessions-ui.js'),
+  flashcards: () => import('../flashcards/flashcards-ui.js'),
 };
 
 const loadedModules = new Map();
