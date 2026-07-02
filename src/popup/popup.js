@@ -8351,8 +8351,8 @@ class PopupController {
     if (!this.settings.dyslexiaMode) {
       this.settings.dyslexiaMode = {
         enabled: false,
-        bionicReading: true,
-        syllableHighlighting: false,
+        bionicReading: false,
+        syllableHighlighting: true,
         grammarColors: false,
       };
     }
@@ -8389,13 +8389,13 @@ class PopupController {
     const syllableRadio = document.getElementById('dyslexia-syllable');
     const grammarRadio = document.getElementById('dyslexia-grammar');
 
-    // Set initial state
+    // Set initial state (syllable is the fallback default; bionic stays opt-in)
     if (this.settings.dyslexiaMode.bionicReading) {
       bionicRadio.checked = true;
-    } else if (this.settings.dyslexiaMode.syllableHighlighting) {
-      syllableRadio.checked = true;
     } else if (this.settings.dyslexiaMode.grammarColors) {
       grammarRadio.checked = true;
+    } else {
+      syllableRadio.checked = true;
     }
 
     // Radio button handlers

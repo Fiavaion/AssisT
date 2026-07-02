@@ -1,6 +1,6 @@
 /**
  * Dyslexia Mode Feature
- * Three modes: Bionic Reading, Syllable Highlighting, Grammar Color-Coding
+ * Three modes: Syllable Highlighting, Grammar Color-Coding, Bionic Reading
  */
 
 import { getSettings, onSettingsChange } from '../utils/storage-utils.js';
@@ -11,10 +11,28 @@ import nlp from 'compromise';
 // Dyslexia Mode State (Feature Isolated)
 let dyslexiaMode_enabled = false;
 const dyslexiaMode_settings = {
-  bionicReading: true,
-  syllableHighlighting: false,
+  bionicReading: false,
+  syllableHighlighting: true,
   grammarColors: false,
 };
+
+/**
+ * Resolve which single variant is active from stored settings.
+ * Explicit stored choices always win; only missing variant state falls back to the
+ * syllable default. Bionic stays opt-in — its claimed reading benefits did not
+ * survive empirical testing (Snell 2024, Acta Psychologica).
+ */
+export function dyslexia_resolveVariant(dmSettings = {}) {
+  const bionic = dmSettings?.bionicReading === true;
+  const syllable = dmSettings?.syllableHighlighting === true;
+  const grammar = dmSettings?.grammarColors === true;
+
+  if (bionic || syllable || grammar) {
+    return { bionicReading: bionic, syllableHighlighting: syllable, grammarColors: grammar };
+  }
+
+  return { bionicReading: false, syllableHighlighting: true, grammarColors: false };
+}
 const dyslexiaMode_originalContent = new Map(); // Store original HTML
 const dyslexiaMode_processedElements = new Set(); // Track processed elements
 
@@ -480,9 +498,7 @@ function dyslexiaMode_handleSettingsChange(newSettings) {
   const newEnabled = dmSettings.enabled || false;
 
   // Update settings
-  dyslexiaMode_settings.bionicReading = dmSettings.bionicReading !== false;
-  dyslexiaMode_settings.syllableHighlighting = dmSettings.syllableHighlighting || false;
-  dyslexiaMode_settings.grammarColors = dmSettings.grammarColors || false;
+  Object.assign(dyslexiaMode_settings, dyslexia_resolveVariant(dmSettings));
 
   // Handle enable/disable
   if (newEnabled && !wasEnabled) {
@@ -511,9 +527,7 @@ export async function dyslexia_initialize() {
   if (allSettings.dyslexiaMode) {
     const dmSettings = allSettings.dyslexiaMode;
     dyslexiaMode_enabled = dmSettings.enabled || false;
-    dyslexiaMode_settings.bionicReading = dmSettings.bionicReading !== false;
-    dyslexiaMode_settings.syllableHighlighting = dmSettings.syllableHighlighting || false;
-    dyslexiaMode_settings.grammarColors = dmSettings.grammarColors || false;
+    Object.assign(dyslexiaMode_settings, dyslexia_resolveVariant(dmSettings));
 
     if (dyslexiaMode_enabled) {
       // Apply after page loads
