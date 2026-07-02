@@ -19,6 +19,7 @@ const FEATURE_LOADERS = {
   announcements: () => import('./announcement-ui.js'),
   discussions: () => import('./discussion-ui.js'),
   quizCalm: () => import('./quiz-calm-ui.js'),
+  feedbackBuffer: () => import('./feedback-buffer-ui.js'),
 };
 
 const loadedModules = new Map();
