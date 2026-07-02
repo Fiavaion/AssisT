@@ -16,6 +16,7 @@ const FEATURE_LOADERS = {
   studySuite: () => import('./study-suite-ui.js'),
   taskStarter: () => import('./task-starter-ui.js'),
   deadlines: () => import('./deadline-ui.js'),
+  announcements: () => import('./announcement-ui.js'),
 };
 
 const loadedModules = new Map();
