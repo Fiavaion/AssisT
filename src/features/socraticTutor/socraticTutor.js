@@ -25,6 +25,7 @@ import {
   getSuccessStatusMessage,
   setAIStatusBar,
 } from '../shared/ai-feature-client.js';
+import { getProfileAddendum } from '../companion/profile-addendum.js';
 
 let tutor_panel = null;
 let tutor_currentText = '';
@@ -65,11 +66,16 @@ RULES:
 - Start with { end with }`;
 
   try {
-    const aiResult = await generateWithAI(prompt, modeInfo, {
-      maxTokens,
-      temperature: 0.5,
-      feature: 'socraticTutor',
-    });
+    const profileAddendum = await getProfileAddendum();
+    const aiResult = await generateWithAI(
+      profileAddendum ? `${profileAddendum.trim()}\n\n${prompt}` : prompt,
+      modeInfo,
+      {
+        maxTokens,
+        temperature: 0.5,
+        feature: 'socraticTutor',
+      }
+    );
 
     if (aiResult && aiResult.text) {
       // Parse JSON from response

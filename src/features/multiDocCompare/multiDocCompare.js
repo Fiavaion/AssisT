@@ -23,6 +23,7 @@ import {
   getSuccessStatusMessage,
   setAIStatusBar,
 } from '../shared/ai-feature-client.js';
+import { getProfileAddendum } from '../companion/profile-addendum.js';
 
 let mdc_panel = null;
 let mdc_documents = [];
@@ -514,11 +515,16 @@ Rules:
   try {
     // Local: 700 tokens — JSON output is compact, model terminates early.
     // Cloud: 1200 for full-depth analysis.
-    const aiResult = await generateWithAI(prompt, modeInfo, {
-      maxTokens: modeInfo.isLocal ? 700 : 1200,
-      temperature: 0.3,
-      feature: 'multiDocCompare',
-    });
+    const profileAddendum = await getProfileAddendum();
+    const aiResult = await generateWithAI(
+      profileAddendum ? `${profileAddendum.trim()}\n\n${prompt}` : prompt,
+      modeInfo,
+      {
+        maxTokens: modeInfo.isLocal ? 700 : 1200,
+        temperature: 0.3,
+        feature: 'multiDocCompare',
+      }
+    );
 
     console.log(`[MultiDocCompare] AI response (${modeInfo.displayLabel}):`, aiResult?.text);
 

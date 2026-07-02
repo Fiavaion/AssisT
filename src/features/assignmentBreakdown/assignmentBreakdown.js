@@ -32,6 +32,7 @@ import {
   getSuccessStatusMessage,
   setAIStatusBar,
 } from '../shared/ai-feature-client.js';
+import { getProfileAddendum } from '../companion/profile-addendum.js';
 
 let breakdown_panel = null;
 let breakdown_isLoading = false;
@@ -94,11 +95,16 @@ RULES:
 - Start response with { end with }`;
 
   try {
-    const aiResult = await generateWithAI(prompt, modeInfo, {
-      maxTokens,
-      temperature: 0.2,
-      feature: 'assignmentBreakdown',
-    });
+    const profileAddendum = await getProfileAddendum();
+    const aiResult = await generateWithAI(
+      profileAddendum ? `${profileAddendum.trim()}\n\n${prompt}` : prompt,
+      modeInfo,
+      {
+        maxTokens,
+        temperature: 0.2,
+        feature: 'assignmentBreakdown',
+      }
+    );
 
     if (aiResult && aiResult.text) {
       // Try to parse JSON from response

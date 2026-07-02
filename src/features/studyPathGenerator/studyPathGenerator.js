@@ -25,6 +25,7 @@ import {
   getUnavailableStatusMessage,
   setAIStatusBar,
 } from '../shared/ai-feature-client.js';
+import { getProfileAddendum } from '../companion/profile-addendum.js';
 
 const SPG_PANEL_CSS = `
   #assist-spg-panel {
@@ -521,12 +522,17 @@ Rules:
   try {
     // Local: 1200 — a 4-6 topic JSON plan is ~500-800 tokens; 1200 is safe headroom.
     // Cloud: 8192 for full fidelity (API imposes its own limits).
-    const aiResult = await generateWithAI(prompt, modeInfo, {
-      maxTokens: modeInfo.isLocal ? 1200 : 8192,
-      temperature: 0.4,
-      feature: 'studyPathGenerator',
-      noCache: true,
-    });
+    const profileAddendum = await getProfileAddendum();
+    const aiResult = await generateWithAI(
+      profileAddendum ? `${profileAddendum.trim()}\n\n${prompt}` : prompt,
+      modeInfo,
+      {
+        maxTokens: modeInfo.isLocal ? 1200 : 8192,
+        temperature: 0.4,
+        feature: 'studyPathGenerator',
+        noCache: true,
+      }
+    );
 
     if (aiResult && aiResult.text) {
       console.log(`[StudyPathGenerator] AI response received (${modeInfo.displayLabel})`);

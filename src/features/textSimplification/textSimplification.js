@@ -31,6 +31,7 @@ import {
   getSuccessStatusMessage,
   setAIStatusBar,
 } from '../shared/ai-feature-client.js';
+import { getProfileAddendum } from '../companion/profile-addendum.js';
 
 let simplification_panel = null;
 let simplification_isLoading = false;
@@ -173,7 +174,11 @@ IMPROVED VERSION:`,
   };
 
   const promptSet = isCloud ? cloudPrompts : localPrompts;
-  const prompt = promptSet[level] || promptSet.moderate;
+  let prompt = promptSet[level] || promptSet.moderate;
+  const profileAddendum = await getProfileAddendum();
+  if (profileAddendum) {
+    prompt = `${profileAddendum.trim()}\n\n${prompt}`;
+  }
   // Cloud: 1200-1500 tokens (API has no sendMessage timeout).
   // Local/WebLLM: 800 tokens — Chrome's sendMessage has a ~30s hard timeout;
   // at typical Ollama speeds (10-15 tok/s) 1200+ tokens reliably exceeds it.
