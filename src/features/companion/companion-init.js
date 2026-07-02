@@ -15,6 +15,7 @@ const FEATURE_LOADERS = {
   // One line per feature, added by that feature's [C20-##] commit:
   studySuite: () => import('./study-suite-ui.js'),
   taskStarter: () => import('./task-starter-ui.js'),
+  deadlines: () => import('./deadline-ui.js'),
 };
 
 const loadedModules = new Map();
