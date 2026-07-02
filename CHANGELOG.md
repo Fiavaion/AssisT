@@ -20,6 +20,52 @@ For download links and full release notes see the
 
 ---
 
+## [0.10.0] - 2026-07-02
+
+### Added
+
+- **Maths Support** — an opt-in set of numeracy accommodations for dyscalculic
+  and neurodivergent students, off by default:
+  - On-page calculator with a persistent scratchpad — a keyboard-operable
+    floating panel with a safe expression evaluator (no `eval`).
+  - Large-number formatting — groups digits, keeps the value copy-safe, and
+    gives screen readers the spoken words instead of digit-by-digit, with
+    optional place-value colouring. Both tools load only when switched on.
+- **Institutional branding** — institutions can apply a cosmetic skin (name,
+  logo, accent colours, default LMS domain) via an Ed25519-signed key delivered
+  by enterprise policy (`chrome.storage.managed`) or pasted in Advanced
+  Settings. Keys are verified offline against a bundled public key and fail
+  closed; the accent is automatically darkened to keep WCAG 2.2 AA contrast on
+  every surface. The public build is unbranded with no key present.
+- **Configurable local-AI server** — the Local AI panel now accepts a custom
+  Ollama server address (both loopback forms), so a local install works out of
+  the box; a shared server is enabled per institution.
+- **OCR accuracy boost** — an opt-in toggle that runs extra image preprocessing
+  (contrast, binarisation, sharpening, upscale) before recognition for
+  low-quality scans and small text.
+
+### Changed
+
+- Opening the maths calculator now moves focus into the dialog so keyboard
+  input works immediately.
+
+### Security
+
+- The offscreen document rejects any message not originating from the service
+  worker, so page-injected script cannot reach the citation database directly.
+- Removed a dead, unvalidated proxy-fetch handler from the service worker.
+- Institution branding text is stripped of Unicode bidi/zero-width controls to
+  prevent visual spoofing of the rendered name.
+- Speech-to-text no longer logs dictated transcripts to the console.
+- Updated `undici` to resolve two transitive advisories.
+
+### Removed
+
+- Retired the out-of-sync manifest generator and its variant config; the build
+  reads `manifest.json` directly with the version stamped from `package.json`.
+
+---
+
 ## [0.9.3] - 2026-05-29
 
 ### Added
