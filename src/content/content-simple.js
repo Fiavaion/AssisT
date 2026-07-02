@@ -107,6 +107,7 @@ import '../features/studyPathGenerator/studyPathGenerator.js'; // Self-initializ
 import { initializeCanvasModule, canvas_reinit } from '../features/lms/canvas.js'; // Self-initializing module with Chrome storage listeners
 import { moodle_reinit } from '../features/lms/moodle.js'; // Self-initializing module with Chrome storage listeners
 import { googleClassroom_reinit } from '../features/lms/googleClassroom.js'; // Self-initializing module with Chrome storage listeners
+import { companion_reinit } from '../features/companion/companion-init.js'; // Self-initializing companion features (per-feature toggles)
 
 /**
  * Re-detect the page and re-mount the LMS integrations after an SPA navigation.
@@ -114,7 +115,12 @@ import { googleClassroom_reinit } from '../features/lms/googleClassroom.js'; // 
  * so calling all three on every route change is safe.
  */
 function reinitLmsModules() {
-  Promise.allSettled([canvas_reinit(), moodle_reinit(), googleClassroom_reinit()]).catch(() => {});
+  Promise.allSettled([
+    canvas_reinit(),
+    moodle_reinit(),
+    googleClassroom_reinit(),
+    companion_reinit(),
+  ]).catch(() => {});
 }
 
 // This section manages the core TTS state and configuration.

@@ -1,0 +1,249 @@
+/**
+ * Companion UI kit — shared card/panel primitives and page detection for the companion features.
+ *
+ * Every companion surface builds on these so the WCAG behaviour (focus-visible, forced-colors,
+ * reduced-motion, word+icon signalling, Z scale) is implemented once. Feature modules stay
+ * presentation-thin and individually revertable.
+ *
+ * @module features/companion/companion-ui
+ */
+
+import { Z } from '../../utils/z-index.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+
+const STYLE_ID = 'assist-companion-styles';
+
+export function injectCompanionStyles() {
+  if (document.getElementById(STYLE_ID)) {
+    return;
+  }
+  const style = document.createElement('style');
+  style.id = STYLE_ID;
+  style.textContent = `
+    .assist-companion-card {
+      position: relative;
+      box-sizing: border-box;
+      margin: 12px 0;
+      padding: 14px 16px;
+      border: 1px solid #c9d4d2;
+      border-radius: 10px;
+      background: #f7faf9;
+      color: #1f2933;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      max-width: 720px;
+    }
+    .assist-companion-card--floating {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      width: min(360px, calc(100vw - 32px));
+      max-height: min(70vh, 560px);
+      overflow: auto;
+      margin: 0;
+      box-shadow: 0 8px 28px rgba(31, 41, 51, 0.25);
+      z-index: ${Z.CONTROLS};
+    }
+    .assist-companion-card__header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .assist-companion-card__title {
+      font-weight: 600;
+      font-size: 15px;
+      margin: 0;
+      flex: 1;
+    }
+    .assist-companion-card__close {
+      border: 1px solid #c9d4d2;
+      background: #ffffff;
+      color: #1f2933;
+      border-radius: 6px;
+      padding: 2px 9px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .assist-companion-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid #4e6f78;
+      background: #4e6f78;
+      color: #ffffff;
+      border-radius: 8px;
+      padding: 6px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      margin: 4px 8px 4px 0;
+    }
+    .assist-companion-btn--secondary {
+      background: #ffffff;
+      color: #33525b;
+    }
+    .assist-companion-btn:focus-visible,
+    .assist-companion-card__close:focus-visible {
+      outline: 3px solid #1f6feb;
+      outline-offset: 2px;
+    }
+    .assist-companion-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border-radius: 999px;
+      padding: 2px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid transparent;
+    }
+    .assist-companion-chip--calm { background: #e3efe6; color: #23513a; border-color: #b9d6c2; }
+    .assist-companion-chip--info { background: #e4edf7; color: #234a72; border-color: #bcd2ea; }
+    .assist-companion-chip--attention { background: #f7ecdc; color: #6b4a12; border-color: #e2cda4; }
+    .assist-companion-status {
+      margin-top: 8px;
+      font-size: 13px;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .assist-companion-card--floating { animation: assist-companion-in 160ms ease-out; }
+      @keyframes assist-companion-in {
+        from { opacity: 0; transform: translateY(6px); }
+        to { opacity: 1; transform: none; }
+      }
+    }
+    @media (forced-colors: active) {
+      .assist-companion-card, .assist-companion-btn, .assist-companion-chip,
+      .assist-companion-card__close {
+        border: 1px solid ButtonText;
+        forced-color-adjust: auto;
+      }
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+/**
+ * Build a companion card. Word+icon in the title (never colour alone); the close button is
+ * keyboard-accessible and returns focus to the element focused before the card appeared.
+ *
+ * @param {Object} opts
+ * @param {string} opts.id - Unique DOM id; an existing card with the same id is replaced
+ * @param {string} opts.title - Visible title (include the icon in the string)
+ * @param {boolean} [opts.floating=false] - Fixed-position bottom-right instead of in-flow
+ * @param {() => void} [opts.onClose]
+ * @returns {{root: HTMLElement, body: HTMLElement, close: () => void}}
+ */
+export function createCompanionCard({ id, title, floating = false, onClose }) {
+  injectCompanionStyles();
+  document.getElementById(id)?.remove();
+
+  const previousFocus = document.activeElement;
+  const root = document.createElement('section');
+  root.id = id;
+  root.className = `assist-companion-card${floating ? ' assist-companion-card--floating' : ''}`;
+  root.setAttribute('aria-label', title);
+
+  const header = document.createElement('div');
+  header.className = 'assist-companion-card__header';
+
+  const heading = document.createElement('p');
+  heading.className = 'assist-companion-card__title';
+  heading.textContent = title;
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'assist-companion-card__close';
+  closeBtn.textContent = '✕';
+  closeBtn.setAttribute('aria-label', `Close ${title}`);
+
+  const body = document.createElement('div');
+
+  const close = () => {
+    root.remove();
+    if (previousFocus && typeof previousFocus.focus === 'function') {
+      previousFocus.focus();
+    }
+    if (onClose) {
+      onClose();
+    }
+  };
+  attachAccessibleHandler(closeBtn, `Close ${title}`, close);
+
+  header.appendChild(heading);
+  header.appendChild(closeBtn);
+  root.appendChild(header);
+  root.appendChild(body);
+
+  return { root, body, close };
+}
+
+/**
+ * A companion action button (accessible handler attached).
+ * @param {string} label - Visible text (include icon in the string)
+ * @param {() => void} handler
+ * @param {{secondary?: boolean}} [opts]
+ * @returns {HTMLButtonElement}
+ */
+export function companionButton(label, handler, opts = {}) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = `assist-companion-btn${opts.secondary ? ' assist-companion-btn--secondary' : ''}`;
+  btn.textContent = label;
+  attachAccessibleHandler(btn, label, handler);
+  return btn;
+}
+
+/**
+ * A status chip — word + icon + colour, never colour alone.
+ * @param {string} text - e.g. '📅 Deadline change'
+ * @param {'calm'|'info'|'attention'} tone
+ */
+export function companionChip(text, tone = 'info') {
+  injectCompanionStyles();
+  const chip = document.createElement('span');
+  chip.className = `assist-companion-chip assist-companion-chip--${tone}`;
+  chip.textContent = text;
+  return chip;
+}
+
+/**
+ * A polite live region inside a card for status updates.
+ * @param {HTMLElement} parent
+ * @returns {HTMLElement}
+ */
+export function companionStatusRegion(parent) {
+  const region = document.createElement('p');
+  region.className = 'assist-companion-status';
+  region.setAttribute('role', 'status');
+  region.setAttribute('aria-live', 'polite');
+  parent.appendChild(region);
+  return region;
+}
+
+// ---- Page detection (URL-based first slice; Chrome-gate verifies against live Canvas) ----
+
+const host = () => location.hostname;
+const path = () => location.pathname;
+
+export const isCanvasHost = () =>
+  /(\.|^)instructure\.com$/.test(host()) || /(\.|^)canvas\.[^.]+$/.test(host());
+
+export const isCanvasAssignmentPage = () =>
+  isCanvasHost() && /\/courses\/\d+\/assignments\/\d+/.test(path());
+
+export const isCanvasAnnouncementsPage = () =>
+  isCanvasHost() && /\/courses\/\d+\/announcements\/?$/.test(path());
+
+export const isCanvasDiscussionPage = () =>
+  isCanvasHost() && /\/courses\/\d+\/discussion_topics\/\d+/.test(path());
+
+export const isCanvasQuizTakePage = () => isCanvasHost() && /\/quizzes\/\d+\/take/.test(path());
+
+export const isCanvasGradesPage = () =>
+  isCanvasHost() && (/\/courses\/\d+\/grades/.test(path()) || /\/submissions\/\d+/.test(path()));
+
+export const isCanvasDashboard = () =>
+  isCanvasHost() &&
+  (path() === '/' || /^\/dashboard/.test(path()) || /^\/courses\/?$/.test(path()));
