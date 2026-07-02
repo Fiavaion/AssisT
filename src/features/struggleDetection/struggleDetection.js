@@ -25,6 +25,7 @@
 import { showToast } from '../../core/ui/toast.js';
 import { attachInteractiveHandler } from '../../utils/event-handlers.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
+import { isCompanionEnabled } from '../companion/companion-settings.js';
 
 let struggle_isTracking = false;
 let struggle_panel = null;
@@ -319,12 +320,18 @@ function struggle_updateScore() {
   const newScore = struggle_calculateScore();
   struggle_currentStruggleScore = newScore;
 
-  // Check if we should offer assistance
+  // Check if we should offer assistance (also honours the stuckReader companion toggle)
   if (struggle_settings.showNotifications && newScore >= 50) {
     const timeSinceLastAssist = Date.now() - struggle_lastAssistanceTime;
 
     if (timeSinceLastAssist >= struggle_settings.assistanceDelay) {
-      struggle_offerAssistance(newScore);
+      isCompanionEnabled('stuckReader')
+        .then(enabled => {
+          if (enabled) {
+            struggle_offerAssistance(newScore);
+          }
+        })
+        .catch(() => {});
     }
   }
 
@@ -550,12 +557,22 @@ function struggle_showAssistancePanel(message, action) {
     () => struggle_acceptHelp(action)
   );
 
-  // Auto-dismiss after 15 seconds
-  setTimeout(() => {
-    if (struggle_panel) {
-      struggle_dismissPanel();
-    }
-  }, 15000);
+  // Auto-dismiss after 15 seconds, paused while hovered or focused (SC 2.2.1)
+  let dismissTimer = null;
+  const armDismiss = () => {
+    clearTimeout(dismissTimer);
+    dismissTimer = setTimeout(() => {
+      if (struggle_panel) {
+        struggle_dismissPanel();
+      }
+    }, 15000);
+  };
+  const pauseDismiss = () => clearTimeout(dismissTimer);
+  struggle_panel.addEventListener('mouseenter', pauseDismiss);
+  struggle_panel.addEventListener('focusin', pauseDismiss);
+  struggle_panel.addEventListener('mouseleave', armDismiss);
+  struggle_panel.addEventListener('focusout', armDismiss);
+  armDismiss();
 }
 
 /**
