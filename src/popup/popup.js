@@ -10570,7 +10570,8 @@ class PopupController {
       serverStatus.textContent =
         url === DEFAULT_OLLAMA_BASE_URL
           ? 'AI runs in Ollama on this computer — nothing leaves your machine.'
-          : `AI runs on the Ollama server at ${url} — text you analyse is sent to that server.`;
+          : `AI runs on the Ollama server at ${url} — text you analyse is sent to that server. ` +
+            'A server other than this computer only works if your institution has added it to the extension.';
     };
     getOllamaBaseUrl().then(url => {
       if (url !== DEFAULT_OLLAMA_BASE_URL) {
