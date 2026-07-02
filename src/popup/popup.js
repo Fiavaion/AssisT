@@ -1852,27 +1852,38 @@ class PopupController {
       const btnTestAzure = document.getElementById('btn-test-azure');
 
       if (providerSelect && deeplKeySection && azureKeySection) {
-        // Load provider settings and API keys
-        chrome.storage.local.get(['translationSettings', 'translationApiKeys'], result => {
+        // Load provider settings and API keys (secrets live in secure-key-storage;
+        // only the non-secret Azure region stays in plain translationApiKeys)
+        (async () => {
+          const { migrateLegacyKeys, getSecureAPIKey } = await import(
+            '../core/storage/secure-key-storage.js'
+          );
+          // Sweep any pre-encryption plaintext keys before reading (idempotent)
+          await migrateLegacyKeys();
+
+          const result = await chrome.storage.local.get([
+            'translationSettings',
+            'translationApiKeys',
+          ]);
           if (result.translationSettings?.provider) {
             providerSelect.value = result.translationSettings.provider;
           }
+          if (result.translationApiKeys?.azureRegion) {
+            azureRegionInput.value = result.translationApiKeys.azureRegion;
+          }
 
-          if (result.translationApiKeys) {
-            if (result.translationApiKeys.deepl) {
-              deeplKeyInput.value = result.translationApiKeys.deepl;
-            }
-            if (result.translationApiKeys.azure) {
-              azureKeyInput.value = result.translationApiKeys.azure;
-            }
-            if (result.translationApiKeys.azureRegion) {
-              azureRegionInput.value = result.translationApiKeys.azureRegion;
-            }
+          const deeplKey = await getSecureAPIKey('deepl');
+          if (deeplKey) {
+            deeplKeyInput.value = deeplKey;
+          }
+          const azureKey = await getSecureAPIKey('azure-translator');
+          if (azureKey) {
+            azureKeyInput.value = azureKey;
           }
 
           // Show/hide API key sections based on provider
           this.updateProviderUI(providerSelect.value);
-        });
+        })();
 
         // Handle provider change
         providerSelect.addEventListener('change', async e => {
@@ -1892,27 +1903,34 @@ class PopupController {
           console.log('[Popup] Translation provider changed to:', provider);
         });
 
-        // Handle DeepL API key input
+        // Handle DeepL API key input (stored encrypted — never plaintext)
         if (deeplKeyInput) {
           deeplKeyInput.addEventListener('change', async () => {
-            const apiKeys = await chrome.storage.local.get('translationApiKeys');
-            const updatedKeys = {
-              ...(apiKeys.translationApiKeys || {}),
-              deepl: deeplKeyInput.value,
-            };
-            await chrome.storage.local.set({ translationApiKeys: updatedKeys });
+            const { saveSecureAPIKey, deleteSecureAPIKey } = await import(
+              '../core/storage/secure-key-storage.js'
+            );
+            const value = deeplKeyInput.value.trim();
+            if (value) {
+              await saveSecureAPIKey('deepl', value);
+            } else {
+              await deleteSecureAPIKey('deepl');
+            }
           });
         }
 
-        // Handle Azure API key input
+        // Handle Azure API key input (stored encrypted — 'azure' belongs to Azure Speech STT,
+        // so the translator key lives under 'azure-translator')
         if (azureKeyInput) {
           azureKeyInput.addEventListener('change', async () => {
-            const apiKeys = await chrome.storage.local.get('translationApiKeys');
-            const updatedKeys = {
-              ...(apiKeys.translationApiKeys || {}),
-              azure: azureKeyInput.value,
-            };
-            await chrome.storage.local.set({ translationApiKeys: updatedKeys });
+            const { saveSecureAPIKey, deleteSecureAPIKey } = await import(
+              '../core/storage/secure-key-storage.js'
+            );
+            const value = azureKeyInput.value.trim();
+            if (value) {
+              await saveSecureAPIKey('azure-translator', value);
+            } else {
+              await deleteSecureAPIKey('azure-translator');
+            }
           });
         }
 

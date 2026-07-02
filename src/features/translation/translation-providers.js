@@ -7,6 +7,8 @@
  * - Azure Translator (free tier 2M chars/month with key)
  */
 
+import { getSecureAPIKey } from '../../core/storage/secure-key-storage.js';
+
 // Provider configurations
 export const PROVIDERS = {
   mymemory: {
@@ -133,7 +135,7 @@ export async function translateWithAzure(text, targetLang, sourceLang, apiKey, r
     throw new Error('API_KEY_REQUIRED');
   }
 
-  const url = `https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=${targetLang}`;
+  let url = `https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=${targetLang}`;
 
   const headers = {
     'Ocp-Apim-Subscription-Key': apiKey,
@@ -178,25 +180,40 @@ export async function translateWithAzure(text, targetLang, sourceLang, apiKey, r
 }
 
 /**
- * Unified translate function with provider selection
+ * Read the stored translation API keys — secrets from secure storage
+ * ('deepl' / 'azure-translator'), the non-secret Azure region from plain settings.
  */
-export async function translate(text, targetLang, sourceLang = 'auto', providerId, apiKeys = {}) {
+export async function getTranslationApiKeys() {
+  const [deepl, azure, stored] = await Promise.all([
+    getSecureAPIKey('deepl'),
+    getSecureAPIKey('azure-translator'),
+    chrome.storage.local.get('translationApiKeys'),
+  ]);
+
+  return {
+    deepl: deepl || undefined,
+    azure: azure || undefined,
+    azureRegion: stored.translationApiKeys?.azureRegion,
+  };
+}
+
+/**
+ * Unified translate function with provider selection.
+ * When apiKeys is omitted for a keyed provider, keys are read from secure storage.
+ */
+export async function translate(text, targetLang, sourceLang = 'auto', providerId, apiKeys = null) {
   // Determine provider (fallback to myMemory if not specified)
   const provider = providerId || 'mymemory';
 
   try {
+    const keys = apiKeys || (PROVIDERS[provider]?.requiresKey ? await getTranslationApiKeys() : {});
+
     switch (provider) {
       case 'deepl':
-        return await translateWithDeepL(text, targetLang, sourceLang, apiKeys.deepl);
+        return await translateWithDeepL(text, targetLang, sourceLang, keys.deepl);
 
       case 'azure':
-        return await translateWithAzure(
-          text,
-          targetLang,
-          sourceLang,
-          apiKeys.azure,
-          apiKeys.azureRegion
-        );
+        return await translateWithAzure(text, targetLang, sourceLang, keys.azure, keys.azureRegion);
 
       case 'mymemory':
       default:

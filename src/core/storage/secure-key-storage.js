@@ -676,6 +676,7 @@ export function isValidKeyFormat(provider, key) {
     case 'deepl':
       return key.length > 30 && key.includes('-');
     case 'azure':
+    case 'azure-translator':
       return key.length >= 32;
     default:
       return key.length > 20;
@@ -833,6 +834,38 @@ export async function migrateLegacyKeys() {
       const encryptedKey = `apiKey_${provider}_encrypted`;
       if (allData[encryptedKey]) {
         await chrome.storage.local.remove(encryptedKey);
+      }
+    }
+
+    // Plaintext translator keys stored as one object by older popup builds. The Azure Translator
+    // key gets its own provider slug — 'azure' already belongs to the Azure Speech (STT) key.
+    const translationKeys = allData.translationApiKeys;
+    if (translationKeys && typeof translationKeys === 'object') {
+      const remaining = { ...translationKeys };
+      let changed = false;
+
+      for (const [provider, field] of [
+        ['deepl', 'deepl'],
+        ['azure-translator', 'azure'],
+      ]) {
+        const key = translationKeys[field];
+        if (key && typeof key === 'string') {
+          if (await saveSecureAPIKey(provider, key)) {
+            delete remaining[field];
+            changed = true;
+            stats.migrated++;
+          } else {
+            stats.errors++;
+          }
+        }
+      }
+
+      if (changed) {
+        if (Object.keys(remaining).length > 0) {
+          await chrome.storage.local.set({ translationApiKeys: remaining });
+        } else {
+          await chrome.storage.local.remove('translationApiKeys');
+        }
       }
     }
   } catch {
