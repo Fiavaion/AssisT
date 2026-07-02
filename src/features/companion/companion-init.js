@@ -22,6 +22,7 @@ const FEATURE_LOADERS = {
   feedbackBuffer: () => import('./feedback-buffer-ui.js'),
   focusSessions: () => import('./focus-sessions-ui.js'),
   flashcards: () => import('../flashcards/flashcards-ui.js'),
+  authorship: () => import('../authorship/authorship-ui.js'),
 };
 
 const loadedModules = new Map();
