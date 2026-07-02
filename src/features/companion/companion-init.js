@@ -26,6 +26,7 @@ const FEATURE_LOADERS = {
   lecture: () => import('./lecture-ui.js'),
   rubric: () => import('./rubric-ui.js'),
   preSubmit: () => import('./submit-check-ui.js'),
+  voiceCommands: () => import('./voice-palette-ui.js'),
 };
 
 const loadedModules = new Map();

@@ -104,6 +104,10 @@ export class STTController {
     // trigger phrase (e.g. "cite this") that it consumed — in which case the phrase is NOT inserted
     // as dictated text. Default no-op so STT behaves identically when citation capture is unwired.
     this.onCitationTrigger = options.onCitationTrigger || (() => false);
+    // Companion voice-palette hook. Given a final transcript, returns true if it was a spoken
+    // command it executed — in which case the phrase is NOT inserted as dictated text. Default
+    // no-op so STT behaves identically when the palette is unwired.
+    this.onAssistCommand = options.onAssistCommand || (() => false);
     this.onConfidenceUpdate = options.onConfidenceUpdate || (() => {}); // Callback for confidence feedback
     this.onLowConfidence = options.onLowConfidence || (() => {}); // Callback for low confidence warning
     this.onStatsUpdate = options.onStatsUpdate || (() => {}); // Callback for session stats update
@@ -366,6 +370,11 @@ export class STTController {
       // Citation voice-capture: a trigger phrase snapshots a draft and must NOT be inserted as
       // dictated text. If the hook consumes it, stop here.
       if (this.onCitationTrigger(finalTranscript)) {
+        return;
+      }
+
+      // Companion voice palette: a recognised command is executed, never inserted as text.
+      if (this.onAssistCommand(finalTranscript)) {
         return;
       }
 
