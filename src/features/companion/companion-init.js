@@ -13,6 +13,7 @@ import { getCompanionSettings } from './companion-settings.js';
 
 const FEATURE_LOADERS = {
   // One line per feature, added by that feature's [C20-##] commit:
+  studySuite: () => import('./study-suite-ui.js'),
 };
 
 const loadedModules = new Map();

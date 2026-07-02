@@ -8326,6 +8326,12 @@ class PopupController {
         list.appendChild(row);
       }
 
+      // Study-tools info card visibility follows the studySuite toggle
+      const studyCard = document.getElementById('companion-study-tools');
+      if (studyCard) {
+        studyCard.style.display = settings.studySuite === true ? '' : 'none';
+      }
+
       console.log('[Popup] Companion section initialized');
     } catch (error) {
       console.error('[Popup] Companion section failed to initialize:', error);
