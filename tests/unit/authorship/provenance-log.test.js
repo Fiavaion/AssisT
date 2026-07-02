@@ -171,6 +171,33 @@ describe('provenance-log', () => {
     });
   });
 
+  describe('write serialization and fresh-session honesty (reviewer fixes)', () => {
+    test('concurrent snapshots for two documents both survive', async () => {
+      const textA = 'a'.repeat(120);
+      const textB = 'b'.repeat(140);
+      await Promise.all([
+        log.recordSnapshot({ docId: 'docA', title: 'A', text: textA }),
+        log.recordSnapshot({ docId: 'docB', title: 'B', text: textB }),
+      ]);
+      const docs = await log.listDocs();
+      expect(docs.map(d => d.docId).sort()).toEqual(['docA', 'docB']);
+    });
+
+    test('a fresh log instance never labels growth as a pasted block', async () => {
+      await log.recordSnapshot({ docId: 'doc1', title: 'Essay', text: 'x'.repeat(200) });
+
+      // Same storage, new instance — the in-memory reference text is gone (e.g. SPA navigation).
+      const freshLog = createProvenanceLog({ storage, now: clock });
+      clock.advance(60000);
+      await freshLog.recordSnapshot({ docId: 'doc1', title: 'Essay', text: 'x'.repeat(600) });
+
+      const timeline = await freshLog.getTimeline('doc1');
+      const latest = timeline[timeline.length - 1];
+      expect(latest.deltaChars).toBe(400);
+      expect(latest.largestInsertion).toBe(0);
+    });
+  });
+
   describe('getTimeline', () => {
     test('returns snapshots ordered oldest to newest', async () => {
       await log.recordSnapshot({ docId: 'doc1', text: 'A'.repeat(10) });

@@ -65,6 +65,28 @@ describe('loadCards', () => {
   });
 });
 
+describe('write serialization (reviewer fix)', () => {
+  test('a concurrent save and grade-update both land', async () => {
+    const cardA = makeCard('a');
+    await saveCard(cardA);
+
+    const graded = { ...cardA, srs: { ...cardA.srs, reps: 1 } };
+    const cardB = makeCard('b');
+    await Promise.all([updateCard(graded), saveCard(cardB)]);
+
+    const cards = await loadCards();
+    expect(cards).toHaveLength(2);
+    expect(cards.find(c => c.id === 'a').srs.reps).toBe(1);
+    expect(cards.find(c => c.id === 'b')).toBeDefined();
+  });
+
+  test('a burst of concurrent saves keeps every card', async () => {
+    await Promise.all(['a', 'b', 'c', 'd', 'e'].map(id => saveCard(makeCard(id))));
+    const cards = await loadCards();
+    expect(cards.map(c => c.id).sort()).toEqual(['a', 'b', 'c', 'd', 'e']);
+  });
+});
+
 describe('saveCard', () => {
   test('saves a valid card and reports saved:true', async () => {
     const card = makeCard('a');

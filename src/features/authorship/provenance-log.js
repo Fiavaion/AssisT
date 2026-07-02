@@ -127,6 +127,19 @@ export function createProvenanceLog({ storage, now }) {
   // Never persisted — see the module header for why.
   const memoryCache = new Map();
 
+  // All mutations run through one promise chain: several watched fields share this log and their
+  // debounce timers can fire together, so unserialized read-modify-write cycles would let the
+  // later write silently clobber the earlier one's snapshot.
+  let writeChain = Promise.resolve();
+  function serialize(fn) {
+    const run = writeChain.then(fn, fn);
+    writeChain = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
   async function loadStore() {
     const raw = await storage.get(STORAGE_KEY);
     if (raw && typeof raw === 'object' && raw.docs) {
@@ -170,7 +183,11 @@ export function createProvenanceLog({ storage, now }) {
    * @param {{docId: string, title?: string, text: string}} args
    * @returns {Promise<{recorded: boolean, reason?: string}>}
    */
-  async function recordSnapshot({ docId, title, text }) {
+  function recordSnapshot(args) {
+    return serialize(() => recordSnapshotUnsafe(args));
+  }
+
+  async function recordSnapshotUnsafe({ docId, title, text }) {
     if (!docId) {
       throw new Error('recordSnapshot requires a docId');
     }
@@ -199,12 +216,14 @@ export function createProvenanceLog({ storage, now }) {
       largestInsertion = diff.inserted;
       baselineLength = cachedPrevText.length;
     } else {
-      // No in-memory reference text available (e.g. a fresh session) — fall back to a
-      // length-only estimate against the last stored snapshot.
+      // No in-memory reference text available (fresh session or page re-navigation) — only the
+      // length delta is knowable. largestInsertion stays 0: without the reference text there is
+      // no way to tell one paste from an hour of typing, and this log must never mislabel
+      // ordinary typing as a pasted block.
       const lastSnapshot = existing.snapshots[existing.snapshots.length - 1];
       baselineLength = lastSnapshot ? lastSnapshot.length : 0;
       deltaChars = curLength - baselineLength;
-      largestInsertion = Math.max(0, deltaChars);
+      largestInsertion = 0;
     }
 
     const significant = !existing || isSignificantChange(deltaChars, baselineLength);
@@ -349,16 +368,20 @@ export function createProvenanceLog({ storage, now }) {
   /**
    * @param {string} docId
    */
-  async function clearDoc(docId) {
-    const store = await loadStore();
-    delete store.docs[docId];
-    memoryCache.delete(docId);
-    await saveStore(store);
+  function clearDoc(docId) {
+    return serialize(async () => {
+      const store = await loadStore();
+      delete store.docs[docId];
+      memoryCache.delete(docId);
+      await saveStore(store);
+    });
   }
 
-  async function clearAll() {
-    memoryCache.clear();
-    await saveStore({ docs: {} });
+  function clearAll() {
+    return serialize(async () => {
+      memoryCache.clear();
+      await saveStore({ docs: {} });
+    });
   }
 
   return {

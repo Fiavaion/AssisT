@@ -13,6 +13,18 @@ import { validateCard } from './card-model.js';
 export const STORE_KEY = 'companionFlashcards';
 export const MAX_CARDS = 500;
 
+// Mutations run through one promise chain: a card save (from a selection) racing a review-grade
+// update would otherwise read the same base deck and the later write would drop the earlier one.
+let writeChain = Promise.resolve();
+function serialize(fn) {
+  const run = writeChain.then(fn, fn);
+  writeChain = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
 /**
  * Load every stored card. Missing or malformed storage (not an array) degrades to [].
  * @returns {Promise<object[]>}
@@ -37,19 +49,21 @@ async function writeCards(cards) {
  * @param {object} card - a card built by createCard()
  * @returns {Promise<{saved:boolean, reason?:string}>}
  */
-export async function saveCard(card) {
-  const { valid, errors } = validateCard(card);
-  if (!valid) {
-    return { saved: false, reason: errors.join('; ') };
-  }
+export function saveCard(card) {
+  return serialize(async () => {
+    const { valid, errors } = validateCard(card);
+    if (!valid) {
+      return { saved: false, reason: errors.join('; ') };
+    }
 
-  const cards = await loadCards();
-  if (cards.length >= MAX_CARDS) {
-    return { saved: false, reason: `card limit reached (${MAX_CARDS})` };
-  }
+    const cards = await loadCards();
+    if (cards.length >= MAX_CARDS) {
+      return { saved: false, reason: `card limit reached (${MAX_CARDS})` };
+    }
 
-  await writeCards([...cards, card]);
-  return { saved: true };
+    await writeCards([...cards, card]);
+    return { saved: true };
+  });
 }
 
 /**
@@ -58,21 +72,23 @@ export async function saveCard(card) {
  * @param {object} card - a full card, including its existing id
  * @returns {Promise<{saved:boolean, reason?:string}>}
  */
-export async function updateCard(card) {
-  if (!card || typeof card.id !== 'string' || !card.id) {
-    return { saved: false, reason: 'card must have an id' };
-  }
+export function updateCard(card) {
+  return serialize(async () => {
+    if (!card || typeof card.id !== 'string' || !card.id) {
+      return { saved: false, reason: 'card must have an id' };
+    }
 
-  const cards = await loadCards();
-  const index = cards.findIndex(c => c.id === card.id);
-  if (index === -1) {
-    return { saved: false, reason: 'card not found' };
-  }
+    const cards = await loadCards();
+    const index = cards.findIndex(c => c.id === card.id);
+    if (index === -1) {
+      return { saved: false, reason: 'card not found' };
+    }
 
-  const next = cards.slice();
-  next[index] = card;
-  await writeCards(next);
-  return { saved: true };
+    const next = cards.slice();
+    next[index] = card;
+    await writeCards(next);
+    return { saved: true };
+  });
 }
 
 /**
@@ -80,12 +96,14 @@ export async function updateCard(card) {
  * @param {string} id
  * @returns {Promise<void>}
  */
-export async function deleteCard(id) {
-  const cards = await loadCards();
-  const next = cards.filter(c => c.id !== id);
-  if (next.length !== cards.length) {
-    await writeCards(next);
-  }
+export function deleteCard(id) {
+  return serialize(async () => {
+    const cards = await loadCards();
+    const next = cards.filter(c => c.id !== id);
+    if (next.length !== cards.length) {
+      await writeCards(next);
+    }
+  });
 }
 
 /**
@@ -94,6 +112,6 @@ export async function deleteCard(id) {
  * @param {object[]} cards
  * @returns {Promise<void>}
  */
-export async function replaceAll(cards) {
-  await writeCards(Array.isArray(cards) ? cards : []);
+export function replaceAll(cards) {
+  return serialize(() => writeCards(Array.isArray(cards) ? cards : []));
 }
