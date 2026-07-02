@@ -20,6 +20,7 @@ const FEATURE_LOADERS = {
   discussions: () => import('./discussion-ui.js'),
   quizCalm: () => import('./quiz-calm-ui.js'),
   feedbackBuffer: () => import('./feedback-buffer-ui.js'),
+  focusSessions: () => import('./focus-sessions-ui.js'),
 };
 
 const loadedModules = new Map();
