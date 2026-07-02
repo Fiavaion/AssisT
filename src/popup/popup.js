@@ -8332,6 +8332,35 @@ class PopupController {
         studyCard.style.display = settings.studySuite === true ? '' : 'none';
       }
 
+      // Reading-level dial for AI summaries/simplification (follows the summaryDial toggle)
+      const { READING_LEVELS, getReadingLevel, setReadingLevel } = await import(
+        '../features/companion/reading-level.js'
+      );
+      const dialRow = document.createElement('div');
+      dialRow.className = 'toggle-control';
+      dialRow.style.marginTop = '8px';
+      const dialLabel = document.createElement('label');
+      dialLabel.className = 'label-text';
+      dialLabel.style.fontSize = '12px';
+      dialLabel.htmlFor = 'companion-reading-level';
+      dialLabel.textContent = 'AI writing level';
+      const dialSelect = document.createElement('select');
+      dialSelect.id = 'companion-reading-level';
+      dialSelect.setAttribute('aria-label', 'Reading level for AI summaries and simplification');
+      for (const level of READING_LEVELS) {
+        const option = document.createElement('option');
+        option.value = level.id;
+        option.textContent = level.label;
+        dialSelect.appendChild(option);
+      }
+      dialSelect.value = await getReadingLevel();
+      dialSelect.addEventListener('change', async () => {
+        await setReadingLevel(dialSelect.value);
+      });
+      dialRow.appendChild(dialLabel);
+      dialRow.appendChild(dialSelect);
+      list.appendChild(dialRow);
+
       console.log('[Popup] Companion section initialized');
     } catch (error) {
       console.error('[Popup] Companion section failed to initialize:', error);

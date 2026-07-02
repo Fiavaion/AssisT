@@ -32,6 +32,7 @@ import {
   setAIStatusBar,
 } from '../shared/ai-feature-client.js';
 import { getProfileAddendum } from '../companion/profile-addendum.js';
+import { getReadingLevelAddendum } from '../companion/reading-level.js';
 
 let simplification_panel = null;
 let simplification_isLoading = false;
@@ -176,8 +177,10 @@ IMPROVED VERSION:`,
   const promptSet = isCloud ? cloudPrompts : localPrompts;
   let prompt = promptSet[level] || promptSet.moderate;
   const profileAddendum = await getProfileAddendum();
-  if (profileAddendum) {
-    prompt = `${profileAddendum.trim()}\n\n${prompt}`;
+  const readingAddendum = await getReadingLevelAddendum();
+  const addenda = `${profileAddendum}${readingAddendum}`.trim();
+  if (addenda) {
+    prompt = `${addenda}\n\n${prompt}`;
   }
   // Cloud: 1200-1500 tokens (API has no sendMessage timeout).
   // Local/WebLLM: 800 tokens — Chrome's sendMessage has a ~30s hard timeout;

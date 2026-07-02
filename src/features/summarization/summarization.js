@@ -31,6 +31,7 @@ import {
   setAIStatusBar,
 } from '../shared/ai-feature-client.js';
 import { getProfileAddendum } from '../companion/profile-addendum.js';
+import { getReadingLevelAddendum } from '../companion/reading-level.js';
 
 let summarization_panel = null;
 let summarization_isLoading = false;
@@ -753,7 +754,8 @@ async function summarization_summarize(text, level = 'brief') {
         'Provide a comprehensive summary with main points and supporting details (5-7 sentences):',
     };
     const profileAddendum = await getProfileAddendum();
-    const prompt = `${levelPrompts[level] || levelPrompts.brief}${profileAddendum}\n\n${text}\n\nSummary:`;
+    const readingAddendum = await getReadingLevelAddendum();
+    const prompt = `${levelPrompts[level] || levelPrompts.brief}${profileAddendum}${readingAddendum}\n\n${text}\n\nSummary:`;
     // Cloud: full budget. Local: cap at 600 — "5-7 sentences" is ~200 tokens;
     // 600 is generous headroom without risking the ~30s Chrome sendMessage window.
     const cloudMax = level === 'detailed' ? 1500 : level === 'moderate' ? 800 : 400;
