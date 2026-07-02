@@ -1,0 +1,421 @@
+/**
+ * Lecture companion UI — mic-based live captions + notes for in-person lectures.
+ *
+ * Fully on-device capture via the Web Speech API (SpeechRecognition). This requests NO new
+ * manifest permission — the microphone prompt is the browser's native getUserMedia dialog,
+ * triggered only when the student presses Start. Tab-audio capture is deliberately out of
+ * scope here (it would need a manifest permission change).
+ *
+ * @module features/companion/lecture-ui
+ */
+
+import { isCompanionEnabled } from './companion-settings.js';
+import {
+  createCompanionCard,
+  companionButton,
+  companionStatusRegion,
+  isCanvasHost,
+} from './companion-ui.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { Z } from '../../utils/z-index.js';
+import { getAIMode, generateWithAI } from '../shared/ai-feature-client.js';
+
+const TOGGLE_ID = 'assist-companion-lecture-toggle';
+const CARD_ID = 'assist-companion-lecture';
+const STORAGE_KEY = 'companionLectureNotes';
+const MAX_SESSIONS = 20;
+const MAX_TRANSCRIPT_CHARS = 8000;
+
+// Module-level session state — a content script runs one instance per page.
+let recognition = null;
+let recording = false;
+let sessionStartedAt = null;
+let transcriptLines = [];
+let statusRegion = null;
+let transcriptEl = null;
+let closeCardFn = null;
+
+function getSpeechRecognitionCtor() {
+  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+}
+
+function formatElapsed(startedAt) {
+  const totalSeconds = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
+  const minutes = Math.floor(totalSeconds / 60)
+    .toString()
+    .padStart(2, '0');
+  const seconds = Math.floor(totalSeconds % 60)
+    .toString()
+    .padStart(2, '0');
+  return `${minutes}:${seconds}`;
+}
+
+function appendTranscriptLine(text) {
+  const trimmed = (text || '').trim();
+  if (!trimmed) {
+    return;
+  }
+  const elapsed = sessionStartedAt ? formatElapsed(sessionStartedAt) : '00:00';
+  transcriptLines.push(`(${elapsed}) ${trimmed}`);
+  if (transcriptEl) {
+    const line = document.createElement('p');
+    line.className = 'assist-companion-lecture__line';
+    line.style.margin = '2px 0';
+    line.textContent = transcriptLines[transcriptLines.length - 1];
+    transcriptEl.appendChild(line);
+    transcriptEl.scrollTop = transcriptEl.scrollHeight;
+  }
+}
+
+function stopRecognition(statusMessage) {
+  recording = false;
+  if (recognition) {
+    // Detach onend first so an intentional stop never triggers the auto-restart branch.
+    recognition.onend = null;
+    try {
+      recognition.stop();
+    } catch {
+      // A stop() on an already-stopped recognizer is harmless — ignore.
+    }
+  }
+  if (statusRegion && statusMessage) {
+    statusRegion.textContent = statusMessage;
+  }
+}
+
+function startRecognition() {
+  if (recording) {
+    return;
+  }
+  const Ctor = getSpeechRecognitionCtor();
+  if (!Ctor) {
+    return;
+  }
+
+  recognition = new Ctor();
+  recognition.continuous = true;
+  recognition.interimResults = true;
+
+  recognition.onresult = event => {
+    for (let i = event.resultIndex; i < event.results.length; i += 1) {
+      const result = event.results[i];
+      if (result && result.isFinal) {
+        appendTranscriptLine(result[0]?.transcript || '');
+      }
+    }
+  };
+
+  recognition.onerror = event => {
+    if (statusRegion) {
+      statusRegion.textContent = `Microphone issue (${event?.error || 'unknown'}) — press Start to try again.`;
+    }
+  };
+
+  recognition.onend = () => {
+    // Browsers end recognition after a period of silence; auto-restart while still recording.
+    if (recording) {
+      try {
+        recognition.start();
+      } catch {
+        // A start-while-starting race is harmless — the browser will settle on its own.
+      }
+    }
+  };
+
+  try {
+    recognition.start();
+    recording = true;
+    sessionStartedAt = sessionStartedAt || Date.now();
+    if (statusRegion) {
+      statusRegion.textContent = 'Listening';
+    }
+  } catch {
+    if (statusRegion) {
+      statusRegion.textContent = "Couldn't start the microphone — try again.";
+    }
+  }
+}
+
+function buildTranscriptRegion() {
+  const div = document.createElement('div');
+  div.className = 'assist-companion-lecture__transcript';
+  div.setAttribute('aria-label', 'Live transcript');
+  div.style.maxHeight = '220px';
+  div.style.overflowY = 'auto';
+  div.style.border = '1px solid #c9d4d2';
+  div.style.borderRadius = '6px';
+  div.style.padding = '6px 8px';
+  div.style.margin = '8px 0';
+  div.style.background = '#ffffff';
+  return div;
+}
+
+function buildNotSupportedMessage() {
+  const p = document.createElement('p');
+  p.textContent =
+    'Live captions need microphone speech recognition, which is not supported in this browser.';
+  return p;
+}
+
+function buildMarkdown(title, startedAt, lines) {
+  const dateStr = new Date(startedAt || Date.now()).toLocaleString();
+  const body = [`# ${title || 'Lecture notes'}`, '', `_${dateStr}_`, ''];
+  for (const line of lines) {
+    body.push(`- ${line}`);
+  }
+  return body.join('\n');
+}
+
+function downloadMarkdownFile(markdown, filename) {
+  const blob = new Blob([markdown], { type: 'text/markdown' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function saveSession() {
+  if (transcriptLines.length === 0) {
+    if (statusRegion) {
+      statusRegion.textContent = 'Nothing to save yet — start listening first.';
+    }
+    return;
+  }
+  const session = {
+    title: document.title || 'Untitled lecture',
+    startedAt: sessionStartedAt || Date.now(),
+    lines: transcriptLines.slice(),
+  };
+  try {
+    const result = await chrome.storage.local.get(STORAGE_KEY);
+    const sessions = Array.isArray(result[STORAGE_KEY]) ? result[STORAGE_KEY].slice() : [];
+    sessions.push(session);
+    while (sessions.length > MAX_SESSIONS) {
+      sessions.shift();
+    }
+    await chrome.storage.local.set({ [STORAGE_KEY]: sessions });
+    if (statusRegion) {
+      statusRegion.textContent = 'Notes saved.';
+    }
+  } catch {
+    if (statusRegion) {
+      statusRegion.textContent = "Couldn't save notes — try again.";
+    }
+  }
+}
+
+function renderStructuredResult(body, text) {
+  body.querySelector('.assist-companion-lecture__structured')?.remove();
+
+  const wrap = document.createElement('div');
+  wrap.className = 'assist-companion-lecture__structured';
+
+  const pre = document.createElement('pre');
+  pre.style.whiteSpace = 'pre-wrap';
+  pre.style.fontFamily = 'inherit';
+  pre.style.fontSize = '13px';
+  pre.textContent = text;
+  wrap.appendChild(pre);
+
+  const downloadBtn = companionButton(
+    '⬇ Download',
+    () => downloadMarkdownFile(text, 'lecture-notes-structured.md'),
+    { secondary: true }
+  );
+  wrap.appendChild(downloadBtn);
+
+  body.appendChild(wrap);
+}
+
+/**
+ * Add the optional "Structure notes" AI button when an AI mode is configured and not off.
+ * A failure never blocks the deterministic transcript/save/download above it.
+ * @param {HTMLElement} buttonsRow
+ * @param {HTMLElement} body
+ */
+async function maybeAddStructureButton(buttonsRow, body) {
+  let modeInfo;
+  try {
+    modeInfo = await getAIMode('lecture');
+  } catch {
+    return;
+  }
+  if (!modeInfo || modeInfo.isOff) {
+    return;
+  }
+
+  const structureBtn = companionButton(
+    '✨ Structure notes',
+    async () => {
+      if (transcriptLines.length === 0) {
+        if (statusRegion) {
+          statusRegion.textContent = 'Nothing to structure yet — start listening first.';
+        }
+        return;
+      }
+      if (statusRegion) {
+        statusRegion.textContent = 'Asking AI to structure the notes…';
+      }
+      try {
+        const transcriptText = transcriptLines.join('\n').slice(0, MAX_TRANSCRIPT_CHARS);
+        const prompt =
+          'Turn this lecture transcript into a Markdown outline: headings for each topic, a bullet ' +
+          'summary under each, and a final "Assignments & dates mentioned" section (or "None mentioned" ' +
+          `if there are none). Transcript:\n\n${transcriptText}`;
+        const { text } = await generateWithAI(prompt, modeInfo, {
+          feature: 'lecture',
+          maxTokens: 800,
+        });
+        renderStructuredResult(body, text);
+        if (statusRegion) {
+          statusRegion.textContent = 'Structured notes ready.';
+        }
+      } catch {
+        if (statusRegion) {
+          statusRegion.textContent =
+            "Couldn't reach AI right now — the transcript above is unaffected.";
+        }
+      }
+    },
+    { secondary: true }
+  );
+  buttonsRow.appendChild(structureBtn);
+}
+
+/**
+ * Build (or replace) the floating lecture-notes card.
+ */
+function openCard() {
+  transcriptLines = [];
+  sessionStartedAt = null;
+  recording = false;
+  transcriptEl = null;
+  statusRegion = null;
+
+  const { root, body, close } = createCompanionCard({
+    id: CARD_ID,
+    title: '🎙️ Lecture notes',
+    floating: true,
+    onClose: () => {
+      stopRecognition();
+      closeCardFn = null;
+    },
+  });
+  closeCardFn = close;
+
+  if (!getSpeechRecognitionCtor()) {
+    body.appendChild(buildNotSupportedMessage());
+    document.body.appendChild(root);
+    return;
+  }
+
+  transcriptEl = buildTranscriptRegion();
+  body.appendChild(transcriptEl);
+
+  const buttonsRow = document.createElement('div');
+  body.appendChild(buttonsRow);
+
+  buttonsRow.appendChild(companionButton('⏺ Start listening', () => startRecognition()));
+  buttonsRow.appendChild(
+    companionButton('⏹ Stop', () => stopRecognition('Paused'), { secondary: true })
+  );
+  buttonsRow.appendChild(
+    companionButton('💾 Save notes', () => saveSession(), { secondary: true })
+  );
+  buttonsRow.appendChild(
+    companionButton(
+      '⬇ Download .md',
+      () =>
+        downloadMarkdownFile(
+          buildMarkdown(document.title, sessionStartedAt, transcriptLines),
+          'lecture-notes.md'
+        ),
+      { secondary: true }
+    )
+  );
+
+  statusRegion = companionStatusRegion(body);
+  statusRegion.textContent = 'Paused';
+
+  document.body.appendChild(root);
+
+  // Additive AI action — fire-and-forget; internally guarded against every failure mode.
+  maybeAddStructureButton(buttonsRow, body);
+}
+
+/**
+ * Toggle the lecture-notes card: opens it when closed, closes it (stopping any active
+ * recognition) when already open.
+ */
+function toggleCard() {
+  if (document.getElementById(CARD_ID)) {
+    if (closeCardFn) {
+      closeCardFn();
+    } else {
+      document.getElementById(CARD_ID)?.remove();
+    }
+    return;
+  }
+  openCard();
+}
+
+function mountToggleButton() {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = TOGGLE_ID;
+  btn.textContent = '🎙️ lecture';
+  btn.setAttribute('aria-label', 'Lecture companion — live captions from your microphone');
+  btn.style.position = 'fixed';
+  btn.style.left = '16px';
+  btn.style.bottom = '16px';
+  btn.style.zIndex = String(Z.CONTROLS);
+  btn.style.border = '1px solid #4e6f78';
+  btn.style.background = '#4e6f78';
+  btn.style.color = '#ffffff';
+  btn.style.borderRadius = '999px';
+  btn.style.padding = '8px 14px';
+  btn.style.fontSize = '13px';
+  btn.style.fontWeight = '600';
+  btn.style.cursor = 'pointer';
+
+  attachAccessibleHandler(btn, 'Lecture companion toggle', toggleCard);
+
+  document.body.appendChild(btn);
+}
+
+/**
+ * Mount the floating "🎙️ lecture" toggle button when the 'lecture' companion feature is
+ * enabled on a Canvas page. Idempotent — a repeat call is a no-op once mounted.
+ * @returns {Promise<void>}
+ */
+export async function init() {
+  let enabled = false;
+  try {
+    enabled = await isCompanionEnabled('lecture');
+  } catch {
+    return;
+  }
+  if (!enabled || !isCanvasHost()) {
+    return;
+  }
+  if (document.getElementById(TOGGLE_ID)) {
+    return;
+  }
+  mountToggleButton();
+}
+
+/**
+ * Stop any active recognition and remove all lecture-companion UI. Idempotent.
+ */
+export function cleanup() {
+  stopRecognition();
+  document.getElementById(TOGGLE_ID)?.remove();
+  document.getElementById(CARD_ID)?.remove();
+  closeCardFn = null;
+  transcriptLines = [];
+  sessionStartedAt = null;
+  statusRegion = null;
+  transcriptEl = null;
+}

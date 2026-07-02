@@ -23,6 +23,7 @@ const FEATURE_LOADERS = {
   focusSessions: () => import('./focus-sessions-ui.js'),
   flashcards: () => import('../flashcards/flashcards-ui.js'),
   authorship: () => import('../authorship/authorship-ui.js'),
+  lecture: () => import('./lecture-ui.js'),
 };
 
 const loadedModules = new Map();
