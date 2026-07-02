@@ -2375,6 +2375,8 @@ class PopupController {
 
       this.setupLocalLLM();
 
+      this.setupCompanionSection();
+
       // Settings link
       this.attachInteractiveHandler(
         document.getElementById('link-settings'),
@@ -8270,6 +8272,63 @@ class PopupController {
     }
     if (durationEl) {
       durationEl.textContent = `${stats.duration || 0}m`;
+    }
+  }
+
+  async setupCompanionSection() {
+    const list = document.getElementById('companion-feature-list');
+    if (!list) {
+      return;
+    }
+
+    try {
+      const { COMPANION_FEATURES, getCompanionSettings, setCompanionEnabled } = await import(
+        '../features/companion/companion-settings.js'
+      );
+      const settings = await getCompanionSettings();
+
+      for (const feature of COMPANION_FEATURES) {
+        const row = document.createElement('div');
+        row.className = 'toggle-control';
+        row.style.marginBottom = '6px';
+
+        const label = document.createElement('label');
+        label.className = 'toggle-label';
+        label.htmlFor = `companion-${feature.key}`;
+
+        const text = document.createElement('span');
+        text.className = 'label-text';
+        text.style.fontSize = '12px';
+        text.textContent = feature.label;
+        text.title = feature.description;
+
+        const toggle = document.createElement('div');
+        toggle.className = 'toggle-switch';
+
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.id = `companion-${feature.key}`;
+        input.setAttribute('role', 'switch');
+        input.setAttribute('aria-label', `${feature.label} — ${feature.description}`);
+        input.checked = settings[feature.key] === true;
+        input.addEventListener('change', async () => {
+          await setCompanionEnabled(feature.key, input.checked);
+        });
+
+        const slider = document.createElement('span');
+        slider.className = 'toggle-slider';
+
+        toggle.appendChild(input);
+        toggle.appendChild(slider);
+        label.appendChild(text);
+        label.appendChild(toggle);
+        row.appendChild(label);
+        list.appendChild(row);
+      }
+
+      console.log('[Popup] Companion section initialized');
+    } catch (error) {
+      console.error('[Popup] Companion section failed to initialize:', error);
     }
   }
 
