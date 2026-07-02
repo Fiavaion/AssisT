@@ -19,8 +19,10 @@ import * as harvard from './harvard.js';
 import * as apa7 from './apa7.js';
 import * as mla9 from './mla9.js';
 import * as chicago17 from './chicago17.js';
+import * as vancouver from './vancouver.js';
+import * as oscola from './oscola.js';
 
-const FORMATTERS = { harvard, apa7, mla9, chicago17 };
+const FORMATTERS = { harvard, apa7, mla9, chicago17, vancouver, oscola };
 
 /** Ordered list for the style-picker dropdown. */
 export const STYLES = Object.freeze([
@@ -28,6 +30,8 @@ export const STYLES = Object.freeze([
   { id: 'apa7', label: 'APA 7th edition' },
   { id: 'mla9', label: 'MLA 9th edition' },
   { id: 'chicago17', label: 'Chicago 17th (author–date)' },
+  { id: 'vancouver', label: 'Vancouver (numeric)' },
+  { id: 'oscola', label: 'OSCOLA (law)' },
 ]);
 
 export const DEFAULT_STYLE = 'harvard';

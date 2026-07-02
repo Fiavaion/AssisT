@@ -76,10 +76,10 @@ describe('createStyleSwitcher() — structure', () => {
     expect(typeof sw.destroy).toBe('function');
   });
 
-  test('renders exactly 4 role="radio" buttons in STYLES order', () => {
+  test('renders exactly 6 role="radio" buttons in STYLES order', () => {
     const { el } = createStyleSwitcher({ citation: CITATION });
     const opts = getOptions(el);
-    expect(opts).toHaveLength(4);
+    expect(opts).toHaveLength(6);
     opts.forEach((btn, i) => {
       expect(btn.getAttribute('data-style')).toBe(STYLES[i].id);
       expect(btn.textContent).toBe(STYLES[i].label);
@@ -185,9 +185,9 @@ describe('createStyleSwitcher() — keyboard navigation', () => {
     expect(onChange).toHaveBeenCalledWith('apa7');
   });
 
-  test('ArrowRight wraps from the last style (chicago17) back to the first (harvard)', () => {
+  test('ArrowRight wraps from the last style (oscola) back to the first (harvard)', () => {
     const onChange = jest.fn();
-    const { el } = createStyleSwitcher({ citation: CITATION, style: 'chicago17', onChange });
+    const { el } = createStyleSwitcher({ citation: CITATION, style: 'oscola', onChange });
     const group = el.querySelector('[role="radiogroup"]');
     fireKeydown(group, 'ArrowRight');
 
@@ -205,14 +205,14 @@ describe('createStyleSwitcher() — keyboard navigation', () => {
     expect(onChange).toHaveBeenCalledWith('harvard');
   });
 
-  test('ArrowLeft wraps from the first style (harvard) to the last (chicago17)', () => {
+  test('ArrowLeft wraps from the first style (harvard) to the last (oscola)', () => {
     const onChange = jest.fn();
     const { el } = createStyleSwitcher({ citation: CITATION, style: 'harvard', onChange });
     const group = el.querySelector('[role="radiogroup"]');
     fireKeydown(group, 'ArrowLeft');
 
-    expect(getOption(el, 'chicago17').getAttribute('aria-checked')).toBe('true');
-    expect(onChange).toHaveBeenCalledWith('chicago17');
+    expect(getOption(el, 'oscola').getAttribute('aria-checked')).toBe('true');
+    expect(onChange).toHaveBeenCalledWith('oscola');
   });
 
   test('ArrowDown behaves the same as ArrowRight', () => {
@@ -245,14 +245,14 @@ describe('createStyleSwitcher() — keyboard navigation', () => {
     expect(onChange).toHaveBeenCalledWith('harvard');
   });
 
-  test('End jumps to the last style (chicago17)', () => {
+  test('End jumps to the last style (oscola)', () => {
     const onChange = jest.fn();
     const { el } = createStyleSwitcher({ citation: CITATION, style: 'harvard', onChange });
     const group = el.querySelector('[role="radiogroup"]');
     fireKeydown(group, 'End');
 
-    expect(getOption(el, 'chicago17').getAttribute('aria-checked')).toBe('true');
-    expect(onChange).toHaveBeenCalledWith('chicago17');
+    expect(getOption(el, 'oscola').getAttribute('aria-checked')).toBe('true');
+    expect(onChange).toHaveBeenCalledWith('oscola');
   });
 
   test('ArrowRight updates preview text correctly', () => {
