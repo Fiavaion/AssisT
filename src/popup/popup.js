@@ -8313,6 +8313,19 @@ class PopupController {
         input.checked = settings[feature.key] === true;
         input.addEventListener('change', async () => {
           await setCompanionEnabled(feature.key, input.checked);
+          // Popup surfaces owned by a toggle follow it live
+          if (feature.key === 'studySuite') {
+            const card = document.getElementById('companion-study-tools');
+            if (card) {
+              card.style.display = input.checked ? '' : 'none';
+            }
+          }
+          if (feature.key === 'summaryDial') {
+            const dial = document.getElementById('companion-reading-level-row');
+            if (dial) {
+              dial.style.display = input.checked ? '' : 'none';
+            }
+          }
         });
 
         const slider = document.createElement('span');
@@ -8337,8 +8350,10 @@ class PopupController {
         '../features/companion/reading-level.js'
       );
       const dialRow = document.createElement('div');
+      dialRow.id = 'companion-reading-level-row';
       dialRow.className = 'toggle-control';
       dialRow.style.marginTop = '8px';
+      dialRow.style.display = settings.summaryDial === true ? '' : 'none';
       const dialLabel = document.createElement('label');
       dialLabel.className = 'label-text';
       dialLabel.style.fontSize = '12px';

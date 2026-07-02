@@ -125,6 +125,19 @@ export function injectCompanionStyles() {
 }
 
 /**
+ * Restack every floating companion card so simultaneously-open cards never cover each other
+ * (SC 2.4.11 Focus Not Obscured): the first sits at the base offset, each further card above it.
+ */
+export function restackFloatingCards() {
+  const cards = document.querySelectorAll('.assist-companion-card--floating');
+  let bottom = 16;
+  for (const card of cards) {
+    card.style.bottom = `${bottom}px`;
+    bottom += (card.offsetHeight || 0) + 12;
+  }
+}
+
+/**
  * Build a companion card. Word+icon in the title (never colour alone); the close button is
  * keyboard-accessible and returns focus to the element focused before the card appeared.
  *
@@ -162,6 +175,9 @@ export function createCompanionCard({ id, title, floating = false, onClose }) {
 
   const close = () => {
     root.remove();
+    if (floating) {
+      restackFloatingCards();
+    }
     if (previousFocus && typeof previousFocus.focus === 'function') {
       previousFocus.focus();
     }
@@ -175,6 +191,11 @@ export function createCompanionCard({ id, title, floating = false, onClose }) {
   header.appendChild(closeBtn);
   root.appendChild(header);
   root.appendChild(body);
+
+  if (floating && typeof requestAnimationFrame === 'function') {
+    // Callers append the card right after creating it; restack once it is in the DOM.
+    requestAnimationFrame(restackFloatingCards);
+  }
 
   return { root, body, close };
 }
