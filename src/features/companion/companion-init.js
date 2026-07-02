@@ -18,6 +18,7 @@ const FEATURE_LOADERS = {
   deadlines: () => import('./deadline-ui.js'),
   announcements: () => import('./announcement-ui.js'),
   discussions: () => import('./discussion-ui.js'),
+  quizCalm: () => import('./quiz-calm-ui.js'),
 };
 
 const loadedModules = new Map();
