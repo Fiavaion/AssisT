@@ -17,6 +17,7 @@ const FEATURE_LOADERS = {
   taskStarter: () => import('./task-starter-ui.js'),
   deadlines: () => import('./deadline-ui.js'),
   announcements: () => import('./announcement-ui.js'),
+  discussions: () => import('./discussion-ui.js'),
 };
 
 const loadedModules = new Map();
