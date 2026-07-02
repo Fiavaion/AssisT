@@ -16,7 +16,7 @@
  *    Aug., Sept., Oct., Nov., Dec.).
  */
 
-import { italic, dateParts, parseAuthor, safe, isHttpUrl } from './shared.js';
+import { italic, dateParts, parseAuthor, safe, isHttpUrl, formatLocator } from './shared.js';
 
 // MLA abbreviated months
 // Index 0 = January … 11 = December
@@ -115,16 +115,18 @@ function accessedClause(citation) {
 
 /**
  * MLA in-text citation: (Family) / (Family and Family) / (Family et al.).
- * Appends page numbers when extra.pages is present.
+ * Appends page numbers when extra.pages is present. When `options.locator` is given,
+ * the quote-specific locator takes precedence over extra.pages and renders MLA-style:
+ * bare number(s), no "p.", no year — e.g. (Smith 24).
  * @param {Object} citation - normalised citation
- * @param {Object} [options]
+ * @param {{locator?: string}} [options] - locator = page/paragraph/timestamp of the quote
  * @returns {string}
  */
 export function formatInText(citation, options = {}) {
-  void options; // html flag has no effect on in-text
   const authors = citation.authors || [];
   const fam = i => parseAuthor(authors[i]).family || safe(authors[i]);
-  const pages = safe(citation.extra && citation.extra.pages);
+  const locator = formatLocator(options.locator);
+  const pages = locator || safe(citation.extra && citation.extra.pages);
   const suffix = pages ? ` ${pages}` : '';
 
   if (authors.length === 0) {

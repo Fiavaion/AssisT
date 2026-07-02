@@ -1179,7 +1179,7 @@ export class CitationManagerPanel {
    * Copy citation to clipboard
    */
   async copyCitation(citation) {
-    const text = this.formatCitation(citation);
+    const text = await this.formatCitation(citation);
 
     try {
       await navigator.clipboard.writeText(text);
@@ -1191,10 +1191,17 @@ export class CitationManagerPanel {
   }
 
   /**
-   * Format citation for clipboard (Harvard style via shared formatter)
+   * Format citation for the clipboard in the student's CHOSEN style (persisted by the library's
+   * style switcher) — the popup must never silently fall back to Harvard for an APA student.
    */
-  formatCitation(citation) {
-    return formatReference(normalizeCitation(citation));
+  async formatCitation(citation) {
+    let style;
+    try {
+      style = (await chrome.storage.local.get('citationStyle')).citationStyle;
+    } catch {
+      style = undefined; // default style applies
+    }
+    return formatReference(normalizeCitation(citation), style);
   }
 
   /**

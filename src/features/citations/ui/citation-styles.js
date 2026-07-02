@@ -192,6 +192,63 @@ export const CITATION_CSS = `
     white-space: normal;
     overflow-wrap: anywhere;
   }
+  /* ── "Check your essay" panel ─────────────────────────────────────────── */
+  .assist-cite-refcheck {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: min(560px, 80vw);
+  }
+  .assist-cite-refcheck__text {
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+  }
+  .assist-cite-refcheck__results {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .assist-cite-refcheck__line {
+    margin: 0;
+    padding: 8px 12px;
+    border-radius: var(--ac-radius-sm);
+    background: var(--ac-surface-sunken);
+  }
+  .assist-cite-refcheck__line--good {
+    border-left: 3px solid #15803d;
+  }
+  .assist-cite-refcheck__line--attention {
+    border-left: 3px solid #b45309;
+  }
+  .assist-cite-refcheck__line--info {
+    border-left: 3px solid var(--ac-border-strong);
+  }
+
+  /* Reading capture: the source's exact words, always visibly flagged as a quote (attribution
+     firewall), plus the student's own one-line note. */
+  .assist-cite-card__quotewrap {
+    margin: 0;
+  }
+  .assist-cite-card__quotelabel {
+    margin: 0 0 2px;
+    color: var(--ac-text-muted);
+    font-size: 12px;
+  }
+  .assist-cite-card__quote {
+    margin: 0;
+    padding: 8px 12px;
+    border-left: 3px solid var(--ac-border-strong);
+    background: var(--ac-surface-sunken);
+    border-radius: 0 var(--ac-radius-sm) var(--ac-radius-sm) 0;
+    overflow-wrap: anywhere;
+  }
+  .assist-cite-card__note {
+    margin: 0;
+    color: var(--ac-text-muted);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
   .assist-cite-card__badges {
     display: flex;
     flex-wrap: wrap;

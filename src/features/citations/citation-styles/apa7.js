@@ -10,7 +10,16 @@
  * DOI rendered as https://doi.org/… link when present.
  */
 
-import { getYear, italic, dateParts, parseAuthor, initials, safe, isHttpUrl } from './shared.js';
+import {
+  getYear,
+  italic,
+  dateParts,
+  parseAuthor,
+  initials,
+  safe,
+  isHttpUrl,
+  formatLocator,
+} from './shared.js';
 
 /**
  * Family + spaced initials, APA 7 style: "Smith, J. M." (single token kept verbatim).
@@ -75,27 +84,28 @@ function doiUrl(doi) {
 
 /**
  * In-text citation: (Smith, 2023) / (Smith & Doe, 2023) / (Smith et al., 2023) / (Anon., n.d.)
+ * With a locator: (Smith, 2023, p. 24) — "p." single page, "pp." range (APA 7 §8.13).
  * @param {Object} citation
- * @param {Object} [options]
+ * @param {{locator?: string}} [options] - locator = page/paragraph/timestamp of the quote
  * @returns {string}
  */
 export function formatInText(citation, options = {}) {
-  // options accepted for interface symmetry; in-text is always plain text
-  void options;
   const year = getYear(citation);
   const authors = citation.authors || [];
   const fam = i => parseAuthor(authors[i]).family || safe(authors[i]);
+  const locator = formatLocator(options.locator, { pageLabels: true });
+  const suffix = locator ? `, ${locator}` : '';
 
   if (authors.length === 0) {
-    return `(Anon., ${year})`;
+    return `(Anon., ${year}${suffix})`;
   }
   if (authors.length === 1) {
-    return `(${fam(0)}, ${year})`;
+    return `(${fam(0)}, ${year}${suffix})`;
   }
   if (authors.length === 2) {
-    return `(${fam(0)} & ${fam(1)}, ${year})`;
+    return `(${fam(0)} & ${fam(1)}, ${year}${suffix})`;
   }
-  return `(${fam(0)} et al., ${year})`;
+  return `(${fam(0)} et al., ${year}${suffix})`;
 }
 
 /**

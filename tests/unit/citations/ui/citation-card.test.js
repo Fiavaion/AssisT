@@ -141,7 +141,7 @@ describe('createCitationCard()', () => {
     const card = createCitationCard(COMPLETE, { onInsert });
     const btns = card.el.querySelectorAll('button');
     expect(btns.length).toBe(1);
-    expect(btns[0].textContent).toBe('Insert');
+    expect(btns[0].textContent).toBe('Copy reference');
     expect(btns[0].classList.contains('assist-cite-btn--primary')).toBe(true);
   });
 
@@ -196,9 +196,67 @@ describe('createCitationCard()', () => {
     const btns = card.el.querySelectorAll('button');
     expect(btns.length).toBe(3);
     const labels = Array.from(btns).map(b => b.textContent);
-    expect(labels).toContain('Insert');
+    expect(labels).toContain('Copy reference');
     expect(labels).toContain('Edit');
     expect(labels).toContain('Remove');
+  });
+
+  // ── Copy in-text / copy quote / reading capture ───────────────────────────
+
+  test('Copy in-text button appears when its callback is provided and fires with the citation', () => {
+    const onCopyInText = jest.fn();
+    const card = createCitationCard(COMPLETE, { onCopyInText });
+    const btn = [...card.el.querySelectorAll('button')].find(b => b.textContent === 'Copy in-text');
+    expect(btn).toBeTruthy();
+    fireMousedown(btn);
+    expect(onCopyInText).toHaveBeenCalledWith(expect.objectContaining({ id: 'abc-123' }));
+  });
+
+  test('Copy quote button appears ONLY when the citation carries a quote', () => {
+    const onCopyQuote = jest.fn();
+    const noQuote = createCitationCard(COMPLETE, { onCopyQuote });
+    expect(
+      [...noQuote.el.querySelectorAll('button')].some(b => /copy quote/i.test(b.textContent))
+    ).toBe(false);
+
+    const withQuote = createCitationCard({ ...COMPLETE, quote: 'Exact words.' }, { onCopyQuote });
+    const btn = [...withQuote.el.querySelectorAll('button')].find(b =>
+      /copy quote/i.test(b.textContent)
+    );
+    expect(btn).toBeTruthy();
+    fireMousedown(btn);
+    expect(onCopyQuote).toHaveBeenCalledWith(expect.objectContaining({ quote: 'Exact words.' }));
+  });
+
+  test('update() toggles the quote button and quote display as the quote appears/disappears', () => {
+    const card = createCitationCard(COMPLETE, { onCopyQuote: jest.fn() });
+    expect(card.el.querySelector('.assist-cite-card__quotewrap').hidden).toBe(true);
+
+    card.update({ ...COMPLETE, quote: 'Exact words.', locator: '24' });
+    const wrap = card.el.querySelector('.assist-cite-card__quotewrap');
+    expect(wrap.hidden).toBe(false);
+    expect(card.el.querySelector('.assist-cite-card__quote').textContent).toBe('Exact words.');
+    expect(card.el.querySelector('.assist-cite-card__quotelabel').textContent).toContain('p. 24');
+    expect(card.el.querySelector('.assist-cite-card__quotelabel').textContent).toMatch(/not yours/i);
+    expect(
+      [...card.el.querySelectorAll('button')].some(b => /copy quote/i.test(b.textContent))
+    ).toBe(true);
+
+    card.update({ ...COMPLETE, quote: '' });
+    expect(card.el.querySelector('.assist-cite-card__quotewrap').hidden).toBe(true);
+    expect(
+      [...card.el.querySelectorAll('button')].some(b => /copy quote/i.test(b.textContent))
+    ).toBe(false);
+  });
+
+  test('the student’s own note is shown when present and hidden when absent', () => {
+    const card = createCitationCard({ ...COMPLETE, notes: 'Backs up my point on memory.' });
+    const note = card.el.querySelector('.assist-cite-card__note');
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toContain('Backs up my point on memory.');
+
+    card.update({ ...COMPLETE, notes: '' });
+    expect(note.hidden).toBe(true);
   });
 
   // ── update() — same el node reference ─────────────────────────────────────

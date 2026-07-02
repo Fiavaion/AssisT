@@ -18,6 +18,9 @@ import {
 import { normalizeCitation } from './citation-types.js';
 import { INDEX_KEY } from './citation-index.js';
 
+/** chrome.storage.local key persisting the chosen citation style across sessions and surfaces. */
+export const STYLE_KEY = 'citationStyle';
+
 /**
  * Create an isolated citation store instance.
  * @returns {Object} store API
@@ -97,6 +100,18 @@ export function createCitationStore() {
     await refresh();
     state.loading = false;
 
+    // Restore the student's chosen citation style — their department's style is a per-course
+    // fact, not a per-session choice; resetting to Harvard each open was silently wrong for
+    // every APA/MLA student.
+    try {
+      const stored = await chrome.storage.local.get(STYLE_KEY);
+      if (typeof stored?.[STYLE_KEY] === 'string' && stored[STYLE_KEY]) {
+        state.style = stored[STYLE_KEY];
+      }
+    } catch {
+      // Storage unavailable — keep the default.
+    }
+
     if (chrome?.storage?.onChanged?.addListener) {
       storageChangedHandler = (changes, area) => {
         if (area === 'local' && changes[INDEX_KEY]) {
@@ -141,6 +156,11 @@ export function createCitationStore() {
   }
   function setStyle(style) {
     state.style = style;
+    try {
+      chrome?.storage?.local?.set?.({ [STYLE_KEY]: style });
+    } catch {
+      // Best-effort persistence — the in-memory state is already correct.
+    }
     emit();
   }
 

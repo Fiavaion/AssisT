@@ -14,7 +14,15 @@
  *   - 2 authors: "(Smith and Doe 2023)"; 3+: "(Smith et al. 2023)"; none: "(Anon. n.d.)"
  */
 
-import { getYear, italic, dateParts, parseAuthor, safe, isHttpUrl } from './shared.js';
+import {
+  getYear,
+  italic,
+  dateParts,
+  parseAuthor,
+  safe,
+  isHttpUrl,
+  formatLocator,
+} from './shared.js';
 
 // ─── Author formatting ────────────────────────────────────────────────────────
 
@@ -210,25 +218,29 @@ function tidy(s) {
 
 /**
  * Chicago 17 author–date in-text citation.
- * Format: (Family Year) — no comma.
+ * Format: (Family Year) — no comma. With a locator: (Family Year, 24) — page numbers
+ * follow a comma with NO "p." (CMOS 17 §15.23); non-numeric locators pass through verbatim.
  * @param {Object} citation - normalised citation
+ * @param {{locator?: string}} [options] - locator = page/paragraph/timestamp of the quote
  * @returns {string}
  */
-export function formatInText(citation) {
+export function formatInText(citation, options = {}) {
   const year = getYear(citation);
   const authors = citation.authors || [];
   const fam = i => parseAuthor(authors[i]).family || safe(authors[i]);
+  const locator = formatLocator(options.locator);
+  const suffix = locator ? `, ${locator}` : '';
 
   if (authors.length === 0) {
-    return `(Anon. ${year})`;
+    return `(Anon. ${year}${suffix})`;
   }
   if (authors.length === 1) {
-    return `(${fam(0)} ${year})`;
+    return `(${fam(0)} ${year}${suffix})`;
   }
   if (authors.length === 2) {
-    return `(${fam(0)} and ${fam(1)} ${year})`;
+    return `(${fam(0)} and ${fam(1)} ${year}${suffix})`;
   }
-  return `(${fam(0)} et al. ${year})`;
+  return `(${fam(0)} et al. ${year}${suffix})`;
 }
 
 /**

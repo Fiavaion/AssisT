@@ -30,6 +30,7 @@ const STEP_RAIL = [
   { id: 'who', label: 'Who' },
   { id: 'when', label: 'When' },
   { id: 'where', label: 'Where' },
+  { id: 'notes', label: 'Notes' },
   { id: 'check', label: 'Check' },
 ];
 
@@ -166,6 +167,36 @@ export function createStepRailWizard(options = {}) {
           label: 'Publisher',
           type: 'text',
           placeholder: 'e.g. Oxford University Press',
+        },
+      ],
+    }),
+    notes: createWizardStep({
+      id: 'notes',
+      legend: 'What did it say?',
+      help: 'Optional — capture the exact words and where they live now, so you never have to hunt for them at a deadline.',
+      draft,
+      onChange: onFieldChange,
+      fields: [
+        {
+          key: 'quote',
+          label: 'The source’s exact words',
+          type: 'textarea',
+          placeholder: 'Paste or type the sentence you might quote.',
+          hint: 'Kept marked as a quote — these are not your words.',
+        },
+        {
+          key: 'locator',
+          label: 'Page or spot',
+          type: 'text',
+          placeholder: 'e.g. 24, pp. 3-4, or 02:15',
+          hint: 'Where in the source — a page, paragraph, or timestamp.',
+        },
+        {
+          key: 'notes',
+          label: 'Why you saved it (your words)',
+          type: 'textarea',
+          placeholder: 'e.g. Backs up my point about rehearsal and memory.',
+          hint: 'Your own words — a safe starting point when you paraphrase.',
         },
       ],
     }),

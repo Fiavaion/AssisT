@@ -47,9 +47,18 @@ export function formatReference(citation, style = DEFAULT_STYLE, options = {}) {
 }
 
 /**
+ * In-text citation for the given style.
+ *
+ * `options.locator` (optional string) pinpoints the quoted passage — a page ("24"),
+ * range ("24-26"), or a pre-labelled locator passed through verbatim ("para. 2",
+ * "chap. 3", "03:12"). Rendering follows each style's rules: APA 7 / Harvard add
+ * "p."/"pp." to bare page numbers ("(Smith, 2023, p. 24)"); Chicago 17 appends bare
+ * numbers after a comma ("(Smith 2023, 24)"); MLA 9 appends with no year and no "p."
+ * ("(Smith 24)"). Absent/empty locator leaves output exactly as before.
+ *
  * @param {Object} citation
  * @param {string} [style]
- * @param {{html?: boolean}} [options]
+ * @param {{html?: boolean, locator?: string}} [options]
  * @returns {string}
  */
 export function formatInText(citation, style = DEFAULT_STYLE, options = {}) {

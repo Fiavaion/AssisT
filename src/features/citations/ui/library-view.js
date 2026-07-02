@@ -27,6 +27,7 @@ import { attachAccessibleHandler } from '../../../utils/event-handlers.js';
 import { injectCitationStyles } from './citation-styles.js';
 import { createCitationList } from './citation-list.js';
 import { createStyleSwitcher } from './style-switcher.js';
+import { showInfoTray } from '../citation-save-tray.js';
 
 // ── Public factory ────────────────────────────────────────────────────────────
 
@@ -47,7 +48,16 @@ import { createStyleSwitcher } from './style-switcher.js';
  * @returns {{ el: HTMLDivElement, destroy: Function }}
  */
 export function createLibraryView(options = {}) {
-  const { store, onEditCitation, onNewCitation, onInsertCitation, sentinel, analyser } = options;
+  const {
+    store,
+    onEditCitation,
+    onNewCitation,
+    onInsertCitation,
+    onCopyInText,
+    onCopyQuote,
+    sentinel,
+    analyser,
+  } = options;
 
   // ── Inject shared stylesheet (idempotent) ─────────────────────────────────
 
@@ -106,11 +116,62 @@ export function createLibraryView(options = {}) {
     onChange: id => store.setStyle(id),
   });
 
+  // Sort control — view-local (presentation order, not stored state).
+  let sortMode = 'newest';
+  const sortLabel = document.createElement('label');
+  sortLabel.className = 'assist-cite-toolbar__sort';
+  const sortText = document.createElement('span');
+  sortText.textContent = 'Sort ';
+  const sortSelect = document.createElement('select');
+  sortSelect.className = 'assist-cite-btn';
+  sortSelect.setAttribute('aria-label', 'Sort citations by');
+  for (const [value, label] of [
+    ['newest', 'Newest first'],
+    ['title', 'Title A–Z'],
+    ['author', 'Author A–Z'],
+    ['year', 'Year (newest)'],
+  ]) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = label;
+    sortSelect.appendChild(opt);
+  }
+  const sortHandler = () => {
+    sortMode = sortSelect.value;
+    render(store.getState());
+  };
+  sortSelect.addEventListener('change', sortHandler);
+  sortLabel.appendChild(sortText);
+  sortLabel.appendChild(sortSelect);
+
   toolbar.appendChild(searchInput);
   toolbar.appendChild(newBtn);
+  toolbar.appendChild(sortLabel);
   toolbar.appendChild(switcher.el);
 
   el.appendChild(toolbar);
+
+  /** Order the visible citations for display. 'newest' preserves store order (createdAt desc). */
+  function sortCitations(citations) {
+    const arr = [...citations];
+    const familyOf = c => {
+      const first = (c.authors && c.authors[0]) || '';
+      // Sort by the trailing word when names are "Given Family"; good enough for display order.
+      return String(first).trim().split(/\s+/).pop().toLowerCase();
+    };
+    const yearOf = c => {
+      const m = String(c.publicationDate || '').match(/\d{4}/);
+      return m ? Number(m[0]) : -Infinity;
+    };
+    if (sortMode === 'title') {
+      arr.sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')));
+    } else if (sortMode === 'author') {
+      arr.sort((a, b) => familyOf(a).localeCompare(familyOf(b)));
+    } else if (sortMode === 'year') {
+      arr.sort((a, b) => yearOf(b) - yearOf(a));
+    }
+    return arr;
+  }
 
   // ── Build the citation list ───────────────────────────────────────────────
 
@@ -123,10 +184,52 @@ export function createLibraryView(options = {}) {
     // AI is unavailable, so the card creates no analyse button.
     analyser,
     onInsert: typeof onInsertCitation === 'function' ? onInsertCitation : undefined,
+    onCopyInText: typeof onCopyInText === 'function' ? onCopyInText : undefined,
+    onCopyQuote: typeof onCopyQuote === 'function' ? onCopyQuote : undefined,
     onEdit: typeof onEditCitation === 'function' ? onEditCitation : undefined,
-    onRemove: c => store.remove(c.id),
+    onRemove: c => removeWithUndo(c),
     emptyMessage: 'No saved citations yet. Capture a source to get started.',
   });
+
+  /**
+   * Remove a citation the undo-first way (SC 3.3.4 — safety net is undo, not a confirm nag):
+   * focus is relocated BEFORE the card is destroyed (never dropped on <body>), the removal is
+   * announced via the tray's live region, and one click/keypress brings the citation back.
+   * @param {Object} citation
+   */
+  async function removeWithUndo(citation) {
+    // The active element is inside the card about to be destroyed — pick its neighbour first.
+    const activeCard =
+      document.activeElement && document.activeElement.closest
+        ? document.activeElement.closest('.assist-cite-card')
+        : null;
+    const fallbackFocus =
+      (activeCard &&
+        ((activeCard.nextElementSibling && activeCard.nextElementSibling.querySelector('button')) ||
+          (activeCard.previousElementSibling &&
+            activeCard.previousElementSibling.querySelector('button')))) ||
+      searchInput;
+
+    const snapshot = { ...citation };
+    await store.remove(citation.id);
+    if (fallbackFocus && typeof fallbackFocus.focus === 'function') {
+      fallbackFocus.focus();
+    }
+    const shortTitle =
+      String(snapshot.title || 'citation').length > 40
+        ? `${String(snapshot.title).slice(0, 40)}…`
+        : String(snapshot.title || 'citation');
+    showInfoTray({
+      message: `Removed “${shortTitle}”`,
+      actionLabel: 'Undo',
+      onAction: () => {
+        // Re-adding restores the record (a fresh id is fine — content is what matters).
+        const { id: _dropped, ...rest } = snapshot;
+        store.add(rest);
+      },
+      duration: 8000,
+    });
+  }
 
   el.appendChild(list.el);
 
@@ -144,10 +247,16 @@ export function createLibraryView(options = {}) {
       el.removeAttribute('aria-busy');
     }
 
-    const visible = store.getVisibleCitations();
+    const visible = sortCitations(store.getVisibleCitations());
 
-    // Update the diffed list and forward the current style so card references reformat.
-    list.setCitations(visible, { style: snapshot.style });
+    // Update the diffed list and forward the current style so card references reformat. The empty
+    // message is search-aware: "no matches" while filtering must never read as "library is empty".
+    list.setCitations(visible, {
+      style: snapshot.style,
+      emptyMessage: snapshot.filter
+        ? `No matches for “${snapshot.filter}”. Clear the search to see all your citations.`
+        : 'No saved citations yet. Capture a source to get started.',
+    });
 
     // Keep the radiogroup in sync when style changed outside this view (programmatic,
     // does NOT fire onChange — no feedback loop).
@@ -184,6 +293,7 @@ export function createLibraryView(options = {}) {
     searchInput.removeEventListener('input', searchInputHandler);
     searchInput.removeEventListener('focus', searchFocusHandler);
     searchInput.removeEventListener('blur', searchBlurHandler);
+    sortSelect.removeEventListener('change', sortHandler);
     newBtnCleanup();
     list.destroy();
     switcher.destroy();

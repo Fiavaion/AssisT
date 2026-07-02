@@ -13,7 +13,8 @@ import { openOverlay } from './citation-overlay.js';
 import { createLibraryView } from './library-view.js';
 import { showCitationWizard } from './citation-wizard-modal.js';
 import { showSuccessToast, showErrorToast } from '../citation-toast.js';
-import { formatReference } from '../citation-styles/index.js';
+import { formatReference, formatInText } from '../citation-styles/index.js';
+import { referenceBlockHtml, inlineHtml, escapeText, copyRich } from '../citation-clipboard.js';
 
 /**
  * Open the citation library overlay.
@@ -43,15 +44,46 @@ export function openCitationLibrary(options = {}) {
       }
     },
     onInsertCitation: async citation => {
-      // "Insert" copies the correctly-formatted reference (current style) to the clipboard so the
-      // student can paste it into their document — the modal sits over the page, so a direct
-      // cursor-insert isn't available here.
+      // Copies the correctly-formatted reference dual-flavour (rich text keeps the italics and
+      // hanging indent; plain text serves bare textareas) — the modal sits over the page, so a
+      // direct cursor-insert isn't available here.
       const style = store.getState().style;
-      try {
-        await navigator.clipboard.writeText(formatReference(citation, style));
-        showSuccessToast('Citation copied — paste it into your work', 2500);
-      } catch {
+      const { ok, rich } = await copyRich({
+        html: referenceBlockHtml(formatReference(citation, style, { html: true })),
+        text: formatReference(citation, style),
+      });
+      if (ok) {
+        showSuccessToast(
+          rich
+            ? 'Reference copied — paste it into your work, formatting included'
+            : 'Reference copied — paste it into your work',
+          2500
+        );
+      } else {
         showErrorToast('Could not copy the citation', 3000);
+      }
+    },
+    onCopyInText: async citation => {
+      const style = store.getState().style;
+      const locator = String(citation.quote || '').trim() ? citation.locator : '';
+      const text = formatInText(citation, style, { locator });
+      const { ok } = await copyRich({ html: inlineHtml(escapeText(text)), text });
+      if (ok) {
+        showSuccessToast(`${text} copied — paste it after your sentence`, 2500);
+      } else {
+        showErrorToast('Could not copy the in-text citation', 3000);
+      }
+    },
+    onCopyQuote: async citation => {
+      // Quote marks + citation + page arrive together, so quoted words never land unmarked.
+      const style = store.getState().style;
+      const quote = String(citation.quote || '').trim();
+      const text = `“${quote}” ${formatInText(citation, style, { locator: citation.locator })}`;
+      const { ok } = await copyRich({ html: inlineHtml(escapeText(text)), text });
+      if (ok) {
+        showSuccessToast('Quote + citation copied — quote marks included', 2500);
+      } else {
+        showErrorToast('Could not copy the quote', 3000);
       }
     },
   });

@@ -53,19 +53,38 @@ describe('openCitationLibrary()', () => {
     expect(dialog.querySelector('.assist-cite-card__title').textContent).toBe('A Library Source');
   });
 
-  test('Insert copies the formatted reference to the clipboard and toasts', async () => {
+  test('Copy reference copies the formatted reference to the clipboard and toasts', async () => {
+    // jsdom has no ClipboardItem, so copyRich takes its plain-text fallback path — which is
+    // exactly the degradation contract we want covered here.
     const writeText = jest.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
 
     openCitationLibrary({ store: fakeStore([CITATION]) });
     const insertBtn = [...document.querySelectorAll('.assist-cite-card__actions button')].find(
-      b => b.textContent === 'Insert'
+      b => b.textContent === 'Copy reference'
     );
     fireMousedown(insertBtn);
+    await Promise.resolve();
     await Promise.resolve();
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(writeText.mock.calls[0][0]).toContain('Library Source'.split(' ')[1]);
     expect(document.querySelector('.citation-toast-success')).toBeTruthy();
+  });
+
+  test('Copy in-text copies the parenthetical citation', async () => {
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+
+    openCitationLibrary({ store: fakeStore([CITATION]) });
+    const btn = [...document.querySelectorAll('.assist-cite-card__actions button')].find(
+      b => b.textContent === 'Copy in-text'
+    );
+    expect(btn).toBeTruthy();
+    fireMousedown(btn);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText.mock.calls[0][0]).toMatch(/^\(.*\)$/);
   });
 
   test('New citation opens the wizard overlay on top', () => {

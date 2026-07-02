@@ -14,7 +14,19 @@ import { createCitationStore } from '../../features/citations/citation-store.js'
 import { createLibraryView } from '../../features/citations/ui/library-view.js';
 import { showCitationWizard } from '../../features/citations/ui/citation-wizard-modal.js';
 import { showSuccessToast, showErrorToast } from '../../features/citations/citation-toast.js';
-import { formatReference } from '../../features/citations/citation-styles/index.js';
+import {
+  formatReference,
+  formatInText,
+  formatBibliography,
+} from '../../features/citations/citation-styles/index.js';
+import {
+  referenceBlockHtml,
+  bibliographyDocumentHtml,
+  inlineHtml,
+  escapeText,
+  copyRich,
+} from '../../features/citations/citation-clipboard.js';
+import { fetchDOIMetadata } from '../../features/citations/crossref-api.js';
 import { injectCitationStyles } from '../../features/citations/ui/citation-styles.js';
 import { exportCitations, importCitations } from '../../features/citations/citation-export.js';
 import { findDuplicateGroups, dedupeCitations } from '../../features/citations/citation-dedupe.js';
@@ -27,7 +39,20 @@ import {
   onInstitutionKeyChanged,
 } from '../../features/institution/institution-resolver.js';
 import { deriveInstitutionPalette } from '../../features/institution/institution-theme.js';
+import { openOverlay } from '../../features/citations/ui/citation-overlay.js';
+import { createReferenceCheckPanel } from '../../features/citations/ui/reference-check-panel.js';
 import { createLibrarySidebar } from './library-sidebar.js';
+
+/**
+ * Pull a DOI out of whatever the student pasted — a bare DOI, a doi.org link, or a sentence
+ * containing one. Trailing punctuation from copy-paste is stripped. Null when nothing DOI-shaped.
+ * @param {string} input
+ * @returns {string|null}
+ */
+function extractDoi(input) {
+  const m = String(input || '').match(/10\.\d{4,9}\/\S+/);
+  return m ? m[0].replace(/[).,;\]'"]+$/, '') : null;
+}
 
 /** Whether AI is switched on (gates the sentinel + analyser, exactly like the overlay). */
 async function aiIsOn() {
@@ -225,6 +250,99 @@ function buildHeader(store, branding) {
   exportLabel.appendChild(exportSelect);
   actions.appendChild(exportLabel);
 
+  // Copy bibliography — the essay payoff: the whole visible list (respecting the active
+  // collection/search), alphabetised, copied with italics + hanging indent for rich editors and
+  // as plain text for bare textareas.
+  const copyBibBtn = document.createElement('button');
+  copyBibBtn.type = 'button';
+  copyBibBtn.className = 'assist-cite-btn';
+  copyBibBtn.textContent = 'Copy bibliography';
+  attachAccessibleHandler(copyBibBtn, 'Copy bibliography', async () => {
+    const visible = store.getVisibleCitations();
+    if (visible.length === 0) {
+      showErrorToast('Nothing to copy yet — save a source first', 3000);
+      return;
+    }
+    const style = store.getState().style;
+    const text = formatBibliography(visible, style);
+    const html = bibliographyDocumentHtml(
+      formatBibliography(visible, style, { html: true }).split('\n\n')
+    );
+    const { ok, rich } = await copyRich({ html, text });
+    if (ok) {
+      showSuccessToast(
+        rich
+          ? `Bibliography copied (${visible.length}) — paste it into your essay, formatting included`
+          : `Bibliography copied (${visible.length}) — paste it into your essay`,
+        3000
+      );
+    } else {
+      showErrorToast('Could not copy the bibliography', 3000);
+    }
+  });
+  actions.appendChild(copyBibBtn);
+
+  // Add by DOI or link — the rescue path when a page can't be scraped (paywalled article, a DOI
+  // from a reading list). Deterministic CrossRef lookup, reviewed in the wizard before saving.
+  const doiForm = document.createElement('form');
+  doiForm.className = 'assist-lib-header__doiform';
+  const doiInput = document.createElement('input');
+  doiInput.type = 'text';
+  doiInput.className = 'assist-cite-toolbar__search';
+  doiInput.setAttribute('aria-label', 'Add a source by DOI or DOI link');
+  doiInput.placeholder = 'Add by DOI, e.g. 10.1000/xyz…';
+  const doiBtn = document.createElement('button');
+  doiBtn.type = 'submit';
+  doiBtn.className = 'assist-cite-btn';
+  doiBtn.textContent = 'Add';
+  doiForm.appendChild(doiInput);
+  doiForm.appendChild(doiBtn);
+  doiForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const doi = extractDoi(doiInput.value);
+    if (!doi) {
+      showErrorToast(
+        'That doesn’t look like a DOI — it starts with 10., e.g. 10.1000/xyz123',
+        4000
+      );
+      return;
+    }
+    doiBtn.disabled = true;
+    doiBtn.textContent = 'Looking up…';
+    try {
+      const metadata = await fetchDOIMetadata(doi);
+      const created = await showCitationWizard({ ...metadata, doi });
+      if (created) {
+        await store.add(created);
+        showSuccessToast('Citation added from its DOI', 2500);
+        doiInput.value = '';
+      }
+    } catch {
+      showErrorToast('Couldn’t find that DOI — check it, or add the source manually', 4000);
+    } finally {
+      doiBtn.disabled = false;
+      doiBtn.textContent = 'Add';
+    }
+  });
+  actions.appendChild(doiForm);
+
+  // Check your essay — the in-text ↔ reference-list mismatch checker (deterministic, on-device).
+  const checkEssayBtn = document.createElement('button');
+  checkEssayBtn.type = 'button';
+  checkEssayBtn.className = 'assist-cite-btn';
+  checkEssayBtn.textContent = 'Check your essay';
+  attachAccessibleHandler(checkEssayBtn, 'Check your essay', () => {
+    const panel = createReferenceCheckPanel({
+      getCitations: () => store.getState().citations,
+    });
+    openOverlay({
+      content: panel.el,
+      label: 'Check your essay against your reference list',
+      onClose: () => panel.destroy(),
+    });
+  });
+  actions.appendChild(checkEssayBtn);
+
   // Dedupe.
   const dedupeBtn = document.createElement('button');
   dedupeBtn.type = 'button';
@@ -307,12 +425,48 @@ async function main() {
       }
     },
     onInsertCitation: async citation => {
-      // On a standalone page, "Insert" copies the formatted reference for pasting into a document.
-      try {
-        await navigator.clipboard.writeText(formatReference(citation, store.getState().style));
-        showSuccessToast('Citation copied — paste it into your work', 2500);
-      } catch {
+      // Copy the reference dual-flavour: rich (italics + hanging indent) for Docs/Word, plain for
+      // bare textareas — the clipboard IS the word-processor integration.
+      const style = store.getState().style;
+      const { ok, rich } = await copyRich({
+        html: referenceBlockHtml(formatReference(citation, style, { html: true })),
+        text: formatReference(citation, style),
+      });
+      if (ok) {
+        showSuccessToast(
+          rich
+            ? 'Reference copied — paste it into your work, formatting included'
+            : 'Reference copied — paste it into your work',
+          2500
+        );
+      } else {
         showErrorToast('Could not copy the citation', 3000);
+      }
+    },
+    onCopyInText: async citation => {
+      // The in-text citation for the sentence being written, with the captured page when there is
+      // a quote on record: (Smith, 2023, p. 24).
+      const style = store.getState().style;
+      const locator = String(citation.quote || '').trim() ? citation.locator : '';
+      const text = formatInText(citation, style, { locator });
+      const { ok } = await copyRich({ html: inlineHtml(escapeText(text)), text });
+      if (ok) {
+        showSuccessToast(`${text} copied — paste it after your sentence`, 2500);
+      } else {
+        showErrorToast('Could not copy the in-text citation', 3000);
+      }
+    },
+    onCopyQuote: async citation => {
+      // The attribution firewall payoff: quote marks + in-text citation + page arrive TOGETHER,
+      // so quoted words can never land in an essay unmarked.
+      const style = store.getState().style;
+      const quote = String(citation.quote || '').trim();
+      const text = `“${quote}” ${formatInText(citation, style, { locator: citation.locator })}`;
+      const { ok } = await copyRich({ html: inlineHtml(escapeText(text)), text });
+      if (ok) {
+        showSuccessToast('Quote + citation copied — quote marks included', 2500);
+      } else {
+        showErrorToast('Could not copy the quote', 3000);
       }
     },
   });

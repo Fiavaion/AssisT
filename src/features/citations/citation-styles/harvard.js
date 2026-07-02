@@ -7,7 +7,16 @@
  * plain text (for clipboard / .txt export).
  */
 
-import { getYear, italic, dateParts, parseAuthor, initials, safe, isHttpUrl } from './shared.js';
+import {
+  getYear,
+  italic,
+  dateParts,
+  parseAuthor,
+  initials,
+  safe,
+  isHttpUrl,
+  formatLocator,
+} from './shared.js';
 
 /**
  * Family + closed-up initials, Harvard style: "Smith, J.M." (single token kept verbatim).
@@ -75,24 +84,28 @@ function socialPlatform(url) {
 
 /**
  * In-text citation: (Smith, 2023) / (Smith and Doe, 2023) / (Smith et al., 2023) / (Anon., n.d.)
+ * With a locator: (Smith, 2023, p. 24) — "p." single page, "pp." range (Cite Them Right).
  * @param {Object} citation
+ * @param {{locator?: string}} [options] - locator = page/paragraph/timestamp of the quote
  * @returns {string}
  */
-export function formatInText(citation) {
+export function formatInText(citation, options = {}) {
   const year = getYear(citation);
   const authors = citation.authors || [];
   const fam = i => parseAuthor(authors[i]).family || safe(authors[i]);
+  const locator = formatLocator(options.locator, { pageLabels: true });
+  const suffix = locator ? `, ${locator}` : '';
 
   if (authors.length === 0) {
-    return `(Anon., ${year})`;
+    return `(Anon., ${year}${suffix})`;
   }
   if (authors.length === 1) {
-    return `(${fam(0)}, ${year})`;
+    return `(${fam(0)}, ${year}${suffix})`;
   }
   if (authors.length === 2) {
-    return `(${fam(0)} and ${fam(1)}, ${year})`;
+    return `(${fam(0)} and ${fam(1)}, ${year}${suffix})`;
   }
-  return `(${fam(0)} et al., ${year})`;
+  return `(${fam(0)} et al., ${year}${suffix})`;
 }
 
 /**

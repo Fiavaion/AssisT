@@ -135,9 +135,10 @@ export async function saveCitationFromCurrentPage(selectedText = '', options = {
       citationData = mergeMetadata(metadata, window.location.href);
     }
 
-    // Pre-fill notes with selected text as excerpt
+    // Keep the highlighted text as the source's exact words — a first-class quote, not a note,
+    // so it stays visibly "not your words" all the way to insertion (attribution firewall).
     if (selectedText && selectedText.trim()) {
-      citationData.notes = `Excerpt: "${selectedText.trim()}"`;
+      citationData.quote = selectedText.trim();
     }
 
     // Enrich with DOI if available
@@ -280,7 +281,7 @@ function draftToPrefill(draft) {
   const prefill = { url: draft.url || '', title: draft.title || '' };
   const quote = draft.quotedText || draft.paragraph || '';
   if (quote) {
-    prefill.notes = `Excerpt: "${String(quote).trim()}"`;
+    prefill.quote = String(quote).trim();
   }
   return prefill;
 }

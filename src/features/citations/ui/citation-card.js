@@ -19,7 +19,7 @@
 import { normalizeCitation, TYPE_LABELS } from '../citation-types.js';
 import { formatReference } from '../citation-styles/index.js';
 import { assessCitation } from '../reassurance-engine.js';
-import { parseAuthor } from '../citation-styles/shared.js';
+import { parseAuthor, formatLocator } from '../citation-styles/shared.js';
 import { extractYear } from '../citation-model.js';
 import { attachAccessibleHandler } from '../../../utils/event-handlers.js';
 import { createClaimSentinelBadge } from './claim-sentinel-badge.js';
@@ -194,6 +194,51 @@ export function createCitationCard(citation, options = {}) {
   refEl.className = 'assist-cite-card__reference';
   refEl.textContent = formatReference(c, opts.style);
   el.appendChild(refEl);
+
+  // ── Reading capture: the source's words + the student's own note ────────────
+  // The quote stays visibly flagged as "not your words" from capture to insertion (attribution
+  // firewall); the note answers "why did I save this?" — the working-memory prosthetic. Both are
+  // hidden (not removed) when empty so update() can toggle them cheaply.
+  const quoteWrap = document.createElement('figure');
+  quoteWrap.className = 'assist-cite-card__quotewrap';
+
+  const quoteLabel = document.createElement('figcaption');
+  quoteLabel.className = 'assist-cite-card__quotelabel';
+  quoteWrap.appendChild(quoteLabel);
+
+  const quoteEl = document.createElement('blockquote');
+  quoteEl.className = 'assist-cite-card__quote';
+  quoteWrap.appendChild(quoteEl);
+  el.appendChild(quoteWrap);
+
+  const noteEl = document.createElement('p');
+  noteEl.className = 'assist-cite-card__note';
+  el.appendChild(noteEl);
+
+  /** Sync the quote figure + note line from the current citation. */
+  function syncReadingCapture() {
+    const quote = String(c.quote || '').trim();
+    const locator = String(c.locator || '').trim();
+    if (quote) {
+      quoteLabel.textContent = locator
+        ? `The source’s words (${formatLocator(locator, { pageLabels: true })}) — not yours:`
+        : 'The source’s words — not yours:';
+      quoteEl.textContent = quote;
+      quoteWrap.hidden = false;
+    } else {
+      quoteWrap.hidden = true;
+      quoteEl.textContent = '';
+    }
+    const note = String(c.notes || '').trim();
+    if (note) {
+      noteEl.textContent = `Your note: ${note}`;
+      noteEl.hidden = false;
+    } else {
+      noteEl.hidden = true;
+      noteEl.textContent = '';
+    }
+  }
+  syncReadingCapture();
 
   // Badges row — reassurance chip + optional AI Claim Sentinel badge
   const badgesEl = document.createElement('div');
@@ -391,26 +436,76 @@ export function createCitationCard(citation, options = {}) {
   const actionsEl = document.createElement('div');
   actionsEl.className = 'assist-cite-card__actions';
 
-  /** Track button elements and their cleanups so update() can rewire them. */
-  const buttons = {
-    insert: null,
-    edit: null,
-    remove: null,
-  };
+  /**
+   * Card action definitions. `present(c, opts)` decides whether the button should exist for the
+   * current citation + options — copy-quote only makes sense when there IS a captured quote.
+   * Order here is DOM order.
+   */
+  const BUTTON_DEFS = [
+    {
+      key: 'insert',
+      label: 'Copy reference',
+      classes: ['assist-cite-btn--primary'],
+      present: o => !!o.onInsert,
+    },
+    {
+      key: 'copyInText',
+      label: 'Copy in-text',
+      classes: [],
+      present: o => !!o.onCopyInText,
+    },
+    {
+      key: 'copyQuote',
+      label: 'Copy quote + citation',
+      classes: [],
+      present: (o, cit) => !!o.onCopyQuote && !!String(cit.quote || '').trim(),
+    },
+    { key: 'edit', label: 'Edit', classes: [], present: o => !!o.onEdit },
+    {
+      key: 'remove',
+      label: 'Remove',
+      classes: ['assist-cite-btn--ghost'],
+      present: o => !!o.onRemove,
+    },
+  ];
 
-  function mountButton(key, label, extraClasses) {
-    const cb = opts[`on${key.charAt(0).toUpperCase() + key.slice(1)}`];
-    if (!cb) {
-      return;
-    }
-    const { el: btnEl, cleanup } = makeButton(label, extraClasses, cb, citationRef);
-    buttons[key] = { el: btnEl, cleanup };
-    actionsEl.appendChild(btnEl);
+  /** Track button elements and their cleanups so update() can rewire them. */
+  const buttons = {};
+
+  function callbackFor(key) {
+    return opts[`on${key.charAt(0).toUpperCase() + key.slice(1)}`];
   }
 
-  mountButton('insert', 'Insert', ['assist-cite-btn--primary']);
-  mountButton('edit', 'Edit', []);
-  mountButton('remove', 'Remove', ['assist-cite-btn--ghost']);
+  /** Mount, remove, or rewire each defined button to match the current citation + options. */
+  function syncButtons() {
+    for (const def of BUTTON_DEFS) {
+      const shouldExist = def.present(opts, c);
+      const cb = callbackFor(def.key);
+      const existing = buttons[def.key];
+
+      if (!shouldExist && existing) {
+        existing.cleanup();
+        existing.el.remove();
+        buttons[def.key] = null;
+      } else if (shouldExist && !existing) {
+        const { el: btnEl, cleanup } = makeButton(def.label, def.classes, cb, citationRef);
+        buttons[def.key] = { el: btnEl, cleanup };
+        // Keep DOM order stable: insert before the first later-defined button already mounted.
+        const laterMounted = BUTTON_DEFS.slice(BUTTON_DEFS.indexOf(def) + 1)
+          .map(d => buttons[d.key])
+          .find(Boolean);
+        actionsEl.insertBefore(btnEl, laterMounted ? laterMounted.el : null);
+      } else if (shouldExist && existing) {
+        existing.cleanup();
+        const cleanup = attachAccessibleHandler(existing.el, def.label, () =>
+          cb(citationRef.current)
+        );
+        buttons[def.key] = { el: existing.el, cleanup };
+      }
+    }
+  }
+
+  syncButtons();
 
   // "Analyse with AI" — only when an analyser is injected. Sits with the other actions; its result
   // lands in the analysis panel above. cb ignores its arg and reads the live citation via closure.
@@ -447,6 +542,7 @@ export function createCitationCard(citation, options = {}) {
     titleEl.textContent = c.title || '';
     metaEl.textContent = buildMeta(c);
     refEl.textContent = formatReference(c, opts.style);
+    syncReadingCapture();
 
     // Patch the reassurance chip in place.
     const next = assessCitation(c);
@@ -467,35 +563,9 @@ export function createCitationCard(citation, options = {}) {
       clearAnalysis();
     }
 
-    // Rewire any buttons whose callbacks changed.
-    for (const [key, label, extraClasses] of [
-      ['insert', 'Insert', ['assist-cite-btn--primary']],
-      ['edit', 'Edit', []],
-      ['remove', 'Remove', ['assist-cite-btn--ghost']],
-    ]) {
-      const cbKey = `on${key.charAt(0).toUpperCase() + key.slice(1)}`;
-      const newCb = opts[cbKey];
-      const existing = buttons[key];
-
-      if (!newCb && existing) {
-        // Callback removed — clean up and remove button.
-        existing.cleanup();
-        existing.el.remove();
-        buttons[key] = null;
-      } else if (newCb && !existing) {
-        // Callback added — mount a new button.
-        const { el: btnEl, cleanup } = makeButton(label, extraClasses, newCb, citationRef);
-        buttons[key] = { el: btnEl, cleanup };
-        actionsEl.appendChild(btnEl);
-      } else if (newCb && existing) {
-        // Callback may have changed reference — rewire by replacing the handler.
-        existing.cleanup();
-        const cleanup = attachAccessibleHandler(existing.el, label, () =>
-          newCb(citationRef.current)
-        );
-        buttons[key] = { el: existing.el, cleanup };
-      }
-    }
+    // Mount/remove/rewire buttons to match the new citation + options (e.g. a quote appearing
+    // makes "Copy quote + citation" appear; a removed callback removes its button).
+    syncButtons();
   }
 
   // ── destroy() ──────────────────────────────────────────────────────────────
@@ -504,10 +574,10 @@ export function createCitationCard(citation, options = {}) {
    * Remove all event handlers and detach el from its parent.
    */
   function destroy() {
-    for (const key of ['insert', 'edit', 'remove']) {
-      if (buttons[key]) {
-        buttons[key].cleanup();
-        buttons[key] = null;
+    for (const def of BUTTON_DEFS) {
+      if (buttons[def.key]) {
+        buttons[def.key].cleanup();
+        buttons[def.key] = null;
       }
     }
     if (analyseCleanup) {

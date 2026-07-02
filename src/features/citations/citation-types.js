@@ -330,6 +330,12 @@ export function normalizeCitation(c) {
     accessDate: c.accessDate || '',
     doi: c.doi || '',
     notes: c.notes || '',
+    // Grade-protection fields (non-indexed — no schema migration needed):
+    // quote = the source's exact words captured at read time (kept visibly "not your words");
+    // locator = where it lives (page, paragraph, timestamp) so a quoted in-text citation can
+    // carry "(Author, Year, p. X)" — the attribution details markers penalise hardest.
+    quote: typeof c.quote === 'string' ? c.quote : '',
+    locator: typeof c.locator === 'string' ? c.locator.trim() : '',
     createdAt,
   };
 }

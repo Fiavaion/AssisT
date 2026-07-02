@@ -140,6 +140,15 @@ body .assist-cite-root {
 .assist-lib-header__brandtext {
   line-height: 1.2;
 }
+.assist-lib-header__doiform {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.assist-lib-header__doiform input {
+  width: 210px;
+  min-width: 0;
+}
 .assist-lib-header__brandtitle {
   margin: 0;
   font-family: var(--lib-display);

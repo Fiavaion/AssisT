@@ -115,6 +115,38 @@ export function isHttpUrl(url) {
 }
 
 /**
+ * Normalise an in-text locator (page number, range, paragraph, chapter, timestamp).
+ *
+ * Rules:
+ *   - trims; empty/absent input → ''
+ *   - a bare number ("24") or numeric range ("24-26", "24–26") is a page locator:
+ *     with `pageLabels: true` it gains "p. " / "pp. " (dash kept as the user typed it);
+ *     otherwise it stays bare (Chicago/MLA convention)
+ *   - anything already carrying a label ("p. 24", "para. 2", "chap. 3", "03:12")
+ *     passes through verbatim
+ *   - never throws
+ *
+ * @param {*} locator - raw user-supplied locator
+ * @param {{pageLabels?: boolean}} [opts]
+ * @returns {string}
+ */
+export function formatLocator(locator, opts = {}) {
+  const value = safe(locator).trim();
+  if (!value) {
+    return '';
+  }
+  if (opts.pageLabels === true) {
+    if (/^\d+$/.test(value)) {
+      return `p. ${value}`;
+    }
+    if (/^\d+\s*[-–—]\s*\d+$/.test(value)) {
+      return `pp. ${value}`;
+    }
+  }
+  return value;
+}
+
+/**
  * Sort key for alphabetical bibliographies: first author family (or 'anon') + year.
  * @param {Object} citation - normalised citation
  * @returns {string}

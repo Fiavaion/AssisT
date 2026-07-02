@@ -183,7 +183,23 @@ function mount(tray, duration) {
   requestAnimationFrame(() => tray.classList.add('show'));
   activeTray = tray;
   if (duration > 0) {
-    activeTimer = setTimeout(() => clearActive(), duration);
+    // SC 2.2.1: the tray's Undo/Fix actions are time-limited, so the timer PAUSES while the
+    // pointer is over the tray or keyboard focus is inside it, and restarts (full duration) on
+    // leave — a keyboard or switch user can take as long as they need.
+    const start = () => {
+      clearTimeout(activeTimer);
+      activeTimer = setTimeout(() => clearActive(), duration);
+    };
+    const pause = () => clearTimeout(activeTimer);
+    tray.addEventListener('mouseenter', pause);
+    tray.addEventListener('focusin', pause);
+    tray.addEventListener('mouseleave', start);
+    tray.addEventListener('focusout', e => {
+      if (!tray.contains(e.relatedTarget)) {
+        start();
+      }
+    });
+    start();
   }
 }
 
@@ -208,7 +224,7 @@ export function showSaveTray(opts = {}) {
     onUndo,
     onEdit,
     editLabel = 'Edit',
-    duration = 6000,
+    duration = 8000,
   } = opts;
   clearActive();
   const { tray, textWrap, actions, iconEl } = buildShell(LEVEL_ICON[level] || '✓');
