@@ -14,12 +14,12 @@ jest.mock('../../../src/features/companion/companion-ui.js', () => {
   const actual = jest.requireActual('../../../src/features/companion/companion-ui.js');
   return {
     ...actual,
-    isCanvasHost: jest.fn(),
+    isLmsHost: jest.fn(),
   };
 });
 
 import { isCompanionEnabled } from '../../../src/features/companion/companion-settings.js';
-import { isCanvasHost } from '../../../src/features/companion/companion-ui.js';
+import { isLmsHost } from '../../../src/features/companion/companion-ui.js';
 import { init, cleanup, createCardFromSelection } from '../../../src/features/flashcards/flashcards-ui.js';
 import { STORE_KEY, saveCard } from '../../../src/features/flashcards/flashcards-store.js';
 import { createCard, SOURCE_TYPES } from '../../../src/features/flashcards/card-model.js';
@@ -62,7 +62,7 @@ beforeEach(() => {
   });
 
   isCompanionEnabled.mockResolvedValue(true);
-  isCanvasHost.mockReturnValue(true);
+  isLmsHost.mockReturnValue(true);
 });
 
 afterEach(() => {
@@ -93,7 +93,7 @@ describe('init — gating', () => {
   });
 
   test('renders nothing off a Canvas host', async () => {
-    isCanvasHost.mockReturnValue(false);
+    isLmsHost.mockReturnValue(false);
     const now = Date.now();
     store[STORE_KEY] = [makeDueCard('a', now)];
 

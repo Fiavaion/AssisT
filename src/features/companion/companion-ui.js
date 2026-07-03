@@ -251,6 +251,14 @@ const path = () => location.pathname;
 export const isCanvasHost = () =>
   /(\.|^)instructure\.com$/.test(host()) || /(\.|^)canvas\.[^.]+$/.test(host());
 
+/** Any LMS host the extension injects into by default — not Canvas-specific. */
+export const isLmsHost = () =>
+  isCanvasHost() ||
+  /(\.|^)moodle\.org$/.test(host()) ||
+  /(\.|^)moodlecloud\.com$/.test(host()) ||
+  host() === 'classroom.google.com' ||
+  host() === 'docs.google.com';
+
 export const isCanvasAssignmentPage = () =>
   isCanvasHost() && /\/courses\/\d+\/assignments\/\d+/.test(path());
 

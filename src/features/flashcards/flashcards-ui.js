@@ -17,7 +17,7 @@ import {
   createCompanionCard,
   companionButton,
   companionStatusRegion,
-  isCanvasHost,
+  isLmsHost,
 } from '../companion/companion-ui.js';
 import { isCompanionEnabled } from '../companion/companion-settings.js';
 
@@ -45,7 +45,7 @@ export async function init() {
   }
 
   const enabled = await isCompanionEnabled('flashcards');
-  if (!enabled || !isCanvasHost()) {
+  if (!enabled || !isLmsHost()) {
     return;
   }
 

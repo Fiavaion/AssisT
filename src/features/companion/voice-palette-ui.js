@@ -11,7 +11,7 @@
 
 import { parseCommand, COMMAND_HELP } from './voice-commands.js';
 import { isCompanionEnabled } from './companion-settings.js';
-import { createCompanionCard, isCanvasDashboard, isCanvasAssignmentPage } from './companion-ui.js';
+import { createCompanionCard } from './companion-ui.js';
 import { showToast } from '../../content/utils/dom-utils.js';
 
 const HELP_CARD_ID = 'assist-companion-voice-help';
@@ -98,23 +98,13 @@ async function execute(command) {
         showToast('The citation library is not available on this page');
       }
       return;
+    // 'whats-due' and 'start-focus' belong to the Canvas companion surfaces parked on
+    // feature/canvas-companion-parked — until that lands, point at what exists today.
     case 'whats-due':
-      if (isCanvasDashboard()) {
-        const deadlineUi = await import('./deadline-ui.js');
-        await deadlineUi.init();
-        showToast('Here is what is coming up');
-      } else {
-        showToast('Open your Canvas dashboard and I can show what is due');
-      }
+      showToast('Check your course dashboard for due dates — a spoken answer is coming');
       return;
     case 'start-focus':
-      if (isCanvasAssignmentPage()) {
-        const focusUi = await import('./focus-sessions-ui.js');
-        await focusUi.init();
-        showToast('Focus card is ready — pick a length');
-      } else {
-        showToast('Open the assignment you want to focus on first');
-      }
+      showToast('Use the Pomodoro timer in the AssisT popup for a focus session');
       return;
     case 'summarize':
       if (!callFeature('summarization', ['start', 'open', 'run', 'show', 'summarize', 'toggle'])) {

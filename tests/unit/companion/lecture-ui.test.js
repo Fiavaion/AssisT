@@ -16,11 +16,11 @@ jest.mock('../../../src/features/companion/companion-settings.js', () => ({
 
 jest.mock('../../../src/features/companion/companion-ui.js', () => ({
   ...jest.requireActual('../../../src/features/companion/companion-ui.js'),
-  isCanvasHost: jest.fn(),
+  isLmsHost: jest.fn(),
 }));
 
 const { isCompanionEnabled } = require('../../../src/features/companion/companion-settings.js');
-const { isCanvasHost } = require('../../../src/features/companion/companion-ui.js');
+const { isLmsHost } = require('../../../src/features/companion/companion-ui.js');
 const lectureUi = require('../../../src/features/companion/lecture-ui.js');
 
 const TOGGLE_ID = 'assist-companion-lecture-toggle';
@@ -61,7 +61,7 @@ beforeEach(() => {
   window.SpeechRecognition = FakeSpeechRecognition;
   delete window.webkitSpeechRecognition;
   isCompanionEnabled.mockResolvedValue(true);
-  isCanvasHost.mockReturnValue(true);
+  isLmsHost.mockReturnValue(true);
   chrome.storage.local.get.mockResolvedValue({});
   chrome.storage.local.set.mockResolvedValue(undefined);
   document.body.innerHTML = '';

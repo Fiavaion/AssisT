@@ -6,11 +6,11 @@ jest.mock('../../../src/features/companion/companion-settings.js', () => ({
 }));
 jest.mock('../../../src/features/companion/companion-ui.js', () => ({
   ...jest.requireActual('../../../src/features/companion/companion-ui.js'),
-  isCanvasHost: jest.fn(() => true),
+  isLmsHost: jest.fn(() => true),
 }));
 
 import { isCompanionEnabled } from '../../../src/features/companion/companion-settings.js';
-import { isCanvasHost } from '../../../src/features/companion/companion-ui.js';
+import { isLmsHost } from '../../../src/features/companion/companion-ui.js';
 import { init, cleanup } from '../../../src/features/companion/study-suite-ui.js';
 
 let store;
@@ -19,7 +19,7 @@ beforeEach(() => {
   store = {};
   document.body.innerHTML = '';
   isCompanionEnabled.mockResolvedValue(true);
-  isCanvasHost.mockReturnValue(true);
+  isLmsHost.mockReturnValue(true);
   chrome.storage.local.get.mockImplementation(async key => {
     return key in store ? { [key]: store[key] } : {};
   });

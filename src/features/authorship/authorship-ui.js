@@ -17,7 +17,7 @@ import {
   createCompanionCard,
   companionButton,
   companionStatusRegion,
-  isCanvasHost,
+  isLmsHost,
 } from '../companion/companion-ui.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { Z } from '../../utils/z-index.js';
@@ -252,7 +252,7 @@ export async function init() {
   }
 
   const enabled = await isCompanionEnabled('authorship');
-  if (!enabled || !isCanvasHost()) {
+  if (!enabled || !isLmsHost()) {
     return;
   }
 

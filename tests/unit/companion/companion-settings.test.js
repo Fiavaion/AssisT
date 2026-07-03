@@ -25,14 +25,25 @@ beforeEach(() => {
 });
 
 describe('COMPANION_FEATURES', () => {
-  test('covers all 20 features with unique keys and numbers', () => {
-    expect(COMPANION_FEATURES).toHaveLength(20);
+  test('covers the ten platform-neutral features with unique keys and numbers', () => {
+    // The ten Canvas-specific features are parked on feature/canvas-companion-parked.
+    expect(COMPANION_FEATURES).toHaveLength(10);
     const keys = COMPANION_FEATURES.map(f => f.key);
     const nums = COMPANION_FEATURES.map(f => f.num);
-    expect(new Set(keys).size).toBe(20);
-    expect(new Set(nums).size).toBe(20);
-    expect(Math.min(...nums)).toBe(1);
-    expect(Math.max(...nums)).toBe(20);
+    expect(new Set(keys).size).toBe(10);
+    expect(new Set(nums).size).toBe(10);
+    expect(keys).toEqual([
+      'studySuite',
+      'personalisedAi',
+      'mathReadAloud',
+      'stuckReader',
+      'authorship',
+      'flashcards',
+      'summaryDial',
+      'lecture',
+      'newStyles',
+      'voiceCommands',
+    ]);
   });
 
   test('every feature has a label and description', () => {
@@ -54,9 +65,9 @@ describe('getCompanionSettings', () => {
   });
 
   test('merges stored overrides over the defaults', async () => {
-    store[COMPANION_STORAGE_KEY] = { taskStarter: false };
+    store[COMPANION_STORAGE_KEY] = { lecture: false };
     const settings = await getCompanionSettings();
-    expect(settings.taskStarter).toBe(false);
+    expect(settings.lecture).toBe(false);
     expect(settings.flashcards).toBe(true);
   });
 });
@@ -71,10 +82,10 @@ describe('isCompanionEnabled / setCompanionEnabled', () => {
   });
 
   test('setting one feature does not disturb another stored override', async () => {
-    await setCompanionEnabled('quizCalm', false);
-    await setCompanionEnabled('deadlines', false);
-    await expect(isCompanionEnabled('quizCalm')).resolves.toBe(false);
-    await expect(isCompanionEnabled('deadlines')).resolves.toBe(false);
+    await setCompanionEnabled('flashcards', false);
+    await setCompanionEnabled('lecture', false);
+    await expect(isCompanionEnabled('flashcards')).resolves.toBe(false);
+    await expect(isCompanionEnabled('lecture')).resolves.toBe(false);
   });
 
   test('unknown keys read as disabled and refuse writes', async () => {

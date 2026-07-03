@@ -37,64 +37,10 @@ export const COMPANION_FEATURES = [
     description: 'A gentle offer of help when the same passage keeps getting reread',
   },
   {
-    num: 5,
-    key: 'quizCalm',
-    label: 'Quiz calm mode',
-    description: 'Gentle pacing and a breathing pause during quizzes — no panic timers',
-  },
-  {
     num: 6,
     key: 'authorship',
     label: 'Authorship Shield',
     description: 'A private, local writing history you can export if your work is questioned',
-  },
-  {
-    num: 7,
-    key: 'preSubmit',
-    label: 'Pre-submit check',
-    description: 'A calm checklist before you press Submit',
-  },
-  {
-    num: 8,
-    key: 'rubric',
-    label: 'Rubric translator',
-    description: 'Rubrics become a plain-language checklist',
-  },
-  {
-    num: 9,
-    key: 'feedbackBuffer',
-    label: 'Feedback buffer',
-    description: 'Open feedback when you are ready, with a plain-language reframe',
-  },
-  {
-    num: 10,
-    key: 'taskStarter',
-    label: 'Start here',
-    description: 'Three tiny first steps and a five-minute timer on any assignment',
-  },
-  {
-    num: 11,
-    key: 'deadlines',
-    label: 'Deadline companion',
-    description: 'Visual time-left strips and a calm "what next" — no shame states',
-  },
-  {
-    num: 12,
-    key: 'announcements',
-    label: 'Announcement triage',
-    description: 'Announcements tagged: action needed, deadline change, or FYI',
-  },
-  {
-    num: 13,
-    key: 'discussions',
-    label: 'Discussion reader',
-    description: 'Readable linear threads with reply starters',
-  },
-  {
-    num: 14,
-    key: 'focusSessions',
-    label: 'Focus sessions',
-    description: 'Start a focus session right on the assignment page',
   },
   {
     num: 15,
@@ -107,12 +53,6 @@ export const COMPANION_FEATURES = [
     key: 'summaryDial',
     label: 'Summary reading level',
     description: 'A reading-level dial for AI summaries and simplification',
-  },
-  {
-    num: 17,
-    key: 'quizStudyPath',
-    label: 'Quiz study path',
-    description: 'Turn a quiz into a revision plan',
   },
   {
     num: 18,
@@ -131,9 +71,11 @@ export const COMPANION_FEATURES = [
     num: 20,
     key: 'voiceCommands',
     label: 'Voice commands',
-    description: 'Hands-free control: "read this page", "what\'s due", "save citation"',
+    description: 'Hands-free control: "read this page", "save citation", "open my library"',
   },
 ];
+// The ten Canvas-specific features (nums 5, 7-14, 17) are parked on
+// feature/canvas-companion-parked pending the NLnet lms-adapter scope decision.
 
 const KNOWN_KEYS = new Set(COMPANION_FEATURES.map(f => f.key));
 

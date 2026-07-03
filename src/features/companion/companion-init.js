@@ -12,22 +12,15 @@
 import { getCompanionSettings } from './companion-settings.js';
 
 const FEATURE_LOADERS = {
-  // One line per feature, added by that feature's [C20-##] commit:
+  // One line per feature, added by that feature's [C20-##] commit. The Canvas-specific surfaces
+  // (rubric, deadlines, discussions, quiz, feedback, task-starter, focus, announcements,
+  // pre-submit, quiz study path) are parked on feature/canvas-companion-parked pending the
+  // NLnet-scope decision — only platform-neutral features load here.
   studySuite: () => import('./study-suite-ui.js'),
-  taskStarter: () => import('./task-starter-ui.js'),
-  deadlines: () => import('./deadline-ui.js'),
-  announcements: () => import('./announcement-ui.js'),
-  discussions: () => import('./discussion-ui.js'),
-  quizCalm: () => import('./quiz-calm-ui.js'),
-  feedbackBuffer: () => import('./feedback-buffer-ui.js'),
-  focusSessions: () => import('./focus-sessions-ui.js'),
   flashcards: () => import('../flashcards/flashcards-ui.js'),
   authorship: () => import('../authorship/authorship-ui.js'),
   lecture: () => import('./lecture-ui.js'),
-  rubric: () => import('./rubric-ui.js'),
-  preSubmit: () => import('./submit-check-ui.js'),
   voiceCommands: () => import('./voice-palette-ui.js'),
-  quizStudyPath: () => import('./quiz-study-path-ui.js'),
 };
 
 const loadedModules = new Map();

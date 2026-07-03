@@ -12,12 +12,12 @@ jest.mock('../../../src/features/companion/companion-settings.js', () => ({
 
 jest.mock('../../../src/features/companion/companion-ui.js', () => ({
   ...jest.requireActual('../../../src/features/companion/companion-ui.js'),
-  isCanvasHost: jest.fn(() => true),
+  isLmsHost: jest.fn(() => true),
 }));
 
 import { init, cleanup } from '../../../src/features/authorship/authorship-ui.js';
 import { isCompanionEnabled } from '../../../src/features/companion/companion-settings.js';
-import { isCanvasHost } from '../../../src/features/companion/companion-ui.js';
+import { isLmsHost } from '../../../src/features/companion/companion-ui.js';
 import { createProvenanceLog } from '../../../src/features/authorship/provenance-log.js';
 
 const INDICATOR_SELECTOR = '[aria-label="Writing history — Authorship Shield"]';
@@ -61,7 +61,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   statefulStorage();
   isCompanionEnabled.mockResolvedValue(true);
-  isCanvasHost.mockReturnValue(true);
+  isLmsHost.mockReturnValue(true);
   if (!navigator.clipboard) {
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText: jest.fn().mockResolvedValue(undefined) },
@@ -89,7 +89,7 @@ describe('init() — gating', () => {
   });
 
   test('does nothing off a Canvas host', async () => {
-    isCanvasHost.mockReturnValue(false);
+    isLmsHost.mockReturnValue(false);
     document.body.innerHTML = '<textarea id="essay"></textarea>';
 
     await init();

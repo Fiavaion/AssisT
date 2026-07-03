@@ -14,7 +14,7 @@ import {
   createCompanionCard,
   companionButton,
   companionStatusRegion,
-  isCanvasHost,
+  isLmsHost,
 } from './companion-ui.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { Z } from '../../utils/z-index.js';
@@ -397,7 +397,7 @@ export async function init() {
   } catch {
     return;
   }
-  if (!enabled || !isCanvasHost()) {
+  if (!enabled || !isLmsHost()) {
     return;
   }
   if (document.getElementById(TOGGLE_ID)) {

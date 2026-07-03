@@ -10,7 +10,7 @@
  */
 
 import { isCompanionEnabled } from './companion-settings.js';
-import { createCompanionCard, companionButton, isCanvasHost } from './companion-ui.js';
+import { createCompanionCard, companionButton, isLmsHost } from './companion-ui.js';
 
 const CARD_ID = 'assist-companion-study-tip';
 const SEEN_KEY = 'companionStudyTipSeen';
@@ -25,7 +25,7 @@ const TOOLS = [
 ];
 
 export async function init() {
-  if (!(await isCompanionEnabled('studySuite')) || !isCanvasHost()) {
+  if (!(await isCompanionEnabled('studySuite')) || !isLmsHost()) {
     return;
   }
   if (document.getElementById(CARD_ID)) {
