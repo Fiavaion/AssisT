@@ -6,9 +6,8 @@
  * userProfile, allowing institutions to swap discipline-adapted prompts
  * without modifying feature code.
  *
- * This is a NLnet deliverable (pluggable prompts architecture). Current state:
- * registry structure and resolution logic are in place; feature modules still
- * use their own inline prompts and will be migrated progressively.
+ * Current state: registry structure and resolution logic are in place; feature
+ * modules still use their own inline prompts and will be migrated progressively.
  *
  * Usage:
  *   import { getPrompt, registerPrompt } from '../ai/prompts/registry.js';

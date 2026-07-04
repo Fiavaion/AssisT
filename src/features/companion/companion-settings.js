@@ -74,8 +74,7 @@ export const COMPANION_FEATURES = [
     description: 'Hands-free control: "read this page", "save citation", "open my library"',
   },
 ];
-// The ten Canvas-specific features (nums 5, 7-14, 17) are parked on
-// feature/canvas-companion-parked pending the NLnet lms-adapter scope decision.
+// Feature numbering is sparse on purpose: LMS-page-specific companions are developed separately.
 
 const KNOWN_KEYS = new Set(COMPANION_FEATURES.map(f => f.key));
 

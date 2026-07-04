@@ -12,10 +12,8 @@
 import { getCompanionSettings } from './companion-settings.js';
 
 const FEATURE_LOADERS = {
-  // One line per feature, added by that feature's [C20-##] commit. The Canvas-specific surfaces
-  // (rubric, deadlines, discussions, quiz, feedback, task-starter, focus, announcements,
-  // pre-submit, quiz study path) are parked on feature/canvas-companion-parked pending the
-  // NLnet-scope decision — only platform-neutral features load here.
+  // One line per feature. LMS-page-specific companions are developed separately — only
+  // platform-neutral features load here.
   studySuite: () => import('./study-suite-ui.js'),
   flashcards: () => import('../flashcards/flashcards-ui.js'),
   authorship: () => import('../authorship/authorship-ui.js'),
