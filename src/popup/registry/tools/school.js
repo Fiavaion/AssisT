@@ -1,9 +1,236 @@
 /**
  * The School Tools accordion section, declared as data.
  *
- * Not yet transcribed. The section counts as declared once this array has tools in it, and the
- * drift test covers it from that moment.
+ * Transcribed from popup.html and popup.js rather than invented: every `id` here is the element
+ * that exists today, every `path` is the settings key the current handler writes, and every
+ * `default` is the fallback the current handler applies. A drift test holds this file to
+ * popup.html, so a control added there without being declared here fails the suite.
+ *
+ * The three LMS integrations (Canvas, Moodle, Google Classroom) are three separate tools, not one
+ * "LMS" tool with a picker — `setupCanvasIntegration`/`setupMoodleIntegration`/
+ * `setupGoogleClassroomIntegration` each own an independent `<lms>Integration.enabled` switch in
+ * storage, and a student on Moodle has no reason to see Canvas's quiz-helper controls. A view may
+ * still choose to present them as one row; that is presentation, not what is actually stored.
  */
 
 /** @type {Object[]} */
-export const SCHOOL_TOOLS = [];
+export const SCHOOL_TOOLS = [
+  {
+    id: 'citation',
+    icon: '📚',
+    name: 'Citations',
+    description: 'Save citations from web pages',
+    section: 'school',
+    group: 'Writing',
+    toggleId: 'citation-enabled',
+    // popup.js reads `?.enabled !== false` — on unless the student turns it off.
+    state: { store: 'settings', path: 'citation.enabled', default: true },
+    visibilityKey: 'show_citations',
+    keywords: 'cite reference bibliography apa mla chicago harvard doi source library projects',
+    controls: [
+      {
+        type: 'switch',
+        id: 'citation-verify-online',
+        label: 'Verify citations online',
+        hint: 'Checks CrossRef & Semantic Scholar by DOI/title only',
+        // popup.js reads `?.verifyOnline === true` — off unless explicitly turned on.
+        path: 'citation.verifyOnline',
+        default: false,
+      },
+    ],
+    actions: [
+      { id: 'btn-save-citation', label: 'Save Citation', visibilityKey: null },
+      { id: 'btn-citation-manager', label: 'Citation Library', visibilityKey: null },
+      { id: 'btn-citation-projects', label: 'Citation Projects', visibilityKey: null },
+      // Expands the in-popup quick-view list; the full-page library is the two buttons above.
+      { id: 'btn-expand-citations', label: 'Quick View', visibilityKey: null },
+    ],
+  },
+
+  {
+    id: 'canvas',
+    icon: '🎓',
+    name: 'Canvas LMS',
+    description: 'Assignment reader, quiz helper',
+    section: 'school',
+    group: 'Study',
+    toggleId: 'canvas-integration-enabled',
+    // popup.js reads `canvasIntegration.enabled !== false` — on unless the student turns it off.
+    state: { store: 'settings', path: 'canvasIntegration.enabled', default: true },
+    visibilityKey: 'show_canvas_integration',
+    keywords: 'canvas lms assignment quiz keyboard college university coursework',
+    controls: [
+      {
+        type: 'switch',
+        id: 'canvas-assignment-reader',
+        label: 'Assignment Reader',
+        // popup.js reads `assignmentReader !== false`.
+        path: 'canvasIntegration.assignmentReader',
+        default: true,
+      },
+      {
+        type: 'switch',
+        id: 'canvas-quiz-helper',
+        label: 'Quiz Helper',
+        // setupCanvasIntegration() first coerces a legacy boolean (or absent) quizHelper into an
+        // object — {enabled:false, readAnswers:true, autoRead:false, highlightQuestion:true,
+        // highlightColor:'#4A90E2', keyboardNavigation:true} — before reading `.enabled`, so a
+        // pre-upgrade install that stored `quizHelper: true/false` is not silently misread.
+        path: 'canvasIntegration.quizHelper.enabled',
+        default: false,
+      },
+      {
+        type: 'switch',
+        id: 'quiz-read-answers',
+        label: 'Read Answers',
+        // popup.js reads `readAnswers !== false`.
+        path: 'canvasIntegration.quizHelper.readAnswers',
+        default: true,
+      },
+      {
+        type: 'switch',
+        id: 'quiz-auto-read',
+        label: 'Auto-Read on Focus',
+        // popup.js reads `autoRead || false`.
+        path: 'canvasIntegration.quizHelper.autoRead',
+        default: false,
+      },
+      {
+        type: 'switch',
+        id: 'quiz-highlight-question',
+        label: 'Highlight Question',
+        // popup.js reads `highlightQuestion !== false`.
+        path: 'canvasIntegration.quizHelper.highlightQuestion',
+        default: true,
+      },
+      {
+        type: 'select',
+        id: 'quiz-highlight-color',
+        label: 'Highlight Color',
+        // popup.js reads `highlightColor || '#4A90E2'`.
+        path: 'canvasIntegration.quizHelper.highlightColor',
+        default: '#4A90E2',
+        options: [
+          { value: '#4A90E2', label: 'Blue' },
+          { value: '#FF6B6B', label: 'Red' },
+          { value: '#4ECDC4', label: 'Teal' },
+          { value: '#95E1D3', label: 'Mint' },
+          { value: '#FFD93D', label: 'Yellow' },
+          { value: '#6BCF7F', label: 'Green' },
+        ],
+      },
+      {
+        type: 'switch',
+        id: 'quiz-keyboard-nav',
+        label: 'Keyboard Navigation',
+        // popup.js reads `keyboardNavigation !== false`.
+        path: 'canvasIntegration.quizHelper.keyboardNavigation',
+        default: true,
+      },
+      {
+        type: 'switch',
+        id: 'canvas-keyboard-nav',
+        label: 'Enhanced Keyboard Nav (Coming)',
+        hint: 'Not shipped yet — the checkbox is disabled in the DOM',
+        // popup.js reads `keyboardNav || false`. Marked `disabled` in popup.html and never gets a
+        // change listener — read-only display of an unshipped feature, not a live control.
+        path: 'canvasIntegration.keyboardNav',
+        default: false,
+      },
+    ],
+    actions: [],
+  },
+
+  {
+    id: 'moodle',
+    icon: '📚',
+    name: 'Moodle LMS',
+    description: 'Assignment, forum, page readers',
+    section: 'school',
+    group: 'Study',
+    toggleId: 'moodle-integration-enabled',
+    // popup.js reads `moodleIntegration.enabled !== false` — on unless the student turns it off.
+    state: { store: 'settings', path: 'moodleIntegration.enabled', default: true },
+    visibilityKey: 'show_moodle_integration',
+    keywords: 'moodle lms assignment forum page reader college university coursework',
+    controls: [
+      {
+        type: 'switch',
+        id: 'moodle-assignment-reader',
+        label: 'Assignment Reader',
+        // popup.js reads `assignmentReader !== false`.
+        path: 'moodleIntegration.assignmentReader',
+        default: true,
+      },
+      {
+        type: 'switch',
+        id: 'moodle-forum-reader',
+        label: 'Forum Reader',
+        // popup.js reads `forumReader !== false`.
+        path: 'moodleIntegration.forumReader',
+        default: true,
+      },
+      {
+        type: 'switch',
+        id: 'moodle-page-reader',
+        label: 'Page Reader',
+        // popup.js reads `pageReader !== false`.
+        path: 'moodleIntegration.pageReader',
+        default: true,
+      },
+      {
+        type: 'switch',
+        id: 'moodle-quiz-helper',
+        label: 'Quiz Helper (Coming)',
+        hint: 'Not shipped yet — the checkbox is disabled in the DOM',
+        // popup.js reads `quizHelper || false`. Marked `disabled` in popup.html; the change
+        // listener is wired anyway (unlike Canvas's keyboard-nav placeholder) but cannot fire
+        // while the control stays disabled.
+        path: 'moodleIntegration.quizHelper',
+        default: false,
+      },
+    ],
+    actions: [],
+  },
+
+  {
+    id: 'google-classroom',
+    icon: '🎒',
+    name: 'Google Classroom',
+    description: 'Assignment, stream, classwork readers',
+    section: 'school',
+    group: 'Study',
+    toggleId: 'google-classroom-integration-enabled',
+    // popup.js reads `googleClassroomIntegration.enabled !== false` — on unless turned off.
+    state: { store: 'settings', path: 'googleClassroomIntegration.enabled', default: true },
+    visibilityKey: 'show_google_classroom_integration',
+    keywords: 'google classroom assignment stream classwork college university coursework',
+    controls: [
+      {
+        type: 'switch',
+        id: 'google-classroom-assignment-reader',
+        label: 'Assignment Reader',
+        // popup.js reads `assignmentReader !== false`.
+        path: 'googleClassroomIntegration.assignmentReader',
+        default: true,
+      },
+      {
+        type: 'switch',
+        id: 'google-classroom-stream-reader',
+        label: 'Stream Reader',
+        // popup.js reads `streamReader !== false`.
+        path: 'googleClassroomIntegration.streamReader',
+        default: true,
+      },
+      {
+        type: 'switch',
+        id: 'google-classroom-classwork-reader',
+        label: 'Classwork Reader',
+        // popup.js reads `classworkReader !== false`.
+        path: 'googleClassroomIntegration.classworkReader',
+        default: true,
+      },
+    ],
+    actions: [],
+  },
+];

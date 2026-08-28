@@ -23,8 +23,14 @@ export const GROUPS = ['Reading', 'Writing', 'Seeing', 'Focus', 'Study'];
  */
 const STORES = ['settings', 'local'];
 
-/** Control types the generic renderer will understand. */
-const CONTROL_TYPES = ['switch', 'range', 'select', 'radio'];
+/**
+ * Control types the generic renderer will understand.
+ *
+ * `chips` is a multi-select drawn as a row of toggle buttons, each writing its membership of one
+ * array (the STT vocabulary presets). It is not a select: several may be on at once, and each chip
+ * is its own button with its own id.
+ */
+const CONTROL_TYPES = ['switch', 'range', 'select', 'radio', 'chips'];
 
 const isNonEmptyString = value => typeof value === 'string' && value.trim() !== '';
 
@@ -76,6 +82,21 @@ export function validateControl(control) {
     }
   }
 
+  if (control.type === 'chips') {
+    const options = Array.isArray(control.options) ? control.options : [];
+    if (options.length === 0) {
+      problems.push(`${where}: a chip group needs options`);
+    }
+    options.forEach(option => {
+      if (!isNonEmptyString(option.id) || !isNonEmptyString(option.label)) {
+        problems.push(`${where}: every chip needs its own element id and a label`);
+      }
+      if (option.value === undefined) {
+        problems.push(`${where}: every chip needs the value it adds to the array`);
+      }
+    });
+  }
+
   if (control.type === 'radio') {
     if (!isNonEmptyString(control.group)) {
       problems.push(`${where}: a radio needs the group (input name) it belongs to`);
@@ -85,6 +106,15 @@ export function validateControl(control) {
     const writesFlags = control.writes && typeof control.writes === 'object';
     if (control.value === undefined && !writesFlags) {
       problems.push(`${where}: a radio needs the value it selects, or a writes map`);
+    }
+  }
+
+  // A control may mirror its value onto further keys — the STT punctuation switch writes both
+  // `punctuationCommands` and `autoPunctuation`. Declaring that beats a comment nobody reads.
+  if (control.alsoWrites !== undefined) {
+    const mirrors = Array.isArray(control.alsoWrites) ? control.alsoWrites : [];
+    if (mirrors.length === 0 || !mirrors.every(isNonEmptyString)) {
+      problems.push(`${where}: alsoWrites must be a non-empty array of settings paths`);
     }
   }
 
@@ -113,7 +143,18 @@ export function validateTool(tool) {
     problems.push(`${where}: group must be one of ${GROUPS.join(', ')}`);
   }
 
-  if (!tool.state || typeof tool.state !== 'object') {
+  // Most tools have a switch. A few are purely something you DO — Translate Page is a button and
+  // two selects, and nothing in the codebase reads a `translation.enabled`. Those declare
+  // `actionOnly: true` and carry no state, rather than being given an invented always-true switch
+  // that a view would then draw as a control the student cannot use.
+  if (tool.actionOnly === true) {
+    if (tool.state) {
+      problems.push(`${where}: an action-only tool must not claim state`);
+    }
+    if (!Array.isArray(tool.actions) || tool.actions.length === 0) {
+      problems.push(`${where}: an action-only tool needs at least one action`);
+    }
+  } else if (!tool.state || typeof tool.state !== 'object') {
     problems.push(`${where}: state is required — a tool with no state cannot be switched`);
   } else {
     if (!STORES.includes(tool.state.store)) {

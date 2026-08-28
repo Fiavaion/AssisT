@@ -168,6 +168,98 @@ describe('validateControl', () => {
   });
 });
 
+describe('validateControl — chips, mirrors and scale', () => {
+  const chips = () => ({
+    type: 'chips',
+    id: 'vocab-presets',
+    label: 'Subject vocabulary',
+    path: 'stt.vocabulary.enabledPresets',
+    default: [],
+    options: [
+      { id: 'vocab-preset-medical', value: 'medical', label: 'Medical' },
+      { id: 'vocab-preset-stem', value: 'stem', label: 'STEM' },
+    ],
+  });
+
+  it('accepts a chip group', () => {
+    expect(validateControl(chips())).toEqual([]);
+  });
+
+  it('rejects a chip group with no options', () => {
+    expect(validateControl({ ...chips(), options: [] }).join(' ')).toContain('options');
+  });
+
+  it('requires each chip to carry its own element id', () => {
+    const control = chips();
+    delete control.options[0].id;
+    expect(validateControl(control).join(' ')).toContain('element id');
+  });
+
+  it('requires each chip to say what it adds to the array', () => {
+    const control = chips();
+    delete control.options[1].value;
+    expect(validateControl(control).join(' ')).toContain('value');
+  });
+
+  it('accepts a control that mirrors onto further keys', () => {
+    const control = {
+      type: 'switch',
+      id: 'stt-punctuation',
+      label: 'Punctuation Help',
+      path: 'stt.punctuationCommands',
+      alsoWrites: ['stt.autoPunctuation'],
+      default: true,
+    };
+    expect(validateControl(control)).toEqual([]);
+  });
+
+  it('rejects an empty mirror list, which says nothing', () => {
+    const control = {
+      type: 'switch',
+      id: 'stt-punctuation',
+      label: 'Punctuation Help',
+      path: 'stt.punctuationCommands',
+      alsoWrites: [],
+      default: true,
+    };
+    expect(validateControl(control).join(' ')).toContain('alsoWrites');
+  });
+});
+
+describe('validateTool — action-only tools', () => {
+  const translate = () => ({
+    id: 'translation',
+    icon: '🌐',
+    name: 'Translate Page',
+    description: 'Translates the page or selected text',
+    section: 'lookup',
+    group: 'Reading',
+    toggleId: null,
+    actionOnly: true,
+    keywords: 'translate language',
+    controls: [],
+    actions: [{ id: 'btn-translate-page', label: 'Translate page' }],
+  });
+
+  it('accepts a tool that is something you do, not something you switch on', () => {
+    expect(validateTool(translate())).toEqual([]);
+  });
+
+  it('rejects an action-only tool that also claims state', () => {
+    const tool = {
+      ...translate(),
+      state: { store: 'settings', path: 'translation.enabled', default: true },
+    };
+    expect(validateTool(tool).join(' ')).toContain('must not claim state');
+  });
+
+  it('rejects an action-only tool with no actions — it would be unreachable', () => {
+    expect(validateTool({ ...translate(), actions: [] }).join(' ')).toContain(
+      'at least one action'
+    );
+  });
+});
+
 describe('controlAriaLabel', () => {
   it('names every control with its tool, so no student meets a bare "Speed"', () => {
     expect(controlAriaLabel({ name: 'Read Aloud' }, { label: 'Speed' })).toBe('Read Aloud — Speed');
