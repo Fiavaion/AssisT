@@ -24,7 +24,7 @@
 
 import { registerShortcut } from '../../utils/keyboard-shortcuts.js';
 import { Z } from '../../utils/z-index.js';
-import { sanitizeHTML } from '../../utils/sanitize.js';
+import { sanitizeHTML, sanitizeText } from '../../utils/sanitize.js';
 import { attachInteractiveHandler } from '../../utils/event-handlers.js';
 
 let dictionary_modal = null;
@@ -65,9 +65,9 @@ async function dictionary_fetchDefinition(word) {
 
     if (!response.ok) {
       if (response.status === 404) {
-        throw new Error(`No definition found for "${word}"`);
+        throw dictionary_failure('not-found', `No definition found for "${word}"`);
       }
-      throw new Error(`API error: ${response.status}`);
+      throw dictionary_failure('unreachable', `Dictionary API returned ${response.status}`);
     }
 
     const data = await response.json();
@@ -78,8 +78,58 @@ async function dictionary_fetchDefinition(word) {
     return data;
   } catch (error) {
     console.error('[Dictionary] API error:', error);
-    throw error;
+    // A timeout or a dropped connection is NOT a missing word. Anything that is not an explicit
+    // 404 is a reachability problem and has to be reported as one.
+    throw error.kind ? error : dictionary_failure('unreachable', error.message);
   }
+}
+
+/**
+ * Build a classified dictionary failure.
+ *
+ * The distinction matters more than it looks. Telling a student their word does not exist, when
+ * really the service was unreachable, invites them to doubt spelling that was correct — precisely
+ * the wrong failure mode for the people this extension is for.
+ *
+ * @param {'not-found'|'unreachable'} kind
+ * @param {string} message - developer-facing detail, for the console
+ * @returns {Error}
+ */
+function dictionary_failure(kind, message) {
+  const error = new Error(message);
+  error.kind = kind;
+  return error;
+}
+
+/**
+ * Decide what a student is told about a failed lookup.
+ *
+ * Exported so the wording itself is test-locked: the difference between "your word doesn't exist"
+ * and "we couldn't reach the dictionary" is the whole point of this code path, and it must not
+ * quietly regress back to one generic message.
+ *
+ * @param {string} word - the word that was looked up
+ * @param {Error|string} error - the classified failure, or a bare message
+ * @returns {{kind:string, detail:string, unreachable:boolean, icon:string, heading:string, body:string}}
+ */
+export function describeDictionaryFailure(word, error) {
+  // Anything that did not explicitly come back as a 404 is treated as a reachability problem —
+  // failing towards "our fault", never towards blaming the student's spelling.
+  const kind = (error && error.kind) === 'not-found' ? 'not-found' : 'unreachable';
+  const detail = (typeof error === 'string' ? error : error && error.message) || 'unknown error';
+  const unreachable = kind !== 'not-found';
+  const safeWord = sanitizeText(String(word === null || word === undefined ? '' : word));
+
+  return {
+    kind,
+    detail,
+    unreachable,
+    icon: unreachable ? '📡' : '📖',
+    heading: unreachable ? 'Dictionary Unavailable' : 'Word Not Found',
+    body: unreachable
+      ? `We could not reach the dictionary service just now. This is a problem at their end — nothing to do with how you spelled &ldquo;${safeWord}&rdquo;. Try again in a moment.`
+      : `We could not find a definition for &ldquo;${safeWord}&rdquo;. It may be a name, an abbreviation, or a very unusual word — check the spelling and try again.`,
+  };
 }
 
 /**
@@ -403,7 +453,7 @@ async function dictionary_lookup(word) {
     const data = await dictionary_fetchDefinition(word);
     dictionary_showDefinition(word, data);
   } catch (error) {
-    dictionary_showError(word, error.message);
+    dictionary_showError(word, error);
   }
 }
 
@@ -468,10 +518,12 @@ function dictionary_showDefinition(word, data) {
  * Shows error message
  *
  * @param {string} word - Word
- * @param {string} errorMessage - Error message
+ * @param {Error|string} error - the classified failure (see dictionary_failure)
  */
-function dictionary_showError(word, errorMessage) {
+function dictionary_showError(word, error) {
   dictionary_hide(); // Remove loading modal
+
+  const { kind, detail, unreachable, icon, heading, body } = describeDictionaryFailure(word, error);
 
   const modal = document.createElement('div');
   modal.id = 'assist-dictionary-modal';
@@ -497,28 +549,54 @@ function dictionary_showError(word, errorMessage) {
       max-width: 400px;
       text-align: center;
     ">
-      <div style="font-size: 48px; margin-bottom: 16px;">📖</div>
-      <h2 style="margin: 0 0 12px 0; font-size: 20px; color: #1a1a1a;">Word Not Found</h2>
-      <p style="margin: 0 0 20px 0; color: #666; line-height: 1.6;">
-        ${errorMessage}
+      <div style="font-size: 48px; margin-bottom: 16px;" aria-hidden="true">${icon}</div>
+      <h2 style="margin: 0 0 12px 0; font-size: 20px; color: #1a1a1a;">${heading}</h2>
+      <p style="margin: 0 0 20px 0; color: #4a4a4a; line-height: 1.6;">
+        ${body}
       </p>
-      <button
-        class="assist-dictionary-close"
+      <div style="display: flex; gap: 8px; justify-content: center;">
+        ${
+          unreachable
+            ? `<button
+        class="assist-dictionary-retry"
         style="
-          background: #4285f4;
+          background: #1a73e8;
           border: none;
           border-radius: 6px;
           padding: 10px 24px;
+          min-height: 44px;
           color: white;
           font-size: 14px;
           font-weight: 500;
           cursor: pointer;
         "
-      >Close</button>
+      >Try again</button>`
+            : ''
+        }
+        <button
+          class="assist-dictionary-close"
+          style="
+            background: ${unreachable ? 'transparent' : '#1a73e8'};
+            border: ${unreachable ? '1px solid #767676' : 'none'};
+            border-radius: 6px;
+            padding: 10px 24px;
+            min-height: 44px;
+            color: ${unreachable ? '#1a1a1a' : 'white'};
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+          "
+        >Close</button>
+      </div>
     </div>
   `);
 
   attachInteractiveHandler(modal, 'Dictionary Error Modal Backdrop', e => {
+    if (e.target.classList && e.target.classList.contains('assist-dictionary-retry')) {
+      dictionary_hide();
+      dictionary_lookup(word);
+      return;
+    }
     if (e.target === modal || e.target.classList.contains('assist-dictionary-close')) {
       dictionary_hide();
     }
@@ -527,7 +605,13 @@ function dictionary_showError(word, errorMessage) {
   document.body.appendChild(modal);
   dictionary_modal = modal;
 
-  console.warn(`[Dictionary] Error: ${errorMessage}`);
+  // Focus the primary action so the modal is operable from the keyboard the moment it opens.
+  const primary = modal.querySelector('.assist-dictionary-retry, .assist-dictionary-close');
+  if (primary) {
+    primary.focus();
+  }
+
+  console.warn(`[Dictionary] ${kind}: ${detail}`);
 }
 
 /**
@@ -613,7 +697,7 @@ function dictionary_init() {
 /**
  * Cleanup function
  */
-function dictionary_cleanup() {
+export function dictionary_cleanup() {
   console.log('[Dictionary] Cleaning up...');
   dictionary_hide();
   // Shortcut unregistration is handled automatically by shortcuts manager
@@ -622,14 +706,4 @@ function dictionary_cleanup() {
 // Auto-initialize when script loads
 if (typeof window !== 'undefined') {
   dictionary_init();
-}
-
-// Export for testing
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {
-    dictionary_init,
-    dictionary_cleanup,
-    dictionary_lookup,
-    dictionary_hide,
-  };
 }
