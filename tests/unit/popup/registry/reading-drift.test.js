@@ -144,6 +144,21 @@ describe('registry — Reading section internal consistency', () => {
     });
   });
 
+  it('carries the default each popup.js handler actually applies', () => {
+    // Read off the live handlers, not the prototype's mock data — two of these are on by default
+    // and a registry that said otherwise would show the switch in the wrong position.
+    const defaults = Object.fromEntries(tools.map(tool => [tool.id, tool.state.default]));
+    expect(defaults).toEqual({
+      tts: false, // popup.js: `this.settings?.tts?.enabled || false`
+      highlight: true, // popup.js: `this.settings?.tts?.highlightEnabled ?? true`
+      'word-by-word': false, // popup.js: `this.settings?.tts?.wordByWordEnabled || false`
+      'reading-mode': false, // popup.js: `this.settings.readingMode.enabled || false`
+      'dyslexia-mode': false, // popup.js: `this.settings.dyslexiaMode.enabled || false`
+      ocr: true, // popup.js: `this.settings.ocr.enabled !== false`
+      maths: false, // popup.js: seeded `{ enabled: false, ... }`
+    });
+  });
+
   it('lists the dyslexia variants with syllable first and bionic last', () => {
     const variants = tools
       .find(tool => tool.id === 'dyslexia-mode')

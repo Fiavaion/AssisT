@@ -95,7 +95,8 @@ export const READING_TOOLS = [
     section: 'reading',
     group: 'Reading',
     toggleId: 'highlight-enabled',
-    state: { store: 'settings', path: 'tts.highlightEnabled', default: false },
+    // popup.js reads `?? true` — highlighting is on unless the student turns it off.
+    state: { store: 'settings', path: 'tts.highlightEnabled', default: true },
     visibilityKey: 'show_highlighting',
     dependsOn: 'tts',
     keywords: 'follow track karaoke place highlight colour',
@@ -244,7 +245,8 @@ export const READING_TOOLS = [
     section: 'reading',
     group: 'Reading',
     toggleId: 'ocr-enabled',
-    state: { store: 'settings', path: 'ocr.enabled', default: false },
+    // popup.js reads `!== false` — OCR is on unless the student turns it off.
+    state: { store: 'settings', path: 'ocr.enabled', default: true },
     visibilityKey: 'show_ocr',
     keywords: 'image picture scan photo pdf handout text recognise',
     controls: [
