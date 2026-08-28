@@ -14,6 +14,7 @@ import { recommend, getModeInfo, buildSystemPromptFromProfile } from './recommen
 import { attachAccessibleHandler, attachDelegatedHandler } from '../../utils/event-handlers.js';
 import { filterChatModels, pickDefaultChatModel } from '../../utils/ollama-models.js';
 import { getCompatibleModels } from './ollama-catalog.js';
+import { resolveAiMode } from './setup-mode.js';
 
 // ─── WebLLM Model Data ────────────────────────────────────────────────────────
 // Inlined here: ai-setup is a web_accessible_resource (files copied verbatim,
@@ -114,11 +115,18 @@ const state = {
   step: 0,
   assessment: null,
   recommendation: null,
-  selectedMode: 'cloud',
+  // Shown by the Configure screen; only persisted once modeConfirmed is true (see setup-mode.js).
+  selectedMode: null,
+  modeConfirmed: false,
   profile: { verbosity: 'moderate', readingLevel: 'standard', modality: 'both' },
   testPassed: false,
   taskModels: {}, // per-task WebLLM model overrides
 };
+
+/** Record that the student has committed to the mode currently on screen. */
+function confirmMode() {
+  state.modeConfirmed = true;
+}
 
 const STEPS = [
   { id: 'screen-welcome', name: 'Welcome' },
@@ -175,6 +183,11 @@ function showScreen(index) {
 const nextScreen = () => showScreen(state.step + 1);
 const prevScreen = () => showScreen(Math.max(0, state.step - 1));
 const skipToEnd = () => {
+  // Skipping the wizard means opting out of AI. Anything the student never committed to (the
+  // pre-selected recommendation, the initial default) is discarded rather than switched on.
+  if (!state.modeConfirmed) {
+    state.selectedMode = 'off';
+  }
   saveSettings();
   showScreen(STEPS.length - 1);
 };
@@ -311,10 +324,17 @@ function initRecommend() {
     btn.classList.add('selected');
     btn.setAttribute('aria-checked', 'true');
     state.selectedMode = btn.dataset.mode;
+    confirmMode();
   });
 }
 
 function initSetup() {
+  // The scan can fail before initRecommend() pre-selects anything. Fall back to the cloud panel so
+  // Configure is never blank — presentation only, so skipping from here still resolves to 'off'.
+  if (!state.selectedMode) {
+    state.selectedMode = 'cloud';
+  }
+
   ['cloud', 'webllm', 'ollama', 'nano', 'off'].forEach(p => {
     const el = document.getElementById(`panel-${p}`);
     if (el) {
@@ -1038,7 +1058,7 @@ function initDone() {
 
 async function saveSettings() {
   const settings = {
-    aiMode: state.selectedMode || 'cloud',
+    aiMode: resolveAiMode(state),
     userProfile: state.profile,
     systemPromptPrefix: buildSystemPromptFromProfile(state.profile),
     aiSetupComplete: true,
@@ -1115,6 +1135,7 @@ function verifyApiKey() {
     setStatus(statusEl, 'error', `This doesn't look like a ${provider} key — check and try again`);
   } else {
     setStatus(statusEl, 'success', '✅ Format looks correct — key saved');
+    confirmMode(); // Entering a working key is a commitment to this mode
     saveSettings(); // Persist optimistically
   }
 }
@@ -1196,6 +1217,7 @@ function initiateModelDownload() {
     // Persist the chosen mode and model immediately so the user doesn't have to
     // manually activate WebLLM in the popup after returning from the wizard.
     state.selectedMode = 'webllm';
+    confirmMode();
     chrome.storage.local.set({ aiMode: 'webllm', webllmModel: modelKey });
     renderWebLLMPanel();
   };
@@ -1322,7 +1344,12 @@ function wireButtons() {
   attachAccessibleHandler($('btn-recommend-skip'), 'Rec Skip', skipToEnd);
 
   attachAccessibleHandler($('btn-setup-back'), 'Setup Back', prevScreen);
-  attachAccessibleHandler($('btn-setup-next'), 'Setup Continue', nextScreen);
+  attachAccessibleHandler($('btn-setup-next'), 'Setup Continue', () => {
+    // Continuing past Configure commits to the mode on screen, so a later "Skip" on the
+    // optional Needs/Test steps keeps it rather than switching AI off.
+    confirmMode();
+    nextScreen();
+  });
   attachAccessibleHandler($('btn-setup-skip'), 'Setup Skip', skipToEnd);
 
   attachAccessibleHandler($('btn-toggle-key'), 'Toggle Key Visibility', toggleKeyVisibility);
@@ -1410,7 +1437,10 @@ async function init() {
     chrome.storage.local.get(['aiMode', 'userProfile'], resolve);
   });
   if (stored.aiMode) {
+    // A stored mode is a choice already made on a previous run — re-running the wizard and
+    // skipping it should leave that choice alone rather than silently switching AI off.
     state.selectedMode = stored.aiMode;
+    confirmMode();
   }
   if (stored.userProfile) {
     Object.assign(state.profile, stored.userProfile);
