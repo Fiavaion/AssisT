@@ -80,14 +80,14 @@
             <span class="header-btn-icon">📐</span>
           </button>
           <button
-            id="btn-minimize-clutter"
+            id="btn-hide-unused"
             class="header-btn"
-            data-testid="minimize-clutter-button"
-            title="Minimize UI Clutter - Hide on-page overlays and notifications"
-            aria-label="Toggle minimize UI clutter"
+            data-testid="hide-unused-button"
+            title="Show only the tools you have switched on"
+            aria-label="Hide tools that are switched off"
             aria-pressed="false"
           >
-            <span class="header-btn-icon">🧹</span>
+            <span class="header-btn-icon">🎯</span>
           </button>
         </div>
 
@@ -3483,7 +3483,8 @@
 
       <!-- Footer -->
       <footer class="popup-footer">
-        <!-- "Try the new AssisT" opt-in (Phase 4) — gates the new 1.0 experience; default OFF -->
+        <!-- "Try the new AssisT" opt-in — changes the popup's look and layout ONLY, never which
+             features are available. Default OFF so the published how-to videos stay accurate. -->
         <div class="new-experience-bar">
           <div class="toggle-control">
             <label for="new-experience-toggle" class="toggle-label">
@@ -3500,8 +3501,8 @@
               </div>
             </label>
             <p class="feature-description" id="new-experience-desc-text">
-              Preview the new experience. Reload your page after switching; you can switch back
-              anytime.
+              Preview the new look. This changes the layout only — every feature works the same
+              either way. You can switch back anytime.
             </p>
           </div>
         </div>

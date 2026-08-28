@@ -29,6 +29,9 @@ import {
 } from '../features/shared/ai-feature-client.js';
 import { getCompatibleModels } from '../pages/ai-setup/ollama-catalog.js';
 import { initNewExperienceToggle, applyNewExperienceClass } from './new-experience-toggle.js';
+import { createConsolePanel } from './console/console-panel.js';
+import { readActiveTools, featureToggles } from './console/active-tools.js';
+import { applyHideUnused, hideUnusedSummary } from './hide-unused.js';
 import {
   saveInstitutionKey,
   clearInstitutionKey,
@@ -872,6 +875,15 @@ class PopupController {
       this.setupOrganizeModeListeners();
       console.log('[Popup] Step 8: ✓ Organize mode listeners setup');
 
+      // The Console and the hide-unused filter are both wired back in step 3, before updateUI()
+      // fills the switches and before the saved layout decides which sections are visible.
+      // Programmatic `checked = …` does not fire `change`, so nothing would have told them —
+      // re-run both once the real state is on screen.
+      this.refreshConsole();
+      if (this.refreshHideUnused) {
+        this.refreshHideUnused();
+      }
+
       this.isInitialized = true;
       this.updateStatus('Ready');
       console.log('[Popup] ✓✓✓ INITIALIZATION COMPLETE ✓✓✓');
@@ -1363,6 +1375,112 @@ class PopupController {
   setAccordionState(header, content, expanded) {
     header.setAttribute('aria-expanded', expanded.toString());
     content.setAttribute('data-expanded', expanded.toString());
+  }
+
+  /**
+   * Mount or unmount the Console home screen. New-experience only — with the toggle off the popup
+   * is byte-unchanged, which is the whole point of that toggle.
+   * @param {boolean} enabled
+   */
+  setConsoleEnabled(enabled) {
+    if (!enabled) {
+      this.teardownConsole();
+      return;
+    }
+    if (this.consolePanel) {
+      this.refreshConsole();
+      return;
+    }
+
+    const main = document.querySelector('.popup-main');
+    if (!main) {
+      return;
+    }
+
+    this.consolePanel = createConsolePanel({
+      onOpenSection: tool => this.openSectionFromConsole(tool),
+      onToggleOff: tool => this.switchSectionOff(tool),
+    });
+    main.insertBefore(this.consolePanel.el, main.firstChild);
+
+    // Any switch anywhere in the popup changes what is running, so re-read on every change rather
+    // than trying to enumerate which controls matter.
+    this.consoleChangeHandler = () => this.refreshConsole();
+    main.addEventListener('change', this.consoleChangeHandler);
+
+    this.refreshConsole();
+  }
+
+  /** Remove the Console and release everything it attached. */
+  teardownConsole() {
+    const main = document.querySelector('.popup-main');
+    if (main && this.consoleChangeHandler) {
+      main.removeEventListener('change', this.consoleChangeHandler);
+    }
+    this.consoleChangeHandler = null;
+
+    if (this.consolePanel) {
+      this.consolePanel.destroy();
+      this.consolePanel.el.remove();
+      this.consolePanel = null;
+    }
+  }
+
+  /**
+   * Re-read live state and repaint the Console. Guarded by a sequence number: the aiMode read is
+   * async, so two rapid changes could otherwise resolve out of order and paint stale state.
+   */
+  async refreshConsole() {
+    if (!this.consolePanel) {
+      return;
+    }
+    const seq = (this.consoleRefreshSeq = (this.consoleRefreshSeq || 0) + 1);
+
+    let aiMode;
+    try {
+      ({ aiMode } = await chrome.storage.local.get('aiMode'));
+    } catch {
+      aiMode = undefined; // AI Assist simply reads as off if the mode can't be read
+    }
+
+    if (seq !== this.consoleRefreshSeq || !this.consolePanel) {
+      return; // superseded by a newer refresh, or the Console was unmounted mid-read
+    }
+    this.consolePanel.update(readActiveTools(document.querySelector('.popup-main'), { aiMode }));
+  }
+
+  /**
+   * Chip activated — expand that section and move to it. The accordion stays the settings surface,
+   * so no existing control is rewired.
+   * @param {Object} tool
+   */
+  openSectionFromConsole(tool) {
+    const header = tool.el && tool.el.querySelector('.accordion-header');
+    const content = tool.el && tool.el.querySelector('.accordion-content');
+    if (!header || !content) {
+      return;
+    }
+
+    if (header.getAttribute('aria-expanded') !== 'true') {
+      this.setAccordionState(header, content, true);
+    }
+
+    const reduceMotion =
+      window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    tool.el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+    header.focus(); // keyboard and screen-reader users land where they navigated to
+  }
+
+  /**
+   * Switch a running tool off from the Console by clicking that section's own master switches —
+   * every existing change handler then fires exactly as if the student had done it by hand.
+   * @param {Object} tool
+   */
+  switchSectionOff(tool) {
+    featureToggles(tool.el)
+      .filter(cb => cb.checked)
+      .forEach(cb => cb.click());
+    this.refreshConsole();
   }
 
   loadAccordionState() {
@@ -2457,6 +2575,9 @@ class PopupController {
       // simplified School Tools). Kept live so flipping the toggle restyles without a reopen.
       this.newExperienceClassCleanup = applyNewExperienceClass({
         root: document.querySelector('.popup-container'),
+        // Mount the Console home screen on the same subscription, so flipping the toggle adds or
+        // removes it live without a second storage listener for the same key.
+        onChange: enabled => this.setConsoleEnabled(enabled),
       });
 
       // Options button
@@ -2469,7 +2590,7 @@ class PopupController {
       );
 
       // Minimize UI Clutter toggle button
-      this.setupMinimizeClutterButton();
+      this.setupHideUnusedButton();
 
       // Apply the saved popup dark-mode theme on load (the control lives in Advanced Options).
       this.applyPopupDarkModeOnLoad();
@@ -2548,102 +2669,69 @@ class PopupController {
   }
 
   /**
-   * Setup Minimize UI Clutter toggle button in header
-   * Provides quick access to hide on-page overlays and notifications
+   * Setup the "hide unused" header toggle.
+   *
+   * Replaces the retired Minimize-UI-Clutter button. That one was a convenience macro over
+   * several ui_overlay.* flags, each of which still has its own control in Advanced Options, so
+   * no capability was lost with it.
+   *
+   * Deliberately NOT re-applied on every change: switching a tool off while the filter is active
+   * must not make its control vanish under the student. It runs on open and on press.
    */
-  setupMinimizeClutterButton() {
-    const btn = document.getElementById('btn-minimize-clutter');
-    if (!btn) {
-      console.log('[Popup] Minimize clutter button not found');
+  setupHideUnusedButton() {
+    const btn = document.getElementById('btn-hide-unused');
+    const main = document.querySelector('.popup-main');
+    if (!btn || !main) {
       return;
     }
 
-    // Initialize button state based on settings
-    const isActive = this.settings?.ui_overlay?.minimize_clutter === true;
-    this.updateMinimizeClutterButtonState(btn, isActive);
+    // Hiding every switched-off control also hides the means of switching anything ON, so the
+    // filter must always announce itself and offer one click back.
+    const status = document.createElement('div');
+    status.className = 'hide-unused-status';
+    status.hidden = true;
 
-    // Toggle handler
-    this.attachInteractiveHandler(btn, 'Minimize Clutter Toggle', () => {
-      const currentState = btn.classList.contains('active');
-      const newState = !currentState;
+    const label = document.createElement('span');
+    label.setAttribute('role', 'status');
 
-      // Update button state
-      this.updateMinimizeClutterButtonState(btn, newState);
+    const showAll = document.createElement('button');
+    showAll.type = 'button';
+    showAll.className = 'hide-unused-status__show-all';
+    showAll.textContent = 'Show all';
 
-      // Update settings
-      if (!this.settings.ui_overlay) {
-        this.settings.ui_overlay = {};
-      }
-      this.settings.ui_overlay.minimize_clutter = newState;
+    status.append(label, showAll);
+    main.insertBefore(status, main.firstChild);
+    this.hideUnusedStatus = { status, label };
 
-      // Sync with modal checkbox if it exists
-      const modalCheckbox = document.getElementById('minimize-ui-clutter');
-      if (modalCheckbox) {
-        modalCheckbox.checked = newState;
-        // Also update the overlay controls in the modal
-        const overlayControls = document.getElementById('ui-overlay-controls');
-        if (overlayControls) {
-          overlayControls.style.opacity = newState ? '0.5' : '1';
-          overlayControls.style.pointerEvents = newState ? 'none' : 'auto';
-        }
-      }
+    const render = () => {
+      const active = this.hideUnusedActive === true;
+      const counts = applyHideUnused(main, active);
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+      btn.title = active
+        ? 'Showing only the tools you use — click to show every tool'
+        : 'Show only the tools you have switched on';
+      label.textContent = active ? hideUnusedSummary(counts) : '';
+      status.hidden = !active;
+    };
+    this.refreshHideUnused = render;
 
-      // Save to storage
-      this.saveSettings();
+    const setActive = active => {
+      this.hideUnusedActive = active;
+      chrome.storage.local.set({ popup_hide_unused: active });
+      render();
+      this.updateStatus(active ? 'Showing tools in use' : 'Showing every tool');
+    };
 
-      // Update chrome.storage.local for content scripts
-      chrome.storage.local.set({
-        textStatsBadgeVisible: newState
-          ? false
-          : this.settings.ui_overlay.show_text_stats_badge === true,
-        textStatsNotificationsEnabled: newState
-          ? false
-          : this.settings.ui_overlay.show_text_stats_notifications === true,
-        featureNotificationsEnabled: newState
-          ? false
-          : this.settings.ui_overlay.show_feature_notifications !== false,
-        tokenCounterVisible: newState
-          ? false
-          : this.settings.ui_overlay.show_token_counter !== false,
-        readingProgressBadgeVisible: newState
-          ? false
-          : this.settings.ui_overlay.show_reading_progress_badge !== false,
-      });
-
-      // Direct message to active tab - handles case where storage value is already
-      // set to the same value (chrome.storage.onChanged won't fire in that case)
-      if (this.currentTab?.id) {
-        chrome.tabs
-          .sendMessage(this.currentTab.id, {
-            type: 'MINIMIZE_CLUTTER_UPDATE',
-            state: newState,
-          })
-          .catch(() => {}); // Ignore if content script not loaded
-      }
-
-      // Show feedback
-      this.updateStatus(newState ? 'UI clutter minimized' : 'UI overlays restored');
-      console.log(`[Popup] Minimize UI Clutter: ${newState ? 'enabled' : 'disabled'}`);
+    this.attachInteractiveHandler(btn, 'Hide Unused Toggle', () => {
+      setActive(!(this.hideUnusedActive === true));
     });
+    this.attachInteractiveHandler(showAll, 'Show All Tools', () => setActive(false));
 
-    console.log('[Popup] Minimize clutter button initialized');
-  }
-
-  /**
-   * Update the visual state of the minimize clutter button
-   * @param {HTMLElement} btn - The button element
-   * @param {boolean} isActive - Whether the button should be active
-   */
-  updateMinimizeClutterButtonState(btn, isActive) {
-    if (isActive) {
-      btn.classList.add('active');
-      btn.setAttribute('aria-pressed', 'true');
-      btn.title = 'Minimize UI Clutter (ON) - Click to show overlays';
-    } else {
-      btn.classList.remove('active');
-      btn.setAttribute('aria-pressed', 'false');
-      btn.title = 'Minimize UI Clutter (OFF) - Click to hide overlays';
-    }
+    chrome.storage.local.get(['popup_hide_unused'], result => {
+      this.hideUnusedActive = result.popup_hide_unused === true;
+      render();
+    });
   }
 
   /**

@@ -372,7 +372,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true; // async response
   }
 
-  // Open the full-page citation library (Phase 2 — gated behind the new-experience toggle by callers).
+  // Open the full-page citation library — the only citation library surface.
   if (message.type === 'OPEN_CITATION_LIBRARY' || message.action === 'OPEN_CITATION_LIBRARY') {
     chrome.tabs.create({
       url: chrome.runtime.getURL('src/pages/citation-library/library.html'),

@@ -4,10 +4,10 @@
  * A standalone extension-origin page (opened in its own tab) that hosts the whole citation library:
  * the tested M6 library view (search, style switcher, cards, AI affordances) plus a collections/tags
  * sidebar and a header with import / export / dedupe. It reads and writes through the same store +
- * RPC client as the in-page overlay, so every context shares the one canonical offscreen-owned DB.
+ * RPC client as the content script, so every context shares the one canonical offscreen-owned DB.
  *
- * Ships behind the new-experience toggle: the popup/overlay only routes here when the user has opted
- * in (see citation-integration.openLibrary).
+ * This is the only citation library surface — the in-page overlay it replaced has been removed, so
+ * every route (popup 📚 Library, capture tray, voice) lands here (see citation-integration.openLibrary).
  */
 
 import { createCitationStore } from '../../features/citations/citation-store.js';

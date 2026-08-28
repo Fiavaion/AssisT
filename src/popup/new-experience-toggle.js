@@ -73,15 +73,21 @@ export function initNewExperienceToggle({ checkbox, onStatus } = {}) {
  *
  * @param {Object} opts
  * @param {HTMLElement} [opts.root] - the popup root (`.popup-container`); absent → no-op.
+ * @param {Function} [opts.onChange] - called with the resolved flag whenever it is read or changes,
+ *   so a caller can mount/unmount new-experience-only surfaces on THIS subscription rather than
+ *   opening a second storage listener for the same key.
  * @returns {() => void} cleanup — unsubscribes from cross-context changes.
  */
-export function applyNewExperienceClass({ root } = {}) {
+export function applyNewExperienceClass({ root, onChange } = {}) {
   if (!root) {
     return () => {};
   }
 
   const set = enabled => {
     root.classList.toggle('new-experience', enabled === true);
+    if (typeof onChange === 'function') {
+      onChange(enabled === true);
+    }
   };
 
   isNewExperienceEnabled()

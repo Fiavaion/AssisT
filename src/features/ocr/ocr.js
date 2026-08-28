@@ -40,7 +40,6 @@ import {
   dedupeRepeatedLines,
   stripAiCommentary,
 } from './ocr-chunk.js';
-import { isNewExperienceEnabled } from '../new-experience/new-experience.js';
 import { trapFocus } from '../citations/citation-focus-trap.js';
 import {
   getAIMode,
@@ -1595,7 +1594,7 @@ async function ocr_performOCR(options = {}) {
 
     // Show result modal (use first page image for multi-page PDFs)
     const displayImage = Array.isArray(imageDataUrl) ? imageDataUrl[0] : imageDataUrl;
-    await ocr_showResultModal(result, displayImage);
+    await ocr_showLayoutResultModal(result, displayImage);
 
     // Exit reading mode if we activated it
     if (readingModeWasActivated && window.assistFeatures?.readingMode) {
@@ -1843,17 +1842,22 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
     modal.setAttribute('aria-labelledby', 'assist-ocr-layout-title');
     modal.style.cssText = `background:#fff;color:#1a1a1a;border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,0.4);max-width:820px;width:92%;max-height:90vh;display:flex;flex-direction:column;`;
 
-    // Header: title + confidence badge + close.
+    // Header: title + confidence badge + close. This is now the only OCR result surface, so a
+    // result with no confidence score (an empty or failed recognition) drops the badge rather
+    // than claiming a made-up one.
     const meta = ocr_confidenceMeta(result.confidence);
+    const confidenceBadge = Number.isFinite(result.confidence)
+      ? `<span style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding:3px 10px;border-radius:999px;color:${meta.color};background:${meta.bg};">
+          <span aria-hidden="true">${meta.icon}</span>${meta.label} (${result.confidence.toFixed(0)}%)
+        </span>`
+      : '';
     const header = document.createElement('div');
     header.style.cssText =
       'padding:16px 20px;border-bottom:1px solid #e0e0e0;display:flex;justify-content:space-between;align-items:center;gap:12px;';
     header.innerHTML = sanitizeHTML(`
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
         <h2 id="assist-ocr-layout-title" style="margin:0;font-size:18px;font-weight:600;">Extracted text</h2>
-        <span style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding:3px 10px;border-radius:999px;color:${meta.color};background:${meta.bg};">
-          <span aria-hidden="true">${meta.icon}</span>${meta.label} (${result.confidence.toFixed(0)}%)
-        </span>
+        ${confidenceBadge}
       </div>
     `);
     const closeBtn = document.createElement('button');
@@ -1882,6 +1886,7 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
     const editBtn = makeButton('Edit');
     const copyBtn = makeButton('Copy');
     const saveBtn = makeButton('Save');
+    const studyPathBtn = makeButton('📚 Study Path');
     const visionBtn = makeButton('🔍 AI vision');
     visionBtn.style.display = 'none'; // shown only for cloud/local AI modes (set below)
     const aiBtn = makeButton('✨ AI clean-up');
@@ -1905,6 +1910,7 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
       editBtn,
       copyBtn,
       saveBtn,
+      studyPathBtn,
       visionBtn,
       aiBtn,
       undoBtn,
@@ -1933,11 +1939,12 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
     const preview = document.createElement('div');
     preview.setAttribute('aria-label', 'Formatted preview');
     preview.style.cssText = 'line-height:1.6;font-size:15px;';
-    preview.innerHTML = sanitizeHTML(renderMarkdownToHtml(result.layoutMarkdown || ''));
+    const sourceText = result.layoutMarkdown || result.text || '';
+    preview.innerHTML = sanitizeHTML(renderMarkdownToHtml(sourceText));
 
     const editor = document.createElement('textarea');
     editor.setAttribute('aria-label', 'Editable extracted text (Markdown)');
-    editor.value = result.layoutMarkdown || '';
+    editor.value = sourceText;
     editor.style.cssText =
       'width:100%;min-height:340px;box-sizing:border-box;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.5;padding:12px;border:1px solid #cbd5e1;border-radius:8px;resize:vertical;display:none;';
 
@@ -2017,6 +2024,16 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
     attachAccessibleHandler(saveBtn, 'OCR Save Text', () => {
       ocr_saveAsFile(editor.value);
       status.textContent = 'Saved.';
+    });
+    attachAccessibleHandler(studyPathBtn, 'OCR Study Path', () => {
+      // Hand the current text (AI-corrected edits included) to the Study Path Generator.
+      const text = editor.value;
+      if (!window.assistFeatures?.studyPathGenerator) {
+        status.textContent = 'Study Path Generator is not available — enable it in settings.';
+        return;
+      }
+      close();
+      window.assistFeatures.studyPathGenerator.show(text);
     });
     attachAccessibleHandler(closeBtn, 'OCR Close', close);
 
@@ -2286,555 +2303,6 @@ function ocr_notify(message, assertive = false) {
   setTimeout(() => el.remove(), 5000);
 }
 
-async function ocr_showResultModal(result, imageDataUrl) {
-  // New experience: show the format-preserving layout modal when we have structured output.
-  // The current audio-player modal stays the default (OFF path), so today's videos stay accurate.
-  try {
-    if (result.layoutMarkdown && (await isNewExperienceEnabled())) {
-      return await ocr_showLayoutResultModal(result, imageDataUrl);
-    }
-  } catch (error) {
-    console.warn('[OCR] New-experience modal check failed, using the classic view:', error);
-  }
-
-  return new Promise(resolve => {
-    // Initialize media player state
-    ocrMediaPlayer.fullText = result.text;
-    ocrMediaPlayer.chunks = ocr_splitTextIntoChunks(result.text);
-    // Guarantee at least one chunk so chunk[0] reads (header length, textarea) can't throw on empty text.
-    if (!ocrMediaPlayer.chunks.length) {
-      ocrMediaPlayer.chunks = [''];
-    }
-    ocrMediaPlayer.currentChunkIndex = 0;
-    ocrMediaPlayer.isPlaying = false;
-    ocrMediaPlayer.isPaused = false;
-    ocrMediaPlayer.rate = 1.0;
-    // Create modal overlay
-    const overlay = document.createElement('div');
-    overlay.id = 'assist-ocr-result-modal';
-    overlay.style.cssText = `
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      background: rgba(0, 0, 0, 0.8);
-      z-index: ${Z.MODAL};
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-    `;
-
-    // Create modal content
-    const modal = document.createElement('div');
-    modal.setAttribute('role', 'dialog');
-    modal.setAttribute('aria-modal', 'true');
-    modal.setAttribute('aria-labelledby', 'assist-ocr-modal-title');
-    modal.style.cssText = `
-      background: #fff;
-      border-radius: 12px;
-      box-shadow: 0 8px 32px rgba(0,0,0,0.4);
-      max-width: 900px;
-      width: 90%;
-      max-height: 90vh;
-      display: flex;
-      flex-direction: column;
-    `;
-
-    // Header
-    const header = document.createElement('div');
-    header.style.cssText = `
-      padding: 20px 24px;
-      border-bottom: 1px solid #e0e0e0;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      color: white;
-      border-radius: 12px 12px 0 0;
-    `;
-    header.innerHTML = sanitizeHTML(`
-      <div>
-        <h2 id="assist-ocr-modal-title" style="margin: 0; font-size: 20px; font-weight: 600;">OCR Audio Player</h2>
-        <p style="margin: 6px 0 0 0; opacity: 0.9; font-size: 13px;">
-          Confidence: ${result.confidence.toFixed(1)}% |
-          ${result.text.length.toLocaleString()} characters |
-          ${ocrMediaPlayer.chunks.length} chunk${ocrMediaPlayer.chunks.length > 1 ? 's' : ''}${result.pages ? ` | ${result.pages} page${result.pages > 1 ? 's' : ''}` : ''}
-        </p>
-      </div>
-      <button id="assist-ocr-close" style="
-        background: rgba(255,255,255,0.2);
-        border: none;
-        width: 32px;
-        height: 32px;
-        border-radius: 50%;
-        font-size: 20px;
-        cursor: pointer;
-        color: white;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        transition: background 0.2s;
-      " onmouseover="this.style.background='rgba(255,255,255,0.3)'"
-         onmouseout="this.style.background='rgba(255,255,255,0.2)'">×</button>
-    `);
-
-    // Content area
-    const content = document.createElement('div');
-    content.style.cssText = `
-      padding: 24px;
-      flex: 1;
-      overflow-y: auto;
-      background: #f8f9fa;
-    `;
-
-    // Image preview (collapsible)
-    const imagePreview = document.createElement('details');
-    imagePreview.style.cssText = `
-      margin-bottom: 20px;
-      background: white;
-      border-radius: 8px;
-      padding: 12px;
-    `;
-    imagePreview.innerHTML = sanitizeHTML(`
-      <summary style="cursor: pointer; font-weight: 500; color: #667eea; margin-bottom: 12px;">
-        📷 View Screenshot
-      </summary>
-    `);
-    const img = document.createElement('img');
-    img.src = imageDataUrl;
-    img.style.cssText = `
-      max-width: 100%;
-      max-height: 200px;
-      border: 1px solid #e0e0e0;
-      border-radius: 4px;
-      display: block;
-      margin: 0 auto;
-    `;
-    imagePreview.appendChild(img);
-
-    // Chunk info and navigation
-    const chunkNavigation = document.createElement('div');
-    chunkNavigation.style.cssText = `
-      background: white;
-      padding: 16px;
-      border-radius: 8px;
-      margin-bottom: 16px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    `;
-    chunkNavigation.innerHTML = sanitizeHTML(`
-      <div style="flex: 1;">
-        <div style="font-weight: 500; color: #333; margin-bottom: 4px;">
-          Chunk <span id="ocr-current-chunk">1</span> of <span id="ocr-total-chunks">${ocrMediaPlayer.chunks.length}</span>
-        </div>
-        <div style="font-size: 12px; color: #666;">
-          <span id="ocr-chunk-length">${ocrMediaPlayer.chunks[0].length}</span> characters
-        </div>
-      </div>
-      <div style="display: flex; gap: 8px;">
-        <button id="ocr-prev-chunk" style="
-          padding: 8px 16px;
-          background: #e0e0e0;
-          border: none;
-          border-radius: 6px;
-          cursor: pointer;
-          font-size: 14px;
-          font-weight: 500;
-          transition: background 0.2s;
-        " ${ocrMediaPlayer.chunks.length <= 1 ? 'disabled' : ''}>⏮ Previous</button>
-        <button id="ocr-next-chunk" style="
-          padding: 8px 16px;
-          background: #e0e0e0;
-          border: none;
-          border-radius: 6px;
-          cursor: pointer;
-          font-size: 14px;
-          font-weight: 500;
-          transition: background 0.2s;
-        " ${ocrMediaPlayer.chunks.length <= 1 ? 'disabled' : ''}>Next ⏭</button>
-      </div>
-    `);
-
-    // Extracted text (current chunk)
-    const textArea = document.createElement('textarea');
-    textArea.id = 'ocr-text-display';
-    textArea.value = ocrMediaPlayer.chunks[0];
-    textArea.style.cssText = `
-      width: 100%;
-      min-height: 250px;
-      padding: 16px;
-      border: 2px solid #e0e0e0;
-      border-radius: 8px;
-      font-family: 'Segoe UI', system-ui, sans-serif;
-      font-size: 15px;
-      line-height: 1.6;
-      resize: vertical;
-      background: white;
-      margin-bottom: 20px;
-    `;
-
-    content.appendChild(imagePreview);
-    content.appendChild(chunkNavigation);
-    content.appendChild(textArea);
-
-    // Media Player Controls
-    const playerControls = document.createElement('div');
-    playerControls.style.cssText = `
-      background: white;
-      padding: 20px;
-      border-radius: 8px;
-    `;
-
-    // Playback controls
-    const playbackControls = document.createElement('div');
-    playbackControls.style.cssText = `
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 12px;
-      margin-bottom: 20px;
-    `;
-    playbackControls.innerHTML = sanitizeHTML(`
-      <button id="ocr-play-pause" style="
-        width: 56px;
-        height: 56px;
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        color: white;
-        border: none;
-        border-radius: 50%;
-        cursor: pointer;
-        font-size: 24px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
-        transition: transform 0.2s, box-shadow 0.2s;
-      " onmouseover="this.style.transform='scale(1.05)'; this.style.boxShadow='0 6px 16px rgba(102, 126, 234, 0.5)'"
-         onmouseout="this.style.transform='scale(1)'; this.style.boxShadow='0 4px 12px rgba(102, 126, 234, 0.4)'">▶</button>
-      <button id="ocr-stop" style="
-        width: 44px;
-        height: 44px;
-        background: #dc3545;
-        color: white;
-        border: none;
-        border-radius: 50%;
-        cursor: pointer;
-        font-size: 18px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        transition: background 0.2s;
-      " onmouseover="this.style.background='#c82333'"
-         onmouseout="this.style.background='#dc3545'">⏹</button>
-    `);
-
-    // Speed control
-    const speedControl = document.createElement('div');
-    speedControl.style.cssText = `
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 12px;
-      margin-bottom: 20px;
-    `;
-    speedControl.innerHTML = sanitizeHTML(`
-      <span style="font-size: 14px; color: #666; min-width: 80px;">Speed:</span>
-      <button class="speed-btn" data-speed="0.5" style="
-        padding: 6px 12px;
-        background: #f0f0f0;
-        border: 2px solid transparent;
-        border-radius: 6px;
-        cursor: pointer;
-        font-size: 13px;
-        font-weight: 500;
-        transition: all 0.2s;
-      ">0.5x</button>
-      <button class="speed-btn" data-speed="0.75" style="
-        padding: 6px 12px;
-        background: #f0f0f0;
-        border: 2px solid transparent;
-        border-radius: 6px;
-        cursor: pointer;
-        font-size: 13px;
-        font-weight: 500;
-        transition: all 0.2s;
-      ">0.75x</button>
-      <button class="speed-btn" data-speed="1" style="
-        padding: 6px 12px;
-        background: #667eea;
-        color: white;
-        border: 2px solid #667eea;
-        border-radius: 6px;
-        cursor: pointer;
-        font-size: 13px;
-        font-weight: 500;
-        transition: all 0.2s;
-      ">1x</button>
-      <button class="speed-btn" data-speed="1.25" style="
-        padding: 6px 12px;
-        background: #f0f0f0;
-        border: 2px solid transparent;
-        border-radius: 6px;
-        cursor: pointer;
-        font-size: 13px;
-        font-weight: 500;
-        transition: all 0.2s;
-      ">1.25x</button>
-      <button class="speed-btn" data-speed="1.5" style="
-        padding: 6px 12px;
-        background: #f0f0f0;
-        border: 2px solid transparent;
-        border-radius: 6px;
-        cursor: pointer;
-        font-size: 13px;
-        font-weight: 500;
-        transition: all 0.2s;
-      ">1.5x</button>
-      <button class="speed-btn" data-speed="2" style="
-        padding: 6px 12px;
-        background: #f0f0f0;
-        border: 2px solid transparent;
-        border-radius: 6px;
-        cursor: pointer;
-        font-size: 13px;
-        font-weight: 500;
-        transition: all 0.2s;
-      ">2x</button>
-    `);
-
-    playerControls.appendChild(playbackControls);
-    playerControls.appendChild(speedControl);
-    content.appendChild(playerControls);
-
-    // Footer with utility buttons
-    const footer = document.createElement('div');
-    footer.style.cssText = `
-      padding: 16px 24px;
-      border-top: 1px solid #e0e0e0;
-      display: flex;
-      gap: 12px;
-      justify-content: flex-end;
-      background: white;
-      border-radius: 0 0 12px 12px;
-    `;
-    footer.innerHTML = sanitizeHTML(`
-      <button id="assist-ocr-study-path" style="
-        padding: 10px 20px;
-        background: linear-gradient(135deg, #5f2c82 0%, #49a09d 100%);
-        color: white;
-        border: none;
-        border-radius: 6px;
-        cursor: pointer;
-        font-size: 14px;
-        font-weight: 500;
-        transition: opacity 0.2s;
-      " onmouseover="this.style.opacity='0.85'"
-         onmouseout="this.style.opacity='1'">📚 Study Path</button>
-      <button id="assist-ocr-copy" style="
-        padding: 10px 20px;
-        background: #007bff;
-        color: white;
-        border: none;
-        border-radius: 6px;
-        cursor: pointer;
-        font-size: 14px;
-        font-weight: 500;
-        transition: background 0.2s;
-      " onmouseover="this.style.background='#0056b3'"
-         onmouseout="this.style.background='#007bff'">📋 Copy All</button>
-      <button id="assist-ocr-save" style="
-        padding: 10px 20px;
-        background: #28a745;
-        color: white;
-        border: none;
-        border-radius: 6px;
-        cursor: pointer;
-        font-size: 14px;
-        font-weight: 500;
-        transition: background 0.2s;
-      " onmouseover="this.style.background='#1e7e34'"
-         onmouseout="this.style.background='#28a745'">💾 Save TXT</button>
-    `);
-
-    // Assemble modal
-    modal.appendChild(header);
-    modal.appendChild(content);
-    modal.appendChild(footer);
-    overlay.appendChild(modal);
-    document.body.appendChild(overlay);
-
-    // Accessible dialog: trap focus within the modal and restore it on close.
-    // onEscape defers to closeModal (declared next) so both can be const.
-    const releaseFocus = trapFocus(modal, { onEscape: () => closeModal() });
-    const closeModal = () => {
-      ocr_stopPlayback();
-      releaseFocus();
-      overlay.remove();
-      resolve();
-    };
-
-    // Helper function to update chunk display
-    const updateChunkDisplay = () => {
-      textArea.value = ocrMediaPlayer.chunks[ocrMediaPlayer.currentChunkIndex];
-      document.getElementById('ocr-current-chunk').textContent =
-        ocrMediaPlayer.currentChunkIndex + 1;
-      document.getElementById('ocr-chunk-length').textContent =
-        ocrMediaPlayer.chunks[ocrMediaPlayer.currentChunkIndex].length;
-
-      // Update button states
-      const prevBtn = document.getElementById('ocr-prev-chunk');
-      const nextBtn = document.getElementById('ocr-next-chunk');
-      if (prevBtn) {
-        prevBtn.disabled = ocrMediaPlayer.currentChunkIndex === 0;
-      }
-      if (nextBtn) {
-        nextBtn.disabled = ocrMediaPlayer.currentChunkIndex === ocrMediaPlayer.chunks.length - 1;
-      }
-    };
-
-    // Play/Pause button handler
-    attachInteractiveHandler(document.getElementById('ocr-play-pause'), 'OCR Play/Pause', () => {
-      const btn = document.getElementById('ocr-play-pause');
-      if (ocrMediaPlayer.isPlaying) {
-        // Pause
-        if (ocrMediaPlayer.utterance) {
-          window.speechSynthesis.pause();
-          ocrMediaPlayer.isPaused = true;
-          btn.textContent = '▶';
-          console.log('[OCR] Paused playback');
-        }
-      } else if (ocrMediaPlayer.isPaused) {
-        // Resume
-        window.speechSynthesis.resume();
-        ocrMediaPlayer.isPaused = false;
-        btn.textContent = '⏸';
-        console.log('[OCR] Resumed playback');
-      } else {
-        // Start playing current chunk
-        ocr_playChunk(ocrMediaPlayer.currentChunkIndex, btn);
-      }
-    });
-
-    // Stop button handler
-    attachInteractiveHandler(document.getElementById('ocr-stop'), 'OCR Stop', () => {
-      ocr_stopPlayback();
-      const btn = document.getElementById('ocr-play-pause');
-      btn.textContent = '▶';
-    });
-
-    // Chunk navigation
-    const prevChunkBtn = document.getElementById('ocr-prev-chunk');
-    if (prevChunkBtn) {
-      attachInteractiveHandler(prevChunkBtn, 'OCR Previous Chunk', () => {
-        if (ocrMediaPlayer.currentChunkIndex > 0) {
-          ocr_stopPlayback();
-          ocrMediaPlayer.currentChunkIndex--;
-          updateChunkDisplay();
-          console.log(`[OCR] Moved to chunk ${ocrMediaPlayer.currentChunkIndex + 1}`);
-        }
-      });
-    }
-
-    const nextChunkBtn = document.getElementById('ocr-next-chunk');
-    if (nextChunkBtn) {
-      attachInteractiveHandler(nextChunkBtn, 'OCR Next Chunk', () => {
-        if (ocrMediaPlayer.currentChunkIndex < ocrMediaPlayer.chunks.length - 1) {
-          ocr_stopPlayback();
-          ocrMediaPlayer.currentChunkIndex++;
-          updateChunkDisplay();
-          console.log(`[OCR] Moved to chunk ${ocrMediaPlayer.currentChunkIndex + 1}`);
-        }
-      });
-    }
-
-    // Speed control buttons
-    document.querySelectorAll('.speed-btn').forEach(btn => {
-      const speed = parseFloat(btn.getAttribute('data-speed'));
-      attachInteractiveHandler(btn, `OCR Speed ${speed}x`, () => {
-        ocrMediaPlayer.rate = speed;
-
-        // Update visual state
-        document.querySelectorAll('.speed-btn').forEach(b => {
-          b.style.background = '#f0f0f0';
-          b.style.color = '#333';
-          b.style.border = '2px solid transparent';
-        });
-        btn.style.background = '#667eea';
-        btn.style.color = 'white';
-        btn.style.border = '2px solid #667eea';
-
-        // If currently playing, update the utterance rate
-        if (ocrMediaPlayer.utterance && ocrMediaPlayer.isPlaying) {
-          ocrMediaPlayer.utterance.rate = speed;
-        }
-
-        console.log(`[OCR] Speed set to ${speed}x`);
-      });
-    });
-
-    // Utility buttons
-    attachInteractiveHandler(document.getElementById('assist-ocr-close'), 'OCR Close', () => {
-      closeModal();
-    });
-
-    // Study Path button — passes full OCR text directly to avoid textarea selection limitation
-    const studyPathBtn = document.getElementById('assist-ocr-study-path');
-    if (studyPathBtn) {
-      attachInteractiveHandler(studyPathBtn, 'OCR Study Path', () => {
-        const fullText = ocrMediaPlayer.fullText;
-        if (window.assistFeatures?.studyPathGenerator) {
-          closeModal();
-          window.assistFeatures.studyPathGenerator.show(fullText);
-        } else {
-          console.warn('[OCR] Study Path Generator feature not loaded');
-          ocr_notify('Study Path Generator is not available — enable it in settings.', true);
-        }
-      });
-    }
-
-    attachInteractiveHandler(document.getElementById('assist-ocr-copy'), 'OCR Copy', () => {
-      ocr_copyToClipboard(ocrMediaPlayer.fullText);
-      ocr_notify('Full text copied to clipboard');
-    });
-
-    attachInteractiveHandler(document.getElementById('assist-ocr-save'), 'OCR Save', () => {
-      ocr_saveAsFile(ocrMediaPlayer.fullText);
-    });
-
-    // Close on overlay click
-    attachInteractiveHandler(overlay, 'OCR Modal Backdrop', e => {
-      if (e.target === overlay) {
-        closeModal();
-      }
-    });
-
-    // Escape-to-close is handled by trapFocus({ onEscape: closeModal }) above.
-
-    // Auto-play TTS if enabled in settings
-    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-      chrome.storage.local.get('assist_settings', stored => {
-        const autoTTS = stored.assist_settings?.ocr?.autoTTS ?? true; // Default to true
-        // NB: use the OCR text (ocrMediaPlayer.fullText), NOT the storage result —
-        // a prior bug checked `result.text` here, which was always undefined.
-        if (autoTTS && ocrMediaPlayer.fullText) {
-          // Auto-start playback after a brief delay to ensure modal is fully rendered
-          setTimeout(() => {
-            const playPauseBtn = document.getElementById('ocr-play-pause');
-            if (playPauseBtn && !ocrMediaPlayer.isPlaying) {
-              console.log('[OCR] Auto-starting TTS playback (auto-TTS enabled)');
-              playPauseBtn.click(); // Simulate clicking the play button
-            }
-          }, 300);
-        }
-      });
-    }
-  });
-}
-
 /**
  * Plays a specific chunk with TTS
  * @param {number} chunkIndex - Index of chunk to play
@@ -2894,34 +2362,6 @@ function ocr_playChunk(chunkIndex, playPauseBtn) {
         if (ocrMediaPlayer.currentChunkIndex < ocrMediaPlayer.chunks.length - 1) {
           ocrMediaPlayer.currentChunkIndex++;
 
-          // The classic modal shows chunk counters; the new-experience modal does not. Guard each
-          // lookup so this engine works for both.
-          const currentChunkEl = document.getElementById('ocr-current-chunk');
-          const chunkLengthEl = document.getElementById('ocr-chunk-length');
-          const textDisplayEl = document.getElementById('ocr-text-display');
-          if (currentChunkEl) {
-            currentChunkEl.textContent = ocrMediaPlayer.currentChunkIndex + 1;
-          }
-          if (chunkLengthEl) {
-            chunkLengthEl.textContent =
-              ocrMediaPlayer.chunks[ocrMediaPlayer.currentChunkIndex].length;
-          }
-          if (textDisplayEl) {
-            textDisplayEl.value = ocrMediaPlayer.chunks[ocrMediaPlayer.currentChunkIndex];
-          }
-
-          // Update navigation buttons
-          const prevBtn = document.getElementById('ocr-prev-chunk');
-          const nextBtn = document.getElementById('ocr-next-chunk');
-          if (prevBtn) {
-            prevBtn.disabled = false;
-          }
-          if (nextBtn) {
-            nextBtn.disabled =
-              ocrMediaPlayer.currentChunkIndex === ocrMediaPlayer.chunks.length - 1;
-          }
-
-          // Continue playing
           ocr_playChunk(ocrMediaPlayer.currentChunkIndex, playPauseBtn);
         } else {
           // Reached end of all chunks
@@ -2953,27 +2393,6 @@ function ocr_stopPlayback() {
     ocrMediaPlayer.isPaused = false;
     ocrMediaPlayer.utterance = null;
     console.log('[OCR] Stopped playback');
-  }
-}
-
-/**
- * Copies text to clipboard
- *
- * @param {string} text - Text to copy
- */
-async function ocr_copyToClipboard(text) {
-  try {
-    await navigator.clipboard.writeText(text);
-    console.log('[OCR] Text copied to clipboard');
-  } catch (error) {
-    console.error('[OCR] Clipboard copy failed:', error);
-    // Fallback method
-    const textarea = document.createElement('textarea');
-    textarea.value = text;
-    document.body.appendChild(textarea);
-    textarea.select();
-    document.execCommand('copy');
-    document.body.removeChild(textarea);
   }
 }
 

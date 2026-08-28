@@ -14,20 +14,15 @@ import {
   CitationMigrationRPC,
 } from './citation-rpc.js';
 import { showMigrationPrompt } from './ui/migration-prompt.js';
-import { isNewExperienceEnabled } from '../new-experience/new-experience.js';
 import { showSuccessToast, showErrorToast } from './citation-toast.js';
 import { enrichMetadataWithDOI } from './crossref-api.js';
 import { normalizeCitation } from './citation-types.js';
 import { showSaveTray, showInfoTray } from './citation-save-tray.js';
 import { showCitationWizard } from './ui/citation-wizard-modal.js';
-import { openCitationLibrary } from './ui/citation-library-overlay.js';
 import { createCitationStore } from './citation-store.js';
 import { createCitationVoiceTrigger } from './capture/citation-voice-trigger.js';
 import { createCaptureButtons } from './capture/citation-capture-buttons.js';
 import { assessCitation, FIELDS } from './reassurance-engine.js';
-import { getAIMode } from '../shared/ai-feature-client.js';
-import { createCitationSentinel } from './sentinel/claim-sentinel.js';
-import { analyseCitation } from './citation-ai-analyser.js';
 
 /** Maps a flagged reassurance field to the wizard step that fixes it (for the tray's "Fix" link). */
 const FIELD_STEP = {
@@ -53,44 +48,16 @@ function getStore() {
 }
 
 /**
- * Whether AI is switched on, from a single fast storage read. Gates BOTH AI affordances in the
- * library (the CrossRef sentinel badge and the "Analyse with AI" button) so opening the library
- * never waits on a network availability probe — the precise "is it actually usable" check happens
- * lazily at click time (analyseCitation re-checks and explains any gap). A failed read → AI off.
- * @returns {Promise<boolean>}
- */
-async function aiIsOn() {
-  try {
-    const mode = await getAIMode('citationAnalyzer');
-    return !!(mode && !mode.isOff);
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Open the in-page citation library overlay. Replaces the retired bibliography-manager and
- * project-manager overlays (projects are a filter inside the one library).
+ * Open the citation library — the full-page library in its own tab.
  *
- * When AI is on, each card gets the CrossRef sentinel badge AND an "Analyse with AI" button (the
- * educational source assessment). When AI is off, neither is created — the deterministic library is
- * unchanged (no-stub guarantee).
+ * The library page owns every citation surface (list, projects/tags sidebar, import/export,
+ * dedupe, add-by-DOI, copy bibliography, essay reference check) and mounts the AI affordances
+ * itself, so this is a straight hand-off to the service worker.
  * @returns {Promise<void>}
  */
 export async function openLibrary() {
   await maybeOfferMigration();
-  // New-experience opt-in: open the full-page library in its own tab. Default OFF keeps the proven
-  // in-page overlay so 1.0 ships on the current UI (and the existing how-to videos stay accurate).
-  if (await isNewExperienceEnabled()) {
-    chrome.runtime.sendMessage({ type: 'OPEN_CITATION_LIBRARY' });
-    return;
-  }
-  const aiOn = await aiIsOn();
-  openCitationLibrary({
-    store: getStore(),
-    sentinel: aiOn ? createCitationSentinel() : undefined,
-    analyser: aiOn ? { analyse: analyseCitation } : undefined,
-  });
+  chrome.runtime.sendMessage({ type: 'OPEN_CITATION_LIBRARY' });
 }
 
 /**

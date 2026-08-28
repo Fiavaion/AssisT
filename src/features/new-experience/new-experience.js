@@ -1,11 +1,13 @@
 /**
  * "New experience" master toggle.
  *
- * A single opt-in setting (default OFF) gating the staged 1.0 new-experience surfaces — the full-page
- * citation library (Phase 2), the popup visual overhaul (Phase 4), and the OCR overhaul UI (Phase 5).
- * With it OFF, users get the proven current UI, so the existing how-to videos stay accurate; backend
- * correctness fixes (e.g. the canonical citation store) apply regardless, since they are not a
- * parallel experience.
+ * A single opt-in setting (default OFF) that changes the POPUP'S LOOK AND LAYOUT ONLY — the visual
+ * refresh and the simplified School Tools section — plus which onboarding page a fresh install
+ * opens. With it OFF, users get the proven current look, so the existing how-to videos stay accurate.
+ *
+ * It is NOT a feature gate. No capability, setting or surface may be reachable only when it is ON:
+ * every feature ships to every user regardless of this toggle. If a change alters what the extension
+ * can DO rather than how it looks, it does not belong behind this flag.
  *
  * This is the one sanctioned, temporary parallel-path exception to the zero-debt rule, scheduled for
  * retirement at the Phase 10 cutover (default flipped ON, then the old paths and this toggle deleted)
