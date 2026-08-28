@@ -1,9 +1,9 @@
 /**
  * The popup's tool registry — one declaration of what the extension offers.
  *
- * Sections are added here as they are transcribed. Until every section is declared, this is not
- * yet the whole popup, and nothing may treat it as such: `isComplete()` says so honestly rather
- * than letting a half-populated registry masquerade as the full list.
+ * Sections are declared one file at a time under `tools/`. A section counts as declared when its
+ * file exports tools, so a section still being transcribed is visibly pending rather than quietly
+ * passing as complete. `isComplete()` is the honest answer to "can a view rely on this yet?".
  *
  * Two axes, both kept:
  *   - `section` is the shipped accordion (`data-section` in popup.html). `ui_visibility` and the
@@ -12,7 +12,15 @@
  */
 
 import { validateRegistry } from './tool-schema.js';
+import { AI_ASSIST_TOOLS } from './tools/ai-assist.js';
+import { LOOKUP_TOOLS } from './tools/lookup.js';
+import { POINTER_ZOOM_TOOLS } from './tools/pointer-zoom.js';
+import { PRODUCTIVITY_TOOLS } from './tools/productivity.js';
+import { READING_AIDS_TOOLS } from './tools/reading-aids.js';
 import { READING_TOOLS } from './tools/reading.js';
+import { SCHOOL_TOOLS } from './tools/school.js';
+import { VISUAL_COMFORT_TOOLS } from './tools/visual-comfort.js';
+import { WRITING_TOOLS } from './tools/writing.js';
 
 /** Accordion sections in popup.html, in the order they appear. */
 export const SECTIONS = [
@@ -27,11 +35,23 @@ export const SECTIONS = [
   'ai-assist',
 ];
 
-/** Sections transcribed into the registry so far. */
-export const DECLARED_SECTIONS = ['reading'];
-
 /** @type {Object[]} every declared tool, in section order. */
-export const TOOLS = [...READING_TOOLS];
+export const TOOLS = [
+  ...READING_TOOLS,
+  ...WRITING_TOOLS,
+  ...LOOKUP_TOOLS,
+  ...READING_AIDS_TOOLS,
+  ...POINTER_ZOOM_TOOLS,
+  ...VISUAL_COMFORT_TOOLS,
+  ...PRODUCTIVITY_TOOLS,
+  ...SCHOOL_TOOLS,
+  ...AI_ASSIST_TOOLS,
+];
+
+/** Sections that have actually been transcribed, derived rather than maintained by hand. */
+export const DECLARED_SECTIONS = SECTIONS.filter(section =>
+  TOOLS.some(tool => tool.section === section)
+);
 
 /**
  * Whether every accordion section has been declared. Until it is true, a surface that needs the

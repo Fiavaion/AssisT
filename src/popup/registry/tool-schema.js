@@ -52,6 +52,11 @@ export function validateControl(control) {
   if (!isNonEmptyString(control.path)) {
     problems.push(`${where}: path is required`);
   }
+  // Controls live in `assist_settings` unless they say otherwise. AI Assist's mode radios are the
+  // exception — they write the top-level `aiMode` key.
+  if (control.store !== undefined && !STORES.includes(control.store)) {
+    problems.push(`${where}: store must be one of ${STORES.join(', ')}`);
+  }
 
   if (control.type === 'range') {
     if (typeof control.min !== 'number' || typeof control.max !== 'number') {
