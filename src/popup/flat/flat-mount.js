@@ -135,6 +135,16 @@ export function mountFlat({ container, controlsRoot, getSettings, getAiMode, opt
       settings,
       visibility: settings.ui_visibility || {},
       local: { aiMode: getAiMode ? getAiMode() : undefined },
+      // The accordion's own checkbox is the state Flat mirrors. Reading it directly means a row
+      // can never disagree with the control it stands for — including in the moment just after a
+      // handler has run but before it has written storage.
+      isOn: tool => {
+        if (!tool.toggleId) {
+          return undefined;
+        }
+        const element = controlsRoot.querySelector(`[id="${tool.toggleId}"]`);
+        return element ? element.checked : undefined;
+      },
     };
   };
 
@@ -183,7 +193,10 @@ export function mountFlat({ container, controlsRoot, getSettings, getAiMode, opt
       if (tool.toggleId) {
         proxySwitch(controlsRoot, tool.toggleId, on);
       }
-      refresh();
+      // Patch, never redraw: a full render would replace the switch the student is still touching
+      // and drop their focus to the top of the popup.
+      model.update(read());
+      view.syncTool(tool.id);
     },
     onControlChange: (tool, control, value) => {
       proxyControl(controlsRoot, control, value);

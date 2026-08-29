@@ -43,12 +43,33 @@ export function createFlatModel(sources = {}) {
   // filter was pressed — not a live query.
   let snapshot = null;
 
-  /** Every tool the student has not hidden, in registry order. */
+  /**
+   * Every tool the student has not hidden, in registry order.
+   *
+   * `isOn` may be supplied to answer "is this switched on?" from somewhere other than the settings
+   * object — the popup passes one that reads the live control, so a row can never disagree with
+   * the switch it mirrors, whatever order a handler happens to write storage in.
+   */
   function rows() {
     const list = Array.isArray(state.tools) ? state.tools : TOOLS;
-    return readToolStates({ ...state, tools: list })
-      .filter(entry => entry.visible)
-      .map(entry => ({ tool: entry.tool, on: entry.on, available: entry.available }));
+    const states = readToolStates({ ...state, tools: list }).filter(entry => entry.visible);
+
+    if (typeof state.isOn !== 'function') {
+      return states.map(entry => ({
+        tool: entry.tool,
+        on: entry.on,
+        available: entry.available,
+      }));
+    }
+
+    const onById = new Map(states.map(entry => [entry.tool.id, state.isOn(entry.tool) === true]));
+    return states.map(entry => ({
+      tool: entry.tool,
+      on: onById.get(entry.tool.id),
+      // A support depending on one that is not on screen stays available: there is nothing here
+      // saying otherwise, and greying it out on a guess would be worse than leaving it alone.
+      available: !entry.tool.dependsOn || onById.get(entry.tool.dependsOn) !== false,
+    }));
   }
 
   return {

@@ -192,6 +192,50 @@ describe('mountFlat', () => {
     expect(container.querySelector('#rate-slider').value).toBe('1.8');
   });
 
+  it('leaves the switch the student just touched exactly where it was', () => {
+    // Redrawing would replace it under their finger and drop focus to the top of the popup.
+    const { controlsRoot, container } = setup();
+    mountFlat({ controlsRoot, container, getSettings: () => ({}) });
+
+    const flatSwitch = container.querySelector('#flat-tts');
+    flatSwitch.focus();
+    flatSwitch.checked = true;
+    flatSwitch.dispatchEvent(new Event('change'));
+
+    expect(container.querySelector('#flat-tts')).toBe(flatSwitch);
+    expect(document.activeElement).toBe(flatSwitch);
+  });
+
+  it('reveals a support’s settings under its row when it is switched on', () => {
+    const { controlsRoot, container } = setup();
+    mountFlat({ controlsRoot, container, getSettings: () => ({ tts: { enabled: false } }) });
+    expect(container.querySelector('[data-settings-for="tts"]')).toBeNull();
+
+    const flatSwitch = container.querySelector('#flat-tts');
+    flatSwitch.checked = true;
+    flatSwitch.dispatchEvent(new Event('change'));
+
+    expect(container.querySelector('[data-settings-for="tts"]')).not.toBeNull();
+  });
+
+  it('updates a support that was waiting on the one just switched', () => {
+    const { controlsRoot, container } = setup();
+    mountFlat({
+      controlsRoot,
+      container,
+      getSettings: () => ({ tts: { enabled: false, highlightEnabled: true } }),
+    });
+    expect(container.querySelector('#flat-highlight-needs')).not.toBeNull();
+
+    // Switching Read Aloud on makes Highlight While Reading usable, so its row must stop saying
+    // it is waiting.
+    const flatSwitch = container.querySelector('#flat-tts');
+    flatSwitch.checked = true;
+    flatSwitch.dispatchEvent(new Event('change'));
+
+    expect(container.querySelector('#flat-highlight-needs')).toBeNull();
+  });
+
   it('gives the container back on destroy, leaving the popup untouched', () => {
     const { controlsRoot, container } = setup();
     const flat = mountFlat({ controlsRoot, container, getSettings: () => ({}) });

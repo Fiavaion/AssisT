@@ -1403,6 +1403,24 @@ class PopupController {
       return;
     }
 
+    // The flag lives inside assist_settings, and this popup writes that whole object back on every
+    // settings change. Without keeping the in-memory copy current, the first switch a student
+    // touched would save a settings object with no `newExperience` in it — turning the new
+    // experience off under them and taking whatever it was showing with it.
+    this.settings = this.settings || {};
+    this.settings.newExperience = {
+      ...(this.settings.newExperience || {}),
+      enabled: enabled === true,
+    };
+
+    // Every assist_settings write notifies this listener, so most calls are echoes of a change
+    // this popup just made. Only a real transition is worth acting on: redrawing on an echo would
+    // replace the control the student is still touching.
+    if (this.newExperienceOn === enabled) {
+      return;
+    }
+    this.newExperienceOn = enabled;
+
     if (!enabled) {
       if (this.flat) {
         this.flat.destroy();

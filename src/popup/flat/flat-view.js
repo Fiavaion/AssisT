@@ -68,6 +68,8 @@ export function createFlatView({
 } = {}) {
   let root = null;
   let scroll = null;
+  /** toolId -> the row element currently on screen, so one change can be patched in place. */
+  const rows = new Map();
 
   /** The bar carrying the count and the filter. */
   function buildBar() {
@@ -242,11 +244,59 @@ export function createFlatView({
     return wrap;
   }
 
+  /**
+   * Bring one support's row into line after it has been switched, without redrawing the view.
+   *
+   * Redrawing would replace the very control the student just touched: their finger is on it,
+   * their focus is in it, and the scroll position moves under them. So the switch stays exactly
+   * where it is, and only what follows from the change is patched — the settings that appear or
+   * disappear beneath it, and the wording on any support that was waiting for this one.
+   *
+   * @param {string} toolId
+   */
+  function syncTool(toolId) {
+    if (!scroll) {
+      return;
+    }
+    const row = model.allRows().find(entry => entry.tool.id === toolId);
+    const node = rows.get(toolId);
+    if (!row || !node) {
+      return;
+    }
+
+    const existing = scroll.querySelector(`[data-settings-for="${toolId}"]`);
+    if (row.on && !existing) {
+      const settings = buildSettings(row.tool);
+      if (settings) {
+        settings.dataset.settingsFor = toolId;
+        node.after(settings);
+      }
+    } else if (!row.on && existing) {
+      existing.remove();
+    }
+
+    // A support that was waiting on this one now says something different, and may have gained or
+    // lost its own settings.
+    model
+      .allRows()
+      .filter(entry => entry.tool.dependsOn === toolId)
+      .forEach(entry => {
+        const stale = rows.get(entry.tool.id);
+        if (!stale) {
+          return;
+        }
+        const fresh = buildRow(entry);
+        rows.set(entry.tool.id, fresh);
+        stale.replaceWith(fresh);
+      });
+  }
+
   /** Draw everything. */
   function render() {
     if (!root) {
       return;
     }
+    rows.clear();
     root.textContent = '';
     root.appendChild(buildBar());
 
@@ -267,10 +317,13 @@ export function createFlatView({
       scroll.appendChild(heading);
 
       model.rowsInGroup(group).forEach(row => {
-        scroll.appendChild(buildRow(row));
+        const node = buildRow(row);
+        rows.set(row.tool.id, node);
+        scroll.appendChild(node);
         if (row.on) {
           const settings = buildSettings(row.tool);
           if (settings) {
+            settings.dataset.settingsFor = row.tool.id;
             scroll.appendChild(settings);
           }
         }
@@ -281,6 +334,9 @@ export function createFlatView({
   }
 
   return {
+    /** Patch one support's row after it has been switched, leaving the rest of the view alone. */
+    syncTool,
+
     /**
      * Draw into a container. The container is emptied first — Flat owns it.
      * @param {Element} container
