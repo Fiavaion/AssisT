@@ -66,10 +66,16 @@ function buttonIds(markup) {
   return (markup.match(/<button[\s\S]*?>/g) || []).map(idOf).filter(Boolean);
 }
 
-/** Every control of one type declared across a section's tools. */
+/**
+ * Every control of one type declared across a section's tools, counting only those drawn in
+ * popup.html. A control on the `advanced` surface is built by popup.js when the Advanced Options
+ * modal opens, so this file cannot see it and must not demand it.
+ */
 function declaredControlIds(tools, type) {
   return tools.flatMap(tool =>
-    tool.controls.filter(control => control.type === type).map(control => control.id)
+    tool.controls
+      .filter(control => control.type === type && (control.surface || 'popup') === 'popup')
+      .map(control => control.id)
   );
 }
 
@@ -123,7 +129,11 @@ describe.each(DECLARED_SECTIONS)('registry — section "%s" matches popup.html',
 
   it('declares every button that carries an id', () => {
     const declared = [
-      ...tools.flatMap(tool => tool.actions.map(action => action.id)),
+      ...tools.flatMap(tool =>
+        tool.actions
+          .filter(action => (action.surface || 'popup') === 'popup')
+          .map(action => action.id)
+      ),
       // Chip groups are one control drawn as several buttons; each button's id is declared on it.
       ...tools.flatMap(tool =>
         tool.controls

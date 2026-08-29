@@ -222,7 +222,81 @@ export const WRITING_TOOLS = [
     state: { store: 'settings', path: 'annotations.enabled', default: false },
     visibilityKey: 'show_annotations',
     keywords: 'notes sticky annotate comment margin',
-    controls: [],
+    // These six are drawn by popup.js when the Advanced Options modal opens, not by popup.html —
+    // see `surface`. They are declared because they are real settings a student can change; a view
+    // that knew only about popup.html would show Annotations switched on with nothing under it.
+    controls: [
+      {
+        type: 'select',
+        id: 'annotations-default-color',
+        label: 'Default colour for new notes',
+        path: 'annotations.defaultColor',
+        // popup.js reads `|| 'yellow'`.
+        default: 'yellow',
+        surface: 'advanced',
+        options: [
+          { value: 'yellow', label: 'Yellow (recommended)' },
+          { value: 'blue', label: 'Blue' },
+          { value: 'green', label: 'Green' },
+          { value: 'pink', label: 'Pink' },
+          { value: 'purple', label: 'Purple' },
+        ],
+      },
+      {
+        type: 'select',
+        id: 'annotations-default-size',
+        label: 'Default note size',
+        path: 'annotations.defaultNoteSize',
+        // popup.js reads `|| 'medium'`.
+        default: 'medium',
+        surface: 'advanced',
+        options: [
+          { value: 'small', label: 'Small' },
+          { value: 'medium', label: 'Medium' },
+          { value: 'large', label: 'Large' },
+        ],
+      },
+      {
+        type: 'switch',
+        id: 'annotations-auto-save',
+        label: 'Save notes as you make them',
+        path: 'annotations.autoSave',
+        // popup.js reads `!== false`.
+        default: true,
+        surface: 'advanced',
+      },
+      {
+        type: 'switch',
+        id: 'annotations-show-badge',
+        label: 'Show the note-count badge',
+        path: 'annotations.showBadge',
+        // popup.js reads `!== false`.
+        default: true,
+        surface: 'advanced',
+      },
+      {
+        type: 'switch',
+        id: 'annotations-sidebar-auto-open',
+        label: 'Open the sidebar when a note is clicked',
+        path: 'annotations.sidebarAutoOpen',
+        // popup.js reads `!== false`.
+        default: true,
+        surface: 'advanced',
+      },
+      {
+        type: 'select',
+        id: 'annotations-storage-mode',
+        label: 'Where notes are kept',
+        path: 'annotations.storageMode',
+        // popup.js reads `|| 'local'`. Changing this migrates existing notes.
+        default: 'local',
+        surface: 'advanced',
+        options: [
+          { value: 'local', label: 'Chrome local storage' },
+          { value: 'indexeddb', label: 'IndexedDB (for large collections)' },
+        ],
+      },
+    ],
     actions: [
       { id: 'btn-create-sticky-note', label: 'Create Note', visibilityKey: null },
       { id: 'btn-view-annotations', label: 'View All Notes', visibilityKey: null },

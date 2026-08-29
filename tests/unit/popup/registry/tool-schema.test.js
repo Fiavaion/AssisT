@@ -260,6 +260,28 @@ describe('validateTool — action-only tools', () => {
   });
 });
 
+describe('validateControl — surface', () => {
+  const base = () => ({
+    type: 'switch',
+    id: 'annotations-auto-save',
+    label: 'Save notes as you make them',
+    path: 'annotations.autoSave',
+    default: true,
+  });
+
+  it('defaults to the popup surface when unstated', () => {
+    expect(validateControl(base())).toEqual([]);
+  });
+
+  it('accepts a control drawn in the Advanced Options modal', () => {
+    expect(validateControl({ ...base(), surface: 'advanced' })).toEqual([]);
+  });
+
+  it('rejects a surface nobody draws', () => {
+    expect(validateControl({ ...base(), surface: 'sidebar' }).join(' ')).toContain('surface');
+  });
+});
+
 describe('controlAriaLabel', () => {
   it('names every control with its tool, so no student meets a bare "Speed"', () => {
     expect(controlAriaLabel({ name: 'Read Aloud' }, { label: 'Speed' })).toBe('Read Aloud — Speed');

@@ -24,6 +24,18 @@ export const GROUPS = ['Reading', 'Writing', 'Seeing', 'Focus', 'Study'];
 const STORES = ['settings', 'local'];
 
 /**
+ * Where a control is drawn today.
+ *
+ *  - `popup`: static markup in popup.html — the default, and the only surface the drift test can
+ *    hold the registry to.
+ *  - `advanced`: built by popup.js as innerHTML when the Advanced Options modal opens. Just as real
+ *    to the student, and invisible to a test that reads popup.html. Declaring these keeps the
+ *    registry a description of the popup rather than of one file, and stops a view showing a
+ *    switched-on tool with nothing under it.
+ */
+const SURFACES = ['popup', 'advanced'];
+
+/**
  * Control types the generic renderer will understand.
  *
  * `chips` is a multi-select drawn as a row of toggle buttons, each writing its membership of one
@@ -62,6 +74,9 @@ export function validateControl(control) {
   // exception — they write the top-level `aiMode` key.
   if (control.store !== undefined && !STORES.includes(control.store)) {
     problems.push(`${where}: store must be one of ${STORES.join(', ')}`);
+  }
+  if (control.surface !== undefined && !SURFACES.includes(control.surface)) {
+    problems.push(`${where}: surface must be one of ${SURFACES.join(', ')}`);
   }
 
   if (control.type === 'range') {
