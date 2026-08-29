@@ -32,6 +32,7 @@ import { initNewExperienceToggle, applyNewExperienceClass } from './new-experien
 import { createConsolePanel } from './console/console-panel.js';
 import { readActiveTools, featureToggles } from './console/active-tools.js';
 import { applyHideUnused, hideUnusedSummary } from './hide-unused.js';
+import { mountFlat } from './flat/flat-mount.js';
 import {
   saveInstitutionKey,
   clearInstitutionKey,
@@ -1382,6 +1383,70 @@ class PopupController {
    * is byte-unchanged, which is the whole point of that toggle.
    * @param {boolean} enabled
    */
+  /**
+   * Show or remove the Flat view — every support on one screen — as the flag changes.
+   *
+   * Flat is a second face on the SAME controls: the accordion markup stays in the document,
+   * hidden, and Flat drives it. That is what keeps the two layouts identical in what they can do,
+   * which is the whole point of a toggle that changes look and layout only.
+   *
+   * It supersedes the Console home screen and the header's hide-unused button, both of which
+   * answered "what have I got on?" for a navigation model this replaces, so neither is mounted
+   * alongside it.
+   *
+   * @param {boolean} enabled
+   */
+  setFlatEnabled(enabled) {
+    const container = document.querySelector('.popup-container');
+    const main = document.querySelector('.popup-main');
+    if (!container || !main) {
+      return;
+    }
+
+    if (!enabled) {
+      if (this.flat) {
+        this.flat.destroy();
+        this.flat = null;
+      }
+      if (this.flatRoot) {
+        this.flatRoot.remove();
+        this.flatRoot = null;
+      }
+      container.classList.remove('flat-active');
+      this.setConsoleEnabled(false);
+      return;
+    }
+
+    // Console and Flat both answer the same question; only one of them should be on screen.
+    this.setConsoleEnabled(false);
+
+    if (this.flat) {
+      this.flat.refresh();
+      return;
+    }
+
+    this.flatRoot = document.createElement('div');
+    this.flatRoot.id = 'flat-root';
+    main.parentNode.insertBefore(this.flatRoot, main);
+    container.classList.add('flat-active');
+
+    this.flat = mountFlat({
+      container: this.flatRoot,
+      controlsRoot: main,
+      getSettings: () => this.settings,
+      getAiMode: () => this.aiMode,
+      // The installed voices are only knowable once the speech engine has enumerated them, so the
+      // real select is the source for that list.
+      optionsFor: control =>
+        control.optionsFrom === 'voices'
+          ? [...main.querySelectorAll('#voice-select option')].map(option => ({
+              value: option.value,
+              label: option.textContent,
+            }))
+          : undefined,
+    });
+  }
+
   setConsoleEnabled(enabled) {
     if (!enabled) {
       this.teardownConsole();
@@ -2577,7 +2642,7 @@ class PopupController {
         root: document.querySelector('.popup-container'),
         // Mount the Console home screen on the same subscription, so flipping the toggle adds or
         // removes it live without a second storage listener for the same key.
-        onChange: enabled => this.setConsoleEnabled(enabled),
+        onChange: enabled => this.setFlatEnabled(enabled),
       });
 
       // Options button

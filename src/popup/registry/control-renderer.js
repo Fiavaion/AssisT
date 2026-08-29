@@ -221,7 +221,12 @@ function renderRadio(tool, control, { value, onChange }) {
 
   input.addEventListener('change', () => {
     if (input.checked && onChange) {
-      onChange(control.value !== undefined ? control.value : { ...(control.writes || {}) });
+      // The chosen option is passed back too: a group reports through one handler, and the caller
+      // needs to know which of the three was picked, not only what it writes.
+      onChange(
+        control.value !== undefined ? control.value : { ...(control.writes || {}) },
+        control
+      );
     }
   });
 

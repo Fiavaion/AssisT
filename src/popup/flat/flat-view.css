@@ -1,0 +1,467 @@
+/**
+ * Flat view.
+ *
+ * Twenty-seven supports in a 340px column, so the density is the design: rows are tight, the type
+ * is small but never below the popup's own floor, and a support's settings only take space while
+ * it is switched on.
+ *
+ * Accent is Ice. Light and dark are both defined from tokens rather than one overriding the other,
+ * and every piece of state that colour shows is also carried by a word, an `aria-*` attribute, or
+ * a border that survives forced-colors.
+ */
+
+.assist-flat {
+  --flat-accent: #075985;
+  --flat-accent-text: #ffffff;
+  --flat-surface: #ffffff;
+  --flat-surface-sunk: #f1f5f9;
+  --flat-line: #cbd5e1;
+  --flat-text: #0f172a;
+  --flat-text-quiet: #475569;
+  --flat-off: #94a3b8;
+
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  color: var(--flat-text);
+}
+
+@media (prefers-color-scheme: dark) {
+  .assist-flat {
+    --flat-accent: #7dd3fc;
+    --flat-accent-text: #082f49;
+    --flat-surface: #0f172a;
+    --flat-surface-sunk: #1e293b;
+    --flat-line: #334155;
+    --flat-text: #e2e8f0;
+    --flat-text-quiet: #94a3b8;
+    --flat-off: #64748b;
+  }
+}
+
+.dark-mode .assist-flat {
+  --flat-accent: #7dd3fc;
+  --flat-accent-text: #082f49;
+  --flat-surface: #0f172a;
+  --flat-surface-sunk: #1e293b;
+  --flat-line: #334155;
+  --flat-text: #e2e8f0;
+  --flat-text-quiet: #94a3b8;
+  --flat-off: #64748b;
+}
+
+/* Every focusable thing in the view, one rule, so nothing can be missed. */
+.assist-flat :focus-visible {
+  outline: 3px solid var(--flat-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ── The bar ─────────────────────────────────────────────────────────────── */
+
+.assist-flat__bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--flat-surface);
+  border-bottom: 1px solid var(--flat-line);
+}
+
+.assist-flat__count {
+  margin: 0;
+  font-size: 12px;
+  color: var(--flat-text-quiet);
+}
+
+.assist-flat__filter {
+  /* 44px of touch target, kept off the visible height with padding rather than a tall pill. */
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--flat-line);
+  border-radius: 999px;
+  background: var(--flat-surface);
+  color: var(--flat-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.assist-flat__filter[aria-pressed='true'] {
+  background: var(--flat-accent);
+  border-color: var(--flat-accent);
+  color: var(--flat-accent-text);
+}
+
+/* ── Jump strip ──────────────────────────────────────────────────────────── */
+
+.assist-flat__jump {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--flat-line);
+  background: var(--flat-surface-sunk);
+}
+
+.assist-flat__jump-btn {
+  min-height: 44px;
+  padding: 4px 10px;
+  border: 1px solid var(--flat-line);
+  border-radius: 999px;
+  background: var(--flat-surface);
+  color: var(--flat-text);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* ── Rows ────────────────────────────────────────────────────────────────── */
+
+.assist-flat__scroll {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.assist-flat__group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 6px 10px;
+  background: var(--flat-surface-sunk);
+  border-bottom: 1px solid var(--flat-line);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--flat-text-quiet);
+}
+
+.assist-flat__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--flat-line);
+  min-height: 44px;
+}
+
+.assist-flat__icon {
+  flex: 0 0 auto;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.assist-flat__naming {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.assist-flat__name {
+  font-size: 13px;
+  font-weight: 600;
+  /* Text-spacing safe: wraps rather than truncating when a student widens spacing (SC 1.4.12). */
+  overflow-wrap: anywhere;
+}
+
+.assist-flat__desc {
+  font-size: 11px;
+  color: var(--flat-text-quiet);
+  overflow-wrap: anywhere;
+}
+
+.assist-flat__needs {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--flat-accent);
+}
+
+.assist-flat__empty {
+  margin: 0;
+  padding: 16px 12px;
+  font-size: 13px;
+  color: var(--flat-text-quiet);
+}
+
+/* ── Switch ──────────────────────────────────────────────────────────────── */
+
+.assist-flat__switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 24px;
+}
+
+.assist-flat__switch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 1;
+}
+
+.assist-flat__slider {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--flat-line);
+  border-radius: 999px;
+  background: var(--flat-off);
+  transition: background-color 120ms ease;
+}
+
+.assist-flat__slider::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 120ms ease;
+}
+
+.assist-flat__switch input:checked + .assist-flat__slider {
+  background: var(--flat-accent);
+  border-color: var(--flat-accent);
+}
+
+.assist-flat__switch input:checked + .assist-flat__slider::after {
+  transform: translateX(16px);
+}
+
+.assist-flat__switch input:focus-visible + .assist-flat__slider {
+  outline: 3px solid var(--flat-accent);
+  outline-offset: 2px;
+}
+
+/* ── A switched-on support's settings ────────────────────────────────────── */
+
+.assist-flat__settings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px 10px 34px;
+  border-bottom: 1px solid var(--flat-line);
+  background: var(--flat-surface-sunk);
+}
+
+.assist-flat__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ── Controls, drawn by control-renderer.js ──────────────────────────────── */
+
+.assist-reg-control {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.assist-reg-control__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.assist-reg-control__label,
+.assist-reg-switch__text {
+  font-size: 12px;
+  color: var(--flat-text);
+}
+
+.assist-reg-control__value {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--flat-text-quiet);
+}
+
+.assist-reg-control input[type='range'] {
+  width: 100%;
+  min-height: 24px;
+  accent-color: var(--flat-accent);
+}
+
+.assist-reg-control select {
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 6px;
+  border: 1px solid var(--flat-line);
+  border-radius: 6px;
+  background: var(--flat-surface);
+  color: var(--flat-text);
+  font-size: 12px;
+}
+
+.assist-reg-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.assist-reg-switch__box {
+  position: relative;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 20px;
+}
+
+.assist-reg-switch__box input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 1;
+}
+
+.assist-reg-switch__slider {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--flat-line);
+  border-radius: 999px;
+  background: var(--flat-off);
+}
+
+.assist-reg-switch__slider::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 120ms ease;
+}
+
+.assist-reg-switch__box input:checked + .assist-reg-switch__slider {
+  background: var(--flat-accent);
+  border-color: var(--flat-accent);
+}
+
+.assist-reg-switch__box input:checked + .assist-reg-switch__slider::after {
+  transform: translateX(14px);
+}
+
+.assist-reg-switch__box input:focus-visible + .assist-reg-switch__slider {
+  outline: 3px solid var(--flat-accent);
+  outline-offset: 2px;
+}
+
+.assist-reg-control--radio {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--flat-line);
+  border-radius: 6px;
+}
+
+.assist-reg-control--radio legend {
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--flat-text-quiet);
+}
+
+.assist-reg-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 32px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.assist-reg-radio input {
+  margin-top: 3px;
+  accent-color: var(--flat-accent);
+}
+
+.assist-reg-radio__hint {
+  display: block;
+  width: 100%;
+  font-size: 11px;
+  color: var(--flat-text-quiet);
+}
+
+.assist-reg-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.assist-reg-chip,
+.assist-reg-action {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--flat-line);
+  border-radius: 999px;
+  background: var(--flat-surface);
+  color: var(--flat-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* Pressed state is a fill AND the aria-pressed attribute the selector keys off, so it is never
+   colour alone. */
+.assist-reg-chip[aria-pressed='true'] {
+  background: var(--flat-accent);
+  border-color: var(--flat-accent);
+  color: var(--flat-accent-text);
+}
+
+/* ── Honouring the system ────────────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  .assist-flat *,
+  .assist-flat *::after {
+    transition: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  /* Windows high-contrast replaces the palette wholesale. Anything that showed state by fill has
+     to show it by border or text instead. */
+  .assist-flat__filter,
+  .assist-flat__jump-btn,
+  .assist-reg-chip,
+  .assist-reg-action,
+  .assist-flat__slider,
+  .assist-reg-switch__slider {
+    border: 1px solid ButtonBorder;
+  }
+
+  .assist-flat__filter[aria-pressed='true'],
+  .assist-reg-chip[aria-pressed='true'] {
+    border-width: 3px;
+  }
+
+  .assist-flat__switch input:checked + .assist-flat__slider,
+  .assist-reg-switch__box input:checked + .assist-reg-switch__slider {
+    border-width: 3px;
+  }
+
+  .assist-flat :focus-visible {
+    outline: 3px solid Highlight;
+  }
+}

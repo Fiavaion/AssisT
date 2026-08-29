@@ -5746,3 +5746,21 @@ body.dark-mode .fallback-suggestions {
     border-bottom-color: CanvasText;
   }
 }
+
+/**
+ * Flat view (Option 7). The accordion markup stays in the document while Flat is up — Flat drives
+ * those very controls — so it is hidden rather than removed. The header's hide-unused button goes
+ * with it: Flat carries its own filter and its own count.
+ */
+.popup-container.flat-active .popup-main,
+.popup-container.flat-active #btn-hide-unused {
+  display: none;
+}
+
+.popup-container.flat-active #flat-root {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}

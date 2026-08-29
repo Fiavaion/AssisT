@@ -1,0 +1,307 @@
+/**
+ * The Flat view: every support on one screen.
+ *
+ * Nine accordion sections asked a student to know which drawer a support lives in before they
+ * could reach it. Flat asks nothing: the supports are all here, tightly set, grouped under
+ * headings, with a jump strip for the long scroll and one filter that collapses the list to what
+ * is switched on.
+ *
+ * The view draws; `flat-model.js` decides what to draw and `control-renderer.js` draws the
+ * controls. Nothing here reads or writes storage — the caller supplies the values and receives the
+ * changes, so this file stays testable and the popup keeps owning persistence.
+ *
+ * Accessibility rules held here rather than left to CSS:
+ *   - the count lives in a live region, so a filter press is announced, not just seen;
+ *   - the filter is a toggle button carrying `aria-pressed`, and its name says what pressing it
+ *     will do rather than what state it is in;
+ *   - group headings are real headings, and the jump strip is a labelled group of buttons;
+ *   - a support that cannot act yet — Highlight While Reading with Read Aloud off — says so in
+ *     words next to its switch, not by being greyed out.
+ */
+
+import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+
+// Bundled into the popup stylesheet by Vite; jest maps it to a stub.
+import './flat-view.css';
+
+import { renderControls, renderAction } from '../registry/control-renderer.js';
+
+/** Class prefix for everything this view builds. */
+const CSS = 'assist-flat';
+
+/**
+ * @param {string} tag
+ * @param {string|null} className
+ * @param {string} [text]
+ * @returns {HTMLElement}
+ */
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) {
+    node.className = className;
+  }
+  if (text !== undefined) {
+    node.textContent = text;
+  }
+  return node;
+}
+
+/**
+ * Build the view.
+ *
+ * @param {Object} options
+ * @param {Object} options.model - from `createFlatModel`
+ * @param {(tool:Object, on:boolean) => void} [options.onToggleTool]
+ * @param {(tool:Object, control:Object, value:*) => void} [options.onControlChange]
+ * @param {(tool:Object, action:Object) => void} [options.onAction]
+ * @param {(control:Object) => *} [options.valueOf] - the current value of a control
+ * @param {(control:Object) => Array|undefined} [options.optionsFor] - runtime option lists
+ * @returns {{mount:(root:Element)=>void, refresh:()=>void, destroy:()=>void}}
+ */
+export function createFlatView({
+  model,
+  onToggleTool,
+  onControlChange,
+  onAction,
+  valueOf,
+  optionsFor,
+} = {}) {
+  let root = null;
+  let scroll = null;
+
+  /** The bar carrying the count and the filter. */
+  function buildBar() {
+    const bar = el('div', `${CSS}__bar`);
+
+    const count = el('p', `${CSS}__count`, model.summary());
+    // Announced, not merely visible: pressing the filter changes what is on screen, and a student
+    // using a screen reader has to hear how much just disappeared.
+    count.setAttribute('role', 'status');
+    count.setAttribute('aria-live', 'polite');
+
+    const filter = el('button', `${CSS}__filter`);
+    filter.type = 'button';
+    filter.setAttribute('aria-pressed', String(model.isFiltering()));
+    filter.setAttribute('aria-label', model.filterLabel());
+    filter.appendChild(
+      el('span', `${CSS}__filter-text`, model.isFiltering() ? 'Show all' : 'In use only')
+    );
+
+    attachInteractiveHandler(filter, 'Flat filter', () => {
+      model.toggleFilter();
+      render();
+      // Keep the student where they were: the filter is where they just pressed.
+      const moved = root.querySelector(`.${CSS}__filter`);
+      if (moved) {
+        moved.focus();
+      }
+    });
+
+    bar.appendChild(count);
+    bar.appendChild(filter);
+    return bar;
+  }
+
+  /** The horizontal strip of group jumps. Only groups with something in them appear. */
+  function buildJumpStrip(groups) {
+    const strip = el('div', `${CSS}__jump`);
+    strip.setAttribute('role', 'group');
+    strip.setAttribute('aria-label', 'Jump to a group');
+
+    groups.forEach(group => {
+      const button = el('button', `${CSS}__jump-btn`, group);
+      button.type = 'button';
+      attachInteractiveHandler(button, `Jump to ${group}`, () => {
+        const heading = scroll.querySelector(`[data-group="${group}"]`);
+        if (!heading) {
+          return;
+        }
+        heading.scrollIntoView({
+          block: 'start',
+          // Honour a student who has asked the system for less movement.
+          behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? 'auto'
+            : 'smooth',
+        });
+        // Scrolling alone moves the eye but not the keyboard. Make the heading the next tab stop.
+        heading.setAttribute('tabindex', '-1');
+        heading.focus();
+      });
+      strip.appendChild(button);
+    });
+
+    return strip;
+  }
+
+  /** One support's row: what it is, and its switch. */
+  function buildRow(row) {
+    const { tool, on, available } = row;
+    const line = el('div', `${CSS}__row`);
+    line.dataset.tool = tool.id;
+
+    line.appendChild(el('span', `${CSS}__icon`, tool.icon));
+
+    const naming = el('span', `${CSS}__naming`);
+    naming.appendChild(el('span', `${CSS}__name`, tool.name));
+    naming.appendChild(el('span', `${CSS}__desc`, tool.description));
+    if (!available && tool.dependsOn) {
+      // Said in words. A greyed-out switch tells a screen reader nothing, and tells a sighted
+      // student nothing about what to do next.
+      const parent = model.allRows().find(other => other.tool.id === tool.dependsOn);
+      const needs = el(
+        'span',
+        `${CSS}__needs`,
+        `Needs ${parent ? parent.tool.name : tool.dependsOn}`
+      );
+      // The id the switch points at with aria-describedby, so the reason is read with the control.
+      needs.id = `flat-${tool.id}-needs`;
+      naming.appendChild(needs);
+    }
+    line.appendChild(naming);
+
+    if (tool.actionOnly) {
+      // Nothing to switch: the tool IS its action.
+      const action = tool.actions[0];
+      line.appendChild(
+        renderAction(tool, action, () => {
+          if (onAction) {
+            onAction(tool, action);
+          }
+        })
+      );
+      return line;
+    }
+
+    const box = el('div', `${CSS}__switch`);
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.id = `flat-${tool.id}`;
+    input.setAttribute('role', 'switch');
+    input.checked = on;
+    input.setAttribute('aria-checked', String(on));
+    input.setAttribute('aria-label', tool.name);
+    if (!available) {
+      input.setAttribute('aria-describedby', `flat-${tool.id}-needs`);
+    }
+    // Checkboxes take `change`; the shared mousedown handler calls preventDefault and would stop
+    // the switch flipping at all.
+    input.addEventListener('change', event => {
+      input.setAttribute('aria-checked', String(event.target.checked));
+      if (onToggleTool) {
+        onToggleTool(tool, event.target.checked);
+      }
+    });
+    box.appendChild(input);
+    box.appendChild(el('span', `${CSS}__slider`));
+    line.appendChild(box);
+
+    return line;
+  }
+
+  /** A switched-on support's settings, indented under its own row. */
+  function buildSettings(tool) {
+    const nodes = renderControls(
+      tool,
+      control => ({
+        value: valueOf ? valueOf(control) : control.default,
+        options: optionsFor ? optionsFor(control) : undefined,
+        // A radio group reports through the handler of its first member, so it also passes back
+        // the option the student actually chose. Everything else reports as itself.
+        onChange: (value, chosen) => {
+          if (onControlChange) {
+            onControlChange(tool, chosen || control, value);
+          }
+        },
+      }),
+      { surface: 'popup' }
+    );
+
+    const actions = (tool.actions || []).filter(action => (action.surface || 'popup') === 'popup');
+    if (nodes.length === 0 && actions.length === 0) {
+      return null;
+    }
+
+    const wrap = el('div', `${CSS}__settings`);
+    wrap.setAttribute('aria-label', `${tool.name} settings`);
+    nodes.forEach(node => wrap.appendChild(node));
+
+    if (actions.length) {
+      const strip = el('div', `${CSS}__actions`);
+      actions.forEach(action =>
+        strip.appendChild(
+          renderAction(tool, action, () => {
+            if (onAction) {
+              onAction(tool, action);
+            }
+          })
+        )
+      );
+      wrap.appendChild(strip);
+    }
+
+    return wrap;
+  }
+
+  /** Draw everything. */
+  function render() {
+    if (!root) {
+      return;
+    }
+    root.textContent = '';
+    root.appendChild(buildBar());
+
+    const groups = model.liveGroups();
+    if (groups.length) {
+      root.appendChild(buildJumpStrip(groups));
+    }
+
+    scroll = el('div', `${CSS}__scroll`);
+
+    if (!groups.length) {
+      scroll.appendChild(el('p', `${CSS}__empty`, model.emptyMessage()));
+    }
+
+    groups.forEach(group => {
+      const heading = el('h2', `${CSS}__group`, group);
+      heading.dataset.group = group;
+      scroll.appendChild(heading);
+
+      model.rowsInGroup(group).forEach(row => {
+        scroll.appendChild(buildRow(row));
+        if (row.on) {
+          const settings = buildSettings(row.tool);
+          if (settings) {
+            scroll.appendChild(settings);
+          }
+        }
+      });
+    });
+
+    root.appendChild(scroll);
+  }
+
+  return {
+    /**
+     * Draw into a container. The container is emptied first — Flat owns it.
+     * @param {Element} container
+     */
+    mount(container) {
+      root = container;
+      root.classList.add(`${CSS}`);
+      render();
+    },
+
+    /** Redraw from the model's current state. */
+    refresh: render,
+
+    /** Give the container back. */
+    destroy() {
+      if (root) {
+        root.textContent = '';
+        root.classList.remove(`${CSS}`);
+        root = null;
+        scroll = null;
+      }
+    },
+  };
+}
