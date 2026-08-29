@@ -106,6 +106,78 @@ describe('the bar', () => {
   });
 });
 
+describe('the theme control', () => {
+  const themeStub = (current = 'system') => {
+    const chosen = { value: current };
+    return {
+      choices: [
+        { value: 'system', label: 'System' },
+        { value: 'light', label: 'Light' },
+        { value: 'dark', label: 'Dark' },
+      ],
+      current: () => chosen.value,
+      set: value => {
+        chosen.value = value;
+      },
+      chosen,
+    };
+  };
+
+  it('is absent unless the popup supplies one', () => {
+    const { container } = mount();
+    expect(container.querySelector('.assist-flat__theme')).toBeNull();
+  });
+
+  it('offers System, Light and Dark as one choice of three', () => {
+    const theme = themeStub();
+    const { container } = mount({}, { theme });
+    const group = container.querySelector('.assist-flat__theme');
+    expect(group.getAttribute('role')).toBe('radiogroup');
+    expect(group.getAttribute('aria-label')).toBe('Popup theme');
+    expect([...group.querySelectorAll('[role="radio"]')].map(b => b.textContent)).toEqual([
+      'System',
+      'Light',
+      'Dark',
+    ]);
+  });
+
+  it('marks the current choice, and only that one', () => {
+    const { container } = mount({}, { theme: themeStub('dark') });
+    expect(container.querySelector('[data-theme-choice="dark"]').getAttribute('aria-checked')).toBe(
+      'true'
+    );
+    expect(
+      container.querySelector('[data-theme-choice="system"]').getAttribute('aria-checked')
+    ).toBe('false');
+  });
+
+  it('keeps one tab stop for the group, as a radiogroup should', () => {
+    const { container } = mount({}, { theme: themeStub('light') });
+    const stops = [...container.querySelectorAll('[data-theme-choice]')].filter(
+      button => button.tabIndex === 0
+    );
+    expect(stops).toHaveLength(1);
+    expect(stops[0].dataset.themeChoice).toBe('light');
+  });
+
+  it('reports the choice and moves the marking to it', () => {
+    const theme = themeStub('system');
+    const { container } = mount({}, { theme });
+
+    container
+      .querySelector('[data-theme-choice="dark"]')
+      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+
+    expect(theme.chosen.value).toBe('dark');
+    expect(container.querySelector('[data-theme-choice="dark"]').getAttribute('aria-checked')).toBe(
+      'true'
+    );
+    expect(
+      container.querySelector('[data-theme-choice="system"]').getAttribute('aria-checked')
+    ).toBe('false');
+  });
+});
+
 describe('groups', () => {
   it('draws a real heading for each group', () => {
     const { container } = mount();

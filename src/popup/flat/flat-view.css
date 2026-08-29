@@ -5,9 +5,15 @@
  * is small but never below the popup's own floor, and a support's settings only take space while
  * it is switched on.
  *
- * Accent is Ice. Light and dark are both defined from tokens rather than one overriding the other,
- * and every piece of state that colour shows is also carried by a word, an `aria-*` attribute, or
- * a border that survives forced-colors.
+ * Accent is Ice. Every piece of state that colour shows is also carried by a word, an `aria-*`
+ * attribute, or a border that survives forced-colors.
+ *
+ * THEME: `theme.js` resolves System / Light / Dark into one answer and applies it as a `dark-mode`
+ * class. This file keys off that class and NOTHING else — never `prefers-color-scheme` directly,
+ * because the system preference is only the default and an explicit choice has to beat it. Reading
+ * the media query here instead is what produced a half-light, half-dark popup: Flat went dark for
+ * the machine while the rest of the interface stayed light for the student's own setting.
+ * Every surface is painted explicitly for the same reason — nothing shows through from behind.
  */
 
 .assist-flat {
@@ -23,31 +29,24 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+  background: var(--flat-surface);
   color: var(--flat-text);
 }
 
-@media (prefers-color-scheme: dark) {
-  .assist-flat {
-    --flat-accent: #7dd3fc;
-    --flat-accent-text: #082f49;
-    --flat-surface: #0f172a;
-    --flat-surface-sunk: #1e293b;
-    --flat-line: #334155;
-    --flat-text: #e2e8f0;
-    --flat-text-quiet: #94a3b8;
-    --flat-off: #64748b;
-  }
-}
-
-.dark-mode .assist-flat {
+/*
+ * Dark is the popup's own dark mode, and only that. The surfaces come from the popup's `--dm-*`
+ * palette so Flat cannot drift into being a second dark theme sitting next to the first one; the
+ * accent stays Ice, which clears AA on those surfaces.
+ */
+.popup-container.dark-mode .assist-flat {
   --flat-accent: #7dd3fc;
   --flat-accent-text: #082f49;
-  --flat-surface: #0f172a;
-  --flat-surface-sunk: #1e293b;
-  --flat-line: #334155;
-  --flat-text: #e2e8f0;
-  --flat-text-quiet: #94a3b8;
-  --flat-off: #64748b;
+  --flat-surface: var(--dm-bg-surface, #1e2330);
+  --flat-surface-sunk: var(--dm-bg-secondary, #0f1419);
+  --flat-line: var(--dm-border, #3a4353);
+  --flat-text: var(--dm-text-primary, #e4e6eb);
+  --flat-text-quiet: var(--dm-text-secondary, #9ba3af);
+  --flat-off: #4b5563;
 }
 
 /* Every focusable thing in the view, one rule, so nothing can be missed. */
@@ -98,6 +97,36 @@
   color: var(--flat-accent-text);
 }
 
+/* The theme choice: System / Light / Dark, as one radiogroup. */
+.assist-flat__theme {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--flat-line);
+  border-radius: 999px;
+  background: var(--flat-surface-sunk);
+}
+
+.assist-flat__theme-btn {
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--flat-text-quiet);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* Chosen state is a fill AND the aria-checked attribute the selector reads, never colour alone. */
+.assist-flat__theme-btn[aria-checked='true'] {
+  background: var(--flat-accent);
+  color: var(--flat-accent-text);
+}
+
 /* ── Jump strip ──────────────────────────────────────────────────────────── */
 
 .assist-flat__jump {
@@ -127,6 +156,7 @@
   flex: 1 1 auto;
   overflow-y: auto;
   min-height: 0;
+  background: var(--flat-surface);
 }
 
 .assist-flat__group {
@@ -149,6 +179,9 @@
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
+  /* Painted, not transparent: a row that let the popup's own background through would put light
+     text on a light surface the moment the two themes disagreed. */
+  background: var(--flat-surface);
   border-bottom: 1px solid var(--flat-line);
   min-height: 44px;
 }
@@ -452,8 +485,9 @@
   }
 
   .assist-flat__filter[aria-pressed='true'],
-  .assist-reg-chip[aria-pressed='true'] {
-    border-width: 3px;
+  .assist-reg-chip[aria-pressed='true'],
+  .assist-flat__theme-btn[aria-checked='true'] {
+    border: 3px solid ButtonBorder;
   }
 
   .assist-flat__switch input:checked + .assist-flat__slider,

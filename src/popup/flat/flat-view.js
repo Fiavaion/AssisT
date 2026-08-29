@@ -65,6 +65,7 @@ export function createFlatView({
   onAction,
   valueOf,
   optionsFor,
+  theme,
 } = {}) {
   let root = null;
   let scroll = null;
@@ -100,8 +101,50 @@ export function createFlatView({
     });
 
     bar.appendChild(count);
+    if (theme) {
+      bar.appendChild(buildThemeControl());
+    }
     bar.appendChild(filter);
     return bar;
+  }
+
+  /**
+   * System / Light / Dark, in the popup itself rather than three levels down in Advanced Options.
+   *
+   * Three states rather than one switch, because "follow my computer" is a real answer and the one
+   * most students already expect: it is what every other application on their machine does. It is
+   * a radiogroup so it announces as one choice of three, not three unrelated buttons.
+   */
+  function buildThemeControl() {
+    const group = el('div', `${CSS}__theme`);
+    group.setAttribute('role', 'radiogroup');
+    group.setAttribute('aria-label', 'Popup theme');
+
+    theme.choices.forEach(choice => {
+      const button = el('button', `${CSS}__theme-btn`, choice.label);
+      button.type = 'button';
+      button.setAttribute('role', 'radio');
+      button.dataset.themeChoice = choice.value;
+      const chosen = theme.current() === choice.value;
+      button.setAttribute('aria-checked', String(chosen));
+      button.setAttribute('aria-pressed', String(chosen));
+      button.tabIndex = chosen ? 0 : -1;
+
+      attachInteractiveHandler(button, `Theme: ${choice.label}`, () => {
+        theme.set(choice.value);
+        group.querySelectorAll('[data-theme-choice]').forEach(other => {
+          const on = other.dataset.themeChoice === choice.value;
+          other.setAttribute('aria-checked', String(on));
+          other.setAttribute('aria-pressed', String(on));
+          other.tabIndex = on ? 0 : -1;
+        });
+        button.focus();
+      });
+
+      group.appendChild(button);
+    });
+
+    return group;
   }
 
   /** The horizontal strip of group jumps. Only groups with something in them appear. */

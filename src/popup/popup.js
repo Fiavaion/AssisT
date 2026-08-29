@@ -34,6 +34,13 @@ import { readActiveTools, featureToggles } from './console/active-tools.js';
 import { applyHideUnused, hideUnusedSummary } from './hide-unused.js';
 import { mountFlat } from './flat/flat-mount.js';
 import {
+  THEMES,
+  THEME_LABELS,
+  loadAndApplyTheme,
+  setThemePreference,
+  watchSystemTheme,
+} from './theme.js';
+import {
   saveInstitutionKey,
   clearInstitutionKey,
   getStoredInstitutionKey,
@@ -1462,6 +1469,13 @@ class PopupController {
               label: option.textContent,
             }))
           : undefined,
+      // The theme control lives in Flat's own bar as well as Advanced Options. Both drive the one
+      // stored preference, so there is no second copy of the state to fall out of step.
+      theme: {
+        choices: THEMES.map(value => ({ value, label: THEME_LABELS[value] })),
+        current: () => this.themePreference || 'system',
+        set: preference => this.setThemePreference(preference),
+      },
     });
   }
 
@@ -2676,7 +2690,7 @@ class PopupController {
       this.setupHideUnusedButton();
 
       // Apply the saved popup dark-mode theme on load (the control lives in Advanced Options).
-      this.applyPopupDarkModeOnLoad();
+      this.applyPopupThemeOnLoad();
 
       console.log('[Popup][setupEventListeners] ✓ Event listener setup complete');
     } catch (error) {
@@ -2818,51 +2832,55 @@ class PopupController {
   }
 
   /**
-   * Apply the saved popup dark-mode theme on load. The toggle control itself lives in Advanced
-   * Options → Preferences (see setupDarkModeToggle); this just reflects the stored choice at startup.
+   * Resolve and paint the popup's theme at startup.
+   *
+   * Three states: follow the system (the default), always light, or always dark. An explicit
+   * choice beats the system, and while the student is following the system a change to it repaints
+   * the popup live.
    */
-  applyPopupDarkModeOnLoad() {
-    chrome.storage.local.get(['popup_dark_mode'], result => {
-      // Default to light mode (OFF) — only enable dark mode if explicitly set to true.
-      this.applyPopupTheme(result.popup_dark_mode === true);
+  async applyPopupThemeOnLoad() {
+    const { preference } = await loadAndApplyTheme();
+    this.themePreference = preference;
+    this.stopWatchingSystemTheme = watchSystemTheme(() => this.themePreference);
+  }
+
+  /**
+   * Store and paint a theme preference, from whichever control the student used.
+   * @param {'system'|'light'|'dark'} preference
+   */
+  async setThemePreference(preference) {
+    this.themePreference = THEMES.includes(preference) ? preference : 'system';
+    const theme = await setThemePreference(this.themePreference);
+    this.updateStatus(
+      this.themePreference === 'system'
+        ? `Theme follows your system (${theme})`
+        : `Theme set to ${THEME_LABELS[this.themePreference].toLowerCase()}`
+    );
+    // Any other theme control on screen has to move with it.
+    document.querySelectorAll('[data-theme-choice]').forEach(control => {
+      control.setAttribute(
+        'aria-pressed',
+        String(control.dataset.themeChoice === this.themePreference)
+      );
     });
-  }
-
-  /**
-   * Apply or remove the popup dark-mode theme classes. Pure DOM, no persistence.
-   * @param {boolean} isDarkMode - Whether dark mode should be active
-   */
-  applyPopupTheme(isDarkMode) {
-    const container = document.querySelector('.popup-container');
-    if (container) {
-      container.classList.toggle('dark-mode', isDarkMode);
+    const select = document.getElementById('popup-theme-select');
+    if (select && select.value !== this.themePreference) {
+      select.value = this.themePreference;
     }
-    document.body.classList.toggle('dark-mode', isDarkMode);
   }
 
   /**
-   * Wire the Dark Mode toggle in the Advanced Options → Preferences tab. Reads the saved state,
-   * then applies + persists live on each change (dark mode is stored separately in
-   * chrome.storage.local.popup_dark_mode, not in the batched appearance settings).
+   * Wire the theme control in Advanced Options → Preferences.
    * @param {HTMLElement} modal - The advanced options modal element
    */
-  setupDarkModeToggle(modal) {
-    const checkbox = modal.querySelector('#popup-dark-mode');
-    if (!checkbox) {
+  setupThemeControl(modal) {
+    const select = modal.querySelector('#popup-theme-select');
+    if (!select) {
       return;
     }
-
-    chrome.storage.local.get(['popup_dark_mode'], result => {
-      checkbox.checked = result.popup_dark_mode === true;
-    });
-
-    // Checkboxes use 'change' (not attachInteractiveHandler) so .checked reflects the new state.
-    checkbox.addEventListener('change', () => {
-      const isDarkMode = checkbox.checked;
-      this.applyPopupTheme(isDarkMode);
-      chrome.storage.local.set({ popup_dark_mode: isDarkMode });
-      this.updateStatus(isDarkMode ? 'Popup dark theme enabled' : 'Popup light theme enabled');
-    });
+    select.value = this.themePreference || 'system';
+    // Selects use 'change' so the value read is the new one.
+    select.addEventListener('change', () => this.setThemePreference(select.value));
   }
 
   /**
@@ -3344,13 +3362,14 @@ class PopupController {
               <h4>UI Preferences</h4>
               <div class="appearance-options">
                 <div class="option-group">
-                  <label for="popup-dark-mode">Dark Mode</label>
+                  <label for="popup-theme-select">Theme</label>
                   <div class="option-control">
-                    <label class="toggle-switch-small">
-                      <input type="checkbox" id="popup-dark-mode">
-                      <span class="toggle-slider-small"></span>
-                    </label>
-                    <span class="option-desc">Use a dark theme for the extension popup</span>
+                    <select id="popup-theme-select" class="option-select">
+                      <option value="system">System</option>
+                      <option value="light">Light</option>
+                      <option value="dark">Dark</option>
+                    </select>
+                    <span class="option-desc">System follows your computer's setting</span>
                   </div>
                 </div>
 
@@ -3688,7 +3707,7 @@ class PopupController {
     this.setupModalActions(modal);
 
     // Wire the Dark Mode toggle (Preferences tab; applies + persists live)
-    this.setupDarkModeToggle(modal);
+    this.setupThemeControl(modal);
 
     // Wire the institution customization key field (Preferences tab)
     this.setupInstitutionKey(modal);

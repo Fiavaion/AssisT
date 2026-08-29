@@ -126,9 +126,18 @@ export function proxyAction(scope, action) {
  * @param {() => Object} options.getSettings - the popup's live `assist_settings`
  * @param {() => string} [options.getAiMode]
  * @param {(control:Object) => Array} [options.optionsFor]
+ * @param {{choices:Array, current:()=>string, set:(value:string)=>void}} [options.theme] - the
+ *   popup theme control shown in Flat's bar; omitted, no control is drawn
  * @returns {{refresh:()=>void, destroy:()=>void, model:Object}}
  */
-export function mountFlat({ container, controlsRoot, getSettings, getAiMode, optionsFor } = {}) {
+export function mountFlat({
+  container,
+  controlsRoot,
+  getSettings,
+  getAiMode,
+  optionsFor,
+  theme,
+} = {}) {
   const read = () => {
     const settings = (getSettings && getSettings()) || {};
     return {
@@ -158,6 +167,7 @@ export function mountFlat({ container, controlsRoot, getSettings, getAiMode, opt
 
   const view = createFlatView({
     model,
+    theme,
     valueOf: control => {
       // The live element is the truest answer while the popup is open — it is what the student
       // last touched, whichever face they touched it on.
