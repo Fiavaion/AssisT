@@ -1,0 +1,161 @@
+/**
+ * Tests for the Flat view's logic.
+ *
+ * The three behaviours that came out of using the prototype are the ones most easily lost in a
+ * rewrite, so each has a test that fails if it is: the filter is a snapshot, the count is always
+ * available, and a group with nothing in it offers no jump.
+ */
+
+import { createFlatModel } from '../../../../src/popup/flat/flat-model.js';
+import { toolById } from '../../../../src/popup/registry/tool-registry.js';
+
+/**
+ * Seven supports are on out of the box — highlighting, OCR, Look Up Words, Citations and the three
+ * LMS integrations — so a test that wants a known set has to switch the rest off rather than start
+ * from an empty settings object.
+ */
+const DEFAULT_ON = [
+  'highlight',
+  'ocr',
+  'highlight-menu',
+  'citation',
+  'canvas',
+  'moodle',
+  'google-classroom',
+];
+
+const write = (settings, id, value) => {
+  const [root, key] = toolById(id).state.path.split('.');
+  settings[root] = { ...(settings[root] || {}), [key]: value };
+  return settings;
+};
+
+/** Settings in which exactly these supports are on. */
+const settingsWith = ids => {
+  const settings = {};
+  DEFAULT_ON.filter(id => !ids.includes(id)).forEach(id => write(settings, id, false));
+  ids.forEach(id => write(settings, id, true));
+  return settings;
+};
+
+describe('createFlatModel — what it shows', () => {
+  it('shows every visible support when not filtering', () => {
+    const model = createFlatModel({ settings: {} });
+    expect(model.isFiltering()).toBe(false);
+    expect(model.visibleRows()).toHaveLength(model.allRows().length);
+  });
+
+  it('leaves out a support the student has hidden in settings', () => {
+    const all = createFlatModel({ settings: {} }).allRows().length;
+    const model = createFlatModel({ settings: {}, visibility: { show_ocr: false } });
+    expect(model.allRows()).toHaveLength(all - 1);
+    expect(model.allRows().some(row => row.tool.id === 'ocr')).toBe(false);
+  });
+
+  it('marks a support unavailable while the one it depends on is off', () => {
+    const model = createFlatModel({
+      settings: { tts: { enabled: false, highlightEnabled: true } },
+    });
+    const highlight = model.allRows().find(row => row.tool.id === 'highlight');
+    expect(highlight.available).toBe(false);
+  });
+});
+
+describe('createFlatModel — the filter', () => {
+  it('collapses to what is switched on', () => {
+    const model = createFlatModel({ settings: settingsWith(['tts', 'pomodoro']) });
+    model.toggleFilter();
+    const ids = model.visibleRows().map(row => row.tool.id);
+    expect(ids).toContain('tts');
+    expect(ids).toContain('pomodoro');
+    expect(ids).not.toContain('word-by-word');
+  });
+
+  it('keeps a row in place when its support is switched off while filtering', () => {
+    // The behaviour this protects: the student's finger is on that row. Recomputing would make it
+    // vanish from under the pointer.
+    const settings = settingsWith(['tts', 'pomodoro']);
+    const model = createFlatModel({ settings });
+    model.toggleFilter();
+
+    settings.tts.enabled = false;
+    model.update({ settings });
+
+    const row = model.visibleRows().find(entry => entry.tool.id === 'tts');
+    expect(row).toBeDefined();
+    expect(row.on).toBe(false);
+  });
+
+  it('refreshes the captured set on the next press', () => {
+    const settings = settingsWith(['tts', 'pomodoro']);
+    const model = createFlatModel({ settings });
+    model.toggleFilter();
+
+    settings.tts.enabled = false;
+    model.update({ settings });
+
+    model.toggleFilter(); // off
+    model.toggleFilter(); // on again, recapturing
+    expect(model.visibleRows().map(row => row.tool.id)).not.toContain('tts');
+  });
+
+  it('restores everything in one press', () => {
+    const model = createFlatModel({ settings: settingsWith(['tts']) });
+    const total = model.allRows().length;
+    model.toggleFilter();
+    expect(model.visibleRows().length).toBeLessThan(total);
+    model.toggleFilter();
+    expect(model.visibleRows()).toHaveLength(total);
+  });
+});
+
+describe('createFlatModel — the count', () => {
+  it('states the total when showing everything', () => {
+    const model = createFlatModel({ settings: {} });
+    expect(model.summary()).toBe(`All ${model.counts().total} supports`);
+  });
+
+  it('states what is shown and what is hidden while filtering', () => {
+    const model = createFlatModel({ settings: settingsWith(['tts', 'pomodoro']) });
+    model.toggleFilter();
+    const { shown, hidden } = model.counts();
+    expect(model.summary()).toBe(`Showing ${shown} in use — ${hidden} hidden`);
+    expect(shown + hidden).toBe(model.counts().total);
+  });
+
+  it('says so plainly when the filter leaves nothing', () => {
+    // Silence here would read as a broken popup, and the student would have no way back.
+    const model = createFlatModel({ settings: settingsWith([]) });
+    model.toggleFilter();
+    expect(model.summary()).toMatch(/Nothing in use/);
+    expect(model.emptyMessage()).toMatch(/Show all/);
+  });
+
+  it('tells the filter button what pressing it will do', () => {
+    const model = createFlatModel({ settings: settingsWith(['tts']) });
+    expect(model.filterLabel()).toMatch(/^Show only the \d+ supports in use$/);
+    model.toggleFilter();
+    expect(model.filterLabel()).toMatch(/^Show all \d+ supports$/);
+  });
+});
+
+describe('createFlatModel — groups', () => {
+  it('lists the five groups in order when showing everything', () => {
+    const model = createFlatModel({ settings: {} });
+    expect(model.liveGroups()).toEqual(['Reading', 'Writing', 'Seeing', 'Focus', 'Study']);
+  });
+
+  it('offers no jump to a group with nothing in it', () => {
+    // A jump button to an empty heading is a control that does nothing.
+    const model = createFlatModel({ settings: settingsWith(['pomodoro']) });
+    model.toggleFilter();
+    expect(model.liveGroups()).toEqual(['Focus']);
+  });
+
+  it('returns the rows of one group', () => {
+    const model = createFlatModel({ settings: {} });
+    const reading = model.rowsInGroup('Reading');
+    expect(reading.length).toBeGreaterThan(0);
+    reading.forEach(row => expect(row.tool.group).toBe('Reading'));
+  });
+});

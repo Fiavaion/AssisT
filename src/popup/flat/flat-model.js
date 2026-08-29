@@ -1,0 +1,174 @@
+/**
+ * The Flat view's logic, with no DOM in it.
+ *
+ * Flat puts every support on one screen, grouped, with a filter that collapses the list to what is
+ * switched on. The three rules below came out of using the prototype and are the reason this is a
+ * module rather than a few lines inside a render function — each one is a behaviour that is easy
+ * to lose by accident and impossible to notice in a screenshot.
+ *
+ *   1. The filter SNAPSHOTS the visible set when it is pressed. If it recomputed on every change,
+ *      switching a support off while filtering would make its row vanish from under the pointer —
+ *      the student's finger is on it. The view refreshes on the next press instead.
+ *   2. The count is always shown. Hiding everything that is off also hides the means of switching
+ *      anything on, so the student has to be able to see that things are hidden and get them back
+ *      in one tap.
+ *   3. A group's jump button only exists while that group has something in it. A jump to an empty
+ *      heading is a dead control.
+ */
+
+import { GROUPS } from '../registry/tool-schema.js';
+import { TOOLS } from '../registry/tool-registry.js';
+import { readToolStates } from '../registry/tool-state.js';
+
+/**
+ * @typedef {Object} FlatRow
+ * @property {Object} tool
+ * @property {boolean} on
+ * @property {boolean} available - false while the tool it depends on is off
+ */
+
+/**
+ * Build the model.
+ *
+ * @param {Object} [sources]
+ * @param {Object} [sources.settings] - the `assist_settings` object
+ * @param {Object} [sources.local] - top-level chrome.storage.local values, for `aiMode`
+ * @param {Object} [sources.visibility] - the `ui_visibility` block
+ * @param {Object[]} [sources.tools] - defaults to the whole registry
+ * @returns {Object}
+ */
+export function createFlatModel(sources = {}) {
+  let state = { ...sources };
+  // null means "showing everything". A Set means "filtering", and holds the ids captured when the
+  // filter was pressed — not a live query.
+  let snapshot = null;
+
+  /** Every tool the student has not hidden, in registry order. */
+  function rows() {
+    const list = Array.isArray(state.tools) ? state.tools : TOOLS;
+    return readToolStates({ ...state, tools: list })
+      .filter(entry => entry.visible)
+      .map(entry => ({ tool: entry.tool, on: entry.on, available: entry.available }));
+  }
+
+  return {
+    /** Whether the filter is on. */
+    isFiltering() {
+      return snapshot !== null;
+    },
+
+    /**
+     * Turn the filter on or off. Turning it on captures what is in use right now; turning it off
+     * discards the capture.
+     * @returns {boolean} whether the filter is now on
+     */
+    toggleFilter() {
+      snapshot =
+        snapshot === null
+          ? new Set(
+              rows()
+                .filter(row => row.on)
+                .map(row => row.tool.id)
+            )
+          : null;
+      return snapshot !== null;
+    },
+
+    /**
+     * Replace the state the model reads from — after a setting changes, or on a storage event.
+     * The snapshot deliberately survives: a row captured by the filter stays put until the filter
+     * is pressed again.
+     * @param {Object} next
+     */
+    update(next = {}) {
+      state = { ...state, ...next };
+    },
+
+    /** Every visible tool with its state, ignoring the filter. */
+    allRows: rows,
+
+    /**
+     * The rows to draw: everything, or — while filtering — only what the snapshot captured.
+     * @returns {FlatRow[]}
+     */
+    visibleRows() {
+      const all = rows();
+      return snapshot === null ? all : all.filter(row => snapshot.has(row.tool.id));
+    },
+
+    /**
+     * The rows of one group, in registry order.
+     * @param {string} group
+     * @returns {FlatRow[]}
+     */
+    rowsInGroup(group) {
+      return this.visibleRows().filter(row => row.tool.group === group);
+    },
+
+    /**
+     * The groups that currently have something to show. A jump button for an empty group would be
+     * a control that does nothing.
+     * @returns {string[]}
+     */
+    liveGroups() {
+      const shown = this.visibleRows();
+      return GROUPS.filter(group => shown.some(row => row.tool.group === group));
+    },
+
+    /**
+     * Counts for the line beside the filter. `hidden` is what the filter is holding back, not what
+     * the student has hidden in settings — those are not shown at all and are counted nowhere.
+     * @returns {{shown:number, inUse:number, total:number, hidden:number}}
+     */
+    counts() {
+      const all = rows();
+      const shown = this.visibleRows().length;
+      return {
+        shown,
+        inUse: all.filter(row => row.on).length,
+        total: all.length,
+        hidden: all.length - shown,
+      };
+    },
+
+    /**
+     * The line that is always shown. It must state how much is hidden, because hiding what is off
+     * also hides the way to switch anything on.
+     * @returns {string}
+     */
+    summary() {
+      const { shown, total, hidden } = this.counts();
+      if (total === 0) {
+        return 'No supports to show';
+      }
+      if (snapshot === null) {
+        return `All ${total} supports`;
+      }
+      if (shown === 0) {
+        return `Nothing in use — all ${total} hidden`;
+      }
+      return `Showing ${shown} in use — ${hidden} hidden`;
+    },
+
+    /**
+     * The filter button's own accessible name, which has to say what pressing it will do rather
+     * than what the current state is.
+     * @returns {string}
+     */
+    filterLabel() {
+      const { inUse, total } = this.counts();
+      return snapshot === null
+        ? `Show only the ${inUse} supports in use`
+        : `Show all ${total} supports`;
+    },
+
+    /**
+     * What to say when the filter is on and nothing is in use. An empty list with no explanation
+     * reads as a broken popup.
+     * @returns {string}
+     */
+    emptyMessage() {
+      return 'Nothing is switched on yet. Choose “Show all” to see everything you can turn on.';
+    },
+  };
+}
