@@ -136,3 +136,41 @@ describe('createWizardStep()', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 });
+
+describe("the 'tags' field type", () => {
+  function makeTagStep(draft = {}) {
+    const changes = [];
+    const step = createWizardStep({
+      id: 'notes',
+      legend: 'Notes',
+      draft,
+      onChange: (key, value) => changes.push([key, value]),
+      fields: [
+        { key: 'tags', label: 'Tags', type: 'tags', placeholder: 'e.g. memory, ADHD' },
+      ],
+    });
+    return { step, changes };
+  }
+
+  test('shows existing tags as a comma-separated list', () => {
+    const { step } = makeTagStep({ tags: ['memory', 'ADHD'] });
+    expect(step.el.querySelector('input').value).toBe('memory, ADHD');
+  });
+
+  test('reads a typed list back as a trimmed, de-duplicated array', () => {
+    const { step, changes } = makeTagStep({});
+    const input = step.el.querySelector('input');
+    input.value = ' memory ,ADHD,  memory ,, ';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(changes[changes.length - 1]).toEqual(['tags', ['memory', 'ADHD']]);
+  });
+
+  test('an empty box means no tags, not a tag with no name', () => {
+    const { step, changes } = makeTagStep({ tags: ['memory'] });
+    const input = step.el.querySelector('input');
+    input.value = '   ';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(changes[changes.length - 1]).toEqual(['tags', []]);
+  });
+});
+

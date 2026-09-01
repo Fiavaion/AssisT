@@ -220,9 +220,6 @@ export class CitationManagerPanel {
           <button class="quick-action-btn" data-action="library" title="Open full library">
             <span aria-hidden="true">📚</span> Library
           </button>
-          <button class="quick-action-btn" data-action="projects" title="Manage projects">
-            <span aria-hidden="true">📁</span> Projects
-          </button>
         </div>
       </div>
     `);
@@ -900,13 +897,6 @@ export class CitationManagerPanel {
             type: MESSAGE_TYPES.OPEN_BIBLIOGRAPHY_MANAGER,
           });
           this.onStatusUpdate('Opening library...', 'info');
-          break;
-
-        case 'projects':
-          await chrome.tabs.sendMessage(this.currentTab.id, {
-            type: MESSAGE_TYPES.OPEN_PROJECT_MANAGER,
-          });
-          this.onStatusUpdate('Opening projects...', 'info');
           break;
       }
     } catch (error) {

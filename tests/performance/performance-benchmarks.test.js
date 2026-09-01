@@ -31,7 +31,7 @@ async function runBenchmark(name, fn, iterations = 10, target = 300) {
   // Warm-up run (not counted)
   try {
     await fn();
-  } catch (error) {
+  } catch {
     // Ignore warm-up errors
   }
 
@@ -280,7 +280,7 @@ describe('Performance Benchmark 3: OCR Processing Framework', () => {
 
   test('OCR processing framework overhead meets <300ms target', async () => {
     // Mock the OCR processing with a fast mock implementation
-    const mockOCRProcess = async (imageData) => {
+    const mockOCRProcess = async (_imageData) => {
       // Simulate minimal processing overhead (framework only, not Tesseract)
       const canvas = document.createElement('canvas');
       canvas.width = 100;

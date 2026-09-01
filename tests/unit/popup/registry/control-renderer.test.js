@@ -75,7 +75,7 @@ describe('range', () => {
 
   it('shows the current value with its unit', () => {
     const node = renderControl(tool, speed, { value: 1.5 });
-    expect(node.querySelector('#rate-value').textContent).toBe('1.5x');
+    expect(node.querySelector('#flat-rate-value').textContent).toBe('1.5x');
   });
 
   it('falls back to the declared default rather than rendering NaN', () => {
@@ -101,7 +101,7 @@ describe('range', () => {
     it('shows the scaled value', () => {
       const node = renderControl(tool, spacing, { value: 0.12 });
       expect(inputIn(node).value).toBe('12');
-      expect(node.querySelector('#letter-value').textContent).toBe('12%');
+      expect(node.querySelector('#flat-letter-value').textContent).toBe('12%');
     });
 
     it('hands back the stored value, not the one on screen', () => {
@@ -181,8 +181,8 @@ describe('radio group', () => {
 
   it('checks the option matching the stored value', () => {
     const node = renderRadioGroup(tool, modes, 'Highlight sync method', { value: 'timer' });
-    expect(node.querySelector('#m-a').checked).toBe(false);
-    expect(node.querySelector('#m-b').checked).toBe(true);
+    expect(node.querySelector('#flat-m-a').checked).toBe(false);
+    expect(node.querySelector('#flat-m-b').checked).toBe(true);
   });
 
   it('reports the value the chosen option selects', () => {
@@ -191,7 +191,7 @@ describe('radio group', () => {
       value: 'boundary',
       onChange: v => changes.push(v),
     });
-    const timer = node.querySelector('#m-b');
+    const timer = node.querySelector('#flat-m-b');
     timer.checked = true;
     timer.dispatchEvent(new Event('change'));
     expect(changes).toEqual(['timer']);
@@ -204,8 +204,8 @@ describe('radio group', () => {
       const node = renderRadioGroup(tool, variants, 'How text is shaped', {
         value: { syllableHighlighting: false, grammarColors: true, bionicReading: false },
       });
-      expect(node.querySelector('#dyslexia-grammar').checked).toBe(true);
-      expect(node.querySelector('#dyslexia-syllable').checked).toBe(false);
+      expect(node.querySelector('#flat-dyslexia-grammar').checked).toBe(true);
+      expect(node.querySelector('#flat-dyslexia-syllable').checked).toBe(false);
     });
 
     it('reports the whole set of flags to write', () => {
@@ -214,7 +214,7 @@ describe('radio group', () => {
         value: { syllableHighlighting: true, grammarColors: false, bionicReading: false },
         onChange: v => changes.push(v),
       });
-      const bionic = node.querySelector('#dyslexia-bionic');
+      const bionic = node.querySelector('#flat-dyslexia-bionic');
       bionic.checked = true;
       bionic.dispatchEvent(new Event('change'));
       expect(changes).toEqual([
@@ -229,8 +229,8 @@ describe('chips', () => {
 
   it('announces each chip as pressed or not', () => {
     const node = renderControl(toolById('stt'), control, { value: ['medical'] });
-    expect(node.querySelector('#vocab-preset-medical').getAttribute('aria-pressed')).toBe('true');
-    expect(node.querySelector('#vocab-preset-stem').getAttribute('aria-pressed')).toBe('false');
+    expect(node.querySelector('#flat-vocab-preset-medical').getAttribute('aria-pressed')).toBe('true');
+    expect(node.querySelector('#flat-vocab-preset-stem').getAttribute('aria-pressed')).toBe('false');
   });
 
   it('adds and removes membership of the stored array', () => {
@@ -240,12 +240,12 @@ describe('chips', () => {
       onChange: v => changes.push(v),
     });
     node
-      .querySelector('#vocab-preset-stem')
+      .querySelector('#flat-vocab-preset-stem')
       .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     expect(changes[0]).toEqual(['medical', 'stem']);
 
     node
-      .querySelector('#vocab-preset-medical')
+      .querySelector('#flat-vocab-preset-medical')
       .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     expect(changes[1]).toEqual(['stem']);
   });

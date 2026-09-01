@@ -12,11 +12,11 @@ describe('StorageManager', () => {
     jest.clearAllMocks();
 
     // Setup default mock behavior
-    chrome.storage.local.get.mockImplementation((keys) => {
+    chrome.storage.local.get.mockImplementation((_keys) => {
       return Promise.resolve({});
     });
 
-    chrome.storage.local.set.mockImplementation((items) => {
+    chrome.storage.local.set.mockImplementation((_items) => {
       return Promise.resolve();
     });
   });
@@ -269,141 +269,6 @@ describe('StorageManager', () => {
 
       await expect(StorageManager.resetToDefaults())
         .rejects.toThrow('Reset failed');
-    });
-  });
-
-  describe('exportSettings()', () => {
-    test('should export settings as JSON string', async () => {
-      const mockSettings = { tts: { enabled: true } };
-      chrome.storage.local.get.mockResolvedValue({
-        assist_settings: mockSettings
-      });
-
-      const result = await StorageManager.exportSettings();
-      const parsed = JSON.parse(result);
-
-      expect(parsed).toHaveProperty('version');
-      expect(parsed).toHaveProperty('timestamp');
-      expect(parsed).toHaveProperty('settings');
-      expect(parsed.settings).toEqual(mockSettings);
-    });
-
-    test('should include version in export', async () => {
-      chrome.storage.local.get.mockResolvedValue({
-        assist_settings: StorageManager.DEFAULT_SETTINGS
-      });
-
-      const result = await StorageManager.exportSettings();
-      const parsed = JSON.parse(result);
-
-      expect(parsed.version).toBe('1.0');
-    });
-
-    test('should include ISO timestamp', async () => {
-      chrome.storage.local.get.mockResolvedValue({
-        assist_settings: StorageManager.DEFAULT_SETTINGS
-      });
-
-      const result = await StorageManager.exportSettings();
-      const parsed = JSON.parse(result);
-
-      expect(parsed.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T/); // ISO 8601 format
-    });
-
-    test('should format JSON with indentation', async () => {
-      chrome.storage.local.get.mockResolvedValue({
-        assist_settings: { test: 'data' }
-      });
-
-      const result = await StorageManager.exportSettings();
-
-      // JSON.stringify with 2-space indent creates newlines
-      expect(result).toContain('\n');
-      expect(result).toContain('  ');
-    });
-
-    test('should be FERPA-compliant (no PII)', async () => {
-      chrome.storage.local.get.mockResolvedValue({
-        assist_settings: StorageManager.DEFAULT_SETTINGS
-      });
-
-      const result = await StorageManager.exportSettings();
-      const parsed = JSON.parse(result);
-
-      // Verify no common PII fields exist
-      const jsonString = JSON.stringify(parsed).toLowerCase();
-      expect(jsonString).not.toContain('name');
-      expect(jsonString).not.toContain('email');
-      expect(jsonString).not.toContain('student');
-      expect(jsonString).not.toContain('user');
-    });
-
-    test('should return default settings if export fails to get settings', async () => {
-      // getSettings() catches errors and returns defaults, so export will succeed with defaults
-      chrome.storage.local.get.mockRejectedValue(new Error('Export failed'));
-
-      const result = await StorageManager.exportSettings();
-      const parsed = JSON.parse(result);
-
-      expect(parsed.settings).toEqual(StorageManager.DEFAULT_SETTINGS);
-    });
-  });
-
-  describe('importSettings()', () => {
-    test('should import valid settings JSON', async () => {
-      const exportData = {
-        version: '1.0',
-        timestamp: new Date().toISOString(),
-        settings: { tts: { enabled: true } }
-      };
-      const jsonString = JSON.stringify(exportData);
-
-      const result = await StorageManager.importSettings(jsonString);
-
-      expect(chrome.storage.local.set).toHaveBeenCalledWith({
-        assist_settings: exportData.settings,
-        assist_last_sync: expect.any(Number)
-      });
-      expect(result).toEqual(exportData.settings);
-    });
-
-    test('should reject invalid JSON format', async () => {
-      const invalidJson = 'not valid json';
-
-      await expect(StorageManager.importSettings(invalidJson))
-        .rejects.toThrow();
-    });
-
-    test('should reject JSON without settings property', async () => {
-      const invalidData = JSON.stringify({
-        version: '1.0',
-        timestamp: new Date().toISOString()
-        // Missing settings property
-      });
-
-      await expect(StorageManager.importSettings(invalidData))
-        .rejects.toThrow('Invalid import format');
-    });
-
-    test('should handle import with legacy version', async () => {
-      const legacyData = {
-        version: '0.9',
-        settings: { tts: { enabled: false } }
-      };
-
-      const result = await StorageManager.importSettings(JSON.stringify(legacyData));
-
-      expect(result).toEqual(legacyData.settings);
-    });
-
-    test('should throw error if save fails during import', async () => {
-      chrome.storage.local.set.mockRejectedValue(new Error('Save failed'));
-      const validData = JSON.stringify({
-        settings: { test: 'data' }
-      });
-
-      await expect(StorageManager.importSettings(validData))
-        .rejects.toThrow('Save failed');
     });
   });
 

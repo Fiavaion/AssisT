@@ -27,8 +27,6 @@ describe('MessageRouter', () => {
     StorageManager.getSettings = jest.fn().mockResolvedValue({ test: 'settings' });
     StorageManager.saveSettings = jest.fn().mockResolvedValue({ test: 'updated' });
     StorageManager.resetToDefaults = jest.fn().mockResolvedValue({ test: 'defaults' });
-    StorageManager.exportSettings = jest.fn().mockResolvedValue('{"exported": true}');
-    StorageManager.importSettings = jest.fn().mockResolvedValue({ test: 'imported' });
 
     // Mock chrome.tabs.query
     chrome.tabs.query.mockResolvedValue([
@@ -69,27 +67,6 @@ describe('MessageRouter', () => {
 
       expect(StorageManager.resetToDefaults).toHaveBeenCalled();
       expect(result).toEqual({ test: 'defaults' });
-    });
-
-    test('should route EXPORT_SETTINGS message', async () => {
-      const message = { type: 'EXPORT_SETTINGS' };
-
-      const result = await MessageRouter.route(message, mockSender);
-
-      expect(StorageManager.exportSettings).toHaveBeenCalled();
-      expect(result).toBe('{"exported": true}');
-    });
-
-    test('should route IMPORT_SETTINGS message', async () => {
-      const message = {
-        type: 'IMPORT_SETTINGS',
-        data: '{"settings": true}'
-      };
-
-      const result = await MessageRouter.route(message, mockSender);
-
-      expect(StorageManager.importSettings).toHaveBeenCalledWith('{"settings": true}');
-      expect(result).toEqual({ test: 'imported' });
     });
 
     test('should route GET_TAB_CONTEXT message', async () => {
@@ -206,30 +183,6 @@ describe('MessageRouter', () => {
       });
       expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(2);
       expect(result).toEqual({ test: 'defaults' });
-    });
-  });
-
-  describe('handleExportSettings()', () => {
-    test('should call StorageManager.exportSettings', async () => {
-      const result = await MessageRouter.handleExportSettings();
-
-      expect(StorageManager.exportSettings).toHaveBeenCalled();
-      expect(result).toBe('{"exported": true}');
-    });
-  });
-
-  describe('handleImportSettings()', () => {
-    test('should import settings and broadcast to Canvas tabs', async () => {
-      const jsonString = '{"settings": true}';
-
-      const result = await MessageRouter.handleImportSettings(jsonString);
-
-      expect(StorageManager.importSettings).toHaveBeenCalledWith(jsonString);
-      expect(chrome.tabs.query).toHaveBeenCalledWith({
-        url: '*://*.instructure.com/*'
-      });
-      expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(2);
-      expect(result).toEqual({ test: 'imported' });
     });
   });
 

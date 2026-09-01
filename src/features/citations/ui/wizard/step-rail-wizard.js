@@ -39,6 +39,9 @@ const STEP_ORDER = STEP_RAIL.map(s => s.id);
 /**
  * @param {Object} [options]
  * @param {Object} [options.draft] - prefilled citation (from capture / DOI lookup)
+ * @param {Array<{id: string|number, name: string}>} [options.projects] - the student's collections,
+ *        offered on the NOTES step so a source can be filed as it is saved. Omitted (or empty) when
+ *        there are none yet, in which case no picker is drawn — an empty menu is not a choice.
  * @param {string} [options.style='harvard'] - style id for the CHECK preview
  * @param {Function} [options.onComplete] - called with the finished citation when the user saves
  * @param {Function} [options.onCancel] - called when the user cancels
@@ -46,6 +49,7 @@ const STEP_ORDER = STEP_RAIL.map(s => s.id);
  */
 export function createStepRailWizard(options = {}) {
   const { style = 'harvard', onComplete, onCancel } = options;
+  const projects = Array.isArray(options.projects) ? options.projects : [];
 
   injectCitationStyles();
 
@@ -71,12 +75,45 @@ export function createStepRailWizard(options = {}) {
   // ── Input steps (WHAT/WHO/WHEN/WHERE) ─────────────────────────────────────────
 
   const onFieldChange = (key, value) => {
-    if (key === 'authors') {
-      draft.authors = Array.isArray(value) ? value : [];
+    if (key === 'authors' || key === 'tags') {
+      draft[key] = Array.isArray(value) ? value : [];
+    } else if (key === 'projectId') {
+      // "No collection" is an absence, not an empty-string collection that matches nothing.
+      draft.projectId = value ? value : null;
     } else {
       draft[key] = value;
     }
   };
+
+  /**
+   * The NOTES-step fields that organise a source rather than describe it: which collection it
+   * belongs to, and the student's own tags. The collection picker is only built when there is at
+   * least one collection to pick — the library rail is where the first one is made.
+   * @returns {Array<Object>}
+   */
+  function organiseFields() {
+    const fields = [];
+    if (projects.length > 0) {
+      fields.push({
+        key: 'projectId',
+        label: 'Collection',
+        type: 'select',
+        options: [
+          { value: '', label: 'No collection' },
+          ...projects.map(p => ({ value: String(p.id), label: String(p.name) })),
+        ],
+        hint: 'Which assignment or module this source is for.',
+      });
+    }
+    fields.push({
+      key: 'tags',
+      label: 'Tags',
+      type: 'tags',
+      placeholder: 'e.g. memory, ADHD',
+      hint: 'Separate tags with commas. Your own words for finding this again.',
+    });
+    return fields;
+  }
 
   const inputSteps = {
     what: createWizardStep({
@@ -198,6 +235,7 @@ export function createStepRailWizard(options = {}) {
           placeholder: 'e.g. Backs up my point about rehearsal and memory.',
           hint: 'Your own words — a safe starting point when you paraphrase.',
         },
+        ...organiseFields(),
       ],
     }),
   };

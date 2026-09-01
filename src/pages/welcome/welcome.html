@@ -10,7 +10,7 @@
     <!-- Skip navigation for keyboard users -->
     <a class="skip-link" href="#welcome-main">Skip to main content</a>
 
-    <!-- Live region for dynamic announcements (view changes, status) -->
+    <!-- Progress and status announcements -->
     <div
       id="welcome-status"
       role="status"
@@ -21,48 +21,39 @@
 
     <main id="welcome-main" class="welcome-container">
       <!-- ================================================================
-           VIEW 1: Intent picker
+           VIEW 1: Guide picker
            ================================================================ -->
       <section id="view-intent" class="welcome-view" aria-labelledby="intent-heading">
         <div class="welcome-header">
           <span class="welcome-logo" aria-hidden="true">✨</span>
           <h1 id="intent-heading" class="welcome-title">Welcome to AssisT</h1>
-          <p class="welcome-subtitle" id="intent-subheading">
-            What would you like AssisT to help with?
+        </div>
+
+        <fieldset class="track-fieldset">
+          <legend class="welcome-subtitle">Which guides would you like to complete?</legend>
+          <p class="welcome-hint">
+            Pick any that apply, or none at all — everything here can be done later from the
+            extension popup.
           </p>
-          <p class="welcome-hint">Pick any that apply — you can change these later.</p>
-        </div>
 
-        <!-- Track cards: role=group with aria-labelledby on the question -->
-        <div
-          id="track-cards-group"
-          role="group"
-          aria-labelledby="intent-subheading"
-          class="track-cards"
-        >
-          <!-- Populated by welcome.js: createTrackCard() per TRACK_ORDER -->
-        </div>
+          <!-- One checkbox per track; built by welcome.js from TRACK_ORDER -->
+          <div id="track-choices" class="track-choices"></div>
 
-        <!-- Quick-select shortcuts -->
-        <div class="intent-shortcuts">
-          <button id="btn-select-all" type="button" class="btn btn-secondary btn-select-all">
-            Show me everything
-          </button>
-        </div>
+          <!-- Shown only when the selection contradicts itself (clean setup + import) -->
+          <p
+            id="selection-warning"
+            class="track-warning"
+            role="status"
+            aria-live="polite"
+            hidden
+          ></p>
+        </fieldset>
 
-        <!-- Primary actions -->
         <div class="intent-actions">
-          <button
-            id="btn-continue"
-            type="button"
-            class="btn btn-primary btn-large"
-            disabled
-            aria-disabled="true"
-          >
+          <button id="btn-continue" type="button" class="btn btn-primary btn-large">
             Continue
             <span aria-hidden="true">→</span>
           </button>
-          <button id="btn-skip" type="button" class="btn btn-text btn-skip">Skip for now</button>
         </div>
       </section>
 
@@ -73,21 +64,20 @@
         <div class="welcome-header">
           <span class="welcome-logo" aria-hidden="true">🗂️</span>
           <h1 id="hub-heading" class="welcome-title">Your setup checklist</h1>
-          <p class="welcome-hint">Complete each step below — or come back to it later.</p>
+          <p class="welcome-hint">
+            Work down the list in order. Each guide waits for the one above it.
+          </p>
         </div>
 
-        <!-- Checklist — populated by welcome.js: renderHub() -->
         <ol id="hub-checklist" class="hub-checklist" aria-label="Setup steps">
           <!-- items inserted by renderHub() -->
         </ol>
 
-        <!-- All-done panel (hidden until isComplete) -->
-        <div id="hub-complete" class="hub-complete" hidden aria-live="polite">
+        <div id="hub-complete" class="hub-complete" hidden>
           <span class="hub-complete-icon" aria-hidden="true">🎉</span>
           <h2 class="hub-complete-heading">All set!</h2>
           <p class="hub-complete-text">
-            AssisT is ready to support you. You can adjust any setting from the extension popup at
-            any time.
+            AssisT is ready. You can change any of this from the extension popup whenever you like.
           </p>
           <button id="btn-finish" type="button" class="btn btn-primary btn-large">
             Open AssisT
@@ -95,7 +85,6 @@
         </div>
       </section>
     </main>
-    <!-- /.welcome-container -->
 
     <script type="module" src="./welcome.js"></script>
   </body>

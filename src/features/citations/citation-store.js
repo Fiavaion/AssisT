@@ -154,6 +154,79 @@ export function createCitationStore() {
     state.activeProjectId = projectId ?? null;
     emit();
   }
+
+  // ─── Collection (project) intents ─────────────────────────────────────────
+  // Collections go through the same RPC client as citations, so the offscreen document stays the
+  // one writer. The view calls these; it never talks to storage itself.
+
+  /**
+   * Create a collection.
+   * @param {string} name
+   * @param {string} [description]
+   * @returns {Promise<string>} the new collection's id
+   */
+  async function createProject(name, description = '') {
+    const id = await ProjectStorage.create(name, description);
+    await refresh();
+    return id;
+  }
+
+  /**
+   * Rename a collection (or edit its description).
+   * @param {string} id
+   * @param {{name?: string, description?: string}} updates
+   */
+  async function updateProject(id, updates) {
+    await ProjectStorage.update(id, updates);
+    await refresh();
+  }
+
+  /**
+   * Delete a collection. The citations filed in it are NOT deleted — storage unfiles them — and
+   * the ids come back so an undo can put the collection back together exactly as it was.
+   * @param {string} id
+   * @returns {Promise<{unfiled: number, citationIds: Array, project: Object|null}>}
+   */
+  async function deleteProject(id) {
+    const key = String(id);
+    const project = state.projects.find(p => String(p.id) === key) || null;
+    const citationIds = state.citations
+      .filter(c => String(c.projectId) === key)
+      .map(c => c.id);
+
+    const { unfiled } = (await ProjectStorage.delete(id)) || { unfiled: 0 };
+
+    // A filter pointing at a collection that no longer exists would show an empty library with no
+    // hint why, so the view falls back to everything.
+    if (String(state.activeProjectId) === key) {
+      state.activeProjectId = null;
+    }
+    await refresh();
+    return { unfiled, citationIds, project };
+  }
+
+  /**
+   * File one citation into a collection. An empty/absent id unfiles it (back to the library).
+   * @param {string} citationId
+   * @param {string} [projectId]
+   */
+  async function assignToProject(citationId, projectId) {
+    await CitationStorage.update(citationId, { projectId: projectId || null });
+    await refresh();
+  }
+
+  /**
+   * File several citations at once, refreshing once at the end. Used by the undo of a deleted
+   * collection, which has to put every unfiled citation back.
+   * @param {Array} citationIds
+   * @param {string} [projectId]
+   */
+  async function refileCitations(citationIds, projectId) {
+    for (const citationId of citationIds || []) {
+      await CitationStorage.update(citationId, { projectId: projectId || null });
+    }
+    await refresh();
+  }
   function setStyle(style) {
     state.style = style;
     try {
@@ -173,7 +246,10 @@ export function createCitationStore() {
   function getVisibleCitations() {
     let list = state.citations;
     if (state.activeProjectId) {
-      list = list.filter(c => c.projectId === state.activeProjectId);
+      // Compared as text: Dexie hands back the auto-increment key as a number, while a saved
+      // citation carries the string form, and a strict comparison would silently show nothing.
+      const active = String(state.activeProjectId);
+      list = list.filter(c => String(c.projectId) === active);
     }
     const f = state.filter.trim().toLowerCase();
     if (f) {
@@ -200,6 +276,11 @@ export function createCitationStore() {
     setActiveProject,
     setStyle,
     getVisibleCitations,
+    createProject,
+    updateProject,
+    deleteProject,
+    assignToProject,
+    refileCitations,
   };
 }
 

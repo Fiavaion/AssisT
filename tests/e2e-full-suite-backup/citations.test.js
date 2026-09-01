@@ -209,7 +209,7 @@ test.describe('Citation Accessibility', () => {
     await expandButton.scrollIntoViewIfNeeded();
     await popupPage.evaluate(() => {
       const btn = document.querySelector('[data-testid="expand-citations-button"]');
-      if (btn) btn.click();
+      if (btn) {btn.click();}
     });
     await popupPage.waitForTimeout(500);
 

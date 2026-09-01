@@ -1332,9 +1332,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       break;
 
     case 'OPEN_BIBLIOGRAPHY_MANAGER':
-    case 'OPEN_PROJECT_MANAGER':
-      // Both legacy popup buttons now open the single citation library overlay (projects are a
-      // filter inside it).
       console.log('[AssisT] Opening citation library from popup button');
       if (window.assistFeatures && window.assistFeatures.citation) {
         window.assistFeatures.citation

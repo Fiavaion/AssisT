@@ -580,3 +580,85 @@ describe('createCitationCard() — AI analyser', () => {
     expect(analyser.analyse).not.toHaveBeenCalled();
   });
 });
+
+// ── Filing a saved citation into a collection ─────────────────────────────────
+
+describe('the collection picker on a card', () => {
+  const PROJECTS = [
+    { id: 1, name: 'Essay 1' },
+    { id: 2, name: 'Dissertation' },
+  ];
+
+  function pickerOf(card) {
+    return card.el.querySelector('.assist-cite-card__collection-select');
+  }
+
+  test('is absent when the card was given no way to file (nothing to offer)', () => {
+    const card = createCitationCard(COMPLETE, { projects: PROJECTS });
+    expect(pickerOf(card)).toBeNull();
+  });
+
+  test('lists every collection plus an explicit "no collection" choice', () => {
+    const card = createCitationCard(COMPLETE, {
+      projects: PROJECTS,
+      onAssignProject: jest.fn(),
+    });
+    expect([...pickerOf(card).options].map(o => o.textContent)).toEqual([
+      'No collection',
+      'Essay 1',
+      'Dissertation',
+    ]);
+  });
+
+  test('shows the collection the citation is already filed in', () => {
+    const card = createCitationCard(
+      { ...COMPLETE, projectId: '2' },
+      { projects: PROJECTS, onAssignProject: jest.fn() }
+    );
+    expect(pickerOf(card).value).toBe('2');
+  });
+
+  test('files the citation on change, reporting the citation and the chosen collection', () => {
+    const onAssignProject = jest.fn();
+    const card = createCitationCard(COMPLETE, { projects: PROJECTS, onAssignProject });
+    const picker = pickerOf(card);
+    picker.value = '1';
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(onAssignProject).toHaveBeenCalledWith(expect.objectContaining({ id: 'abc-123' }), '1');
+  });
+
+  test('choosing "no collection" reports an empty choice, so the caller can unfile it', () => {
+    const onAssignProject = jest.fn();
+    const card = createCitationCard(
+      { ...COMPLETE, projectId: '1' },
+      { projects: PROJECTS, onAssignProject }
+    );
+    const picker = pickerOf(card);
+    picker.value = '';
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(onAssignProject).toHaveBeenCalledWith(expect.anything(), '');
+  });
+
+  test('names itself after its own citation, so a list of pickers is distinguishable', () => {
+    const card = createCitationCard(COMPLETE, { projects: PROJECTS, onAssignProject: jest.fn() });
+    const picker = pickerOf(card);
+    // SC 2.5.3: the visible label text is contained in the accessible name.
+    expect(picker.getAttribute('aria-label')).toContain('Collection');
+    expect(picker.getAttribute('aria-label')).toContain('A Well-Formed Source');
+    const label = card.el.querySelector('.assist-cite-card__collection-label');
+    expect(label.getAttribute('for')).toBe(picker.id);
+    expect(label.textContent).toBe('Collection');
+  });
+
+  test('update() keeps the picker in step with a new collection list and a moved citation', () => {
+    const card = createCitationCard(COMPLETE, { projects: PROJECTS, onAssignProject: jest.fn() });
+    card.update(
+      { ...COMPLETE, projectId: '3' },
+      { projects: [...PROJECTS, { id: 3, name: 'Placement' }] }
+    );
+    const picker = pickerOf(card);
+    expect([...picker.options].map(o => o.textContent)).toContain('Placement');
+    expect(picker.value).toBe('3');
+  });
+});
+

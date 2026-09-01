@@ -17,7 +17,7 @@ import { showMigrationPrompt } from './ui/migration-prompt.js';
 import { showSuccessToast, showErrorToast } from './citation-toast.js';
 import { enrichMetadataWithDOI } from './crossref-api.js';
 import { normalizeCitation } from './citation-types.js';
-import { showSaveTray, showInfoTray } from './citation-save-tray.js';
+import { showSaveTray, showInfoTray } from '../../utils/action-tray.js';
 import { showCitationWizard } from './ui/citation-wizard-modal.js';
 import { createCitationStore } from './citation-store.js';
 import { createCitationVoiceTrigger } from './capture/citation-voice-trigger.js';
@@ -193,6 +193,7 @@ async function showSavedTray(saved) {
     level: verdict.level,
     statusMessage: headline,
     editLabel: verdict.level === 'green' ? 'Edit' : 'Fix',
+    itemNoun: 'citation',
     onUndo: async () => {
       try {
         await CitationStorage.delete(saved.id);

@@ -172,6 +172,32 @@ export function createFlatModel(sources = {}) {
     },
 
     /**
+     * Every wording `summary()` can produce, for the bar to hold space for all at once.
+     *
+     * Pressing the filter rewrites the line, and a line sized to what it currently says changes
+     * size when it changes wording — which shoved the rest of the bar sideways and, once the
+     * longer wording wrapped, pushed the list down too. The bar draws all of these invisibly so
+     * its size is settled by the longest, and the press only changes which one shows.
+     *
+     * The counts are the total in every slot rather than the live figures: the live figures move
+     * as supports are switched, and a slot wide enough for the total is wide enough for any of
+     * them. Built here from the same sentences as `summary()`, so the two cannot drift apart.
+     *
+     * @returns {string[]}
+     */
+    summaryVariants() {
+      const { total } = this.counts();
+      if (total === 0) {
+        return ['No supports to show'];
+      }
+      return [
+        `All ${total} supports`,
+        `Showing ${total} in use — ${total} hidden`,
+        `Nothing in use — all ${total} hidden`,
+      ];
+    },
+
+    /**
      * The filter button's own accessible name, which has to say what pressing it will do rather
      * than what the current state is.
      * @returns {string}

@@ -1,21 +1,27 @@
 /**
- * Citation Save Tray
+ * Action Tray
  *
- * A non-blocking confirmation tray shown after a one-click citation save. Replaces the old
- * forced confirm-modal-on-save, which research (Zotero/MyBib + ADHD/dyslexia UX) showed adds
- * friction for our audience. The tray:
- *   - announces what was saved and to which project (role="status", aria-live="polite"),
- *   - offers Undo (soft-delete within the window) and Edit (open the styled edit modal),
- *   - auto-dismisses, never steals focus, and never blocks the page.
+ * A non-blocking confirmation tray for actions that have just happened. It announces what
+ * was done (role="status", aria-live="polite"), offers up to two actions — typically Undo —
+ * auto-dismisses, never steals focus, and never blocks the page. It replaces confirm-first
+ * dialogs: research (Zotero/MyBib + ADHD/dyslexia UX) shows a confirmation step in front of
+ * every action costs our audience more than an occasional undo does.
  *
- * Dynamic text is set via textContent (never innerHTML) so a hostile title/project name
+ * SC 2.2.1: the dismiss timer pauses while the pointer is over the tray or focus is inside
+ * it, so a keyboard or switch user is never raced.
+ *
+ * Dynamic text is set via textContent (never innerHTML) so a hostile title or message
  * cannot inject markup.
+ *
+ * Shared by the citation manager (save + undo) and inline annotations (delete + undo);
+ * it lives in utils for the same reason focus-trap.js does — more than one feature needs it
+ * and neither owns it.
  */
 
-import { Z } from '../../utils/z-index.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { Z } from './z-index.js';
+import { attachInteractiveHandler } from './event-handlers.js';
 
-const STYLE_ID = 'citation-save-tray-styles';
+const STYLE_ID = 'assist-action-tray-styles';
 let activeTray = null;
 let activeTimer = null;
 
@@ -29,7 +35,7 @@ function injectStyles() {
   const style = document.createElement('style');
   style.id = STYLE_ID;
   style.textContent = `
-    .citation-save-tray {
+    .assist-action-tray {
       position: fixed;
       bottom: 20px;
       right: 20px;
@@ -50,42 +56,42 @@ function injectStyles() {
       transform: translateY(12px);
       transition: opacity 0.25s ease, transform 0.25s ease;
     }
-    .citation-save-tray.show {
+    .assist-action-tray.show {
       opacity: 1;
       transform: translateY(0);
     }
-    .citation-save-tray-icon {
+    .assist-action-tray-icon {
       font-size: 18px;
       line-height: 1;
       flex-shrink: 0;
     }
-    .citation-save-tray-text {
+    .assist-action-tray-text {
       flex: 1;
       min-width: 0;
     }
-    .citation-save-tray-title {
+    .assist-action-tray-title {
       font-weight: 600;
     }
-    .citation-save-tray-sub {
+    .assist-action-tray-sub {
       font-size: 12px;
       color: #cbd5e1;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .citation-save-tray-status {
+    .assist-action-tray-status {
       font-size: 12.5px;
       margin-top: 2px;
       color: #e5e7eb;
       white-space: normal;
       overflow-wrap: anywhere;
     }
-    .citation-save-tray-actions {
+    .assist-action-tray-actions {
       display: flex;
       gap: 6px;
       flex-shrink: 0;
     }
-    .citation-save-tray-btn {
+    .assist-action-tray-btn {
       background: rgba(255, 255, 255, 0.12);
       color: #fff;
       border: 1px solid rgba(255, 255, 255, 0.25);
@@ -97,22 +103,22 @@ function injectStyles() {
       cursor: pointer;
       transition: background 0.15s ease;
     }
-    .citation-save-tray-btn:hover {
+    .assist-action-tray-btn:hover {
       background: rgba(255, 255, 255, 0.22);
     }
-    .citation-save-tray-btn:focus-visible {
+    .assist-action-tray-btn:focus-visible {
       outline: 2px solid #fff;
       outline-offset: 2px;
     }
     @media (prefers-reduced-motion: reduce) {
-      .citation-save-tray {
+      .assist-action-tray {
         transition: none;
         opacity: 1;
         transform: none;
       }
     }
     @media (prefers-contrast: high) {
-      .citation-save-tray {
+      .assist-action-tray {
         border: 2px solid #fff;
       }
     }
@@ -138,11 +144,11 @@ function clearActive() {
 
 function makeButton(label, ariaLabel, handler) {
   const btn = document.createElement('button');
-  btn.className = 'citation-save-tray-btn';
+  btn.className = 'assist-action-tray-btn';
   btn.type = 'button';
   btn.textContent = label;
   btn.setAttribute('aria-label', ariaLabel);
-  attachInteractiveHandler(btn, `Citation Tray ${label}`, handler);
+  attachInteractiveHandler(btn, `Action Tray ${label}`, handler);
   return btn;
 }
 
@@ -153,22 +159,22 @@ function makeButton(label, ariaLabel, handler) {
 function buildShell(icon) {
   injectStyles();
   const tray = document.createElement('div');
-  tray.className = 'citation-save-tray';
+  tray.className = 'assist-action-tray';
   tray.setAttribute('role', 'status');
   tray.setAttribute('aria-live', 'polite');
 
   const iconEl = document.createElement('span');
-  iconEl.className = 'citation-save-tray-icon';
+  iconEl.className = 'assist-action-tray-icon';
   iconEl.setAttribute('aria-hidden', 'true');
   iconEl.textContent = icon;
   tray.appendChild(iconEl);
 
   const textWrap = document.createElement('div');
-  textWrap.className = 'citation-save-tray-text';
+  textWrap.className = 'assist-action-tray-text';
   tray.appendChild(textWrap);
 
   const actions = document.createElement('div');
-  actions.className = 'citation-save-tray-actions';
+  actions.className = 'assist-action-tray-actions';
   tray.appendChild(actions);
 
   return { tray, textWrap, actions, iconEl };
@@ -213,6 +219,7 @@ function mount(tray, duration) {
  * @param {Function} [opts.onUndo] - called when the user clicks Undo
  * @param {Function} [opts.onEdit] - called when the user clicks the edit/fix action
  * @param {string} [opts.editLabel='Edit'] - label for the edit action (e.g. "Fix")
+ * @param {string} [opts.itemNoun='item'] - what was saved, for the actions' accessible names
  * @param {number} [opts.duration=6000] - auto-dismiss delay (ms); 0 keeps it open
  */
 export function showSaveTray(opts = {}) {
@@ -224,6 +231,7 @@ export function showSaveTray(opts = {}) {
     onUndo,
     onEdit,
     editLabel = 'Edit',
+    itemNoun = 'item',
     duration = 8000,
   } = opts;
   clearActive();
@@ -231,27 +239,27 @@ export function showSaveTray(opts = {}) {
   iconEl.style.color = LEVEL_COLOR[level] || '';
 
   const titleEl = document.createElement('div');
-  titleEl.className = 'citation-save-tray-title';
+  titleEl.className = 'assist-action-tray-title';
   titleEl.textContent = `Saved to ${projectName}`;
   textWrap.appendChild(titleEl);
 
   if (statusMessage) {
     const statusEl = document.createElement('div');
-    statusEl.className = 'citation-save-tray-status';
+    statusEl.className = 'assist-action-tray-status';
     statusEl.textContent = statusMessage;
     textWrap.appendChild(statusEl);
   }
 
   if (title) {
     const subEl = document.createElement('div');
-    subEl.className = 'citation-save-tray-sub';
+    subEl.className = 'assist-action-tray-sub';
     subEl.textContent = title;
     textWrap.appendChild(subEl);
   }
 
   if (typeof onEdit === 'function') {
     actions.appendChild(
-      makeButton(editLabel, `${editLabel} this citation`, () => {
+      makeButton(editLabel, `${editLabel} this ${itemNoun}`, () => {
         clearActive();
         onEdit();
       })
@@ -259,7 +267,7 @@ export function showSaveTray(opts = {}) {
   }
   if (typeof onUndo === 'function') {
     actions.appendChild(
-      makeButton('Undo', 'Undo saving this citation', () => {
+      makeButton('Undo', `Undo saving this ${itemNoun}`, () => {
         clearActive();
         onUndo();
       })
@@ -284,7 +292,7 @@ export function showInfoTray(opts = {}) {
   const { tray, textWrap, actions } = buildShell(variant === 'error' ? '✕' : 'ℹ');
 
   const titleEl = document.createElement('div');
-  titleEl.className = 'citation-save-tray-title';
+  titleEl.className = 'assist-action-tray-title';
   titleEl.textContent = message;
   textWrap.appendChild(titleEl);
 

@@ -131,6 +131,24 @@ describe('createFlatModel — the count', () => {
     expect(model.emptyMessage()).toMatch(/Show all/);
   });
 
+  it('offers every wording it can produce, so the bar can hold space for the widest', () => {
+    // The bar draws all of these at once, invisibly, to stop the press changing the line's size.
+    const model = createFlatModel({ settings: settingsWith(['tts']) });
+    const { total } = model.counts();
+    const variants = model.summaryVariants();
+
+    expect(variants).toContain(`All ${total} supports`);
+    // Widest digits, not the current ones: the counts move as supports are switched.
+    expect(variants).toContain(`Showing ${total} in use — ${total} hidden`);
+    expect(variants).toContain(`Nothing in use — all ${total} hidden`);
+  });
+
+  it('offers the empty wording and nothing else when there is nothing to show', () => {
+    const model = createFlatModel({ tools: [] });
+    expect(model.summary()).toBe('No supports to show');
+    expect(model.summaryVariants()).toEqual(['No supports to show']);
+  });
+
   it('tells the filter button what pressing it will do', () => {
     const model = createFlatModel({ settings: settingsWith(['tts']) });
     expect(model.filterLabel()).toMatch(/^Show only the \d+ supports in use$/);

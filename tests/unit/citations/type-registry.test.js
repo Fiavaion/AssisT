@@ -13,7 +13,6 @@
 import {
   registerType,
   getType,
-  getTypes,
   getTypeIds,
 } from '../../../src/features/citations/type-registry.js';
 import {

@@ -39,7 +39,6 @@ test.describe('Citation UI Controls - Extended', () => {
   test('should have citation toggle switch', async ({ popupPage }) => {});
   test('should display Save Citation button when enabled', async ({ popupPage }) => {});
   test('should display Citation Manager button when enabled', async ({ popupPage }) => {});
-  test('should display Projects button when enabled', async ({ popupPage }) => {});
 });
 
 test.describe('Citation Quick View Panel', () => {

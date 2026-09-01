@@ -75,6 +75,15 @@ export default defineConfig({
         // Onboarding front door (Phase 3): bundled so it can import the queue module
         // and src/utils freely. Opened in its own tab (no web_accessible_resources entry needed).
         welcome: 'src/pages/welcome/welcome.html',
+        // Discovery quiz. Bundled for the same reason as welcome: it resolves what it switches on
+        // through the popup's tool registry, and an unbundled copy could only import files that
+        // ship as raw source beside it. Opened in its own tab (chrome.tabs.create), so its
+        // web_accessible_resources entry is unaffected either way.
+        discovery: 'src/pages/discovery/discovery.html',
+        // How-to guide for the citation manager, reached from the popup once Citations is on.
+        // Bundled so it can import src/utils; opened in its own tab, so no web_accessible_resources
+        // entry is involved.
+        'citation-guide': 'src/pages/citation-guide/guide.html',
       },
     }
   },

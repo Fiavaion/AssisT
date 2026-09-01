@@ -42,6 +42,8 @@ import { deriveInstitutionPalette } from '../../features/institution/institution
 import { openOverlay } from '../../features/citations/ui/citation-overlay.js';
 import { createReferenceCheckPanel } from '../../features/citations/ui/reference-check-panel.js';
 import { createLibrarySidebar } from './library-sidebar.js';
+import { showCollectionDialog } from './collection-dialog.js';
+import { showInfoTray } from '../../utils/action-tray.js';
 
 /**
  * Pull a DOI out of whatever the student pasted — a bare DOI, a doi.org link, or a sentence
@@ -311,7 +313,10 @@ function buildHeader(store, branding) {
     doiBtn.textContent = 'Looking up…';
     try {
       const metadata = await fetchDOIMetadata(doi);
-      const created = await showCitationWizard({ ...metadata, doi });
+      const created = await showCitationWizard(
+        { ...metadata, doi },
+        { projects: store.getState().projects }
+      );
       if (created) {
         await store.add(created);
         showSuccessToast('Citation added from its DOI', 2500);
@@ -413,16 +418,33 @@ async function main() {
     sentinel: aiAvailable ? createCitationSentinel() : undefined,
     analyser: aiAvailable ? { analyse: analyseCitation } : undefined,
     onNewCitation: async () => {
-      const created = await showCitationWizard({});
+      // The wizard is given the collections so a source can be filed as it is saved, rather than
+      // saved now and hunted down later.
+      const created = await showCitationWizard({}, { projects: store.getState().projects });
       if (created) {
         await store.add(created);
       }
     },
     onEditCitation: async citation => {
-      const edited = await showCitationWizard({ ...citation, _isEdit: true });
+      const edited = await showCitationWizard(
+        { ...citation, _isEdit: true },
+        { projects: store.getState().projects }
+      );
       if (edited) {
         await store.update(citation.id, edited);
       }
+    },
+    onAssignProject: async (citation, projectId) => {
+      // Filing from the card: a source is usually saved while reading, before the student knows
+      // which essay it belongs to, so this has to work long after capture and in one step.
+      await store.assignToProject(citation.id, projectId);
+      const project = store.getState().projects.find(p => String(p.id) === String(projectId));
+      showInfoTray({
+        message: project
+          ? `Filed in “${project.name}”`
+          : 'Moved back to your library.',
+        duration: 3000,
+      });
     },
     onInsertCitation: async citation => {
       // Copy the reference dual-flavour: rich (italics + hanging indent) for Docs/Word, plain for
@@ -478,9 +500,62 @@ async function main() {
     },
     onProject: pid => store.setActiveProject(pid),
     onTag: tag => store.setFilter(tag),
+
+    onNewCollection: async () => {
+      const details = await showCollectionDialog({ heading: 'New collection' });
+      if (!details) {
+        return;
+      }
+      await store.createProject(details.name, details.description);
+      // Deliberately NOT filtered to the new collection: it is empty, and an empty library with
+      // no explanation is the most disorienting thing a new collection could do.
+      showInfoTray({ message: `Created “${details.name}”`, duration: 3000 });
+    },
+
+    onRenameCollection: async project => {
+      const details = await showCollectionDialog({
+        heading: 'Rename collection',
+        name: project.name,
+        description: project.description || '',
+        submitLabel: 'Save',
+      });
+      if (!details) {
+        return;
+      }
+      await store.updateProject(project.id, details);
+      showInfoTray({ message: `Renamed to “${details.name}”`, duration: 3000 });
+    },
+
+    onDeleteCollection: async project => {
+      // Undo, not a confirm: the safety net comes after the action, so tidying up never costs a
+      // dialog. Nothing is destroyed either way - storage unfiles the citations rather than
+      // deleting them - and the tray says exactly how many came back to the library.
+      const { unfiled, citationIds } = await store.deleteProject(project.id);
+      const moved =
+        unfiled === 0
+          ? ''
+          : ` ${unfiled} citation${unfiled === 1 ? '' : 's'} moved back to your library.`;
+      showInfoTray({
+        message: `Deleted “${project.name}”.${moved}`,
+        actionLabel: 'Undo',
+        duration: 8000,
+        onAction: async () => {
+          const restoredId = await store.createProject(project.name, project.description || '');
+          await store.refileCitations(citationIds, restoredId);
+          showInfoTray({
+            message: `“${project.name}” is back, with everything that was in it.`,
+            duration: 3000,
+          });
+        },
+      });
+    },
   });
-  store.subscribe(snap => sidebar.update(snap));
-  sidebar.update(store.getState());
+
+  /** The rail reports what the library is actually showing, so the count it announces is true. */
+  const refreshSidebar = snap =>
+    sidebar.update(snap, { visibleCount: store.getVisibleCitations().length });
+  store.subscribe(refreshSidebar);
+  refreshSidebar(store.getState());
 
   document.getElementById('assist-lib-sidebar-host').appendChild(sidebar.el);
   const mainEl = document.getElementById('assist-lib-main');

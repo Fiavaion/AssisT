@@ -6,7 +6,7 @@
  * in a deleted god-class. Fully standalone: it injects its own one-line transition rule and builds
  * the toast with textContent (the message is never interpolated as HTML — XSS-safe).
  *
- * For confirmable actions (save/undo) prefer the richer citation-save-tray; this is for fire-and-
+ * For confirmable actions (save/undo) prefer the richer action-tray; this is for fire-and-
  * forget status only.
  */
 

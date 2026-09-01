@@ -19,15 +19,24 @@
  *     words next to its switch, not by being greyed out.
  */
 
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/event-handlers.js';
 
 // Bundled into the popup stylesheet by Vite; jest maps it to a stub.
 import './flat-view.css';
 
-import { renderControls, renderAction } from '../registry/control-renderer.js';
+import { renderControls, renderAction, renderedId } from '../registry/control-renderer.js';
 
 /** Class prefix for everything this view builds. */
 const CSS = 'assist-flat';
+
+/**
+ * Both wordings the filter button ever shows. It carries both at once — see `buildBar` — so the
+ * button cannot change size at the moment it is pressed.
+ */
+const FILTER_WORDINGS = ['In use only', 'Show all'];
+
+/** Arrow keys, and which way each one moves along a radiogroup. */
+const ARROW_STEPS = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
 /**
  * @param {string} tag
@@ -72,53 +81,125 @@ export function createFlatView({
   /** toolId -> the row element currently on screen, so one change can be patched in place. */
   const rows = new Map();
 
-  /** The bar carrying the count and the filter. */
+  /**
+   * The bar carrying the theme choice, the filter, and the count.
+   *
+   * Pressing the filter rewrites two pieces of text at once — the count ("All 27 supports" becomes
+   * "Showing 4 in use — 23 hidden") and the button's own label. Sized to whatever they currently
+   * say, both boxes changed width on the press, the row re-laid itself out sideways, and the
+   * longer count wrapped onto a second line and pushed the list down. The student sees the bar
+   * jump under the finger that just pressed it.
+   *
+   * So each of the two carries EVERY wording it can ever show, stacked in one place with only the
+   * current one visible. The box is then always the size of its longest wording — measured in real
+   * text, in whatever font, at whatever letter and word spacing the student has set (SC 1.4.12),
+   * rather than reserved with a pixel guess that would clip the moment the text grew.
+   *
+   * The count also takes a line of its own beneath the controls rather than sharing one with them:
+   * at 340px a sentence that long has to compete with two controls for room, and the room it wins
+   * changes with its wording. Given the full width it fits on one line, and if it ever does wrap
+   * the bar grows downward instead of squeezing anything.
+   */
   function buildBar() {
     const bar = el('div', `${CSS}__bar`);
 
+    const controls = el('div', `${CSS}__bar-controls`);
+    if (theme) {
+      controls.appendChild(buildThemeControl());
+    }
+    controls.appendChild(buildFilter());
+    bar.appendChild(controls);
+
+    const countBox = el('div', `${CSS}__countbox`);
     const count = el('p', `${CSS}__count`, model.summary());
     // Announced, not merely visible: pressing the filter changes what is on screen, and a student
-    // using a screen reader has to hear how much just disappeared.
+    // using a screen reader has to hear how much just disappeared. Only this node is announced —
+    // the space-holders below sit outside it and are hidden from the accessibility tree.
     count.setAttribute('role', 'status');
     count.setAttribute('aria-live', 'polite');
+    countBox.appendChild(count);
 
-    const filter = el('button', `${CSS}__filter`);
-    filter.type = 'button';
-    filter.setAttribute('aria-pressed', String(model.isFiltering()));
-    filter.setAttribute('aria-label', model.filterLabel());
-    filter.appendChild(
-      el('span', `${CSS}__filter-text`, model.isFiltering() ? 'Show all' : 'In use only')
-    );
-
-    attachInteractiveHandler(filter, 'Flat filter', () => {
-      model.toggleFilter();
-      render();
-      // Keep the student where they were: the filter is where they just pressed.
-      const moved = root.querySelector(`.${CSS}__filter`);
-      if (moved) {
-        moved.focus();
-      }
+    model.summaryVariants().forEach(wording => {
+      const sizer = el('span', `${CSS}__count-sizer`, wording);
+      sizer.setAttribute('aria-hidden', 'true');
+      countBox.appendChild(sizer);
     });
+    bar.appendChild(countBox);
 
-    bar.appendChild(count);
-    if (theme) {
-      bar.appendChild(buildThemeControl());
-    }
-    bar.appendChild(filter);
     return bar;
   }
 
+  /** The filter button, carrying both of its wordings so that pressing it cannot resize it. */
+  function buildFilter() {
+    const filter = el('button', `${CSS}__filter`);
+    filter.type = 'button';
+    filter.setAttribute('aria-pressed', String(model.isFiltering()));
+    // The name says what pressing it will do, not what state it is in — and it is the button's
+    // whole accessible name, so the wording inside is presentation.
+    filter.setAttribute('aria-label', model.filterLabel());
+
+    const shown = model.isFiltering() ? 'Show all' : 'In use only';
+    const stack = el('span', `${CSS}__filter-stack`);
+    FILTER_WORDINGS.forEach(wording => {
+      const text = el('span', `${CSS}__filter-text`, wording);
+      if (wording !== shown) {
+        text.classList.add(`${CSS}__filter-text--sizer`);
+        text.setAttribute('aria-hidden', 'true');
+      }
+      stack.appendChild(text);
+    });
+    filter.appendChild(stack);
+
+    // No hover scaling: the press rebuilds this button, and a replacement that arrives un-hovered
+    // would snap back to full size under a pointer that has not moved — the bar changing size on
+    // the press, which is the thing this whole arrangement exists to stop.
+    attachInteractiveHandler(
+      filter,
+      'Flat filter',
+      () => {
+        model.toggleFilter();
+        render();
+        // Keep the student where they were: the filter is where they just pressed.
+        const moved = root.querySelector(`.${CSS}__filter`);
+        if (moved) {
+          moved.focus();
+        }
+      },
+      { enableVisualFeedback: false }
+    );
+
+    return filter;
+  }
+
   /**
-   * System / Light / Dark, in the popup itself rather than three levels down in Advanced Options.
+   * Light or Dark, in the popup itself rather than three levels down in Advanced Options.
    *
-   * Three states rather than one switch, because "follow my computer" is a real answer and the one
-   * most students already expect: it is what every other application on their machine does. It is
-   * a radiogroup so it announces as one choice of three, not three unrelated buttons.
+   * Two states, both of them explicit: `theme.js` has no "follow the system" state to offer, so
+   * what is chosen is exactly what is shown. Still a radiogroup rather than a single switch —
+   * a switch would have to be named for one of the two and would read as "Dark, off" where a
+   * radiogroup reads as "Light, selected, one of two".
+   *
+   * That shape carries an obligation: a radiogroup is ONE tab stop, so the option not currently
+   * chosen is deliberately not tabbable, and without the arrow keys there would be no way to reach
+   * it from the keyboard at all. Arrows move and choose, as they do in every other radiogroup.
    */
   function buildThemeControl() {
     const group = el('div', `${CSS}__theme`);
     group.setAttribute('role', 'radiogroup');
     group.setAttribute('aria-label', 'Popup theme');
+
+    /** Adopt one option: tell the popup, move the marking, and move the single tab stop with it. */
+    function choose(value) {
+      theme.set(value);
+      group.querySelectorAll('[data-theme-choice]').forEach(button => {
+        const on = button.dataset.themeChoice === value;
+        button.setAttribute('aria-checked', String(on));
+        button.tabIndex = on ? 0 : -1;
+        if (on) {
+          button.focus();
+        }
+      });
+    }
 
     theme.choices.forEach(choice => {
       const button = el('button', `${CSS}__theme-btn`, choice.label);
@@ -127,21 +208,27 @@ export function createFlatView({
       button.dataset.themeChoice = choice.value;
       const chosen = theme.current() === choice.value;
       button.setAttribute('aria-checked', String(chosen));
-      button.setAttribute('aria-pressed', String(chosen));
       button.tabIndex = chosen ? 0 : -1;
 
-      attachInteractiveHandler(button, `Theme: ${choice.label}`, () => {
-        theme.set(choice.value);
-        group.querySelectorAll('[data-theme-choice]').forEach(other => {
-          const on = other.dataset.themeChoice === choice.value;
-          other.setAttribute('aria-checked', String(on));
-          other.setAttribute('aria-pressed', String(on));
-          other.tabIndex = on ? 0 : -1;
-        });
-        button.focus();
+      // Accessible, not merely interactive: the shared handler listens for mousedown alone, which
+      // would leave this reachable by pointer only. No hover scaling — these are 11px pills sitting
+      // against the filter, and growing one of them nudges the row.
+      attachAccessibleHandler(button, `Theme: ${choice.label}`, () => choose(choice.value), {
+        enableVisualFeedback: false,
       });
 
       group.appendChild(button);
+    });
+
+    group.addEventListener('keydown', event => {
+      const step = ARROW_STEPS[event.key];
+      if (!step) {
+        return;
+      }
+      event.preventDefault();
+      const values = theme.choices.map(choice => choice.value);
+      const at = values.indexOf(theme.current());
+      choose(values[(Math.max(at, 0) + step + values.length) % values.length]);
     });
 
     return group;
@@ -199,7 +286,9 @@ export function createFlatView({
         `Needs ${parent ? parent.tool.name : tool.dependsOn}`
       );
       // The id the switch points at with aria-describedby, so the reason is read with the control.
-      needs.id = `flat-${tool.id}-needs`;
+      // Built by the same helper as every other id Flat draws: a hand-written `flat-` here would
+      // be a second copy of the convention, free to drift from the one the renderer holds.
+      needs.id = renderedId(`${tool.id}-needs`);
       naming.appendChild(needs);
     }
     line.appendChild(naming);
@@ -220,13 +309,13 @@ export function createFlatView({
     const box = el('div', `${CSS}__switch`);
     const input = document.createElement('input');
     input.type = 'checkbox';
-    input.id = `flat-${tool.id}`;
+    input.id = renderedId(tool.id);
     input.setAttribute('role', 'switch');
     input.checked = on;
     input.setAttribute('aria-checked', String(on));
     input.setAttribute('aria-label', tool.name);
     if (!available) {
-      input.setAttribute('aria-describedby', `flat-${tool.id}-needs`);
+      input.setAttribute('aria-describedby', renderedId(`${tool.id}-needs`));
     }
     // Checkboxes take `change`; the shared mousedown handler calls preventDefault and would stop
     // the switch flipping at all.

@@ -15,6 +15,7 @@ import fs from 'fs';
 import path from 'path';
 
 import { TOOLS } from '../../../../src/popup/registry/tool-registry.js';
+import { mirrorTargets } from '../../../../src/popup/registry/tool-schema.js';
 
 const SRC = path.join(__dirname, '../../../../src');
 const popupJs = fs.readFileSync(path.join(SRC, 'popup/popup.js'), 'utf8');
@@ -25,11 +26,18 @@ function declaredPaths() {
   TOOLS.forEach(tool => {
     if (tool.state && tool.state.path) {
       found.push({ where: `${tool.id} (state)`, path: tool.state.path, store: tool.state.store });
+      mirrorTargets(tool.state).forEach(mirror =>
+        found.push({ where: `${tool.id} (state mirror)`, path: mirror.path, store: mirror.store })
+      );
     }
     tool.controls.forEach(control => {
       found.push({ where: `${tool.id} → ${control.id}`, path: control.path, store: control.store });
-      (control.alsoWrites || []).forEach(mirror =>
-        found.push({ where: `${tool.id} → ${control.id} (mirror)`, path: mirror })
+      mirrorTargets(control).forEach(mirror =>
+        found.push({
+          where: `${tool.id} → ${control.id} (mirror)`,
+          path: mirror.path,
+          store: mirror.store,
+        })
       );
     });
   });

@@ -3,11 +3,12 @@
  *
  * Tests for the popup's theme.
  *
- * The behaviours pinned here are the ones that were actually wrong: an explicit choice must beat
- * the system, an install that never chose must follow it, an old explicit choice must survive the
- * migration untouched, and `color-scheme` must be set — without it the browser paints selects and
- * scrollbars to the system preference while the CSS paints everything else to ours, which is the
- * half-light, half-dark interface this replaces.
+ * Two states now, dark by default. The behaviours pinned here: an unrecognised or absent
+ * preference resolves to dark, a stored 'system' value (from before this migration) is resolved
+ * ONCE against the OS so nobody's popup changes colour on upgrade, an old explicit light/dark
+ * choice and the legacy boolean both survive exactly, and `color-scheme` must be set — without it
+ * the browser paints selects and scrollbars to the system preference while the CSS paints
+ * everything else to ours, which is the half-light, half-dark interface this replaces.
  */
 
 import {
@@ -19,7 +20,6 @@ import {
   applyTheme,
   loadAndApplyTheme,
   setThemePreference,
-  watchSystemTheme,
 } from '../../../src/popup/theme.js';
 
 /** A window whose system preference we control. */
@@ -46,40 +46,42 @@ beforeEach(() => {
 });
 
 describe('resolveTheme', () => {
-  it('follows the system when the student has not chosen', () => {
-    expect(resolveTheme('system', true)).toBe('dark');
-    expect(resolveTheme('system', false)).toBe('light');
+  it('returns an explicit choice unchanged', () => {
+    expect(resolveTheme('light')).toBe('light');
+    expect(resolveTheme('dark')).toBe('dark');
   });
 
-  it('lets an explicit choice beat the system, in both directions', () => {
-    // The whole point: light on a dark machine is a legitimate request, not a mistake to correct.
-    expect(resolveTheme('light', true)).toBe('light');
-    expect(resolveTheme('dark', false)).toBe('dark');
-  });
-
-  it('treats anything unrecognised as following the system', () => {
-    expect(resolveTheme(undefined, true)).toBe('dark');
-    expect(resolveTheme('midnight', false)).toBe('light');
+  it('treats anything unrecognised, including the retired system state, as dark', () => {
+    expect(resolveTheme(undefined)).toBe('dark');
+    expect(resolveTheme('system')).toBe('dark');
+    expect(resolveTheme('midnight')).toBe('dark');
   });
 });
 
 describe('preferenceFrom', () => {
-  it('reads a stored preference', () => {
-    expect(preferenceFrom({ [THEME_KEY]: 'dark' })).toBe('dark');
+  it('keeps a stored light/dark preference exactly', () => {
+    expect(preferenceFrom({ [THEME_KEY]: 'dark' }, false)).toBe('dark');
+    expect(preferenceFrom({ [THEME_KEY]: 'light' }, true)).toBe('light');
   });
 
-  it('follows the system on an install that never chose', () => {
-    expect(preferenceFrom({})).toBe('system');
+  it('resolves an old system preference once against the OS, in both directions', () => {
+    // A student who was following the system must not see their popup change colour on upgrade.
+    expect(preferenceFrom({ [THEME_KEY]: 'system' }, true)).toBe('dark');
+    expect(preferenceFrom({ [THEME_KEY]: 'system' }, false)).toBe('light');
   });
 
-  it('keeps an old explicit choice exactly as it was', () => {
-    // Nobody's popup changes colour because of the migration.
-    expect(preferenceFrom({ [LEGACY_DARK_KEY]: true })).toBe('dark');
-    expect(preferenceFrom({ [LEGACY_DARK_KEY]: false })).toBe('light');
+  it('keeps an old explicit legacy choice exactly as it was', () => {
+    expect(preferenceFrom({ [LEGACY_DARK_KEY]: true }, false)).toBe('dark');
+    expect(preferenceFrom({ [LEGACY_DARK_KEY]: false }, true)).toBe('light');
+  });
+
+  it('defaults a fresh install to dark, regardless of the OS', () => {
+    expect(preferenceFrom({}, false)).toBe('dark');
+    expect(preferenceFrom({}, true)).toBe('dark');
   });
 
   it('prefers the new key when both are present', () => {
-    expect(preferenceFrom({ [THEME_KEY]: 'system', [LEGACY_DARK_KEY]: true })).toBe('system');
+    expect(preferenceFrom({ [THEME_KEY]: 'light', [LEGACY_DARK_KEY]: true }, false)).toBe('light');
   });
 });
 
@@ -120,24 +122,30 @@ describe('applyTheme', () => {
 });
 
 describe('loadAndApplyTheme', () => {
-  it('paints dark for a dark system when nothing is stored', async () => {
+  it('defaults fresh installs to dark, regardless of the OS', async () => {
     chrome.storage.local.get.mockResolvedValue({});
-    const result = await loadAndApplyTheme({ doc: document, view: viewWithSystem(true) });
-    expect(result).toEqual({ preference: 'system', theme: 'dark' });
+    const result = await loadAndApplyTheme({ doc: document, view: viewWithSystem(false) });
+    expect(result).toEqual({ preference: 'dark', theme: 'dark' });
     expect(document.body.classList.contains('dark-mode')).toBe(true);
   });
 
-  it('paints light for a student who asked for light on a dark machine', async () => {
+  it('paints light for a student who asked for light', async () => {
     chrome.storage.local.get.mockResolvedValue({ [THEME_KEY]: 'light' });
     const result = await loadAndApplyTheme({ doc: document, view: viewWithSystem(true) });
     expect(result.theme).toBe('light');
     expect(document.body.classList.contains('dark-mode')).toBe(false);
   });
 
-  it('falls back to light rather than throwing when storage is unavailable', async () => {
+  it('resolves a stored system preference against the OS once, on the way in', async () => {
+    chrome.storage.local.get.mockResolvedValue({ [THEME_KEY]: 'system' });
+    const result = await loadAndApplyTheme({ doc: document, view: viewWithSystem(false) });
+    expect(result).toEqual({ preference: 'light', theme: 'light' });
+  });
+
+  it('falls back to dark rather than throwing when storage is unavailable', async () => {
     chrome.storage.local.get.mockRejectedValue(new Error('no storage'));
     const result = await loadAndApplyTheme({ doc: document, view: viewWithSystem(false) });
-    expect(result.theme).toBe('light');
+    expect(result.theme).toBe('dark');
   });
 });
 
@@ -146,59 +154,35 @@ describe('setThemePreference', () => {
     chrome.storage.local.set.mockResolvedValue(undefined);
     chrome.storage.local.remove.mockResolvedValue(undefined);
 
-    const theme = await setThemePreference('dark', { doc: document, view: viewWithSystem(false) });
+    const theme = await setThemePreference('dark', { doc: document });
 
     expect(theme).toBe('dark');
     expect(chrome.storage.local.set).toHaveBeenCalledWith({ [THEME_KEY]: 'dark' });
     expect(document.body.classList.contains('dark-mode')).toBe(true);
   });
 
+  it('stores light exactly as chosen', async () => {
+    chrome.storage.local.set.mockResolvedValue(undefined);
+    chrome.storage.local.remove.mockResolvedValue(undefined);
+
+    const theme = await setThemePreference('light', { doc: document });
+
+    expect(theme).toBe('light');
+    expect(chrome.storage.local.set).toHaveBeenCalledWith({ [THEME_KEY]: 'light' });
+    expect(document.body.classList.contains('dark-mode')).toBe(false);
+  });
+
   it('clears the legacy boolean so nothing can read a stale answer', async () => {
     chrome.storage.local.set.mockResolvedValue(undefined);
     chrome.storage.local.remove.mockResolvedValue(undefined);
-    await setThemePreference('system', { doc: document, view: viewWithSystem(false) });
+    await setThemePreference('dark', { doc: document });
     expect(chrome.storage.local.remove).toHaveBeenCalledWith(LEGACY_DARK_KEY);
   });
 
   it('paints even when the write fails', async () => {
     chrome.storage.local.set.mockRejectedValue(new Error('quota'));
     chrome.storage.local.remove.mockResolvedValue(undefined);
-    await setThemePreference('dark', { doc: document, view: viewWithSystem(false) });
+    await setThemePreference('dark', { doc: document });
     expect(document.body.classList.contains('dark-mode')).toBe(true);
-  });
-});
-
-describe('watchSystemTheme', () => {
-  it('repaints when the system changes and the student is following it', () => {
-    const listeners = [];
-    watchSystemTheme(() => 'system', { doc: document, view: viewWithSystem(false, listeners) });
-
-    listeners.forEach(handler => handler({ matches: true }));
-    expect(document.body.classList.contains('dark-mode')).toBe(true);
-  });
-
-  it('leaves an explicit choice alone when the system changes', () => {
-    // Someone who asked for light does not want their machine overruling them at sunset.
-    const listeners = [];
-    applyTheme(document, 'light');
-    watchSystemTheme(() => 'light', { doc: document, view: viewWithSystem(false, listeners) });
-
-    listeners.forEach(handler => handler({ matches: true }));
-    expect(document.body.classList.contains('dark-mode')).toBe(false);
-  });
-
-  it('unsubscribes cleanly', () => {
-    const listeners = [];
-    const stop = watchSystemTheme(() => 'system', {
-      doc: document,
-      view: viewWithSystem(false, listeners),
-    });
-    expect(listeners).toHaveLength(1);
-    stop();
-    expect(listeners).toHaveLength(0);
-  });
-
-  it('is a no-op where matchMedia is unavailable', () => {
-    expect(() => watchSystemTheme(() => 'system', { doc: document, view: {} })()).not.toThrow();
   });
 });

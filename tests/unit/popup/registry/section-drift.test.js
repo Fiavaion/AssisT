@@ -9,6 +9,10 @@
  * Sections join the test by being declared: a section file that exports tools is covered from the
  * moment it does. Undeclared sections are reported as pending rather than passing silently, so an
  * incomplete registry cannot look finished.
+ *
+ * A section is not the whole of popup.html, though, and for a long time this file behaved as if it
+ * were. The last describe block covers the rest — see its header for what a tool outside every
+ * accordion section is, and where the line between a support and the popup's own chrome is drawn.
  */
 
 import fs from 'fs';
@@ -20,21 +24,34 @@ import {
   toolsBySection,
   registryProblems,
 } from '../../../../src/popup/registry/tool-registry.js';
+import { UNSECTIONED } from '../../../../src/popup/registry/tool-schema.js';
 
 const POPUP_HTML = path.join(__dirname, '../../../../src/popup/popup.html');
 const html = fs.readFileSync(POPUP_HTML, 'utf8');
 
 /**
- * The markup of one accordion section: from its `data-section` to the next one, or — for the last
- * section — to the end of `<main>`. Without that second bound the final section swallows the
- * footer, the profile dialogs and the migration modal, and the test demands they be declared as
- * if they were AI features.
+ * Where one accordion section's markup starts and stops: from its `data-section` to the next one,
+ * or — for the last section — to the end of `<main>`. Without that second bound the final section
+ * swallows the footer, the profile dialogs and the migration modal, and the test demands they be
+ * declared as if they were AI features.
+ *
+ * @param {string} section
+ * @returns {[number, number]} `[start, end)` offsets into popup.html, `[-1, -1]` when absent
  */
-function sectionMarkup(section) {
+function sectionBounds(section) {
   const start = html.indexOf(`data-section="${section}"`);
+  if (start === -1) {
+    return [-1, -1];
+  }
   const next = html.indexOf('data-section="', start + 1);
   const end = next === -1 ? html.indexOf('</main>', start) : next;
-  return html.slice(start, end === -1 ? html.length : end);
+  return [start, end === -1 ? html.length : end];
+}
+
+/** The markup of one accordion section. */
+function sectionMarkup(section) {
+  const [start, end] = sectionBounds(section);
+  return start === -1 ? '' : html.slice(start, end);
 }
 
 /** The id attribute of a tag, never `data-testid`, which a bare `id="` match also finds. */
@@ -155,5 +172,101 @@ describe.each(DECLARED_SECTIONS)('registry — section "%s" matches popup.html',
 
   it('places every tool in the section it was read from', () => {
     tools.forEach(tool => expect(tool.section).toBe(section));
+  });
+});
+
+/**
+ * The other half of the gate: controls drawn in popup.html but inside no accordion section.
+ *
+ * The per-section checks above iterate `DECLARED_SECTIONS` and only ever read the markup between
+ * one `data-section` and the next. A control that sits outside every one of those blocks is
+ * therefore in nobody's slice, and nothing looks at it — which is exactly how "📊 Show Text Stats"
+ * came to exist in popup.html, be wired up in popup.js, and be absent from the registry without a
+ * single test noticing. This block closes that: it reads the whole file and holds every stateful
+ * control outside the accordion to the registry.
+ *
+ * WHERE THE LINE IS DRAWN, and why. The check covers the four control kinds that carry state —
+ * `checkbox`, `range`, `radio` and `select` — and deliberately does NOT cover buttons or free-text
+ * and file inputs.
+ *
+ *   - A tool cannot exist without state: `validateTool` rejects a tool with no `state` unless it is
+ *     `actionOnly`, and every action-only tool declared so far is a button inside a section, drawn
+ *     beneath the support it belongs to. So the element that betrays a tool hiding outside the
+ *     accordion is its switch.
+ *   - Outside the sections popup.html carries 21 button ids and 2 text/file inputs today, and not
+ *     one of them is a support: they open a modal, dismiss a banner, grant a permission, or confirm
+ *     a dialog. Demanding those be declared as tools would be 23 false demands and no true ones —
+ *     a check that fails for reasons nobody believes is a check people learn to silence, which is
+ *     worse than no check. Buttons inside a section are still gated, by the per-section block above.
+ *
+ * A stateful control outside the accordion that genuinely is not a support has to say so out loud,
+ * in `NON_TOOL_CONTROLS`, with its reason. One line of friction, and the "is this a tool?" question
+ * has to be answered rather than skipped.
+ */
+
+/** Bounds of every accordion section in the markup, whether or not the registry declares it yet. */
+const SECTION_BOUNDS = SECTIONS.map(sectionBounds).filter(([start]) => start !== -1);
+
+/** Inputs that hold a setting. A text or file input in a dialog is neither a switch nor a value. */
+const STATEFUL_INPUT = /type="(checkbox|range|radio)"/;
+
+/**
+ * Stateful controls outside every accordion section, admitted as not being supports.
+ * An entry earns its place by naming what the control actually is.
+ */
+const NON_TOOL_CONTROLS = {
+  'new-experience-toggle':
+    'the look-and-layout preference the Flat view is itself gated behind — a setting about the ' +
+    'popup, not a support the student can use on a page',
+};
+
+/** Element ids of every stateful control drawn outside all of the accordion sections. */
+function statefulControlsOutsideSections() {
+  const found = [];
+  const tags = /<(?:input|select)[\s\S]*?>/g;
+  let match;
+  while ((match = tags.exec(html)) !== null) {
+    if (SECTION_BOUNDS.some(([start, end]) => match.index >= start && match.index < end)) {
+      continue;
+    }
+    const tag = match[0];
+    if (tag.startsWith('<input') && !STATEFUL_INPUT.test(tag)) {
+      continue;
+    }
+    const id = idOf(tag);
+    if (id) {
+      found.push(id);
+    }
+  }
+  return found;
+}
+
+describe('registry — controls outside every accordion section', () => {
+  const found = statefulControlsOutsideSections();
+  const tools = toolsBySection(UNSECTIONED);
+  const declared = [
+    ...tools.map(tool => tool.toggleId).filter(Boolean),
+    ...['switch', 'range', 'select', 'radio'].flatMap(type => declaredControlIds(tools, type)),
+  ];
+
+  it('finds the controls it is meant to be looking at', () => {
+    // A guard on the scan itself: if a refactor of popup.html ever made this come back empty, the
+    // two checks below would pass by finding nothing, and the blind spot would be back.
+    expect(found.length).toBeGreaterThan(0);
+  });
+
+  it('declares every one of them as a tool, or admits it is not one', () => {
+    const undeclared = found.filter(id => !declared.includes(id) && !(id in NON_TOOL_CONTROLS));
+    expect(undeclared).toEqual([]);
+  });
+
+  it('draws every control it declares outside the accordion', () => {
+    expect(declared.filter(id => !found.includes(id))).toEqual([]);
+  });
+
+  it('keeps no stale admissions', () => {
+    // An id that has left popup.html must leave this list too, or the list slowly becomes a place
+    // to park things rather than a short record of deliberate exceptions.
+    expect(Object.keys(NON_TOOL_CONTROLS).filter(id => !found.includes(id))).toEqual([]);
   });
 });

@@ -289,7 +289,7 @@ describe('Translation API', () => {
 
       // Mock cache save
       global.chrome.storage.local.set.mockImplementation((data, callback) => {
-        if (callback) callback();
+        if (callback) {callback();}
         return Promise.resolve();
       });
 
@@ -353,7 +353,7 @@ describe('Translation API', () => {
       const cacheDuration = 7 * 24 * 60 * 60 * 1000; // 7 days
       const now = Date.now();
 
-      const validEntries = Object.entries(cacheData).filter(([key, entry]) => {
+      const validEntries = Object.entries(cacheData).filter(([, entry]) => {
         const age = now - entry.timestamp;
         return age <= cacheDuration;
       });
@@ -393,7 +393,7 @@ describe('Translation API', () => {
     test('should clear cache on user request', async () => {
       // Mock cache clear
       global.chrome.storage.local.set.mockImplementation((data, callback) => {
-        if (callback) callback();
+        if (callback) {callback();}
         return Promise.resolve();
       });
 
@@ -544,7 +544,7 @@ describe('Translation API', () => {
       };
 
       global.chrome.storage.local.set.mockImplementation((data, callback) => {
-        if (callback) callback();
+        if (callback) {callback();}
         return Promise.resolve();
       });
 
@@ -561,7 +561,7 @@ describe('Translation API', () => {
       };
 
       global.chrome.storage.local.set.mockImplementation((data, callback) => {
-        if (callback) callback();
+        if (callback) {callback();}
         return Promise.resolve();
       });
 
@@ -608,7 +608,7 @@ describe('Translation API', () => {
         if (!libreResponse.ok) {
           throw new Error('LibreTranslate failed');
         }
-      } catch (error) {
+      } catch {
         // Fallback to Google Translate
         const googleResponse = await fetch(
           'https://translation.googleapis.com/language/translate/v2',

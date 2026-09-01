@@ -121,13 +121,6 @@ body {
   display: block;
 }
 
-/* Legacy h1 style - now using .header-title */
-.popup-header h1 {
-  font-size: 22px;
-  font-weight: 700;
-  margin: 0;
-}
-
 .subtitle {
   font-size: 12px;
   opacity: 0.85;
@@ -174,6 +167,206 @@ body {
 
 .support-text {
   font-weight: 500;
+}
+
+/**
+ * Compact header (new experience only — shown by the .flat-active rule further down).
+ *
+ * One row, and the row is 44px because that is the smallest a target may be (SC 2.5.8) — so the
+ * header costs the height of a button and nothing more. The brand keeps the classic navy so the
+ * product still introduces itself, and so there is a definite edge between it and the white list
+ * beneath rather than two pale surfaces running together.
+ */
+.popup-header-compact {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+  padding: 0 6px 0 10px;
+  min-height: 44px;
+  background: #223b56;
+  color: #ffffff;
+}
+
+.popup-header-compact__logo {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.popup-header-compact__title {
+  /* The document's heading on this path — the classic header's h1 is display:none beside it. */
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  /* Takes the slack, so the two buttons stay pinned to the end at any text size. */
+  margin-inline-end: auto;
+}
+
+.popup-header-compact__btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.popup-header-compact__btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.popup-header-compact__icon {
+  font-size: 17px;
+  line-height: 1;
+}
+
+/* On navy, a white ring is the one that stays visible. */
+.popup-header-compact__btn:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: -3px;
+}
+
+/* ── The overflow menu ───────────────────────────────────────────────────── */
+
+/*
+ * Anchored to the header's end and overhanging the list, so opening it never moves the tools.
+ * Its stacking order is set from the shared Z scale in header-menu.js — it has to clear the sticky
+ * bar Flat puts directly beneath this header.
+ */
+.header-menu {
+  position: absolute;
+  top: 100%;
+  right: 6px;
+  min-width: 208px;
+  padding: 4px;
+  background: var(--background);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+}
+
+.header-menu[hidden] {
+  display: none;
+}
+
+.header-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  /* Full 44px targets in the menu too — folding a button away must not shrink it. */
+  min-height: 44px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.header-menu__item:hover {
+  background: var(--surface);
+}
+
+.header-menu__item:focus-visible {
+  outline: 3px solid var(--primary-dark);
+  outline-offset: -3px;
+}
+
+.header-menu__icon {
+  font-size: 15px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.header-menu__label {
+  /* Wraps rather than being clipped when a student has raised the text size (SC 1.4.4, 1.4.12). */
+  overflow-wrap: anywhere;
+}
+
+.header-menu__note {
+  margin-inline-start: auto;
+  padding-inline-start: 8px;
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+
+/* Reset is the one that discards work, so it sits apart from the rest. */
+.header-menu__item--last {
+  margin-top: 4px;
+  border-top: 1px solid var(--border-light);
+  border-radius: 0 0 7px 7px;
+}
+
+/* ── Dark ────────────────────────────────────────────────────────────────── */
+
+.popup-container.dark-mode .popup-header-compact {
+  background: var(--dm-bg-secondary);
+  border-bottom: 1px solid var(--dm-border-light);
+}
+
+.popup-container.dark-mode .header-menu {
+  background: var(--dm-bg-surface);
+  color: var(--dm-text-primary);
+  border-color: var(--dm-border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.popup-container.dark-mode .header-menu__item:hover {
+  background: var(--dm-bg-tertiary);
+}
+
+.popup-container.dark-mode .header-menu__item:focus-visible {
+  outline-color: var(--dm-accent);
+}
+
+.popup-container.dark-mode .header-menu__note {
+  color: var(--dm-text-secondary);
+}
+
+.popup-container.dark-mode .header-menu__item--last {
+  border-top-color: var(--dm-border);
+}
+
+/* ── Forced colours ──────────────────────────────────────────────────────── */
+
+/*
+ * The header paints itself with a background the system replaces, so the menu needs a real border
+ * to be a panel at all, and focus has to be drawn in a system colour to survive.
+ */
+@media (forced-colors: active) {
+  .popup-header-compact {
+    border-bottom: 1px solid CanvasText;
+  }
+
+  .header-menu {
+    border-color: CanvasText;
+  }
+
+  .popup-header-compact__btn:focus-visible,
+  .header-menu__item:focus-visible {
+    outline-color: Highlight;
+  }
+
+  .header-menu__item:hover {
+    background: Highlight;
+    color: HighlightText;
+  }
 }
 
 /* Permission Banner */
@@ -5753,8 +5946,13 @@ body.dark-mode .fallback-suggestions {
  * with it: Flat carries its own filter and its own count.
  */
 .popup-container.flat-active .popup-main,
-.popup-container.flat-active #btn-hide-unused {
+.popup-container.flat-active .popup-header {
   display: none;
+}
+
+/* The compact header is the new experience's own, and only ever appears with Flat. */
+.popup-container.flat-active .popup-header-compact {
+  display: flex;
 }
 
 .popup-container.flat-active #flat-root {
@@ -5763,4 +5961,112 @@ body.dark-mode .fallback-suggestions {
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
+}
+
+/**
+ * Settings backup (Advanced Options → Preferences).
+ *
+ * Two buttons that write the student's setup to a file and read one back. Both are sized to the
+ * 44px minimum target (SC 2.5.8) — this is a rarely-used, hard-to-undo pair of controls, so it is
+ * exactly where a mis-tap costs the most.
+ */
+.preferences-section.settings-portability {
+  margin-top: var(--spacing-lg);
+  padding-top: var(--spacing-lg);
+  border-top: 1px solid var(--border-light);
+}
+
+.settings-portability-intro,
+.settings-portability-warning {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  margin-bottom: var(--spacing-sm);
+}
+
+.settings-portability-warning {
+  margin-top: var(--spacing-sm);
+  margin-bottom: 0;
+}
+
+.settings-portability-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+}
+
+.settings-portability-btn {
+  flex: 1 1 auto;
+  min-width: 140px;
+  min-height: 44px;
+  padding: 10px 14px;
+  background: var(--background);
+  color: var(--text-primary);
+  border: 2px solid var(--border);
+  border-radius: var(--border-radius);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.settings-portability-btn:hover {
+  background: var(--surface);
+  border-color: var(--primary-dark);
+}
+
+.settings-portability-btn:focus-visible {
+  outline: 3px solid var(--primary-dark);
+  outline-offset: 2px;
+}
+
+#btn-settings-undo {
+  margin-top: var(--spacing-sm);
+}
+
+.settings-portability-status:empty {
+  display: none;
+}
+
+.settings-portability-status {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: var(--surface);
+  border-left: 4px solid var(--primary-color);
+  border-radius: 4px;
+  padding: 8px 10px;
+  margin-top: var(--spacing-sm);
+}
+
+body.dark-mode .settings-portability-intro,
+body.dark-mode .settings-portability-warning {
+  color: var(--dm-text-secondary);
+}
+
+body.dark-mode .settings-portability-btn {
+  background: var(--dm-bg-tertiary);
+  color: var(--dm-text-primary);
+  border-color: var(--dm-border);
+}
+
+body.dark-mode .settings-portability-btn:hover {
+  background: var(--dm-bg-secondary);
+  border-color: var(--dm-accent);
+}
+
+body.dark-mode .settings-portability-btn:focus-visible {
+  outline-color: var(--dm-accent);
+}
+
+body.dark-mode .settings-portability-status {
+  background: var(--dm-bg-tertiary);
+  color: var(--dm-text-primary);
+  border-left-color: var(--dm-accent);
+}
+
+@media (prefers-contrast: high) {
+  .settings-portability-btn {
+    border-width: 3px;
+  }
 }

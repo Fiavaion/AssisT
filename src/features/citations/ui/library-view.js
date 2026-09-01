@@ -27,7 +27,7 @@ import { attachAccessibleHandler } from '../../../utils/event-handlers.js';
 import { injectCitationStyles } from './citation-styles.js';
 import { createCitationList } from './citation-list.js';
 import { createStyleSwitcher } from './style-switcher.js';
-import { showInfoTray } from '../citation-save-tray.js';
+import { showInfoTray } from '../../../utils/action-tray.js';
 
 // ── Public factory ────────────────────────────────────────────────────────────
 
@@ -39,6 +39,9 @@ import { showInfoTray } from '../citation-save-tray.js';
  * @param {Function} [options.onEditCitation]   - called with citation when Edit is activated
  * @param {Function} [options.onNewCitation]    - called when "New citation" is activated
  * @param {Function} [options.onInsertCitation] - called with citation when Insert is activated
+ * @param {Function} [options.onAssignProject] - called with (citation, projectId) when a card's
+ *                                                collection picker is used; when absent, cards draw
+ *                                                no picker
  * @param {Object} [options.sentinel]           - AI Claim Sentinel orchestrator (createCitationSentinel()).
  *                                                Injected ONLY when AI is enabled; when absent, cards
  *                                                render no sentinel badge (no-stub guarantee, AI off).
@@ -55,6 +58,7 @@ export function createLibraryView(options = {}) {
     onInsertCitation,
     onCopyInText,
     onCopyQuote,
+    onAssignProject,
     sentinel,
     analyser,
   } = options;
@@ -187,6 +191,8 @@ export function createLibraryView(options = {}) {
     onCopyInText: typeof onCopyInText === 'function' ? onCopyInText : undefined,
     onCopyQuote: typeof onCopyQuote === 'function' ? onCopyQuote : undefined,
     onEdit: typeof onEditCitation === 'function' ? onEditCitation : undefined,
+    onAssignProject: typeof onAssignProject === 'function' ? onAssignProject : undefined,
+    projects: store.getState().projects,
     onRemove: c => removeWithUndo(c),
     emptyMessage: 'No saved citations yet. Capture a source to get started.',
   });
@@ -253,6 +259,8 @@ export function createLibraryView(options = {}) {
     // message is search-aware: "no matches" while filtering must never read as "library is empty".
     list.setCitations(visible, {
       style: snapshot.style,
+      // Cards need the current collections so a newly created one is immediately pickable.
+      projects: snapshot.projects,
       emptyMessage: snapshot.filter
         ? `No matches for “${snapshot.filter}”. Clear the search to see all your citations.`
         : 'No saved citations yet. Capture a source to get started.',

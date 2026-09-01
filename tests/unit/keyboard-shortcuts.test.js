@@ -5,7 +5,6 @@
 import {
   DEFAULT_SHORTCUTS,
   SHORTCUT_LABELS,
-  CHROME_RESERVED_SHORTCUTS,
   parseShortcut,
   normalizeShortcut,
   isValidShortcut,
@@ -33,13 +32,13 @@ describe('Keyboard Shortcuts', () => {
     });
 
     test('All default shortcuts should be valid', () => {
-      for (const [key, shortcut] of Object.entries(DEFAULT_SHORTCUTS)) {
+      for (const shortcut of Object.values(DEFAULT_SHORTCUTS)) {
         expect(isValidShortcut(shortcut)).toBe(true);
       }
     });
 
     test('No default shortcuts should conflict with Chrome', () => {
-      for (const [key, shortcut] of Object.entries(DEFAULT_SHORTCUTS)) {
+      for (const shortcut of Object.values(DEFAULT_SHORTCUTS)) {
         expect(isConflictWithChrome(shortcut)).toBeNull();
       }
     });

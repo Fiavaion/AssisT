@@ -23,12 +23,6 @@ export class MessageRouter {
         case 'RESET_SETTINGS':
           return await this.handleResetSettings();
 
-        case 'EXPORT_SETTINGS':
-          return await this.handleExportSettings();
-
-        case 'IMPORT_SETTINGS':
-          return await this.handleImportSettings(data);
-
         case 'GET_TAB_CONTEXT':
           return await this.handleGetTabContext(sender.tab);
 
@@ -73,22 +67,6 @@ export class MessageRouter {
     });
 
     return defaults;
-  }
-
-  static async handleExportSettings() {
-    return await StorageManager.exportSettings();
-  }
-
-  static async handleImportSettings(jsonString) {
-    const settings = await StorageManager.importSettings(jsonString);
-
-    // Broadcast to all Canvas tabs
-    await this.broadcastToCanvasTabs({
-      type: 'UPDATE_SETTINGS',
-      settings: settings,
-    });
-
-    return settings;
   }
 
   static async handleGetTabContext(tab) {

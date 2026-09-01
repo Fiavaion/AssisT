@@ -285,7 +285,7 @@ test.describe('Annotations - Sticky Notes', () => {
     await waitForAnnotationModule(page);
 
     // Create note
-    const result = await page.evaluate(() => {
+    await page.evaluate(() => {
       return new Promise((resolve) => {
         chrome.runtime.sendMessage({
           action: 'createStickyNote',
@@ -409,9 +409,6 @@ test.describe('Annotations - Inline Annotations', () => {
   test('should create annotation from text selection', async ({ context, popupPage }) => {
     const page = await createTestPage(context);
     await waitForAnnotationModule(page);
-
-    // Select text in paragraph
-    const paragraph = page.locator('[data-testid="test-paragraph-1"]');
 
     // Simulate text selection
     await page.evaluate(() => {

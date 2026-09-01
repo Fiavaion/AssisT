@@ -13,7 +13,6 @@ import 'fake-indexeddb/auto';
 import {
   createMigrationRunner,
   buildRecoveredStub,
-  MIGRATION_FLAG_KEY,
 } from '../../../src/features/citations/citation-migration.js';
 import { CitationStorage } from '../../../src/features/citations/citation-storage.js';
 

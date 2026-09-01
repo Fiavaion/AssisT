@@ -7,7 +7,8 @@
  *
  * Two axes, both kept:
  *   - `section` is the shipped accordion (`data-section` in popup.html). `ui_visibility` and the
- *     current popup depend on it, so it does not change.
+ *     current popup depend on it, so it does not change. A tool drawn outside every accordion
+ *     section says so with `UNSECTIONED` — see tool-schema.js.
  *   - `group` is one of the five the Flat view arranges tools into. Presentation only.
  */
 
@@ -19,10 +20,17 @@ import { PRODUCTIVITY_TOOLS } from './tools/productivity.js';
 import { READING_AIDS_TOOLS } from './tools/reading-aids.js';
 import { READING_TOOLS } from './tools/reading.js';
 import { SCHOOL_TOOLS } from './tools/school.js';
+import { TEXT_STATS_TOOLS } from './tools/text-stats.js';
 import { VISUAL_COMFORT_TOOLS } from './tools/visual-comfort.js';
 import { WRITING_TOOLS } from './tools/writing.js';
 
-/** Accordion sections in popup.html, in the order they appear. */
+/**
+ * Accordion sections in popup.html, in the order they appear.
+ *
+ * The nine `data-section` blocks and nothing else. `UNSECTIONED` is deliberately not among them:
+ * it is the absence of a section, and adding it here would make `isComplete()` and the per-section
+ * drift checks start looking for markup that does not exist.
+ */
 export const SECTIONS = [
   'reading',
   'writing',
@@ -35,8 +43,10 @@ export const SECTIONS = [
   'ai-assist',
 ];
 
-/** @type {Object[]} every declared tool, in section order. */
+/** @type {Object[]} every declared tool, in the order popup.html draws them. */
 export const TOOLS = [
+  // Drawn above `<main>`, so it comes before the first accordion section.
+  ...TEXT_STATS_TOOLS,
   ...READING_TOOLS,
   ...WRITING_TOOLS,
   ...LOOKUP_TOOLS,

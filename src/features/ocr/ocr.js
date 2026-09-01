@@ -40,7 +40,7 @@ import {
   dedupeRepeatedLines,
   stripAiCommentary,
 } from './ocr-chunk.js';
-import { trapFocus } from '../citations/citation-focus-trap.js';
+import { trapFocus } from '../../utils/focus-trap.js';
 import {
   getAIMode,
   checkAIAvailable,
@@ -145,6 +145,7 @@ function ocr_init() {
     performOCR: ocr_performOCR,
     recognizeText: ocr_recognizeText,
     captureScreenshot: ocr_showScreenshotUI,
+    cleanup: ocr_cleanup,
   };
 
   console.log('[OCR] Feature ready. Use window.assistFeatures.ocr.performOCR() to start');
@@ -2427,19 +2428,18 @@ if (typeof window !== 'undefined') {
   ocr_init();
 }
 
-// Export for testing
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {
-    ocr_loadTesseract,
-    ocr_isReady,
-    ocr_getLoadingState,
-    ocr_init,
-    ocr_cleanup,
-    ocr_performOCR,
-    ocr_recognizeText,
-    ocr_captureVisibleTab,
-    ocr_captureFullPage,
-    ocr_captureRegion,
-    ocr_prepareCanvas,
-  };
-}
+// Named exports for the unit suite. This is a self-initializing content-script module —
+// nothing imports these bindings at runtime, so the bundler drops them.
+export {
+  ocr_loadTesseract,
+  ocr_isReady,
+  ocr_getLoadingState,
+  ocr_init,
+  ocr_cleanup,
+  ocr_performOCR,
+  ocr_recognizeText,
+  ocr_captureVisibleTab,
+  ocr_captureFullPage,
+  ocr_captureRegion,
+  ocr_prepareCanvas,
+};

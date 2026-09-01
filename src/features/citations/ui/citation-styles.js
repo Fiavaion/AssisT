@@ -3,7 +3,7 @@
  * verification badge, style switcher, claim-sentinel badge, and the step-rail wizard).
  *
  * Injected as a single idempotent <style> rather than shipped as a .css asset, matching the proven
- * citation-save-tray pattern. This keeps the content-script mount working WITHOUT adding bundled
+ * action-tray pattern. This keeps the content-script mount working WITHOUT adding bundled
  * CSS paths to manifest `web_accessible_resources` (a FERPA/least-privilege change boundary we avoid).
  *
  * Design language: a calm, low-arousal, executive-function-friendly surface — generous spacing,
@@ -259,6 +259,24 @@ export const CITATION_CSS = `
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+
+  /* Filing a saved source into a collection, from the card itself. Wraps rather than shrinks, so
+     it survives 200% zoom and increased text spacing (SC 1.4.4 / 1.4.12). */
+  .assist-cite-card__collection {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .assist-cite-card__collection-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ac-text-muted);
+  }
+  .assist-cite-card__collection-select {
+    min-height: 44px;
+    max-width: 100%;
   }
 
   /* ── Reassurance panel + state chips (icon + word + colour) ────────────── */
@@ -533,7 +551,8 @@ export const CITATION_CSS = `
     .assist-cite-verify,
     .assist-cite-btn,
     .assist-cite-switcher__option,
-    .assist-cite-breadcrumb__step {
+    .assist-cite-breadcrumb__step,
+    .assist-cite-card__collection-select {
       border: 1px solid CanvasText;
     }
     .assist-cite-switcher__option[aria-checked="true"] { outline: 2px solid Highlight; }

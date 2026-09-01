@@ -120,7 +120,7 @@ export class LocalAIRouter {
 
     for (const mode of DEGRADATION_ORDER) {
       const avail = await this._checkMode(mode);
-      if (avail.available) return mode;
+      if (avail.available) {return mode;}
     }
     return null;
   }

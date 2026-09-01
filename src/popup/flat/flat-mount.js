@@ -15,10 +15,43 @@
  *
  * It also means the drift test is load-bearing at runtime: it is what guarantees the element ids
  * Flat reaches for are the ones that exist.
+ *
+ * HOW A CONTROL IS FOUND. Flat is handed a `find` resolver rather than an element to search,
+ * because some supports sit outside the accordion entirely — Show Text Stats lives in
+ * `.text-stats-bar`, a sibling of `<main>` — so the search has to cover the whole popup rather
+ * than one subtree. `createControlFinder` is the one place that does it.
  */
 
 import { createFlatModel } from './flat-model.js';
 import { createFlatView } from './flat-view.js';
+
+/**
+ * Resolve real controls: search the popup's markup, never Flat's own.
+ *
+ * The ids Flat draws are namespaced (`renderedId` in control-renderer.js), so a search for an
+ * accordion id cannot match Flat's copy of it. `exclude` is kept anyway: it makes the guarantee
+ * structural rather than a property of a naming convention two files away, and it holds for any
+ * selector — not only ones matching on id. Matching is by document order with Flat's subtree
+ * skipped. `exclude` is resolved on every call, so a finder built before Flat has a root works.
+ *
+ * @param {Object} options
+ * @param {Document|Element} [options.root] - the popup markup to search
+ * @param {string} [options.exclude] - selector for the subtree Flat draws into
+ * @returns {(selector:string) => Element|null}
+ */
+export function createControlFinder({ root, exclude } = {}) {
+  const scope = root || document;
+  return selector => {
+    const flat = exclude ? scope.querySelector(exclude) : null;
+    const matches = scope.querySelectorAll(selector);
+    for (const element of matches) {
+      if (!flat || !flat.contains(element)) {
+        return element;
+      }
+    }
+    return null;
+  };
+}
 
 /** Tell a control's own handler that the student changed it. */
 function fire(element, type) {
@@ -32,13 +65,13 @@ function press(element) {
 
 /**
  * Drive one checkbox, as if the student had clicked it in the accordion.
- * @param {Document|Element} scope
+ * @param {(selector:string) => Element|null} find
  * @param {string} id
  * @param {boolean} on
  * @returns {boolean} whether the element was found
  */
-export function proxySwitch(scope, id, on) {
-  const element = scope.querySelector(`[id="${id}"]`);
+export function proxySwitch(find, id, on) {
+  const element = find(`[id="${id}"]`);
   if (!element) {
     return false;
   }
@@ -53,19 +86,19 @@ export function proxySwitch(scope, id, on) {
  * Drive one value control. Ranges are written on `input` and selects on `change`, which is what
  * each handler in popup.js listens for.
  *
- * @param {Document|Element} scope
+ * @param {(selector:string) => Element|null} find
  * @param {Object} control
  * @param {*} value
  * @returns {boolean} whether the change was delivered
  */
-export function proxyControl(scope, control, value) {
+export function proxyControl(find, control, value) {
   if (control.type === 'chips') {
     // Each chip is its own button that toggles itself, so press only the ones whose state differs
     // from what the student has just asked for.
     const wanted = Array.isArray(value) ? value : [];
     let delivered = false;
     (control.options || []).forEach(option => {
-      const chip = scope.querySelector(`[id="${option.id}"]`);
+      const chip = find(`[id="${option.id}"]`);
       if (!chip) {
         return;
       }
@@ -78,10 +111,10 @@ export function proxyControl(scope, control, value) {
   }
 
   if (control.type === 'switch') {
-    return proxySwitch(scope, control.id, value === true);
+    return proxySwitch(find, control.id, value === true);
   }
 
-  const element = scope.querySelector(`[id="${control.id}"]`);
+  const element = find(`[id="${control.id}"]`);
   if (!element) {
     return false;
   }
@@ -103,12 +136,12 @@ export function proxyControl(scope, control, value) {
 
 /**
  * Press the button an action names.
- * @param {Document|Element} scope
+ * @param {(selector:string) => Element|null} find
  * @param {{id:string}} action
  * @returns {boolean}
  */
-export function proxyAction(scope, action) {
-  const element = scope.querySelector(`[id="${action.id}"]`);
+export function proxyAction(find, action) {
+  const element = find(`[id="${action.id}"]`);
   if (!element) {
     return false;
   }
@@ -121,8 +154,9 @@ export function proxyAction(scope, action) {
  *
  * @param {Object} options
  * @param {Element} options.container - where Flat draws
- * @param {Element} options.controlsRoot - the accordion markup Flat proxies to; hidden while Flat
- *   is up, but present, because its handlers are what actually do the work
+ * @param {(selector:string) => Element|null} options.find - resolves the real controls Flat proxies
+ *   to; they are hidden while Flat is up, but present, because their handlers do the actual work.
+ *   Build it with `createControlFinder` so it can never resolve into Flat's own markup.
  * @param {() => Object} options.getSettings - the popup's live `assist_settings`
  * @param {() => string} [options.getAiMode]
  * @param {(control:Object) => Array} [options.optionsFor]
@@ -132,7 +166,7 @@ export function proxyAction(scope, action) {
  */
 export function mountFlat({
   container,
-  controlsRoot,
+  find,
   getSettings,
   getAiMode,
   optionsFor,
@@ -151,7 +185,7 @@ export function mountFlat({
         if (!tool.toggleId) {
           return undefined;
         }
-        const element = controlsRoot.querySelector(`[id="${tool.toggleId}"]`);
+        const element = find(`[id="${tool.toggleId}"]`);
         return element ? element.checked : undefined;
       },
     };
@@ -171,7 +205,7 @@ export function mountFlat({
     valueOf: control => {
       // The live element is the truest answer while the popup is open — it is what the student
       // last touched, whichever face they touched it on.
-      const element = controlsRoot.querySelector(`[id="${control.id}"]`);
+      const element = find(`[id="${control.id}"]`);
       if (!element) {
         return control.default;
       }
@@ -185,15 +219,14 @@ export function mountFlat({
       if (control.type === 'chips') {
         return (control.options || [])
           .filter(option => {
-            const chip = controlsRoot.querySelector(`[id="${option.id}"]`);
+            const chip = find(`[id="${option.id}"]`);
             return chip && chip.getAttribute('aria-pressed') === 'true';
           })
           .map(option => option.value);
       }
       if (control.type === 'radio') {
         const chosen =
-          (control.group && controlsRoot.querySelector(`input[name="${control.group}"]:checked`)) ||
-          null;
+          (control.group && find(`input[name="${control.group}"]:checked`)) || null;
         return chosen ? chosen.value : control.default;
       }
       return element.value;
@@ -201,7 +234,7 @@ export function mountFlat({
     optionsFor,
     onToggleTool: (tool, on) => {
       if (tool.toggleId) {
-        proxySwitch(controlsRoot, tool.toggleId, on);
+        proxySwitch(find, tool.toggleId, on);
       }
       // Patch, never redraw: a full render would replace the switch the student is still touching
       // and drop their focus to the top of the popup.
@@ -209,10 +242,10 @@ export function mountFlat({
       view.syncTool(tool.id);
     },
     onControlChange: (tool, control, value) => {
-      proxyControl(controlsRoot, control, value);
+      proxyControl(find, control, value);
     },
     onAction: (tool, action) => {
-      proxyAction(controlsRoot, action);
+      proxyAction(find, action);
     },
   });
 

@@ -17,21 +17,6 @@ import { test, expect } from './extension-fixture.js';
 
 const INSTITUTION_KEY = process.env.ASSIST_TEST_INSTITUTION_KEY || '';
 
-/** Set the pasted institution key exactly as the popup Apply flow stores it. */
-async function setInstitutionKey(page, token) {
-  await page.evaluate(
-    t =>
-      new Promise(resolve => {
-        if (t === null) {
-          chrome.storage.local.remove('institutionKey', resolve);
-        } else {
-          chrome.storage.local.set({ institutionKey: t }, resolve);
-        }
-      }),
-    token
-  );
-}
-
 async function mergeSettings(page, patch) {
   await page.evaluate(
     p =>
@@ -134,7 +119,7 @@ test.describe('institution branding (signed key)', () => {
           const padded = b64.length % 4 === 0 ? b64 : b64 + '='.repeat(4 - (b64.length % 4));
           const bin = atob(padded);
           const out = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+          for (let i = 0; i < bin.length; i++) {out[i] = bin.charCodeAt(i);}
           return out;
         };
         // The bundled public key — the anti-impersonation anchor shipped in the extension.

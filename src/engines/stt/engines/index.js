@@ -6,6 +6,14 @@
  * @version 1.0.0
  */
 
+// The factories below construct these, so they must be imported into local scope —
+// a bare `export ... from` re-export does not bind the name in this module.
+import { EngineType } from './base-engine.js';
+import { EngineManager } from './engine-manager.js';
+import { WebSpeechEngine } from './web-speech-engine.js';
+import { WhisperEngine } from './whisper-engine.js';
+import { AzureEngine } from './azure-engine.js';
+
 // Base classes and types
 export {
   BaseSTTEngine,

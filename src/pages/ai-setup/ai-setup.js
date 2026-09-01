@@ -1396,7 +1396,7 @@ function wireButtons() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('onboarding') === '1' && chrome?.runtime?.getURL) {
       window.location.href =
-        chrome.runtime.getURL('src/pages/welcome/welcome.html') + '?resume=1&done=coursework';
+        chrome.runtime.getURL('src/pages/welcome/welcome.html') + '?resume=1&done=ai-setup';
       return;
     }
     // Signal popup to open (best-effort; may not work in all contexts)

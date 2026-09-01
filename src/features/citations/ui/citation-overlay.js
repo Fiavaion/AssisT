@@ -11,7 +11,7 @@
  */
 
 import { injectCitationStyles } from './citation-styles.js';
-import { trapFocus } from '../citation-focus-trap.js';
+import { trapFocus } from '../../../utils/focus-trap.js';
 import { Z } from '../../../utils/z-index.js';
 
 /**

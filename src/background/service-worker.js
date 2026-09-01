@@ -381,6 +381,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
+  // Open the citation how-to guide — its own tab, like the library and the discovery quiz.
+  if (message.type === 'OPEN_CITATION_GUIDE' || message.action === 'OPEN_CITATION_GUIDE') {
+    chrome.tabs.create({
+      url: chrome.runtime.getURL('src/pages/citation-guide/guide.html'),
+    });
+    sendResponse({ success: true });
+    return false;
+  }
+
   // Handle opening discovery quiz page
   if (message.action === 'OPEN_DISCOVERY_QUIZ') {
     chrome.tabs.create({

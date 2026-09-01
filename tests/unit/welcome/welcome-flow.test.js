@@ -1,0 +1,337 @@
+/**
+ * @jest-environment jsdom
+ *
+ * The welcome page end to end, in jsdom: tick some guides, press Continue, work down the list.
+ *
+ * The builders are covered next door; what is here is the behaviour that only shows up once the
+ * page is running — that picking nothing finishes cleanly, that a clean setup actually writes the
+ * off state, that a refused import changes nothing and leaves the step open, and that the resume
+ * protocol still lands where the two external guides send it.
+ */
+
+// The page is re-imported for each test (see `mountPage`), which rebuilds the module registry and
+// with it any mock the factory creates. Delegating to one long-lived spy keeps the handle the tests
+// configure and the function the page calls the same object.
+const mockImportSettingsFromFile = jest.fn();
+jest.mock('../../../src/utils/settings-portability.js', () => ({
+  importSettingsFromFile: (...args) => mockImportSettingsFromFile(...args),
+}));
+
+const PAGE = `
+  <div id="welcome-status" role="status" aria-live="polite"></div>
+  <section id="view-intent">
+    <fieldset>
+      <legend>Which guides would you like to complete?</legend>
+      <div id="track-choices"></div>
+      <p id="selection-warning" hidden></p>
+    </fieldset>
+    <button id="btn-continue" type="button">Continue</button>
+  </section>
+  <section id="view-hub" hidden>
+    <ol id="hub-checklist"></ol>
+    <div id="hub-complete" hidden><button id="btn-finish" type="button">Open AssisT</button></div>
+  </section>
+`;
+
+/** Let the page's async handlers settle. */
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+/**
+ * Mount the page fresh, with an optional query string, and return once it has booted.
+ * @param {string} [search]
+ */
+async function mountPage(search = '') {
+  jest.resetModules();
+  document.body.innerHTML = PAGE;
+  window.history.replaceState({}, '', `/welcome.html${search}`);
+  await import('../../../src/pages/welcome/welcome.js');
+  await settle();
+}
+
+function tick(trackId) {
+  const input = document.getElementById(`track-${trackId}`);
+  input.checked = true;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function press(el) {
+  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+}
+
+async function pressContinue() {
+  press(document.getElementById('btn-continue'));
+  await settle();
+}
+
+/** The <li> for a track. */
+function row(trackId) {
+  return document.querySelector(`#hub-checklist li[data-track-id="${trackId}"]`);
+}
+
+/** The stored value of a key across every set() the page has made. */
+function lastWrite(key) {
+  const calls = chrome.storage.local.set.mock.calls.filter(([payload]) => key in payload);
+  return calls.length ? calls[calls.length - 1][0][key] : undefined;
+}
+
+beforeEach(() => {
+  chrome.storage.local.get.mockResolvedValue({});
+  chrome.storage.local.set.mockResolvedValue(undefined);
+  chrome.storage.local.remove.mockResolvedValue(undefined);
+  mockImportSettingsFromFile.mockResolvedValue({ ok: false, code: 'no-file', message: 'No file was chosen.' });
+});
+
+// ---------------------------------------------------------------------------
+// The picker
+// ---------------------------------------------------------------------------
+
+describe('the picker', () => {
+  it('offers one checkbox per guide, in queue order', async () => {
+    await mountPage();
+    const ids = Array.from(document.querySelectorAll('#track-choices input[type="checkbox"]')).map(
+      input => input.value
+    );
+    expect(ids).toEqual(['clean', 'import', 'ai-setup', 'discover']);
+  });
+
+  it('says nothing about the selection until it contradicts itself', async () => {
+    await mountPage();
+    const note = document.getElementById('selection-warning');
+    tick('clean');
+    expect(note.hasAttribute('hidden')).toBe(true);
+    tick('import');
+    expect(note.hasAttribute('hidden')).toBe(false);
+    expect(note.textContent).toContain('switch everything off first');
+  });
+
+  it('takes the note back down when the contradiction is resolved', async () => {
+    await mountPage();
+    tick('clean');
+    tick('import');
+    const input = document.getElementById('track-import');
+    input.checked = false;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(document.getElementById('selection-warning').hasAttribute('hidden')).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Picking nothing
+// ---------------------------------------------------------------------------
+
+describe('picking nothing', () => {
+  it('is allowed — Continue is never disabled', async () => {
+    await mountPage();
+    expect(document.getElementById('btn-continue').disabled).toBe(false);
+  });
+
+  it('finishes cleanly: no steps, the all-done panel, onboarding recorded', async () => {
+    await mountPage();
+    await pressContinue();
+    expect(document.querySelectorAll('#hub-checklist li').length).toBe(0);
+    expect(document.getElementById('hub-complete').hasAttribute('hidden')).toBe(false);
+    expect(lastWrite('onboardingComplete')).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Clean setup
+// ---------------------------------------------------------------------------
+
+describe('the clean setup step', () => {
+  it('writes nothing until the student presses the button', async () => {
+    await mountPage();
+    tick('clean');
+    await pressContinue();
+    expect(row('clean').textContent).toContain('switches off every AssisT feature');
+    expect(lastWrite('assist_settings')).toBeUndefined();
+  });
+
+  it('switches every registry tool off when pressed, and marks itself done', async () => {
+    await mountPage();
+    tick('clean');
+    await pressContinue();
+    press(row('clean').querySelector('button'));
+    await settle();
+
+    const settings = lastWrite('assist_settings');
+    expect(settings.tts.enabled).toBe(false);
+    expect(settings.citation.enabled).toBe(false);
+    expect(lastWrite('aiMode')).toBe('off');
+    expect(row('clean').className).toContain('hub-step--done');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Import
+// ---------------------------------------------------------------------------
+
+describe('the import step', () => {
+  async function startImportOnly() {
+    await mountPage();
+    tick('import');
+    await pressContinue();
+  }
+
+  function chooseFile() {
+    const input = row('import').querySelector('input[type="file"]');
+    Object.defineProperty(input, 'files', {
+      value: [new File(['{}'], 'assist-settings.json', { type: 'application/json' })],
+      configurable: true,
+    });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return settle();
+  }
+
+  it('hands the chosen file to the portability module', async () => {
+    await startImportOnly();
+    await chooseFile();
+    expect(mockImportSettingsFromFile).toHaveBeenCalledTimes(1);
+    expect(mockImportSettingsFromFile.mock.calls[0][0].name).toBe('assist-settings.json');
+  });
+
+  it('leaves the step open and changes nothing when the file is refused', async () => {
+    mockImportSettingsFromFile.mockResolvedValue({
+      ok: false,
+      code: 'file-too-new',
+      message: 'That file was saved by a newer version of AssisT.',
+    });
+    await startImportOnly();
+    await chooseFile();
+
+    expect(document.getElementById('import-result').textContent).toContain(
+      'That file was saved by a newer version of AssisT.'
+    );
+    expect(row('import').className).not.toContain('hub-step--done');
+    expect(row('import').querySelector('input[type="file"]')).not.toBeNull();
+  });
+
+  it('marks itself done and offers an undo when the file is applied', async () => {
+    mockImportSettingsFromFile.mockResolvedValue({
+      ok: true,
+      applied: ['assist_settings', 'aiMode'],
+      ignored: [],
+      meta: { schemaVersion: 1, extensionVersion: '0.10.0', exportedAt: '' },
+      undo: jest.fn().mockResolvedValue(undefined),
+    });
+    await startImportOnly();
+    await chooseFile();
+
+    expect(row('import').className).toContain('hub-step--done');
+    expect(document.getElementById('import-result').textContent).toContain('2 settings applied');
+    expect(document.querySelector('.btn-undo')).not.toBeNull();
+  });
+
+  it('re-opens the step when the import is undone, so another file can be tried', async () => {
+    const undo = jest.fn().mockResolvedValue(undefined);
+    mockImportSettingsFromFile.mockResolvedValue({
+      ok: true,
+      applied: ['aiMode'],
+      ignored: [],
+      meta: {},
+      undo,
+    });
+    await startImportOnly();
+    await chooseFile();
+
+    press(document.querySelector('.btn-undo'));
+    await settle();
+
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(row('import').className).not.toContain('hub-step--done');
+    expect(row('import').querySelector('input[type="file"]')).not.toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Ordering, including the contradictory pair
+// ---------------------------------------------------------------------------
+
+describe('the order steps run in', () => {
+  it('runs clean setup before import, and holds import until it is finished', async () => {
+    await mountPage();
+    tick('import');
+    tick('clean');
+    await pressContinue();
+
+    const ids = Array.from(document.querySelectorAll('#hub-checklist li')).map(
+      li => li.dataset.trackId
+    );
+    expect(ids).toEqual(['clean', 'import']);
+    expect(row('import').querySelector('input[type="file"]')).toBeNull();
+    expect(row('import').textContent).toContain('Available once the step above is finished');
+
+    press(row('clean').querySelector('button'));
+    await settle();
+    expect(row('import').querySelector('input[type="file"]')).not.toBeNull();
+  });
+
+  it('hands focus to the newly available control, not back to the top of the page', async () => {
+    await mountPage();
+    tick('clean');
+    tick('import');
+    await pressContinue();
+
+    press(row('clean').querySelector('button'));
+    await settle();
+    expect(document.activeElement).toBe(row('import').querySelector('input[type="file"]'));
+  });
+
+  it('holds the discovery quiz until a clean setup that would wipe it has run', async () => {
+    await mountPage();
+    tick('discover');
+    tick('clean');
+    await pressContinue();
+
+    expect(row('discover').querySelector('button')).toBeNull();
+    press(row('clean').querySelector('button'));
+    await settle();
+    expect(row('discover').querySelector('button')).not.toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Resume
+// ---------------------------------------------------------------------------
+
+describe('resuming after an external guide', () => {
+  it('marks the track the guide names done and shows the checklist', async () => {
+    chrome.storage.local.get.mockImplementation(async keys => {
+      if (keys === 'onboardingQueue') {
+        return {
+          onboardingQueue: [
+            {
+              trackId: 'ai-setup',
+              kind: 'external',
+              label: 'AI setup',
+              requiresAI: true,
+              status: 'pending',
+              url: 'src/pages/ai-setup/ai-setup.html',
+            },
+            {
+              trackId: 'discover',
+              kind: 'external',
+              label: 'Discover your tools',
+              requiresAI: false,
+              status: 'pending',
+              url: 'src/pages/discovery/discovery.html',
+            },
+          ],
+        };
+      }
+      return {};
+    });
+
+    await mountPage('?resume=1&done=ai-setup');
+
+    expect(document.getElementById('view-hub').hasAttribute('hidden')).toBe(false);
+    expect(row('ai-setup').className).toContain('hub-step--done');
+    expect(row('discover').querySelector('button')).not.toBeNull();
+  });
+
+  it('falls back to the picker when there is no queue to resume', async () => {
+    await mountPage('?resume=1&done=discover');
+    expect(document.getElementById('view-intent').hasAttribute('hidden')).toBe(false);
+    expect(document.getElementById('view-hub').hasAttribute('hidden')).toBe(true);
+  });
+});

@@ -1,172 +1,72 @@
 /**
  * @jest-environment jsdom
  *
- * Unit tests for the pure view-builder functions in welcome.js.
+ * The welcome page's builders — the DOM it makes from a track and from a queue step.
  *
- * These functions build HTMLElements from data — they're fully synchronous and
- * depend on neither chrome.storage nor the real onboarding-queue module.
- *
- * EVENT DISPATCH NOTE:
- *   attachAccessibleHandler / attachInteractiveHandler wire mousedown (not click)
- *   and keydown (Enter / Space). Fire them via the appropriate synthetic event.
+ * The accessibility claims are the point of most of these: the picker is real checkboxes in a
+ * labelled group, a description is attached rather than folded into the name, and a step that is
+ * not yet available says so in words rather than by looking greyer.
  */
 
 import {
-  createTrackCard,
-  toggleCard,
+  createTrackChoice,
   getSelectedTrackIds,
   createHubStep,
   renderHub,
+  renderImportResult,
 } from '../../../src/pages/welcome/welcome.js';
-
-// ---------------------------------------------------------------------------
-// Mock the onboarding-queue module — the real file may or may not exist yet;
-// welcome.js imports from it, so we stub the contract here.
-// ---------------------------------------------------------------------------
-jest.mock('../../../src/pages/onboarding/onboarding-queue.js', () => ({
-  TRACK_ORDER: ['accessibility', 'coursework', 'citations', 'writing'],
-  TRACK_CONFIG: {
-    accessibility: {
-      id: 'accessibility',
-      label: 'Accessibility & reading',
-      description: 'Reading support, focus tools, and visual adjustments',
-      kind: 'external',
-      url: 'src/pages/discovery/discovery.html',
-      requiresAI: false,
-      features: [],
-      visibility: [],
-    },
-    coursework: {
-      id: 'coursework',
-      label: 'Coursework help (AI)',
-      description: 'Summaries, simplification, and study tools — sets up AI',
-      kind: 'external',
-      url: 'src/pages/ai-setup/ai-setup.html',
-      requiresAI: true,
-      features: [],
-      visibility: [],
-    },
-    citations: {
-      id: 'citations',
-      label: 'Citations & references',
-      description: 'Capture and format sources as you research',
-      kind: 'inline',
-      requiresAI: false,
-      features: ['citation.enabled'],
-      visibility: ['show_citations'],
-    },
-    writing: {
-      id: 'writing',
-      label: 'Writing & voice',
-      description: 'Dictate text by voice on any page',
-      kind: 'inline',
-      requiresAI: false,
-      features: ['stt.enabled'],
-      visibility: ['show_stt'],
-    },
-  },
-  buildQueue: jest.fn(ids => ids.map(id => ({
-    trackId: id,
-    kind: id === 'citations' || id === 'writing' ? 'inline' : 'external',
-    label: id,
-    requiresAI: false,
-    status: 'pending',
-  }))),
-  saveQueue: jest.fn().mockResolvedValue(undefined),
-  loadQueue: jest.fn().mockResolvedValue(null),
-  markDone: jest.fn((queue, trackId) =>
-    queue.map(step => step.trackId === trackId ? { ...step, status: 'done' } : { ...step })
-  ),
-  isComplete: jest.fn(queue => queue.every(s => s.status === 'done')),
-  nextStep: jest.fn(queue => queue.find(s => s.status !== 'done') ?? null),
-  applyTrackEnables: jest.fn().mockResolvedValue(undefined),
-}));
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
+import { TRACK_CONFIG, buildQueue, markDone } from '../../../src/pages/onboarding/onboarding-queue.js';
 
 function fireMousedown(el) {
   el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
 }
 
-function fireKeydown(el, key) {
-  el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-}
-
-// Silence lint — fireKeydown is the keyboard-dispatch helper used by the
-// keyboard-operable card test below.
-void fireKeydown;
-
 // ---------------------------------------------------------------------------
-// createTrackCard
+// createTrackChoice
 // ---------------------------------------------------------------------------
 
-describe('createTrackCard()', () => {
-  const TRACK = {
-    id: 'accessibility',
-    label: 'Accessibility & reading',
-    description: 'Reading support, focus tools, and visual adjustments',
-  };
+describe('createTrackChoice()', () => {
+  const TRACK = TRACK_CONFIG.clean;
 
-  test('returns a div with role="checkbox"', () => {
-    const card = createTrackCard(TRACK);
-    expect(card.tagName).toBe('DIV');
-    expect(card.getAttribute('role')).toBe('checkbox');
+  it('builds a real checkbox, not a div pretending to be one', () => {
+    const input = createTrackChoice(TRACK).querySelector('input');
+    expect(input.type).toBe('checkbox');
+    expect(input.getAttribute('role')).toBeNull();
   });
 
-  test('starts with aria-checked="false"', () => {
-    const card = createTrackCard(TRACK);
-    expect(card.getAttribute('aria-checked')).toBe('false');
+  it('starts unticked', () => {
+    expect(createTrackChoice(TRACK).querySelector('input').checked).toBe(false);
   });
 
-  test('has tabindex="0" for keyboard focus', () => {
-    const card = createTrackCard(TRACK);
-    expect(card.getAttribute('tabindex')).toBe('0');
+  it('gives the checkbox a label that names it', () => {
+    const choice = createTrackChoice(TRACK);
+    const input = choice.querySelector('input');
+    const label = choice.querySelector('label');
+    expect(label.getAttribute('for')).toBe(input.id);
+    expect(label.textContent).toBe(TRACK.label);
   });
 
-  test('contains the track label text', () => {
-    const card = createTrackCard(TRACK);
-    expect(card.textContent).toContain(TRACK.label);
+  it('attaches the description instead of folding it into the name', () => {
+    const choice = createTrackChoice(TRACK);
+    const input = choice.querySelector('input');
+    const describedBy = input.getAttribute('aria-describedby');
+    const desc = choice.querySelector(`#${describedBy}`);
+    expect(desc).not.toBeNull();
+    expect(desc.textContent).toBe(TRACK.description);
+    expect(choice.querySelector('label').textContent).not.toContain(TRACK.description);
   });
 
-  test('contains the track description text', () => {
-    const card = createTrackCard(TRACK);
-    expect(card.textContent).toContain(TRACK.description);
+  it('carries the track id on both the wrapper and the input', () => {
+    const choice = createTrackChoice(TRACK);
+    expect(choice.dataset.trackId).toBe('clean');
+    expect(choice.querySelector('input').value).toBe('clean');
   });
 
-  test('sets data-track-id to the track id', () => {
-    const card = createTrackCard(TRACK);
-    expect(card.dataset.trackId).toBe('accessibility');
-  });
-
-  test('has a visual indicator element (aria-hidden)', () => {
-    const card = createTrackCard(TRACK);
-    const indicator = card.querySelector('.track-card__indicator');
-    expect(indicator).not.toBeNull();
-    expect(indicator.getAttribute('aria-hidden')).toBe('true');
-  });
-});
-
-// ---------------------------------------------------------------------------
-// toggleCard
-// ---------------------------------------------------------------------------
-
-describe('toggleCard()', () => {
-  test('flips aria-checked from false to true and returns true', () => {
-    const card = document.createElement('div');
-    card.setAttribute('aria-checked', 'false');
-    const result = toggleCard(card);
-    expect(card.getAttribute('aria-checked')).toBe('true');
-    expect(result).toBe(true);
-  });
-
-  test('flips aria-checked from true to false and returns false', () => {
-    const card = document.createElement('div');
-    card.setAttribute('aria-checked', 'true');
-    const result = toggleCard(card);
-    expect(card.getAttribute('aria-checked')).toBe('false');
-    expect(result).toBe(false);
+  it('marks a destructive track so it can be styled and read as one', () => {
+    expect(createTrackChoice(TRACK_CONFIG.clean).className).toContain('track-choice--destructive');
+    expect(createTrackChoice(TRACK_CONFIG.discover).className).not.toContain(
+      'track-choice--destructive'
+    );
   });
 });
 
@@ -175,41 +75,21 @@ describe('toggleCard()', () => {
 // ---------------------------------------------------------------------------
 
 describe('getSelectedTrackIds()', () => {
-  function makeContainer(items) {
+  function group(ids) {
     const div = document.createElement('div');
-    for (const { id, checked } of items) {
-      const card = document.createElement('div');
-      card.setAttribute('role', 'checkbox');
-      card.setAttribute('aria-checked', String(checked));
-      card.dataset.trackId = id;
-      div.appendChild(card);
-    }
+    ids.forEach(id => div.appendChild(createTrackChoice(TRACK_CONFIG[id])));
     return div;
   }
 
-  test('returns ids of checked cards only', () => {
-    const container = makeContainer([
-      { id: 'accessibility', checked: true },
-      { id: 'coursework', checked: false },
-      { id: 'citations', checked: true },
-    ]);
-    expect(getSelectedTrackIds(container)).toEqual(['accessibility', 'citations']);
+  it('returns only the ticked ones', () => {
+    const container = group(['clean', 'import', 'discover']);
+    container.querySelector('#track-import').checked = true;
+    container.querySelector('#track-discover').checked = true;
+    expect(getSelectedTrackIds(container)).toEqual(['import', 'discover']);
   });
 
-  test('returns empty array when nothing is checked', () => {
-    const container = makeContainer([
-      { id: 'accessibility', checked: false },
-      { id: 'writing', checked: false },
-    ]);
-    expect(getSelectedTrackIds(container)).toEqual([]);
-  });
-
-  test('returns all ids when all are checked', () => {
-    const container = makeContainer([
-      { id: 'accessibility', checked: true },
-      { id: 'writing', checked: true },
-    ]);
-    expect(getSelectedTrackIds(container)).toEqual(['accessibility', 'writing']);
+  it('returns nothing when nothing is ticked', () => {
+    expect(getSelectedTrackIds(group(['clean', 'discover']))).toEqual([]);
   });
 });
 
@@ -218,85 +98,71 @@ describe('getSelectedTrackIds()', () => {
 // ---------------------------------------------------------------------------
 
 describe('createHubStep()', () => {
-  const EXTERNAL_PENDING = {
-    trackId: 'accessibility',
-    label: 'Accessibility & reading',
-    kind: 'external',
-    status: 'pending',
-    url: 'src/pages/discovery/discovery.html',
-  };
+  const [cleanStep] = buildQueue(['clean']);
+  const [importStep] = buildQueue(['import']);
+  const [discoverStep] = buildQueue(['discover']);
 
-  const INLINE_DONE = {
-    trackId: 'citations',
-    label: 'Citations & references',
-    kind: 'inline',
-    status: 'done',
-  };
-
-  const EXTERNAL_DONE = {
-    trackId: 'coursework',
-    label: 'Coursework help (AI)',
-    kind: 'external',
-    status: 'done',
-  };
-
-  test('returns an <li> element', () => {
-    const li = createHubStep(EXTERNAL_PENDING, jest.fn());
+  it('returns an <li> carrying the track id', () => {
+    const li = createHubStep(discoverStep, { actionable: true });
     expect(li.tagName).toBe('LI');
+    expect(li.dataset.trackId).toBe('discover');
   });
 
-  test('pending step has hub-step class but not hub-step--done', () => {
-    const li = createHubStep(EXTERNAL_PENDING, jest.fn());
-    expect(li.classList.contains('hub-step')).toBe(true);
-    expect(li.classList.contains('hub-step--done')).toBe(false);
+  it('shows the label, and a word for done rather than only a colour', () => {
+    const done = markDone([discoverStep], 'discover')[0];
+    const li = createHubStep(done, { actionable: false });
+    expect(li.textContent).toContain(TRACK_CONFIG.discover.label);
+    expect(li.textContent).toContain('(done)');
+    expect(li.querySelector('.hub-step__status-icon').textContent).toBe('✓');
   });
 
-  test('done step has hub-step--done class', () => {
-    const li = createHubStep(INLINE_DONE, jest.fn());
-    expect(li.classList.contains('hub-step--done')).toBe(true);
-  });
-
-  test('contains the step label text', () => {
-    const li = createHubStep(EXTERNAL_PENDING, jest.fn());
-    expect(li.textContent).toContain('Accessibility & reading');
-  });
-
-  test('pending external step has a "Set up" button', () => {
-    const li = createHubStep(EXTERNAL_PENDING, jest.fn());
-    const btn = li.querySelector('button');
-    expect(btn).not.toBeNull();
-    expect(btn.textContent.trim()).toContain('Set up');
-  });
-
-  test('done step has no "Set up" button', () => {
-    const li = createHubStep(EXTERNAL_DONE, jest.fn());
-    const btn = li.querySelector('button');
-    expect(btn).toBeNull();
-  });
-
-  test('"Set up" button fires onSetup with the step when clicked (mousedown)', () => {
+  it('gives an actionable external step a Start button that reports the step', () => {
     const onSetup = jest.fn();
-    const li = createHubStep(EXTERNAL_PENDING, onSetup);
-    const btn = li.querySelector('button');
-    fireMousedown(btn);
-    expect(onSetup).toHaveBeenCalledWith(EXTERNAL_PENDING);
+    const li = createHubStep(discoverStep, { actionable: true }, { onSetup });
+    const button = li.querySelector('button');
+    expect(button.getAttribute('aria-label')).toContain(TRACK_CONFIG.discover.label);
+    fireMousedown(button);
+    expect(onSetup).toHaveBeenCalledWith(discoverStep);
   });
 
-  test('done inline step shows inline reassurance note for citations', () => {
-    const li = createHubStep(INLINE_DONE, jest.fn());
-    expect(li.textContent).toContain('AssisT will help you capture and format references');
+  it('says in words that a step further down is not available yet', () => {
+    const li = createHubStep(discoverStep, { actionable: false });
+    expect(li.querySelector('button')).toBeNull();
+    expect(li.textContent).toContain('Available once the step above is finished');
   });
 
-  test('shows ✓ icon for done steps', () => {
-    const li = createHubStep(INLINE_DONE, jest.fn());
-    const icon = li.querySelector('.hub-step__status-icon');
-    expect(icon.textContent).toBe('✓');
+  it('warns before clean setup runs, and waits to be asked', () => {
+    const onRunClean = jest.fn();
+    const li = createHubStep(cleanStep, { actionable: true }, { onRunClean });
+    const warning = li.querySelector('.hub-step__warning').textContent;
+    expect(warning).toContain('switches off every AssisT feature');
+    expect(warning).toContain('not deleted');
+    expect(onRunClean).not.toHaveBeenCalled();
+    fireMousedown(li.querySelector('button'));
+    expect(onRunClean).toHaveBeenCalledWith(cleanStep);
   });
 
-  test('shows ○ icon for pending steps', () => {
-    const li = createHubStep(EXTERNAL_PENDING, jest.fn());
-    const icon = li.querySelector('.hub-step__status-icon');
-    expect(icon.textContent).toBe('○');
+  it('gives the import step a labelled file input that reports through change', () => {
+    const onChooseFile = jest.fn();
+    const li = createHubStep(importStep, { actionable: true }, { onChooseFile });
+    const input = li.querySelector('input[type="file"]');
+    expect(input).not.toBeNull();
+    expect(li.querySelector(`label[for="${input.id}"]`)).not.toBeNull();
+    expect(input.accept).toContain('json');
+  });
+
+  it('gives the import step a live region for its result', () => {
+    const li = createHubStep(importStep, { actionable: true });
+    const region = li.querySelector('#import-result');
+    expect(region.getAttribute('role')).toBe('status');
+    expect(region.getAttribute('aria-live')).toBe('polite');
+  });
+
+  it('offers a done step nothing to press', () => {
+    const done = markDone([cleanStep], 'clean')[0];
+    const li = createHubStep(done, { actionable: true });
+    expect(li.querySelector('button')).toBeNull();
+    expect(li.querySelector('.hub-step__warning')).toBeNull();
   });
 });
 
@@ -305,35 +171,95 @@ describe('createHubStep()', () => {
 // ---------------------------------------------------------------------------
 
 describe('renderHub()', () => {
-  const QUEUE = [
-    { trackId: 'accessibility', label: 'Accessibility & reading', kind: 'external', status: 'done' },
-    { trackId: 'citations', label: 'Citations & references', kind: 'inline', status: 'done' },
-    { trackId: 'coursework', label: 'Coursework help (AI)', kind: 'external', status: 'pending', url: 'src/pages/ai-setup/ai-setup.html' },
-  ];
-
-  test('renders one <li> per queue step', () => {
+  it('renders one row per step, in queue order', () => {
     const ol = document.createElement('ol');
-    renderHub(ol, QUEUE, jest.fn());
-    expect(ol.querySelectorAll('li').length).toBe(3);
+    renderHub(ol, buildQueue(['discover', 'clean', 'import']));
+    expect(Array.from(ol.querySelectorAll('li')).map(li => li.dataset.trackId)).toEqual([
+      'clean',
+      'import',
+      'discover',
+    ]);
   });
 
-  test('sets data-track-id on each <li>', () => {
+  it('makes only the first unfinished step actionable', () => {
     const ol = document.createElement('ol');
-    renderHub(ol, QUEUE, jest.fn());
-    const ids = Array.from(ol.querySelectorAll('li')).map(li => li.dataset.trackId);
-    expect(ids).toEqual(['accessibility', 'citations', 'coursework']);
+    renderHub(ol, buildQueue(['clean', 'discover']));
+    const [first, second] = ol.querySelectorAll('li');
+    expect(first.querySelector('button')).not.toBeNull();
+    expect(second.querySelector('button')).toBeNull();
+    expect(second.textContent).toContain('Available once the step above is finished');
   });
 
-  test('clears previous content before rendering', () => {
+  it('moves the action down as steps are finished', () => {
     const ol = document.createElement('ol');
-    ol.innerHTML = '<li>old</li><li>old</li>';
-    renderHub(ol, QUEUE, jest.fn());
-    expect(ol.querySelectorAll('li').length).toBe(QUEUE.length);
+    renderHub(ol, markDone(buildQueue(['clean', 'discover']), 'clean'));
+    const [first, second] = ol.querySelectorAll('li');
+    expect(first.querySelector('button')).toBeNull();
+    expect(second.querySelector('button')).not.toBeNull();
   });
 
-  test('renders empty list for empty queue', () => {
+  it('clears what was there before, and copes with an empty queue', () => {
     const ol = document.createElement('ol');
-    renderHub(ol, [], jest.fn());
+    ol.innerHTML = '<li>old</li>';
+    renderHub(ol, []);
     expect(ol.querySelectorAll('li').length).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// renderImportResult
+// ---------------------------------------------------------------------------
+
+describe('renderImportResult()', () => {
+  it("shows a refusal in the module's own words, and says nothing changed", () => {
+    const container = document.createElement('div');
+    renderImportResult(container, {
+      ok: false,
+      code: 'not-an-assist-file',
+      message: 'That is not an AssisT settings file.',
+    });
+    expect(container.textContent).toContain('That is not an AssisT settings file.');
+    expect(container.textContent).toContain('Nothing was changed');
+    expect(container.querySelector('button')).toBeNull();
+  });
+
+  it('reports how much was applied', () => {
+    const container = document.createElement('div');
+    renderImportResult(container, {
+      ok: true,
+      applied: ['assist_settings', 'aiMode'],
+      ignored: [],
+      undo: jest.fn(),
+    });
+    expect(container.textContent).toContain('2 settings applied');
+  });
+
+  it('says how many keys it did not recognise, rather than hiding them', () => {
+    const container = document.createElement('div');
+    renderImportResult(container, {
+      ok: true,
+      applied: ['assist_settings'],
+      ignored: ['someFutureKey'],
+      undo: jest.fn(),
+    });
+    expect(container.textContent).toContain('1 setting applied');
+    expect(container.textContent).toContain('1 this version does not recognise');
+  });
+
+  it('offers an undo that hands the result back', () => {
+    const container = document.createElement('div');
+    const onUndo = jest.fn();
+    const result = { ok: true, applied: ['aiMode'], ignored: [], undo: jest.fn() };
+    renderImportResult(container, result, onUndo);
+    fireMousedown(container.querySelector('button'));
+    expect(onUndo).toHaveBeenCalledWith(result);
+  });
+
+  it('replaces a previous message rather than stacking them', () => {
+    const container = document.createElement('div');
+    renderImportResult(container, { ok: false, code: 'no-file', message: 'No file was chosen.' });
+    renderImportResult(container, { ok: true, applied: ['aiMode'], ignored: [], undo: jest.fn() });
+    expect(container.textContent).not.toContain('No file was chosen.');
+    expect(container.querySelectorAll('p').length).toBe(1);
   });
 });

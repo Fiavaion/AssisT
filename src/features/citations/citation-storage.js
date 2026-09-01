@@ -429,18 +429,45 @@ export const ProjectStorage = {
   },
 
   /**
-   * Delete project
+   * Delete a project (collection).
+   *
+   * Deleting a collection must NEVER delete the sources filed in it — a student who tidies up
+   * their collections has not asked to lose their research. Every filed citation is unfiled
+   * (its `projectId` cleared) and stays in the library; the count is returned so the caller can
+   * say plainly what happened.
+   *
+   * `projectId` is written as a string by `create()`, but a record imported or hand-edited
+   * elsewhere may carry the numeric key, so both are swept — a citation left pointing at a
+   * collection that no longer exists would be invisible to every filter.
+   *
    * @param {string} id
-   * @returns {Promise<void>}
+   * @returns {Promise<{ unfiled: number }>} how many citations were returned to the library
    */
   async delete(id) {
-    // Remove project association from citations
-    const citations = await db.citations.where('projectId').equals(id).toArray();
-    for (const citation of citations) {
-      await db.citations.update(citation.id, { projectId: null });
+    const keys = [String(id)];
+    const numericKey = Number(id);
+    if (Number.isFinite(numericKey)) {
+      keys.push(numericKey);
+    }
+
+    let unfiled = 0;
+    for (const key of keys) {
+      const filed = await db.citations.where('projectId').equals(key).toArray();
+      for (const citation of filed) {
+        await db.citations.update(citation.id, { projectId: null, updatedAt: Date.now() });
+        unfiled += 1;
+      }
     }
 
     await db.projects.delete(Number(id));
+
+    // Unfiling edits citations, so the cross-context projection must be rebuilt; without this an
+    // open popup would keep showing them filed under a collection that is gone.
+    if (unfiled > 0) {
+      notifyChanged();
+    }
+
+    return { unfiled };
   },
 
   /**

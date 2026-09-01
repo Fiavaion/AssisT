@@ -104,6 +104,86 @@
         </button>
       </header>
 
+      <!--
+        Compact header — the new experience only (see .popup-container.flat-active in popup.css).
+
+        The classic header above stays in the document and keeps every one of its controls; this is
+        a look-and-layout change, so nothing here may be the only way to reach anything. Settings
+        stays a visible icon because it is the most used; Discover, Help, Report a bug, Support and
+        Reset fold into the menu. Organize and the hide-unused filter are absent on purpose: the
+        first rearranges accordion sections that Flat hides, and the second is superseded by Flat's
+        own filter and count. Both still work on the classic path, where they still have something
+        to act on.
+      -->
+      <header class="popup-header-compact">
+        <img
+          src="../../public/icons/assist-logo.png"
+          alt=""
+          class="popup-header-compact__logo"
+          aria-hidden="true"
+        />
+        <h1 class="popup-header-compact__title">AssisT</h1>
+
+        <button
+          id="btn-options-compact"
+          class="popup-header-compact__btn"
+          data-testid="settings-button-compact"
+          title="Advanced options"
+          aria-label="Open advanced options"
+        >
+          <span class="popup-header-compact__icon" aria-hidden="true">&#9881;&#65039;</span>
+        </button>
+
+        <button
+          id="btn-header-more"
+          class="popup-header-compact__btn"
+          data-testid="header-more-button"
+          title="More"
+          aria-label="More options"
+          aria-haspopup="menu"
+          aria-controls="header-menu"
+          aria-expanded="false"
+        >
+          <span class="popup-header-compact__icon" aria-hidden="true">&#8943;</span>
+        </button>
+
+        <div id="header-menu" class="header-menu" role="menu" aria-label="More options" hidden>
+          <button role="menuitem" id="menu-discovery" data-testid="menu-discovery-button" class="header-menu__item" type="button">
+            <span class="header-menu__icon" aria-hidden="true">&#128269;</span>
+            <span class="header-menu__label">Discover your tools</span>
+          </button>
+          <button role="menuitem" id="menu-help" data-testid="menu-help-button" class="header-menu__item" type="button">
+            <span class="header-menu__icon" aria-hidden="true">&#10067;</span>
+            <span class="header-menu__label">Help</span>
+          </button>
+          <button role="menuitem" id="menu-report-bug" data-testid="menu-report-bug-button" class="header-menu__item" type="button">
+            <span class="header-menu__icon" aria-hidden="true">&#128027;</span>
+            <span class="header-menu__label">Report a bug</span>
+          </button>
+          <a
+            role="menuitem"
+            id="menu-support" data-testid="menu-support-link"
+            class="header-menu__item"
+            href="https://www.fiavaion.com/support/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span class="header-menu__icon" aria-hidden="true">&#128156;</span>
+            <span class="header-menu__label">Support us</span>
+            <span class="header-menu__note">opens in a new tab</span>
+          </a>
+          <button
+            role="menuitem"
+            id="menu-reset" data-testid="menu-reset-button"
+            class="header-menu__item header-menu__item--last"
+            type="button"
+          >
+            <span class="header-menu__icon" aria-hidden="true">&#128260;</span>
+            <span class="header-menu__label">Reset all settings</span>
+          </button>
+        </div>
+      </header>
+
       <!-- Text Stats Display Toggle -->
       <div class="text-stats-bar">
         <label for="main-text-stats-toggle" class="toggle-label">
@@ -2993,26 +3073,25 @@
                   <span class="btn-icon">📚</span>
                   <span class="btn-text">Save Citation</span>
                 </button>
-                <div style="display: flex; gap: 8px; margin-bottom: 8px">
-                  <button
-                    id="btn-citation-manager"
-                    data-testid="citation-manager-button"
-                    class="control-btn secondary"
-                    aria-label="Citation library"
-                    style="flex: 1; padding: 6px 8px; font-size: 11px"
-                  >
-                    <span>📚 Library</span>
-                  </button>
-                  <button
-                    id="btn-citation-projects"
-                    data-testid="citation-projects-button"
-                    class="control-btn secondary"
-                    aria-label="Citation projects"
-                    style="flex: 1; padding: 6px 8px; font-size: 11px"
-                  >
-                    <span>📁 Projects</span>
-                  </button>
-                </div>
+                <button
+                  id="btn-citation-manager"
+                  data-testid="citation-manager-button"
+                  class="control-btn secondary full-width"
+                  aria-label="Citation library"
+                  style="margin-bottom: 8px"
+                >
+                  <span>📚 Library</span>
+                </button>
+                <button
+                  id="btn-citation-guide"
+                  data-testid="citation-guide-button"
+                  class="control-btn secondary full-width"
+                  aria-label="How to use citations — opens a guide in a new tab"
+                  style="margin-bottom: 8px"
+                >
+                  <span class="btn-icon" aria-hidden="true">💡</span>
+                  <span class="btn-text">How to use citations</span>
+                </button>
                 <button
                   id="btn-expand-citations"
                   data-testid="expand-citations-button"

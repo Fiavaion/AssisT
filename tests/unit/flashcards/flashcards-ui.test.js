@@ -21,7 +21,7 @@ jest.mock('../../../src/features/companion/companion-ui.js', () => {
 import { isCompanionEnabled } from '../../../src/features/companion/companion-settings.js';
 import { isLmsHost } from '../../../src/features/companion/companion-ui.js';
 import { init, cleanup, createCardFromSelection } from '../../../src/features/flashcards/flashcards-ui.js';
-import { STORE_KEY, saveCard } from '../../../src/features/flashcards/flashcards-store.js';
+import { STORE_KEY } from '../../../src/features/flashcards/flashcards-store.js';
 import { createCard, SOURCE_TYPES } from '../../../src/features/flashcards/card-model.js';
 
 const CARD_ID = 'assist-companion-flashcards';

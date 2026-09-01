@@ -15,8 +15,9 @@
  *     -> { id, el, focusFirst(), validate(), refresh(draft), destroy() }
  *
  * A field descriptor:
- *   { key, label, type?: 'text'|'textarea'|'select'|'authors', placeholder?, hint?, required?, options? }
+ *   { key, label, type?: 'text'|'textarea'|'select'|'authors'|'tags', placeholder?, hint?, required?, options? }
  *   - 'authors' renders a textarea (one author per line) and reads/writes draft.authors as an array.
+ *   - 'tags' renders a one-line input of comma-separated tags and reads/writes draft.tags as an array.
  *   - 'select' uses `options: [{ value, label }]`.
  *   onChange(key, value) fires live as the user types/picks, so the draft stays current for the
  *   CHECK step's live preview and so navigating back and forth never loses an entry.
@@ -37,6 +38,11 @@ function readValue(field, control) {
       .map(line => line.trim())
       .filter(Boolean);
   }
+  if (field.type === 'tags') {
+    // Commas are how people already write a list, so that is what the box accepts. Blanks and
+    // repeats are dropped rather than stored: a tag with no name filters nothing.
+    return [...new Set(control.value.split(',').map(tag => tag.trim()).filter(Boolean))];
+  }
   return control.value;
 }
 
@@ -50,6 +56,11 @@ function writeValue(field, control, draft) {
   if (field.type === 'authors') {
     const authors = Array.isArray(draft.authors) ? draft.authors : [];
     control.value = authors.join('\n');
+    return;
+  }
+  if (field.type === 'tags') {
+    const tags = Array.isArray(draft.tags) ? draft.tags : [];
+    control.value = tags.join(', ');
     return;
   }
   const v = draft[field.key];

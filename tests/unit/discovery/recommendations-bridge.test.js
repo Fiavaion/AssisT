@@ -56,3 +56,49 @@ describe('two-layer enable bridge', () => {
     expect(written.ui_visibility.show_stt).toBe(true);
   });
 });
+
+describe('registry-resolved feature state (defect: quiz writes keys nothing reads)', () => {
+  beforeEach(() => {
+    chrome.storage.local.get.mockResolvedValue({});
+    chrome.storage.local.set.mockResolvedValue(undefined);
+  });
+
+  test('textStatsEnabled writes the keys the text-stats handler writes', async () => {
+    await applyProfile({ enabledFeatures: ['textStatsEnabled'] });
+
+    const written = chrome.storage.local.set.mock.calls.at(-1)[0];
+    expect(written.assist_settings.ui_overlay.show_text_stats_badge).toBe(true);
+    expect(written.assist_settings.ui_overlay.show_text_stats_notifications).toBe(true);
+    expect(written.textStatsBadgeVisible).toBe(true);
+    expect(written.textStatsNotificationsEnabled).toBe(true);
+    expect(written.assist_settings.textStats).toBeUndefined();
+  });
+
+  test('dictionaryEnabled reaches the only switch that governs a dictionary affordance', async () => {
+    await applyProfile({ enabledFeatures: ['dictionaryEnabled'] });
+
+    const settings = chrome.storage.local.set.mock.calls.at(-1)[0].assist_settings;
+    expect(settings.highlightMenu.showDictionary).toBe(true);
+    expect(settings.highlightMenu.enabled).toBe(true);
+    expect(settings.ui_visibility.show_highlight_menu).toBe(true);
+    expect(settings.dictionary).toBeUndefined();
+    expect(settings.ui_visibility.show_dictionary).toBeUndefined();
+  });
+
+  test('an STT sub-feature writes its own control and switches STT on', async () => {
+    await applyProfile({ enabledFeatures: ['voiceCommandsEnabled'] });
+
+    const settings = chrome.storage.local.set.mock.calls.at(-1)[0].assist_settings;
+    expect(settings.stt.voiceCommands).toBe(true);
+    expect(settings.stt.enabled).toBe(true);
+    expect(settings.ui_visibility.show_stt).toBe(true);
+  });
+
+  test('annotationsEnabled surfaces its popup section', async () => {
+    await applyProfile({ enabledFeatures: ['annotationsEnabled'] });
+
+    const settings = chrome.storage.local.set.mock.calls.at(-1)[0].assist_settings;
+    expect(settings.annotations.enabled).toBe(true);
+    expect(settings.ui_visibility.show_annotations).toBe(true);
+  });
+});

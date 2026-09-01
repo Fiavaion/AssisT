@@ -156,3 +156,82 @@ describe('createStepRailWizard()', () => {
     expect(() => wiz.destroy()).not.toThrow();
   });
 });
+
+describe('filing a citation from the wizard', () => {
+  const PROJECTS = [
+    { id: 1, name: 'Essay 1' },
+    { id: 2, name: 'Dissertation' },
+  ];
+
+  /** Walk to the Notes step, where a citation is filed and tagged. */
+  function openNotes(options = {}) {
+    const wiz = createStepRailWizard({ draft: COMPLETE_DRAFT, ...options });
+    wiz.goToStep('notes');
+    return wiz;
+  }
+
+  function collectionSelect(wiz) {
+    return [...wiz.el.querySelectorAll('select')].find(s =>
+      [...s.options].some(o => o.textContent === 'Essay 1')
+    );
+  }
+
+  test('offers every collection plus an explicit "no collection" choice', () => {
+    const wiz = openNotes({ projects: PROJECTS });
+    const select = collectionSelect(wiz);
+    expect(select).toBeTruthy();
+    expect([...select.options].map(o => o.textContent)).toEqual([
+      'No collection',
+      'Essay 1',
+      'Dissertation',
+    ]);
+  });
+
+  test('saves the chosen collection onto the citation', () => {
+    let saved = null;
+    const wiz = openNotes({ projects: PROJECTS, onComplete: c => (saved = c) });
+    const select = collectionSelect(wiz);
+    select.value = '2';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    fireMousedown(navButton(wiz, 'Save'));
+    expect(String(saved.projectId)).toBe('2');
+  });
+
+  test('an existing citation opens showing the collection it is already in', () => {
+    const wiz = openNotes({ projects: PROJECTS, draft: { ...COMPLETE_DRAFT, projectId: '1' } });
+    expect(collectionSelect(wiz).value).toBe('1');
+  });
+
+  test('choosing "no collection" clears it rather than saving an empty string', () => {
+    let saved = null;
+    const wiz = openNotes({
+      projects: PROJECTS,
+      draft: { ...COMPLETE_DRAFT, projectId: '1' },
+      onComplete: c => (saved = c),
+    });
+    const select = collectionSelect(wiz);
+    select.value = '';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    fireMousedown(navButton(wiz, 'Save'));
+    expect(saved.projectId).toBeNull();
+  });
+
+  test('saves typed tags as an array', () => {
+    let saved = null;
+    const wiz = openNotes({ projects: PROJECTS, onComplete: c => (saved = c) });
+    const tagInput = [...wiz.el.querySelectorAll('input')].find(i =>
+      (i.placeholder || '').includes('memory')
+    );
+    expect(tagInput).toBeTruthy();
+    tagInput.value = 'memory, ADHD';
+    tagInput.dispatchEvent(new Event('input', { bubbles: true }));
+    fireMousedown(navButton(wiz, 'Save'));
+    expect(saved.tags).toEqual(['memory', 'ADHD']);
+  });
+
+  test('with no collections yet, the picker is not offered at all', () => {
+    const wiz = openNotes({ projects: [] });
+    expect(collectionSelect(wiz)).toBeUndefined();
+  });
+});
+

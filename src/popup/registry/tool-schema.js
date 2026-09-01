@@ -16,6 +16,22 @@
 export const GROUPS = ['Reading', 'Writing', 'Seeing', 'Focus', 'Study'];
 
 /**
+ * The `section` of a tool that belongs to no accordion section.
+ *
+ * `section` is the shipped accordion identity — the `data-section` block in popup.html that
+ * `ui_visibility` and the current popup are built around — and for twenty-seven tools that is the
+ * whole story. It is not the whole of popup.html: Show Text Stats is drawn above `<main>`, in the
+ * popup's own chrome, inside no `data-section` at all. Saying so is the honest declaration, and it
+ * keeps the two axes doing one job each — `section` says WHERE in popup.html a tool is drawn,
+ * `surface` (below) says WHETHER its markup is in that file at all.
+ *
+ * There is no `data-section="unsectioned"` block and there must never be one: this value means the
+ * absence of a section, not another one. It is deliberately excluded from `SECTIONS`, so the
+ * per-section drift checks and `isComplete()` behave for the other twenty-seven exactly as before.
+ */
+export const UNSECTIONED = 'unsectioned';
+
+/**
  * Where a piece of state lives.
  *  - `settings`: a path inside `assist_settings`, which is what almost everything uses.
  *  - `local`: a top-level chrome.storage.local key. AI Assist is the one tool that works this way
@@ -45,6 +61,56 @@ const SURFACES = ['popup', 'advanced'];
 const CONTROL_TYPES = ['switch', 'range', 'select', 'radio', 'chips'];
 
 const isNonEmptyString = value => typeof value === 'string' && value.trim() !== '';
+
+/**
+ * The further keys a declaration writes alongside its own path, each with the store it lands in.
+ *
+ * A mirror is usually another path in the same store, so it may be written as a bare string. Show
+ * Text Stats needs the other form: its one switch also writes two top-level chrome.storage.local
+ * keys, because that is how the content script hears about the change. Those are objects —
+ * `{ store: 'local', path: 'textStatsBadgeVisible' }` — so a writer built from this file sets
+ * everything the popup's own handler sets, rather than half of it.
+ *
+ * @param {{store?:string, alsoWrites?:Array<string|{store?:string, path:string}>}} declaration
+ * @returns {Array<{store:string, path:string}>}
+ */
+export function mirrorTargets(declaration) {
+  const mirrors = (declaration && declaration.alsoWrites) || [];
+  return mirrors.map(mirror =>
+    isNonEmptyString(mirror)
+      ? { store: declaration.store || 'settings', path: mirror }
+      : { store: mirror.store || declaration.store || 'settings', path: mirror.path }
+  );
+}
+
+/**
+ * Check the further paths a control — or a tool's own switch — writes alongside its own.
+ *
+ * Two things in the popup are a single switch over more than one setting: the STT punctuation
+ * checkbox writes `punctuationCommands` and `autoPunctuation`, and the Show Text Stats bar writes
+ * the text-stats badge and notification keys together. Declaring the mirrors beats a comment
+ * nobody reads, and holding tool state and controls to the same rule keeps it one idea.
+ *
+ * @param {string} where - the control or tool the mirrors belong to, for the message
+ * @param {*} alsoWrites
+ * @returns {string[]}
+ */
+function mirrorProblems(where, alsoWrites) {
+  if (alsoWrites === undefined) {
+    return [];
+  }
+  const mirrors = Array.isArray(alsoWrites) ? alsoWrites : [];
+  const wellFormed = mirror =>
+    isNonEmptyString(mirror) ||
+    (mirror !== null &&
+      typeof mirror === 'object' &&
+      isNonEmptyString(mirror.path) &&
+      (mirror.store === undefined || STORES.includes(mirror.store)));
+  if (mirrors.length === 0 || !mirrors.every(wellFormed)) {
+    return [`${where}: alsoWrites must be a non-empty array of paths, or {store, path}`];
+  }
+  return [];
+}
 
 /**
  * Check one control.
@@ -124,14 +190,7 @@ export function validateControl(control) {
     }
   }
 
-  // A control may mirror its value onto further keys — the STT punctuation switch writes both
-  // `punctuationCommands` and `autoPunctuation`. Declaring that beats a comment nobody reads.
-  if (control.alsoWrites !== undefined) {
-    const mirrors = Array.isArray(control.alsoWrites) ? control.alsoWrites : [];
-    if (mirrors.length === 0 || !mirrors.every(isNonEmptyString)) {
-      problems.push(`${where}: alsoWrites must be a non-empty array of settings paths`);
-    }
-  }
+  problems.push(...mirrorProblems(where, control.alsoWrites));
 
   return problems;
 }
@@ -181,6 +240,9 @@ export function validateTool(tool) {
     if (tool.state.default === undefined) {
       problems.push(`${where}: state.default is required — the popup must not guess`);
     }
+    // A tool's own switch may write more than one setting, just as a control may — Show Text Stats
+    // sets the badge and the notification keys together.
+    problems.push(...mirrorProblems(`${where} (state)`, tool.state.alsoWrites));
   }
 
   // `toggleId` may be null (AI Assist has no checkbox), but when present it is the element id in

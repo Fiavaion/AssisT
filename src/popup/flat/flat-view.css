@@ -8,11 +8,11 @@
  * Accent is Ice. Every piece of state that colour shows is also carried by a word, an `aria-*`
  * attribute, or a border that survives forced-colors.
  *
- * THEME: `theme.js` resolves System / Light / Dark into one answer and applies it as a `dark-mode`
- * class. This file keys off that class and NOTHING else — never `prefers-color-scheme` directly,
- * because the system preference is only the default and an explicit choice has to beat it. Reading
- * the media query here instead is what produced a half-light, half-dark popup: Flat went dark for
- * the machine while the rest of the interface stayed light for the student's own setting.
+ * THEME: `theme.js` settles Light or Dark and applies it as a `dark-mode` class. This file keys
+ * off that class and NOTHING else — never `prefers-color-scheme` directly, because the student's
+ * choice is the whole answer and the machine's preference has no say in it. Reading the media
+ * query here instead is what produced a half-light, half-dark popup: Flat went dark for the
+ * machine while the rest of the interface stayed light for the student's own setting.
  * Every surface is painted explicitly for the same reason — nothing shows through from behind.
  */
 
@@ -58,26 +58,77 @@
 
 /* ── The bar ─────────────────────────────────────────────────────────────── */
 
+/*
+ * Two lines, not one: the controls, then the count beneath them.
+ *
+ * Sharing one row, the count had to fight two controls for width in a 340px popup — and the width
+ * it won changed with its own wording, so pressing the filter slid the row sideways and wrapped
+ * the longer sentence onto a second line, pushing the list down. On its own line it has the whole
+ * width, fits, and any growth pushes only downward.
+ */
 .assist-flat__bar {
   position: sticky;
   top: 0;
   z-index: 2;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
   padding: 8px 10px;
   background: var(--flat-surface);
   border-bottom: 1px solid var(--flat-line);
 }
 
-.assist-flat__count {
+.assist-flat__bar-controls {
+  display: flex;
+  align-items: center;
+  /* Wraps rather than squeezing: at large text the filter drops below the theme choice instead of
+     being crushed into its own label (SC 1.4.12, SC 1.4.4). */
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/*
+ * The two boxes whose text changes when the filter is pressed.
+ *
+ * Every wording each can show is drawn at once, all of them in the SAME grid cell, so the box is
+ * sized by the largest of them and swapping which one is visible changes nothing about the layout.
+ * The reservation is made out of the real text, so it grows with the student's font size and with
+ * increased letter and word spacing instead of clipping the way a fixed pixel width would.
+ */
+.assist-flat__countbox,
+.assist-flat__filter-stack {
+  display: grid;
+}
+
+.assist-flat__countbox > *,
+.assist-flat__filter-stack > * {
+  grid-area: 1 / 1;
+}
+
+/*
+ * Held open by, never seen: `visibility: hidden` keeps the box in flow (unlike `display: none`,
+ * which would reserve nothing) and takes it out of the accessibility tree (unlike `opacity: 0`,
+ * which would leave a screen reader reading all three wordings).
+ */
+.assist-flat__count-sizer,
+.assist-flat__filter-text--sizer {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* The count and its space-holders have to measure alike, digits included — tabular figures so a
+   one-digit count reserves exactly what a two-digit one does. */
+.assist-flat__count,
+.assist-flat__count-sizer {
   margin: 0;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--flat-text-quiet);
+  overflow-wrap: anywhere;
 }
 
 .assist-flat__filter {
+  margin-inline-start: auto;
   /* 44px of touch target, kept off the visible height with padding rather than a tall pill. */
   min-height: 44px;
   padding: 6px 12px;
@@ -88,7 +139,12 @@
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  white-space: nowrap;
+}
+
+/* Each wording stays on one line where it fits, and wraps rather than overflowing where it does
+   not — the stack is sized by the taller of the two either way, so the button never changes. */
+.assist-flat__filter-text {
+  overflow-wrap: anywhere;
 }
 
 .assist-flat__filter[aria-pressed='true'] {
@@ -97,7 +153,7 @@
   color: var(--flat-accent-text);
 }
 
-/* The theme choice: System / Light / Dark, as one radiogroup. */
+/* The theme choice: Light or Dark, as one radiogroup. */
 .assist-flat__theme {
   display: flex;
   flex: 0 0 auto;

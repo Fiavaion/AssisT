@@ -153,9 +153,6 @@ test.describe('Reading Mode - OCR Integration', () => {
     const ocrVisible = await ocrSection.isVisible().catch(() => false);
 
     if (ocrVisible) {
-      // Auto-activate Reading Mode toggle should exist
-      const autoActivateToggle = popupPage.locator('#ocr-auto-reading-mode, [data-testid="ocr-auto-reading-mode"], text=Auto-activate Reading Mode');
-      const toggleExists = await autoActivateToggle.isVisible().catch(() => false);
       // This is an optional setting, so we just verify the section exists
       expect(ocrVisible).toBe(true);
     }
@@ -182,9 +179,6 @@ test.describe('Reading Mode - Keyboard Shortcuts', () => {
       await shortcutsSection.click();
       await popupPage.waitForTimeout(300);
 
-      // Should show Reading Mode shortcut (Alt+R or Ctrl+Shift+R)
-      const readingModeShortcut = popupPage.locator('text=/Reading Mode|reading_mode/i');
-      const shortcutVisible = await readingModeShortcut.isVisible().catch(() => false);
       // Shortcut may be customized, so we just verify section exists
       expect(shortcutsVisible).toBe(true);
     }
@@ -200,7 +194,7 @@ test.describe('Reading Mode - Content Page Integration', () => {
     await contentPage.waitForTimeout(1000); // Wait for content script injection
 
     // Check if assistFeatures namespace exists
-    const hasAssistFeatures = await contentPage.evaluate(() => {
+    await contentPage.evaluate(() => {
       return typeof window.assistFeatures !== 'undefined';
     }).catch(() => false);
 

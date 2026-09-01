@@ -693,7 +693,7 @@ function finishOnboardingOrClose() {
   const params = new URLSearchParams(window.location.search);
   if (params.get('onboarding') === '1' && typeof chrome !== 'undefined' && chrome.runtime) {
     window.location.href =
-      chrome.runtime.getURL('src/pages/welcome/welcome.html') + '?resume=1&done=accessibility';
+      chrome.runtime.getURL('src/pages/welcome/welcome.html') + '?resume=1&done=discover';
     return;
   }
   window.close();

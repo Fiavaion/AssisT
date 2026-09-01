@@ -1,14 +1,24 @@
 /**
- * Welcome / Onboarding Page
+ * The welcome page — AssisT's front door on first install.
  *
- * Entry point for the AssisT front-door page shown after install (P3 onboarding).
- * Handles two views:
- *   View 1 — Intent picker: lets the user choose tracks (multi-select cards).
- *   View 2 — Hub checklist: shows queue progress; "Set up" buttons for external tracks.
+ * It asks one question, "which guides would you like to complete?", and then runs the ones the
+ * student picked, in order, one at a time. Two of the four are carried out here (clean setup and
+ * import); the other two are existing pages that leave and come back through the resume protocol
+ * in `onboarding-queue.js`.
  *
- * Resume handling: parses location.search for ?resume=1&done=<trackId>.
- * On Continue with inline tracks: calls applyTrackEnables() + markDone() before
- * rendering the hub. External tracks remain pending until the user launches them.
+ * TWO THINGS ARE DELIBERATE AND EASY TO UNDO BY ACCIDENT:
+ *
+ * 1. The picker is real checkboxes in a fieldset, not clickable divs with `role="checkbox"`. A
+ *    real checkbox brings its own keyboard behaviour, its own announcement, and works when a
+ *    script fails; the legend names the group. They are wired with `addEventListener('change')` —
+ *    the documented exception to the project's event-handler standard, because
+ *    `attachInteractiveHandler` calls `preventDefault` on mousedown and a checkbox would never
+ *    flip. The same applies to the file input on the import step. Buttons use the standard
+ *    handlers.
+ *
+ * 2. Only the first unfinished step is actionable. The queue orders bulk tracks before configuring
+ *    ones so that "clean setup and discover your tools" cannot wipe the answers the student just
+ *    gave; letting them run the steps in any order would give that ordering away again.
  *
  * @module pages/welcome/welcome
  */
@@ -20,189 +30,290 @@ import {
   saveQueue,
   loadQueue,
   markDone,
+  nextStep,
   isComplete,
-  applyTrackEnables,
+  remainingCount,
+  selectionWarning,
 } from '../onboarding/onboarding-queue.js';
+import { applyCleanSetup } from '../onboarding/clean-setup.js';
+import { importSettingsFromFile } from '../../utils/settings-portability.js';
+import { attachInteractiveHandler } from '../../utils/event-handlers.js';
 
-import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/event-handlers.js';
-
-// ---------------------------------------------------------------------------
-// Inline-track reassurance text (shown in hub for inline tracks)
-// ---------------------------------------------------------------------------
-
-const INLINE_NOTES = {
-  citations: 'AssisT will help you capture and format references as you go.',
-  writing: 'You can dictate text by voice on any page.',
-};
+/** The queue this page is currently working through. */
+let currentQueue = [];
 
 // ---------------------------------------------------------------------------
-// Pure DOM builders (exported for unit tests)
+// The picker
 // ---------------------------------------------------------------------------
 
 /**
- * Create a selectable track card element.
- * The card behaves as a custom checkbox: role="checkbox", aria-checked, keyboard-operable.
+ * One track as a real checkbox with a label and a description.
  *
- * @param {{ id: string, label: string, description: string }} track
- * @returns {HTMLElement} A div with role="checkbox"
+ * The label is the accessible name and the description is attached with `aria-describedby`, so a
+ * screen reader announces the short name first and the explanation after, rather than one long
+ * run-on name.
+ *
+ * @param {{id: string, label: string, description: string, destructive?: boolean}} track
+ * @returns {HTMLElement}
  */
-export function createTrackCard(track) {
-  const card = document.createElement('div');
-  card.className = 'track-card';
-  card.setAttribute('role', 'checkbox');
-  card.setAttribute('aria-checked', 'false');
-  card.setAttribute('tabindex', '0');
-  card.dataset.trackId = track.id;
+export function createTrackChoice(track) {
+  const wrapper = document.createElement('div');
+  wrapper.className = 'track-choice' + (track.destructive ? ' track-choice--destructive' : '');
+  wrapper.dataset.trackId = track.id;
 
-  // Indicator (visual checkmark)
-  const indicator = document.createElement('span');
-  indicator.className = 'track-card__indicator';
-  indicator.setAttribute('aria-hidden', 'true');
-  card.appendChild(indicator);
+  const inputId = `track-${track.id}`;
+  const descId = `${inputId}-desc`;
 
-  // Label + description
-  const body = document.createElement('div');
-  body.className = 'track-card__body';
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.className = 'track-choice__input';
+  input.id = inputId;
+  input.value = track.id;
+  input.dataset.trackId = track.id;
+  input.setAttribute('aria-describedby', descId);
 
-  const labelEl = document.createElement('span');
-  labelEl.className = 'track-card__label';
-  labelEl.textContent = track.label;
+  const label = document.createElement('label');
+  label.className = 'track-choice__label';
+  label.setAttribute('for', inputId);
+  label.textContent = track.label;
 
-  const descEl = document.createElement('p');
-  descEl.className = 'track-card__desc';
-  descEl.textContent = track.description;
+  const desc = document.createElement('p');
+  desc.className = 'track-choice__desc';
+  desc.id = descId;
+  desc.textContent = track.description;
 
-  body.appendChild(labelEl);
-  body.appendChild(descEl);
-  card.appendChild(body);
-
-  return card;
+  wrapper.appendChild(input);
+  wrapper.appendChild(label);
+  wrapper.appendChild(desc);
+  return wrapper;
 }
 
 /**
- * Toggle the checked state of a track card and return the new state.
- *
- * @param {HTMLElement} card
- * @returns {boolean} New aria-checked value
- */
-export function toggleCard(card) {
-  const isChecked = card.getAttribute('aria-checked') === 'true';
-  const next = !isChecked;
-  card.setAttribute('aria-checked', String(next));
-  return next;
-}
-
-/**
- * Return the track IDs of all currently-checked cards within a container.
+ * The track ids currently ticked.
  *
  * @param {HTMLElement} container
  * @returns {string[]}
  */
 export function getSelectedTrackIds(container) {
-  const checked = container.querySelectorAll('[role="checkbox"][aria-checked="true"]');
+  const checked = container.querySelectorAll('input[type="checkbox"]:checked');
   return Array.from(checked)
-    .map(el => el.dataset.trackId)
+    .map(input => input.dataset.trackId || input.value)
     .filter(Boolean);
 }
 
+// ---------------------------------------------------------------------------
+// The hub
+// ---------------------------------------------------------------------------
+
 /**
- * Create a single hub checklist row (<li>) for a queue step.
+ * The panel a pending step offers: a button to leave for an external guide, the consent step for
+ * clean setup, or the file chooser for import.
  *
- * Done steps show a ✓ icon and the track's inline note (if any).
- * Pending external steps show a "Set up" button.
- * Pending inline steps show as done (they're applied inline on Continue).
+ * @param {Object} step
+ * @param {Object} handlers
+ * @returns {HTMLElement|null}
+ */
+function createStepPanel(step, handlers) {
+  const panel = document.createElement('div');
+  panel.className = 'hub-step__panel';
+
+  if (step.kind === 'external') {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-secondary btn-setup';
+    button.textContent = 'Start';
+    button.setAttribute('aria-label', `Start ${step.label}`);
+    attachInteractiveHandler(button, `Start ${step.label}`, () => {
+      if (handlers.onSetup) {
+        handlers.onSetup(step);
+      }
+    });
+    panel.appendChild(button);
+    return panel;
+  }
+
+  if (step.trackId === 'clean') {
+    // Destructive, so it says what it will do and waits to be asked. Nothing is written until this
+    // button is pressed.
+    const warning = document.createElement('p');
+    warning.className = 'hub-step__warning';
+    warning.textContent =
+      'This switches off every AssisT feature straight away, read aloud included. Your citations, notes and highlights are not deleted, and you can switch anything back on from the popup.';
+    panel.appendChild(warning);
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-secondary btn-destructive';
+    button.textContent = 'Switch everything off';
+    attachInteractiveHandler(button, 'Switch everything off', () => {
+      if (handlers.onRunClean) {
+        handlers.onRunClean(step);
+      }
+    });
+    panel.appendChild(button);
+    return panel;
+  }
+
+  if (step.trackId === 'import') {
+    const label = document.createElement('label');
+    label.className = 'hub-step__file-label';
+    label.setAttribute('for', 'import-file-input');
+    label.textContent = 'Choose your settings file';
+    panel.appendChild(label);
+
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.id = 'import-file-input';
+    input.className = 'hub-step__file-input';
+    input.accept = 'application/json,.json';
+    // A file input is like a checkbox: it reports through `change`, and the standard interactive
+    // handler's preventDefault on mousedown would stop the file picker opening at all.
+    input.addEventListener('change', () => {
+      const file = input.files && input.files[0];
+      if (file && handlers.onChooseFile) {
+        handlers.onChooseFile(file, step);
+      }
+    });
+    panel.appendChild(input);
+    return panel;
+  }
+
+  return null;
+}
+
+/**
+ * One row of the checklist.
  *
- * @param {{ trackId: string, label: string, kind: string, status: string, url?: string }} step
- * @param {Function} onSetup - Called with the step when the user clicks "Set up"
+ * @param {{trackId: string, label: string, kind: string, status: string, url?: string}} step
+ * @param {{actionable?: boolean}} [options]
+ * @param {{onSetup?: Function, onRunClean?: Function, onChooseFile?: Function}} [handlers]
  * @returns {HTMLLIElement}
  */
-export function createHubStep(step, onSetup) {
+export function createHubStep(step, options = {}, handlers = {}) {
+  const done = step.status === 'done';
   const li = document.createElement('li');
-  li.className = 'hub-step' + (step.status === 'done' ? ' hub-step--done' : '');
+  li.className = 'hub-step' + (done ? ' hub-step--done' : '');
   li.dataset.trackId = step.trackId;
 
-  // Status icon — colour + icon (SC 1.4.1)
-  const iconEl = document.createElement('span');
-  iconEl.className = 'hub-step__status-icon';
-  iconEl.setAttribute('aria-hidden', 'true');
-  iconEl.textContent = step.status === 'done' ? '✓' : '○';
-  li.appendChild(iconEl);
+  // Icon and word, never colour alone (SC 1.4.1).
+  const icon = document.createElement('span');
+  icon.className = 'hub-step__status-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  icon.textContent = done ? '✓' : '○';
+  li.appendChild(icon);
 
-  // Body
   const body = document.createElement('div');
   body.className = 'hub-step__body';
 
-  const labelEl = document.createElement('span');
-  labelEl.className = 'hub-step__label';
-  labelEl.textContent = step.label;
-  body.appendChild(labelEl);
+  const label = document.createElement('span');
+  label.className = 'hub-step__label';
+  label.textContent = step.label;
+  if (done) {
+    const srDone = document.createElement('span');
+    srDone.className = 'sr-only';
+    srDone.textContent = ' (done)';
+    label.appendChild(srDone);
+  }
+  body.appendChild(label);
 
-  // Inline note for done inline tracks
-  const note = INLINE_NOTES[step.trackId];
-  if (note && step.status === 'done') {
-    const noteEl = document.createElement('p');
-    noteEl.className = 'hub-step__note';
-    noteEl.textContent = note;
-    body.appendChild(noteEl);
+  const config = TRACK_CONFIG[step.trackId];
+  if (config && !done) {
+    const desc = document.createElement('p');
+    desc.className = 'hub-step__desc';
+    desc.textContent = config.description;
+    body.appendChild(desc);
+  }
+
+  if (!done) {
+    if (options.actionable) {
+      const panel = createStepPanel(step, handlers);
+      if (panel) {
+        body.appendChild(panel);
+      }
+    } else {
+      const waiting = document.createElement('p');
+      waiting.className = 'hub-step__waiting';
+      waiting.textContent = 'Available once the step above is finished.';
+      body.appendChild(waiting);
+    }
+  }
+
+  // Where an import reports back — kept out of the panel so it survives the panel being replaced.
+  if (step.trackId === 'import') {
+    const result = document.createElement('div');
+    result.className = 'hub-step__result';
+    result.id = 'import-result';
+    result.setAttribute('role', 'status');
+    result.setAttribute('aria-live', 'polite');
+    body.appendChild(result);
   }
 
   li.appendChild(body);
-
-  // Action area — "Set up" button for pending external steps
-  if (step.status === 'pending' && step.kind === 'external') {
-    const action = document.createElement('div');
-    action.className = 'hub-step__action';
-
-    const setupBtn = document.createElement('button');
-    setupBtn.type = 'button';
-    setupBtn.className = 'btn btn-secondary btn-setup';
-    setupBtn.textContent = 'Set up';
-    setupBtn.setAttribute('aria-label', 'Set up ' + step.label);
-
-    attachInteractiveHandler(setupBtn, 'Set up ' + step.label, () => {
-      if (onSetup) {
-        onSetup(step);
-      }
-    });
-
-    action.appendChild(setupBtn);
-    li.appendChild(action);
-  }
-
-  // Done badge (sr text) for screen reader
-  if (step.status === 'done') {
-    const srDone = document.createElement('span');
-    srDone.className = 'sr-only';
-    srDone.textContent = '(done)';
-    labelEl.appendChild(srDone);
-  }
-
   return li;
 }
 
 /**
- * Render the full hub checklist into the given container.
- * Replaces any existing children.
+ * Draw the whole checklist. Only the first unfinished step is actionable.
  *
- * @param {HTMLElement} container - The <ol id="hub-checklist"> element
- * @param {Array} queue - Array of Step objects from buildQueue / loadQueue
- * @param {Function} onSetup - Handler called with a step when "Set up" is clicked
+ * @param {HTMLElement} container
+ * @param {Array} queue
+ * @param {Object} handlers
  */
-export function renderHub(container, queue, onSetup) {
+export function renderHub(container, queue, handlers = {}) {
+  const next = nextStep(queue);
   container.innerHTML = '';
-  for (const step of queue) {
-    const item = createHubStep(step, onSetup);
-    container.appendChild(item);
+  queue.forEach(step => {
+    container.appendChild(
+      createHubStep(step, { actionable: !!next && next.trackId === step.trackId }, handlers)
+    );
+  });
+}
+
+/**
+ * What to show after an import attempt, success or failure.
+ *
+ * The module's own wording is used verbatim on failure: those messages are written for a student
+ * to read and rephrasing them here would put a second, drifting copy in the codebase.
+ *
+ * @param {HTMLElement} container - the step's result region
+ * @param {Object} result - a result from `importSettingsFromFile`
+ * @param {Function} [onUndo]
+ */
+export function renderImportResult(container, result, onUndo) {
+  container.innerHTML = '';
+
+  const message = document.createElement('p');
+  message.className = result.ok ? 'import-result import-result--ok' : 'import-result';
+
+  if (!result.ok) {
+    message.textContent = `Nothing was changed. ${result.message}`;
+    container.appendChild(message);
+    return;
+  }
+
+  const applied = result.applied.length;
+  const ignored = result.ignored.length;
+  message.textContent =
+    `Your settings were restored — ${applied} ${applied === 1 ? 'setting' : 'settings'} applied` +
+    (ignored > 0 ? `, ${ignored} this version does not recognise were skipped.` : '.');
+  container.appendChild(message);
+
+  if (typeof result.undo === 'function' && onUndo) {
+    const undoBtn = document.createElement('button');
+    undoBtn.type = 'button';
+    undoBtn.className = 'btn btn-text btn-undo';
+    undoBtn.textContent = 'Undo this import';
+    attachInteractiveHandler(undoBtn, 'Undo this import', () => onUndo(result));
+    container.appendChild(undoBtn);
   }
 }
 
 // ---------------------------------------------------------------------------
-// Live region helper
+// Announcements
 // ---------------------------------------------------------------------------
 
 /**
- * Announce a message through the aria-live status region.
- *
+ * Say something through the page's live region.
  * @param {string} message
  */
 function announce(message) {
@@ -210,88 +321,130 @@ function announce(message) {
   if (!region) {
     return;
   }
-  // Clear then set to ensure AT re-reads even identical text
+  // Clearing first makes an assistive technology re-read a message identical to the last one.
   region.textContent = '';
-  // Small timeout gives ATs time to recognise the mutation
   setTimeout(() => {
     region.textContent = message;
   }, 50);
 }
 
+/**
+ * Announce where the student is up to.
+ * @param {Array} queue
+ */
+function announceProgress(queue) {
+  if (isComplete(queue)) {
+    announce('All steps finished. AssisT is ready.');
+    return;
+  }
+  const step = nextStep(queue);
+  const position = queue.length - remainingCount(queue) + 1;
+  announce(`Step ${position} of ${queue.length}: ${step.label}.`);
+}
+
 // ---------------------------------------------------------------------------
-// View switching
+// Views
 // ---------------------------------------------------------------------------
 
-/**
- * Show the intent-picker view (View 1) and hide the hub (View 2).
- */
 function showIntentView() {
-  const v1 = document.getElementById('view-intent');
-  const v2 = document.getElementById('view-hub');
-  if (v1) {
-    v1.removeAttribute('hidden');
-  }
-  if (v2) {
-    v2.setAttribute('hidden', '');
-  }
-  announce('Choose the areas you want AssisT to help with.');
+  document.getElementById('view-intent')?.removeAttribute('hidden');
+  document.getElementById('view-hub')?.setAttribute('hidden', '');
 }
 
 /**
- * Show the hub view (View 2) and hide the intent picker (View 1).
- *
+ * Show the checklist for a queue, and remember it as the one being worked through.
  * @param {Array} queue
+ * @returns {Promise<void>}
  */
-function showHubView(queue) {
-  const v1 = document.getElementById('view-intent');
-  const v2 = document.getElementById('view-hub');
-  if (v1) {
-    v1.setAttribute('hidden', '');
-  }
-  if (v2) {
-    v2.removeAttribute('hidden');
-  }
+async function showHubView(queue) {
+  currentQueue = queue;
+  document.getElementById('view-intent')?.setAttribute('hidden', '');
+  document.getElementById('view-hub')?.removeAttribute('hidden');
 
   const checklist = document.getElementById('hub-checklist');
   if (checklist) {
-    renderHub(checklist, queue, handleSetupStep);
+    renderHub(checklist, queue, {
+      onSetup: handleSetupStep,
+      onRunClean: handleRunClean,
+      onChooseFile: handleChooseFile,
+    });
   }
 
-  refreshHubCompletion(queue);
-  announce('Your setup checklist is ready.');
+  await refreshCompletion(queue);
+  announceProgress(queue);
 }
 
-// ---------------------------------------------------------------------------
-// Hub: completion check + "All set!" panel
-// ---------------------------------------------------------------------------
-
 /**
- * Show or hide the "All set!" panel based on queue completion.
+ * Show the finished panel once nothing is left, and record that onboarding is done.
+ *
+ * This page owns `onboardingComplete`, including for the student who picked no guides at all:
+ * an empty queue is a finished onboarding, not an abandoned one.
  *
  * @param {Array} queue
+ * @returns {Promise<void>}
  */
-function refreshHubCompletion(queue) {
+async function refreshCompletion(queue) {
   const panel = document.getElementById('hub-complete');
   if (!panel) {
     return;
   }
-  if (isComplete(queue)) {
-    panel.removeAttribute('hidden');
-    announce('All set! AssisT is ready to support you.');
-  } else {
+  if (!isComplete(queue)) {
     panel.setAttribute('hidden', '');
+    return;
+  }
+  panel.removeAttribute('hidden');
+  if (typeof chrome !== 'undefined' && chrome.storage) {
+    await chrome.storage.local.set({ onboardingComplete: true });
+  }
+}
+
+/**
+ * Redraw the checklist after a step has changed, save the queue, and put focus somewhere sensible.
+ *
+ * Finishing a step destroys the control that was just pressed. Left alone, focus falls back to the
+ * document and a keyboard or screen-reader user has to tab in from the top of the page again, so
+ * the newly available control takes it instead.
+ *
+ * @returns {Promise<void>}
+ */
+async function refreshHub() {
+  await saveQueue(currentQueue);
+  const checklist = document.getElementById('hub-checklist');
+  if (checklist) {
+    renderHub(checklist, currentQueue, {
+      onSetup: handleSetupStep,
+      onRunClean: handleRunClean,
+      onChooseFile: handleChooseFile,
+    });
+  }
+  await refreshCompletion(currentQueue);
+  focusNextControl();
+}
+
+/**
+ * Move focus to whatever the student can do next: the control on the newly available step, or the
+ * finish button once there is nothing left.
+ */
+function focusNextControl() {
+  const next = nextStep(currentQueue);
+  const target = next
+    ? document.querySelector(
+        `#hub-checklist li[data-track-id="${next.trackId}"] .hub-step__panel button,` +
+          ` #hub-checklist li[data-track-id="${next.trackId}"] .hub-step__panel input`
+      )
+    : document.getElementById('btn-finish');
+  if (target && typeof target.focus === 'function') {
+    target.focus();
   }
 }
 
 // ---------------------------------------------------------------------------
-// "Set up" handler for external steps
+// Step handlers
 // ---------------------------------------------------------------------------
 
 /**
- * Navigate the user to an external onboarding step page.
- * Appends ?onboarding=1 to the destination URL.
- *
- * @param {{ url: string, trackId: string }} step
+ * Leave for an external guide, which will send the student back here when it finishes.
+ * @param {{url: string}} step
  */
 function handleSetupStep(step) {
   if (!step.url) {
@@ -301,203 +454,139 @@ function handleSetupStep(step) {
     typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL
       ? chrome.runtime.getURL(step.url)
       : step.url;
-  window.location.href = base + '?onboarding=1';
+  window.location.href = `${base}?onboarding=1`;
 }
 
-// ---------------------------------------------------------------------------
-// Continue button state
-// ---------------------------------------------------------------------------
+/**
+ * Switch everything off, then move on.
+ * @param {{trackId: string}} step
+ * @returns {Promise<void>}
+ */
+async function handleRunClean(step) {
+  const { toolsOff } = await applyCleanSetup();
+  currentQueue = markDone(currentQueue, step.trackId);
+  await refreshHub();
+  announce(`${toolsOff} features switched off. Nothing is on until you switch it on.`);
+}
 
 /**
- * Update the Continue button's enabled/disabled state based on card selection.
- * Enables when ≥1 card is checked; disables otherwise.
+ * Read a settings file and apply it. A refused file changes nothing and leaves the step open, so
+ * the student can try a different one.
+ *
+ * @param {File} file
+ * @param {{trackId: string}} step
+ * @returns {Promise<void>}
  */
-function updateContinueState() {
-  const continueBtn = document.getElementById('btn-continue');
-  if (!continueBtn) {
+async function handleChooseFile(file, step) {
+  const result = await importSettingsFromFile(file);
+  const region = document.getElementById('import-result');
+
+  if (!result.ok) {
+    if (region) {
+      renderImportResult(region, result);
+    }
+    announce(`Nothing was changed. ${result.message}`);
     return;
   }
-  const group = document.getElementById('track-cards-group');
-  const selected = group ? getSelectedTrackIds(group) : [];
-  const hasSelection = selected.length > 0;
-  continueBtn.disabled = !hasSelection;
-  continueBtn.setAttribute('aria-disabled', String(!hasSelection));
+
+  currentQueue = markDone(currentQueue, step.trackId);
+  await refreshHub();
+
+  const after = document.getElementById('import-result');
+  if (after) {
+    renderImportResult(after, result, handleUndoImport);
+  }
+  announce(`Your settings were restored — ${result.applied.length} applied.`);
+}
+
+/**
+ * Put the settings back as they were and re-open the import step, so another file can be tried.
+ * @param {{undo: Function}} result
+ * @returns {Promise<void>}
+ */
+async function handleUndoImport(result) {
+  await result.undo();
+  currentQueue = currentQueue.map(step =>
+    step.trackId === 'import' ? { ...step, status: 'pending' } : step
+  );
+  await refreshHub();
+  announce('Import undone. Your settings are back as they were, and you can choose another file.');
 }
 
 // ---------------------------------------------------------------------------
-// Mount the intent picker (View 1)
+// Picker wiring
 // ---------------------------------------------------------------------------
 
 /**
- * Build and attach the track cards to the intent picker.
+ * Show or hide the note about a selection that contradicts itself.
  */
-function mountIntentPicker() {
-  const group = document.getElementById('track-cards-group');
+function refreshSelectionWarning() {
+  const group = document.getElementById('track-choices');
+  const note = document.getElementById('selection-warning');
+  if (!group || !note) {
+    return;
+  }
+  const warning = selectionWarning(getSelectedTrackIds(group));
+  if (warning) {
+    note.textContent = warning;
+    note.removeAttribute('hidden');
+  } else {
+    note.textContent = '';
+    note.setAttribute('hidden', '');
+  }
+}
+
+/**
+ * Build the checkbox for every track.
+ */
+function mountPicker() {
+  const group = document.getElementById('track-choices');
   if (!group) {
     return;
   }
   group.innerHTML = '';
-
-  for (const trackId of TRACK_ORDER) {
+  TRACK_ORDER.forEach(trackId => {
     const track = TRACK_CONFIG[trackId];
     if (!track) {
-      continue;
+      return;
     }
-    const card = createTrackCard(track);
-
-    // Click + keyboard (Enter / Space) toggle via attachAccessibleHandler
-    attachAccessibleHandler(card, 'Track card: ' + track.label, () => {
-      toggleCard(card);
-      updateContinueState();
-    });
-
-    group.appendChild(card);
-  }
+    const choice = createTrackChoice(track);
+    // Checkboxes report through `change` — see the module header.
+    choice
+      .querySelector('input[type="checkbox"]')
+      .addEventListener('change', refreshSelectionWarning);
+    group.appendChild(choice);
+  });
 }
 
-// ---------------------------------------------------------------------------
-// Continue handler
-// ---------------------------------------------------------------------------
-
 /**
- * Handle the Continue button press:
- *  - Build the queue from selected tracks
- *  - Apply enables for inline tracks immediately
- *  - Save the queue
- *  - Render the hub
+ * Build the queue from what is ticked and start working through it. Ticking nothing is a valid
+ * answer: it produces an empty queue, which is complete on arrival.
  *
  * @returns {Promise<void>}
  */
 async function handleContinue() {
-  const group = document.getElementById('track-cards-group');
-  const selectedIds = group ? getSelectedTrackIds(group) : [];
-
-  if (selectedIds.length === 0) {
-    return;
-  }
-
-  let queue = buildQueue(selectedIds);
-
-  // Apply inline tracks immediately (no external page needed)
-  for (const step of queue) {
-    if (step.kind === 'inline') {
-      await applyTrackEnables(step.trackId);
-      queue = markDone(queue, step.trackId);
-    }
-  }
-
+  const group = document.getElementById('track-choices');
+  const queue = buildQueue(group ? getSelectedTrackIds(group) : []);
   await saveQueue(queue);
-  showHubView(queue);
+  await showHubView(queue);
 }
 
-// ---------------------------------------------------------------------------
-// Skip handler
-// ---------------------------------------------------------------------------
-
 /**
- * "Skip for now" — builds an empty queue, saves it, goes straight to hub
- * (which will show as complete with no steps).
- *
- * @returns {Promise<void>}
+ * Close the tab once the student is finished.
  */
-async function handleSkip() {
-  const queue = [];
-  await saveQueue(queue);
-  showHubView(queue);
-}
-
-// ---------------------------------------------------------------------------
-// Finish handler ("Open AssisT")
-// ---------------------------------------------------------------------------
-
-/**
- * Mark onboarding complete and close (or show done state).
- *
- * @returns {Promise<void>}
- */
-async function handleFinish() {
-  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-    await chrome.storage.local.set({ onboardingComplete: true });
-  }
-  // If opened as a tab we can close it; otherwise show a done message.
+function handleFinish() {
+  // `refreshCompletion` has already recorded that onboarding is done — this button only closes.
   if (typeof window !== 'undefined' && window.close) {
     window.close();
   }
 }
 
-// ---------------------------------------------------------------------------
-// Resume handling
-// ---------------------------------------------------------------------------
-
-/**
- * Parse the URL query string and determine which view to render on load.
- *
- * ?resume=1              → load queue from storage → show hub
- * ?resume=1&done=<id>   → markDone(id) → save → show hub
- * (no params)            → show intent picker
- *
- * @returns {Promise<void>}
- */
-async function handleResume() {
-  const params = new URLSearchParams(window.location.search);
-  const isResume = params.get('resume') === '1';
-
-  if (!isResume) {
-    showIntentView();
-    return;
-  }
-
-  let queue = await loadQueue();
-
-  // Guard: if storage returned nothing, fall back to intent picker
-  if (!queue || !Array.isArray(queue) || queue.length === 0) {
-    showIntentView();
-    return;
-  }
-
-  const doneId = params.get('done');
-  if (doneId) {
-    queue = markDone(queue, doneId);
-    await saveQueue(queue);
-  }
-
-  showHubView(queue);
-}
-
-// ---------------------------------------------------------------------------
-// Wire up static buttons (Continue, Skip, Select All, Finish)
-// ---------------------------------------------------------------------------
-
-/**
- * Attach event handlers to all static buttons in the page.
- */
 function wireButtons() {
   const continueBtn = document.getElementById('btn-continue');
   if (continueBtn) {
     attachInteractiveHandler(continueBtn, 'Continue', () => {
       handleContinue();
-    });
-  }
-
-  const skipBtn = document.getElementById('btn-skip');
-  if (skipBtn) {
-    attachInteractiveHandler(skipBtn, 'Skip for now', () => {
-      handleSkip();
-    });
-  }
-
-  const selectAllBtn = document.getElementById('btn-select-all');
-  if (selectAllBtn) {
-    attachInteractiveHandler(selectAllBtn, 'Show me everything', () => {
-      const group = document.getElementById('track-cards-group');
-      if (!group) {
-        return;
-      }
-      const cards = group.querySelectorAll('[role="checkbox"]');
-      cards.forEach(card => {
-        card.setAttribute('aria-checked', 'true');
-      });
-      updateContinueState();
     });
   }
 
@@ -510,16 +599,44 @@ function wireButtons() {
 }
 
 // ---------------------------------------------------------------------------
-// Boot
+// Resume
 // ---------------------------------------------------------------------------
 
 /**
- * Main entry point — called on DOMContentLoaded.
+ * Decide what to show on load.
+ *
+ * `?resume=1&done=<trackId>` — an external guide has finished and sent the student back.
+ * Anything else — start at the picker.
  *
  * @returns {Promise<void>}
  */
+async function handleResume() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('resume') !== '1') {
+    showIntentView();
+    return;
+  }
+
+  let queue = await loadQueue();
+  if (!Array.isArray(queue) || queue.length === 0) {
+    showIntentView();
+    return;
+  }
+
+  const doneId = params.get('done');
+  if (doneId) {
+    queue = markDone(queue, doneId);
+    await saveQueue(queue);
+  }
+
+  await showHubView(queue);
+}
+
+/**
+ * @returns {Promise<void>}
+ */
 async function init() {
-  mountIntentPicker();
+  mountPicker();
   wireButtons();
   await handleResume();
 }

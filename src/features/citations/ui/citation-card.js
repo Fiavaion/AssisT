@@ -140,6 +140,9 @@ function makeButton(label, extraClasses, cb, citationRef) {
   return { el: btn, cleanup };
 }
 
+/** Per-card sequence, so each collection picker can carry its own id for its <label for>. */
+let cardSeq = 0;
+
 // ── Public factory ────────────────────────────────────────────────────────────
 
 /**
@@ -151,6 +154,10 @@ function makeButton(label, extraClasses, cb, citationRef) {
  * @param {Function} [options.onInsert] - called with citation when Insert is clicked
  * @param {Function} [options.onEdit]   - called with citation when Edit is clicked
  * @param {Function} [options.onRemove] - called with citation when Remove is clicked
+ * @param {Array} [options.projects] - the student's collections, used to populate the filing picker
+ * @param {Function} [options.onAssignProject] - called with (citation, projectId) when the student
+ *                                      files this citation from the card. The picker is only drawn
+ *                                      when this is provided; an empty projectId means "unfile".
  * @param {Object} [options.sentinel] - CrossRef verification orchestrator (badge shown only when set)
  * @param {Object} [options.analyser] - AI analyser { analyse(citation) -> Promise<result> }; injected
  *                                      ONLY when AI is available. When absent, no "Analyse with AI"
@@ -432,6 +439,82 @@ export function createCitationCard(citation, options = {}) {
     }
   }
 
+  // ── Filing: which collection this source belongs to ─────────────────────────
+  // Filing after the fact matters as much as filing at capture: a source is usually saved while
+  // reading, before the student knows which essay it is for. This is a one-step change on the card
+  // itself, so nobody has to reopen the six-step wizard to move something.
+  // A <select> is a form control, so it is wired with the native 'change' event, never the
+  // mousedown-first interactive handler (which would swallow the pick).
+  const collectionWrap = document.createElement('div');
+  collectionWrap.className = 'assist-cite-card__collection';
+
+  const collectionId = `assist-cite-collection-${++cardSeq}`;
+
+  const collectionLabel = document.createElement('label');
+  collectionLabel.className = 'assist-cite-card__collection-label';
+  collectionLabel.setAttribute('for', collectionId);
+  collectionLabel.textContent = 'Collection';
+
+  const collectionSelect = document.createElement('select');
+  collectionSelect.id = collectionId;
+  collectionSelect.className = 'assist-cite-btn assist-cite-card__collection-select';
+
+  const collectionChangeHandler = () => {
+    if (typeof opts.onAssignProject === 'function') {
+      opts.onAssignProject(citationRef.current, collectionSelect.value);
+    }
+  };
+  collectionSelect.addEventListener('change', collectionChangeHandler);
+
+  collectionWrap.appendChild(collectionLabel);
+  collectionWrap.appendChild(collectionSelect);
+
+  /**
+   * Mount, fill, or remove the collection picker for the current citation + options. The picker's
+   * accessible name carries the citation's title so a screen-reader user moving down a list of
+   * cards can tell one picker from the next (the visible "Collection" text is contained in it,
+   * satisfying SC 2.5.3).
+   */
+  function syncCollection() {
+    if (typeof opts.onAssignProject !== 'function') {
+      if (collectionWrap.parentNode) {
+        collectionWrap.remove();
+      }
+      return;
+    }
+    if (!collectionWrap.parentNode) {
+      el.insertBefore(collectionWrap, actionsEl);
+    }
+
+    const projects = Array.isArray(opts.projects) ? opts.projects : [];
+    const wanted = [{ value: '', label: 'No collection' }].concat(
+      projects.map(p => ({ value: String(p.id), label: String(p.name) }))
+    );
+    const same =
+      collectionSelect.options.length === wanted.length &&
+      wanted.every(
+        (option, i) =>
+          collectionSelect.options[i].value === option.value &&
+          collectionSelect.options[i].textContent === option.label
+      );
+    if (!same) {
+      collectionSelect.replaceChildren();
+      for (const { value, label } of wanted) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        collectionSelect.appendChild(option);
+      }
+    }
+
+    const filed = c.projectId === undefined || c.projectId === null ? '' : String(c.projectId);
+    collectionSelect.value = filed;
+    collectionSelect.setAttribute(
+      'aria-label',
+      `Collection for ${c.title ? `“${c.title}”` : 'this citation'}`
+    );
+  }
+
   // Actions row — only render buttons whose callbacks were provided
   const actionsEl = document.createElement('div');
   actionsEl.className = 'assist-cite-card__actions';
@@ -523,6 +606,8 @@ export function createCitationCard(citation, options = {}) {
 
   el.appendChild(actionsEl);
 
+  syncCollection();
+
   // ── update() ───────────────────────────────────────────────────────────────
 
   /**
@@ -566,6 +651,10 @@ export function createCitationCard(citation, options = {}) {
     // Mount/remove/rewire buttons to match the new citation + options (e.g. a quote appearing
     // makes "Copy quote + citation" appear; a removed callback removes its button).
     syncButtons();
+
+    // Keep the filing picker in step: a collection created elsewhere must appear here, and a
+    // citation moved elsewhere must show where it now lives.
+    syncCollection();
   }
 
   // ── destroy() ──────────────────────────────────────────────────────────────
@@ -584,6 +673,7 @@ export function createCitationCard(citation, options = {}) {
       analyseCleanup();
       analyseCleanup = null;
     }
+    collectionSelect.removeEventListener('change', collectionChangeHandler);
     el.remove();
   }
 

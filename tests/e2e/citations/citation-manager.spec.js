@@ -58,7 +58,7 @@ async function selectTextAndWaitForMenu(page, selector) {
 
 test.describe('Highlight-menu Cite', () => {
   test(
-    'clicking Cite from the highlight menu shows a .citation-save-tray without page reflow',
+    'clicking Cite from the highlight menu shows a .assist-action-tray without page reflow',
     async ({ context, extensionId: _extensionId }) => {
       const page = await getContentPage(context);
 
@@ -77,7 +77,7 @@ test.describe('Highlight-menu Cite', () => {
       await citeBtn.click();
 
       // The save tray should now be visible.
-      const tray = page.locator('.citation-save-tray');
+      const tray = page.locator('.assist-action-tray');
       await expect(tray).toBeVisible({ timeout: 5000 });
 
       // Regression: saving a citation must NOT cause a page reflow.
@@ -106,12 +106,12 @@ test.describe('Undo in the save tray', () => {
       await citeBtn.click();
 
       // Tray appears — click Undo.
-      const undoBtn = page.locator('.citation-save-tray button:has-text("Undo")');
+      const undoBtn = page.locator('.assist-action-tray button:has-text("Undo")');
       await expect(undoBtn).toBeVisible({ timeout: 5000 });
       await undoBtn.click();
 
       // Tray should dismiss after Undo.
-      await expect(page.locator('.citation-save-tray')).not.toBeVisible({ timeout: 3000 });
+      await expect(page.locator('.assist-action-tray')).not.toBeVisible({ timeout: 3000 });
 
       // Open the bibliography manager and confirm no citations are listed.
       // TODO: confirm the selector for the bibliography manager open button.

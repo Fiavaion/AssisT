@@ -25,6 +25,35 @@ import { controlAriaLabel } from './tool-schema.js';
 const CSS = 'assist-reg';
 
 /**
+ * Prefix for every id this module writes.
+ *
+ * What it draws is a SECOND copy of a control the accordion popup already owns and still holds in
+ * the document, hidden, because that control's handler does the actual work. A copy carrying the
+ * original's id would put two elements with one id in the page: invalid markup, a `for`/`id`
+ * pairing ambiguous enough to hand a screen reader the wrong label or none at all, and a
+ * `getElementById` answering with whichever copy happens to be drawn first.
+ *
+ * It reads `flat-` because Flat is the view that draws these copies, and Flat's own tool switches
+ * already used that wording. One convention, written down once.
+ */
+const RENDERED_ID_PREFIX = 'flat-';
+
+/**
+ * The id to give an element drawn here, from the id the registry declares.
+ *
+ * Every id this module writes goes through this, and there is no argument that can switch it off.
+ * A prefix passed in as a render option would need a default, and the only default that makes
+ * sense is the bare id — so a caller who forgot to pass one would quietly restore the collision.
+ * A step you cannot reach around is a step nobody can forget.
+ *
+ * @param {string} id - the id as declared in the registry
+ * @returns {string}
+ */
+export function renderedId(id) {
+  return `${RENDERED_ID_PREFIX}${id}`;
+}
+
+/**
  * @typedef {Object} RenderOptions
  * @property {*} value - the control's current value
  * @property {(value:*) => void} [onChange] - called with the new value when the student changes it
@@ -65,14 +94,14 @@ function el(tag, className, text) {
 function renderSwitch(tool, control, { value, onChange }) {
   const wrap = el('div', `${CSS}-control ${CSS}-control--switch`);
   const label = el('label', `${CSS}-switch`);
-  label.setAttribute('for', control.id);
+  label.setAttribute('for', renderedId(control.id));
 
   label.appendChild(el('span', `${CSS}-switch__text`, control.label));
 
   const box = el('div', `${CSS}-switch__box`);
   const input = document.createElement('input');
   input.type = 'checkbox';
-  input.id = control.id;
+  input.id = renderedId(control.id);
   input.setAttribute('role', 'switch');
   input.checked = value === true;
   input.setAttribute('aria-checked', String(input.checked));
@@ -109,17 +138,17 @@ function renderRange(tool, control, { value, onChange }) {
   const wrap = el('div', `${CSS}-control ${CSS}-control--range`);
 
   const label = el('label', `${CSS}-control__label`, control.label);
-  label.setAttribute('for', control.id);
+  label.setAttribute('for', renderedId(control.id));
 
   const readout = el('span', `${CSS}-control__value`);
-  readout.id = `${control.id}-value`;
+  readout.id = renderedId(`${control.id}-value`);
 
   // Fall back to the declared default rather than rendering NaN when no value is supplied.
   const current = value === undefined || value === null ? control.default : value;
 
   const input = document.createElement('input');
   input.type = 'range';
-  input.id = control.id;
+  input.id = renderedId(control.id);
   input.min = String(control.min * scale);
   input.max = String(control.max * scale);
   input.step = String(control.step * scale);
@@ -159,10 +188,10 @@ function renderSelect(tool, control, { value, onChange, options }) {
   const wrap = el('div', `${CSS}-control ${CSS}-control--select`);
 
   const label = el('label', `${CSS}-control__label`, control.label);
-  label.setAttribute('for', control.id);
+  label.setAttribute('for', renderedId(control.id));
 
   const select = document.createElement('select');
-  select.id = control.id;
+  select.id = renderedId(control.id);
   select.setAttribute('aria-label', controlAriaLabel(tool, control));
 
   const list = Array.isArray(options) ? options : control.options || [];
@@ -198,12 +227,15 @@ function renderSelect(tool, control, { value, onChange, options }) {
  */
 function renderRadio(tool, control, { value, onChange }) {
   const wrap = el('label', `${CSS}-radio`);
-  wrap.setAttribute('for', control.id);
+  wrap.setAttribute('for', renderedId(control.id));
 
   const input = document.createElement('input');
   input.type = 'radio';
-  input.id = control.id;
-  input.name = control.group;
+  input.id = renderedId(control.id);
+  // Radios sharing a name are ONE group, document-wide. Left bare, choosing an option here would
+  // unchoose the accordion's copy — and the accordion's is the radio the proxy sets and the radio
+  // the current value is read back from, so the student's choice would land nowhere.
+  input.name = renderedId(control.group);
   if (control.value !== undefined) {
     input.value = String(control.value);
     input.checked = String(value) === String(control.value);
@@ -258,7 +290,7 @@ function renderChips(tool, control, { value, onChange }) {
   control.options.forEach(option => {
     const chip = el('button', `${CSS}-chip`, option.label);
     chip.type = 'button';
-    chip.id = option.id;
+    chip.id = renderedId(option.id);
     chip.setAttribute('aria-pressed', String(chosen.has(option.value)));
 
     attachInteractiveHandler(chip, `${tool.name} — ${option.label}`, () => {
@@ -313,7 +345,7 @@ export function renderRadioGroup(tool, controls, legend, options) {
 export function renderAction(tool, action, onInvoke) {
   const button = el('button', `${CSS}-action`, action.label);
   button.type = 'button';
-  button.id = action.id;
+  button.id = renderedId(action.id);
   button.setAttribute('aria-label', controlAriaLabel(tool, action));
   attachInteractiveHandler(button, `${tool.name} — ${action.label}`, () => {
     if (onInvoke) {

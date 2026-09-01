@@ -41,7 +41,10 @@ export const SCHOOL_TOOLS = [
     actions: [
       { id: 'btn-save-citation', label: 'Save Citation', visibilityKey: null },
       { id: 'btn-citation-manager', label: 'Citation Library', visibilityKey: null },
-      { id: 'btn-citation-projects', label: 'Citation Projects', visibilityKey: null },
+      // Opens the citation how-to guide in its own tab. Declared here, rather than only written
+      // into popup.html, so the Flat view draws it too — a route that existed on one layout and
+      // not the other would make the look-and-layout toggle a feature gate.
+      { id: 'btn-citation-guide', label: 'How to use citations', visibilityKey: null },
       // Expands the in-popup quick-view list; the full-page library is the two buttons above.
       { id: 'btn-expand-citations', label: 'Quick View', visibilityKey: null },
     ],

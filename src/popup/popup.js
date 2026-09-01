@@ -32,14 +32,12 @@ import { initNewExperienceToggle, applyNewExperienceClass } from './new-experien
 import { createConsolePanel } from './console/console-panel.js';
 import { readActiveTools, featureToggles } from './console/active-tools.js';
 import { applyHideUnused, hideUnusedSummary } from './hide-unused.js';
-import { mountFlat } from './flat/flat-mount.js';
-import {
-  THEMES,
-  THEME_LABELS,
-  loadAndApplyTheme,
-  setThemePreference,
-  watchSystemTheme,
-} from './theme.js';
+import { createControlFinder, mountFlat } from './flat/flat-mount.js';
+import { THEMES, THEME_LABELS, loadAndApplyTheme, setThemePreference } from './theme.js';
+import { createHeaderMenu } from './header-menu.js';
+import { attachAccessibleHandler } from '../utils/event-handlers.js';
+import { showInfoTray } from '../utils/action-tray.js';
+import { exportSettings, importSettingsFromFile } from '../utils/settings-portability.js';
 import {
   saveInstitutionKey,
   clearInstitutionKey,
@@ -1455,25 +1453,33 @@ class PopupController {
     main.parentNode.insertBefore(this.flatRoot, main);
     container.classList.add('flat-active');
 
+    // Search the whole popup, because not every support's switch is inside an accordion section —
+    // Show Text Stats sits in the bar above `<main>` — but never search Flat's own markup, which
+    // draws the same controls again under the same ids and would otherwise be found first.
+    const findControl = createControlFinder({ root: container, exclude: '#flat-root' });
+
     this.flat = mountFlat({
       container: this.flatRoot,
-      controlsRoot: main,
+      find: findControl,
       getSettings: () => this.settings,
       getAiMode: () => this.aiMode,
       // The installed voices are only knowable once the speech engine has enumerated them, so the
       // real select is the source for that list.
-      optionsFor: control =>
-        control.optionsFrom === 'voices'
-          ? [...main.querySelectorAll('#voice-select option')].map(option => ({
-              value: option.value,
-              label: option.textContent,
-            }))
-          : undefined,
+      optionsFor: control => {
+        if (control.optionsFrom !== 'voices') {
+          return undefined;
+        }
+        const select = findControl('[id="voice-select"]');
+        return [...(select ? select.options : [])].map(option => ({
+          value: option.value,
+          label: option.textContent,
+        }));
+      },
       // The theme control lives in Flat's own bar as well as Advanced Options. Both drive the one
       // stored preference, so there is no second copy of the state to fall out of step.
       theme: {
         choices: THEMES.map(value => ({ value, label: THEME_LABELS[value] })),
-        current: () => this.themePreference || 'system',
+        current: () => this.themePreference || 'dark',
         set: preference => this.setThemePreference(preference),
       },
     });
@@ -2357,24 +2363,20 @@ class PopupController {
         });
       }
 
-      const btnCitationProjects = document.getElementById('btn-citation-projects');
+      // How-to guide. Unlike the buttons above it this goes straight to the service worker rather
+      // than through the content script: the guide is an extension page, so it does not need — and
+      // must not wait on — a content script being present in the current tab.
+      const btnCitationGuide = document.getElementById('btn-citation-guide');
 
-      if (btnCitationProjects) {
-        this.attachInteractiveHandler(btnCitationProjects, 'Citation Projects Button', async () => {
-          console.log('[Popup] Citation Projects button clicked');
+      if (btnCitationGuide) {
+        this.attachInteractiveHandler(btnCitationGuide, 'Citation Guide Button', async () => {
           try {
-            const response = await chrome.tabs.sendMessage(this.currentTab.id, {
-              type: 'OPEN_PROJECT_MANAGER',
-            });
-            if (response?.success) {
-              this.updateStatus('Opening Projects...', 'info');
-              setTimeout(() => window.close(), 300);
-            } else {
-              throw new Error(response?.error || 'Failed to open');
-            }
+            await chrome.runtime.sendMessage({ type: 'OPEN_CITATION_GUIDE' });
+            this.updateStatus('Opening the citation guide...', 'info');
+            setTimeout(() => window.close(), 300);
           } catch (error) {
-            console.error('[Popup] Error opening project manager:', error);
-            this.updateStatus('Failed to open Projects', 'error');
+            console.error('[Popup] Error opening citation guide:', error);
+            this.updateStatus('Failed to open the citation guide', 'error');
           }
         });
       }
@@ -2603,42 +2605,7 @@ class PopupController {
         }
       );
 
-      // Reset button
-      this.attachInteractiveHandler(document.getElementById('btn-reset'), 'Reset Button', () => {
-        if (confirm('Reset all settings to defaults? This cannot be undone.')) {
-          this.resetToDefaults();
-        }
-      });
-
-      // Help button (WCAG 2.2 SC 3.2.6 - Consistent Help)
-      this.attachInteractiveHandler(document.getElementById('btn-help'), 'Help Button', () => {
-        // Open help page in new tab
-        chrome.tabs.create({
-          url: chrome.runtime.getURL('src/pages/help/help.html'),
-        });
-      });
-
-      // Report a Bug button — opens the GitHub bug-report template in a new tab.
-      this.attachInteractiveHandler(
-        document.getElementById('btn-report-bug'),
-        'Report a Bug Button',
-        () => {
-          chrome.tabs.create({
-            url: 'https://github.com/Fiavaion/AssisT/issues/new?template=bug_report.md',
-          });
-        }
-      );
-
-      // Discovery Quiz button - opens adaptive quiz to discover best tools
-      const btnDiscovery = document.getElementById('btn-discovery');
-      if (btnDiscovery) {
-        this.attachInteractiveHandler(btnDiscovery, 'Discovery Quiz Button', () => {
-          // Open discovery quiz in new tab via service worker
-          chrome.runtime.sendMessage({ action: 'OPEN_DISCOVERY_QUIZ' });
-          // Close the popup
-          window.close();
-        });
-      }
+      this.setupHeaderActions();
 
       // Text Stats main toggle
       const mainTextStatsToggle = document.getElementById('main-text-stats-toggle');
@@ -2676,15 +2643,6 @@ class PopupController {
         // removes it live without a second storage listener for the same key.
         onChange: enabled => this.setFlatEnabled(enabled),
       });
-
-      // Options button
-      this.attachInteractiveHandler(
-        document.getElementById('btn-options'),
-        'Options Button',
-        () => {
-          this.showAdvancedOptions();
-        }
-      );
 
       // Minimize UI Clutter toggle button
       this.setupHideUnusedButton();
@@ -2775,6 +2733,90 @@ class PopupController {
    * Deliberately NOT re-applied on every change: switching a tool off while the filter is active
    * must not make its control vanish under the student. It runs on open and on press.
    */
+  /**
+   * Wire the header's actions, on both headers at once.
+   *
+   * There are two headers in the document: the classic one, and the compact one the new experience
+   * shows in its place. That is a look-and-layout change, and the standing rule for it is that no
+   * capability may be reachable on only one of the two paths — so an action is written down once
+   * here and attached to whichever of its controls exist. The two headers cannot drift into
+   * offering different things, because there is only one definition of what they offer.
+   *
+   * Organize and the hide-unused filter are wired elsewhere and appear only on the classic header:
+   * Organize rearranges accordion sections that Flat hides, and Flat carries its own filter and
+   * count. Neither has anything to act on under the new experience, and both still work without it.
+   */
+  setupHeaderActions() {
+    this.headerMenu = createHeaderMenu({
+      trigger: document.getElementById('btn-header-more'),
+      menu: document.getElementById('header-menu'),
+    });
+
+    const actions = [
+      {
+        label: 'Options Button',
+        ids: ['btn-options', 'btn-options-compact'],
+        run: () => this.showAdvancedOptions(),
+      },
+      {
+        // WCAG 2.2 SC 3.2.6 Consistent Help — in the header on both paths, folded into the menu
+        // on the compact one but never further than one press away.
+        label: 'Help Button',
+        ids: ['btn-help', 'menu-help'],
+        run: () => chrome.tabs.create({ url: chrome.runtime.getURL('src/pages/help/help.html') }),
+      },
+      {
+        label: 'Report a Bug Button',
+        ids: ['btn-report-bug', 'menu-report-bug'],
+        run: () =>
+          chrome.tabs.create({
+            url: 'https://github.com/Fiavaion/AssisT/issues/new?template=bug_report.md',
+          }),
+      },
+      {
+        label: 'Discovery Quiz Button',
+        ids: ['btn-discovery', 'menu-discovery'],
+        run: () => {
+          chrome.runtime.sendMessage({ action: 'OPEN_DISCOVERY_QUIZ' });
+          window.close();
+        },
+      },
+      {
+        // resetToDefaults asks for confirmation itself, so the button must not ask a second time.
+        label: 'Reset Button',
+        ids: ['btn-reset', 'menu-reset'],
+        run: () => this.resetToDefaults(),
+      },
+    ];
+
+    actions.forEach(({ label, ids, run }) => {
+      ids.forEach(id => {
+        const element = document.getElementById(id);
+        if (!element) {
+          return;
+        }
+
+        if (element.closest('#header-menu')) {
+          // Put the menu away first, or it stays open over whatever the action just opened.
+          attachAccessibleHandler(
+            element,
+            label,
+            () => {
+              this.headerMenu.close({ refocus: true });
+              run();
+            },
+            // A full-width row swelling against the panel edge reads as a glitch; the row's hover
+            // background is the feedback, and it is drawn in forced colours too.
+            { enableVisualFeedback: false }
+          );
+          return;
+        }
+
+        this.attachInteractiveHandler(element, label, run);
+      });
+    });
+  }
+
   setupHideUnusedButton() {
     const btn = document.getElementById('btn-hide-unused');
     const main = document.querySelector('.popup-main');
@@ -2834,28 +2876,22 @@ class PopupController {
   /**
    * Resolve and paint the popup's theme at startup.
    *
-   * Three states: follow the system (the default), always light, or always dark. An explicit
-   * choice beats the system, and while the student is following the system a change to it repaints
-   * the popup live.
+   * Two states, dark by default. An explicit choice is exactly what shows — there is no system
+   * state behind it to repaint against.
    */
   async applyPopupThemeOnLoad() {
     const { preference } = await loadAndApplyTheme();
     this.themePreference = preference;
-    this.stopWatchingSystemTheme = watchSystemTheme(() => this.themePreference);
   }
 
   /**
    * Store and paint a theme preference, from whichever control the student used.
-   * @param {'system'|'light'|'dark'} preference
+   * @param {'light'|'dark'} preference
    */
   async setThemePreference(preference) {
-    this.themePreference = THEMES.includes(preference) ? preference : 'system';
-    const theme = await setThemePreference(this.themePreference);
-    this.updateStatus(
-      this.themePreference === 'system'
-        ? `Theme follows your system (${theme})`
-        : `Theme set to ${THEME_LABELS[this.themePreference].toLowerCase()}`
-    );
+    this.themePreference = THEMES.includes(preference) ? preference : 'dark';
+    await setThemePreference(this.themePreference);
+    this.updateStatus(`Theme set to ${THEME_LABELS[this.themePreference].toLowerCase()}`);
     // Any other theme control on screen has to move with it.
     document.querySelectorAll('[data-theme-choice]').forEach(control => {
       control.setAttribute(
@@ -2878,7 +2914,7 @@ class PopupController {
     if (!select) {
       return;
     }
-    select.value = this.themePreference || 'system';
+    select.value = this.themePreference || 'dark';
     // Selects use 'change' so the value read is the new one.
     select.addEventListener('change', () => this.setThemePreference(select.value));
   }
@@ -2947,6 +2983,113 @@ class PopupController {
       } catch {
         setStatus('Could not clear the key.');
       }
+    });
+  }
+
+  /**
+   * Wire the settings backup controls (Advanced Options → Preferences).
+   *
+   * Export writes an allowlisted, secret-free JSON file; import validates it whole before applying
+   * it in a single write, and hands back an undo. Both outcomes are announced through the shared
+   * action tray (role="status") and left on screen in the section's own summary line, so the
+   * message survives the tray's dismissal.
+   *
+   * @param {HTMLElement} modal - The advanced options modal element
+   */
+  setupSettingsPortability(modal) {
+    const exportBtn = modal.querySelector('#btn-settings-export');
+    const importBtn = modal.querySelector('#btn-settings-import');
+    const undoBtn = modal.querySelector('#btn-settings-undo');
+    const fileInput = modal.querySelector('#settings-import-input');
+    const summary = modal.querySelector('#settings-portability-status');
+    if (!exportBtn || !importBtn || !undoBtn || !fileInput || !summary) {
+      return;
+    }
+
+    // The tray announces (role="status"); the summary line is the visible record left behind after
+    // it dismisses. Only the tray is a live region, so a screen reader hears each outcome once.
+    const report = (message, variant = 'info') => {
+      summary.textContent = message;
+      showInfoTray({ message, variant, duration: variant === 'error' ? 8000 : 6000 });
+    };
+
+    // Storage has changed underneath the open popup. Its in-memory copy of assist_settings is what
+    // the next toggle writes back wholesale, so it must be re-read or the restore is undone by the
+    // first control the student touches.
+    const refreshInMemorySettings = async () => {
+      try {
+        await this.loadSettings();
+      } catch (error) {
+        console.error('[Settings] Could not re-read settings after a restore:', error);
+      }
+    };
+
+    this.attachInteractiveHandler(exportBtn, 'Save settings to a file', async () => {
+      try {
+        const { json, filename, keyCount } = await exportSettings();
+        const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        link.click();
+        URL.revokeObjectURL(url);
+        report(`Saved ${keyCount} settings to ${filename}. The file contains no API keys.`);
+      } catch (error) {
+        console.error('[Settings] Export failed:', error);
+        report('Your settings could not be saved to a file. Nothing was changed.', 'error');
+      }
+    });
+
+    // A button proxies the file input so the control carries a real label and a 44px target; the
+    // input stays out of the tab order (hidden) and is opened by the button, keyboard included.
+    this.attachInteractiveHandler(importBtn, 'Restore settings from a file', () => {
+      fileInput.click();
+    });
+
+    // Restoring is destructive, so Undo is a real button in the panel rather than only an action on
+    // a tray that times out — it stays put, is reachable by keyboard, and cannot be missed.
+    let pendingUndo = null;
+    this.attachInteractiveHandler(undoBtn, 'Undo the restore', async () => {
+      if (!pendingUndo) {
+        return;
+      }
+      try {
+        await pendingUndo();
+        pendingUndo = null;
+        undoBtn.hidden = true;
+        await refreshInMemorySettings();
+        report('Restore undone — your previous settings are back.');
+      } catch (error) {
+        console.error('[Settings] Undo failed:', error);
+        report('That restore could not be undone.', 'error');
+      }
+    });
+
+    // File inputs report their choice through 'change', like checkboxes and selects.
+    fileInput.addEventListener('change', async event => {
+      const file = event.target.files && event.target.files[0];
+      event.target.value = '';
+      if (!file) {
+        return;
+      }
+
+      const result = await importSettingsFromFile(file);
+      if (!result.ok) {
+        report(result.message, 'error');
+        return;
+      }
+
+      pendingUndo = result.undo;
+      undoBtn.hidden = false;
+      await refreshInMemorySettings();
+
+      const skipped = result.ignored.length
+        ? ` ${result.ignored.length} setting(s) this version does not use were skipped.`
+        : '';
+      report(
+        `Restored ${result.applied.length} settings.${skipped} Close and reopen AssisT to see them, ` +
+          'or use "Undo the restore" below.'
+      );
     });
   }
 
@@ -3365,11 +3508,10 @@ class PopupController {
                   <label for="popup-theme-select">Theme</label>
                   <div class="option-control">
                     <select id="popup-theme-select" class="option-select">
-                      <option value="system">System</option>
                       <option value="light">Light</option>
                       <option value="dark">Dark</option>
                     </select>
-                    <span class="option-desc">System follows your computer's setting</span>
+                    <span class="option-desc">Dark is the default</span>
                   </div>
                 </div>
 
@@ -3406,6 +3548,32 @@ class PopupController {
                   </div>
                 </div>
               </div>
+            </div>
+
+            <!-- Settings Backup Section -->
+            <div class="preferences-section settings-portability">
+              <h4>💾 Your settings, as a file</h4>
+              <p class="settings-portability-intro">
+                Save the way you have AssisT set up, so you can put it back after reinstalling or on
+                another computer. The file holds your settings only — never your API keys, and none
+                of your citations, notes or highlights.
+              </p>
+              <div class="settings-portability-actions">
+                <button id="btn-settings-export" type="button" class="settings-portability-btn">
+                  <span aria-hidden="true">📤</span> Save settings to a file
+                </button>
+                <button id="btn-settings-import" type="button" class="settings-portability-btn">
+                  <span aria-hidden="true">📥</span> Restore settings from a file
+                </button>
+                <input type="file" id="settings-import-input" accept="application/json,.json" hidden>
+              </div>
+              <p class="settings-portability-warning">
+                Restoring replaces your current settings. You can undo it straight afterwards.
+              </p>
+              <p id="settings-portability-status" class="settings-portability-status"></p>
+              <button id="btn-settings-undo" type="button" class="settings-portability-btn" hidden>
+                <span aria-hidden="true">↩️</span> Undo the restore
+              </button>
             </div>
 
             <!-- Institution Customization Section -->
@@ -3708,6 +3876,9 @@ class PopupController {
 
     // Wire the Dark Mode toggle (Preferences tab; applies + persists live)
     this.setupThemeControl(modal);
+
+    // Wire the settings backup controls (Preferences tab)
+    this.setupSettingsPortability(modal);
 
     // Wire the institution customization key field (Preferences tab)
     this.setupInstitutionKey(modal);
@@ -5312,7 +5483,7 @@ class PopupController {
     // Close on escape (but not record it)
     const escapeHandler = e => {
       if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-        cancelHandler();
+        closeOverlay();
         document.removeEventListener('keydown', escapeHandler);
       }
     };

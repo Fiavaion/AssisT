@@ -18,7 +18,7 @@
 import { CitationStorageRPC as CitationStorage } from './citation-rpc.js';
 import { getSourceTypeWeight } from './citation-types.js';
 import { attachInteractiveHandler, attachQuietHandler } from '../../utils/event-handlers.js';
-import { trapFocus } from './citation-focus-trap.js';
+import { trapFocus } from '../../utils/focus-trap.js';
 
 /**
  * CRAAP Test Categories with scoring weights

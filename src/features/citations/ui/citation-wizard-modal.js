@@ -16,7 +16,8 @@ import { createStepRailWizard } from './wizard/step-rail-wizard.js';
 /**
  * Open the capture/edit wizard and resolve with the result.
  * @param {Object} [draft] - prefilled citation (capture result or existing citation to edit)
- * @param {{style?: string, initialStep?: string}} [options]
+ * @param {{style?: string, initialStep?: string, projects?: Array}} [options] - `projects` are the
+ *        student's collections, offered on the NOTES step so a source can be filed as it is saved.
  * @returns {Promise<Object|null>} the saved citation, or null if cancelled
  */
 export function showCitationWizard(draft = {}, options = {}) {
@@ -40,6 +41,7 @@ export function showCitationWizard(draft = {}, options = {}) {
       draft,
       style: options.style,
       initialStep: options.initialStep,
+      projects: options.projects,
       onComplete: citation => finish(citation),
       onCancel: () => finish(null),
     });

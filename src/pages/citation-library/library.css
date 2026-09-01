@@ -282,13 +282,49 @@ body .assist-cite-root {
   flex-direction: row;
   flex-wrap: wrap;
 }
+/* Heading above a full-width "New collection" button: stacked rather than side by side, so the
+   rail still works at 200% zoom and with increased text spacing. */
+.assist-lib-sidebar__collhead {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.assist-lib-sidebar__new {
+  min-height: 44px;
+  padding: 10px 12px;
+  background: var(--card);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.assist-lib-sidebar__new:hover {
+  background: var(--accent-soft);
+}
+.assist-lib-sidebar__empty {
+  margin: 4px 6px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.assist-lib-sidebar__row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
 .assist-lib-sidebar__all,
 .assist-lib-sidebar__item {
-  display: block;
-  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
   text-align: left;
   padding: 10px 12px;
-  min-height: 40px;
+  min-height: 44px;
   background: transparent;
   color: var(--body);
   border: 1px solid transparent;
@@ -296,6 +332,47 @@ body .assist-cite-root {
   font: inherit;
   font-weight: 500;
   cursor: pointer;
+}
+/* The tick slot keeps its width whether or not it holds a tick, so labels line up and the row
+   does not jump when the filter moves. */
+.assist-lib-sidebar__mark {
+  flex: 0 0 auto;
+  width: 1em;
+  color: var(--accent);
+  font-weight: 700;
+}
+.assist-lib-sidebar__label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* The active filter is shown three ways at once — a tick, bold weight and a border — so it never
+   depends on colour alone (SC 1.4.1). */
+.assist-lib-sidebar__all[aria-current],
+.assist-lib-sidebar__item[aria-current] {
+  background: var(--field);
+  border-color: var(--accent);
+  color: var(--strong);
+  font-weight: 700;
+}
+.assist-lib-sidebar__rowbtn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+.assist-lib-sidebar__rowbtn:hover {
+  background: var(--field);
+  color: var(--strong);
 }
 .assist-lib-sidebar__all:hover,
 .assist-lib-sidebar__item:hover,
@@ -444,8 +521,14 @@ body .assist-cite-root .assist-cite-btn--ai:hover {
     border-color: CanvasText;
   }
   .assist-lib-sidebar__all,
-  .assist-lib-sidebar__item {
+  .assist-lib-sidebar__item,
+  .assist-lib-sidebar__new,
+  .assist-lib-sidebar__rowbtn {
     border: 1px solid CanvasText;
+  }
+  .assist-lib-sidebar__all[aria-current],
+  .assist-lib-sidebar__item[aria-current] {
+    outline: 2px solid Highlight;
   }
   .assist-lib-header__logo {
     border: 1px solid CanvasText;

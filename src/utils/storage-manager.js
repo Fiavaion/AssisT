@@ -285,43 +285,4 @@ export class StorageManager {
     }
   }
 
-  /**
-   * Export settings for backup (FERPA-compliant - no PII)
-   */
-  static async exportSettings() {
-    try {
-      const settings = await this.getSettings();
-      const exportData = {
-        version: '1.0',
-        timestamp: new Date().toISOString(),
-        settings: settings,
-      };
-
-      return JSON.stringify(exportData, null, 2);
-    } catch (error) {
-      console.error('[Storage] Failed to export settings:', error);
-      throw error;
-    }
-  }
-
-  /**
-   * Import settings from backup
-   */
-  static async importSettings(jsonString) {
-    try {
-      const importData = JSON.parse(jsonString);
-
-      if (!importData.settings) {
-        throw new Error('Invalid import format');
-      }
-
-      await this.saveSettings(importData.settings);
-      console.log('[Storage] Settings imported successfully');
-
-      return importData.settings;
-    } catch (error) {
-      console.error('[Storage] Failed to import settings:', error);
-      throw error;
-    }
-  }
 }

@@ -428,7 +428,7 @@ describe('createLibraryView() — destroy()', () => {
   test('destroy() unsubscribes: a later emit does not change the DOM', () => {
     // Use a store that starts with one citation, then would expand to two after an emit.
     const store = makeFakeStore({ citations: [CITE_A], visibleCitations: [CITE_A] });
-    const { el, destroy } = createLibraryView({ store });
+    const { destroy } = createLibraryView({ store });
 
     // After destroy(), the list component's destroy() also removes its own card nodes — that is
     // correct teardown. The invariant we are testing is that the SUBSCRIBER was removed so that

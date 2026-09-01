@@ -10,6 +10,11 @@
  * - Provide visual feedback for accessibility
  * - Include error handling and debug logging
  *
+ * The one exception is inline text living in a host page (annotation highlights, for
+ * example): preventDefault() on mousedown cancels text selection, so a student can no
+ * longer select or copy their own highlighted words. Those call sites pass
+ * `allowTextSelection: true` — see attachInteractiveHandler below.
+ *
  * @module utils/event-handlers
  */
 
@@ -19,16 +24,68 @@ const DEFAULT_CONFIG = {
   feedbackScale: 1.05,
   enableLogging: true,
   logPrefix: '[EventHandler]',
+  // Opt-out for inline text: activate on click, never preventDefault, and stand down
+  // while the student has text selected. Default OFF — every other caller is unaffected.
+  allowTextSelection: false,
 };
 
 /**
+ * True when the user currently has a non-collapsed selection touching this element.
+ *
+ * A drag-select that ends inside the element still fires a click afterwards, and the
+ * selection is still live at that moment (browsers only collapse it on the NEXT
+ * mousedown). So reading the selection during the click is the authoritative way to
+ * tell "finished selecting text" from "clicked the element".
+ *
+ * Exported so a feature that mirrors this guard in its own UI (the annotation delete cue)
+ * asks the same question the activation path does, rather than keeping a second copy that
+ * can drift and start promising a delete that will not happen.
+ *
+ * @param {HTMLElement} element - Element being activated
+ * @returns {boolean} True if a selection intersects the element
+ */
+export function hasSelectionOver(element) {
+  try {
+    const view = element.ownerDocument?.defaultView;
+    const selection = view?.getSelection?.();
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+      return false;
+    }
+
+    for (let i = 0; i < selection.rangeCount; i++) {
+      const range = selection.getRangeAt(i);
+      if (range.collapsed) {
+        continue;
+      }
+      if (typeof range.intersectsNode === 'function') {
+        if (range.intersectsNode(element)) {
+          return true;
+        }
+      } else if (element.contains(range.commonAncestorContainer)) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    // A host page can hand us a detached or cross-document node; never block activation
+    // because the selection could not be read.
+    return false;
+  }
+}
+
+/**
  * Attaches a robust interactive handler to an element.
- * Uses mousedown instead of click to prevent race conditions.
+ * Uses mousedown instead of click to prevent race conditions, unless the element is
+ * selectable text (see options.allowTextSelection).
  *
  * @param {HTMLElement} element - Target element
  * @param {string} label - Debug label for logging
  * @param {Function} handler - Handler function (receives event)
  * @param {Object} options - Configuration options
+ * @param {boolean} [options.allowTextSelection=false] - For inline text in a host page.
+ *   Activates on click instead of mousedown and never calls preventDefault(), so the
+ *   student can still select and copy the text; a click that merely ends a drag-select
+ *   is ignored so the selection survives.
  * @returns {Function} Cleanup function to remove handlers
  *
  * @example
@@ -53,13 +110,24 @@ export function attachInteractiveHandler(element, label, handler, options = {}) 
     return () => {};
   }
 
-  // Main interaction handler - use onmousedown for immediate response
-  const mousedownHandler = e => {
+  // Selectable text activates on click (mousedown fires at the START of a drag, which
+  // would open the editor the moment the student began selecting).
+  const activationEvent = config.allowTextSelection ? 'click' : 'mousedown';
+
+  const activationHandler = e => {
+    // A click that merely finished a drag-select is not an activation.
+    if (config.allowTextSelection && hasSelectionOver(element)) {
+      return;
+    }
+
     if (config.enableLogging) {
       console.log(`${config.logPrefix} ${label} triggered`);
     }
 
-    e.preventDefault();
+    // preventDefault() is what cancels text selection, so selectable text never calls it.
+    if (!config.allowTextSelection) {
+      e.preventDefault();
+    }
     e.stopPropagation();
 
     try {
@@ -71,7 +139,7 @@ export function attachInteractiveHandler(element, label, handler, options = {}) 
 
   // BUG-6 fix: use addEventListener instead of direct .onmousedown assignment
   // so we don't clobber existing handlers set by Canvas/Moodle on the same element.
-  element.addEventListener('mousedown', mousedownHandler);
+  element.addEventListener(activationEvent, activationHandler);
 
   // Visual feedback for accessibility
   let mouseenterHandler = null;
@@ -93,7 +161,7 @@ export function attachInteractiveHandler(element, label, handler, options = {}) 
 
   // Return cleanup function
   return () => {
-    element.removeEventListener('mousedown', mousedownHandler);
+    element.removeEventListener(activationEvent, activationHandler);
     if (mouseenterHandler) {
       element.removeEventListener('mouseenter', mouseenterHandler);
     }
@@ -125,7 +193,8 @@ export function attachQuietHandler(element, label, handler) {
  * Batch attaches handlers to multiple elements
  *
  * @param {Array<{element: HTMLElement, label: string, handler: Function}>} handlers
- * @param {Object} options - Shared configuration
+ * @param {Object} options - Shared configuration, forwarded to every handler
+ *   (including allowTextSelection)
  * @returns {Function} Cleanup function for all handlers
  *
  * @example
@@ -193,7 +262,9 @@ export function attachDelegatedHandler(container, selector, label, handler) {
  * @param {HTMLElement} element - Target element
  * @param {string} label - Debug label
  * @param {Function} handler - Handler function
- * @param {Object} options - Configuration options
+ * @param {Object} options - Configuration options, forwarded to attachInteractiveHandler
+ *   (including allowTextSelection). Enter/Space activation is never selection-gated, so
+ *   keyboard operability (SC 2.1.1) holds either way.
  * @returns {Function} Cleanup function
  *
  * @example

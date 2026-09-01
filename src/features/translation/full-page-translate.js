@@ -492,12 +492,3 @@ if (typeof window !== 'undefined') {
 
   console.log('[FullPageTranslate] Module loaded');
 }
-
-// Export for testing
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {
-    fullPageTranslate_translate,
-    fullPageTranslate_revert,
-    fullPageTranslate_getTextNodes,
-  };
-}

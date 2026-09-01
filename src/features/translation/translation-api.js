@@ -627,16 +627,3 @@ if (typeof window !== 'undefined') {
     console.error('[Translation] Auto-initialization failed:', error);
   });
 }
-
-// Export for testing
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {
-    translation_init,
-    translation_translate,
-    translation_detectLanguage,
-    translation_getSupportedLanguages,
-    translation_getApiConfig,
-    translation_clearCache,
-    translation_getCacheStats,
-  };
-}

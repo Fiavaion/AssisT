@@ -1,6 +1,6 @@
 /**
  * Welcome / Onboarding Page Styles
- * WCAG 2.2 AA Compliant — calm, low-stimulation design for neurodivergent users.
+ * WCAG 2.2 AA — calm, low-stimulation design for neurodivergent users.
  * Shares the same CSS custom-property token set as discovery.css and ai-setup.css.
  */
 
@@ -15,6 +15,7 @@
   --color-secondary: #94a3b8;
   --color-success: #4ade80;
   --color-success-bg: #14532d;
+  --color-warning: #fbbf24;
   --color-background: #0f172a;
   --color-surface: #1e293b;
   --color-surface-2: #263548;
@@ -22,8 +23,6 @@
   --color-text-muted: #94a3b8;
   --color-border: #334155;
   --color-focus: #60a5fa;
-  --color-card-selected: #1e3a8a;
-  --color-card-selected-border: #60a5fa;
 
   /* Spacing */
   --space-xs: 0.25rem;
@@ -66,20 +65,21 @@
 }
 
 /* ============================================================
-   Forced-colours — SC 1.4.3 / forced-colors
+   Forced-colours — the checkbox and the step borders must survive
    ============================================================ */
 @media (forced-colors: active) {
-  .track-card {
-    border: 2px solid ButtonText;
+  .track-choice {
+    border: 1px solid ButtonText;
   }
-  .track-card[aria-checked='true'] {
-    border: 3px solid Highlight;
-    outline: 2px solid Highlight;
-  }
-  .btn-primary {
+  .btn-primary,
+  .btn-destructive {
     border: 2px solid ButtonText;
   }
   .hub-step {
+    border: 1px solid ButtonText;
+  }
+  .track-warning,
+  .hub-step__warning {
     border: 1px solid ButtonText;
   }
 }
@@ -113,8 +113,6 @@ body {
 /* ============================================================
    Accessibility helpers
    ============================================================ */
-
-/* Screen-reader-only utility (text off-screen but in the a11y tree) */
 .sr-only {
   position: absolute;
   width: 1px;
@@ -168,7 +166,6 @@ body {
   flex-direction: column;
 }
 
-/* Views toggled by welcome.js (show/hide via hidden attr) */
 .welcome-view {
   display: flex;
   flex-direction: column;
@@ -206,7 +203,6 @@ body {
   font-size: var(--font-size-lg);
   font-weight: 600;
   color: var(--color-text);
-  margin-bottom: var(--space-xs);
 }
 
 .welcome-hint {
@@ -215,112 +211,89 @@ body {
 }
 
 /* ============================================================
-   Track cards (intent picker) — SC 1.4.1, 1.4.3, 2.1.1, 4.1.2
+   The guide picker — real checkboxes in a labelled group
    ============================================================ */
-.track-cards {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--space-md);
-}
-
-/* Each card is a custom checkbox: role=checkbox + aria-checked */
-.track-card {
+.track-fieldset {
+  border: 0;
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
   gap: var(--space-md);
+}
+
+.track-fieldset > legend {
+  padding: 0 0 var(--space-xs);
+}
+
+.track-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+/* Checkbox and label side by side; the description sits under both. */
+.track-choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: var(--space-md);
+  row-gap: var(--space-xs);
   padding: var(--space-md) var(--space-lg);
-  /* min-height prevents clipping when text-spacing is increased — SC 1.4.12 */
-  min-height: 64px;
   background: var(--color-surface);
-  border: 2px solid var(--color-border);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  cursor: pointer;
-  transition:
-    border-color var(--transition-fast),
-    background var(--transition-fast);
-  text-align: left;
-  user-select: none;
+  transition: border-color var(--transition-fast);
 }
 
-.track-card:hover {
+.track-choice:hover,
+.track-choice:focus-within {
   border-color: var(--color-primary);
-  background: var(--color-surface-2);
 }
 
-.track-card[aria-checked='true'] {
-  border-color: var(--color-card-selected-border);
-  background: var(--color-card-selected);
+.track-choice--destructive {
+  border-left: 4px solid var(--color-warning);
 }
 
-/* Visible check indicator — colour + icon (SC 1.4.1) */
-.track-card__indicator {
+/* A native checkbox, drawn large enough to hit — SC 2.5.8 */
+.track-choice__input {
+  width: 1.5rem;
+  height: 1.5rem;
+  accent-color: var(--color-primary);
+  cursor: pointer;
   flex-shrink: 0;
-  width: 22px;
-  height: 22px;
-  border: 2px solid var(--color-border);
-  border-radius: var(--radius-sm);
+}
+
+/* The label carries the target size: 44px tall including its padding. */
+.track-choice__label {
   display: flex;
   align-items: center;
-  justify-content: center;
-  font-size: 0.875rem;
-  background: var(--color-background);
-  transition:
-    border-color var(--transition-fast),
-    background var(--transition-fast);
-  margin-top: 2px; /* optical alignment with first line of text */
-}
-
-.track-card[aria-checked='true'] .track-card__indicator {
-  border-color: var(--color-primary);
-  background: var(--color-primary);
-  color: #000;
-}
-
-.track-card__indicator::after {
-  content: '';
-  display: none;
-}
-
-.track-card[aria-checked='true'] .track-card__indicator::after {
-  content: '✓';
-  display: block;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.track-card__body {
-  flex: 1;
-  min-width: 0;
-}
-
-.track-card__label {
+  min-height: 44px;
+  padding: var(--space-xs) 0;
   font-weight: 600;
   font-size: var(--font-size-base);
   color: var(--color-text);
   line-height: 1.4;
+  cursor: pointer;
 }
 
-.track-card__desc {
+.track-choice__desc {
+  grid-column: 2;
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-  margin-top: var(--space-xs);
   line-height: 1.5;
 }
 
-/* Inline-track reassurance text (shown below cards in view 1 if helpful — currently unused in HTML) */
-.track-card__inline-note {
+/* The note about a selection that contradicts itself */
+.track-warning {
+  padding: var(--space-md);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
   font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-  margin-top: var(--space-xs);
-  font-style: italic;
+  line-height: 1.5;
 }
 
-/* ============================================================
-   Intent shortcuts & actions
-   ============================================================ */
-.intent-shortcuts {
-  display: flex;
-  justify-content: center;
+.track-warning[hidden] {
+  display: none;
 }
 
 .intent-actions {
@@ -331,7 +304,7 @@ body {
 }
 
 /* ============================================================
-   Buttons — SC 2.5.3 (touch target ≥44×44) / 4.1.3
+   Buttons — SC 2.5.8 (target ≥24×24, 44px here) / 4.1.3
    ============================================================ */
 .btn {
   display: inline-flex;
@@ -346,7 +319,6 @@ body {
   border-radius: var(--radius-md);
   cursor: pointer;
   transition: all var(--transition-fast);
-  /* WCAG 2.5.3: minimum touch target */
   min-height: 44px;
   min-width: 44px;
   text-decoration: none;
@@ -381,6 +353,16 @@ body {
   border-color: var(--color-secondary);
 }
 
+/* Clean setup: marked out from the ordinary steps, without shouting */
+.btn-destructive {
+  border-color: var(--color-warning);
+}
+
+.btn-destructive:hover:not(:disabled) {
+  background: var(--color-surface-2);
+  border-color: var(--color-warning);
+}
+
 .btn-text {
   background: transparent;
   color: var(--color-primary);
@@ -399,14 +381,6 @@ body {
   min-width: 200px;
 }
 
-.btn-select-all {
-  font-size: var(--font-size-sm);
-}
-
-.btn-skip {
-  font-size: var(--font-size-sm);
-}
-
 /* ============================================================
    Hub view (checklist)
    ============================================================ */
@@ -420,7 +394,7 @@ body {
 
 .hub-step {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-md);
   padding: var(--space-md) var(--space-lg);
   /* min-height guards text-spacing — SC 1.4.12 */
@@ -432,7 +406,6 @@ body {
 
 .hub-step--done {
   border-color: var(--color-success);
-  opacity: 0.85;
 }
 
 .hub-step__status-icon {
@@ -440,11 +413,15 @@ body {
   font-size: 1.25rem;
   width: 1.5rem;
   text-align: center;
+  line-height: 1.6;
 }
 
 .hub-step__body {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
 }
 
 .hub-step__label {
@@ -453,15 +430,61 @@ body {
   color: var(--color-text);
 }
 
-.hub-step__note {
+.hub-step__desc,
+.hub-step__waiting {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
-  margin-top: var(--space-xs);
   line-height: 1.5;
 }
 
-.hub-step__action {
-  flex-shrink: 0;
+.hub-step__panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  margin-top: var(--space-xs);
+}
+
+/* Said before anything is switched off, so it must read as plainly as the step itself. */
+.hub-step__warning {
+  padding: var(--space-md);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+
+.hub-step__file-label {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.hub-step__file-input {
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+  padding: var(--space-sm);
+  min-height: 44px;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.hub-step__result:empty {
+  display: none;
+}
+
+.import-result {
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  padding: var(--space-sm) 0;
+}
+
+.import-result--ok {
+  color: var(--color-success);
 }
 
 .btn-setup {
@@ -529,13 +552,8 @@ body {
     padding: var(--space-md);
   }
 
-  .track-card {
+  .track-choice {
     padding: var(--space-md);
-  }
-
-  .btn-large {
-    width: 100%;
-    max-width: none;
   }
 
   .intent-actions {
@@ -544,5 +562,6 @@ body {
 
   .btn-large {
     width: 100%;
+    max-width: none;
   }
 }

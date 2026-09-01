@@ -4,7 +4,10 @@
  */
 
 import 'fake-indexeddb/auto';
-import { CitationStorage } from '../../../src/features/citations/citation-storage.js';
+import {
+  CitationStorage,
+  ProjectStorage,
+} from '../../../src/features/citations/citation-storage.js';
 import { createCitationStore } from '../../../src/features/citations/citation-store.js';
 import { installCitationRpcBridge } from './helpers/rpc-bridge.js';
 
@@ -22,6 +25,9 @@ afterEach(async () => {
     store = null;
   }
   await CitationStorage.clear();
+  for (const project of await ProjectStorage.getAll()) {
+    await ProjectStorage.delete(project.id);
+  }
 });
 
 function makeData(overrides = {}) {
@@ -117,5 +123,96 @@ describe('createCitationStore', () => {
     unsub();
     store.setStyle('mla9');
     expect(count).toBe(after);
+  });
+});
+
+describe('collection (project) intents', () => {
+  it('createProject persists a collection and puts it in state', async () => {
+    store = createCitationStore();
+    await store.init();
+
+    const id = await store.createProject('Essay 1', 'Memory and rehearsal');
+
+    const projects = store.getState().projects;
+    expect(projects).toHaveLength(1);
+    expect(projects[0].name).toBe('Essay 1');
+    expect(projects[0].description).toBe('Memory and rehearsal');
+    expect(String(projects[0].id)).toBe(String(id));
+  });
+
+  it('updateProject renames a collection', async () => {
+    store = createCitationStore();
+    await store.init();
+    const id = await store.createProject('Draft name');
+
+    await store.updateProject(id, { name: 'Final name' });
+
+    expect(store.getState().projects[0].name).toBe('Final name');
+  });
+
+  it('assignToProject files a citation, and an empty choice unfiles it', async () => {
+    store = createCitationStore();
+    await store.init();
+    const projectId = await store.createProject('Essay 1');
+    const citationId = await store.add(makeData({ title: 'Filed later' }));
+
+    await store.assignToProject(citationId, projectId);
+    expect(String(store.getState().citations[0].projectId)).toBe(String(projectId));
+
+    await store.assignToProject(citationId, '');
+    expect(store.getState().citations[0].projectId).toBeNull();
+  });
+
+  it('deleteProject keeps the citations, unfiles them, and reports what it touched', async () => {
+    store = createCitationStore();
+    await store.init();
+    const projectId = await store.createProject('Doomed');
+    const a = await store.add(makeData({ title: 'A' }));
+    const b = await store.add(makeData({ title: 'B' }));
+    await store.assignToProject(a, projectId);
+    await store.assignToProject(b, projectId);
+
+    const result = await store.deleteProject(projectId);
+
+    expect(store.getState().projects).toHaveLength(0);
+    expect(store.getState().citations).toHaveLength(2);
+    expect(result.unfiled).toBe(2);
+    expect(result.citationIds.map(String).sort()).toEqual([a, b].map(String).sort());
+    expect(result.project.name).toBe('Doomed');
+  });
+
+  it('deleteProject clears the filter when the deleted collection was the active one', async () => {
+    store = createCitationStore();
+    await store.init();
+    const projectId = await store.createProject('Active');
+    store.setActiveProject(projectId);
+
+    await store.deleteProject(projectId);
+
+    expect(store.getState().activeProjectId).toBeNull();
+  });
+
+  it('refileCitations puts an undone deletion back together', async () => {
+    store = createCitationStore();
+    await store.init();
+    const projectId = await store.createProject('Doomed');
+    const a = await store.add(makeData({ title: 'A' }));
+    await store.assignToProject(a, projectId);
+
+    const { citationIds, project } = await store.deleteProject(projectId);
+    const restoredId = await store.createProject(project.name, project.description);
+    await store.refileCitations(citationIds, restoredId);
+
+    store.setActiveProject(restoredId);
+    expect(store.getVisibleCitations().map(c => c.title)).toEqual(['A']);
+  });
+
+  it('matches the active collection whether the id is stored as text or a number', async () => {
+    store = createCitationStore();
+    await store.init();
+    await store.add(makeData({ title: 'Numeric', projectId: 7 }));
+
+    store.setActiveProject('7');
+    expect(store.getVisibleCitations().map(c => c.title)).toEqual(['Numeric']);
   });
 });

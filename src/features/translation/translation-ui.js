@@ -772,14 +772,3 @@ if (typeof window !== 'undefined') {
 
   console.log('[TranslationUI] Module loaded');
 }
-
-// Export for testing
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {
-    translationUI_init,
-    translationUI_openModal,
-    translationUI_closeModal,
-    translationUI_speakText,
-    translationUI_copyToClipboard,
-  };
-}

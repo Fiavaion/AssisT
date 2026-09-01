@@ -342,6 +342,7 @@ function readingMode_init() {
     toggle: readingMode_toggle,
     isActive: () => readingMode_isActive,
     settings: readingMode_settings,
+    cleanup: readingMode_cleanup,
   };
 
   console.log('[ReadingMode] Feature initialized. Use Ctrl+Shift+R to toggle.');
@@ -359,16 +360,4 @@ function readingMode_cleanup() {
 // Auto-initialize when script loads
 if (typeof window !== 'undefined') {
   readingMode_init();
-}
-
-// Export for testing
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {
-    readingMode_init,
-    readingMode_cleanup,
-    readingMode_enter,
-    readingMode_exit,
-    readingMode_toggle,
-    readingMode_extractContent,
-  };
 }

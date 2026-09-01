@@ -13,6 +13,7 @@ import fs from 'fs';
 import path from 'path';
 
 import {
+  createControlFinder,
   mountFlat,
   proxySwitch,
   proxyControl,
@@ -25,13 +26,21 @@ const POPUP_HTML = fs.readFileSync(
   'utf8'
 );
 
-/** The popup's own markup, and a container for Flat beside it. */
+/**
+ * The popup's own markup, with Flat's container placed exactly where popup.js puts it: inside
+ * `.popup-container`, immediately before `<main>`. The geometry matters — Flat's own controls reuse
+ * the accordion's element ids and sit EARLIER in the document, so a resolver that merely searched
+ * the container would find Flat's copy first and Flat would proxy to itself.
+ */
 function setup() {
   document.body.innerHTML = POPUP_HTML.slice(POPUP_HTML.indexOf('<div class="popup-container">'));
+  const popup = document.querySelector('.popup-container');
   const controlsRoot = document.querySelector('.popup-main');
   const container = document.createElement('div');
-  document.body.appendChild(container);
-  return { controlsRoot, container };
+  container.id = 'flat-root';
+  popup.insertBefore(container, controlsRoot);
+  const find = createControlFinder({ root: popup, exclude: '#flat-root' });
+  return { popup, controlsRoot, container, find };
 }
 
 beforeEach(() => {
@@ -51,77 +60,77 @@ describe('the popup markup this depends on', () => {
 
 describe('proxySwitch', () => {
   it('flips the real checkbox and tells its handler', () => {
-    const { controlsRoot } = setup();
+    const { controlsRoot, find } = setup();
     const real = controlsRoot.querySelector('#tts-enabled');
     const heard = [];
     real.addEventListener('change', () => heard.push(real.checked));
 
-    expect(proxySwitch(controlsRoot, 'tts-enabled', true)).toBe(true);
+    expect(proxySwitch(find, 'tts-enabled', true)).toBe(true);
     expect(real.checked).toBe(true);
     expect(heard).toEqual([true]);
   });
 
   it('stays quiet when the control is already in that state', () => {
     // Firing anyway would make the popup save and message the tab for a change that did not happen.
-    const { controlsRoot } = setup();
+    const { controlsRoot, find } = setup();
     const real = controlsRoot.querySelector('#tts-enabled');
     real.checked = true;
     const heard = [];
     real.addEventListener('change', () => heard.push(1));
 
-    proxySwitch(controlsRoot, 'tts-enabled', true);
+    proxySwitch(find, 'tts-enabled', true);
     expect(heard).toEqual([]);
   });
 
   it('reports honestly when the control is not there', () => {
-    const { controlsRoot } = setup();
-    expect(proxySwitch(controlsRoot, 'no-such-control', true)).toBe(false);
+    const { find } = setup();
+    expect(proxySwitch(find, 'no-such-control', true)).toBe(false);
   });
 });
 
 describe('proxyControl', () => {
   it('drives a slider on input, which is what its handler listens for', () => {
-    const { controlsRoot } = setup();
+    const { controlsRoot, find } = setup();
     const control = toolById('tts').controls.find(c => c.id === 'rate-slider');
     const real = controlsRoot.querySelector('#rate-slider');
     const heard = [];
     real.addEventListener('input', () => heard.push(real.value));
 
-    proxyControl(controlsRoot, control, 1.5);
+    proxyControl(find, control, 1.5);
     expect(real.value).toBe('1.5');
     expect(heard).toEqual(['1.5']);
   });
 
   it('scales a value back into the units the real slider uses', () => {
     // Letter spacing is stored in em and the slider works in whole percent points.
-    const { controlsRoot } = setup();
+    const { controlsRoot, find } = setup();
     const control = toolById('text-customization').controls.find(
       c => c.id === 'text-letter-spacing'
     );
-    proxyControl(controlsRoot, control, 0.2);
+    proxyControl(find, control, 0.2);
     expect(controlsRoot.querySelector('#text-letter-spacing').value).toBe('20');
   });
 
   it('drives a select on change', () => {
-    const { controlsRoot } = setup();
+    const { controlsRoot, find } = setup();
     const control = toolById('tts').controls.find(c => c.id === 'reading-scope');
     const real = controlsRoot.querySelector('#reading-scope');
     const heard = [];
     real.addEventListener('change', () => heard.push(real.value));
 
-    proxyControl(controlsRoot, control, 'page');
+    proxyControl(find, control, 'page');
     expect(real.value).toBe('page');
     expect(heard).toEqual(['page']);
   });
 
   it('checks the radio the student chose, flags and all', () => {
-    const { controlsRoot } = setup();
+    const { controlsRoot, find } = setup();
     const bionic = toolById('dyslexia-mode').controls.find(c => c.id === 'dyslexia-bionic');
     const real = controlsRoot.querySelector('#dyslexia-bionic');
     const heard = [];
     real.addEventListener('change', () => heard.push(real.checked));
 
-    proxyControl(controlsRoot, bionic, {
+    proxyControl(find, bionic, {
       syllableHighlighting: false,
       grammarColors: false,
       bionicReading: true,
@@ -131,7 +140,7 @@ describe('proxyControl', () => {
   });
 
   it('presses only the chips whose state has to change', () => {
-    const { controlsRoot } = setup();
+    const { controlsRoot, find } = setup();
     const chips = toolById('stt').controls.find(c => c.type === 'chips');
     const medical = controlsRoot.querySelector('#vocab-preset-medical');
     const stem = controlsRoot.querySelector('#vocab-preset-stem');
@@ -143,33 +152,33 @@ describe('proxyControl', () => {
       chip.addEventListener('mousedown', () => pressed.push(chip.id))
     );
 
-    proxyControl(controlsRoot, chips, ['medical', 'stem']);
+    proxyControl(find, chips, ['medical', 'stem']);
     expect(pressed).toEqual(['vocab-preset-stem']);
   });
 });
 
 describe('proxyAction', () => {
   it('presses the real button the way its handler listens', () => {
-    const { controlsRoot } = setup();
+    const { controlsRoot, find } = setup();
     const real = controlsRoot.querySelector('#btn-read-page');
     const pressed = [];
     real.addEventListener('mousedown', () => pressed.push(1));
 
-    expect(proxyAction(controlsRoot, { id: 'btn-read-page' })).toBe(true);
+    expect(proxyAction(find, { id: 'btn-read-page' })).toBe(true);
     expect(pressed).toEqual([1]);
   });
 });
 
 describe('mountFlat', () => {
   it('draws the whole registry over the real popup', () => {
-    const { controlsRoot, container } = setup();
-    mountFlat({ controlsRoot, container, getSettings: () => ({}) });
+    const { container, find } = setup();
+    mountFlat({ find, container, getSettings: () => ({}) });
     expect(container.querySelectorAll('.assist-flat__row').length).toBeGreaterThan(20);
   });
 
   it('switching a support on in Flat flips the accordion control', () => {
-    const { controlsRoot, container } = setup();
-    mountFlat({ controlsRoot, container, getSettings: () => ({}) });
+    const { controlsRoot, container, find } = setup();
+    mountFlat({ find, container, getSettings: () => ({}) });
 
     const flatSwitch = container.querySelector('#flat-tts');
     flatSwitch.checked = true;
@@ -179,23 +188,23 @@ describe('mountFlat', () => {
   });
 
   it('reads a control value from the live element rather than a stale copy', () => {
-    const { controlsRoot, container } = setup();
+    const { controlsRoot, container, find } = setup();
     controlsRoot.querySelector('#tts-enabled').checked = true;
     controlsRoot.querySelector('#rate-slider').value = '1.8';
 
     mountFlat({
-      controlsRoot,
+      find,
       container,
       getSettings: () => ({ tts: { enabled: true } }),
     });
 
-    expect(container.querySelector('#rate-slider').value).toBe('1.8');
+    expect(container.querySelector('#flat-rate-slider').value).toBe('1.8');
   });
 
   it('leaves the switch the student just touched exactly where it was', () => {
     // Redrawing would replace it under their finger and drop focus to the top of the popup.
-    const { controlsRoot, container } = setup();
-    mountFlat({ controlsRoot, container, getSettings: () => ({}) });
+    const { container, find } = setup();
+    mountFlat({ find, container, getSettings: () => ({}) });
 
     const flatSwitch = container.querySelector('#flat-tts');
     flatSwitch.focus();
@@ -207,8 +216,8 @@ describe('mountFlat', () => {
   });
 
   it('reveals a support’s settings under its row when it is switched on', () => {
-    const { controlsRoot, container } = setup();
-    mountFlat({ controlsRoot, container, getSettings: () => ({ tts: { enabled: false } }) });
+    const { container, find } = setup();
+    mountFlat({ find, container, getSettings: () => ({ tts: { enabled: false } }) });
     expect(container.querySelector('[data-settings-for="tts"]')).toBeNull();
 
     const flatSwitch = container.querySelector('#flat-tts');
@@ -219,9 +228,9 @@ describe('mountFlat', () => {
   });
 
   it('updates a support that was waiting on the one just switched', () => {
-    const { controlsRoot, container } = setup();
+    const { container, find } = setup();
     mountFlat({
-      controlsRoot,
+      find,
       container,
       getSettings: () => ({ tts: { enabled: false, highlightEnabled: true } }),
     });
@@ -237,10 +246,169 @@ describe('mountFlat', () => {
   });
 
   it('gives the container back on destroy, leaving the popup untouched', () => {
-    const { controlsRoot, container } = setup();
-    const flat = mountFlat({ controlsRoot, container, getSettings: () => ({}) });
+    const { controlsRoot, container, find } = setup();
+    const flat = mountFlat({ find, container, getSettings: () => ({}) });
     flat.destroy();
     expect(container.textContent).toBe('');
     expect(controlsRoot.querySelector('#tts-enabled')).not.toBeNull();
+  });
+});
+
+describe('createControlFinder', () => {
+  it('reaches a control that lives outside the accordion sections', () => {
+    // Show Text Stats sits in `.text-stats-bar`, a sibling of `<main>`. A resolver scoped to the
+    // accordion would return null here, and Flat would draw a row that reports nothing and does
+    // nothing — a dead control that lies about its state.
+    const { find } = setup();
+    expect(find('[id="main-text-stats-toggle"]')).not.toBeNull();
+  });
+
+  it('never resolves into Flat’s own markup', () => {
+    // Flat's rendered sub-controls carry the SAME ids as the accordion's and sit earlier in the
+    // document. Resolving one of those would make Flat proxy to itself: the real handler never
+    // runs, nothing is saved, and the control still appears to move.
+    const { controlsRoot, container, find } = setup();
+    const decoy = document.createElement('input');
+    decoy.type = 'checkbox';
+    decoy.id = 'tts-enabled';
+    container.appendChild(decoy);
+
+    const found = find('[id="tts-enabled"]');
+    expect(found).toBe(controlsRoot.querySelector('#tts-enabled'));
+    expect(container.contains(found)).toBe(false);
+  });
+
+  it('works before Flat has a root to exclude', () => {
+    document.body.innerHTML = POPUP_HTML.slice(POPUP_HTML.indexOf('<div class="popup-container">'));
+    const popup = document.querySelector('.popup-container');
+    const find = createControlFinder({ root: popup, exclude: '#flat-root' });
+    expect(find('[id="tts-enabled"]')).not.toBeNull();
+  });
+
+  it('answers null rather than throwing when nothing matches', () => {
+    const { find } = setup();
+    expect(find('[id="no-such-control"]')).toBeNull();
+  });
+});
+
+describe('Show Text Stats, the support outside every section', () => {
+  it('reads its true state from the bar’s switch', () => {
+    const { controlsRoot, container, find } = setup();
+    document.querySelector('#main-text-stats-toggle').checked = true;
+
+    mountFlat({ find, container, getSettings: () => ({}) });
+
+    expect(container.querySelector('#flat-text-stats').checked).toBe(true);
+    expect(controlsRoot.querySelector('#main-text-stats-toggle')).toBeNull();
+  });
+
+  it('flips the bar’s switch and tells its handler', () => {
+    const { container, find } = setup();
+    const real = document.querySelector('#main-text-stats-toggle');
+    const heard = [];
+    real.addEventListener('change', () => heard.push(real.checked));
+
+    mountFlat({ find, container, getSettings: () => ({}) });
+    const flatSwitch = container.querySelector('#flat-text-stats');
+    flatSwitch.checked = true;
+    flatSwitch.dispatchEvent(new Event('change'));
+
+    expect(real.checked).toBe(true);
+    expect(heard).toEqual([true]);
+  });
+});
+
+describe('proxying while Flat is drawing controls of its own', () => {
+  it('drives the accordion’s slider, not the copy Flat drew', () => {
+    const { controlsRoot, container, find } = setup();
+    controlsRoot.querySelector('#tts-enabled').checked = true;
+    mountFlat({ find, container, getSettings: () => ({ tts: { enabled: true } }) });
+
+    const flatSlider = container.querySelector('[data-settings-for="tts"] #flat-rate-slider');
+    expect(flatSlider).not.toBeNull();
+
+    const real = controlsRoot.querySelector('#rate-slider');
+    const heard = [];
+    real.addEventListener('input', () => heard.push(real.value));
+
+    flatSlider.value = '1.6';
+    flatSlider.dispatchEvent(new Event('input'));
+
+    expect(real.value).toBe('1.6');
+    expect(heard).toEqual(['1.6']);
+  });
+});
+
+describe('the ids Flat draws', () => {
+  /** Switch several supports on so Flat draws their sub-controls, not just their rows. */
+  function mountWithSettingsShowing() {
+    const parts = setup();
+    ['tts-enabled', 'word-by-word-enabled', 'focus-mode-enabled', 'stt-enabled'].forEach(id => {
+      parts.controlsRoot.querySelector(`#${id}`).checked = true;
+    });
+    mountFlat({
+      find: parts.find,
+      container: parts.container,
+      getSettings: () => ({
+        tts: { enabled: true, wordByWordEnabled: true },
+        stt: { enabled: true },
+        focusMode: { enabled: true },
+      }),
+    });
+    return parts;
+  }
+
+  it('never repeats an id the popup already uses', () => {
+    // Flat draws a second copy of controls the accordion still owns. If the copies carry the
+    // accordion's ids, the document has duplicate ids: invalid markup, an ambiguous `for`/`id`
+    // association for a screen reader, and `getElementById` answering with Flat's copy because
+    // Flat is drawn first.
+    mountWithSettingsShowing();
+
+    const seen = new Set();
+    const repeated = [];
+    document.querySelectorAll('[id]').forEach(node => {
+      if (seen.has(node.id)) {
+        repeated.push(node.id);
+      } else {
+        seen.add(node.id);
+      }
+    });
+
+    expect(repeated).toEqual([]);
+  });
+
+  it('points its own label at its own control, and leaves the accordion’s pointing at the accordion’s', () => {
+    const { controlsRoot, container } = mountWithSettingsShowing();
+
+    const flatLabel = container.querySelector('[data-settings-for="focus-mode"] label[for]');
+    expect(flatLabel).not.toBeNull();
+    const flatTarget = document.getElementById(flatLabel.getAttribute('for'));
+    expect(flatTarget).not.toBeNull();
+    expect(container.contains(flatTarget)).toBe(true);
+
+    const realLabel = controlsRoot.querySelector('label[for="focus-mode-width"]');
+    expect(realLabel).not.toBeNull();
+    const realTarget = document.getElementById(realLabel.getAttribute('for'));
+    expect(controlsRoot.contains(realTarget)).toBe(true);
+  });
+
+  it('keeps its radio groups out of the accordion’s', () => {
+    // Radios sharing a `name` are one group. Were Flat's copies to join the accordion's group,
+    // choosing an option in Flat would silently unchoose the accordion's — and the accordion's
+    // radio is the one the proxy sets and the one Flat reads its value back from.
+    const { controlsRoot, container } = mountWithSettingsShowing();
+
+    const real = controlsRoot.querySelector('#whm-boundary');
+    real.checked = true;
+
+    const flatRadio = container.querySelector(
+      '[data-settings-for="word-by-word"] input[type="radio"]'
+    );
+    expect(flatRadio).not.toBeNull();
+    expect(flatRadio.name).not.toBe(real.name);
+
+    flatRadio.checked = true;
+    expect(real.checked).toBe(true);
   });
 });

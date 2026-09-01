@@ -1,10 +1,10 @@
 /**
- * Shared focus-trap helper for citation dialogs.
+ * Shared focus-trap helper for modal dialogs.
  *
  * WCAG 2.2 SC 2.1.2 (No Keyboard Trap) + 2.4.3 (Focus Order): a modal dialog must keep Tab
  * focus within itself and restore focus to the triggering element on close. None of the
- * citation dialogs (edit modal, bibliography manager, project manager, source-evaluator) did
- * this. This helper is local to the citations feature (does not touch global utils).
+ * dialogs did this. Grown out of the citations feature into a shared utility once the OCR and
+ * annotation modals needed the same guarantee — one implementation, no per-feature copies.
  *
  * Usage:
  *   const release = trapFocus(modalEl, { onEscape: () => close() });

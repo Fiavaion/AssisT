@@ -1109,6 +1109,7 @@ function highlightMenu_init() {
     show: highlightMenu_show,
     hide: highlightMenu_hide,
     settings: highlightMenu_settings,
+    cleanup: highlightMenu_cleanup,
   };
 
   console.log('[HighlightMenu] Feature initialized');
@@ -1127,15 +1128,4 @@ function highlightMenu_cleanup() {
 // Auto-initialize when script loads
 if (typeof window !== 'undefined') {
   highlightMenu_init();
-}
-
-// Export for testing
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {
-    highlightMenu_init,
-    highlightMenu_cleanup,
-    highlightMenu_show,
-    highlightMenu_hide,
-    highlightMenu_handleSelection,
-  };
 }
