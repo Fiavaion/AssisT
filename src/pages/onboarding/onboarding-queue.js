@@ -161,9 +161,7 @@ export function buildQueue(selectedTrackIds) {
  * @returns {Step[]}
  */
 export function markDone(queue, trackId) {
-  return queue.map(step =>
-    step.trackId === trackId ? { ...step, status: 'done' } : { ...step }
-  );
+  return queue.map(step => (step.trackId === trackId ? { ...step, status: 'done' } : { ...step }));
 }
 
 /**

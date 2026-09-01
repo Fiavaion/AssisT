@@ -190,9 +190,7 @@ export function createCitationStore() {
   async function deleteProject(id) {
     const key = String(id);
     const project = state.projects.find(p => String(p.id) === key) || null;
-    const citationIds = state.citations
-      .filter(c => String(c.projectId) === key)
-      .map(c => c.id);
+    const citationIds = state.citations.filter(c => String(c.projectId) === key).map(c => c.id);
 
     const { unfiled } = (await ProjectStorage.delete(id)) || { unfiled: 0 };
 

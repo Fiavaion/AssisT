@@ -440,9 +440,7 @@ async function main() {
       await store.assignToProject(citation.id, projectId);
       const project = store.getState().projects.find(p => String(p.id) === String(projectId));
       showInfoTray({
-        message: project
-          ? `Filed in “${project.name}”`
-          : 'Moved back to your library.',
+        message: project ? `Filed in “${project.name}”` : 'Moved back to your library.',
         duration: 3000,
       });
     },

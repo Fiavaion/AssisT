@@ -164,14 +164,7 @@ export function proxyAction(find, action) {
  *   popup theme control shown in Flat's bar; omitted, no control is drawn
  * @returns {{refresh:()=>void, destroy:()=>void, model:Object}}
  */
-export function mountFlat({
-  container,
-  find,
-  getSettings,
-  getAiMode,
-  optionsFor,
-  theme,
-} = {}) {
+export function mountFlat({ container, find, getSettings, getAiMode, optionsFor, theme } = {}) {
   const read = () => {
     const settings = (getSettings && getSettings()) || {};
     return {
@@ -225,8 +218,7 @@ export function mountFlat({
           .map(option => option.value);
       }
       if (control.type === 'radio') {
-        const chosen =
-          (control.group && find(`input[name="${control.group}"]:checked`)) || null;
+        const chosen = (control.group && find(`input[name="${control.group}"]:checked`)) || null;
         return chosen ? chosen.value : control.default;
       }
       return element.value;

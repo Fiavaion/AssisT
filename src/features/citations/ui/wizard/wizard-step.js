@@ -41,7 +41,14 @@ function readValue(field, control) {
   if (field.type === 'tags') {
     // Commas are how people already write a list, so that is what the box accepts. Blanks and
     // repeats are dropped rather than stored: a tag with no name filters nothing.
-    return [...new Set(control.value.split(',').map(tag => tag.trim()).filter(Boolean))];
+    return [
+      ...new Set(
+        control.value
+          .split(',')
+          .map(tag => tag.trim())
+          .filter(Boolean)
+      ),
+    ];
   }
   return control.value;
 }

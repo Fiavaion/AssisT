@@ -15,12 +15,7 @@ import { WhisperEngine } from './whisper-engine.js';
 import { AzureEngine } from './azure-engine.js';
 
 // Base classes and types
-export {
-  BaseSTTEngine,
-  EngineStatus,
-  EngineType,
-  RecognitionResult,
-} from './base-engine.js';
+export { BaseSTTEngine, EngineStatus, EngineType, RecognitionResult } from './base-engine.js';
 
 // Engine manager
 export { EngineManager } from './engine-manager.js';

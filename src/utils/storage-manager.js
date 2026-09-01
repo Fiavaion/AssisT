@@ -284,5 +284,4 @@ export class StorageManager {
       throw error;
     }
   }
-
 }

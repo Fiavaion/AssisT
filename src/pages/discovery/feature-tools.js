@@ -210,7 +210,9 @@ export function mappingProblems({ map = QUIZ_TOOL_MAP, featureKeys = [], presetK
       if (!control) {
         problems.push(`${settingKey}: ${entry.tool} has no control ${entry.control}`);
       } else if (control.type !== 'switch') {
-        problems.push(`${settingKey}: ${entry.control} is a ${control.type}, not something to switch on`);
+        problems.push(
+          `${settingKey}: ${entry.control} is a ${control.type}, not something to switch on`
+        );
       }
       return;
     }

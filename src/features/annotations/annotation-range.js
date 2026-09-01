@@ -69,11 +69,10 @@ function readSurface(element) {
       } else {
         const paint = parseCssColor(style.backgroundColor);
         if (paint && paint.a >= 1) {
-          backdrop = layers.reduceRight((base, layer) => compositeOver(layer, base), [
-            paint.r,
-            paint.g,
-            paint.b,
-          ]);
+          backdrop = layers.reduceRight(
+            (base, layer) => compositeOver(layer, base),
+            [paint.r, paint.g, paint.b]
+          );
           resolvedBackdrop = true;
         } else if (paint && paint.a > 0) {
           layers.push(paint);

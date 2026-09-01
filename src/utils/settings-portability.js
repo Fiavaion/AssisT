@@ -304,7 +304,10 @@ export function parseSettingsFile(text) {
 
   const version = parsed.schemaVersion;
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
-    return refuse('unreadable-version', "That settings file does not say which version it is, so it can't be used.");
+    return refuse(
+      'unreadable-version',
+      "That settings file does not say which version it is, so it can't be used."
+    );
   }
   if (version > SCHEMA_VERSION) {
     return refuse(
@@ -421,7 +424,10 @@ export async function importSettingsFromText(text) {
   try {
     current = await chrome.storage.local.get(EXPORTED_KEYS);
   } catch {
-    return refuse('read-failed', 'Your current settings could not be read, so nothing was changed.');
+    return refuse(
+      'read-failed',
+      'Your current settings could not be read, so nothing was changed.'
+    );
   }
 
   // parseSettingsFile has already established the file holds at least one allowlisted key, and

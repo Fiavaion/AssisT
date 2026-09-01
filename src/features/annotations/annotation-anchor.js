@@ -382,7 +382,11 @@ function rangeForIndices(map, startIndex, endIndex) {
  */
 function commonSuffixLength(a, b) {
   let count = 0;
-  while (count < a.length && count < b.length && a[a.length - 1 - count] === b[b.length - 1 - count]) {
+  while (
+    count < a.length &&
+    count < b.length &&
+    a[a.length - 1 - count] === b[b.length - 1 - count]
+  ) {
     count++;
   }
   return count;
@@ -728,8 +732,7 @@ export function describeRange(range, root = defaultRoot()) {
  */
 function describeLegacyPosition(range, start, end) {
   const ancestor = range.commonAncestorContainer;
-  const container =
-    ancestor.nodeType === Node.TEXT_NODE ? ancestor.parentElement : ancestor;
+  const container = ancestor.nodeType === Node.TEXT_NODE ? ancestor.parentElement : ancestor;
 
   let startOffset = 0;
   let endOffset = 0;
