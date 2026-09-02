@@ -55,6 +55,7 @@ export const QUESTIONS = [
       tts: 3,
       readingMode: 2,
       readingGuide: 2,
+      readingProgress: 2,
       dyslexiaFont: 1,
     },
   },
@@ -108,7 +109,7 @@ export const QUESTIONS = [
       stt: 3,
       autoPunctuation: 2,
       voiceCommands: 1,
-      vocabulary: 1,
+      vocabulary: 3,
     },
   },
   {
@@ -161,7 +162,7 @@ export const QUESTIONS = [
       focusMode: 3,
       reducedMotion: 2,
       pomodoro: 2,
-      mediaControl: 1,
+      mediaControl: 2,
     },
   },
   {
@@ -265,7 +266,7 @@ export const QUESTIONS = [
     featureMapping: {
       annotations: 3,
       citations: 2,
-      textStats: 1,
+      textStats: 2,
       highlightMenu: 2,
     },
   },
