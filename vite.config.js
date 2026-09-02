@@ -62,6 +62,22 @@ export default defineConfig({
     // Minify in production to reduce bundle size
     minify: !isDev,
 
+    // Module preloading is OFF, and must stay off.
+    //
+    // Vite's preload helper resolves a chunk's dependencies against `base` ('/') and appends
+    // <link rel="modulepreload"> tags to `document.head`. In an extension page that is harmless —
+    // '/assets/x.js' resolves against chrome-extension://<id>/. In a CONTENT SCRIPT the document is
+    // the visited website, so every one of those links fired a request at the student's page origin
+    // (https://www.rte.ie/assets/x.js) and 404'd, while the real dynamic import — a specifier
+    // relative to import.meta.url — loaded correctly from the extension. Two requests per chunk,
+    // one of them wrong, on every page the extension runs on.
+    //
+    // Preloading buys nothing here anyway: chunks are read from local disk, not over a network.
+    // With it off Vite emits no dependency lists, so the helper never appends a link, and
+    // code-splitting is untouched — every lazy import() stays lazy.
+    // Guarded by tests/unit/bundle/content-script-chunks.test.js.
+    modulePreload: false,
+
     rollupOptions: {
       // CRXJS reads entry points from manifest.json.
       // Additional HTML pages (not in manifest fields) are listed here so
