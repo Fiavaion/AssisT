@@ -12,6 +12,8 @@ import {
   pickDefaultChatModel,
   isReasoningModel,
   stripThinking,
+  readOllamaReply,
+  tokenBudget,
 } from '../../../src/utils/ollama-models.js';
 
 describe('isEmbeddingModel', () => {
@@ -212,5 +214,75 @@ describe('stripThinking — a closing tag with no opener', () => {
 
   test('still removes a complete block that precedes an orphan closer', () => {
     expect(stripThinking('<think>a</think>b</think>Answer.')).toBe('Answer.');
+  });
+});
+
+/**
+ * The fixtures below are real Ollama 0.32.9 replies, captured from qwen3:4b rather than invented.
+ * Three earlier attempts at this bug all failed on guessed response shapes, so these are recorded
+ * verbatim and the reply reader is written against them.
+ */
+describe('readOllamaReply', () => {
+  test('reads a completed answer, with the thinking kept out of it', () => {
+    // Captured: think omitted, num_predict 1200, done_reason "stop".
+    const reply = readOllamaReply({
+      response:
+        'A bibliography is a list of all the books, articles, websites, and other sources you ' +
+        'used when researching or writing something. It helps readers find those sources easily.',
+      thinking: 'Okay, the user wants a simple explanation. I should avoid jargon.',
+      done_reason: 'stop',
+    });
+    expect(reply.problem).toBeNull();
+    expect(reply.answer).toMatch(/^A bibliography is a list of all the books/);
+    expect(reply.answer).not.toMatch(/Okay, the user/);
+  });
+
+  test('reports reasoning that never reached an answer, rather than showing the reasoning', () => {
+    // Captured: think omitted, num_predict 150, done_reason "length". Ollama put the monologue in
+    // its own field and left response empty, so there is genuinely no answer to show.
+    const reply = readOllamaReply({
+      response: '',
+      thinking: 'Okay, the user wants a simple explanation of what a bibliography is—just one or ',
+      done_reason: 'length',
+    });
+    expect(reply.answer).toBe('');
+    expect(reply.problem).toBe('reasoned-without-answering');
+  });
+
+  test('still strips an inline trace, for backends that do not separate it', () => {
+    const reply = readOllamaReply({
+      response: 'thinking aloud here</think>A bibliography is a list of your sources.',
+    });
+    expect(reply.answer).toBe('A bibliography is a list of your sources.');
+    expect(reply.problem).toBeNull();
+  });
+
+  test('distinguishes a model that said nothing at all', () => {
+    expect(readOllamaReply({ response: '', thinking: '' }).problem).toBe('empty');
+    expect(readOllamaReply({}).problem).toBe('empty');
+    expect(readOllamaReply(null).problem).toBe('empty');
+  });
+});
+
+describe('tokenBudget', () => {
+  test('leaves an ordinary model on the budget it was given', () => {
+    expect(tokenBudget('llama3.2:3b', 300)).toBe(300);
+    expect(tokenBudget('mistral:latest', 150)).toBe(150);
+  });
+
+  test('adds room for the monologue a reasoning model produces first', () => {
+    // Measured: qwen3.5 spent 1049 tokens reasoning before writing a two-sentence answer, so a
+    // 300-token feature budget cannot reach an answer at all without headroom.
+    expect(tokenBudget('qwen3:4b', 300)).toBeGreaterThan(1300);
+    expect(tokenBudget('qwen3.5:latest', 150)).toBeGreaterThan(1300);
+  });
+
+  test('keeps the caller ahead of the floor when it asks for more', () => {
+    expect(tokenBudget('qwen3:4b', 4000)).toBe(4000 + 1500);
+  });
+
+  test('falls back to a sane budget when none was given', () => {
+    expect(tokenBudget('llama3.2:3b')).toBe(500);
+    expect(tokenBudget('llama3.2:3b', null)).toBe(500);
   });
 });

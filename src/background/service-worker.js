@@ -9,7 +9,7 @@ import { StorageManager } from '../utils/storage-manager.js';
 import { MessageRouter } from '../utils/message-router.js';
 import { sanitizeError } from '../utils/sanitize-error.js';
 import { getOllamaBaseUrl } from '../utils/ollama-url.js';
-import { isReasoningModel, stripThinking } from '../utils/ollama-models.js';
+import { readOllamaReply, tokenBudget } from '../utils/ollama-models.js';
 import { isNewExperienceEnabled } from '../features/new-experience/new-experience.js';
 import { checkGeminiAvailability, generateText as geminiGenerateText } from '../ai/nano-client.js';
 
@@ -1936,23 +1936,20 @@ async function ollamaGenerate(prompt, options = {}) {
         stream: false,
         // format:'json' forces Ollama to emit JSON-only output at the inference level
         ...(options.format ? { format: options.format } : {}),
-        // Reasoning models (qwen3, deepseek-r1, qwq and kin) write a long hidden monologue before
-        // they answer, and that monologue is spent from the same num_predict budget. Under the
-        // budgets these features use, the whole allowance goes on thinking and Ollama returns
-        // done_reason "length" with an EMPTY response — measured: qwen3:4b yields nothing at 150,
-        // nothing at 600, and only answers at 1000. Every local AI feature therefore came back
-        // blank for anyone on a reasoning model, which includes the model this extension itself
-        // prefers by default. Asking the model not to think is both the fix and the faster path:
-        // the same 150-token budget then returns a real answer in about two seconds.
-        // Ollama ignores an unknown top-level field, so this is safe on versions that predate it.
-        ...(isReasoningModel(model) ? { think: false } : {}),
+        // NOTE: do not send `think: false` here. It does not stop a reasoning model reasoning; it
+        // stops Ollama SEPARATING the reasoning, and the monologue then arrives inside `response`
+        // with no tags on it, where nothing can tell it apart from an answer. Measured on 0.32.9
+        // against qwen3:4b. Left to itself Ollama puts the trace in its own `thinking` field and
+        // `response` holds the answer alone, which is what readOllamaReply below relies on.
         options: {
           // Core optimization: reduced context window for speed
           num_ctx: options.num_ctx ?? profile.num_ctx,
           // Model-specific temperature (can be overridden)
           temperature: options.temperature ?? profile.temperature,
           // Token prediction limit
-          num_predict: options.maxTokens ?? 500,
+          // A reasoning model spends its allowance on the monologue first, so a feature asking for
+          // 300 tokens gets cut off before the answer starts. tokenBudget adds that headroom.
+          num_predict: tokenBudget(model, options.maxTokens),
           // Additional optimizations from profile
           top_p: profile.top_p,
           top_k: profile.top_k,
@@ -1977,11 +1974,22 @@ async function ollamaGenerate(prompt, options = {}) {
   const data = await response.json();
   console.log(`[LLM Bridge] Response received, length: ${data.response?.length || 0} chars`);
 
-  // A reasoning model narrates before it answers, in this same body. Take the monologue off FIRST,
-  // for every caller and both output shapes, because everything below this line treats what it has
-  // as the model's answer. Sending think:false asks the model not to narrate at all, but Ollama
-  // versions that predate that field ignore it, so this is the guarantee and that is the optimisation.
-  const answer = stripThinking(data.response);
+  // Separate the answer from any reasoning ONCE, for every caller and both output shapes, because
+  // everything past this line treats what it holds as the model's answer.
+  const { answer, problem } = readOllamaReply(data);
+
+  if (problem) {
+    // Two different failures, and telling them apart is the difference between a student retrying
+    // forever and a student changing the one setting that would have fixed it.
+    if (problem === 'reasoned-without-answering') {
+      console.warn(`[LLM Bridge] ${model} reasoned past its budget without answering`);
+      throw new Error(
+        'This model spent its whole reply thinking and never reached an answer. Allow it more room, or choose a model that answers directly.'
+      );
+    }
+    console.warn('[LLM Bridge] Ollama returned empty response');
+    throw new Error('Model produced no output - prompt may be unclear or model may be overloaded');
+  }
 
   // Parse JSON if requested
   if (options.format === 'json') {
@@ -1994,19 +2002,6 @@ async function ollamaGenerate(prompt, options = {}) {
     } catch {
       return { raw: answer, parseError: true };
     }
-  }
-
-  if (!answer) {
-    // Two different failures, and telling them apart is the difference between a student retrying
-    // forever and a student changing the one setting that would fix it.
-    if (data.response && data.response.trim()) {
-      console.warn('[LLM Bridge] Ollama returned reasoning only, no answer');
-      throw new Error(
-        'This model used its whole reply thinking and never got to an answer. Allow it more room, or choose a model that answers directly.'
-      );
-    }
-    console.warn('[LLM Bridge] Ollama returned empty response');
-    throw new Error('Model produced no output - prompt may be unclear or model may be overloaded');
   }
 
   return answer;

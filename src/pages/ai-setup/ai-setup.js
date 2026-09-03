@@ -1048,13 +1048,15 @@ function runAITest() {
       });
     }, timeoutMs);
 
-    // A reasoning model spends most of its budget narrating before it answers, and the narration is
-    // drawn from this same allowance: measured against qwen3, 150 tokens is consumed entirely by
-    // thinking and the reply is cut off before a single word of the answer. Give those models room
-    // to get through it; 150 stays right for a model that answers directly.
-    const testOptions = { feature: 'summarization', maxTokens: reasoning ? 1200 : 150 };
-    if (state.cloudModel) {
+    // The worker widens this for a reasoning model, which needs room to narrate before it answers.
+    const testOptions = { feature: 'summarization', maxTokens: 150 };
+    if (mode === 'cloud' && state.cloudModel) {
       testOptions.model = state.cloudModel;
+    } else if (mode === 'local' && modelKey) {
+      // Test the model the student actually chose. Without this the request falls back to the
+      // worker's tier default, so the timeout was calculated for one model while another answered,
+      // and picking a different model in the dropdown changed nothing about what was tested.
+      testOptions.model = ollamaModelEl.value;
     }
     chrome.runtime.sendMessage({ action, prompt: TEST_PROMPT, options: testOptions }, response => {
       clearTimeout(timer);

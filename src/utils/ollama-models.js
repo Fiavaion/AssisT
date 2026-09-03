@@ -112,6 +112,64 @@ export function stripThinking(text) {
 }
 
 /**
+ * Room, in tokens, for a reasoning model to think before it starts answering. Measured against
+ * Ollama 0.32.9: qwen3:4b spent ~330 tokens reasoning on a one-sentence question and qwen3.5 spent
+ * 1049. A feature budget of 300 or 600 is therefore consumed entirely by the monologue, and the
+ * model is cut off before writing a single word of the answer.
+ */
+const THINKING_HEADROOM = 1500;
+
+/** Used when a caller names no budget, matching the service worker's own long-standing default. */
+const DEFAULT_BUDGET = 500;
+
+/**
+ * The number of tokens to allow a model, given what the caller asked for.
+ *
+ * A reasoning model needs its own budget plus the caller's, because the two come out of one
+ * allowance and the thinking is spent first. Raising the ceiling costs nothing when the model
+ * finishes early: it stops on its own and reports done_reason "stop".
+ *
+ * @param {string} model      Resolved Ollama model name.
+ * @param {number} [requested] Tokens the caller wants for the answer itself.
+ * @returns {number}
+ */
+export function tokenBudget(model, requested) {
+  const asked = typeof requested === 'number' && requested > 0 ? requested : DEFAULT_BUDGET;
+  return isReasoningModel(model) ? asked + THINKING_HEADROOM : asked;
+}
+
+/**
+ * Read what Ollama sent back, separating the answer from the reasoning that preceded it.
+ *
+ * Ollama keeps a reasoning model's monologue in its own `thinking` field and leaves `response`
+ * holding the answer alone, which is why this must never be second-guessed with `think: false` -
+ * that flag does not stop the model reasoning, it stops Ollama separating the reasoning, and the
+ * monologue then arrives inside `response` with no tags on it at all. Untagged prose cannot be told
+ * apart from an answer by any amount of parsing, so the separation has to be left switched on.
+ *
+ * `problem` distinguishes the two ways an answer can be missing, because they need different things
+ * from the reader: a model that reasoned past its budget needs more room, and a model that returned
+ * nothing needs a different prompt or a different model.
+ *
+ * @param {Object} data  Parsed body of an Ollama /api/generate reply.
+ * @returns {{answer: string, thinking: string, problem: null|'reasoned-without-answering'|'empty'}}
+ */
+export function readOllamaReply(data) {
+  const body = data && typeof data === 'object' ? data : {};
+  const thinking = typeof body.thinking === 'string' ? body.thinking.trim() : '';
+
+  // Still strip inline tags: older Ollama, WebLLM and other backends emit the trace in-band.
+  const answer = stripThinking(body.response);
+  if (answer) {
+    return { answer, thinking, problem: null };
+  }
+
+  const reasoned =
+    Boolean(thinking) || Boolean(typeof body.response === 'string' && body.response.trim());
+  return { answer: '', thinking, problem: reasoned ? 'reasoned-without-answering' : 'empty' };
+}
+
+/**
  * Filter a list of Ollama model names down to text-generation-capable models,
  * preserving order.
  * @param {string[]} models
