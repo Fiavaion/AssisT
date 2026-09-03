@@ -96,6 +96,13 @@ export default defineConfig({
         // ship as raw source beside it. Opened in its own tab (chrome.tabs.create), so its
         // web_accessible_resources entry is unaffected either way.
         discovery: 'src/pages/discovery/discovery.html',
+        // AI setup wizard. Shipped as raw copied source until now, which meant its imports had to
+        // exist as raw files beside it — and `src/utils/ollama-models.js` never did, because
+        // web_accessible_resources names `src/utils/event-handlers.js` file by file rather than the
+        // directory. The import 404'd, ai-setup.js never finished loading, and every button on the
+        // first screen a new install shows did nothing. Bundling resolves its imports at build time,
+        // which fixes it without widening web_accessible_resources.
+        'ai-setup': 'src/pages/ai-setup/ai-setup.html',
         // How-to guide for the citation manager, reached from the popup once Citations is on.
         // Bundled so it can import src/utils; opened in its own tab, so no web_accessible_resources
         // entry is involved.
