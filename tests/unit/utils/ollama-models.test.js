@@ -11,6 +11,7 @@ import {
   filterChatModels,
   pickDefaultChatModel,
   isReasoningModel,
+  stripThinking,
 } from '../../../src/utils/ollama-models.js';
 
 describe('isEmbeddingModel', () => {
@@ -130,5 +131,51 @@ describe('pickDefaultChatModel', () => {
   test('honours an explicit preferred override', () => {
     const models = ['llama3.2:3b', 'mistral:7b-instruct'];
     expect(pickDefaultChatModel(models, 'mistral')).toBe('mistral:7b-instruct');
+  });
+});
+
+describe('stripThinking', () => {
+  test('removes a closed think block and keeps the answer', () => {
+    const out = stripThinking('<think>Let me consider this.</think>A bibliography is a list of sources.');
+    expect(out).toBe('A bibliography is a list of sources.');
+  });
+
+  test('removes a think block that never closed, which is what truncation produces', () => {
+    // The budget runs out mid-monologue, so no closing tag is ever emitted. This is the case that
+    // reached a user: the whole reasoning trace was shown as if it were the answer.
+    const out = stripThinking('<think>Okay, the user wants me to explain what a bibliography is. Wait,');
+    expect(out).toBe('');
+  });
+
+  test('drops a trailing unclosed block but keeps text that came before it', () => {
+    const out = stripThinking('A bibliography lists your sources.<think>Should I add more detail');
+    expect(out).toBe('A bibliography lists your sources.');
+  });
+
+  test('removes several blocks in one response', () => {
+    const out = stripThinking('<think>first</think>Answer one.<think>second</think> Answer two.');
+    expect(out).toBe('Answer one. Answer two.');
+  });
+
+  test('handles the <thinking> spelling and mixed case', () => {
+    expect(stripThinking('<thinking>hmm</thinking>Done.')).toBe('Done.');
+    expect(stripThinking('<THINK>hmm</THINK>Done.')).toBe('Done.');
+  });
+
+  test('leaves ordinary text untouched', () => {
+    const plain = 'A bibliography is a list of the sources you used.';
+    expect(stripThinking(plain)).toBe(plain);
+  });
+
+  test('does not eat text that merely mentions thinking', () => {
+    const plain = 'Critical thinking matters when you think about sources.';
+    expect(stripThinking(plain)).toBe(plain);
+  });
+
+  test('returns an empty string for empty or non-string input', () => {
+    expect(stripThinking('')).toBe('');
+    expect(stripThinking(null)).toBe('');
+    expect(stripThinking(undefined)).toBe('');
+    expect(stripThinking(42)).toBe('');
   });
 });

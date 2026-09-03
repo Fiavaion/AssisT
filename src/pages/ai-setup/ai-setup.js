@@ -1008,6 +1008,12 @@ function runAITest() {
     // Large quantised or full-precision models need significantly longer first-token latency.
     const ollamaModelEl = document.getElementById('ollama-model-select');
     const modelKey = (ollamaModelEl?.value || '').toLowerCase();
+
+    // Reasoning models think before answering, and both the time they take and the room they need
+    // follow from that rather than from their size, so the same fact sets the timeout and the token
+    // budget below.
+    const reasoning = isReasoningModel(modelKey);
+
     const timeoutMs = (() => {
       // How long the model is likely to take is two separate questions, so answer both and take
       // whichever is longer.
@@ -1026,13 +1032,11 @@ function runAITest() {
         return 30_000;
       })();
 
-      // Reasoning sets its own floor, independent of size. These models think before answering,
-      // emitting a long hidden monologue first, so their latency is governed by how much they
-      // choose to reason rather than by parameter count — a 4b reasoning model routinely takes
-      // longer than a 9b ordinary one. Judging them on size alone failed the setup test against a
-      // model that was answering perfectly well, which reads to a student as "the AI is broken".
-      const reasoning = isReasoningModel(modelKey);
-
+      // Reasoning sets its own floor, independent of size: latency is governed by how much the
+      // model chooses to reason rather than by parameter count, so a 4b reasoning model routinely
+      // takes longer than a 9b ordinary one. Judging them on size alone failed the setup test
+      // against a model that was answering perfectly well, which reads to a student as "the AI is
+      // broken".
       return reasoning ? Math.max(bySize, 120_000) : bySize;
     })();
 
@@ -1044,7 +1048,11 @@ function runAITest() {
       });
     }, timeoutMs);
 
-    const testOptions = { feature: 'summarization', maxTokens: 150 };
+    // A reasoning model spends most of its budget narrating before it answers, and the narration is
+    // drawn from this same allowance: measured against qwen3, 150 tokens is consumed entirely by
+    // thinking and the reply is cut off before a single word of the answer. Give those models room
+    // to get through it; 150 stays right for a model that answers directly.
+    const testOptions = { feature: 'summarization', maxTokens: reasoning ? 1200 : 150 };
     if (state.cloudModel) {
       testOptions.model = state.cloudModel;
     }

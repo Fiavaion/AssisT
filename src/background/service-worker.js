@@ -9,7 +9,7 @@ import { StorageManager } from '../utils/storage-manager.js';
 import { MessageRouter } from '../utils/message-router.js';
 import { sanitizeError } from '../utils/sanitize-error.js';
 import { getOllamaBaseUrl } from '../utils/ollama-url.js';
-import { isReasoningModel } from '../utils/ollama-models.js';
+import { isReasoningModel, stripThinking } from '../utils/ollama-models.js';
 import { isNewExperienceEnabled } from '../features/new-experience/new-experience.js';
 import { checkGeminiAvailability, generateText as geminiGenerateText } from '../ai/nano-client.js';
 
@@ -1977,28 +1977,39 @@ async function ollamaGenerate(prompt, options = {}) {
   const data = await response.json();
   console.log(`[LLM Bridge] Response received, length: ${data.response?.length || 0} chars`);
 
+  // A reasoning model narrates before it answers, in this same body. Take the monologue off FIRST,
+  // for every caller and both output shapes, because everything below this line treats what it has
+  // as the model's answer. Sending think:false asks the model not to narrate at all, but Ollama
+  // versions that predate that field ignore it, so this is the guarantee and that is the optimisation.
+  const answer = stripThinking(data.response);
+
   // Parse JSON if requested
   if (options.format === 'json') {
     try {
-      // Strip <think>...</think> blocks emitted by reasoning models (e.g. qwen3)
-      const raw = data.response.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-      const jsonMatch = raw.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
-      const jsonStr = jsonMatch ? jsonMatch[1] : raw;
+      const jsonMatch = answer.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
+      const jsonStr = jsonMatch ? jsonMatch[1] : answer;
       // Find JSON object in case there's any leading text remaining
       const jsonObjMatch = jsonStr.match(/\{[\s\S]*\}/);
       return JSON.parse(jsonObjMatch ? jsonObjMatch[0] : jsonStr.trim());
     } catch {
-      return { raw: data.response, parseError: true };
+      return { raw: answer, parseError: true };
     }
   }
 
-  // Validate response is not empty
-  if (!data.response || data.response.trim().length === 0) {
+  if (!answer) {
+    // Two different failures, and telling them apart is the difference between a student retrying
+    // forever and a student changing the one setting that would fix it.
+    if (data.response && data.response.trim()) {
+      console.warn('[LLM Bridge] Ollama returned reasoning only, no answer');
+      throw new Error(
+        'This model used its whole reply thinking and never got to an answer. Allow it more room, or choose a model that answers directly.'
+      );
+    }
     console.warn('[LLM Bridge] Ollama returned empty response');
     throw new Error('Model produced no output - prompt may be unclear or model may be overloaded');
   }
 
-  return data.response;
+  return answer;
 }
 
 /**

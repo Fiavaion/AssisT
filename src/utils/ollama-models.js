@@ -62,6 +62,38 @@ export function isReasoningModel(name) {
   return REASONING_FAMILIES.test(name);
 }
 
+/** A complete reasoning block, in either spelling these models use. */
+const THINK_BLOCK = /<(think|thinking)>[\s\S]*?<\/\1>/gi;
+
+/**
+ * An opener with no closer, i.e. everything from the last unclosed tag to the end. This is what a
+ * truncated reply looks like: the budget ran out mid-monologue, so the closing tag was never
+ * written and a block-only strip leaves the whole trace behind.
+ */
+const THINK_OPEN_TAIL = /<(think|thinking)>[\s\S]*$/i;
+
+/**
+ * Remove a reasoning model's monologue from a reply, leaving only the answer.
+ *
+ * These models narrate before answering and put that narration in the same response body, so
+ * anything that renders the body verbatim shows the reasoning as if it were the answer. Asking the
+ * model not to think (`think: false`) avoids it where the Ollama version supports that field, but
+ * older versions ignore it, so the text has to be handled correctly here regardless.
+ *
+ * Returns '' when the reply was nothing but thinking - the caller decides what to say about that,
+ * because "the model thought until it ran out of room" is a different problem from "the model
+ * returned nothing at all".
+ *
+ * @param {string} text  Raw `response` body from Ollama.
+ * @returns {string}  The answer, trimmed, or '' if there was none.
+ */
+export function stripThinking(text) {
+  if (!text || typeof text !== 'string') {
+    return '';
+  }
+  return text.replace(THINK_BLOCK, '').replace(THINK_OPEN_TAIL, '').trim();
+}
+
 /**
  * Filter a list of Ollama model names down to text-generation-capable models,
  * preserving order.
