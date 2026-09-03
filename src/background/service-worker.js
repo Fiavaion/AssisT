@@ -9,6 +9,7 @@ import { StorageManager } from '../utils/storage-manager.js';
 import { MessageRouter } from '../utils/message-router.js';
 import { sanitizeError } from '../utils/sanitize-error.js';
 import { getOllamaBaseUrl } from '../utils/ollama-url.js';
+import { isReasoningModel } from '../utils/ollama-models.js';
 import { isNewExperienceEnabled } from '../features/new-experience/new-experience.js';
 import { checkGeminiAvailability, generateText as geminiGenerateText } from '../ai/nano-client.js';
 
@@ -1935,6 +1936,16 @@ async function ollamaGenerate(prompt, options = {}) {
         stream: false,
         // format:'json' forces Ollama to emit JSON-only output at the inference level
         ...(options.format ? { format: options.format } : {}),
+        // Reasoning models (qwen3, deepseek-r1, qwq and kin) write a long hidden monologue before
+        // they answer, and that monologue is spent from the same num_predict budget. Under the
+        // budgets these features use, the whole allowance goes on thinking and Ollama returns
+        // done_reason "length" with an EMPTY response — measured: qwen3:4b yields nothing at 150,
+        // nothing at 600, and only answers at 1000. Every local AI feature therefore came back
+        // blank for anyone on a reasoning model, which includes the model this extension itself
+        // prefers by default. Asking the model not to think is both the fix and the faster path:
+        // the same 150-token budget then returns a real answer in about two seconds.
+        // Ollama ignores an unknown top-level field, so this is safe on versions that predate it.
+        ...(isReasoningModel(model) ? { think: false } : {}),
         options: {
           // Core optimization: reduced context window for speed
           num_ctx: options.num_ctx ?? profile.num_ctx,

@@ -41,6 +41,28 @@ export function isEmbeddingModel(name) {
 }
 
 /**
+ * Model families that reason before answering: they emit a long hidden monologue first,
+ * and it is spent from the same token budget as the answer. Matched on the family name
+ * because the tag varies by size and quantisation (qwen3:4b, qwen3:8b-q4_K_M, ...).
+ */
+const REASONING_FAMILIES = /qwen3|deepseek-r1|qwq|exaone-deep|marco-o1|reasoning|-r1\b/i;
+
+/**
+ * True when a model thinks before it answers. Two consequences follow, and both are bugs
+ * when ignored: under a small num_predict the whole allowance goes on thinking and Ollama
+ * returns an empty response, and latency is governed by how much the model chooses to
+ * reason rather than by its parameter count.
+ * @param {string} name  Ollama model name/tag (e.g. "qwen3:8b-q4_K_M").
+ * @returns {boolean}
+ */
+export function isReasoningModel(name) {
+  if (!name || typeof name !== 'string') {
+    return false;
+  }
+  return REASONING_FAMILIES.test(name);
+}
+
+/**
  * Filter a list of Ollama model names down to text-generation-capable models,
  * preserving order.
  * @param {string[]} models

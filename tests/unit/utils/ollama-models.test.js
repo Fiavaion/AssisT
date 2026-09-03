@@ -10,6 +10,7 @@ import {
   isEmbeddingModel,
   filterChatModels,
   pickDefaultChatModel,
+  isReasoningModel,
 } from '../../../src/utils/ollama-models.js';
 
 describe('isEmbeddingModel', () => {
@@ -45,6 +46,42 @@ describe('isEmbeddingModel', () => {
     expect(isEmbeddingModel(null)).toBe(false);
     expect(isEmbeddingModel(undefined)).toBe(false);
     expect(isEmbeddingModel(42)).toBe(false);
+  });
+});
+
+describe('isReasoningModel', () => {
+  test.each([
+    'qwen3:8b-q4_K_M',
+    'qwen3:4b',
+    'deepseek-r1:8b',
+    'qwq:32b',
+    'exaone-deep:7.8b',
+    'marco-o1:latest',
+  ])('flags reasoning model %s', name => {
+    expect(isReasoningModel(name)).toBe(true);
+  });
+
+  test.each([
+    'llama3.2:3b',
+    'llama3.1:8b-instruct-q4_K_M',
+    'mistral:7b-instruct',
+    'gemma3:4b',
+    'phi3:mini',
+    'llava:latest',
+    'nomic-embed-text:latest',
+  ])('does not flag ordinary model %s', name => {
+    expect(isReasoningModel(name)).toBe(false);
+  });
+
+  test('matches case-insensitively, since pickers vary in casing', () => {
+    expect(isReasoningModel('QwQ:32B')).toBe(true);
+  });
+
+  test('returns false for empty / non-string input', () => {
+    expect(isReasoningModel('')).toBe(false);
+    expect(isReasoningModel(null)).toBe(false);
+    expect(isReasoningModel(undefined)).toBe(false);
+    expect(isReasoningModel(42)).toBe(false);
   });
 });
 
