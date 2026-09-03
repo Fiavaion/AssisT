@@ -1,5 +1,6 @@
 /**
- * Pure helpers for classifying Ollama models by capability.
+ * Pure helpers for Ollama: classifying models by capability, sizing their token budgets, and
+ * reading what they send back.
  *
  * Embeddings-only models (e.g. nomic-embed-text) cannot serve /api/generate —
  * selecting one yields a 400 "<model> does not support generate" from Ollama.
@@ -85,10 +86,13 @@ const THINK_OPEN_TAIL = /<(?:think|thinking)>[\s\S]*$/i;
 /**
  * Remove a reasoning model's monologue from a reply, leaving only the answer.
  *
- * These models narrate before answering and put that narration in the same response body, so
- * anything that renders the body verbatim shows the reasoning as if it were the answer. Asking the
- * model not to think (`think: false`) avoids it where the Ollama version supports that field, but
- * older versions ignore it, so the text has to be handled correctly here regardless.
+ * This is the fallback path, not the main one. Current Ollama hands the trace back in its own field
+ * and needs no stripping at all (see readOllamaReply); this covers the backends that still emit it
+ * in-band, WebLLM and older Ollama among them, where the trace arrives wrapped in tags.
+ *
+ * Do NOT reach for `think: false` to avoid needing this. That flag does not stop the model
+ * reasoning, it stops Ollama separating the reasoning, and the monologue then arrives untagged
+ * inside the answer where this function is powerless. Measured on Ollama 0.32.9 against qwen3:4b.
  *
  * Returns '' when the reply was nothing but thinking - the caller decides what to say about that,
  * because "the model thought until it ran out of room" is a different problem from "the model
