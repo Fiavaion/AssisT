@@ -179,3 +179,38 @@ describe('stripThinking', () => {
     expect(stripThinking(42)).toBe('');
   });
 });
+
+describe('stripThinking — a closing tag with no opener', () => {
+  // qwen3's chat template pre-fills the opening <think> into the PROMPT, so the model's output
+  // begins mid-thought and only ever emits the closer. This reached a user: the whole monologue
+  // was shown as the answer even though the real answer sat right after the tag.
+  test('treats everything before an orphan closing tag as thinking', () => {
+    const out = stripThinking(
+      'Okay, the user wants me to explain what a bibliography is. Done. </think> ' +
+        'A bibliography is a list of sources you used while researching your work.'
+    );
+    expect(out).toBe('A bibliography is a list of sources you used while researching your work.');
+  });
+
+  test('keeps a multi-sentence answer after an orphan closer intact', () => {
+    const out = stripThinking('thinking aloud</think>First sentence. Second sentence.');
+    expect(out).toBe('First sentence. Second sentence.');
+  });
+
+  test('uses the last orphan closer, so no monologue survives', () => {
+    const out = stripThinking('one</think>two</think>The answer.');
+    expect(out).toBe('The answer.');
+  });
+
+  test('an orphan closer with nothing after it leaves no answer', () => {
+    expect(stripThinking('all of this was thinking</think>')).toBe('');
+  });
+
+  test('handles the orphan closer in the <thinking> spelling', () => {
+    expect(stripThinking('musing</thinking>Answer.')).toBe('Answer.');
+  });
+
+  test('still removes a complete block that precedes an orphan closer', () => {
+    expect(stripThinking('<think>a</think>b</think>Answer.')).toBe('Answer.');
+  });
+});

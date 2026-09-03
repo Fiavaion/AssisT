@@ -66,11 +66,21 @@ export function isReasoningModel(name) {
 const THINK_BLOCK = /<(think|thinking)>[\s\S]*?<\/\1>/gi;
 
 /**
- * An opener with no closer, i.e. everything from the last unclosed tag to the end. This is what a
+ * A closer with no opener, i.e. everything up to and including the last stray closing tag.
+ *
+ * This is the ordinary shape, not an edge case: qwen3 and its relatives pre-fill the opening tag
+ * into the PROMPT via their chat template, so the reply begins mid-thought and the only tag it ever
+ * emits is the closing one. Anything before that tag is thinking by definition, and the answer is
+ * whatever follows it.
+ */
+const THINK_CLOSE_HEAD = /^[\s\S]*<\/(?:think|thinking)>/i;
+
+/**
+ * An opener with no closer, i.e. everything from the unclosed tag to the end. This is what a
  * truncated reply looks like: the budget ran out mid-monologue, so the closing tag was never
  * written and a block-only strip leaves the whole trace behind.
  */
-const THINK_OPEN_TAIL = /<(think|thinking)>[\s\S]*$/i;
+const THINK_OPEN_TAIL = /<(?:think|thinking)>[\s\S]*$/i;
 
 /**
  * Remove a reasoning model's monologue from a reply, leaving only the answer.
@@ -91,7 +101,14 @@ export function stripThinking(text) {
   if (!text || typeof text !== 'string') {
     return '';
   }
-  return text.replace(THINK_BLOCK, '').replace(THINK_OPEN_TAIL, '').trim();
+  // Order matters. Take the well-formed blocks out first, so that a tag still standing afterwards
+  // is genuinely unpaired and can be read as one of the two half-open shapes rather than as part
+  // of a block this pass would have handled.
+  return text
+    .replace(THINK_BLOCK, '')
+    .replace(THINK_CLOSE_HEAD, '')
+    .replace(THINK_OPEN_TAIL, '')
+    .trim();
 }
 
 /**

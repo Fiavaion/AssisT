@@ -16,6 +16,7 @@
  */
 
 import { REGISTRY, getFeatureDefault } from '../../ai/model-registry.js';
+import { stripThinking } from '../../utils/ollama-models.js';
 
 const WEBLLM_KEYS = new Set(Object.keys(REGISTRY.webllm.models));
 
@@ -389,9 +390,11 @@ function normalisePayload(payload, wantJson) {
     }
     return { text, json: payload };
   }
+  // A reasoning model reached through ANY mode narrates in the same body: WebLLM runs qwen3 as
+  // readily as Ollama does. Strip here so the contract's text is the answer whatever served it.
   const text =
     typeof payload === 'string'
-      ? payload
+      ? stripThinking(payload)
       : payload === null || payload === undefined
         ? ''
         : String(payload);
