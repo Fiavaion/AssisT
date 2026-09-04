@@ -2,8 +2,8 @@
  * "New experience" master toggle.
  *
  * A single opt-in setting (default OFF) that changes the POPUP'S LOOK AND LAYOUT ONLY — the visual
- * refresh and the simplified School Tools section — plus which onboarding page a fresh install
- * opens. With it OFF, users get the proven current look, so the existing how-to videos stay accurate.
+ * refresh and the simplified School Tools section. With it OFF, users get the proven current look,
+ * so the existing how-to videos stay accurate.
  *
  * It is NOT a feature gate. No capability, setting or surface may be reachable only when it is ON:
  * every feature ships to every user regardless of this toggle. If a change alters what the extension

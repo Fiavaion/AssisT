@@ -10,7 +10,6 @@ import { MessageRouter } from '../utils/message-router.js';
 import { sanitizeError } from '../utils/sanitize-error.js';
 import { getOllamaBaseUrl } from '../utils/ollama-url.js';
 import { buildGenerateBody, readOllamaReply } from '../utils/ollama-models.js';
-import { isNewExperienceEnabled } from '../features/new-experience/new-experience.js';
 import { checkGeminiAvailability, generateText as geminiGenerateText } from '../ai/nano-client.js';
 
 self.addEventListener('unhandledrejection', event => {
@@ -263,20 +262,14 @@ chrome.runtime.onInstalled.addListener(async details => {
     // Initialize default settings on first install
     await StorageManager.initializeDefaults();
 
-    console.log('[AssisT] Installation complete! Opening AI setup wizard...');
+    console.log('[AssisT] Installation complete! Opening the welcome front door...');
 
-    // Open onboarding on first install.
-    // Guard: only open if onboarding hasn't been completed (safety net for re-installs).
-    // New-experience ON → the unified welcome front door (Phase 3); OFF (default, incl. every
-    // fresh install) → the current AI-setup wizard, so the OFF path is byte-unchanged.
+    // First run opens the welcome front door, where AI setup and Discover your tools are two of
+    // the guides on offer. Skipped when onboarding already finished (a re-install keeps storage).
     const storage = await chrome.storage.local.get('onboardingComplete');
     if (!storage.onboardingComplete) {
-      const useWelcome = await isNewExperienceEnabled();
-      const onboardingPage = useWelcome
-        ? 'src/pages/welcome/welcome.html'
-        : 'src/pages/ai-setup/ai-setup.html';
       chrome.tabs.create({
-        url: chrome.runtime.getURL(onboardingPage),
+        url: chrome.runtime.getURL('src/pages/welcome/welcome.html'),
       });
     }
   }
