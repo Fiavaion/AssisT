@@ -118,7 +118,12 @@ function validateURL(url, options = {}) {
 // Cloud AI imports
 import { cloudGenerate, checkCloudAvailability } from '../ai/cloud-router.js';
 import { saveSecureAPIKey } from '../core/storage/secure-key-storage.js';
-import { CITATION_DB_OP, CITATION_OFFSCREEN_RESPONSE } from '../config/citation-messages.js';
+import {
+  CITATION_DB_OP,
+  CITATION_OFFSCREEN_RESPONSE,
+  OFFSCREEN_READY,
+} from '../config/citation-messages.js';
+import { createOffscreenHost } from './offscreen-host.js';
 
 // ── Shared offscreen document helpers ────────────────────────────────────────
 // Chrome permits only ONE offscreen document per extension. A single shared document
@@ -130,31 +135,8 @@ const ASSIST_OFFSCREEN_URL = 'src/pages/assist-offscreen/offscreen.html';
 const pendingWebLLMRequests = new Map();
 let _webllmReqCounter = 0;
 
-async function ensureAssistOffscreen() {
-  const url = chrome.runtime.getURL(ASSIST_OFFSCREEN_URL);
-  try {
-    const existing = await chrome.runtime.getContexts({
-      contextTypes: ['OFFSCREEN_DOCUMENT'],
-      documentUrls: [url],
-    });
-    if (existing.length > 0) {
-      return;
-    }
-  } catch {
-    // getContexts not available on older Chrome — attempt create and ignore AlreadyExists
-  }
-  try {
-    await chrome.offscreen.createDocument({
-      url: ASSIST_OFFSCREEN_URL,
-      reasons: ['WORKERS'],
-      justification: 'Citation database (IndexedDB) and WebLLM model inference via WebGPU',
-    });
-  } catch (err) {
-    if (!err.message?.includes('Only a single')) {
-      throw err;
-    }
-  }
-}
+const offscreenHost = createOffscreenHost({ chrome, url: ASSIST_OFFSCREEN_URL });
+const ensureAssistOffscreen = () => offscreenHost.ensure();
 
 function sendToOffscreen(action, payload = {}) {
   return new Promise(async (resolve, reject) => {
@@ -889,6 +871,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       pendingWebLLMRequests.delete(requestId);
       resolve(result);
     }
+    return false;
+  }
+
+  // The offscreen document has bound its listener; requests waiting on creation may go.
+  if (message.action === OFFSCREEN_READY) {
+    offscreenHost.markReady();
     return false;
   }
 

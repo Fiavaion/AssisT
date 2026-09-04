@@ -29,6 +29,13 @@ export const OFFSCREEN_TARGET_CITATIONS = 'offscreen-citations';
 export const CITATION_OFFSCREEN_RESPONSE = 'CITATION_OFFSCREEN_RESPONSE';
 
 /**
+ * Offscreen document → service worker: "my listener is registered, send away". Sent once, after
+ * `onMessage` is bound. `chrome.offscreen.createDocument` resolves before the document's module
+ * script has run, so without this the first request after creation lands on nobody.
+ */
+export const OFFSCREEN_READY = 'OFFSCREEN_READY';
+
+/**
  * Operation codes (the `op` / `action` value). Mirror the `CitationStorage` / `ProjectStorage`
  * surfaces so the RPC client can present an identical interface to existing consumers.
  */

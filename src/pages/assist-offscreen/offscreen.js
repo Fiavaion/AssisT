@@ -12,7 +12,7 @@
  */
 
 import { handleCitationMessage } from './citation-handler.js';
-import { OFFSCREEN_TARGET_CITATIONS } from '../../config/citation-messages.js';
+import { OFFSCREEN_TARGET_CITATIONS, OFFSCREEN_READY } from '../../config/citation-messages.js';
 
 /** Cache the lazy WebLLM module import so it loads at most once. */
 let _webllmModulePromise = null;
@@ -63,3 +63,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 
   return false;
 });
+
+// The listener above is bound; tell the service worker it may start sending. Nothing is listening
+// for a reply, and a worker that is not awake will simply find the document via getContexts.
+chrome.runtime.sendMessage({ action: OFFSCREEN_READY }).catch(() => {});
