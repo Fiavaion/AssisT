@@ -62,12 +62,7 @@ export const CitationStorageRPC = {
   getByURL: url => call(CIT.GET_BY_URL, [url]),
   update: (id, updates) => call(CIT.UPDATE, [id, updates]),
   delete: id => call(CIT.DELETE, [id]),
-  search: query => call(CIT.SEARCH, [query]),
-  getAllTags: () => call(CIT.GET_ALL_TAGS, []),
-  count: () => call(CIT.COUNT, []),
   clear: () => call(CIT.CLEAR, []),
-  export: () => call(CIT.EXPORT, []),
-  import: (citations, replace = false) => call(CIT.IMPORT, [citations, replace]),
   exists: url => call(CIT.EXISTS, [url]),
 };
 
@@ -81,10 +76,6 @@ export const ProjectStorageRPC = {
   get: id => call(CIT.PROJECT_GET, [id]),
   update: (id, updates) => call(CIT.PROJECT_UPDATE, [id, updates]),
   delete: id => call(CIT.PROJECT_DELETE, [id]),
-  getCitations: projectId => call(CIT.PROJECT_GET_CITATIONS, [projectId]),
-  countCitations: projectId => call(CIT.PROJECT_COUNT_CITATIONS, [projectId]),
-  getAnnotations: projectId => call(CIT.PROJECT_GET_ANNOTATIONS, [projectId]),
-  getAllResources: projectId => call(CIT.PROJECT_GET_ALL_RESOURCES, [projectId]),
 };
 
 /**

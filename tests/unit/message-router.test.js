@@ -69,17 +69,7 @@ describe('MessageRouter', () => {
       expect(result).toEqual({ test: 'defaults' });
     });
 
-    test('should route GET_TAB_CONTEXT message', async () => {
-      const message = { type: 'GET_TAB_CONTEXT' };
-      chrome.tabs.sendMessage.mockResolvedValue({ context: 'Canvas' });
 
-      const result = await MessageRouter.route(message, mockSender);
-
-      expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(123, {
-        type: 'GET_PAGE_CONTEXT'
-      });
-      expect(result).toEqual({ context: 'Canvas' });
-    });
 
     test('should route TTS_COMMAND message', async () => {
       const message = {
@@ -186,29 +176,7 @@ describe('MessageRouter', () => {
     });
   });
 
-  describe('handleGetTabContext()', () => {
-    test('should send GET_PAGE_CONTEXT message to tab', async () => {
-      const tab = { id: 456, url: 'https://canvas.instructure.com/courses/456' };
-      chrome.tabs.sendMessage.mockResolvedValue({ context: 'quiz' });
 
-      const result = await MessageRouter.handleGetTabContext(tab);
-
-      expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(456, {
-        type: 'GET_PAGE_CONTEXT'
-      });
-      expect(result).toEqual({ context: 'quiz' });
-    });
-
-    test('should throw error if no tab provided', async () => {
-      await expect(MessageRouter.handleGetTabContext(null))
-        .rejects.toThrow('No active tab');
-    });
-
-    test('should throw error if tab has no id', async () => {
-      await expect(MessageRouter.handleGetTabContext({}))
-        .rejects.toThrow('No active tab');
-    });
-  });
 
   describe('handleTTSCommand()', () => {
     test('should send TTS_COMMAND to specified tab', async () => {

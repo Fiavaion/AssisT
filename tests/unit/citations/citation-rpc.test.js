@@ -48,15 +48,6 @@ describe('CitationStorageRPC — wire envelope', () => {
     expect(sent[0].args).toEqual(['7', { title: 'New' }]);
   });
 
-  it('defaults optional args (import replace=false) so the wire is explicit', async () => {
-    const sent = mockReply({ ok: true, result: 3 });
-
-    await CitationStorageRPC.import([{ title: 'A' }]);
-
-    expect(sent[0].op).toBe(CIT.IMPORT);
-    expect(sent[0].args).toEqual([[{ title: 'A' }], false]);
-  });
-
   it('getAll with no options sends an empty options object', async () => {
     const sent = mockReply({ ok: true, result: [] });
 
@@ -83,19 +74,19 @@ describe('CitationStorageRPC — error handling', () => {
 
   it('throws a generic message when the reply is malformed (no ok)', async () => {
     mockReply(undefined);
-    await expect(CitationStorageRPC.count()).rejects.toThrow(/Citation RPC failed: CIT_COUNT/);
+    await expect(CitationStorageRPC.getAll()).rejects.toThrow(/Citation RPC failed: CIT_GET_ALL/);
   });
 
   it('propagates a rejected sendMessage (no offscreen / channel closed)', async () => {
     chrome.runtime.sendMessage.mockRejectedValue(new Error('Could not establish connection'));
-    await expect(CitationStorageRPC.count()).rejects.toThrow('Could not establish connection');
+    await expect(CitationStorageRPC.getAll()).rejects.toThrow('Could not establish connection');
   });
 
   it('rejects with a timeout when the offscreen reply never settles', async () => {
     jest.useFakeTimers();
     // A never-settling reply simulates an idle SW / missing offscreen document.
     chrome.runtime.sendMessage.mockReturnValue(new Promise(() => {}));
-    const pending = CitationStorageRPC.count();
+    const pending = CitationStorageRPC.getAll();
     const assertion = expect(pending).rejects.toThrow(/timed out/i);
     await jest.advanceTimersByTimeAsync(10000);
     await assertion;

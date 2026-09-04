@@ -117,18 +117,9 @@ function validateURL(url, options = {}) {
 }
 
 // Cloud AI imports
-import { claudeGenerate } from '../ai/claude-client.js';
-import { REGISTRY } from '../ai/model-registry.js';
-
-import { cloudGenerate, cloudFetchModels, checkCloudAvailability } from '../ai/cloud-router.js';
+import { cloudGenerate, checkCloudAvailability } from '../ai/cloud-router.js';
 import { saveSecureAPIKey } from '../core/storage/secure-key-storage.js';
 import { CITATION_DB_OP, CITATION_OFFSCREEN_RESPONSE } from '../config/citation-messages.js';
-
-// WebLLM — static data helpers only (no WebGPU needed in service worker)
-import {
-  getAvailableModels as getWebLLMModels,
-  getCachedModels as getWebLLMCachedModels,
-} from '../ai/webllm-client.js';
 
 // ── Shared offscreen document helpers ────────────────────────────────────────
 // Chrome permits only ONE offscreen document per extension. A single shared document
@@ -414,13 +405,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   // Handle opening demo page
-  if (message.action === 'OPEN_DEMO_PAGE') {
-    chrome.tabs.create({
-      url: chrome.runtime.getURL('src/pages/demo/demo.html'),
-    });
-    sendResponse({ success: true });
-    return false;
-  }
 
   // Handle opening AI setup page (dedicated setup wizard)
   if (message.action === 'OPEN_AI_SETUP') {
@@ -432,13 +416,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   // Handle opening the unified onboarding front door (Phase 3, new experience).
-  if (message.action === 'OPEN_WELCOME') {
-    chrome.tabs.create({
-      url: chrome.runtime.getURL('src/pages/welcome/welcome.html'),
-    });
-    sendResponse({ success: true });
-    return false;
-  }
 
   // System assessment: ping Ollama from service worker (pages can't access localhost)
   if (message.action === 'SYSTEM_ASSESS_OLLAMA') {
@@ -692,151 +669,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   // Handle PDF scroll requests (for Chrome PDF viewer where content scripts don't run)
-  if (message.action === 'SCROLL_PDF') {
-    const tabId = sender.tab?.id || message.tabId;
-
-    if (!tabId) {
-      sendResponse({ success: false, error: 'No tab ID provided' });
-      return false;
-    }
-
-    // Handle special PAGE_DOWN command for multi-page PDF capture
-    if (message.scrollY === 'PAGE_DOWN') {
-      chrome.scripting
-        .executeScript({
-          target: { tabId: tabId },
-          func: () => {
-            console.log('[PDF Page Down] Simulating Page Down keypress');
-
-            // Try multiple methods to trigger page navigation
-
-            // Method 1: Dispatch actual keyboard event (Page Down key)
-            const pageDownEvent = new KeyboardEvent('keydown', {
-              key: 'PageDown',
-              code: 'PageDown',
-              keyCode: 34,
-              which: 34,
-              bubbles: true,
-              cancelable: true,
-            });
-            document.dispatchEvent(pageDownEvent);
-
-            // Method 2: Try arrow down multiple times (one page worth)
-            for (let i = 0; i < 10; i++) {
-              const arrowDownEvent = new KeyboardEvent('keydown', {
-                key: 'ArrowDown',
-                code: 'ArrowDown',
-                keyCode: 40,
-                which: 40,
-                bubbles: true,
-                cancelable: true,
-              });
-              document.dispatchEvent(arrowDownEvent);
-            }
-
-            // Method 3: Try scrollBy as fallback
-            window.scrollBy(0, window.innerHeight);
-
-            const newY = window.scrollY;
-            console.log('[PDF Page Down] Result scroll position:', newY);
-            return newY;
-          },
-        })
-        .then(results => {
-          const actualScrollY =
-            results && results[0] && results[0].result !== undefined ? results[0].result : -1;
-          console.log('[AssisT] PDF Page Down result:', actualScrollY);
-          sendResponse({ success: true, actualScrollY });
-        })
-        .catch(error => {
-          console.error('[AssisT] PDF Page Down failed:', error);
-          sendResponse({ success: false, error: sanitizeError(error) });
-        });
-
-      return true; // Keep channel open for async response
-    }
-
-    // Handle numeric scroll position (legacy support)
-    chrome.scripting
-      .executeScript({
-        target: { tabId: tabId },
-        func: scrollY => {
-          console.log('[PDF Scroll Injection] Attempting to scroll to', scrollY);
-          console.log(
-            '[PDF Scroll Injection] Initial state - window.scrollY:',
-            window.scrollY,
-            'docElement.scrollTop:',
-            document.documentElement.scrollTop
-          );
-
-          // Try window.scrollTo first
-          window.scrollTo(0, scrollY);
-          console.log('[PDF Scroll Injection] After window.scrollTo:', window.scrollY);
-
-          // Try scrollingElement (best practice for cross-browser compatibility)
-          if (window.scrollY === 0 && scrollY > 0 && document.scrollingElement) {
-            console.log('[PDF Scroll Injection] Trying document.scrollingElement');
-            document.scrollingElement.scrollTop = scrollY;
-            console.log(
-              '[PDF Scroll Injection] After scrollingElement:',
-              document.scrollingElement.scrollTop
-            );
-          }
-
-          // Try documentElement
-          if (window.scrollY === 0 && scrollY > 0) {
-            console.log('[PDF Scroll Injection] Trying document.documentElement');
-            document.documentElement.scrollTop = scrollY;
-            console.log(
-              '[PDF Scroll Injection] After documentElement:',
-              document.documentElement.scrollTop
-            );
-          }
-
-          // Try body
-          if (window.scrollY === 0 && scrollY > 0 && document.body) {
-            console.log('[PDF Scroll Injection] Trying document.body');
-            document.body.scrollTop = scrollY;
-            console.log('[PDF Scroll Injection] After body:', document.body?.scrollTop);
-          }
-
-          // Try scrollBy as last resort
-          if (window.scrollY === 0 && scrollY > 0) {
-            console.log('[PDF Scroll Injection] Trying window.scrollBy');
-            window.scrollBy(0, scrollY);
-            console.log('[PDF Scroll Injection] After scrollBy:', window.scrollY);
-          }
-
-          const actualScroll =
-            window.scrollY ||
-            document.documentElement.scrollTop ||
-            document.scrollingElement?.scrollTop ||
-            document.body?.scrollTop ||
-            0;
-          console.log('[PDF Scroll Injection] Final scroll position:', actualScroll);
-          console.log(
-            '[PDF Scroll Injection] ScrollHeight:',
-            document.documentElement.scrollHeight,
-            'ClientHeight:',
-            document.documentElement.clientHeight
-          );
-          return actualScroll;
-        },
-        args: [message.scrollY],
-      })
-      .then(results => {
-        const actualScrollY =
-          results && results[0] && results[0].result !== undefined ? results[0].result : -1;
-        console.log('[AssisT] PDF scroll injection result:', actualScrollY);
-        sendResponse({ success: true, actualScrollY });
-      })
-      .catch(error => {
-        console.error('[AssisT] PDF scroll failed:', error);
-        sendResponse({ success: false, error: sanitizeError(error) });
-      });
-
-    return true; // Keep channel open for async response
-  }
 
   // Check if local LLM (Ollama) is available
   if (message.action === 'LOCAL_LLM_CHECK') {
@@ -847,42 +679,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   // Handle LLM mode change notifications (informational only, storage already updated by popup)
-  if (message.action === 'LOCAL_LLM_MODE_CHANGED') {
-    console.log('[AssisT] Local LLM mode changed:', message.enabled ? 'enabled' : 'disabled');
-    sendResponse({ success: true });
-    return false;
-  }
-
-  if (message.action === 'CLOUD_MODE_CHANGED') {
-    console.log('[AssisT] Cloud mode changed:', message.enabled ? 'enabled' : 'disabled');
-    sendResponse({ success: true });
-    return false;
-  }
 
   // Set VRAM tier (Demo Mode)
-  if (message.action === 'SET_VRAM_TIER') {
-    const tier = message.tier || '8gb';
-    const validTiers = ['auto', '2gb', '4gb', '8gb', '12gb', '16gb', '24gb'];
-    if (validTiers.includes(tier)) {
-      currentVramTier = tier;
-      console.log(`[LLM Bridge] VRAM tier set to: ${tier} (default model: ${getDefaultModel()})`);
-      sendResponse({ success: true, tier, defaultModel: getDefaultModel() });
-    } else {
-      sendResponse({ success: false, error: `Invalid tier: ${tier}` });
-    }
-    return true;
-  }
 
   // Get current VRAM tier
-  if (message.action === 'GET_VRAM_TIER') {
-    sendResponse({
-      success: true,
-      tier: currentVramTier,
-      defaultModel: getDefaultModel(),
-      fallbackModels: getTierFallbackModels(),
-    });
-    return true;
-  }
 
   // Set model preference for a task type
   if (message.action === 'SET_MODEL_PREFERENCE') {
@@ -898,10 +698,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   // Get model preferences
-  if (message.action === 'GET_MODEL_PREFERENCES') {
-    sendResponse({ success: true, preferences: userModelPreferences });
-    return false;
-  }
 
   // Generate text with local LLM
   if (message.action === 'LOCAL_LLM_GENERATE') {
@@ -959,44 +755,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   // Task-optimized generation - routes to best model for the task
-  if (message.action === 'LOCAL_LLM_TASK_GENERATE') {
-    (async () => {
-      try {
-        // Get available models
-        const status = await checkOllamaAvailability();
-        if (!status.available) {
-          return sendResponse({ success: false, error: 'Ollama not available' });
-        }
-
-        // Get optimal model for this task
-        const taskType = message.taskType || 'default';
-        const level = message.level || null;
-        const routing = getOptimalModelForTask(taskType, level, status.models);
-
-        console.log(`[LLM Routing] Task "${taskType}" (${level || 'default'}) → ${routing.model}`);
-        console.log(`[LLM Routing] Reason: ${routing.reason}`);
-
-        // Generate with the optimal model
-        const result = await ollamaGenerate(message.prompt, {
-          ...message.options,
-          model: routing.model,
-        });
-
-        sendResponse({
-          success: true,
-          data: result,
-          routing: {
-            model: routing.model,
-            reason: routing.reason,
-            matched: routing.matched,
-          },
-        });
-      } catch (error) {
-        sendResponse({ success: false, error: sanitizeError(error) });
-      }
-    })();
-    return true;
-  }
 
   // Vision model generation
   if (message.action === 'LOCAL_LLM_VISION') {
@@ -1024,12 +782,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   // Get available models
-  if (message.action === 'LOCAL_LLM_GET_MODELS') {
-    getOllamaModels()
-      .then(models => sendResponse({ success: true, models }))
-      .catch(error => sendResponse({ success: false, error: sanitizeError(error) }));
-    return true;
-  }
 
   // Check if cloud mode is available
   if (message.action === 'CLOUD_LLM_CHECK') {
@@ -1085,30 +837,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   // Fetch available models for a provider (dynamic list)
-  if (message.action === 'CLOUD_FETCH_MODELS') {
-    cloudFetchModels(message.provider, message.apiKey)
-      .then(models => sendResponse({ success: true, models }))
-      .catch(error => sendResponse({ success: false, error: sanitizeError(error) }));
-    return true;
-  }
 
   // Get cloud models list — returns models from model-registry
-  if (message.action === 'CLOUD_LLM_GET_MODELS') {
-    sendResponse({
-      success: true,
-      models: REGISTRY.anthropic.models,
-      featureDefaults: REGISTRY.anthropic.featureDefaults,
-    });
-    return false;
-  }
 
   // Run a single benchmark test
-  if (message.action === 'BENCHMARK_RUN_TEST') {
-    runBenchmarkTest(message)
-      .then(result => sendResponse(result))
-      .catch(error => sendResponse({ success: false, error: sanitizeError(error) }));
-    return true;
-  }
 
   // Handle Gemini Nano availability check
   if (message.action === 'GEMINI_LLM_CHECK') {
@@ -1188,46 +920,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   // Check WebLLM/WebGPU availability
-  if (message.action === 'WEBLLM_CHECK') {
-    (async () => {
-      try {
-        const result = await sendToOffscreen('WEBLLM_CHECK');
-        sendResponse(result);
-      } catch (error) {
-        sendResponse({
-          success: false,
-          available: false,
-          status: 'error',
-          error: sanitizeError(error),
-        });
-      }
-    })();
-    return true;
-  }
 
   // Get available WebLLM models (static data — no offscreen needed)
-  if (message.action === 'WEBLLM_GET_MODELS') {
-    try {
-      const models = getWebLLMModels();
-      sendResponse({ success: true, models });
-    } catch (error) {
-      sendResponse({ success: false, error: sanitizeError(error) });
-    }
-    return false;
-  }
 
   // Get cached (already downloaded) WebLLM models
-  if (message.action === 'WEBLLM_GET_CACHED') {
-    (async () => {
-      try {
-        const cachedModelKeys = await getWebLLMCachedModels();
-        sendResponse({ success: true, cachedModels: Array.from(cachedModelKeys) });
-      } catch {
-        sendResponse({ success: true, cachedModels: [] });
-      }
-    })();
-    return true;
-  }
 
   // Initialize WebLLM with specific model
   if (message.action === 'WEBLLM_INITIALIZE') {
@@ -1288,17 +984,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   // Unload WebLLM model (free memory)
-  if (message.action === 'WEBLLM_UNLOAD') {
-    (async () => {
-      try {
-        const result = await sendToOffscreen('WEBLLM_UNLOAD');
-        sendResponse(result);
-      } catch (error) {
-        sendResponse({ success: false, error: sanitizeError(error) });
-      }
-    })();
-    return true;
-  }
 
   // Clear all WebLLM cached model data
   if (message.action === 'WEBLLM_CLEAR_CACHE') {
@@ -1320,10 +1005,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   // WebLLM vision support (future enhancement)
-  if (message.action === 'WEBLLM_VISION') {
-    sendResponse({ success: false, error: 'Vision models not yet supported in WebLLM mode' });
-    return false;
-  }
 
   // Route other messages through MessageRouter
   MessageRouter.route(message, sender)
@@ -1730,7 +1411,8 @@ function getModelProfile(model) {
  * VRAM Tier Configuration
  * Allows demo mode to simulate different hardware capabilities
  */
-let currentVramTier = '8gb'; // Default to 8GB tier
+// Fixed: the only writer was a message handler nothing ever sent, so this never changed at runtime.
+const currentVramTier = '8gb';
 
 // User model preferences by task type (general, academic, vision, code)
 let userModelPreferences = {
@@ -1793,132 +1475,6 @@ function getDefaultModel() {
 function getTierFallbackModels() {
   const tierConfig = VRAM_TIER_MODELS[currentVramTier] || VRAM_TIER_MODELS['8gb'];
   return tierConfig.fallback;
-}
-
-/**
- * Benchmark prompts for each feature
- */
-const BENCHMARK_PROMPTS = {
-  textSimplification: (text, level) => {
-    const prompts = {
-      basic: `Simplify this text for someone with reading difficulties. Use very simple words and short sentences:\n\n${text}\n\nSimplified version:`,
-      moderate: `Simplify this academic text while keeping important terms. Add brief definitions in parentheses for difficult words:\n\n${text}\n\nSimplified version:`,
-      academic: `Improve the readability of this academic text while preserving scholarly vocabulary. Add definitions for complex terms:\n\n${text}\n\nImproved version:`,
-    };
-    return prompts[level] || prompts.moderate;
-  },
-
-  summarization: (text, level) => {
-    const prompts = {
-      brief: `Summarize this text in 1-2 sentences:\n\n${text}\n\nSummary:`,
-      moderate: `Provide a clear summary of this text in 3-4 sentences, capturing the main points:\n\n${text}\n\nSummary:`,
-      detailed: `Provide a comprehensive summary of this text, including key details and supporting points:\n\n${text}\n\nDetailed summary:`,
-    };
-    return prompts[level] || prompts.brief;
-  },
-
-  socraticTutor: text =>
-    `You are a Socratic tutor. Generate 3-4 thought-provoking questions to help a student understand this text deeply. Focus on comprehension, analysis, and critical thinking:\n\n${text}\n\nQuestions:`,
-
-  assignmentBreakdown: text =>
-    `Break down this assignment into clear, actionable steps. Include estimated time for each step and key requirements:\n\n${text}\n\nBreakdown:`,
-
-  citationAnalyzer: text =>
-    `Analyze this text or source for credibility. Assess: source type, potential bias, key claims, and reliability. Provide a credibility score (1-10):\n\n${text}\n\nAnalysis:`,
-};
-
-/**
- * Run a single benchmark test
- * @param {Object} params - Test parameters
- * @returns {Promise<Object>} Test result
- */
-async function runBenchmarkTest(params) {
-  const { feature, model, isCloud, text, level } = params;
-
-  // Build the prompt
-  const promptBuilder = BENCHMARK_PROMPTS[feature];
-  if (!promptBuilder) {
-    return { success: false, error: `Unknown feature: ${feature}` };
-  }
-
-  const prompt =
-    typeof promptBuilder === 'function'
-      ? level
-        ? promptBuilder(text, level)
-        : promptBuilder(text)
-      : promptBuilder;
-
-  const maxTokens = feature === 'summarization' ? 300 : 600;
-
-  try {
-    let result;
-
-    if (isCloud) {
-      // Cloud model (Claude API)
-      result = await claudeGenerate(prompt, {
-        model: model,
-        maxTokens,
-        temperature: 0.3,
-      });
-
-      return {
-        success: true,
-        data: result.content,
-        tokens: result.usage?.output_tokens || 0,
-        model: model,
-        isCloud: true,
-      };
-    } else {
-      // Local model (Ollama) - use model-specific optimization profile
-      const profile = getModelProfile(model);
-      console.log(`[Benchmark] Using optimized profile for ${model}:`, {
-        num_ctx: profile.num_ctx,
-        temperature: profile.temperature,
-      });
-
-      const response = await ollamaFetch('/api/generate', {
-        method: 'POST',
-        signal: AbortSignal.timeout(120000),
-        body: JSON.stringify({
-          model: model,
-          prompt: prompt,
-          stream: false,
-          options: {
-            num_ctx: profile.num_ctx, // Key optimization
-            num_predict: maxTokens,
-            temperature: profile.temperature,
-            top_p: profile.top_p,
-            top_k: profile.top_k,
-            repeat_penalty: profile.repeat_penalty,
-          },
-        }),
-      });
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`Ollama error: ${response.status} - ${errorText}`);
-      }
-
-      const data = await response.json();
-      return {
-        success: true,
-        data: data.response,
-        tokens: data.eval_count || 0,
-        model: model,
-        isCloud: false,
-        evalDuration: data.eval_duration,
-        totalDuration: data.total_duration,
-      };
-    }
-  } catch (error) {
-    console.error('[Benchmark] Test failed:', error);
-    return {
-      success: false,
-      error: error.message,
-      model: model,
-      isCloud: isCloud,
-    };
-  }
 }
 
 /**
@@ -2113,14 +1669,6 @@ async function ollamaInstallModel(modelName, onProgress = null) {
 
   console.log(`[LLM Bridge] Model ${modelName} installed successfully`);
   return true;
-}
-
-/**
- * Get list of available models
- */
-async function getOllamaModels() {
-  const status = await checkOllamaAvailability();
-  return status.models;
 }
 
 // Tab activation listener for context-aware features

@@ -35,9 +35,6 @@ export function handleWebLLMMessage(message) {
   const { action, requestId } = message;
 
   switch (action) {
-    case 'WEBLLM_CHECK':
-      handleCheck(requestId);
-      break;
     case 'WEBLLM_STATUS':
       reply(requestId, { success: true, status: getStatus() });
       break;
@@ -46,9 +43,6 @@ export function handleWebLLMMessage(message) {
       break;
     case 'WEBLLM_GENERATE':
       handleGenerate(message.prompt, message.options, requestId);
-      break;
-    case 'WEBLLM_UNLOAD':
-      handleUnload(requestId);
       break;
     case 'WEBLLM_CLEAR_CACHE':
       handleClearCache(requestId);
@@ -73,42 +67,6 @@ function reply(requestId, payload) {
 
 function getStatus() {
   return { ready: isReady, loading: isLoading, model: currentModel };
-}
-
-// ── WebGPU check ─────────────────────────────────────────────────────────────
-
-async function handleCheck(requestId) {
-  if (!navigator.gpu) {
-    reply(requestId, {
-      success: true,
-      available: false,
-      status: 'not-supported',
-      error: 'WebGPU not available — requires Chrome 113+',
-    });
-    return;
-  }
-  try {
-    const adapter = await navigator.gpu.requestAdapter();
-    if (!adapter) {
-      reply(requestId, { success: true, available: false, status: 'no-adapter' });
-      return;
-    }
-    let gpuName = 'WebGPU Adapter';
-    try {
-      const info = await adapter.requestAdapterInfo();
-      gpuName = info?.description || info?.device || gpuName;
-    } catch {
-      /* optional */
-    }
-    reply(requestId, { success: true, available: true, status: 'ready', gpu: gpuName });
-  } catch (err) {
-    reply(requestId, {
-      success: true,
-      available: false,
-      status: 'error',
-      error: err.message,
-    });
-  }
 }
 
 // ── Initialise model ──────────────────────────────────────────────────────────
@@ -233,16 +191,6 @@ async function handleGenerate(prompt, options, requestId) {
       requiresInit: err.message?.includes('not initialized') ?? false,
     });
   }
-}
-
-// ── Unload ────────────────────────────────────────────────────────────────────
-
-async function handleUnload(requestId) {
-  engine = null;
-  currentModel = null;
-  isReady = false;
-  isLoading = false;
-  reply(requestId, { success: true });
 }
 
 // ── Clear cache ───────────────────────────────────────────────────────────────

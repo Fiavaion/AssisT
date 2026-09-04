@@ -23,9 +23,6 @@ export class MessageRouter {
         case 'RESET_SETTINGS':
           return await this.handleResetSettings();
 
-        case 'GET_TAB_CONTEXT':
-          return await this.handleGetTabContext(sender.tab);
-
         case 'TTS_COMMAND':
           return await this.handleTTSCommand(sender.tab?.id, data);
 
@@ -67,18 +64,6 @@ export class MessageRouter {
     });
 
     return defaults;
-  }
-
-  static async handleGetTabContext(tab) {
-    if (!tab?.id) {
-      throw new Error('No active tab');
-    }
-
-    const response = await chrome.tabs.sendMessage(tab.id, {
-      type: 'GET_PAGE_CONTEXT',
-    });
-
-    return response;
   }
 
   static async handleTTSCommand(tabId, command) {

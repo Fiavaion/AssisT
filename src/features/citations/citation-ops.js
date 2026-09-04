@@ -27,12 +27,7 @@ export function createCitationDispatcher({ storage, projects, migration }) {
     [CIT.GET_BY_URL]: a => storage.getByURL(a[0]),
     [CIT.UPDATE]: a => storage.update(a[0], a[1]),
     [CIT.DELETE]: a => storage.delete(a[0]),
-    [CIT.SEARCH]: a => storage.search(a[0]),
-    [CIT.GET_ALL_TAGS]: () => storage.getAllTags(),
-    [CIT.COUNT]: () => storage.count(),
     [CIT.CLEAR]: () => storage.clear(),
-    [CIT.EXPORT]: () => storage.export(),
-    [CIT.IMPORT]: a => storage.import(a[0], a[1]),
     [CIT.EXISTS]: a => storage.exists(a[0]),
 
     // ProjectStorage
@@ -41,10 +36,6 @@ export function createCitationDispatcher({ storage, projects, migration }) {
     [CIT.PROJECT_GET]: a => projects.get(a[0]),
     [CIT.PROJECT_UPDATE]: a => projects.update(a[0], a[1]),
     [CIT.PROJECT_DELETE]: a => projects.delete(a[0]),
-    [CIT.PROJECT_GET_CITATIONS]: a => projects.getCitations(a[0]),
-    [CIT.PROJECT_COUNT_CITATIONS]: a => projects.countCitations(a[0]),
-    [CIT.PROJECT_GET_ANNOTATIONS]: a => projects.getAnnotations(a[0]),
-    [CIT.PROJECT_GET_ALL_RESOURCES]: a => projects.getAllResources(a[0]),
 
     // Migration
     [CIT.MIGRATE_GET_STATUS]: () => migration.getStatus(),

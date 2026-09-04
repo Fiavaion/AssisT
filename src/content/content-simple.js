@@ -1498,17 +1498,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
       break;
 
-    case 'MINIMIZE_CLUTTER_UPDATE':
-      // Hide or show on-page UI overlays (textStats badge, etc.)
-      {
-        const badge = document.getElementById('assist-textstats-badge');
-        if (badge) {
-          badge.style.display = message.state ? 'none' : '';
-        }
-        sendResponse({ success: true });
-      }
-      break;
-
     case 'UPDATE_SETTINGS':
       // Handle settings broadcast from message-router (background script)
       // This is sent when popup updates settings and background broadcasts to content scripts
