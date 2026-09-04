@@ -50,8 +50,6 @@ const NO_SENDER = {
 const NO_HANDLER = {
   GEMINI_MODE_CHANGED:
     'The popup announces a Gemini mode change and nothing listens. Fire-and-forget, so nothing breaks, but the intended listener does not exist anywhere.',
-  GEMINI_NANO_CHECK:
-    'DEFECT — ai-feature-client awaits a reply to this availability probe and no handler answers, so the Gemini Nano check can never report available.',
   GET_PAGE_CONTEXT:
     'Sent by MessageRouter.handleGetTabContext, which is itself only reachable from GET_TAB_CONTEXT, which nothing sends. Dead end on both sides of the hop.',
   OPEN_POPUP:

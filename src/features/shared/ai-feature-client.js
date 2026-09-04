@@ -260,7 +260,9 @@ export async function checkAIAvailable(modeInfo) {
 
   if (modeInfo.isGemini) {
     try {
-      const response = await chrome.runtime.sendMessage({ action: 'GEMINI_NANO_CHECK' });
+      // GEMINI_LLM_CHECK is the probe the worker answers; the popup uses the same one. This sent a
+      // name nothing handled, so Nano could never report itself available to any feature.
+      const response = await chrome.runtime.sendMessage({ action: 'GEMINI_LLM_CHECK' });
       if (response?.available) {
         return {
           available: true,

@@ -12,6 +12,7 @@
 import {
   extractJsonObject,
   generateWithAI,
+  checkAIAvailable,
 } from '../../../src/features/shared/ai-feature-client.js';
 
 const CLOUD = { isCloud: true, isWebLLM: false, isGemini: false, isLocal: false, modelKey: 'haiku-4.5' };
@@ -77,5 +78,26 @@ describe('generateWithAI — { text, json } contract', () => {
     const r = await generateWithAI('p', LOCAL, {});
     expect(r.text).toBe('plain local answer');
     expect(r.json).toBeNull();
+  });
+});
+
+describe('checkAIAvailable — Gemini Nano', () => {
+  const GEMINI = { isCloud: false, isWebLLM: false, isGemini: true, isLocal: false, isOff: false, modelKey: 'gemini' };
+
+  test('asks the worker with the probe it actually answers', async () => {
+    // It used to send GEMINI_NANO_CHECK, which nothing handled, so Nano could never report ready.
+    chrome.runtime.sendMessage.mockImplementation(msg =>
+      msg.action === 'GEMINI_LLM_CHECK' ? Promise.resolve({ success: true, available: true }) : Promise.resolve(undefined)
+    );
+    const result = await checkAIAvailable(GEMINI);
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'GEMINI_LLM_CHECK' });
+    expect(result.available).toBe(true);
+  });
+
+  test('reports unavailable when the worker says so', async () => {
+    chrome.runtime.sendMessage.mockImplementation(() => Promise.resolve({ success: true, available: false }));
+    const result = await checkAIAvailable(GEMINI);
+    expect(result.available).toBe(false);
+    expect(result.reason).toMatch(/Gemini Nano/);
   });
 });
