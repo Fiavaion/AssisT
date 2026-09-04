@@ -107,6 +107,9 @@ export default defineConfig({
         // Bundled so it can import src/utils; opened in its own tab, so no web_accessible_resources
         // entry is involved.
         'citation-guide': 'src/pages/citation-guide/guide.html',
+        // Mind map library and editor. Bundled so it can open the Dexie database and import the
+        // Chrome-free core directly; opened in its own tab, so no web_accessible_resources entry.
+        'mind-map': 'src/pages/mind-map/mindmap.html',
       },
     }
   },

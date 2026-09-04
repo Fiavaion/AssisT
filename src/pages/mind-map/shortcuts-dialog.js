@@ -1,0 +1,158 @@
+/**
+ * The keyboard map, written down.
+ *
+ * The outline is the canonical editor (ADR 0001), which means the keys are the interface rather
+ * than a shortcut to it. A student who cannot find out what Tab does on a tree row is locked out of
+ * half the product, so the list is one keystroke away from anywhere on the page — and the Help
+ * button that opens it sits in the page header, where every other AssisT page keeps its help
+ * (WCAG 2.2 SC 3.2.6).
+ */
+
+import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+
+/**
+ * Every key the page binds, grouped the way a student would look for them.
+ * @type {ReadonlyArray<{name: string, keys: Array<{key: string, does: string}>}>}
+ */
+export const SHORTCUT_GROUPS = Object.freeze([
+  {
+    name: 'The whole page',
+    keys: [
+      { key: 'Ctrl+Z', does: 'Undo the last change' },
+      { key: 'Ctrl+Y or Ctrl+Shift+Z', does: 'Redo' },
+      { key: 'Ctrl+S', does: 'Save now' },
+      { key: 'Ctrl+F', does: 'Search this map' },
+      { key: '?', does: 'Open this list' },
+    ],
+  },
+  {
+    name: 'Moving around the outline',
+    keys: [
+      { key: 'Up and Down', does: 'Move between nodes' },
+      { key: 'Left', does: 'Collapse the node, or go to its parent' },
+      { key: 'Right', does: 'Expand the node, or go to its first child' },
+      { key: 'Home and End', does: 'First and last node' },
+      { key: 'Escape', does: 'Leave the outline, so Tab moves on as usual' },
+    ],
+  },
+  {
+    name: 'Building the map',
+    keys: [
+      { key: 'Enter', does: 'New node below this one' },
+      { key: 'Shift+Enter', does: 'New node inside this one' },
+      { key: 'Tab', does: 'Indent: move under the node above' },
+      { key: 'Shift+Tab', does: 'Outdent: move out one level' },
+      { key: 'Alt+Up and Alt+Down', does: 'Move the node up or down among its siblings' },
+      { key: 'Delete', does: 'Delete the node and everything under it' },
+      { key: 'Space', does: 'Tick the node done, or untick it' },
+    ],
+  },
+  {
+    name: 'Writing a node',
+    keys: [
+      { key: 'F2, or just start typing', does: 'Edit the text' },
+      { key: 'Enter', does: 'Finish, and start a new node below' },
+      { key: 'Ctrl+Enter', does: 'Finish and stay here' },
+      { key: 'Escape', does: 'Cancel, and put the old text back' },
+    ],
+  },
+]);
+
+/**
+ * Build the shortcuts dialog inside a host element.
+ *
+ * @param {HTMLElement} host
+ * @returns {{ open: () => void, close: () => void, isOpen: () => boolean, destroy: () => void }}
+ */
+export function mountShortcutsDialog(host) {
+  const doc = host.ownerDocument;
+  const dialog = doc.createElement('dialog');
+  dialog.className = 'assist-mm-dialog assist-mm-shortcuts';
+  dialog.setAttribute('aria-labelledby', 'assist-mm-shortcuts-title');
+
+  const heading = doc.createElement('h2');
+  heading.id = 'assist-mm-shortcuts-title';
+  heading.className = 'assist-mm-dialog__title';
+  heading.textContent = 'Keyboard shortcuts';
+  dialog.appendChild(heading);
+
+  for (const group of SHORTCUT_GROUPS) {
+    const groupHeading = doc.createElement('h3');
+    groupHeading.className = 'assist-mm-shortcuts__group';
+    groupHeading.textContent = group.name;
+    dialog.appendChild(groupHeading);
+
+    const list = doc.createElement('dl');
+    list.className = 'assist-mm-shortcuts__list';
+    for (const entry of group.keys) {
+      const term = doc.createElement('dt');
+      const keyEl = doc.createElement('kbd');
+      keyEl.textContent = entry.key;
+      term.appendChild(keyEl);
+      const description = doc.createElement('dd');
+      description.textContent = entry.does;
+      list.append(term, description);
+    }
+    dialog.appendChild(list);
+  }
+
+  const actions = doc.createElement('div');
+  actions.className = 'assist-mm-dialog__actions';
+  const closeButton = doc.createElement('button');
+  closeButton.type = 'button';
+  closeButton.className = 'assist-mm-button';
+  closeButton.dataset.action = 'close';
+  closeButton.textContent = 'Close';
+  actions.appendChild(closeButton);
+  dialog.appendChild(actions);
+
+  host.appendChild(dialog);
+
+  let opener = null;
+
+  const cleanupClose = attachInteractiveHandler(closeButton, 'Shortcuts close', () =>
+    dialog.close()
+  );
+
+  // Escape closes a modal dialog by itself; the page still has to put focus back where it was, or a
+  // keyboard student lands at the top of the document with their place lost.
+  const onClose = () => {
+    if (opener && opener.isConnected) {
+      opener.focus();
+    }
+    opener = null;
+  };
+  dialog.addEventListener('close', onClose);
+
+  return {
+    /** Show the list, remembering what to give focus back to. */
+    open() {
+      if (dialog.open) {
+        return;
+      }
+      const active = doc.activeElement;
+      opener = active && active !== doc.body ? active : null;
+      dialog.showModal();
+      closeButton.focus();
+    },
+
+    /** Close the list. */
+    close() {
+      if (dialog.open) {
+        dialog.close();
+      }
+    },
+
+    /** @returns {boolean} */
+    isOpen() {
+      return dialog.open;
+    },
+
+    /** Remove the dialog and its listeners. */
+    destroy() {
+      cleanupClose();
+      dialog.removeEventListener('close', onClose);
+      dialog.remove();
+    },
+  };
+}

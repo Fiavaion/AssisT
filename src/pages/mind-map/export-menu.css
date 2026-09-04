@@ -1,0 +1,90 @@
+/*
+ * Export menu: one button, one menu, one hidden file input.
+ *
+ * The menu is a real button plus `role="menu"` rather than a `<details>` or a hover panel, because
+ * it has to be reachable and dismissable from the keyboard alone (SC 2.1.1, SC 2.1.2).
+ */
+
+.mm-export {
+  --mm-export-surface: #ffffff;
+  --mm-export-ink: #1a1a1a;
+  --mm-export-line: #5a5a5a;
+  --mm-export-focus: #0b68d3;
+  --mm-export-hover: #eef3fb;
+
+  position: relative;
+  display: inline-block;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  font-size: 14px;
+}
+
+.mm-export__button {
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 1px solid var(--mm-export-line);
+  border-radius: 6px;
+  background: var(--mm-export-surface);
+  color: var(--mm-export-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.mm-export__button:hover {
+  border-color: var(--mm-export-focus);
+}
+
+.mm-export__menu {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 4px);
+  left: 0;
+  display: flex;
+  min-width: 220px;
+  flex-direction: column;
+  padding: 4px;
+  border: 1px solid var(--mm-export-line);
+  border-radius: 8px;
+  background: var(--mm-export-surface);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 20%);
+}
+
+.mm-export__item {
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mm-export-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mm-export__item:hover {
+  background: var(--mm-export-hover);
+}
+
+.mm-export__separator {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--mm-export-line);
+}
+
+.mm-export__file {
+  display: none;
+}
+
+.mm-export :focus-visible {
+  outline: 3px solid var(--mm-export-focus);
+  outline-offset: -1px;
+}
+
+@media (forced-colors: active) {
+  .mm-export__item:hover {
+    background: Highlight;
+    color: HighlightText;
+  }
+}

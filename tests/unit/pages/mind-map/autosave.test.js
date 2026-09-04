@@ -1,0 +1,182 @@
+/**
+ * @jest-environment jsdom
+ *
+ * Autosave has to hold two promises at once: a student's work reaches the database without them
+ * asking, and a burst of typing costs one write rather than one per keystroke.
+ *
+ * The debounce is measured against fake timers; everything that touches the store runs on real
+ * ones, because fake-indexeddb delivers its events through the same timer queue Jest would be
+ * freezing. A save that writes a stale snapshot is the bug a stubbed store would never show, so
+ * the second half drives the real Dexie database through fake-indexeddb.
+ */
+
+import 'fake-indexeddb/auto';
+
+const channels = [];
+
+class TestBroadcastChannel {
+  constructor(name) {
+    this.name = name;
+    this.listeners = new Set();
+    channels.push(this);
+  }
+
+  postMessage(data) {
+    for (const other of channels) {
+      if (other !== this && other.name === this.name) {
+        for (const listener of other.listeners) {
+          listener({ data });
+        }
+      }
+    }
+  }
+
+  addEventListener(type, listener) {
+    if (type === 'message') {
+      this.listeners.add(listener);
+    }
+  }
+
+  removeEventListener(type, listener) {
+    if (type === 'message') {
+      this.listeners.delete(listener);
+    }
+  }
+}
+
+global.BroadcastChannel = TestBroadcastChannel;
+
+const { createMap } = require('../../../../src/features/mindMap/core/map-model.js');
+const { setText } = require('../../../../src/features/mindMap/core/map-ops.js');
+const { getMap, openMindMapDb, saveMap } = require('../../../../src/features/mindMap/mindmap-db.js');
+const { createAutosave } = require('../../../../src/pages/mind-map/autosave.js');
+
+/** Let the timers and promises a save depends on run to the end. */
+const settle = (ms = 60) => new Promise(resolve => setTimeout(resolve, ms));
+
+afterEach(async () => {
+  await openMindMapDb().maps.clear();
+});
+
+describe('the debounce', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('writes once after the last change in a burst, not once per change', async () => {
+    const save = jest.fn().mockResolvedValue({});
+    const autosave = createAutosave({ save, delay: 600 });
+
+    autosave.markDirty();
+    jest.advanceTimersByTime(500);
+    autosave.markDirty();
+    jest.advanceTimersByTime(500);
+    expect(save).not.toHaveBeenCalled();
+
+    jest.advanceTimersByTime(100);
+
+    expect(save).toHaveBeenCalledTimes(1);
+    autosave.destroy();
+  });
+
+  it('reports dirty, saving and saved in order', async () => {
+    const states = [];
+    const autosave = createAutosave({
+      save: () => Promise.resolve({}),
+      delay: 600,
+      onStateChange: state => states.push(state.status)
+    });
+
+    autosave.markDirty();
+    jest.advanceTimersByTime(600);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(states).toEqual(['dirty', 'saving', 'saved']);
+    autosave.destroy();
+  });
+
+  it('stays dirty and reports the failure when the write is refused', async () => {
+    const states = [];
+    const autosave = createAutosave({
+      save: () => Promise.reject(new Error('Quota exceeded')),
+      delay: 600,
+      onStateChange: state => states.push(state)
+    });
+
+    autosave.markDirty();
+    jest.advanceTimersByTime(600);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(states[states.length - 1]).toMatchObject({ status: 'error', message: 'Quota exceeded' });
+    expect(autosave.isDirty()).toBe(true);
+    autosave.destroy();
+  });
+
+  it('forgets a pending save once destroyed', () => {
+    const save = jest.fn().mockResolvedValue({});
+    const autosave = createAutosave({ save, delay: 600 });
+
+    autosave.markDirty();
+    autosave.destroy();
+    jest.advanceTimersByTime(5000);
+
+    expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe('against the real store', () => {
+  it('saves the map as it stands when asked to, without waiting for the debounce', async () => {
+    const map = createMap({ id: 'm1', title: 'Essay plan' });
+    const autosave = createAutosave({ save: () => saveMap(map, { now: () => 77 }), delay: 600 });
+
+    autosave.markDirty();
+    await autosave.saveNow();
+
+    expect((await getMap('m1')).updatedAt).toBe(77);
+    expect(autosave.isDirty()).toBe(false);
+
+    // The pending debounce must have been cancelled, not merely overtaken.
+    await settle(700);
+    expect((await getMap('m1')).updatedAt).toBe(77);
+    autosave.destroy();
+  });
+
+  it('writes the latest snapshot when a change lands while a save is in flight', async () => {
+    let current = createMap({ id: 'm1', title: 'Essay plan' });
+    let clock = 1;
+    const autosave = createAutosave({
+      save: () => saveMap(current, { now: () => clock }),
+      delay: 20
+    });
+
+    const first = autosave.saveNow();
+    current = setText(current, { id: current.rootId, text: 'Second draft' });
+    clock = 2;
+    autosave.markDirty();
+    await first;
+    await settle();
+
+    const stored = await getMap('m1');
+    expect(stored.nodes[stored.rootId].text).toBe('Second draft');
+    expect(stored.updatedAt).toBe(2);
+    autosave.destroy();
+  });
+
+  it('leaves nothing dirty once the follow-up write lands', async () => {
+    const map = createMap({ id: 'm1', title: 'Essay plan' });
+    const autosave = createAutosave({ save: () => saveMap(map, { now: () => 5 }), delay: 20 });
+
+    autosave.markDirty();
+    await settle();
+
+    expect(autosave.isDirty()).toBe(false);
+    expect((await getMap('m1')).updatedAt).toBe(5);
+    autosave.destroy();
+  });
+});

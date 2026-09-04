@@ -1,0 +1,287 @@
+/**
+ * @jest-environment jsdom
+ *
+ * The library is the first thing a student meets on this page, and the only place a map can be
+ * destroyed — there is no trash for maps — so the suite holds the delete confirmation, the
+ * announcements and the keyboard-only path as hard requirements.
+ */
+
+import { TEMPLATES } from '../../../../src/features/mindMap/core/templates.js';
+import { mountLibraryView } from '../../../../src/pages/mind-map/library-view.js';
+
+// jsdom 20 ships HTMLDialogElement without its methods. The page uses the real element, so the
+// suite supplies the two methods the browser already has.
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function showModal() {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function close(value) {
+    this.open = false;
+    this.returnValue = value === undefined ? '' : value;
+    this.dispatchEvent(new Event('close'));
+  };
+});
+
+const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+const SUMMARIES = [
+  {
+    id: 'essay',
+    title: 'Essay plan',
+    updatedAt: Date.UTC(2026, 8, 3, 9, 0),
+    nodeCount: 12,
+    sourceUrl: 'https://www.jstor.org/stable/123'
+  },
+  {
+    id: 'lecture',
+    title: 'Lecture notes',
+    updatedAt: Date.UTC(2026, 8, 1, 9, 0),
+    nodeCount: 5,
+    sourceUrl: null
+  }
+];
+
+let host;
+let view;
+let options;
+
+function mount(overrides = {}) {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  options = {
+    listMaps: jest.fn().mockResolvedValue(SUMMARIES),
+    deleteMap: jest.fn().mockResolvedValue(undefined),
+    renameMap: jest.fn().mockResolvedValue(undefined),
+    createFromTemplate: jest.fn().mockResolvedValue('made'),
+    importMap: jest.fn().mockResolvedValue('imported'),
+    onOpen: jest.fn(),
+    announce: jest.fn(),
+    ...overrides
+  };
+  view = mountLibraryView(host, options);
+  return flush();
+}
+
+/** @param {string} id @returns {HTMLElement} the card for a map id */
+const card = id => host.querySelector(`.assist-mm-card[data-id="${id}"]`);
+
+/** @returns {string[]} the map ids on screen, in order */
+const listed = () => [...host.querySelectorAll('.assist-mm-card')].map(el => el.dataset.id);
+
+/** @param {HTMLElement} element */
+function activate(element) {
+  element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+}
+
+const dialogNamed = name => host.querySelector(`dialog[data-dialog="${name}"]`);
+
+afterEach(() => {
+  if (view) {
+    view.destroy();
+  }
+  if (host) {
+    host.remove();
+  }
+  document.body.innerHTML = '';
+});
+
+describe('the list', () => {
+  it('shows every map with its size and where it came from', async () => {
+    await mount();
+
+    expect(listed()).toEqual(['essay', 'lecture']);
+    expect(card('essay').querySelector('.assist-mm-card__title').textContent).toBe('Essay plan');
+    expect(card('essay').querySelector('.assist-mm-card__meta').textContent).toContain('12 nodes');
+    expect(card('essay').querySelector('.assist-mm-card__meta').textContent).toContain('jstor.org');
+    expect(card('lecture').querySelector('.assist-mm-card__meta').textContent).not.toContain('undefined');
+  });
+
+  it('names each row action for the map it acts on', async () => {
+    await mount();
+
+    const open = card('essay').querySelector('[data-action="open"]');
+    expect(open.textContent).toBe('Open');
+    expect(open.getAttribute('aria-label')).toBe('Open Essay plan');
+  });
+
+  it('explains the page rather than showing an empty list', async () => {
+    await mount({ listMaps: jest.fn().mockResolvedValue([]) });
+
+    expect(listed()).toEqual([]);
+    expect(host.querySelector('.assist-mm-library__empty').textContent).toMatch(/New map/);
+  });
+
+  it('says so when the maps cannot be read', async () => {
+    await mount({ listMaps: jest.fn().mockRejectedValue(new Error('Database is closed')) });
+
+    expect(host.querySelector('.assist-mm-library__error').textContent).toContain('Database is closed');
+  });
+
+  it('opens the map the student asked for', async () => {
+    await mount();
+
+    activate(card('lecture').querySelector('[data-action="open"]'));
+
+    expect(options.onOpen).toHaveBeenCalledWith('lecture');
+  });
+});
+
+describe('search', () => {
+  it('filters by title without asking the database again', async () => {
+    await mount();
+    const search = host.querySelector('.assist-mm-library__search');
+
+    search.value = 'lect';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+
+    expect(listed()).toEqual(['lecture']);
+    expect(options.listMaps).toHaveBeenCalledTimes(1);
+  });
+
+  it('says when a search matches nothing', async () => {
+    await mount();
+    const search = host.querySelector('.assist-mm-library__search');
+
+    search.value = 'nothing like this';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+
+    expect(host.querySelector('.assist-mm-library__empty').textContent).toMatch(/nothing like this/);
+  });
+});
+
+describe('delete', () => {
+  it('asks before destroying a map, because there is no trash', async () => {
+    await mount();
+
+    activate(card('essay').querySelector('[data-action="delete"]'));
+
+    expect(dialogNamed('delete').open).toBe(true);
+    expect(dialogNamed('delete').textContent).toContain('Essay plan');
+    expect(options.deleteMap).not.toHaveBeenCalled();
+  });
+
+  it('deletes, refreshes and announces once confirmed', async () => {
+    await mount();
+    options.listMaps.mockResolvedValue([SUMMARIES[1]]);
+
+    activate(card('essay').querySelector('[data-action="delete"]'));
+    activate(dialogNamed('delete').querySelector('[data-action="confirm-delete"]'));
+    await flush();
+
+    expect(options.deleteMap).toHaveBeenCalledWith('essay');
+    expect(listed()).toEqual(['lecture']);
+    expect(options.announce).toHaveBeenCalledWith('Deleted the map Essay plan.');
+    expect(dialogNamed('delete').open).toBe(false);
+  });
+
+  it('keeps the map when the student backs out', async () => {
+    await mount();
+
+    activate(card('essay').querySelector('[data-action="delete"]'));
+    activate(dialogNamed('delete').querySelector('[data-action="cancel"]'));
+    await flush();
+
+    expect(options.deleteMap).not.toHaveBeenCalled();
+    expect(listed()).toEqual(['essay', 'lecture']);
+  });
+});
+
+describe('rename', () => {
+  it('writes the new title and shows it', async () => {
+    await mount();
+
+    activate(card('essay').querySelector('[data-action="rename"]'));
+    const form = dialogNamed('rename').querySelector('form');
+    form.querySelector('input').value = 'Essay plan, second draft';
+    options.listMaps.mockResolvedValue([{ ...SUMMARIES[0], title: 'Essay plan, second draft' }]);
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flush();
+
+    expect(options.renameMap).toHaveBeenCalledWith('essay', 'Essay plan, second draft');
+    expect(card('essay').querySelector('.assist-mm-card__title').textContent).toBe(
+      'Essay plan, second draft'
+    );
+  });
+
+  it('refuses an empty title rather than storing one', async () => {
+    await mount();
+
+    activate(card('essay').querySelector('[data-action="rename"]'));
+    const form = dialogNamed('rename').querySelector('form');
+    form.querySelector('input').value = '   ';
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flush();
+
+    expect(options.renameMap).not.toHaveBeenCalled();
+    expect(dialogNamed('rename').open).toBe(true);
+  });
+});
+
+describe('new map', () => {
+  it('offers every template with what it is for', async () => {
+    await mount();
+
+    activate(host.querySelector('.assist-mm-library__new'));
+
+    const choices = [...dialogNamed('new').querySelectorAll('input[type="radio"]')];
+    expect(choices.map(choice => choice.value)).toEqual(TEMPLATES.map(template => template.id));
+    expect(dialogNamed('new').textContent).toContain(TEMPLATES[1].description);
+  });
+
+  it('builds the chosen template under the typed title and opens it', async () => {
+    await mount();
+
+    activate(host.querySelector('.assist-mm-library__new'));
+    const form = dialogNamed('new').querySelector('form');
+    form.querySelector('input[type="text"]').value = 'Romanticism essay';
+    form.querySelector('input[value="essay-plan"]').checked = true;
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flush();
+
+    expect(options.createFromTemplate).toHaveBeenCalledWith('essay-plan', 'Romanticism essay');
+    expect(options.onOpen).toHaveBeenCalledWith('made');
+  });
+});
+
+describe('import', () => {
+  it('hands the chosen file over and opens what came back', async () => {
+    await mount();
+    const file = new File(['# A map'], 'plan.md', { type: 'text/markdown' });
+    const input = host.querySelector('.assist-mm-library__file');
+
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await flush();
+
+    expect(options.importMap).toHaveBeenCalledWith(file);
+    expect(options.onOpen).toHaveBeenCalledWith('imported');
+  });
+
+  it('reports a file it cannot read instead of opening nothing', async () => {
+    await mount({ importMap: jest.fn().mockRejectedValue(new Error('That is not an outline')) });
+    const input = host.querySelector('.assist-mm-library__file');
+
+    Object.defineProperty(input, 'files', {
+      value: [new File(['nope'], 'plan.md')],
+      configurable: true
+    });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await flush();
+
+    expect(options.onOpen).not.toHaveBeenCalled();
+    expect(host.querySelector('.assist-mm-library__error').textContent).toContain(
+      'That is not an outline'
+    );
+  });
+});
+
+describe('destroy', () => {
+  it('empties the host', async () => {
+    await mount();
+
+    view.destroy();
+    view = null;
+
+    expect(host.innerHTML).toBe('');
+  });
+});

@@ -1,0 +1,646 @@
+/*
+ * Mind map editor — page chrome and design language.
+ *
+ * The outline is the editor (ADR 0001), so the visual work here is in service of reading a tree
+ * quickly and never in place of the text: colour is always accompanied by a name, state is always
+ * accompanied by a word, and nothing depends on a hover.
+ *
+ * Accessibility budget held throughout:
+ *   - SC 1.4.3 / 1.4.11 contrast: body text ≥ 4.5:1 and controls ≥ 3:1 in BOTH themes. The light
+ *     palette is the calm sage language the citation library established, retuned here rather than
+ *     imported so the two pages can move apart without breaking each other.
+ *   - SC 1.4.12 text spacing: no fixed heights on anything holding text; rows grow with their
+ *     content, and the panes scroll rather than clip.
+ *   - SC 1.4.10 reflow: the three panes stack into one column below 900px and hold at 320px, which
+ *     is also what makes 200% zoom usable.
+ *   - SC 2.4.7 / 2.4.11 focus: a 3px ring with an offset, never removed, never behind a sticky bar.
+ *   - prefers-reduced-motion and forced-colors are honoured.
+ *
+ * Theme: the light palette is the base, the dark one is applied either by the student's stored
+ * AssisT preference (`data-assist-mm-theme`, written by src/popup/theme.js's resolved answer) or,
+ * before that has been read, by the operating system's preference. Both are declared so the page
+ * does not flash white on a dark desktop.
+ */
+
+:root {
+  --mm-bg: #eef0ea;
+  --mm-surface: #faf9f4;
+  --mm-sunken: #f1f1e8;
+  --mm-line: #d3d7c8;
+  --mm-line-strong: #b3b9a7;
+  --mm-strong: #23303a;
+  --mm-body: #3f4c54;
+  --mm-muted: #5c655c;
+  --mm-accent: #4e6f78;
+  --mm-accent-ink: #ffffff;
+  --mm-accent-soft: rgba(78, 111, 120, 0.12);
+  --mm-danger: #a3231a;
+  --mm-focus: #123b45;
+  --mm-shadow: 0 1px 2px rgba(35, 48, 58, 0.12);
+
+  --mm-radius: 10px;
+  --mm-radius-sm: 7px;
+  --mm-outline-width: 34%;
+  --mm-font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-assist-mm-theme='light']) {
+    --mm-bg: #12171a;
+    --mm-surface: #1b2226;
+    --mm-sunken: #161c20;
+    --mm-line: #47555a;
+    --mm-line-strong: #6a7a80;
+    --mm-strong: #f2f5f4;
+    --mm-body: #dbe3e2;
+    --mm-muted: #a9b6b5;
+    --mm-accent: #7fc4d1;
+    --mm-accent-ink: #08222a;
+    --mm-accent-soft: rgba(127, 196, 209, 0.16);
+    --mm-danger: #ff9d94;
+    --mm-focus: #ffd166;
+    --mm-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+
+    color-scheme: dark;
+  }
+}
+
+:root[data-assist-mm-theme='dark'] {
+  --mm-bg: #12171a;
+  --mm-surface: #1b2226;
+  --mm-sunken: #161c20;
+  --mm-line: #47555a;
+  --mm-line-strong: #6a7a80;
+  --mm-strong: #f2f5f4;
+  --mm-body: #dbe3e2;
+  --mm-muted: #a9b6b5;
+  --mm-accent: #7fc4d1;
+  --mm-accent-ink: #08222a;
+  --mm-accent-soft: rgba(127, 196, 209, 0.16);
+  --mm-danger: #ff9d94;
+  --mm-focus: #ffd166;
+  --mm-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--mm-bg);
+  color: var(--mm-body);
+  font-family: var(--mm-font);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+:focus-visible {
+  outline: 3px solid var(--mm-focus);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.assist-mm-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── Skip link ────────────────────────────────────────────────────────────── */
+.assist-mm-skip {
+  position: absolute;
+  left: 8px;
+  top: -60px;
+  z-index: 5;
+  padding: 8px 14px;
+  background: var(--mm-surface);
+  color: var(--mm-accent);
+  border: 2px solid var(--mm-accent);
+  border-radius: var(--mm-radius-sm);
+  text-decoration: none;
+}
+.assist-mm-skip:focus {
+  top: 8px;
+}
+
+/* ── Header ───────────────────────────────────────────────────────────────── */
+.assist-mm-header {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  padding: 10px 18px;
+  background: var(--mm-surface);
+  border-bottom: 1px solid var(--mm-line);
+}
+.assist-mm-header__brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-weight: 700;
+  color: var(--mm-strong);
+}
+.assist-mm-header__logo {
+  font-size: 1.2em;
+}
+.assist-mm-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.assist-mm-title {
+  flex: 1 1 16em;
+  min-width: 10em;
+  margin: 0;
+  font-size: 1.25rem;
+  color: var(--mm-strong);
+}
+.assist-mm-title__input {
+  width: 100%;
+  padding: 4px 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--mm-sunken);
+  border: 1px solid transparent;
+  border-radius: var(--mm-radius-sm);
+}
+.assist-mm-title__input:hover,
+.assist-mm-title__input:focus {
+  border-color: var(--mm-line-strong);
+}
+
+/* ── Buttons, selects, fields ─────────────────────────────────────────────── */
+.assist-mm-button {
+  padding: 7px 12px;
+  font: inherit;
+  color: var(--mm-strong);
+  background: var(--mm-surface);
+  border: 1px solid var(--mm-line-strong);
+  border-radius: var(--mm-radius-sm);
+  cursor: pointer;
+}
+.assist-mm-button:hover:not(:disabled) {
+  background: var(--mm-accent-soft);
+}
+.assist-mm-button:disabled {
+  color: var(--mm-muted);
+  cursor: default;
+  opacity: 1;
+}
+.assist-mm-button--primary {
+  background: var(--mm-accent);
+  border-color: var(--mm-accent);
+  color: var(--mm-accent-ink);
+}
+.assist-mm-button--primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.assist-mm-button--danger {
+  color: var(--mm-danger);
+  border-color: var(--mm-danger);
+}
+
+.assist-mm-select,
+.assist-mm-field__input,
+.assist-mm-find,
+.assist-mm-library__search {
+  padding: 6px 10px;
+  font: inherit;
+  color: var(--mm-body);
+  background: var(--mm-surface);
+  border: 1px solid var(--mm-line-strong);
+  border-radius: var(--mm-radius-sm);
+}
+
+/* ── Banner ("Built from …") ──────────────────────────────────────────────── */
+.assist-mm-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  background: var(--mm-accent-soft);
+  border-bottom: 1px solid var(--mm-line);
+}
+.assist-mm-banner__text {
+  margin: 0;
+  flex: 1 1 20em;
+  color: var(--mm-strong);
+}
+
+/* ── Main and toolbar ─────────────────────────────────────────────────────── */
+.assist-mm-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 16px 18px;
+}
+.assist-mm-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+}
+.assist-mm-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.assist-mm-toolbar__label {
+  color: var(--mm-muted);
+}
+.assist-mm-toolbar__divider {
+  width: 1px;
+  align-self: stretch;
+  min-height: 1.5em;
+  background: var(--mm-line-strong);
+}
+.assist-mm-toolbar__extra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── The three panes ──────────────────────────────────────────────────────── */
+.assist-mm-layout {
+  display: grid;
+  grid-template-columns: var(--mm-outline-width) 10px minmax(0, 1fr) minmax(220px, 300px);
+  gap: 0 6px;
+  align-items: stretch;
+  min-height: 0;
+}
+.assist-mm-pane {
+  min-width: 0;
+  padding: 12px;
+  background: var(--mm-surface);
+  border: 1px solid var(--mm-line);
+  border-radius: var(--mm-radius);
+  box-shadow: var(--mm-shadow);
+  overflow: auto;
+}
+.assist-mm-pane--canvas {
+  min-height: 22rem;
+  padding: 0;
+}
+.assist-mm-pane__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.assist-mm-pane__title {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--mm-strong);
+}
+.assist-mm-find {
+  flex: 1 1 8em;
+  min-width: 6em;
+}
+
+.assist-mm-separator {
+  background: var(--mm-line);
+  border: 0;
+  border-radius: 3px;
+  cursor: col-resize;
+}
+.assist-mm-separator:hover,
+.assist-mm-separator:focus-visible {
+  background: var(--mm-accent);
+}
+
+@media (max-width: 900px) {
+  .assist-mm-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .assist-mm-separator {
+    display: none;
+  }
+}
+
+/* ── The outline tree ─────────────────────────────────────────────────────── */
+.assist-mm-outline__hint {
+  margin: 10px 0 0;
+  color: var(--mm-muted);
+  font-size: 0.9em;
+}
+.assist-mm-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 6px 4px calc(6px + (var(--assist-mm-level, 1) - 1) * 1.15em);
+  border-radius: var(--mm-radius-sm);
+  cursor: pointer;
+}
+.assist-mm-item[aria-selected='true'] > .assist-mm-row {
+  background: var(--mm-accent-soft);
+}
+.assist-mm-item:focus-visible {
+  outline: 3px solid var(--mm-focus);
+  outline-offset: -1px;
+}
+.assist-mm-item:focus {
+  outline: none;
+}
+.assist-mm-row__swatch {
+  flex: none;
+  align-self: center;
+  width: 0.75em;
+  height: 0.75em;
+  border-radius: 50%;
+  border: 1px solid var(--mm-line-strong);
+}
+.assist-mm-row__text {
+  color: var(--mm-strong);
+}
+.assist-mm-row__edit {
+  flex: 1 1 8em;
+  min-width: 6em;
+  padding: 2px 6px;
+  font: inherit;
+  color: var(--mm-strong);
+  background: var(--mm-sunken);
+  border: 1px solid var(--mm-accent);
+  border-radius: var(--mm-radius-sm);
+}
+.assist-mm-row__done,
+.assist-mm-row__source,
+.assist-mm-row__count {
+  color: var(--mm-muted);
+  font-size: 0.85em;
+}
+.assist-mm-row__count::before {
+  content: '+';
+}
+
+/* ── The library ──────────────────────────────────────────────────────────── */
+.assist-mm-library__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.assist-mm-library__search-label {
+  color: var(--mm-muted);
+}
+.assist-mm-library__search {
+  flex: 1 1 14em;
+  min-width: 8em;
+}
+.assist-mm-library__count {
+  margin: 0 0 10px;
+  color: var(--mm-muted);
+}
+.assist-mm-library__error {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  color: var(--mm-danger);
+  background: var(--mm-surface);
+  border: 1px solid var(--mm-danger);
+  border-radius: var(--mm-radius-sm);
+}
+.assist-mm-library__empty {
+  max-width: 40em;
+  color: var(--mm-muted);
+}
+.assist-mm-library__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.assist-mm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  background: var(--mm-surface);
+  border: 1px solid var(--mm-line);
+  border-radius: var(--mm-radius);
+  box-shadow: var(--mm-shadow);
+}
+.assist-mm-card__title {
+  margin: 0;
+  font-size: 1.05rem;
+  color: var(--mm-strong);
+}
+.assist-mm-card__meta {
+  margin: 0;
+  color: var(--mm-muted);
+  font-size: 0.9em;
+}
+.assist-mm-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+/* ── Dialogs ──────────────────────────────────────────────────────────────── */
+.assist-mm-dialog {
+  max-width: 34em;
+  padding: 20px;
+  color: var(--mm-body);
+  background: var(--mm-surface);
+  border: 1px solid var(--mm-line-strong);
+  border-radius: var(--mm-radius);
+}
+.assist-mm-dialog::backdrop {
+  background: rgba(10, 16, 20, 0.55);
+}
+.assist-mm-dialog__title {
+  margin: 0 0 10px;
+  font-size: 1.15rem;
+  color: var(--mm-strong);
+}
+.assist-mm-dialog__body {
+  margin: 0 0 14px;
+}
+.assist-mm-dialog__hint {
+  margin: 6px 0 0;
+  color: var(--mm-danger);
+}
+.assist-mm-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+.assist-mm-field__label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--mm-muted);
+}
+.assist-mm-field__input {
+  width: 100%;
+}
+
+.assist-mm-templates {
+  margin: 16px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--mm-line);
+  border-radius: var(--mm-radius-sm);
+}
+.assist-mm-templates__legend {
+  padding: 0 4px;
+  color: var(--mm-muted);
+}
+.assist-mm-templates__option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0;
+}
+.assist-mm-templates__label {
+  display: flex;
+  flex-direction: column;
+}
+.assist-mm-templates__name {
+  color: var(--mm-strong);
+}
+.assist-mm-templates__description {
+  color: var(--mm-muted);
+  font-size: 0.9em;
+}
+
+.assist-mm-shortcuts__group {
+  margin: 18px 0 6px;
+  font-size: 1rem;
+  color: var(--mm-strong);
+}
+.assist-mm-shortcuts__list {
+  display: grid;
+  grid-template-columns: minmax(9em, auto) 1fr;
+  gap: 4px 14px;
+  margin: 0;
+}
+.assist-mm-shortcuts__list dt {
+  margin: 0;
+}
+.assist-mm-shortcuts__list dd {
+  margin: 0;
+}
+.assist-mm-shortcuts kbd {
+  padding: 1px 6px;
+  font-family: inherit;
+  font-size: 0.9em;
+  color: var(--mm-strong);
+  background: var(--mm-sunken);
+  border: 1px solid var(--mm-line-strong);
+  border-radius: 4px;
+}
+
+/* ── Status line and toast ────────────────────────────────────────────────── */
+.assist-mm-statusbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 18px;
+  background: var(--mm-surface);
+  border-top: 1px solid var(--mm-line);
+}
+.assist-mm-status {
+  margin: 0;
+  color: var(--mm-muted);
+}
+.assist-mm-status--warn {
+  color: var(--mm-danger);
+}
+
+.assist-mm-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  max-width: min(36em, calc(100vw - 32px));
+  margin: 0;
+  padding: 10px 16px;
+  color: var(--mm-strong);
+  background: var(--mm-surface);
+  border: 1px solid var(--mm-danger);
+  border-radius: var(--mm-radius);
+  box-shadow: var(--mm-shadow);
+}
+
+/*
+ * The canvas, the inspector and the export menu each ship their own stylesheet with light-only
+ * fallbacks declared on their root element, so the page hands them its theme here. The extra
+ * `body` in each selector is what beats the component's own declaration, which sits at the same
+ * place in the tree.
+ */
+body .mm-canvas {
+  --mm-canvas-surface: var(--mm-surface);
+  --mm-canvas-ink: var(--mm-strong);
+  --mm-canvas-line: var(--mm-line-strong);
+  --mm-canvas-focus: var(--mm-focus);
+  --mm-canvas-reject: var(--mm-danger);
+}
+body .mm-inspector {
+  --mm-inspector-surface: var(--mm-surface);
+  --mm-inspector-ink: var(--mm-strong);
+  --mm-inspector-line: var(--mm-line-strong);
+  --mm-inspector-focus: var(--mm-focus);
+}
+body .mm-export {
+  --mm-export-surface: var(--mm-surface);
+  --mm-export-ink: var(--mm-strong);
+  --mm-export-line: var(--mm-line-strong);
+  --mm-export-focus: var(--mm-focus);
+  --mm-export-hover: var(--mm-accent-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .assist-mm-button,
+  .assist-mm-card,
+  .assist-mm-pane,
+  .assist-mm-dialog {
+    border: 1px solid CanvasText;
+  }
+  .assist-mm-item[aria-selected='true'] > .assist-mm-row {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}

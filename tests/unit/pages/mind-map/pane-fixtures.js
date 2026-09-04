@@ -1,0 +1,74 @@
+/**
+ * Shared fixtures for the mind map editor pane tests.
+ *
+ * The panes are built against a real `createHistory` — undo, coalescing and the subscription are
+ * the contract they hold with the outline pane, and a mock of those would only prove the mock. The
+ * selection store is the one piece slice 3a owns, so it is stubbed here to its documented shape:
+ * `{ get(), set(id, {source}), subscribe(fn) }`.
+ */
+
+import { createHistory } from '../../../../src/features/mindMap/core/history.js';
+import { createMap } from '../../../../src/features/mindMap/core/map-model.js';
+import { addChild } from '../../../../src/features/mindMap/core/map-ops.js';
+
+export const ROOT_ID = 'm1-root';
+
+/**
+ * An essay-plan map: a root with two branches, one of which has two children.
+ *
+ * @returns {Object} a valid map.
+ */
+export function makeMap() {
+  let map = createMap({ id: 'm1', title: 'Essay plan', rootText: 'Essay plan' });
+  map = addChild(map, { parentId: ROOT_ID, node: { id: 'arg', text: 'Argument' } });
+  map = addChild(map, { parentId: 'arg', node: { id: 'ev', text: 'Evidence' } });
+  map = addChild(map, { parentId: 'arg', node: { id: 'counter', text: 'Counterpoint' } });
+  map = addChild(map, { parentId: ROOT_ID, node: { id: 'src', text: 'Sources' } });
+  return map;
+}
+
+/**
+ * @param {Object} [map] - defaults to {@link makeMap}.
+ * @returns {Object} a real history instance with a clock the test drives.
+ */
+export function makeHistory(map = makeMap()) {
+  let clock = 0;
+  const history = createHistory(map, { now: () => (clock += 1000) });
+  return history;
+}
+
+/**
+ * The selection store slice 3a builds, to its published interface and nothing more.
+ *
+ * @param {string|null} [initial]
+ * @returns {{get: Function, set: Function, subscribe: Function}}
+ */
+export function createSelectionStub(initial = null) {
+  let current = initial;
+  const listeners = new Set();
+  return {
+    get: () => current,
+    set(id, meta = {}) {
+      current = id;
+      for (const listener of [...listeners]) {
+        listener(id, meta);
+      }
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    }
+  };
+}
+
+/** A mouse event d3-drag can read: it reaches for `event.view` and throws on a bare MouseEvent. */
+export const mouse = (type, init = {}) =>
+  new window.MouseEvent(type, { bubbles: true, cancelable: true, view: window, ...init });
+
+/** Press an element the way the shared event helper listens for it. */
+export function press(element) {
+  element.dispatchEvent(mouse('mousedown'));
+  // d3-drag arms a window-level gesture on mousedown; releasing keeps one test from leaking a
+  // half-finished drag into the next.
+  window.dispatchEvent(mouse('mouseup'));
+}

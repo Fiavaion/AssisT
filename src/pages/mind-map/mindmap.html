@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AssisT — Mind Map</title>
+    <link rel="stylesheet" href="mindmap.css" />
+  </head>
+  <body>
+    <a class="assist-mm-skip" href="#assist-mm-main">Skip to your maps</a>
+
+    <header class="assist-mm-header">
+      <p class="assist-mm-header__brand">
+        <span class="assist-mm-header__logo" aria-hidden="true">🧭</span>
+        <span class="assist-mm-header__name">AssisT</span>
+      </p>
+
+      <h1 class="assist-mm-title" id="assist-mm-title">
+        <label class="assist-mm-visually-hidden" for="assist-mm-title-input">Map title</label>
+        <input
+          type="text"
+          id="assist-mm-title-input"
+          class="assist-mm-title__input"
+          autocomplete="off"
+          spellcheck="false"
+          hidden
+        />
+        <span class="assist-mm-title__static" id="assist-mm-title-static">Your mind maps</span>
+      </h1>
+
+      <div class="assist-mm-header__actions">
+        <div id="assist-mm-export-host"></div>
+        <button type="button" class="assist-mm-button" id="assist-mm-help">Help</button>
+      </div>
+    </header>
+
+    <div class="assist-mm-banner" id="assist-mm-banner" hidden>
+      <p class="assist-mm-banner__text" id="assist-mm-banner-text"></p>
+      <button type="button" class="assist-mm-button" id="assist-mm-banner-dismiss">Dismiss</button>
+    </div>
+
+    <main class="assist-mm-main" id="assist-mm-main" tabindex="-1">
+      <div id="assist-mm-library-host" hidden></div>
+
+      <div class="assist-mm-editor" id="assist-mm-editor" hidden>
+        <div class="assist-mm-toolbar" role="toolbar" aria-label="Map tools">
+          <button type="button" class="assist-mm-button" id="assist-mm-undo" disabled>Undo</button>
+          <button type="button" class="assist-mm-button" id="assist-mm-redo" disabled>Redo</button>
+          <span class="assist-mm-toolbar__divider" aria-hidden="true"></span>
+          <button type="button" class="assist-mm-button" id="assist-mm-new-child" disabled>
+            New child
+          </button>
+          <button type="button" class="assist-mm-button" id="assist-mm-new-sibling" disabled>
+            New sibling
+          </button>
+          <button
+            type="button"
+            class="assist-mm-button assist-mm-button--danger"
+            id="assist-mm-delete"
+            disabled
+          >
+            Delete
+          </button>
+          <span class="assist-mm-toolbar__divider" aria-hidden="true"></span>
+          <label class="assist-mm-toolbar__label" for="assist-mm-layout">Layout</label>
+          <select class="assist-mm-select" id="assist-mm-layout">
+            <option value="map">Map: branches both ways</option>
+            <option value="tree">Tree: left to right</option>
+          </select>
+          <button type="button" class="assist-mm-button" id="assist-mm-fit">Fit to view</button>
+          <div class="assist-mm-toolbar__extra" id="assist-mm-tools-extra"></div>
+        </div>
+
+        <div class="assist-mm-layout" id="assist-mm-layout-grid">
+          <section
+            class="assist-mm-pane assist-mm-pane--outline"
+            id="assist-mm-outline-region"
+            aria-labelledby="assist-mm-outline-heading"
+          >
+            <div class="assist-mm-pane__head">
+              <h2 class="assist-mm-pane__title" id="assist-mm-outline-heading">Outline</h2>
+              <label class="assist-mm-visually-hidden" for="assist-mm-find">Find in this map</label>
+              <input
+                type="search"
+                id="assist-mm-find"
+                class="assist-mm-find"
+                placeholder="Find in this map"
+              />
+            </div>
+            <div id="assist-mm-outline-host"></div>
+          </section>
+
+          <div
+            class="assist-mm-separator"
+            id="assist-mm-separator"
+            role="separator"
+            tabindex="0"
+            aria-label="Outline width"
+            aria-orientation="vertical"
+            aria-valuemin="20"
+            aria-valuemax="70"
+            aria-valuenow="34"
+            aria-valuetext="34 percent"
+          ></div>
+
+          <section
+            class="assist-mm-pane assist-mm-pane--canvas"
+            id="assist-mm-canvas-host"
+            aria-label="Map view"
+          ></section>
+
+          <aside
+            class="assist-mm-pane assist-mm-pane--inspector"
+            id="assist-mm-inspector-host"
+            aria-label="Node details"
+          ></aside>
+        </div>
+      </div>
+    </main>
+
+    <div class="assist-mm-statusbar">
+      <p class="assist-mm-status" id="assist-mm-status"></p>
+      <button type="button" class="assist-mm-button" id="assist-mm-reload" hidden>
+        Reload this map
+      </button>
+    </div>
+
+    <div class="assist-mm-visually-hidden" id="assist-mm-live" aria-live="polite"></div>
+    <p class="assist-mm-toast" id="assist-mm-toast" role="status" hidden></p>
+    <div id="assist-mm-dialog-host"></div>
+
+    <script type="module" src="mindmap.js"></script>
+  </body>
+</html>
