@@ -12,6 +12,7 @@
 import { showToast } from '../../core/ui/toast.js';
 import { focusMode_disable, focusMode_getEnabled } from '../focusMode/focusMode.js';
 import { initFeatureSettings } from '../../content/utils/storage-utils.js';
+import { Z } from '../../utils/z-index.js';
 
 /** @type {boolean} - Whether the reading guide is currently enabled */
 let readingGuide_enabled = false;
@@ -58,7 +59,7 @@ function readingGuide_createLine() {
     background-color: ${readingGuide_settings.lineColor};
     opacity: ${readingGuide_settings.lineOpacity};
     pointer-events: none;
-    z-index: 9999;
+    z-index: ${Z.FLOATING};
     transition: top 0.05s ease-out;
     display: none;
   `;

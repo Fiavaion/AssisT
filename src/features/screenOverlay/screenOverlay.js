@@ -103,7 +103,10 @@ function applySettings(settings, isInit = false) {
 
   const wasEnabled = screenOverlay_enabled;
   const newEnabled = Boolean(settings.enabled);
-  screenOverlay_settings.color = settings.color || DEFAULT_SETTINGS.color;
+  // Anything but #RRGGBB would parse to NaN and drop the tint without a word.
+  screenOverlay_settings.color = /^#[0-9a-f]{6}$/i.test(settings.color)
+    ? settings.color
+    : DEFAULT_SETTINGS.color;
   screenOverlay_settings.opacity = settings.opacity || DEFAULT_SETTINGS.opacity;
 
   if (newEnabled && !wasEnabled) {

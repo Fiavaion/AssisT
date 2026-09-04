@@ -76,6 +76,12 @@ describe('screen overlay', () => {
     expect(overlay().style.backgroundColor).toBe('rgb(214, 236, 243)');
   });
 
+  test('a colour that is not #RRGGBB falls back to the default tint instead of vanishing', () => {
+    const { onInit } = loadFeature();
+    onInit({ enabled: true, color: 'sepia', opacity: 0.3 });
+    expect(overlay().style.backgroundColor).toBe('rgb(255, 247, 237)');
+  });
+
   test('disabling removes the element', () => {
     const { onInit, onChange } = loadFeature();
     onInit(SEPIA);
