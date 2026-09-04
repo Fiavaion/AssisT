@@ -398,3 +398,17 @@ describe('book chapter — three or more editors', () => {
     );
   });
 });
+
+describe('thesis repository falls back to the site name the wizard captures', () => {
+  const withSite = {
+    ...thesisFixture,
+    url: 'https://repo.ncad.ie/thesis',
+    siteName: 'NCAD Research Repository',
+    extra: { ...thesisFixture.extra },
+  };
+  test('APA 7 prints the site name as the repository when no repository field exists', () => {
+    expect(formatReference(withSite, 'apa7')).toBe(
+      'Nolan, A. (2022). Tactile interfaces for dyslexic readers [Doctoral dissertation, National College of Art and Design]. NCAD Research Repository. https://repo.ncad.ie/thesis'
+    );
+  });
+});

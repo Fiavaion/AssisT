@@ -251,7 +251,9 @@ function thesis(c, html) {
   }
 
   const bracket = institution ? `${descriptor}, ${institution}` : descriptor;
-  const repository = safe(ex.repository) ? ` ${safe(ex.repository)}.` : '';
+  // The wizard has no repository box; the site name is where a student types "NCAD Research Repository".
+  const repoName = safe(ex.repository) || safe(c.siteName);
+  const repository = repoName ? ` ${repoName}.` : '';
   return `${head} [${bracket}].${repository} ${link}`;
 }
 
