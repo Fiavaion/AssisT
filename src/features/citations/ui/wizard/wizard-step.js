@@ -15,28 +15,74 @@
  *     -> { id, el, focusFirst(), getControl(key), validate(), refresh(draft), destroy() }
  *
  * A field descriptor:
- *   { key, label, type?: 'text'|'textarea'|'select'|'authors'|'tags', placeholder?, hint?, required?, options? }
- *   - 'authors' renders a textarea (one author per line) and reads/writes draft.authors as an array.
- *   - 'tags' renders a one-line input of comma-separated tags and reads/writes draft.tags as an array.
- *   - 'select' uses `options: [{ value, label }]`.
+ *   { key, label, type?: 'text'|'textarea'|'select'|'select-other'|'authors'|'names'|'tags',
+ *     placeholder?, hint?, required?, options?, showWhen?, otherLabel?, otherFieldLabel?,
+ *     otherPlaceholder? }
+ *   - `key` is a path into the draft, so 'extra.edition' reads and writes draft.extra.edition.
+ *   - 'authors' renders a textarea (one name per line) and reads/writes an array of the lines
+ *     exactly as typed; 'names' does the same but canonicalises each line to "Family, Given",
+ *     accepting "Smith, A. and Jones, B." on one line as two names.
+ *   - 'tags' renders a one-line input of comma-separated tags and reads/writes an array.
+ *   - 'select' uses `options: [{ value, label }]`; 'select-other' adds a final "something else"
+ *     option that reveals a labelled text box, so one stored value covers both the list and an
+ *     answer that is not on it.
+ *   - `label`, `hint` and `placeholder` may each be a function of the draft, for a field whose
+ *     wording depends on the kind of source ("Site or journal name" / "Book title").
+ *   - `showWhen(draft)` hides the field's row — out of the tab order and the accessibility tree —
+ *     when it does not apply. What was typed stays in the box and in the draft, so a source type
+ *     picked by mistake costs nothing.
  *   onChange(key, value) fires live as the user types/picks, so the draft stays current for the
  *   CHECK step's live preview and so navigating back and forth never loses an entry.
  */
 
+import { splitAuthorList } from '../../author-names.js';
+
 let stepSeq = 0;
 
+/** The value a 'select-other' select carries while its own text box holds the answer. */
+export const OTHER_OPTION = '__other__';
+
 /**
- * Read a field's current value out of its control, typed per the descriptor.
+ * Resolve a descriptor property that is allowed to depend on the draft.
+ * @param {*} value - a literal, or a function of the draft
+ * @param {Object} draft
+ * @returns {*}
+ */
+function resolve(value, draft) {
+  return typeof value === 'function' ? value(draft) : value;
+}
+
+/**
+ * Read a draft value by field key, which may be a path ('extra.edition').
+ * @param {Object} draft
+ * @param {string} key
+ * @returns {*}
+ */
+function readAt(draft, key) {
+  return String(key)
+    .split('.')
+    .reduce((obj, part) => (obj === undefined || obj === null ? undefined : obj[part]), draft);
+}
+
+/**
+ * Read a field's current value out of its control(s), typed per the descriptor.
  * @param {Object} field
- * @param {HTMLElement} control
+ * @param {{ control: HTMLElement, otherControl: HTMLElement|null }} entry
  * @returns {string|string[]}
  */
-function readValue(field, control) {
-  if (field.type === 'authors') {
-    return control.value
+function readValue(field, entry) {
+  const { control } = entry;
+  if (field.type === 'authors' || field.type === 'names') {
+    const lines = control.value
       .split('\n')
       .map(line => line.trim())
       .filter(Boolean);
+    // A student writing editors out longhand puts them on one line joined by "and"; splitting
+    // there too means the list is right whichever way they wrote it.
+    return field.type === 'names' ? lines.flatMap(line => splitAuthorList(line)) : lines;
+  }
+  if (field.type === 'select-other') {
+    return control.value === OTHER_OPTION ? entry.otherControl.value : control.value;
   }
   if (field.type === 'tags') {
     // Commas are how people already write a list, so that is what the box accepts. Blanks and
@@ -54,24 +100,33 @@ function readValue(field, control) {
 }
 
 /**
- * Write a draft value into a field's control.
+ * Write a draft value into a field's control(s).
  * @param {Object} field
- * @param {HTMLElement} control
+ * @param {{ control: HTMLElement, otherControl: HTMLElement|null }} entry
  * @param {Object} draft
  */
-function writeValue(field, control, draft) {
-  if (field.type === 'authors') {
-    const authors = Array.isArray(draft.authors) ? draft.authors : [];
-    control.value = authors.join('\n');
+function writeValue(field, entry, draft) {
+  const { control } = entry;
+  const value = readAt(draft, field.key);
+  if (field.type === 'authors' || field.type === 'names') {
+    control.value = (Array.isArray(value) ? value : []).join('\n');
     return;
   }
   if (field.type === 'tags') {
-    const tags = Array.isArray(draft.tags) ? draft.tags : [];
-    control.value = tags.join(', ');
+    control.value = (Array.isArray(value) ? value : []).join(', ');
     return;
   }
-  const v = draft[field.key];
-  control.value = v === undefined || v === null ? '' : String(v);
+  const text = value === undefined || value === null ? '' : String(value);
+  if (field.type === 'select-other') {
+    // A saved answer that is not on the list belongs in the text box, with the list on "something
+    // else" — otherwise reopening a record would silently drop the degree the student typed.
+    const listed = (field.options || []).some(opt => String(opt.value) === text);
+    const isOther = Boolean(text) && !listed;
+    control.value = isOther ? OTHER_OPTION : text;
+    entry.otherControl.value = isOther ? text : '';
+    return;
+  }
+  control.value = text;
 }
 
 /** True when a field's value counts as empty (for required-field validation). */
@@ -90,6 +145,10 @@ export function createWizardStep(options = {}) {
   const { id, legend, help, onChange } = options;
   const fields = Array.isArray(options.fields) ? options.fields : [];
   const draft = options.draft && typeof options.draft === 'object' ? options.draft : {};
+
+  // The draft currently on screen — the one refresh() last painted from, which is the object a
+  // live edit lands in, so a field that turns another field on decides that against the same one.
+  let shownDraft = draft;
 
   const uid = `assist-cite-step-${++stepSeq}`;
 
@@ -112,7 +171,7 @@ export function createWizardStep(options = {}) {
     el.appendChild(helpEl);
   }
 
-  /** Per-field bookkeeping: control element, error element, descriptor, change-listener. */
+  /** Per-field bookkeeping: elements, descriptor, resolved label text, event bindings. */
   const entries = [];
 
   fields.forEach((field, index) => {
@@ -126,39 +185,40 @@ export function createWizardStep(options = {}) {
     const label = document.createElement('label');
     label.className = 'assist-cite-step__label';
     label.setAttribute('for', fieldId);
-    label.textContent = field.required ? `${field.label} (required)` : field.label;
     wrap.appendChild(label);
 
     let control;
-    if (field.type === 'select') {
+    if (field.type === 'select' || field.type === 'select-other') {
       control = document.createElement('select');
-      (field.options || []).forEach(opt => {
+      const options = [...(field.options || [])];
+      if (field.type === 'select-other') {
+        options.push({ value: OTHER_OPTION, label: field.otherLabel || 'Something else' });
+      }
+      options.forEach(opt => {
         const o = document.createElement('option');
         o.value = opt.value;
         o.textContent = opt.label;
         control.appendChild(o);
       });
-    } else if (field.type === 'textarea' || field.type === 'authors') {
+    } else if (field.type === 'textarea' || field.type === 'authors' || field.type === 'names') {
       control = document.createElement('textarea');
-      control.rows = field.type === 'authors' ? 3 : 2;
+      control.rows = field.type === 'textarea' ? 2 : 3;
     } else {
       control = document.createElement('input');
       control.type = 'text';
     }
     control.id = fieldId;
     control.className = 'assist-cite-step__field';
-    if (field.placeholder) {
-      control.placeholder = field.placeholder;
-    }
 
     const describedBy = [];
 
+    // A hint that depends on the draft may be empty for some source types; the element is built
+    // either way and hidden when it has nothing to say, so aria-describedby stays stable.
     let hintEl = null;
     if (field.hint) {
       hintEl = document.createElement('p');
       hintEl.className = 'assist-cite-step__hint';
       hintEl.id = hintId;
-      hintEl.textContent = field.hint;
       describedBy.push(hintId);
     }
 
@@ -174,10 +234,39 @@ export function createWizardStep(options = {}) {
       control.setAttribute('aria-describedby', describedBy.join(' '));
     }
 
-    // Initial value from the draft (redundant-entry pre-fill — SC 3.3.7).
-    writeValue(field, control, draft);
+    wrap.appendChild(control);
 
-    const evt = field.type === 'select' ? 'change' : 'input';
+    // The "something else" answer gets its own labelled box rather than a placeholder standing in
+    // for a label (SC 3.3.2), in its own row so it can be hidden without hiding the list.
+    let otherControl = null;
+    let otherWrap = null;
+    if (field.type === 'select-other') {
+      otherWrap = document.createElement('div');
+      otherWrap.className = 'assist-cite-step__field-wrap';
+      const otherLabel = document.createElement('label');
+      otherLabel.className = 'assist-cite-step__label';
+      otherLabel.setAttribute('for', `${fieldId}-other`);
+      otherLabel.textContent = field.otherFieldLabel || 'Type it yourself';
+      otherControl = document.createElement('input');
+      otherControl.type = 'text';
+      otherControl.id = `${fieldId}-other`;
+      otherControl.className = 'assist-cite-step__field';
+      if (field.otherPlaceholder) {
+        otherControl.placeholder = field.otherPlaceholder;
+      }
+      otherWrap.appendChild(otherLabel);
+      otherWrap.appendChild(otherControl);
+      wrap.appendChild(otherWrap);
+    }
+
+    if (hintEl) {
+      wrap.appendChild(hintEl);
+    }
+    wrap.appendChild(errEl);
+    el.appendChild(wrap);
+
+    const entry = { field, control, otherControl, wrap, otherWrap, label, hintEl, errEl };
+
     const listener = () => {
       // Clear a previous error as soon as the user starts fixing the field.
       if (!errEl.hidden) {
@@ -186,19 +275,21 @@ export function createWizardStep(options = {}) {
         control.removeAttribute('aria-invalid');
       }
       if (typeof onChange === 'function') {
-        onChange(field.key, readValue(field, control));
+        onChange(field.key, readValue(field, entry));
       }
+      // The draft the step is showing is the one the wizard edits, so a change that decides
+      // whether another field applies takes effect the moment it is made.
+      applyVisibility(shownDraft);
     };
-    control.addEventListener(evt, listener);
 
-    wrap.appendChild(control);
-    if (hintEl) {
-      wrap.appendChild(hintEl);
+    const evt = field.type === 'select' || field.type === 'select-other' ? 'change' : 'input';
+    entry.bindings = [{ target: control, evt, listener }];
+    if (otherControl) {
+      entry.bindings.push({ target: otherControl, evt: 'input', listener });
     }
-    wrap.appendChild(errEl);
-    el.appendChild(wrap);
+    entry.bindings.forEach(b => b.target.addEventListener(b.evt, b.listener));
 
-    entries.push({ field, control, errEl, evt, listener });
+    entries.push(entry);
   });
 
   /** Focus the first field control, or the legend when there are none. */
@@ -227,9 +318,10 @@ export function createWizardStep(options = {}) {
    */
   function validate() {
     let firstInvalid = null;
-    for (const { field, control, errEl } of entries) {
-      if (field.required && isEmpty(readValue(field, control))) {
-        errEl.textContent = `Please add ${field.label.toLowerCase()} before moving on.`;
+    for (const entry of entries) {
+      const { field, control, errEl } = entry;
+      if (field.required && isEmpty(readValue(field, entry))) {
+        errEl.textContent = `Please add ${entry.labelText.toLowerCase()} before moving on.`;
         errEl.hidden = false;
         control.setAttribute('aria-invalid', 'true');
         if (!firstInvalid) {
@@ -249,22 +341,71 @@ export function createWizardStep(options = {}) {
   }
 
   /**
-   * Re-populate every field control from a draft (used on prefill and when navigating back).
+   * Show only the fields this draft's source type actually needs. A hidden row is out of the tab
+   * order and the accessibility tree, but keeps what was typed in case the type changes back.
+   * @param {Object} d
+   */
+  function applyVisibility(d) {
+    for (const { field, control, wrap, otherWrap } of entries) {
+      const visible = typeof field.showWhen === 'function' ? Boolean(field.showWhen(d)) : true;
+      wrap.hidden = !visible;
+      if (otherWrap) {
+        otherWrap.hidden = !(visible && control.value === OTHER_OPTION);
+      }
+    }
+  }
+
+  /**
+   * Word each field for this draft: a container box asks for a book title on a chapter and a site
+   * name everywhere else, so label, example and hint are all resolved against the draft.
+   * @param {Object} d
+   */
+  function applyWording(d) {
+    for (const entry of entries) {
+      const { field, control, label, hintEl } = entry;
+      entry.labelText = String(resolve(field.label, d) || '');
+      label.textContent = field.required ? `${entry.labelText} (required)` : entry.labelText;
+
+      const placeholder = resolve(field.placeholder, d);
+      if (placeholder) {
+        control.placeholder = placeholder;
+      } else {
+        control.removeAttribute('placeholder');
+      }
+
+      if (hintEl) {
+        const hint = String(resolve(field.hint, d) || '');
+        hintEl.textContent = hint;
+        hintEl.hidden = !hint;
+      }
+    }
+  }
+
+  /**
+   * Re-populate every field control from a draft (used on prefill and when navigating back), and
+   * re-word and re-show the fields for the source type it describes.
    * @param {Object} next
    */
   function refresh(next) {
     const d = next && typeof next === 'object' ? next : {};
-    for (const { field, control } of entries) {
-      writeValue(field, control, d);
+    shownDraft = d;
+    for (const entry of entries) {
+      writeValue(entry.field, entry, d);
     }
+    applyWording(d);
+    applyVisibility(d);
   }
 
   function destroy() {
-    for (const { control, evt, listener } of entries) {
-      control.removeEventListener(evt, listener);
+    for (const { bindings } of entries) {
+      bindings.forEach(b => b.target.removeEventListener(b.evt, b.listener));
     }
     entries.length = 0;
   }
+
+  // Initial paint: values pre-filled from the draft (redundant-entry avoidance — SC 3.3.7),
+  // wording and visibility settled for the source type it describes.
+  refresh(draft);
 
   return { id, el, focusFirst, getControl, validate, refresh, destroy };
 }

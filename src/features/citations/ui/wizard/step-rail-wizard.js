@@ -94,6 +94,25 @@ function crossrefProvenance(keys) {
 let provenanceSeq = 0;
 
 /**
+ * The degrees a student is most likely to be citing, worded the way the styles print them: Harvard
+ * repeats the words verbatim, and APA/MLA/Chicago read the level out of them. Anything else is
+ * typed in the box the last option opens.
+ */
+const DEGREE_OPTIONS = Object.freeze([
+  { value: '', label: 'Not sure yet' },
+  { value: 'PhD thesis', label: 'PhD thesis' },
+  { value: 'MPhil thesis', label: 'MPhil thesis' },
+  { value: 'MA dissertation', label: 'MA dissertation' },
+  { value: 'MSc dissertation', label: 'MSc dissertation' },
+  { value: 'BA dissertation', label: 'BA dissertation' },
+]);
+
+/** @param {Object} d @returns {boolean} */
+const isChapter = d => d.type === 'chapter';
+/** @param {Object} d @returns {boolean} */
+const isThesis = d => d.type === 'thesis';
+
+/**
  * Compare a field the way a student would: the same words in the same order, whether the field
  * holds one string or a list of authors.
  * @param {string|string[]} value
@@ -125,6 +144,9 @@ export function createStepRailWizard(options = {}) {
 
   // Working draft — normalised once so every field has a known shape (authors array, etc.).
   const draft = normalizeCitation(options.draft || {}) || {};
+  if (!draft.extra || typeof draft.extra !== 'object') {
+    draft.extra = {};
+  }
 
   // Start at the requested step when deep-linked (e.g. a "Fix the year" tray action), else step 1.
   let currentIndex = Math.max(0, STEP_ORDER.indexOf(options.initialStep));
@@ -211,6 +233,20 @@ export function createStepRailWizard(options = {}) {
   // ── Input steps (WHAT/WHO/WHEN/WHERE) ─────────────────────────────────────────
 
   const onFieldChange = (key, value) => {
+    if (key.startsWith('extra.')) {
+      // Book-chapter and thesis details live on `extra`, and an emptied box means the detail is
+      // gone rather than blank — no style should print "  edn." for an edition nobody gave. None
+      // of these keys is one CrossRef vouches for, so none of them can cost a record its mark.
+      const extraKey = key.slice('extra.'.length);
+      const empty = Array.isArray(value) ? value.length === 0 : !String(value ?? '').trim();
+      if (empty) {
+        delete draft.extra[extraKey];
+      } else {
+        draft.extra[extraKey] = value;
+      }
+      return;
+    }
+
     if (key === 'authors' || key === 'tags') {
       draft[key] = Array.isArray(value) ? value : [];
     } else if (key === 'projectId') {
@@ -339,16 +375,70 @@ export function createStepRailWizard(options = {}) {
           hint: 'For journal articles, if it has one.',
         },
         {
+          // One box, two questions: for a chapter it is the book the chapter sits in, which is
+          // what every style italicises, so it asks for that in as many words.
           key: 'siteName',
-          label: 'Site or journal name',
+          label: d => (isChapter(d) ? 'Book title' : 'Site or journal name'),
           type: 'text',
-          placeholder: 'e.g. Nature',
+          placeholder: d => (isChapter(d) ? 'e.g. The Handbook of Art Education' : 'e.g. Nature'),
+          hint: d => (isChapter(d) ? 'The whole book your chapter is in.' : ''),
+        },
+        {
+          key: 'extra.editors',
+          label: 'Editors of the book',
+          type: 'names',
+          placeholder: 'e.g. Smith, Ann',
+          hint: 'The people who put the book together, one per line — not the person who wrote your chapter.',
+          showWhen: isChapter,
+        },
+        {
+          key: 'extra.edition',
+          label: 'Edition',
+          type: 'text',
+          placeholder: 'e.g. 2nd',
+          hint: 'Only if the book says one, like 2nd or Revised.',
+          showWhen: isChapter,
+        },
+        {
+          key: 'extra.place',
+          label: 'Place of publication',
+          type: 'text',
+          placeholder: 'e.g. London',
+          hint: 'The city printed near the front of the book.',
+          showWhen: isChapter,
         },
         {
           key: 'publisher',
           label: 'Publisher',
           type: 'text',
           placeholder: 'e.g. Oxford University Press',
+        },
+        {
+          key: 'extra.pages',
+          label: 'Pages of the chapter',
+          type: 'text',
+          placeholder: 'e.g. 10-20',
+          hint: 'The first and last page of your chapter in the book.',
+          showWhen: isChapter,
+        },
+        {
+          key: 'extra.institution',
+          label: 'University or institution',
+          type: 'text',
+          placeholder: 'e.g. National College of Art and Design',
+          hint: 'Where the thesis was submitted.',
+          showWhen: isThesis,
+        },
+        {
+          key: 'extra.thesisType',
+          label: 'Degree',
+          type: 'select-other',
+          options: DEGREE_OPTIONS,
+          otherLabel: 'Something else',
+          otherFieldLabel: 'Type the degree',
+          otherPlaceholder: 'e.g. Practice-based doctorate',
+          hint: 'What the thesis was written for. Pick “Something else” to type your own.',
+          showWhen: isThesis,
         },
       ],
     }),
