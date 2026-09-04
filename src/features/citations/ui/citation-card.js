@@ -21,7 +21,7 @@ import { normalizeCitation, TYPE_LABELS } from '../citation-types.js';
 import { formatReference } from '../citation-styles/index.js';
 import { assessCitation } from '../reassurance-engine.js';
 import { parseAuthor, formatLocator } from '../citation-styles/shared.js';
-import { extractYear } from '../citation-model.js';
+import { getYear } from '../citation-styles/shared.js';
 import { attachAccessibleHandler } from '../../../utils/event-handlers.js';
 import { createClaimSentinelBadge } from './claim-sentinel-badge.js';
 
@@ -92,7 +92,7 @@ function analysisSignature(c) {
 function buildMeta(c) {
   const firstAuthor = c.authors && c.authors.length > 0 ? c.authors[0] : '';
   const family = firstAuthor ? parseAuthor(firstAuthor).family : '';
-  const year = extractYear(c.publicationDate) || extractYear(c.accessDate) || '';
+  const year = getYear(c, 'no date');
   const typeLabel = TYPE_LABELS[c.type] || '';
   const siteName = c.siteName || '';
   return [family, year, typeLabel, siteName].filter(Boolean).join(' · ');

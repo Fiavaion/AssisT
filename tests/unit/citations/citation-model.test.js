@@ -8,7 +8,6 @@ import {
   validateCitation,
   formatAuthorHarvard,
   extractYear,
-  createCitationKey,
 } from '../../../src/features/citations/citation-model.js';
 
 describe('Citation Model', () => {
@@ -172,50 +171,4 @@ describe('Citation Model', () => {
     });
   });
 
-  describe('createCitationKey', () => {
-    test('should create citation key with author and year', () => {
-      const citation = createCitation({
-        authors: ['Smith, John'],
-        publicationDate: '2025-11-24',
-        title: 'This is a test title',
-      });
-
-      const key = createCitationKey(citation);
-      expect(key).toMatch(/^Smith2025-/);
-    });
-
-    test('should handle Anon author', () => {
-      const citation = createCitation({
-        authors: [],
-        publicationDate: '2025-11-24',
-        title: 'Test',
-      });
-      citation.authors = ['Anon.'];
-
-      const key = createCitationKey(citation);
-      expect(key).toMatch(/^Anon2025-/);
-    });
-
-    test('should truncate long titles', () => {
-      const citation = createCitation({
-        authors: ['Smith, John'],
-        publicationDate: '2025-11-24',
-        title: 'This is a very long title with many words that should be truncated',
-      });
-
-      const key = createCitationKey(citation);
-      expect(key.length).toBeLessThan(50);
-    });
-
-    test('marks an undated source "n.d." rather than dating it by its access date', () => {
-      const citation = createCitation({
-        authors: ['Smith, John'],
-        accessDate: '2025-11-24',
-        title: 'Test',
-      });
-
-      const key = createCitationKey(citation);
-      expect(key).toMatch(/^Smithn\.d\.-/);
-    });
-  });
 });

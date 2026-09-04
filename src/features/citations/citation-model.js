@@ -185,35 +185,10 @@ export function extractYear(dateString) {
   return match ? match[0] : '';
 }
 
-/**
- * Create citation key for sorting and indexing
- * Format: "AuthorYear-ShortTitle"
- * @param {CitationMetadata} citation
- * @returns {string}
- */
-export function createCitationKey(citation) {
-  const author = citation.authors[0] || 'Anon';
-  const lastName = author
-    .split(',')[0]
-    .trim()
-    .replace(/[^a-zA-Z0-9]/g, '');
-  // An undated source is "n.d.", as every style prints it; the date it was read is not its date.
-  const year = extractYear(citation.publicationDate) || 'n.d.';
-  const shortTitle = citation.title
-    .split(/\s+/)
-    .slice(0, 3)
-    .join('')
-    .replace(/[^a-zA-Z0-9]/g, '')
-    .substring(0, 20);
-
-  return `${lastName}${year}-${shortTitle}`;
-}
-
 export default {
   CitationType,
   createCitation,
   validateCitation,
   formatAuthorHarvard,
   extractYear,
-  createCitationKey,
 };

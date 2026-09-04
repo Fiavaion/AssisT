@@ -55,7 +55,8 @@ export function buildRecoveredStub(row) {
     authors: firstAuthor ? [firstAuthor] : ['Anon.'],
     // Placeholder, non-resolvable URL — the real source can't be recovered from the projection.
     url: `${RECOVERED_URL_BASE}/${encodeURIComponent(String(row?.id ?? titleKey(title)))}`,
-    publicationDate: row?.year ? String(row.year) : '',
+    // The projection says 'n.d.' for an undated source; that is not a date to store.
+    publicationDate: row?.year && row.year !== 'n.d.' ? String(row.year) : '',
     projectId: row?.projectId || null,
     extra: { recovered: true, needsReview: true },
     notes: 'Recovered from a previous version of AssisT — please review and add the source URL.',
