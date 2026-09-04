@@ -58,7 +58,10 @@ test.describe('popup surfaces (this release)', () => {
     const options = popupPage.locator('#maths-options-container');
     await expect(options).toHaveClass(/hidden/);
 
-    await master.click({ force: true });
+    // Activate the control itself rather than a point on screen. The switch's input is visually
+    // hidden inside its label, and a forced pointer click at a zero-size box lands on whatever is
+    // painted there, which under full-suite load was sometimes nothing that toggles it.
+    await master.evaluate(el => el.click());
     await expect(options).not.toHaveClass(/hidden/);
     await expect(popupPage.locator('#maths-calculator')).toBeChecked();
     await expect(popupPage.locator('#maths-number-format')).not.toBeChecked();
@@ -76,13 +79,13 @@ test.describe('popup surfaces (this release)', () => {
     // The accuracy toggle lives in the OCR options panel, revealed once OCR is enabled.
     const ocrMaster = popupPage.locator('#ocr-enabled');
     if (!(await ocrMaster.isChecked())) {
-      await ocrMaster.click({ force: true });
+      await ocrMaster.evaluate(el => el.click());
     }
     const toggle = popupPage.locator('#ocr-offline-accuracy');
     await expect(toggle).toBeVisible();
     await expect(toggle).not.toBeChecked();
 
-    await toggle.click({ force: true });
+    await toggle.evaluate(el => el.click());
     const stored = await popupPage.evaluate(
       () =>
         new Promise(resolve =>
