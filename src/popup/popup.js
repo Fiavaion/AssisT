@@ -9364,58 +9364,13 @@ class PopupController {
     }
   }
 
+  /**
+   * Wires the save and delete confirmation dialogs, which live in popup.html. The selector,
+   * save, export and import controls live in the Advanced Options Preferences tab and are wired
+   * there, in setupProfilesTab, when that modal is built. This used to look for a main-popup
+   * copy of each of those as well; that surface was removed and the lookups found nothing.
+   */
   profiles_setupEventListeners() {
-    // Profile selector change (may be in main popup or modal)
-    const selector = document.getElementById('profile-select');
-    if (selector) {
-      selector.addEventListener('change', e => {
-        this.profiles_loadProfile(e.target.value);
-      });
-    }
-
-    // Modal profile selector (in advanced settings)
-    const modalSelector = document.getElementById('modal-profile-select');
-    if (modalSelector) {
-      modalSelector.addEventListener('change', e => {
-        this.profiles_loadProfile(e.target.value);
-      });
-    }
-
-    // Save current button (may be removed from main popup)
-    const saveBtn = document.getElementById('btn-save-profile');
-    if (saveBtn) {
-      this.attachInteractiveHandler(saveBtn, 'Save Profile Button', () => {
-        this.profiles_showSaveModal();
-      });
-    }
-
-    // Export button
-    const exportBtn = document.getElementById('btn-export-profiles');
-    if (exportBtn) {
-      this.attachInteractiveHandler(exportBtn, 'Export Profiles Button', () => {
-        this.profiles_export();
-      });
-    }
-
-    // Import button
-    const importBtn = document.getElementById('btn-import-profiles');
-    if (importBtn) {
-      this.attachInteractiveHandler(importBtn, 'Import Profiles Button', () => {
-        const importInput = document.getElementById('profile-import-input');
-        if (importInput) {
-          importInput.click();
-        }
-      });
-    }
-
-    // Import file input
-    const importInput = document.getElementById('profile-import-input');
-    if (importInput) {
-      importInput.addEventListener('change', e => {
-        this.profiles_import(e.target.files[0]);
-      });
-    }
-
     // Save profile modal
     const cancelSaveBtn = document.getElementById('btn-cancel-save-profile');
     if (cancelSaveBtn) {
