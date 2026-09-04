@@ -19,6 +19,7 @@
 
 import { CreateMLCEngine } from '@mlc-ai/web-llm';
 import { REGISTRY } from '../../ai/model-registry.js';
+import { getOffscreenStorage } from './offscreen-storage.js';
 
 const MODEL_CONFIGS = REGISTRY.webllm.models;
 
@@ -120,14 +121,13 @@ async function handleInitialize(modelKey, requestId) {
     isReady = true;
     isLoading = false;
 
-    // Write to storage directly — the service worker may be killed before it can do this
+    // Record the download ourselves — the service worker may be killed before it can. This realm has
+    // no chrome.storage, so it goes back through the worker over the storage bridge.
     try {
-      const stored = await new Promise(resolve =>
-        chrome.storage.local.get(['webllmCachedModels'], resolve)
-      );
+      const stored = await getOffscreenStorage().get(['webllmCachedModels']);
       const cachedSet = new Set(stored.webllmCachedModels || []);
       cachedSet.add(modelKey);
-      await chrome.storage.local.set({ webllmCachedModels: Array.from(cachedSet) });
+      await getOffscreenStorage().set({ webllmCachedModels: Array.from(cachedSet) });
     } catch (storageErr) {
       console.warn('[WebLLM Offscreen] Storage write failed:', storageErr);
     }
@@ -166,8 +166,15 @@ async function handleInitialize(modelKey, requestId) {
 async function handleGenerate(prompt, options, requestId) {
   if (!engine || !isReady) {
     // Auto-init with stored model if not ready
-    const { webllmModel } = await chrome.storage.local.get(['webllmModel']);
-    const modelKey = webllmModel || 'llama-3.2-1b';
+    // A failed read must not sink the request: fall back to the default model rather than rejecting
+    // out of this handler, which would leave the caller waiting on a reply that never comes.
+    let remembered = {};
+    try {
+      remembered = await getOffscreenStorage().get(['webllmModel']);
+    } catch (storageErr) {
+      console.warn('[WebLLM Offscreen] Could not read the remembered model:', storageErr);
+    }
+    const modelKey = remembered.webllmModel || 'llama-3.2-1b';
     await handleInitialize(modelKey, null); // null requestId — don't reply yet
     if (!isReady) {
       reply(requestId, { success: false, error: 'WebLLM engine not ready' });

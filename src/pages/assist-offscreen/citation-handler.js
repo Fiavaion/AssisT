@@ -18,16 +18,23 @@
 
 import { CitationStorage, ProjectStorage } from '../../features/citations/citation-storage.js';
 import {
+  configureIndexStorage,
   initCitationIndex,
   rebuildIndex,
   readIndex,
 } from '../../features/citations/citation-index.js';
+import { getOffscreenStorage } from './offscreen-storage.js';
 import {
   createMigrationRunner,
   MIGRATION_FLAG_KEY,
 } from '../../features/citations/citation-migration.js';
 import { createCitationDispatcher } from '../../features/citations/citation-ops.js';
 import { CITATION_OFFSCREEN_RESPONSE } from '../../config/citation-messages.js';
+
+// This realm has no chrome.storage — everything below reaches it through the service worker. The
+// worker's listener is registered at its top level, so it can answer from the first message on.
+const offscreenStorage = getOffscreenStorage();
+configureIndexStorage(offscreenStorage);
 
 // Drive the canonical projection from this realm (where the DB + its in-realm change events live).
 initCitationIndex();
@@ -38,10 +45,10 @@ const migration = createMigrationRunner({
   storage: CitationStorage,
   readIndex,
   getFlag: async () => {
-    const r = await chrome.storage.local.get([MIGRATION_FLAG_KEY]);
+    const r = await offscreenStorage.get([MIGRATION_FLAG_KEY]);
     return r[MIGRATION_FLAG_KEY] || null;
   },
-  setFlag: async flag => chrome.storage.local.set({ [MIGRATION_FLAG_KEY]: flag }),
+  setFlag: async flag => offscreenStorage.set({ [MIGRATION_FLAG_KEY]: flag }),
 });
 
 // The op→method mapping lives in citation-ops.js (shared with the test bridge — single contract).

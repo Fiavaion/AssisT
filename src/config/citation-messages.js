@@ -47,6 +47,45 @@ export const CITATION_OFFSCREEN_RESPONSE = 'CITATION_OFFSCREEN_RESPONSE';
 export const OFFSCREEN_READY = 'OFFSCREEN_READY';
 
 /**
+ * Offscreen document → service worker: the storage bridge.
+ *
+ * An offscreen document is NOT a normal extension page. `Object.keys(chrome)` inside the live
+ * document is `loadTimes, csi, runtime` — there is no `chrome.storage` at all, so every direct
+ * `chrome.storage.local` call from that realm throws "Cannot read properties of undefined". That is
+ * why the `citationIndex` projection was never written and the library never refreshed after a save.
+ *
+ * The document therefore asks the service worker, which does have storage, to read and write on its
+ * behalf. The worker answers `{ ok, result?, error? }` and serves only the keys listed below, only
+ * for a message that really came from the offscreen document.
+ */
+export const OFFSCREEN_STORAGE_GET = 'OFFSCREEN_STORAGE_GET';
+
+/** Offscreen document → service worker: write the given items to `chrome.storage.local`. */
+export const OFFSCREEN_STORAGE_SET = 'OFFSCREEN_STORAGE_SET';
+
+/** `target:` value routing a storage request to the service worker. */
+export const OFFSCREEN_STORAGE_TARGET = 'service-worker';
+
+/**
+ * The only keys the bridge will read or write. The offscreen document owns exactly four pieces of
+ * `chrome.storage.local` state; anything else it asks for is a bug or an attempt to widen the seam,
+ * and is refused. Least privilege applies inside the extension too.
+ */
+export const OFFSCREEN_STORAGE_ALLOWED_KEYS = Object.freeze([
+  'citationIndex',
+  'citationMigration',
+  'webllmModel',
+  'webllmCachedModels',
+]);
+
+/**
+ * Extension-relative path of the shared offscreen document. The service worker creates the document
+ * from it and recognises the document as a message sender by it — one string, so the storage gate
+ * cannot drift away from the page it is meant to admit.
+ */
+export const OFFSCREEN_DOCUMENT_PATH = 'src/pages/assist-offscreen/offscreen.html';
+
+/**
  * Operation codes (the `op` / `action` value). Mirror the `CitationStorage` / `ProjectStorage`
  * surfaces so the RPC client can present an identical interface to existing consumers.
  */

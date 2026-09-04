@@ -12,6 +12,10 @@
  * One-way dependency: this module imports storage; storage never imports it (no cycle). The
  * subscription that drives rebuilds (`initCitationIndex`) is created per writing context — wired in
  * M6 alongside the UI; the module logic here is complete and tested independently.
+ *
+ * Where the projection is written is injected (`configureIndexStorage`). The realm that owns the DB
+ * is the offscreen document, and an offscreen document has no `chrome.storage` object at all — it
+ * hands in a bridge to the service worker. Page contexts inject nothing and get `chrome.storage.local`.
  */
 
 import { CitationStorage, onCitationsChanged } from './citation-storage.js';
@@ -24,6 +28,33 @@ export const INDEX_KEY = 'citationIndex';
 
 /** Debounce window for coalescing bursts of mutations into one projection write. */
 const DEBOUNCE_MS = 250;
+
+/**
+ * Where the projection is kept. Injected, because the realm that owns the citation DB — the
+ * offscreen document — has no `chrome.storage` object at all and must go through the service
+ * worker. Page contexts that import this module (the citation store) keep the direct object.
+ */
+let injectedStorage = null;
+
+/**
+ * Point the projection at a storage adapter. Called once by the offscreen citation handler with the
+ * service-worker bridge; pass `null` to fall back to `chrome.storage.local`.
+ * @param {{get: Function, set: Function}|null} adapter
+ */
+export function configureIndexStorage(adapter) {
+  injectedStorage = adapter || null;
+}
+
+/** The adapter for this realm: whatever was injected, else `chrome.storage.local`. */
+function storage() {
+  if (injectedStorage) {
+    return injectedStorage;
+  }
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+    return chrome.storage.local;
+  }
+  throw new Error('[citation-index] no storage: call configureIndexStorage() in this realm');
+}
 
 /**
  * Project a full citation record down to the small shape the popup list needs.
@@ -54,12 +85,12 @@ export async function buildIndex() {
 }
 
 /**
- * Build the projection and write it to chrome.storage.local.
+ * Build the projection and write it to this realm's storage.
  * @returns {Promise<Array>} the projection written
  */
 export async function rebuildIndex() {
   const projection = await buildIndex();
-  await chrome.storage.local.set({ [INDEX_KEY]: projection });
+  await storage().set({ [INDEX_KEY]: projection });
   return projection;
 }
 
@@ -68,7 +99,7 @@ export async function rebuildIndex() {
  * @returns {Promise<Array>}
  */
 export async function readIndex() {
-  const result = await chrome.storage.local.get(INDEX_KEY);
+  const result = await storage().get(INDEX_KEY);
   return (result && result[INDEX_KEY]) || [];
 }
 
@@ -96,6 +127,7 @@ export function initCitationIndex() {
 
 export default {
   INDEX_KEY,
+  configureIndexStorage,
   projectCitation,
   buildIndex,
   rebuildIndex,

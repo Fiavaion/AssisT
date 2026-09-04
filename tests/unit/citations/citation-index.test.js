@@ -10,10 +10,12 @@ import {
   buildIndex,
   rebuildIndex,
   readIndex,
+  configureIndexStorage,
   INDEX_KEY,
 } from '../../../src/features/citations/citation-index.js';
 
 afterEach(async () => {
+  configureIndexStorage(null);
   await CitationStorage.clear();
 });
 
@@ -82,5 +84,45 @@ describe('buildIndex / rebuildIndex / readIndex', () => {
 
     chrome.storage.local.get.mockResolvedValueOnce({ [INDEX_KEY]: [{ id: '1', title: 'X' }] });
     expect(await readIndex()).toEqual([{ id: '1', title: 'X' }]);
+  });
+});
+
+/**
+ * The offscreen document — the realm that owns the citation DB — has no `chrome.storage` at all.
+ * It injects a bridge to the service worker instead, and the module must then leave `chrome` alone.
+ */
+describe('configureIndexStorage — the injected adapter', () => {
+  it('rebuildIndex writes through the adapter and never touches chrome.storage', async () => {
+    const adapter = { get: jest.fn().mockResolvedValue({}), set: jest.fn().mockResolvedValue() };
+    configureIndexStorage(adapter);
+    await CitationStorage.add({ title: 'Delta', url: 'https://d', authors: ['Ng, P.'] });
+
+    await rebuildIndex();
+
+    expect(adapter.set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        [INDEX_KEY]: expect.arrayContaining([
+          expect.objectContaining({ title: 'Delta', firstAuthor: 'Ng' }),
+        ]),
+      })
+    );
+    expect(chrome.storage.local.set).not.toHaveBeenCalled();
+  });
+
+  it('readIndex works in a realm with no chrome object at all', async () => {
+    const adapter = {
+      get: jest.fn().mockResolvedValue({ [INDEX_KEY]: [{ id: '9', title: 'Epsilon' }] }),
+      set: jest.fn(),
+    };
+    configureIndexStorage(adapter);
+
+    const saved = global.chrome;
+    delete global.chrome;
+    try {
+      expect(await readIndex()).toEqual([{ id: '9', title: 'Epsilon' }]);
+    } finally {
+      global.chrome = saved;
+    }
+    expect(adapter.get).toHaveBeenCalledWith(INDEX_KEY);
   });
 });

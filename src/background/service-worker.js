@@ -122,8 +122,12 @@ import {
   CITATION_DB_OP,
   CITATION_OFFSCREEN_RESPONSE,
   OFFSCREEN_READY,
+  OFFSCREEN_STORAGE_GET,
+  OFFSCREEN_STORAGE_SET,
+  OFFSCREEN_DOCUMENT_PATH,
 } from '../config/citation-messages.js';
 import { createOffscreenHost } from './offscreen-host.js';
+import { authorizeOffscreenStorageRequest } from '../pages/assist-offscreen/offscreen-storage.js';
 
 // ── Shared offscreen document helpers ────────────────────────────────────────
 // Chrome permits only ONE offscreen document per extension. A single shared document
@@ -131,11 +135,10 @@ import { createOffscreenHost } from './offscreen-host.js';
 // the per-website siloing bug) and WebLLM/WebGPU inference (unavailable in service workers). Both
 // relays call the one idempotent creator below.
 
-const ASSIST_OFFSCREEN_URL = 'src/pages/assist-offscreen/offscreen.html';
 const pendingWebLLMRequests = new Map();
 let _webllmReqCounter = 0;
 
-const offscreenHost = createOffscreenHost({ chrome, url: ASSIST_OFFSCREEN_URL });
+const offscreenHost = createOffscreenHost({ chrome, url: OFFSCREEN_DOCUMENT_PATH });
 const ensureAssistOffscreen = () => offscreenHost.ensure();
 
 function sendToOffscreen(action, payload = {}) {
@@ -872,6 +875,34 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       resolve(result);
     }
     return false;
+  }
+
+  // Storage on behalf of the offscreen document. That realm has no `chrome.storage` object at all —
+  // only `chrome.runtime` — so the citation projection, the migration flag and the WebLLM model
+  // memory all pass through here. The gate (sender must be our offscreen document, key must be one
+  // of the four it owns) lives beside the client in offscreen-storage.js.
+  if (message.action === OFFSCREEN_STORAGE_GET || message.action === OFFSCREEN_STORAGE_SET) {
+    const request = authorizeOffscreenStorageRequest(message, sender, {
+      extensionId: chrome.runtime.id,
+      offscreenUrl: OFFSCREEN_DOCUMENT_PATH,
+    });
+    if (!request.ok) {
+      console.warn('[AssisT Security] Refused an offscreen storage request:', request.error);
+      sendResponse(request);
+      return false;
+    }
+    (async () => {
+      try {
+        const result =
+          request.action === OFFSCREEN_STORAGE_GET
+            ? await chrome.storage.local.get(request.keys)
+            : await chrome.storage.local.set(request.items);
+        sendResponse({ ok: true, result: result ?? null });
+      } catch (error) {
+        sendResponse({ ok: false, error: sanitizeError(error) });
+      }
+    })();
+    return true; // async response
   }
 
   // The offscreen document has bound its listener; requests waiting on creation may go.
