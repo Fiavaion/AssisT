@@ -136,3 +136,50 @@ describe('CitationMigrationRPC', () => {
     expect(r).toEqual({ mode: 'import', imported: 2, skipped: 1 });
   });
 });
+
+describe('CitationStorageRPC — trash operations', () => {
+  it('getTrashed sends CIT_GET_TRASHED with no args and returns the rows', async () => {
+    const sent = mockReply({ ok: true, result: [{ id: '1', deletedAt: '2026-09-01T00:00:00Z' }] });
+
+    const rows = await CitationStorageRPC.getTrashed();
+
+    expect(rows).toEqual([{ id: '1', deletedAt: '2026-09-01T00:00:00Z' }]);
+    expect(sent[0]).toEqual({ type: CITATION_DB_OP, op: CIT.GET_TRASHED, args: [] });
+  });
+
+  it('restore sends CIT_RESTORE with the id', async () => {
+    const sent = mockReply({ ok: true, result: true });
+
+    await CitationStorageRPC.restore('7');
+
+    expect(sent[0]).toEqual({ type: CITATION_DB_OP, op: CIT.RESTORE, args: ['7'] });
+  });
+
+  it('purge sends CIT_PURGE with the id', async () => {
+    const sent = mockReply({ ok: true, result: undefined });
+
+    await CitationStorageRPC.purge('7');
+
+    expect(sent[0]).toEqual({ type: CITATION_DB_OP, op: CIT.PURGE, args: ['7'] });
+  });
+
+  it('emptyTrash sends CIT_EMPTY_TRASH and returns the purged count', async () => {
+    const sent = mockReply({ ok: true, result: 4 });
+
+    expect(await CitationStorageRPC.emptyTrash()).toBe(4);
+    expect(sent[0]).toEqual({ type: CITATION_DB_OP, op: CIT.EMPTY_TRASH, args: [] });
+  });
+
+  it('purgeExpired sends CIT_PURGE_EXPIRED and returns the purged count', async () => {
+    const sent = mockReply({ ok: true, result: 2 });
+
+    expect(await CitationStorageRPC.purgeExpired()).toBe(2);
+    expect(sent[0]).toEqual({ type: CITATION_DB_OP, op: CIT.PURGE_EXPIRED, args: [] });
+  });
+
+  it('surfaces a failed restore as an error the caller can show', async () => {
+    mockReply({ ok: false, error: 'db closed' });
+
+    await expect(CitationStorageRPC.restore('7')).rejects.toThrow('db closed');
+  });
+});

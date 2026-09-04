@@ -22,6 +22,17 @@
 /** Caller → service worker: a single envelope carrying one citation-DB operation. */
 export const CITATION_DB_OP = 'CITATION_DB_OP';
 
+/**
+ * How long a removed citation waits in the trash before it is purged for good.
+ *
+ * It lives here rather than in the storage module because both realms need it: the offscreen
+ * document enforces it, and the library page has to TELL the student the number. Importing
+ * citation-storage.js into a UI realm would open a second Dexie connection to the canonical DB,
+ * which is the bug the RPC seam exists to prevent — so the shared constant travels through the
+ * shared contract instead.
+ */
+export const TRASH_RETENTION_DAYS = 30;
+
 /** Service worker → offscreen document: routes a message to the citation handler. */
 export const OFFSCREEN_TARGET_CITATIONS = 'offscreen-citations';
 
@@ -49,6 +60,14 @@ export const CIT = Object.freeze({
   DELETE: 'CIT_DELETE',
   CLEAR: 'CIT_CLEAR',
   EXISTS: 'CIT_EXISTS',
+
+  // Trash. DELETE is the soft delete; these are the ways out of the trash — back to the library,
+  // or gone for good.
+  GET_TRASHED: 'CIT_GET_TRASHED',
+  RESTORE: 'CIT_RESTORE',
+  PURGE: 'CIT_PURGE',
+  EMPTY_TRASH: 'CIT_EMPTY_TRASH',
+  PURGE_EXPIRED: 'CIT_PURGE_EXPIRED',
 
   // ProjectStorage
   PROJECT_CREATE: 'CIT_PROJECT_CREATE',

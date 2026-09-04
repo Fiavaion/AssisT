@@ -216,3 +216,109 @@ describe('collection (project) intents', () => {
     expect(store.getVisibleCitations().map(c => c.title)).toEqual(['Numeric']);
   });
 });
+
+describe('createCitationStore — the trash', () => {
+  it('init() loads the trash alongside the library', async () => {
+    const id = await CitationStorage.add(makeData({ title: 'Gone' }));
+    await CitationStorage.add(makeData({ title: 'Here' }));
+    await CitationStorage.delete(id);
+
+    store = createCitationStore();
+    await store.init();
+
+    const s = store.getState();
+    expect(s.citations.map(c => c.title)).toEqual(['Here']);
+    expect(s.trashed.map(c => c.title)).toEqual(['Gone']);
+  });
+
+  it('remove() moves the citation into the trash rather than destroying it', async () => {
+    store = createCitationStore();
+    await store.init();
+    const id = await store.add(makeData({ title: 'Second thoughts' }));
+
+    await store.remove(id);
+
+    const s = store.getState();
+    expect(s.citations).toHaveLength(0);
+    expect(s.trashed.map(c => c.title)).toEqual(['Second thoughts']);
+  });
+
+  it('restore() brings a trashed citation back and notifies subscribers', async () => {
+    store = createCitationStore();
+    await store.init();
+    const id = await store.add(makeData({ title: 'Back again' }));
+    await store.remove(id);
+
+    const seen = [];
+    store.subscribe(s => seen.push(s.citations.length));
+    await store.restore(id);
+
+    const s = store.getState();
+    expect(s.citations.map(c => c.title)).toEqual(['Back again']);
+    expect(s.trashed).toHaveLength(0);
+    expect(seen[seen.length - 1]).toBe(1);
+  });
+
+  it('purge() removes one citation from the trash for good', async () => {
+    store = createCitationStore();
+    await store.init();
+    const id = await store.add(makeData());
+    await store.remove(id);
+
+    await store.purge(id);
+
+    expect(store.getState().trashed).toHaveLength(0);
+    await store.restore(id);
+    expect(store.getState().citations).toHaveLength(0);
+  });
+
+  it('emptyTrash() clears the trash and leaves the library alone', async () => {
+    store = createCitationStore();
+    await store.init();
+    const a = await store.add(makeData());
+    await store.add(makeData({ title: 'Keeper' }));
+    await store.remove(a);
+
+    const purged = await store.emptyTrash();
+
+    expect(purged).toBe(1);
+    expect(store.getState().trashed).toHaveLength(0);
+    expect(store.getState().citations.map(c => c.title)).toEqual(['Keeper']);
+  });
+
+  it('purgeExpiredTrash() leaves a just-removed citation alone', async () => {
+    store = createCitationStore();
+    await store.init();
+    const id = await store.add(makeData());
+    await store.remove(id);
+
+    const purged = await store.purgeExpiredTrash();
+
+    expect(purged).toBe(0);
+    expect(store.getState().trashed).toHaveLength(1);
+  });
+
+  it('setView() switches between the library and the trash, and emits', async () => {
+    store = createCitationStore();
+    await store.init();
+    expect(store.getState().view).toBe('library');
+
+    const seen = [];
+    store.subscribe(s => seen.push(s.view));
+    store.setView('trash');
+
+    expect(store.getState().view).toBe('trash');
+    expect(seen).toEqual(['trash']);
+  });
+
+  it('the trash never leaks into the filtered library list', async () => {
+    store = createCitationStore();
+    await store.init();
+    const id = await store.add(makeData({ title: 'Findable' }));
+    await store.remove(id);
+
+    store.setFilter('Findable');
+
+    expect(store.getVisibleCitations()).toHaveLength(0);
+  });
+});

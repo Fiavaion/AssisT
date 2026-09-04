@@ -69,3 +69,47 @@ describe('createCitationDispatcher', () => {
     await expect(dispatch(CIT.GET_ALL, [{}])).rejects.toThrow('db down');
   });
 });
+
+describe('createCitationDispatcher — trash ops', () => {
+  function trashFakes() {
+    return {
+      storage: {
+        delete: jest.fn(async () => undefined),
+        getTrashed: jest.fn(async () => [{ id: '9', deletedAt: '2026-09-01T00:00:00.000Z' }]),
+        restore: jest.fn(async () => true),
+        purge: jest.fn(async () => undefined),
+        emptyTrash: jest.fn(async () => 3),
+        purgeExpiredTrash: jest.fn(async () => 1),
+      },
+      projects: {},
+      migration: {},
+    };
+  }
+
+  it('routes every trash operation to its storage method', async () => {
+    const deps = trashFakes();
+    const dispatch = createCitationDispatcher(deps);
+
+    expect(await dispatch(CIT.GET_TRASHED, [])).toEqual([
+      { id: '9', deletedAt: '2026-09-01T00:00:00.000Z' },
+    ]);
+    expect(await dispatch(CIT.RESTORE, ['9'])).toBe(true);
+    expect(deps.storage.restore).toHaveBeenCalledWith('9');
+
+    await dispatch(CIT.PURGE, ['9']);
+    expect(deps.storage.purge).toHaveBeenCalledWith('9');
+
+    expect(await dispatch(CIT.EMPTY_TRASH, [])).toBe(3);
+    expect(await dispatch(CIT.PURGE_EXPIRED, [])).toBe(1);
+  });
+
+  it('DELETE is the soft delete — it routes to storage.delete, not purge', async () => {
+    const deps = trashFakes();
+    const dispatch = createCitationDispatcher(deps);
+
+    await dispatch(CIT.DELETE, ['9']);
+
+    expect(deps.storage.delete).toHaveBeenCalledWith('9');
+    expect(deps.storage.purge).not.toHaveBeenCalled();
+  });
+});

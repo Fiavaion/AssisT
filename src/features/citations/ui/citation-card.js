@@ -154,6 +154,9 @@ let cardSeq = 0;
  * @param {Function} [options.onInsert] - called with citation when Insert is clicked
  * @param {Function} [options.onEdit]   - called with citation when Edit is clicked
  * @param {Function} [options.onRemove] - called with citation when Remove is clicked
+ * @param {Function} [options.onRestore] - trash only: called with citation when Restore is clicked
+ * @param {Function} [options.onPurge] - trash only: called with citation when Delete permanently is
+ *                                      clicked
  * @param {Array} [options.projects] - the student's collections, used to populate the filing picker
  * @param {Function} [options.onAssignProject] - called with (citation, projectId) when the student
  *                                      files this citation from the card. The picker is only drawn
@@ -549,6 +552,21 @@ export function createCitationCard(citation, options = {}) {
       label: 'Remove',
       classes: ['assist-cite-btn--ghost'],
       present: o => !!o.onRemove,
+    },
+    // The two trash-only actions. A card in the trash gets these INSTEAD of the others: the trash
+    // view passes no edit/copy/remove callbacks, so a removed citation cannot be edited or cited
+    // by accident while it is on its way out.
+    {
+      key: 'restore',
+      label: 'Restore',
+      classes: ['assist-cite-btn--primary'],
+      present: o => !!o.onRestore,
+    },
+    {
+      key: 'purge',
+      label: 'Delete permanently',
+      classes: ['assist-cite-btn--ghost'],
+      present: o => !!o.onPurge,
     },
   ];
 

@@ -121,6 +121,13 @@ export const CITATION_CSS = `
     padding: var(--ac-pad);
     max-width: 720px;
   }
+  /* The hidden attribute has to WIN. A class selector outranks the browser's own [hidden] rule, so
+     any flex container below (the toolbar, the trash panel, the list) would stay on screen after
+     setting el.hidden without this. Scoped to the citation root so the host page is untouched. */
+  .assist-cite-root[hidden],
+  .assist-cite-root [hidden] {
+    display: none !important;
+  }
   .assist-cite-toolbar {
     display: flex;
     flex-wrap: wrap;
@@ -142,6 +149,35 @@ export const CITATION_CSS = `
     color: var(--ac-text-muted);
     background: var(--ac-surface-sunken);
     border-radius: var(--ac-radius);
+  }
+
+  /* ── Recently removed (the trash) ──────────────────────────────────────── */
+  /* Takes the toolbar's place, so the library's search/sort/style controls are not offered for a
+     list of things that are on their way out. */
+  .assist-cite-trash {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px;
+    background: var(--ac-surface-sunken);
+    border: 1px solid var(--ac-border);
+    border-radius: var(--ac-radius);
+  }
+  .assist-cite-trash__heading {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .assist-cite-trash__note {
+    margin: 0;
+    color: var(--ac-text-muted);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .assist-cite-trash__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   /* ── Citation list ─────────────────────────────────────────────────────── */

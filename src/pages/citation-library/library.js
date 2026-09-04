@@ -385,6 +385,14 @@ async function main() {
   const store = createCitationStore();
   await store.init();
 
+  // Opening the library is when the trash is swept: citations removed longer ago than the retention
+  // window are destroyed now, so the promise the trash view makes is kept. Awaited, so nothing
+  // expired can flash up in the list first; a failure must not stop the library loading, and the
+  // sweep runs again on the next open.
+  await store.purgeExpiredTrash().catch(err => {
+    console.error('[citation-library] could not sweep the trash:', err);
+  });
+
   // Cosmetic institution branding (name/subtitle) from a verified key; generic when none.
   const branding = await resolveInstitutionBranding().catch(() => null);
   buildHeader(store, branding);
@@ -492,12 +500,22 @@ async function main() {
   });
 
   const sidebar = createLibrarySidebar({
+    // The filter is applied BEFORE the view switches back, so the rail's announcement lands on an
+    // emit where the count it reads is the count the student is about to see.
     onAll: () => {
       store.setActiveProject(null);
       store.setFilter('');
+      store.setView('library');
     },
-    onProject: pid => store.setActiveProject(pid),
-    onTag: tag => store.setFilter(tag),
+    onTrash: () => store.setView('trash'),
+    onProject: pid => {
+      store.setActiveProject(pid);
+      store.setView('library');
+    },
+    onTag: tag => {
+      store.setFilter(tag);
+      store.setView('library');
+    },
 
     onNewCollection: async () => {
       const details = await showCollectionDialog({ heading: 'New collection' });

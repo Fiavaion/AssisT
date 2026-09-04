@@ -64,6 +64,14 @@ export const CitationStorageRPC = {
   delete: id => call(CIT.DELETE, [id]),
   clear: () => call(CIT.CLEAR, []),
   exists: url => call(CIT.EXISTS, [url]),
+
+  // Trash. `delete` above is the soft delete; `purge`, `emptyTrash` and `purgeExpired` are the
+  // only calls in this client that destroy anything.
+  getTrashed: () => call(CIT.GET_TRASHED, []),
+  restore: id => call(CIT.RESTORE, [id]),
+  purge: id => call(CIT.PURGE, [id]),
+  emptyTrash: () => call(CIT.EMPTY_TRASH, []),
+  purgeExpired: () => call(CIT.PURGE_EXPIRED, []),
 };
 
 /**

@@ -244,3 +244,72 @@ describe('the actions', () => {
     expect(document.activeElement).toBe(itemFor(sb, 'Essay'));
   });
 });
+
+describe('the Recently removed entry', () => {
+  function trashBtn(bar) {
+    return bar.el.querySelector('.assist-lib-sidebar__trash');
+  }
+
+  it('is always offered, even before the first collection exists', () => {
+    sb = createLibrarySidebar({});
+    sb.update({ ...snapshot({ projects: [], citations: [] }), trashed: [] });
+
+    expect(trashBtn(sb)).not.toBeNull();
+    expect(trashBtn(sb).textContent).toContain('Recently removed');
+  });
+
+  it('shows how many citations are waiting in it', () => {
+    sb = createLibrarySidebar({});
+    sb.update({ ...snapshot(), trashed: [{ id: 1 }, { id: 2 }, { id: 3 }] });
+
+    expect(trashBtn(sb).textContent).toContain('(3)');
+  });
+
+  it('opens the trash when pressed', () => {
+    const onTrash = jest.fn();
+    sb = createLibrarySidebar({ onTrash });
+    sb.update({ ...snapshot(), trashed: [{ id: 1 }] });
+
+    fireMousedown(trashBtn(sb));
+
+    expect(onTrash).toHaveBeenCalled();
+  });
+
+  it('is the only current filter while the trash is open', () => {
+    sb = createLibrarySidebar({});
+    sb.update({ ...snapshot(), trashed: [{ id: 1 }], view: 'trash' });
+
+    const current = [...sb.el.querySelectorAll('[aria-current]')];
+    expect(current).toHaveLength(1);
+    expect(current[0].classList.contains('assist-lib-sidebar__trash')).toBe(true);
+  });
+
+  it('announces the removed count when it changes, not on the first render', () => {
+    sb = createLibrarySidebar({});
+    sb.update({ ...snapshot(), trashed: [{ id: 1 }] });
+    expect(status(sb)).toBe('');
+
+    sb.update({ ...snapshot(), trashed: [{ id: 1 }, { id: 2 }] });
+
+    expect(status(sb)).toContain('Recently removed');
+    expect(status(sb)).toContain('2');
+  });
+
+  it('stays silent when a re-render leaves the removed count unchanged', () => {
+    sb = createLibrarySidebar({});
+    sb.update({ ...snapshot(), trashed: [{ id: 1 }] });
+    sb.update({ ...snapshot(), trashed: [{ id: 1 }] });
+
+    expect(status(sb)).toBe('');
+  });
+
+  it('says what the trash is showing when it is opened from the rail', () => {
+    sb = createLibrarySidebar({ onTrash: () => {} });
+    sb.update({ ...snapshot(), trashed: [{ id: 1 }, { id: 2 }] });
+
+    fireMousedown(trashBtn(sb));
+    sb.update({ ...snapshot(), trashed: [{ id: 1 }, { id: 2 }], view: 'trash' });
+
+    expect(status(sb)).toContain('2');
+  });
+});

@@ -465,3 +465,145 @@ describe('createLibraryView() — destroy()', () => {
     expect(store.setFilter).not.toHaveBeenCalled();
   });
 });
+
+// ── The trash view ────────────────────────────────────────────────────────────
+
+describe('createLibraryView() — the trash', () => {
+  const TRASHED_A = { ...makeCitation('t1', 'Removed Alpha'), deletedAt: '2026-09-01T10:00:00Z' };
+  const TRASHED_B = { ...makeCitation('t2', 'Removed Beta'), deletedAt: '2026-09-02T10:00:00Z' };
+
+  /** A fake store that can switch between the library and the trash. */
+  function makeTrashStore({ trashed = [TRASHED_A, TRASHED_B], view = 'trash' } = {}) {
+    let _subscriber = null;
+    const _state = {
+      citations: [],
+      projects: [],
+      filter: '',
+      activeProjectId: null,
+      style: 'harvard',
+      loading: false,
+      trashed,
+      view,
+    };
+    return {
+      subscribe: jest.fn(fn => {
+        _subscriber = fn;
+        return () => {
+          _subscriber = null;
+        };
+      }),
+      getState: jest.fn(() => ({ ..._state })),
+      getVisibleCitations: jest.fn(() => []),
+      setFilter: jest.fn(),
+      setStyle: jest.fn(),
+      remove: jest.fn(() => Promise.resolve()),
+      restore: jest.fn(() => Promise.resolve()),
+      purge: jest.fn(() => Promise.resolve()),
+      emptyTrash: jest.fn(() => Promise.resolve(2)),
+      setView: jest.fn(next => {
+        _state.view = next;
+        if (_subscriber) {
+          _subscriber({ ..._state });
+        }
+      }),
+    };
+  }
+
+  function cardTitles(el) {
+    return [...el.querySelectorAll('.assist-cite-card__title')].map(n => n.textContent);
+  }
+
+  function buttonNamed(el, label) {
+    return [...el.querySelectorAll('button')].find(b => b.textContent === label);
+  }
+
+  test('lists the trashed citations instead of the library', () => {
+    const { el } = createLibraryView({ store: makeTrashStore() });
+
+    expect(cardTitles(el)).toEqual(['Removed Alpha', 'Removed Beta']);
+  });
+
+  test('hides the library toolbar and says how long the trash keeps things', () => {
+    const { el } = createLibraryView({ store: makeTrashStore() });
+
+    expect(el.querySelector('.assist-cite-toolbar').hidden).toBe(true);
+    const note = el.querySelector('.assist-cite-trash__note');
+    expect(note.textContent).toContain('30 days');
+  });
+
+  test('the library view shows the toolbar and no trash panel', () => {
+    const { el } = createLibraryView({ store: makeTrashStore({ view: 'library' }) });
+
+    expect(el.querySelector('.assist-cite-toolbar').hidden).toBe(false);
+    expect(el.querySelector('.assist-cite-trash').hidden).toBe(true);
+  });
+
+  test('a trashed card offers Restore and Delete permanently, and nothing else', () => {
+    const { el } = createLibraryView({
+      store: makeTrashStore(),
+      onEditCitation: jest.fn(),
+      onInsertCitation: jest.fn(),
+      onCopyInText: jest.fn(),
+    });
+
+    const card = el.querySelector('.assist-cite-card');
+    const labels = [...card.querySelectorAll('.assist-cite-card__actions button')].map(
+      b => b.textContent
+    );
+    expect(labels).toEqual(['Restore', 'Delete permanently']);
+  });
+
+  test('Restore asks the store to restore that citation', () => {
+    const store = makeTrashStore();
+    const { el } = createLibraryView({ store });
+
+    mousedown(buttonNamed(el, 'Restore'));
+
+    expect(store.restore).toHaveBeenCalledWith('t1');
+  });
+
+  test('Delete permanently confirms first, then purges', () => {
+    const store = makeTrashStore();
+    const { el } = createLibraryView({ store });
+    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true);
+
+    mousedown(buttonNamed(el, 'Delete permanently'));
+
+    expect(confirmSpy).toHaveBeenCalled();
+    expect(store.purge).toHaveBeenCalledWith('t1');
+    confirmSpy.mockRestore();
+  });
+
+  test('Empty trash is the one action that asks before it destroys anything', () => {
+    const store = makeTrashStore();
+    const { el } = createLibraryView({ store });
+    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(false);
+
+    mousedown(el.querySelector('.assist-cite-trash__empty'));
+
+    expect(confirmSpy).toHaveBeenCalled();
+    expect(store.emptyTrash).not.toHaveBeenCalled();
+
+    confirmSpy.mockReturnValue(true);
+    mousedown(el.querySelector('.assist-cite-trash__empty'));
+    expect(store.emptyTrash).toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
+  test('offers a way back to the library', () => {
+    const store = makeTrashStore();
+    const { el } = createLibraryView({ store });
+
+    mousedown(el.querySelector('.assist-cite-trash__back'));
+
+    expect(store.setView).toHaveBeenCalledWith('library');
+  });
+
+  test('an empty trash says so rather than looking broken', () => {
+    const { el } = createLibraryView({ store: makeTrashStore({ trashed: [] }) });
+
+    const empty = el.querySelector('.assist-cite-empty');
+    expect(empty.hidden).toBe(false);
+    expect(empty.textContent).toContain('Recently removed');
+  });
+});

@@ -101,8 +101,9 @@ export function createMigrationRunner({
   async function bestEffortImport() {
     const rows = (await readIndex()) || [];
 
-    // Dedupe against what the canonical DB already holds, and within the projection itself.
-    const existing = await storage.export();
+    // Dedupe against what the canonical DB already holds, and within the projection itself. The
+    // trash counts as held: a citation the student removed must not reappear as a recovered stub.
+    const existing = await storage.export({ includeTrashed: true });
     const seen = new Set((existing || []).map(c => titleKey(c.title)));
 
     let imported = 0;

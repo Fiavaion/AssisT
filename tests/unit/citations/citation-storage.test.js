@@ -14,6 +14,7 @@ import {
   ProjectStorage,
   tokenizeRecord,
 } from '../../../src/features/citations/citation-storage.js';
+import { TRASH_RETENTION_DAYS } from '../../../src/config/citation-messages.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -314,5 +315,217 @@ describe('schema migration v1 → v2', () => {
     expect(hit.title).toBe('Legacy Source');
 
     v2.close();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Trash (soft delete) — a Remove must never be final by accident.
+// ---------------------------------------------------------------------------
+
+describe('CitationStorage trash', () => {
+  test('delete() hides the record from getAll() but keeps it in the trash', async () => {
+    const id = await CitationStorage.add(makeCitation({ title: 'Doomed' }));
+
+    await CitationStorage.delete(id);
+
+    expect(await CitationStorage.getAll()).toHaveLength(0);
+    const trashed = await CitationStorage.getTrashed();
+    expect(trashed).toHaveLength(1);
+    expect(trashed[0].title).toBe('Doomed');
+    expect(typeof trashed[0].deletedAt).toBe('string');
+    expect(Number.isNaN(Date.parse(trashed[0].deletedAt))).toBe(false);
+  });
+
+  test('getAll({ includeTrashed: true }) is the only read that sees the trash', async () => {
+    const id = await CitationStorage.add(makeCitation({ title: 'Doomed' }));
+    await CitationStorage.add(makeCitation({ title: 'Kept' }));
+    await CitationStorage.delete(id);
+
+    const all = await CitationStorage.getAll({ includeTrashed: true });
+    expect(all.map(c => c.title).sort()).toEqual(['Doomed', 'Kept']);
+  });
+
+  test('a trashed record is invisible to every other read', async () => {
+    const citation = makeCitation({ title: 'Hidden Source', tags: ['ghost'] });
+    const id = await CitationStorage.add(citation);
+    await CitationStorage.delete(id);
+
+    expect(await CitationStorage.get(id)).toBeNull();
+    expect(await CitationStorage.getByURL(citation.url)).toEqual([]);
+    expect(await CitationStorage.exists(citation.url)).toBe(false);
+    expect(await CitationStorage.search('Hidden')).toEqual([]);
+    expect(await CitationStorage.getAllTags()).toEqual([]);
+    expect(await CitationStorage.count()).toBe(0);
+    expect(await CitationStorage.export()).toEqual([]);
+  });
+
+  test('a project filter never counts trashed records', async () => {
+    const kept = await CitationStorage.add(makeCitation({ projectId: 'p1' }));
+    const gone = await CitationStorage.add(makeCitation({ projectId: 'p1' }));
+    await CitationStorage.delete(gone);
+
+    expect(await ProjectStorage.getCitations('p1')).toHaveLength(1);
+    expect(await ProjectStorage.countCitations('p1')).toBe(1);
+    const filtered = await CitationStorage.getAll({ projectId: 'p1' });
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0].id).toBe(Number(kept));
+  });
+
+  test('restore() brings the record back into the library', async () => {
+    const id = await CitationStorage.add(makeCitation({ title: 'Second Thoughts' }));
+    await CitationStorage.delete(id);
+
+    await CitationStorage.restore(id);
+
+    const all = await CitationStorage.getAll();
+    expect(all).toHaveLength(1);
+    expect(all[0].title).toBe('Second Thoughts');
+    expect(all[0].deletedAt).toBeNull();
+    expect(await CitationStorage.getTrashed()).toEqual([]);
+  });
+
+  test('restore() puts the record back into the search index', async () => {
+    const id = await CitationStorage.add(makeCitation({ title: 'Findable Again' }));
+    await CitationStorage.delete(id);
+    await CitationStorage.restore(id);
+
+    const hits = await CitationStorage.search('Findable');
+    expect(hits.map(c => c.title)).toEqual(['Findable Again']);
+  });
+
+  test('purge() deletes for good — nothing left to restore', async () => {
+    const id = await CitationStorage.add(makeCitation());
+    await CitationStorage.delete(id);
+
+    await CitationStorage.purge(id);
+
+    expect(await CitationStorage.getTrashed()).toEqual([]);
+    expect(await CitationStorage.getAll({ includeTrashed: true })).toEqual([]);
+  });
+
+  test('emptyTrash() removes every trashed record and leaves the library alone', async () => {
+    const a = await CitationStorage.add(makeCitation());
+    const b = await CitationStorage.add(makeCitation());
+    await CitationStorage.add(makeCitation({ title: 'Still Here' }));
+    await CitationStorage.delete(a);
+    await CitationStorage.delete(b);
+
+    const purged = await CitationStorage.emptyTrash();
+
+    expect(purged).toBe(2);
+    expect(await CitationStorage.getTrashed()).toEqual([]);
+    expect((await CitationStorage.getAll()).map(c => c.title)).toEqual(['Still Here']);
+  });
+
+  test('getTrashed() lists the most recently removed first', async () => {
+    const first = await CitationStorage.add(makeCitation({ title: 'First out' }));
+    const second = await CitationStorage.add(makeCitation({ title: 'Second out' }));
+    await CitationStorage.delete(first);
+    // The removal stamp has millisecond resolution; two deletes in the same tick would tie.
+    await new Promise(resolve => setTimeout(resolve, 5));
+    await CitationStorage.delete(second);
+
+    expect((await CitationStorage.getTrashed()).map(c => c.title)).toEqual([
+      'Second out',
+      'First out',
+    ]);
+  });
+});
+
+describe('CitationStorage.purgeExpiredTrash()', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  /** Trash a record and report the exact moment it was removed. */
+  async function trash(overrides = {}) {
+    const id = await CitationStorage.add(makeCitation(overrides));
+    await CitationStorage.delete(id);
+    const row = (await CitationStorage.getTrashed()).find(c => String(c.id) === String(id));
+    return Date.parse(row.deletedAt);
+  }
+
+  test('keeps a record removed exactly at the retention boundary', async () => {
+    const removedAt = await trash();
+
+    const purged = await CitationStorage.purgeExpiredTrash({
+      now: removedAt + TRASH_RETENTION_DAYS * DAY,
+    });
+
+    expect(purged).toBe(0);
+    expect(await CitationStorage.getTrashed()).toHaveLength(1);
+  });
+
+  test('purges a record removed one millisecond past the boundary', async () => {
+    const removedAt = await trash();
+
+    const purged = await CitationStorage.purgeExpiredTrash({
+      now: removedAt + TRASH_RETENTION_DAYS * DAY + 1,
+    });
+
+    expect(purged).toBe(1);
+    expect(await CitationStorage.getTrashed()).toEqual([]);
+  });
+
+  test('never touches live records or recently removed ones', async () => {
+    await CitationStorage.add(makeCitation({ title: 'Live' }));
+    const oldRemoval = await trash({ title: 'Long gone' });
+    // Separate the two removals in time, so the cutoff can fall between them.
+    await new Promise(resolve => setTimeout(resolve, 5));
+    await trash({ title: 'Recently removed' });
+
+    const purged = await CitationStorage.purgeExpiredTrash({
+      now: oldRemoval + TRASH_RETENTION_DAYS * DAY + 1,
+    });
+
+    expect(purged).toBe(1);
+    expect((await CitationStorage.getAll()).map(c => c.title)).toEqual(['Live']);
+    expect((await CitationStorage.getTrashed()).map(c => c.title)).toEqual(['Recently removed']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// v2 → v3 migration — every existing row is live, and the record says so.
+// Reproduces the production upgrade on a throwaway db, since the singleton opens fresh at v3.
+// ---------------------------------------------------------------------------
+
+describe('schema migration v2 → v3', () => {
+  test('backfills deletedAt: null on existing rows, and re-running changes nothing', async () => {
+    const name = `TrashMigrationProbe_${Math.random().toString(36).slice(2)}`;
+
+    const v2 = new Dexie(name);
+    v2.version(1).stores({ citations: '++id, url', projects: '++id, name' });
+    v2.version(2).stores({ citations: '++id, url, *searchTokens', projects: '++id, name' });
+    await v2.open();
+    await v2.table('citations').add({ title: 'Pre-trash', url: 'https://legacy.test/2' });
+    v2.close();
+
+    /** Open the probe at v3 with the production upgrade. */
+    const openV3 = async () => {
+      const v3 = new Dexie(name);
+      v3.version(1).stores({ citations: '++id, url', projects: '++id, name' });
+      v3.version(2).stores({ citations: '++id, url, *searchTokens', projects: '++id, name' });
+      v3.version(3)
+        .stores({ citations: '++id, url, *searchTokens, deletedAt', projects: '++id, name' })
+        .upgrade(tx =>
+          tx
+            .table('citations')
+            .toCollection()
+            .modify(row => {
+              row.deletedAt = row.deletedAt === undefined ? null : row.deletedAt;
+            })
+        );
+      await v3.open();
+      return v3;
+    };
+
+    const first = await openV3();
+    const row = await first.table('citations').toCollection().first();
+    expect(row.deletedAt).toBeNull();
+    expect(row.title).toBe('Pre-trash');
+    first.close();
+
+    // Idempotent: reopening runs no upgrade and leaves the row exactly as it was.
+    const again = await openV3();
+    expect(await again.table('citations').toCollection().first()).toEqual(row);
+    again.close();
   });
 });

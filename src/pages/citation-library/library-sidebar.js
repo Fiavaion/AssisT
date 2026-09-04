@@ -72,6 +72,7 @@ function makeHeading(text, id) {
 /**
  * @param {Object} opts
  * @param {() => void} [opts.onAll] - clear all filters (show every citation)
+ * @param {() => void} [opts.onTrash] - open the trash (Recently removed)
  * @param {(projectId: string) => void} [opts.onProject] - filter by a collection
  * @param {(tag: string) => void} [opts.onTag] - filter by a tag
  * @param {() => void} [opts.onNewCollection] - make a new collection
@@ -81,6 +82,7 @@ function makeHeading(text, id) {
  */
 export function createLibrarySidebar({
   onAll,
+  onTrash,
   onProject,
   onTag,
   onNewCollection,
@@ -117,6 +119,15 @@ export function createLibrarySidebar({
   emptyNote.hidden = true;
   el.appendChild(emptyNote);
 
+  // ── Recently removed ──────────────────────────────────────────────────────
+  // Its own list rather than a row in the collections list, because a student with no collections
+  // still has a trash — and that is exactly the moment they most need to find it.
+
+  const trashList = document.createElement('ul');
+  trashList.className = 'assist-lib-sidebar__list assist-lib-sidebar__trashlist';
+  trashList.setAttribute('aria-label', 'Removed citations');
+  el.appendChild(trashList);
+
   // ── Tags ──────────────────────────────────────────────────────────────────
 
   const tagHeading = makeHeading('Tags', 'assist-lib-sidebar-tags');
@@ -143,9 +154,16 @@ export function createLibrarySidebar({
    * What the student last pressed on the rail, held until the resulting re-render announces it.
    * Announcing off the snapshot alone would talk over someone typing in the search box, since the
    * text filter changes on every keystroke; only a filter the rail itself changed is news.
-   * @type {{kind: 'all'|'project'|'tag', value?: string}|null}
+   * @type {{kind: 'all'|'project'|'tag'|'trash', value?: string}|null}
    */
   let pendingAnnouncement = null;
+
+  /**
+   * The removed count as it was last rendered, so a change can be announced. Null until the first
+   * render, because "you have 0 removed citations" is not news to anyone opening the library.
+   * @type {number|null}
+   */
+  let lastTrashCount = null;
   const newBtnCleanup = attachAccessibleHandler(newBtn, 'Create a new collection', () => {
     if (typeof onNewCollection === 'function') {
       onNewCollection();
@@ -186,7 +204,7 @@ export function createLibrarySidebar({
 
   // ── Rendering ─────────────────────────────────────────────────────────────
 
-  function renderCollections(projects, citations, activeProjectId) {
+  function renderCollections(projects, citations, activeProjectId, inTrash) {
     collList.replaceChildren();
 
     const hasCollections = projects.length > 0;
@@ -200,7 +218,8 @@ export function createLibrarySidebar({
     const allBtn = makeFilterButton({
       className: 'assist-lib-sidebar__all',
       text: `All citations (${citations.length})`,
-      active: !activeProjectId,
+      // While the trash is open the library is not what is on screen, so nothing here is current.
+      active: !activeProjectId && !inTrash,
     });
     allBtn.dataset.railKey = 'all';
     wireRow(allBtn, 'Show all citations', () => {
@@ -222,7 +241,7 @@ export function createLibrarySidebar({
       const filterBtn = makeFilterButton({
         className: 'assist-lib-sidebar__item',
         text: `${project.name} (${count})`,
-        active: String(activeProjectId) === pid,
+        active: !inTrash && String(activeProjectId) === pid,
       });
       filterBtn.dataset.railKey = `project:${pid}`;
       wireRow(filterBtn, `Collection ${project.name}`, () => {
@@ -259,6 +278,32 @@ export function createLibrarySidebar({
 
       collList.appendChild(row);
     }
+  }
+
+  /**
+   * The one row that is always here, collections or no collections: the way into the trash, with
+   * how much is in it.
+   * @param {number} count - how many citations are in the trash
+   * @param {boolean} inTrash - whether the trash is the list currently on screen
+   */
+  function renderTrash(count, inTrash) {
+    trashList.replaceChildren();
+
+    const item = document.createElement('li');
+    const button = makeFilterButton({
+      className: 'assist-lib-sidebar__trash',
+      text: `Recently removed (${count})`,
+      active: inTrash,
+    });
+    button.dataset.railKey = 'trash';
+    wireRow(button, 'Show recently removed citations', () => {
+      pendingAnnouncement = { kind: 'trash' };
+      if (typeof onTrash === 'function') {
+        onTrash();
+      }
+    });
+    item.appendChild(button);
+    trashList.appendChild(item);
   }
 
   function renderTags(citations) {
@@ -298,15 +343,33 @@ export function createLibrarySidebar({
    * @param {number} visibleCount
    * @param {number} totalCount
    */
-  function announceFilter(snapshot, visibleCount, totalCount) {
+  function announceFilter(snapshot, visibleCount, totalCount, trashCount) {
     const action = pendingAnnouncement;
     pendingAnnouncement = null;
+
     if (!action) {
+      // Nothing was pressed here, but the trash may have changed under the student — a removal
+      // from the library, a restore, an auto-purge. The count IS the news, so it is announced
+      // rather than silently repainted. The first render sets the baseline and says nothing.
+      const changed = lastTrashCount !== null && lastTrashCount !== trashCount;
+      lastTrashCount = trashCount;
+      if (changed) {
+        statusEl.textContent = `Recently removed: ${trashCount} citation${
+          trashCount === 1 ? '' : 's'
+        }.`;
+      }
       return;
     }
+    lastTrashCount = trashCount;
 
     const shown = `Showing ${visibleCount} of ${totalCount} citations.`;
 
+    if (action.kind === 'trash') {
+      statusEl.textContent = `Showing ${trashCount} recently removed citation${
+        trashCount === 1 ? '' : 's'
+      }.`;
+      return;
+    }
     if (action.kind === 'project') {
       const project = (snapshot.projects || []).find(p => String(p.id) === String(action.value));
       statusEl.textContent = project ? `Filtered to ${project.name}. ${shown}` : shown;
@@ -323,7 +386,8 @@ export function createLibrarySidebar({
 
   /**
    * Re-render from a store snapshot.
-   * @param {{citations?: Array, projects?: Array, activeProjectId?: string, filter?: string}} snapshot
+   * @param {{citations?: Array, projects?: Array, trashed?: Array, activeProjectId?: string,
+   *          filter?: string, view?: string}} snapshot
    * @param {{visibleCount?: number}} [options] - how many citations the library is showing; falls
    *        back to the collection count when the caller has not applied a text filter of its own.
    */
@@ -331,6 +395,8 @@ export function createLibrarySidebar({
     const citations = (snapshot && snapshot.citations) || [];
     const projects = (snapshot && snapshot.projects) || [];
     const activeProjectId = snapshot && snapshot.activeProjectId;
+    const trashed = (snapshot && snapshot.trashed) || [];
+    const inTrash = !!snapshot && snapshot.view === 'trash';
 
     // The rows are about to be replaced, so remember which control the student was on.
     const focusedKey =
@@ -343,7 +409,8 @@ export function createLibrarySidebar({
     }
     rowCleanups = [];
 
-    renderCollections(projects, citations, activeProjectId);
+    renderCollections(projects, citations, activeProjectId, inTrash);
+    renderTrash(trashed.length, inTrash);
     renderTags(citations);
 
     if (focusedKey) {
@@ -363,7 +430,7 @@ export function createLibrarySidebar({
         : activeProjectId
           ? citations.filter(c => String(c.projectId) === String(activeProjectId)).length
           : citations.length;
-    announceFilter(snapshot || {}, visibleCount, citations.length);
+    announceFilter(snapshot || {}, visibleCount, citations.length, trashed.length);
   }
 
   /** Release every handler this rail attached. The element is the caller's to remove. */

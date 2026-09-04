@@ -1,7 +1,8 @@
 /**
  * Citation store — the single state container for the citation UI.
  *
- * Holds the loaded citations/projects plus view state (text filter, active project, style) and is
+ * Holds the loaded citations/projects, the trash, plus view state (text filter, active project,
+ * style, and whether the library or the trash is on screen) and is
  * the only thing the UI components read from or mutate through. It wraps CitationStorage so no
  * component touches IndexedDB directly, and it refreshes when citations change in this realm (the
  * popup's own edits) or in another (a content-script save, seen via the `citationIndex` projection).
@@ -29,10 +30,15 @@ export function createCitationStore() {
   const state = {
     citations: [],
     projects: [],
+    // Removed citations, most recently removed first. They are NOT part of `citations`: nothing
+    // that reads the library — filters, counts, bibliographies, export — can see them.
+    trashed: [],
     filter: '',
     activeProjectId: null,
     style: 'harvard',
     loading: false,
+    /** Which list the library surface is showing: 'library' or 'trash'. */
+    view: 'library',
   };
 
   const listeners = new Set();
@@ -43,6 +49,7 @@ export function createCitationStore() {
       ...state,
       citations: [...state.citations],
       projects: [...state.projects],
+      trashed: [...state.trashed],
     };
   }
 
@@ -80,12 +87,14 @@ export function createCitationStore() {
     try {
       do {
         _again = false;
-        const [citations, projects] = await Promise.all([
+        const [citations, projects, trashed] = await Promise.all([
           CitationStorage.getAll(),
           ProjectStorage.getAll(),
+          CitationStorage.getTrashed(),
         ]);
         state.citations = citations.map(normalizeCitation);
         state.projects = projects;
+        state.trashed = trashed.map(normalizeCitation);
       } while (_again);
     } finally {
       _refreshing = false;
@@ -142,10 +151,71 @@ export function createCitationStore() {
     await CitationStorage.update(id, updates);
     await refresh();
   }
+  /**
+   * Remove a citation. This is a soft delete: the record moves to the trash, where `restore()` can
+   * bring it back for the retention window. Nothing here destroys data.
+   * @param {string} id
+   */
   async function remove(id) {
     await CitationStorage.delete(id);
     await refresh();
   }
+
+  /**
+   * Put a removed citation back into the library.
+   * @param {string} id
+   */
+  async function restore(id) {
+    await CitationStorage.restore(id);
+    await refresh();
+  }
+
+  /**
+   * Destroy one removed citation for good.
+   * @param {string} id
+   */
+  async function purge(id) {
+    await CitationStorage.purge(id);
+    await refresh();
+  }
+
+  /**
+   * Destroy everything in the trash.
+   * @returns {Promise<number>} how many citations were destroyed
+   */
+  async function emptyTrash() {
+    const purged = await CitationStorage.emptyTrash();
+    await refresh();
+    return purged;
+  }
+
+  /**
+   * Destroy the citations that have outstayed the retention window. Called when the library opens.
+   * @returns {Promise<number>} how many citations were destroyed
+   */
+  async function purgeExpiredTrash() {
+    const purged = await CitationStorage.purgeExpired();
+    // Reload only when the sweep actually took something; on almost every open it takes nothing,
+    // and a second full read for no change would be a wasted round trip on the page's critical path.
+    if (purged > 0) {
+      await refresh();
+    }
+    return purged;
+  }
+
+  /**
+   * Show the library or the trash.
+   * @param {'library'|'trash'} next
+   */
+  function setView(next) {
+    const view = next === 'trash' ? 'trash' : 'library';
+    if (view === state.view) {
+      return;
+    }
+    state.view = view;
+    emit();
+  }
+
   function setFilter(query) {
     state.filter = String(query || '');
     emit();
@@ -270,6 +340,11 @@ export function createCitationStore() {
     add,
     update,
     remove,
+    restore,
+    purge,
+    emptyTrash,
+    purgeExpiredTrash,
+    setView,
     setFilter,
     setActiveProject,
     setStyle,

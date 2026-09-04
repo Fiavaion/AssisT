@@ -28,6 +28,7 @@ import { injectCitationStyles } from './citation-styles.js';
 import { createCitationList } from './citation-list.js';
 import { createStyleSwitcher } from './style-switcher.js';
 import { showInfoTray } from '../../../utils/action-tray.js';
+import { TRASH_RETENTION_DAYS } from '../../../config/citation-messages.js';
 
 // ── Public factory ────────────────────────────────────────────────────────────
 
@@ -155,6 +156,51 @@ export function createLibraryView(options = {}) {
 
   el.appendChild(toolbar);
 
+  // ── The trash panel ───────────────────────────────────────────────────────
+  // Shown instead of the toolbar when the student is looking at what they have removed. It says
+  // out loud how long the trash keeps things, because that promise is the whole reason Remove is
+  // safe to press.
+
+  const trashPanel = document.createElement('div');
+  trashPanel.className = 'assist-cite-trash';
+  trashPanel.hidden = true;
+
+  const trashHeading = document.createElement('h2');
+  trashHeading.className = 'assist-cite-trash__heading';
+  trashHeading.textContent = 'Recently removed';
+  trashPanel.appendChild(trashHeading);
+
+  const trashNote = document.createElement('p');
+  trashNote.className = 'assist-cite-trash__note';
+  trashNote.textContent =
+    `Citations you remove wait here for ${TRASH_RETENTION_DAYS} days, then they are deleted ` +
+    'permanently. Restore anything you still need.';
+  trashPanel.appendChild(trashNote);
+
+  const trashActions = document.createElement('div');
+  trashActions.className = 'assist-cite-trash__actions';
+
+  const backBtn = document.createElement('button');
+  backBtn.type = 'button';
+  backBtn.className = 'assist-cite-btn assist-cite-btn--primary assist-cite-trash__back';
+  backBtn.textContent = 'Back to your library';
+  const backBtnCleanup = attachAccessibleHandler(backBtn, 'Back to your library', () =>
+    store.setView('library')
+  );
+  trashActions.appendChild(backBtn);
+
+  const emptyTrashBtn = document.createElement('button');
+  emptyTrashBtn.type = 'button';
+  emptyTrashBtn.className = 'assist-cite-btn assist-cite-btn--ghost assist-cite-trash__empty';
+  emptyTrashBtn.textContent = 'Empty trash';
+  const emptyTrashCleanup = attachAccessibleHandler(emptyTrashBtn, 'Empty trash', () =>
+    emptyTrashWithConfirm()
+  );
+  trashActions.appendChild(emptyTrashBtn);
+
+  trashPanel.appendChild(trashActions);
+  el.appendChild(trashPanel);
+
   /** Order the visible citations for display. 'newest' preserves store order (createdAt desc). */
   function sortCitations(citations) {
     const arr = [...citations];
@@ -181,6 +227,17 @@ export function createLibraryView(options = {}) {
 
   const list = createCitationList({
     style: initialStyle,
+    projects: store.getState().projects,
+    emptyMessage: 'No saved citations yet. Capture a source to get started.',
+  });
+
+  /**
+   * The card callbacks for the library. Every key is spelled out here and in the trash bundle
+   * below, including the ones that should be off: the list MERGES the options each render passes
+   * it, so a key left out would keep whatever the other view set — which is how a citation in the
+   * trash would end up with a working Edit button.
+   */
+  const libraryCardOptions = {
     // Threaded to every card so the Claim Sentinel badge appears and verifies. When `sentinel`
     // is undefined (AI off), the card creates no badge — the deterministic UI is unaffected.
     sentinel,
@@ -192,48 +249,132 @@ export function createLibraryView(options = {}) {
     onCopyQuote: typeof onCopyQuote === 'function' ? onCopyQuote : undefined,
     onEdit: typeof onEditCitation === 'function' ? onEditCitation : undefined,
     onAssignProject: typeof onAssignProject === 'function' ? onAssignProject : undefined,
-    projects: store.getState().projects,
     onRemove: c => removeWithUndo(c),
-    emptyMessage: 'No saved citations yet. Capture a source to get started.',
-  });
+    onRestore: undefined,
+    onPurge: undefined,
+  };
+
+  /**
+   * The card callbacks for the trash. A removed citation offers exactly two things — back into the
+   * library, or gone for good. Everything else is off: it must not be editable (a student would be
+   * editing something they cannot see) and it must not be copyable (a citation in the trash has no
+   * business landing in an essay), and with no analyser or sentinel it costs nothing to display.
+   */
+  const trashCardOptions = {
+    sentinel: undefined,
+    analyser: undefined,
+    onInsert: undefined,
+    onCopyInText: undefined,
+    onCopyQuote: undefined,
+    onEdit: undefined,
+    onAssignProject: undefined,
+    onRemove: undefined,
+    onRestore: c => restoreFromTrash(c),
+    onPurge: c => purgeWithConfirm(c),
+  };
+
+  /**
+   * Move focus off a card that is about to be destroyed, onto its neighbour — otherwise it lands
+   * on <body> and a keyboard user loses their place in the list.
+   * @param {HTMLElement} fallback - where to go when there is no neighbour
+   */
+  function relocateFocusFromCard(fallback) {
+    const activeCard =
+      document.activeElement && document.activeElement.closest
+        ? document.activeElement.closest('.assist-cite-card')
+        : null;
+    if (!activeCard) {
+      return;
+    }
+    const next =
+      (activeCard.nextElementSibling && activeCard.nextElementSibling.querySelector('button')) ||
+      (activeCard.previousElementSibling &&
+        activeCard.previousElementSibling.querySelector('button')) ||
+      fallback;
+    if (next && typeof next.focus === 'function') {
+      next.focus();
+    }
+  }
+
+  /** A title short enough for a tray message. */
+  function shortTitleOf(citation) {
+    const title = String((citation && citation.title) || 'citation');
+    return title.length > 40 ? `${title.slice(0, 40)}…` : title;
+  }
 
   /**
    * Remove a citation the undo-first way (SC 3.3.4 — safety net is undo, not a confirm nag):
    * focus is relocated BEFORE the card is destroyed (never dropped on <body>), the removal is
    * announced via the tray's live region, and one click/keypress brings the citation back.
+   *
+   * The tray is the FAST path, not the safety net. `store.remove` is a soft delete: the citation
+   * is in the trash whether or not this tray survives, and the trash view can restore it for the
+   * next 30 days. That matters because the tray is a singleton — removing a second citation
+   * replaces this one and discards its pending Undo — and before the trash existed that silently
+   * made the first removal permanent.
    * @param {Object} citation
    */
   async function removeWithUndo(citation) {
-    // The active element is inside the card about to be destroyed — pick its neighbour first.
-    const activeCard =
-      document.activeElement && document.activeElement.closest
-        ? document.activeElement.closest('.assist-cite-card')
-        : null;
-    const fallbackFocus =
-      (activeCard &&
-        ((activeCard.nextElementSibling && activeCard.nextElementSibling.querySelector('button')) ||
-          (activeCard.previousElementSibling &&
-            activeCard.previousElementSibling.querySelector('button')))) ||
-      searchInput;
-
     const snapshot = { ...citation };
     await store.remove(citation.id);
-    if (fallbackFocus && typeof fallbackFocus.focus === 'function') {
-      fallbackFocus.focus();
-    }
-    const shortTitle =
-      String(snapshot.title || 'citation').length > 40
-        ? `${String(snapshot.title).slice(0, 40)}…`
-        : String(snapshot.title || 'citation');
+    relocateFocusFromCard(searchInput);
     showInfoTray({
-      message: `Removed “${shortTitle}”`,
+      message: `Removed “${shortTitleOf(snapshot)}”`,
       actionLabel: 'Undo',
-      onAction: () => {
-        // Re-adding restores the record (a fresh id is fine — content is what matters).
-        const { id: _dropped, ...rest } = snapshot;
-        store.add(rest);
-      },
+      onAction: () => store.restore(snapshot.id),
       duration: 8000,
+    });
+  }
+
+  /**
+   * Put a removed citation back into the library, and say so — the card vanishing from the trash
+   * is not, on its own, feedback a screen-reader user receives.
+   * @param {Object} citation
+   */
+  async function restoreFromTrash(citation) {
+    const snapshot = { ...citation };
+    await store.restore(citation.id);
+    relocateFocusFromCard(backBtn);
+    showInfoTray({
+      message: `Restored “${shortTitleOf(snapshot)}” to your library`,
+      duration: 3000,
+    });
+  }
+
+  /**
+   * Destroy one removed citation. This is irreversible, so it asks first — the trash is the safety
+   * net for Remove, and nothing sits behind this.
+   * @param {Object} citation
+   */
+  async function purgeWithConfirm(citation) {
+    const confirmed = window.confirm(
+      `Delete “${shortTitleOf(citation)}” permanently? This cannot be undone.`
+    );
+    if (!confirmed) {
+      return;
+    }
+    await store.purge(citation.id);
+    relocateFocusFromCard(backBtn);
+    showInfoTray({ message: `Deleted “${shortTitleOf(citation)}” permanently`, duration: 3000 });
+  }
+
+  /** Destroy everything in the trash, after asking. */
+  async function emptyTrashWithConfirm() {
+    const count = (store.getState().trashed || []).length;
+    if (count === 0) {
+      return;
+    }
+    const confirmed = window.confirm(
+      `Delete ${count} removed citation${count === 1 ? '' : 's'} permanently? This cannot be undone.`
+    );
+    if (!confirmed) {
+      return;
+    }
+    const purged = await store.emptyTrash();
+    backBtn.focus();
+    showInfoTray({
+      message: `Deleted ${purged} citation${purged === 1 ? '' : 's'} permanently`,
+      duration: 3000,
     });
   }
 
@@ -253,11 +394,32 @@ export function createLibraryView(options = {}) {
       el.removeAttribute('aria-busy');
     }
 
+    // The trash replaces the toolbar with its own panel: searching, sorting and styling belong to
+    // the library, and a removed citation is not being cited.
+    const inTrash = snapshot.view === 'trash';
+    toolbar.hidden = inTrash;
+    trashPanel.hidden = !inTrash;
+
+    if (inTrash) {
+      const trashed = snapshot.trashed || [];
+      emptyTrashBtn.disabled = trashed.length === 0;
+      list.setCitations(trashed, {
+        ...trashCardOptions,
+        style: snapshot.style,
+        projects: [],
+        emptyMessage:
+          'Nothing in Recently removed. Citations you remove from your library wait here ' +
+          `for ${TRASH_RETENTION_DAYS} days.`,
+      });
+      return;
+    }
+
     const visible = sortCitations(store.getVisibleCitations());
 
     // Update the diffed list and forward the current style so card references reformat. The empty
     // message is search-aware: "no matches" while filtering must never read as "library is empty".
     list.setCitations(visible, {
+      ...libraryCardOptions,
       style: snapshot.style,
       // Cards need the current collections so a newly created one is immediately pickable.
       projects: snapshot.projects,
@@ -303,6 +465,8 @@ export function createLibraryView(options = {}) {
     searchInput.removeEventListener('blur', searchBlurHandler);
     sortSelect.removeEventListener('change', sortHandler);
     newBtnCleanup();
+    backBtnCleanup();
+    emptyTrashCleanup();
     list.destroy();
     switcher.destroy();
   }
