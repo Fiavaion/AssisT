@@ -21,6 +21,7 @@ const DEFAULT_ON = [
   'ocr',
   'highlight-menu',
   'citation',
+  'mindmap',
   'canvas',
   'moodle',
   'google-classroom',

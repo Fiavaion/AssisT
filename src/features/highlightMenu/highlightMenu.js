@@ -20,6 +20,7 @@
  */
 
 import { attachQuietHandler } from '../../utils/event-handlers.js';
+import { captureFromSelection } from '../mindMap/capture.js';
 
 let highlightMenu_toolbar = null;
 let highlightMenu_selectedText = '';
@@ -34,6 +35,7 @@ const highlightMenu_settings = {
   showTranslate: true,
   showAnnotate: true,
   showSaveCitation: true, // Save selected text as citation
+  showMindMap: true, // Send selected text to a mind map
   showSummarize: true, // AI summarization (LLM Edition)
   showSimplify: true, // AI text simplification (LLM Edition)
   showBreakdown: true, // AI assignment breakdown (LLM Edition)
@@ -325,6 +327,15 @@ function highlightMenu_createToolbar() {
       label: 'Cite',
       fullLabel: 'Save as Citation',
       handler: highlightMenu_handleSaveCitation,
+      index: buttonIndex++,
+    });
+  }
+  if (highlightMenu_settings.showMindMap) {
+    allButtons.push({
+      icon: '🧠',
+      label: 'Map',
+      fullLabel: 'Add to mind map',
+      handler: highlightMenu_handleAddToMindMap,
       index: buttonIndex++,
     });
   }
@@ -760,6 +771,47 @@ function highlightMenu_handleSaveCitation() {
     console.warn('[HighlightMenu] Citation feature not loaded');
     alert('Citation feature not available. Please reload the page.');
   }
+
+  highlightMenu_hide();
+}
+
+/**
+ * Handles Add to mind map — sends the selection to the service worker, which appends it to the
+ * student's chosen map (or the Inbox) and answers with the map it landed in.
+ *
+ * The node text is the short label a branch can carry; the full selection travels alongside as the
+ * quote, so the student can see the words they picked without the branch becoming a paragraph.
+ * `captureFromSelection` shapes both — a selection off a page carries the page's line breaks, and
+ * a label is one line.
+ */
+function highlightMenu_handleAddToMindMap() {
+  console.log('[HighlightMenu] Add to mind map action triggered');
+
+  const { text, quote } = captureFromSelection(highlightMenu_selectedText);
+
+  chrome.runtime
+    .sendMessage({
+      type: 'MINDMAP_ADD_NODE',
+      text,
+      quote,
+      url: location.href,
+      title: document.title,
+    })
+    .then(response => {
+      if (window.showToast) {
+        window.showToast(
+          response?.success
+            ? `Added to ${response.mapTitle || 'your mind map'}`
+            : response?.error || 'Could not add to a mind map.'
+        );
+      }
+    })
+    .catch(error => {
+      console.error('[HighlightMenu] Mind map add error:', error);
+      if (window.showToast) {
+        window.showToast('Could not add to a mind map.');
+      }
+    });
 
   highlightMenu_hide();
 }

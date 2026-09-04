@@ -13,6 +13,8 @@
  * still choose to present them as one row; that is presentation, not what is actually stored.
  */
 
+import { INBOX_ID, TARGET_KEY } from '../../../features/mindMap/mindmap-keys.js';
+
 /** @type {Object[]} */
 export const SCHOOL_TOOLS = [
   {
@@ -47,6 +49,56 @@ export const SCHOOL_TOOLS = [
       { id: 'btn-citation-guide', label: 'How to use citations', visibilityKey: null },
       // Expands the in-popup quick-view list; the full-page library is the two buttons above.
       { id: 'btn-expand-citations', label: 'Quick View', visibilityKey: null },
+    ],
+  },
+
+  {
+    id: 'mindmap',
+    icon: '🧠',
+    name: 'Mind Map',
+    description: 'Plan and revise with an outline that is also a map',
+    section: 'school',
+    group: 'Study',
+    toggleId: 'mind-map-enabled',
+    // popup.js reads `?.enabled !== false` — on unless the student turns it off.
+    state: { store: 'settings', path: 'mindMap.enabled', default: true },
+    visibilityKey: 'show_mind_map',
+    keywords: 'mind map outline plan essay brainstorm revise notes tree branch structure',
+    controls: [
+      {
+        type: 'select',
+        id: 'mind-map-layout',
+        label: 'Layout',
+        // Which arrangement the editor opens with; the model is the same tree either way.
+        path: 'mindMap.layout',
+        default: 'map',
+        options: [
+          { value: 'map', label: 'Map' },
+          { value: 'tree', label: 'Tree' },
+        ],
+      },
+      {
+        type: 'select',
+        id: 'mind-map-target',
+        label: 'Highlights go to',
+        hint: 'Which map "Add to mind map" saves into',
+        // The one mind map setting that is not part of `assist_settings`: the service worker reads
+        // it while answering a capture from a page, so it lives at the top level of local storage
+        // where both realms already look for it.
+        store: 'local',
+        path: TARGET_KEY,
+        default: INBOX_ID,
+        // The student's own maps, enumerated by the service worker over MINDMAP_LIST — never a
+        // fixed list, and empty until they have made one.
+        optionsFrom: 'mindMaps',
+      },
+    ],
+    actions: [
+      // Straight to the service worker: the library is an extension page, so it does not wait on a
+      // content script being present in the current tab.
+      { id: 'btn-open-mind-maps', label: 'Open Mind Maps', visibilityKey: null },
+      // Needs the page, so this one goes through the content script.
+      { id: 'btn-map-this-page', label: 'Map this page', visibilityKey: null },
     ],
   },
 

@@ -61,6 +61,7 @@ import {
   resumeHighlighting,
 } from '../core/dom/highlighting.js';
 import { resolveReadingTarget } from '../core/dom/scope-resolver.js';
+import { extractMainContent } from '../core/content/readPage.js';
 import { registerShortcut, reloadShortcuts } from '../utils/keyboard-shortcuts.js';
 
 // Make DOMPurify globally available for web_accessible_resources
@@ -1038,6 +1039,35 @@ registerShortcut('citation_save', () => {
   }
 });
 
+// The map library is an extension page, so this goes to the service worker rather than opening
+// anything from the page itself. A sleeping worker rejects rather than answering, and an
+// unhandled rejection in the student's page console helps nobody.
+registerShortcut('open_mind_map', () => {
+  chrome.runtime.sendMessage({ type: 'OPEN_MIND_MAP' }).catch(() => {});
+});
+
+/** How much page text a map may be built from — the cap the mind-map contract puts on source.text. */
+const MINDMAP_TEXT_LIMIT = 12000;
+
+/**
+ * The page's h1-h3 in document order, as {level, text}.
+ *
+ * This is the deterministic skeleton a map is built from before any AI is involved, so it must be
+ * the page's own headings: an empty heading says nothing, and AssisT's injected panels carry
+ * headings of their own that are not part of the document the student is reading.
+ *
+ * @returns {Array<{level: number, text: string}>}
+ */
+function collectPageHeadings() {
+  return Array.from(document.querySelectorAll('h1, h2, h3'))
+    .filter(heading => !heading.closest('[id^="assist-"], [class*="assist-"]'))
+    .map(heading => ({
+      level: Number(heading.tagName.charAt(1)),
+      text: heading.textContent.trim(),
+    }))
+    .filter(heading => heading.text.length > 0);
+}
+
 // Initialize the Dyslexia Mode feature module
 dyslexia_initialize();
 
@@ -1376,6 +1406,26 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         });
       }
       break;
+
+    case 'MINDMAP_MAP_PAGE': {
+      // The map is built and stored by the service worker, which owns the database. All the
+      // content script can contribute is what only the page knows: its text and its headings.
+      const { text: pageText } = extractMainContent();
+      chrome.runtime
+        .sendMessage({
+          type: 'MINDMAP_MAP_PAGE',
+          url: location.href,
+          title: document.title,
+          text: pageText.slice(0, MINDMAP_TEXT_LIMIT),
+          headings: collectPageHeadings(),
+        })
+        .then(response => sendResponse(response || { success: false, error: 'No response' }))
+        .catch(error => {
+          console.error('[AssisT] Mind map page capture failed:', error);
+          sendResponse({ success: false, error: error.message });
+        });
+      return true; // Will respond asynchronously
+    }
 
     case 'GET_STT_STATS':
       // Phase 2.7 - S.4: Get STT confidence statistics from popup

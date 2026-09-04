@@ -3154,6 +3154,81 @@
               </section>
             </div>
 
+            <!-- Mind Map -->
+            <section id="mind-map-section" class="control-section">
+              <div class="toggle-control main-toggle">
+                <label for="mind-map-enabled" class="toggle-label">
+                  <span class="label-text">🧠 Mind Map</span>
+                  <div class="toggle-switch">
+                    <input
+                      type="checkbox"
+                      id="mind-map-enabled"
+                      data-testid="mind-map-toggle"
+                      role="switch"
+                      aria-label="Enable mind maps"
+                      checked
+                    />
+                    <span class="toggle-slider"></span>
+                  </div>
+                </label>
+              </div>
+            </section>
+            <div id="mind-map-options-container" class="options-container">
+              <section class="control-section">
+                <p class="feature-description">
+                  Plan and revise with an outline that is also a map
+                </p>
+                <div class="control-subsection">
+                  <h3 class="subsection-title" style="font-size: 12px">
+                    <label for="mind-map-layout">Layout</label>
+                  </h3>
+                  <select
+                    id="mind-map-layout"
+                    data-testid="mind-map-layout-select"
+                    class="voice-select"
+                    aria-label="Mind map layout"
+                  >
+                    <option value="map">Map</option>
+                    <option value="tree">Tree</option>
+                  </select>
+                </div>
+                <div class="control-subsection">
+                  <h3 class="subsection-title" style="font-size: 12px">
+                    <label for="mind-map-target">Highlights go to</label>
+                  </h3>
+                  <select
+                    id="mind-map-target"
+                    data-testid="mind-map-target-select"
+                    class="voice-select"
+                    aria-label="Mind map — Highlights go to"
+                  >
+                    <option value="inbox">Inbox</option>
+                  </select>
+                  <p class="feature-description">Which map “Add to mind map” saves into</p>
+                </div>
+                <button
+                  id="btn-open-mind-maps"
+                  data-testid="open-mind-maps-button"
+                  class="control-btn primary full-width"
+                  aria-label="Open mind maps — opens the map library in a new tab"
+                  style="margin: 8px 0"
+                >
+                  <span class="btn-icon" aria-hidden="true">🧠</span>
+                  <span class="btn-text">Open Mind Maps</span>
+                </button>
+                <button
+                  id="btn-map-this-page"
+                  data-testid="map-this-page-button"
+                  class="control-btn secondary full-width"
+                  aria-label="Map this page — builds a map from the current page"
+                  style="margin-bottom: 8px"
+                >
+                  <span class="btn-icon" aria-hidden="true">📄</span>
+                  <span class="btn-text">Map this page</span>
+                </button>
+              </section>
+            </div>
+
             <!-- Canvas Integration -->
             <section class="control-section" id="canvas-integration-section">
               <div class="toggle-control">

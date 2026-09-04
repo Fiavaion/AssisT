@@ -17,11 +17,13 @@ import {
 
 describe('Keyboard Shortcuts', () => {
   describe('Configuration', () => {
-    test('DEFAULT_SHORTCUTS should contain 15 shortcuts', () => {
-      // 14 original + citation_save (Alt+C) added with the citation manager.
+    test('DEFAULT_SHORTCUTS should contain 16 shortcuts', () => {
+      // 14 original + citation_save (Alt+C) with the citation manager + open_mind_map
+      // (Alt+Shift+M) with the mind map.
       const count = Object.keys(DEFAULT_SHORTCUTS).length;
-      expect(count).toBe(15);
+      expect(count).toBe(16);
       expect(DEFAULT_SHORTCUTS).toHaveProperty('citation_save');
+      expect(DEFAULT_SHORTCUTS).toHaveProperty('open_mind_map');
     });
 
     test('All default shortcuts should have labels', () => {

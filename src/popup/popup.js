@@ -36,6 +36,7 @@ import { createControlFinder, mountFlat } from './flat/flat-mount.js';
 import { THEMES, THEME_LABELS, loadAndApplyTheme, setThemePreference } from './theme.js';
 import { createHeaderMenu } from './header-menu.js';
 import { attachAccessibleHandler } from '../utils/event-handlers.js';
+import { INBOX_ID, TARGET_KEY } from '../features/mindMap/mindmap-keys.js';
 import { showInfoTray } from '../utils/action-tray.js';
 import { exportSettings, importSettingsFromFile } from '../utils/settings-portability.js';
 import { StorageManager } from '../utils/storage-manager.js';
@@ -61,6 +62,17 @@ function cloudFallbackModels() {
 
 // Make DOMPurify available for sanitize.js (popup runs in separate context from content script)
 window.DOMPurify = DOMPurify;
+
+/**
+ * Registry `optionsFrom` sources, and the accordion select that already holds each list.
+ * A select whose options are enumerated at runtime has exactly one filled copy in the popup;
+ * every other view reads it from there rather than fetching the list a second time.
+ * @type {Record<string, string>}
+ */
+const RUNTIME_OPTION_SOURCES = {
+  voices: 'voice-select',
+  mindMaps: 'mind-map-target',
+};
 
 /**
  * Layout Mode Configurations
@@ -1258,6 +1270,8 @@ class PopupController {
     toggleSection('dyslexia-mode-section', 'show_dyslexia_mode');
     toggleSection('citation-section', 'show_citations', true); // Citation Manager toggle - visible by default from 1.0
     toggleSection('citation-options-container', 'show_citations', true); // Citation Manager buttons
+    toggleSection('mind-map-section', 'show_mind_map', true); // Mind Map toggle
+    toggleSection('mind-map-options-container', 'show_mind_map', true); // Mind Map layout + buttons
     // Dark Mode feature removed - extension UI dark mode remains in popup header
     toggleSection('simplify-section', 'show_simplify'); // Simplified Interface
     toggleSection('reading-progress-section', 'show_reading_progress'); // Reading Progress Tracker
@@ -1306,6 +1320,7 @@ class PopupController {
       school: {
         features: [
           { key: 'show_citations', default: true },
+          { key: 'show_mind_map', default: true },
           { key: 'show_canvas_integration', default: true },
           { key: 'show_moodle_integration', default: true },
           { key: 'show_google_classroom_integration', default: true },
@@ -1477,13 +1492,15 @@ class PopupController {
       find: findControl,
       getSettings: () => this.settings,
       getAiMode: () => this.aiMode,
-      // The installed voices are only knowable once the speech engine has enumerated them, so the
-      // real select is the source for that list.
+      // Neither runtime list is knowable from the registry — the installed voices come from the
+      // speech engine, the student's mind maps from the service worker — so in both cases the real
+      // select in the accordion, already filled by its own handler, is the source.
       optionsFor: control => {
-        if (control.optionsFrom !== 'voices') {
+        const sourceId = RUNTIME_OPTION_SOURCES[control.optionsFrom];
+        if (!sourceId) {
           return undefined;
         }
-        const select = findControl('[id="voice-select"]');
+        const select = findControl(`[id="${sourceId}"]`);
         return [...(select ? select.options : [])].map(option => ({
           value: option.value,
           label: option.textContent,
@@ -2585,6 +2602,8 @@ class PopupController {
 
       this.setupPomodoro();
 
+      this.setupMindMap();
+
       this.setupCanvasIntegration();
 
       this.setupMoodleIntegration();
@@ -3448,6 +3467,13 @@ class PopupController {
                 <label class="feature-label">
                   <input type="checkbox" id="show-citations">
                   <span>Citation Manager</span>
+                </label>
+              </div>
+
+              <div class="feature-item">
+                <label class="feature-label">
+                  <input type="checkbox" id="show-mind-map">
+                  <span>Mind Map</span>
                 </label>
               </div>
 
@@ -4375,6 +4401,7 @@ class PopupController {
     loadCheckbox('show-dyslexia-mode', 'show_dyslexia_mode');
     loadCheckbox('show-annotations', 'show_annotations'); // Annotations
     loadCheckbox('show-citations', 'show_citations', true); // Citations — visible by default from 1.0
+    loadCheckbox('show-mind-map', 'show_mind_map', true); // Mind Map — visible by default
     // Dark Mode feature removed - extension UI dark mode remains in popup header
     loadCheckbox('show-simplify', 'show_simplify'); // Simplified Interface
     loadCheckbox('show-reading-progress', 'show_reading_progress'); // Reading Progress Tracker
@@ -4750,6 +4777,7 @@ class PopupController {
       reading_guide_toggle: 'label[for="reading-guide-enabled"]',
       screen_overlay_toggle: 'label[for="screen-overlay-enabled"]',
       dyslexia_mode_toggle: 'label[for="dyslexia-mode-enabled"]',
+      open_mind_map: 'label[for="mind-map-enabled"]',
     };
 
     for (const [key, selector] of Object.entries(BADGE_TARGETS)) {
@@ -4813,6 +4841,7 @@ class PopupController {
       reading_guide_toggle: 'Display',
       screen_overlay_toggle: 'Display',
       dyslexia_mode_toggle: 'Display',
+      open_mind_map: 'Study',
     };
 
     // Clear existing cards
@@ -4909,7 +4938,7 @@ class PopupController {
    */
   async applyShortcutPreset(preset) {
     const presets = {
-      // Mirrors DEFAULT_SHORTCUTS — all 14 keys with balanced modifiers
+      // Mirrors DEFAULT_SHORTCUTS — all 16 keys with balanced modifiers
       default: {
         tts_play_pause: 'Ctrl+Shift+Space',
         tts_stop: 'Ctrl+Shift+S',
@@ -4922,6 +4951,7 @@ class PopupController {
         sticky_note_create: 'Alt+N',
         translation_toggle: 'Alt+T',
         citation_save: 'Alt+C',
+        open_mind_map: 'Alt+Shift+M',
         focus_mode_toggle: 'Alt+F',
         reading_guide_toggle: 'Alt+G',
         screen_overlay_toggle: 'Alt+Shift+O',
@@ -4940,6 +4970,7 @@ class PopupController {
         sticky_note_create: '',
         translation_toggle: '',
         citation_save: '',
+        open_mind_map: '',
         focus_mode_toggle: 'Alt+F',
         reading_guide_toggle: 'Alt+G',
         screen_overlay_toggle: '',
@@ -4958,6 +4989,7 @@ class PopupController {
         sticky_note_create: 'Alt+Z',
         translation_toggle: 'Alt+X',
         citation_save: 'Alt+C',
+        open_mind_map: 'Alt+T',
         focus_mode_toggle: 'Alt+V',
         reading_guide_toggle: 'Alt+R',
         screen_overlay_toggle: 'Alt+B',
@@ -5160,6 +5192,7 @@ class PopupController {
     saveCheckbox('show-dyslexia-mode', 'show_dyslexia_mode');
     saveCheckbox('show-annotations', 'show_annotations'); // Annotations
     saveCheckbox('show-citations', 'show_citations'); // Citations
+    saveCheckbox('show-mind-map', 'show_mind_map'); // Mind Map
     saveCheckbox('show-translation', 'show_translation'); // Translation
     // Dark Mode feature removed - extension UI dark mode remains in popup header
     saveCheckbox('show-simplify', 'show_simplify'); // Simplified Interface
@@ -6384,6 +6417,137 @@ class PopupController {
     });
 
     console.log('[Popup] Pomodoro Timer initialized');
+  }
+
+  /**
+   * Wire the Mind Map switch, the layout select and the two routes into the feature.
+   *
+   * The two buttons take different roads on purpose. "Open Mind Maps" goes straight to the service
+   * worker, because the library is an extension page and must not wait on a content script being
+   * present in the current tab — the same reasoning as the citation guide button. "Map this page"
+   * needs the page's own text, so it can only go through the content script, and says so plainly
+   * when there is none to answer.
+   */
+  setupMindMap() {
+    if (!this.settings.mindMap) {
+      // The whole default, not the half the popup draws: the editor page reads autosave and
+      // readAloud out of the same object and must not find them undefined.
+      this.settings.mindMap = { enabled: true, layout: 'map', autosave: true, readAloud: true };
+    }
+
+    const mindMapEnabled = document.getElementById('mind-map-enabled');
+    const mindMapOptions = document.getElementById('mind-map-options-container');
+
+    // Guard: the popup variant may not draw this section — skip rather than abort popup init.
+    if (!mindMapEnabled || !mindMapOptions) {
+      return;
+    }
+
+    mindMapEnabled.checked = this.settings.mindMap.enabled !== false; // default ON
+    mindMapOptions.classList.toggle('hidden', !mindMapEnabled.checked);
+
+    mindMapEnabled.addEventListener('change', e => {
+      this.settings.mindMap.enabled = e.target.checked;
+      this.saveSettings();
+      mindMapOptions.classList.toggle('hidden', !e.target.checked);
+    });
+
+    const mindMapLayout = document.getElementById('mind-map-layout');
+    if (mindMapLayout) {
+      mindMapLayout.value = this.settings.mindMap.layout || 'map';
+      mindMapLayout.addEventListener('change', e => {
+        this.settings.mindMap.layout = e.target.value;
+        this.saveSettings();
+      });
+    }
+
+    const mindMapTarget = document.getElementById('mind-map-target');
+    if (mindMapTarget) {
+      this.setupMindMapTarget(mindMapTarget);
+    }
+
+    const btnOpenMindMaps = document.getElementById('btn-open-mind-maps');
+    if (btnOpenMindMaps) {
+      this.attachInteractiveHandler(btnOpenMindMaps, 'Open Mind Maps Button', async () => {
+        try {
+          await chrome.runtime.sendMessage({ type: 'OPEN_MIND_MAP' });
+          this.updateStatus('Opening your mind maps...', 'info');
+          setTimeout(() => window.close(), 300);
+        } catch (error) {
+          console.error('[Popup] Error opening mind maps:', error);
+          this.updateStatus('Failed to open mind maps', 'error');
+        }
+      });
+    }
+
+    const btnMapThisPage = document.getElementById('btn-map-this-page');
+    if (btnMapThisPage) {
+      this.attachInteractiveHandler(btnMapThisPage, 'Map This Page Button', async () => {
+        this.updateStatus('Reading this page...', 'processing');
+        try {
+          const response = await chrome.tabs.sendMessage(this.currentTab.id, {
+            type: 'MINDMAP_MAP_PAGE',
+          });
+          if (response?.success) {
+            this.updateStatus('Building your map...', 'success');
+            setTimeout(() => window.close(), 300);
+          } else {
+            this.updateStatus(response?.error || 'Could not map this page', 'error');
+          }
+        } catch (error) {
+          // No content script answered — a settings page, the Web Store, or a PDF viewer.
+          console.error('[Popup] Map this page failed:', error);
+          this.updateStatus('Open a web page first', 'error');
+        }
+      });
+    }
+  }
+
+  /**
+   * Fill the "Highlights go to" picker and remember what the student chooses.
+   *
+   * The maps live in the service worker's database, so the popup has to ask for the list; the
+   * markup ships with the Inbox option already in place so the control still means something
+   * before — or without — an answer. Nothing here may throw: a student capturing a highlight is
+   * mid-reading, and a picker that could not be filled must fall back to the Inbox rather than
+   * take the rest of the popup down with it.
+   *
+   * The stored choice is applied after the list arrives, and only if that map is still there — a
+   * map the student has since deleted leaves the select showing Inbox, which is where the captures
+   * will genuinely land.
+   *
+   * @param {HTMLSelectElement} select
+   * @returns {Promise<void>}
+   */
+  async setupMindMapTarget(select) {
+    let chosen = INBOX_ID;
+
+    try {
+      const stored = await chrome.storage.local.get(TARGET_KEY);
+      chosen = stored?.mindMapTarget || INBOX_ID;
+
+      const response = await chrome.runtime.sendMessage({ type: 'MINDMAP_LIST' });
+      (response?.maps || []).forEach(map => {
+        // The Inbox is already the first option; listing it again would offer the same map twice.
+        if (map.id === INBOX_ID) {
+          return;
+        }
+        const option = document.createElement('option');
+        option.value = map.id;
+        option.textContent = map.title;
+        select.appendChild(option);
+      });
+    } catch (error) {
+      console.warn('[Popup] Could not list mind maps for the target picker:', error);
+    }
+
+    select.value = [...select.options].some(option => option.value === chosen) ? chosen : INBOX_ID;
+
+    // A select binds `change` directly: the shared handler's preventDefault on mousedown would
+    // stop the list opening at all.
+    select.addEventListener('change', e => {
+      chrome.storage.local.set({ [TARGET_KEY]: e.target.value });
+    });
   }
 
   setupCanvasIntegration() {

@@ -10,15 +10,16 @@ import { createFlatModel } from '../../../../src/popup/flat/flat-model.js';
 import { toolById } from '../../../../src/popup/registry/tool-registry.js';
 
 /**
- * Seven supports are on out of the box — highlighting, OCR, Look Up Words, Citations and the three
- * LMS integrations — so a test that wants a known set has to switch the rest off rather than start
- * from an empty settings object.
+ * Eight supports are on out of the box — highlighting, OCR, Look Up Words, Citations, Mind Map and
+ * the three LMS integrations — so a test that wants a known set has to switch the rest off rather
+ * than start from an empty settings object.
  */
 const DEFAULT_ON = [
   'highlight',
   'ocr',
   'highlight-menu',
   'citation',
+  'mindmap',
   'canvas',
   'moodle',
   'google-classroom',

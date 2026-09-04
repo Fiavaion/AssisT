@@ -45,6 +45,9 @@ export const DEFAULT_SHORTCUTS = {
   translation_toggle: 'Alt+T',
   citation_save: 'Alt+C',
 
+  // Study Tools
+  open_mind_map: 'Alt+Shift+M',
+
   // Display Modes
   focus_mode_toggle: 'Alt+F',
   reading_guide_toggle: 'Alt+G',
@@ -74,6 +77,9 @@ export const SHORTCUT_LABELS = {
   sticky_note_create: 'Sticky Notes: Create New Note',
   translation_toggle: 'Translation: Toggle',
   citation_save: 'Citations: Save Selected Text',
+
+  // Study Tools
+  open_mind_map: 'Open Mind Maps',
 
   // Display Modes
   focus_mode_toggle: 'Focus Mode: Toggle',
