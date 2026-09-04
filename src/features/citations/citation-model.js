@@ -12,17 +12,22 @@
  */
 
 /**
- * Citation types supported by the system
+ * Citation types supported by the system. Mirrors the canonical ids registered in
+ * type-registry.js, which is the single source of truth for their labels and export types.
+ * `detectCitationType` below infers only what a page can reveal: chapter and thesis arrive
+ * from manual entry, a DOI/CrossRef lookup, or a BibTeX/RIS import, never from page markup.
  * @enum {string}
  */
 export const CitationType = {
   WEBSITE: 'website',
   BOOK: 'book',
+  CHAPTER: 'chapter',
   JOURNAL: 'journal',
   NEWSPAPER: 'newspaper',
   VIDEO: 'video',
   SOCIAL_MEDIA: 'social_media',
   PDF: 'pdf',
+  THESIS: 'thesis',
   OTHER: 'other',
 };
 

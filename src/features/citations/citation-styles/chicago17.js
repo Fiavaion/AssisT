@@ -15,6 +15,7 @@
  */
 
 import {
+  degreeKind,
   getYear,
   italic,
   dateParts,
@@ -151,6 +152,78 @@ function book(c, html) {
   return `${authors} ${year}. ${italic(c.title, html)}. ${place}${publisher}.`;
 }
 
+/**
+ * Editors of a containing book (CMOS 17 §15.36), natural order:
+ * "Ann Smith" / "Ann Smith and Bob Jones" / "Ann Smith, Bob Jones, and Chris Lee".
+ * Empty when no editors are recorded, so the caller drops the "edited by" clause.
+ * @param {string[]} editors
+ * @returns {string}
+ */
+function editorNames(editors) {
+  const list = (editors || []).map(naturalName).filter(Boolean);
+  if (list.length === 0) {
+    return '';
+  }
+  if (list.length === 1) {
+    return list[0];
+  }
+  if (list.length === 2) {
+    return `${list[0]} and ${list[1]}`;
+  }
+  return `${list.slice(0, -1).join(', ')}, and ${list[list.length - 1]}`;
+}
+
+/**
+ * Chapter in an edited book (CMOS 17 §15.42, author-date):
+ * Author. Year. "Chapter Title." In Book Title, edited by Editor Name, 2nd ed., x-y.
+ * Place: Publisher.
+ */
+function chapter(c, html) {
+  const ex = c.extra || {};
+  const bookTitle = italic(safe(c.siteName) || 'Book title unknown', html);
+  const editors = editorNames(ex.editors);
+
+  const parts = [];
+  if (editors) {
+    parts.push(`edited by ${editors}`);
+  }
+  if (ex.edition) {
+    parts.push(`${safe(ex.edition)} ed.`);
+  }
+  if (ex.pages) {
+    parts.push(safe(ex.pages));
+  }
+
+  let ref = `${formatAuthors(c.authors)} ${getYear(c)}. "${safe(c.title)}." In ${bookTitle}`;
+  if (parts.length) {
+    ref += `, ${parts.join(', ')}`;
+  }
+  const place = ex.place ? `${safe(ex.place)}: ` : '';
+  return `${ref}. ${place}${safe(c.publisher) || 'Publisher unknown'}.`;
+}
+
+/**
+ * Thesis or dissertation (CMOS 17 §15.47, author-date):
+ * Author. Year. "Title." PhD diss., Institution.
+ */
+function thesis(c) {
+  const ex = c.extra || {};
+  const kind = degreeKind(ex.thesisType);
+  let descriptor;
+  if (kind === 'doctoral') {
+    descriptor = 'PhD diss.';
+  } else if (kind === 'masters') {
+    descriptor = "Master's thesis";
+  } else {
+    descriptor = safe(ex.thesisType) || 'Thesis';
+  }
+  const institution = safe(ex.institution) || safe(c.publisher);
+  const tail = institution ? `${descriptor}, ${institution}` : descriptor;
+  // A thesis title takes quotation marks, not italics (CMOS 17 §14.215), so this renderer
+  // needs no `html` flag.
+  return `${formatAuthors(c.authors)} ${getYear(c)}. "${safe(c.title)}." ${tail}.`;
+}
+
 function newspaper(c, html) {
   const authors = formatAuthors(c.authors);
   const year = getYear(c);
@@ -247,7 +320,7 @@ export function formatInText(citation, options = {}) {
  * Per-type renderer map. Canonical types not listed (website/pdf/other) fall back to `website`,
  * so adding a citation type needs an entry here only when it formats differently.
  */
-const RENDERERS = { book, journal, newspaper, video, social_media: social };
+const RENDERERS = { book, chapter, journal, newspaper, thesis, video, social_media: social };
 
 /**
  * Chicago 17 author–date full reference-list entry.

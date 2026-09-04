@@ -14,6 +14,7 @@ import {
   registerType,
   getType,
   getTypeIds,
+  UI_ORDER,
 } from '../../../src/features/citations/type-registry.js';
 import {
   CITATION_TYPES,
@@ -40,33 +41,59 @@ describe('type-registry', () => {
     });
   });
 
-  it('exposes the 8 canonical types first, in registration order', () => {
+  it('exposes the 10 canonical types first, in registration order', () => {
     // The registry is module-level state; other tests may append probe types, so assert the
     // canonical set as the leading prefix rather than exact-length equality.
-    expect(getTypeIds().slice(0, 8)).toEqual([
+    expect(getTypeIds().slice(0, 10)).toEqual([
       'website',
       'book',
+      'chapter',
       'journal',
       'newspaper',
       'video',
       'social_media',
       'pdf',
+      'thesis',
       'other',
     ]);
+  });
+
+  it('registers book chapters and theses with their export types', () => {
+    expect(getType('chapter')).toEqual({
+      id: 'chapter',
+      label: 'Book Chapter',
+      weight: 0.9,
+      bibtex: 'incollection',
+      ris: 'CHAP',
+    });
+    expect(getType('thesis')).toEqual({
+      id: 'thesis',
+      label: 'Thesis or Dissertation',
+      weight: 0.85,
+      bibtex: 'phdthesis',
+      ris: 'THES',
+    });
+  });
+
+  it('places chapter after book and thesis after pdf in the picker order', () => {
+    expect(UI_ORDER.indexOf('chapter')).toBe(UI_ORDER.indexOf('book') + 1);
+    expect(UI_ORDER.indexOf('thesis')).toBe(UI_ORDER.indexOf('pdf') + 1);
   });
 });
 
 describe('derivation fidelity — citation-types tables follow the registry', () => {
-  // Only the 8 canonical types existed when citation-types.js built its frozen tables at import;
+  // Only the canonical types existed when citation-types.js built its frozen tables at import;
   // the __probe__ registered above came later, so we assert against the canonical set explicitly.
   const canonical = [
     'website',
     'book',
+    'chapter',
     'journal',
     'newspaper',
     'video',
     'social_media',
     'pdf',
+    'thesis',
     'other',
   ];
 

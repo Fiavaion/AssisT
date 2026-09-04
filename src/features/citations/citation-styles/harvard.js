@@ -18,6 +18,14 @@ import {
   formatLocator,
 } from './shared.js';
 
+/** Cite Them Right spells an undated source out in full: "(no date)", never "n.d.". */
+const UNDATED = 'no date';
+
+/** @param {Object} citation @returns {string} publication year, or "no date" */
+function pubYear(citation) {
+  return getYear(citation, UNDATED);
+}
+
 /**
  * Family + closed-up initials, Harvard style: "Smith, J.M." (single token kept verbatim).
  */
@@ -83,14 +91,14 @@ function socialPlatform(url) {
 }
 
 /**
- * In-text citation: (Smith, 2023) / (Smith and Doe, 2023) / (Smith et al., 2023) / (Anon., n.d.)
+ * In-text citation: (Smith, 2023) / (Smith and Doe, 2023) / (Smith et al., 2023) / (Anon., no date)
  * With a locator: (Smith, 2023, p. 24) — "p." single page, "pp." range (Cite Them Right).
  * @param {Object} citation
  * @param {{locator?: string}} [options] - locator = page/paragraph/timestamp of the quote
  * @returns {string}
  */
 export function formatInText(citation, options = {}) {
-  const year = getYear(citation);
+  const year = pubYear(citation);
   const authors = citation.authors || [];
   const fam = i => parseAuthor(authors[i]).family || safe(authors[i]);
   const locator = formatLocator(options.locator, { pageLabels: true });
@@ -112,7 +120,7 @@ export function formatInText(citation, options = {}) {
  * Per-type renderer map. Canonical types not listed (website/pdf/other) fall back to `website`,
  * so adding a citation type needs an entry here only when it formats differently.
  */
-const RENDERERS = { book, journal, newspaper, video, social_media: social };
+const RENDERERS = { book, chapter, journal, newspaper, thesis, video, social_media: social };
 
 /**
  * Full reference-list entry.
@@ -128,7 +136,7 @@ export function formatReference(citation, options = {}) {
 
 function website(c, html) {
   const authors = formatAuthors(c.authors);
-  const year = getYear(c);
+  const year = pubYear(c);
   const title = italic(c.title, html);
   const accessed = accessedClause(c);
   const url = safe(c.url);
@@ -137,7 +145,7 @@ function website(c, html) {
 
 function book(c, html) {
   const authors = formatAuthors(c.authors);
-  const year = getYear(c);
+  const year = pubYear(c);
   let ref = `${authors} (${year}) ${italic(c.title, html)}.`;
   if (c.extra && c.extra.edition) {
     ref += ` ${c.extra.edition} edn.`;
@@ -148,9 +156,73 @@ function book(c, html) {
   return ref;
 }
 
+/**
+ * Editors of a containing book: "Smith, A. (ed.)" / "Smith, A. and Jones, B. (eds.)".
+ * Empty when no editors are recorded, so the caller drops the whole clause.
+ * @param {string[]} editors
+ * @returns {string}
+ */
+function editorClause(editors) {
+  const list = (editors || []).map(authorName).filter(Boolean);
+  if (list.length === 0) {
+    return '';
+  }
+  let joined;
+  if (list.length === 1) {
+    joined = list[0];
+  } else if (list.length === 2) {
+    joined = `${list[0]} and ${list[1]}`;
+  } else {
+    joined = `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
+  }
+  return `${joined} (${list.length === 1 ? 'ed.' : 'eds.'})`;
+}
+
+/**
+ * Chapter in an edited book:
+ * Author, A. (Year) 'Chapter title', in Editor, E. (ed.) Book title. Edition. Place: Publisher,
+ * pp. x-y.
+ */
+function chapter(c, html) {
+  const ex = c.extra || {};
+  const editors = editorClause(ex.editors);
+  const bookTitle = safe(c.siteName) || 'Book title unknown';
+
+  let ref = `${formatAuthors(c.authors)} (${pubYear(c)}) '${safe(c.title)}', in `;
+  if (editors) {
+    ref += `${editors} `;
+  }
+  ref += `${italic(bookTitle, html)}.`;
+  if (ex.edition) {
+    ref += ` ${safe(ex.edition)} edn.`;
+  }
+  const place = ex.place ? `${safe(ex.place)}: ` : '';
+  ref += ` ${place}${safe(c.publisher) || 'Publisher unknown'}`;
+  if (ex.pages) {
+    ref += `, pp. ${safe(ex.pages)}`;
+  }
+  return `${ref}.`;
+}
+
+/**
+ * Thesis or dissertation: Author, A. (Year) Title. PhD thesis. Institution.
+ * The degree is printed as the student recorded it ("PhD thesis", "MA dissertation"), which is
+ * what Cite Them Right asks for; an unrecorded degree degrades to the neutral "Thesis".
+ */
+function thesis(c, html) {
+  const ex = c.extra || {};
+  let ref = `${formatAuthors(c.authors)} (${pubYear(c)}) ${italic(c.title, html)}.`;
+  ref += ` ${safe(ex.thesisType) || 'Thesis'}.`;
+  const institution = safe(ex.institution) || safe(c.publisher);
+  if (institution) {
+    ref += ` ${institution}.`;
+  }
+  return ref;
+}
+
 function journal(c, html) {
   const authors = formatAuthors(c.authors);
-  const year = getYear(c);
+  const year = pubYear(c);
   const journalName = safe(c.siteName) || 'Journal name unknown';
   const volume = safe(c.extra && c.extra.volume);
   const issue = safe(c.extra && c.extra.issue);
@@ -175,7 +247,7 @@ function journal(c, html) {
 
 function newspaper(c, html) {
   const authors = formatAuthors(c.authors);
-  const year = getYear(c);
+  const year = pubYear(c);
   const paper = safe(c.siteName) || 'Newspaper name unknown';
   const date = dayMonth(c.publicationDate);
   let ref = `${authors} (${year}) '${safe(c.title)}', ${italic(paper, html)}`;
@@ -191,13 +263,13 @@ function newspaper(c, html) {
 
 function video(c, html) {
   const authors = formatAuthors(c.authors);
-  const year = getYear(c);
+  const year = pubYear(c);
   return `${authors} (${year}) ${italic(c.title, html)} [Video]. Available at: ${safe(c.url)}${accessedClause(c)}.`;
 }
 
 function social(c, html) {
   const authors = formatAuthors(c.authors);
-  const year = getYear(c);
+  const year = pubYear(c);
   const text = safe(c.title);
   const snippet = text.length > 40 ? `${text.substring(0, 40)}…` : text;
   const platform = socialPlatform(c.url);

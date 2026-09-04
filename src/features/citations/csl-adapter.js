@@ -26,11 +26,13 @@ const OVERFLOW_KEY = 'assist:extras';
 const CANONICAL_TO_CSL = Object.freeze({
   website: 'webpage',
   book: 'book',
+  chapter: 'chapter',
   journal: 'article-journal',
   newspaper: 'article-newspaper',
   video: 'motion_picture',
   social_media: 'post',
   pdf: 'webpage',
+  thesis: 'thesis',
   other: 'document',
 });
 

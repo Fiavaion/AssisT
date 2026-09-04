@@ -11,6 +11,7 @@
  */
 
 import {
+  degreeKind,
   getYear,
   italic,
   dateParts,
@@ -112,7 +113,7 @@ export function formatInText(citation, options = {}) {
  * Per-type renderer map. Canonical types not listed (website/pdf/other) fall back to `website`,
  * so adding a citation type needs an entry here only when it formats differently.
  */
-const RENDERERS = { book, journal, newspaper, video, social_media: social };
+const RENDERERS = { book, chapter, journal, newspaper, thesis, video, social_media: social };
 
 /**
  * Full reference-list entry.
@@ -147,6 +148,89 @@ function book(c, html) {
   const edition = c.extra && c.extra.edition ? ` (${c.extra.edition} ed.)` : '';
   const publisher = safe(c.publisher) || 'Publisher unknown';
   return `${authors} (${year}). ${italic(c.title, html)}${edition}. ${publisher}.`;
+}
+
+/**
+ * Editor name in APA's reference-list form for a container's editors: "A. B. Smith"
+ * (initials first, natural order — the reverse of an author entry).
+ * @param {string} raw
+ * @returns {string}
+ */
+function editorName(raw) {
+  const { family, given } = parseAuthor(raw);
+  if (!family) {
+    return '';
+  }
+  return given ? `${initials(given, { spaced: true })} ${family}` : family;
+}
+
+/**
+ * "A. Smith (Ed.)" / "A. Smith & B. Jones (Eds.)" / "A. Smith, B. Jones, & C. Lee (Eds.)".
+ * Empty when no editors are recorded, so the caller drops the whole clause.
+ * @param {string[]} editors
+ * @returns {string}
+ */
+function editorClause(editors) {
+  const list = (editors || []).map(editorName).filter(Boolean);
+  if (list.length === 0) {
+    return '';
+  }
+  let joined;
+  if (list.length === 1) {
+    joined = list[0];
+  } else if (list.length === 2) {
+    joined = `${list[0]} & ${list[1]}`;
+  } else {
+    joined = `${list.slice(0, -1).join(', ')}, & ${list[list.length - 1]}`;
+  }
+  return `${joined} (${list.length === 1 ? 'Ed.' : 'Eds.'})`;
+}
+
+/**
+ * Chapter in an edited book (APA 7 §10.3):
+ * Author, A. A. (Year). Chapter title. In E. E. Editor (Ed.), Book title (2nd ed., pp. x-y).
+ * Publisher.
+ */
+function chapter(c, html) {
+  const ex = c.extra || {};
+  const editors = editorClause(ex.editors);
+  const bookTitle = safe(c.siteName) || 'Book title unknown';
+
+  const inner = [];
+  if (ex.edition) {
+    inner.push(`${safe(ex.edition)} ed.`);
+  }
+  if (ex.pages) {
+    inner.push(`pp. ${safe(ex.pages)}`);
+  }
+  const parenthetical = inner.length ? ` (${inner.join(', ')})` : '';
+
+  let ref = `${formatAuthors(c.authors)} (${getYear(c)}). ${safe(c.title)}. In `;
+  if (editors) {
+    ref += `${editors}, `;
+  }
+  ref += `${italic(bookTitle, html)}${parenthetical}.`;
+  return `${ref} ${safe(c.publisher) || 'Publisher unknown'}.`;
+}
+
+/**
+ * Thesis or dissertation (APA 7 §10.6):
+ * Author, A. A. (Year). Title [Doctoral dissertation, Institution].
+ */
+function thesis(c, html) {
+  const ex = c.extra || {};
+  const kind = degreeKind(ex.thesisType);
+  let descriptor;
+  if (kind === 'doctoral') {
+    descriptor = 'Doctoral dissertation';
+  } else if (kind === 'masters') {
+    descriptor = "Master's thesis";
+  } else {
+    descriptor = safe(ex.thesisType) || 'Thesis';
+  }
+  const institution = safe(ex.institution) || safe(c.publisher);
+  const bracket = institution ? `${descriptor}, ${institution}` : descriptor;
+  return `${formatAuthors(c.authors)} (${getYear(c)}). ${italic(c.title, html)} [${bracket}].`;
 }
 
 function journal(c, html) {

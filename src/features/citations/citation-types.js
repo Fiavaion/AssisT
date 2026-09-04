@@ -14,10 +14,10 @@
  * that converges every producer/consumer onto it. Everything else imports from here.
  *
  * Design notes:
- * - Canonical formatting types are the 8 the data model uses (keeps the formatter small).
- * - Academically-meaningful sub-types that collapse during formatting (book-chapter,
- *   conference-paper, report, thesis, preprint, dataset) are preserved on `extra.subtype`
- *   so credibility weighting and BibTeX/RIS export keep their fidelity.
+ * - Canonical formatting types are the 10 the registry declares (keeps the formatter small).
+ * - Academically-meaningful sub-types that collapse during formatting (conference-paper,
+ *   report, preprint, dataset) are preserved on `extra.subtype` so credibility weighting and
+ *   BibTeX/RIS export keep their fidelity.
  */
 
 import { getTypeIds, getTypes, getType, UI_ORDER } from './type-registry.js';
@@ -86,16 +86,17 @@ const TYPE_ALIASES = Object.freeze({
   'reference-book': 'book',
   'edited-book': 'book',
   ebook: 'book',
-  booksection: 'book',
-  'book-section': 'book',
-  'book-chapter': 'book',
-  chapter: 'book',
-  inbook: 'book',
-  incollection: 'book',
-  thesis: 'book',
-  phdthesis: 'book',
-  mastersthesis: 'book',
-  dissertation: 'book',
+  // chapter family (a chapter in an edited book — its own canonical type)
+  booksection: 'chapter',
+  'book-section': 'chapter',
+  'book-chapter': 'chapter',
+  bookchapter: 'chapter',
+  inbook: 'chapter',
+  incollection: 'chapter',
+  // thesis family
+  phdthesis: 'thesis',
+  mastersthesis: 'thesis',
+  dissertation: 'thesis',
   // journal family
   journal: 'journal',
   'journal-article': 'journal',
@@ -167,7 +168,6 @@ const SUBTYPE_WEIGHTS = Object.freeze({
   'journal-article': 1.0,
   'book-chapter': 0.9,
   booksection: 0.9,
-  thesis: 0.85,
   'conference-paper': 0.85,
   conferencepaper: 0.85,
   'proceedings-article': 0.85,
@@ -205,9 +205,8 @@ const BIBTEX_TYPES = Object.freeze({
   ...Object.fromEntries(getTypes().map(t => [t.id, t.bibtex])),
   'journal-article': 'article',
   'news-article': 'article',
-  booksection: 'inbook',
-  'book-chapter': 'inbook',
-  thesis: 'phdthesis',
+  booksection: 'incollection',
+  'book-chapter': 'incollection',
   phdthesis: 'phdthesis',
   'conference-paper': 'inproceedings',
   conferencepaper: 'inproceedings',
@@ -223,7 +222,6 @@ const RIS_TYPES = Object.freeze({
   'journal-article': 'JOUR',
   booksection: 'CHAP',
   'book-chapter': 'CHAP',
-  thesis: 'THES',
   'conference-paper': 'CONF',
   conferencepaper: 'CONF',
   report: 'RPRT',
@@ -288,6 +286,28 @@ export function normalizeCitation(c) {
     c.edition !== null
   ) {
     extra.edition = c.edition;
+  }
+
+  // Chapter / thesis fields. Kept on `extra` (no schema change) and only when they carry a
+  // value, so an ordinary web page never grows empty book-chapter keys. Flat top-level forms
+  // (a BibTeX importer writing `place`, a manual form writing `institution`) fold into `extra`.
+  for (const key of ['place', 'chapter', 'institution', 'thesisType']) {
+    const value = extra[key] !== undefined && extra[key] !== null ? extra[key] : c[key];
+    if (value !== undefined && value !== null && String(value).trim() !== '') {
+      extra[key] = String(value);
+    }
+  }
+
+  // Editors of the containing book: always an array of non-empty "Family, Given" strings.
+  const rawEditors = extra.editors !== undefined ? extra.editors : c.editors;
+  if (rawEditors !== undefined && rawEditors !== null) {
+    const editors = Array.isArray(rawEditors) ? rawEditors : [rawEditors];
+    const cleaned = editors.filter(e => typeof e === 'string' && e.trim().length > 0);
+    if (cleaned.length > 0) {
+      extra.editors = cleaned;
+    } else {
+      delete extra.editors;
+    }
   }
 
   // Authors: always an array of non-empty strings.

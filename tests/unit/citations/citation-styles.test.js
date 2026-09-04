@@ -92,8 +92,8 @@ describe('webpage type normalises and formats', () => {
 describe('n.d. and missing-date handling', () => {
   const noDate = { type: 'website', authors: [], title: 'Mystery page', url: 'https://x.example' };
 
-  test('Harvard in-text uses (Anon., n.d.)', () => {
-    expect(formatInText(noDate, 'harvard')).toBe('(Anon., n.d.)');
+  test('Harvard in-text uses (Anon., no date) — Cite Them Right spells it out', () => {
+    expect(formatInText(noDate, 'harvard')).toBe('(Anon., no date)');
   });
   test('Chicago in-text uses (Anon. n.d.) with no comma', () => {
     expect(formatInText(noDate, 'chicago17')).toBe('(Anon. n.d.)');

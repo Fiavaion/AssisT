@@ -34,6 +34,20 @@ describe('CSL adapter — lossless internal round-trip', () => {
     expect(fromCSL(toCSL(flat))).toEqual(normalizeCitation(flat));
   });
 
+  it('emits CSL chapter and thesis for the two book-adjacent types', () => {
+    const chapter = normalizeCitation({
+      type: 'chapter',
+      title: 'A chapter',
+      siteName: 'The Handbook',
+      publicationDate: '2015',
+    });
+    const thesis = normalizeCitation({ type: 'thesis', title: 'A thesis', publicationDate: '2022' });
+    expect(toCSL(chapter).type).toBe('chapter');
+    expect(toCSL(thesis).type).toBe('thesis');
+    expect(fromCSL(toCSL(chapter)).type).toBe('chapter');
+    expect(fromCSL(toCSL(thesis)).type).toBe('thesis');
+  });
+
   it('preserves the canonical type for pdf/other (which both collapse to CSL webpage/document)', () => {
     const pdf = normalizeCitation({ type: 'pdf', title: 'T', url: 'https://x', accessDate: '2024-01-01' });
     const other = normalizeCitation({ type: 'other', title: 'T', url: 'https://x', accessDate: '2024-01-01' });

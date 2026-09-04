@@ -9,7 +9,7 @@
  * bespoke formatting. There is no formatter `switch` to edit.
  *
  * Out of scope (deliberately kept in citation-types.js): the legacy/CrossRef/export ALIAS table
- * and the fine-grained academic SUB-type maps (book-chapter, conference-paper, thesis, …). Those
+ * and the fine-grained academic SUB-type maps (conference-paper, report, preprint, …). Those
  * are many-to-one onto these canonical types and are not per-type metadata.
  */
 
@@ -49,6 +49,12 @@ export function getTypes() {
 // Registration order = CITATION_TYPES key order. (UI dropdown order is separate — see UI_ORDER.)
 registerType('website', { label: 'Web Page', weight: 0.5, bibtex: 'misc', ris: 'ELEC' });
 registerType('book', { label: 'Book', weight: 0.95, bibtex: 'book', ris: 'BOOK' });
+registerType('chapter', {
+  label: 'Book Chapter',
+  weight: 0.9,
+  bibtex: 'incollection',
+  ris: 'CHAP',
+});
 registerType('journal', { label: 'Journal Article', weight: 1.0, bibtex: 'article', ris: 'JOUR' });
 registerType('newspaper', {
   label: 'Newspaper Article',
@@ -59,6 +65,12 @@ registerType('newspaper', {
 registerType('video', { label: 'Video', weight: 0.4, bibtex: 'misc', ris: 'VIDEO' });
 registerType('social_media', { label: 'Social Media', weight: 0.3, bibtex: 'misc', ris: 'ELEC' });
 registerType('pdf', { label: 'PDF Document', weight: 0.5, bibtex: 'misc', ris: 'ELEC' });
+registerType('thesis', {
+  label: 'Thesis or Dissertation',
+  weight: 0.85,
+  bibtex: 'phdthesis',
+  ris: 'THES',
+});
 registerType('other', { label: 'Other', weight: 0.5, bibtex: 'misc', ris: 'GEN' });
 
 /** Display order for the edit-modal <select> (intentionally differs from registration order). */
@@ -66,8 +78,10 @@ export const UI_ORDER = Object.freeze([
   'website',
   'journal',
   'book',
+  'chapter',
   'newspaper',
   'pdf',
+  'thesis',
   'video',
   'social_media',
   'other',

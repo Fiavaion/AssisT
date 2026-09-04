@@ -16,7 +16,16 @@
  *    Aug., Sept., Oct., Nov., Dec.).
  */
 
-import { italic, dateParts, parseAuthor, safe, isHttpUrl, formatLocator } from './shared.js';
+import {
+  degreeKind,
+  getYear,
+  italic,
+  dateParts,
+  parseAuthor,
+  safe,
+  isHttpUrl,
+  formatLocator,
+} from './shared.js';
 
 // MLA abbreviated months
 // Index 0 = January … 11 = December
@@ -104,6 +113,16 @@ function formatAuthors(authors) {
 }
 
 /**
+ * Close an entry with a period unless it already ends in one — "n.d." is a full stop of its
+ * own, and MLA never prints "n.d..".
+ * @param {string} text
+ * @returns {string}
+ */
+function endEntry(text) {
+  return text.endsWith('.') ? text : `${text}.`;
+}
+
+/**
  * "Accessed Day Mon. Year." clause, or '' when no accessDate.
  * @param {Object} citation
  * @returns {string}
@@ -157,9 +176,80 @@ function book(c, html) {
   const authors = formatAuthors(c.authors);
   const title = italic(c.title, html);
   const publisher = safe(c.publisher);
-  const year = mlaDate(c.publicationDate) ? String(dateParts(c.publicationDate).year) : 'n.d.';
+  const year = getYear(c);
   const pubSegment = publisher ? `${publisher}, ` : '';
-  return `${authors} ${title}. ${pubSegment}${year}.`;
+  return endEntry(`${authors} ${title}. ${pubSegment}${year}`);
+}
+
+/**
+ * Editors of a containing book, in MLA's natural order:
+ * "Ann Smith" / "Ann Smith and Bob Jones" / "Ann Smith, et al." (three or more).
+ * Empty when no editors are recorded, so the caller drops the "edited by" clause.
+ * @param {string[]} editors
+ * @returns {string}
+ */
+function editorNames(editors) {
+  const list = (editors || []).map(naturalAuthor).filter(Boolean);
+  if (list.length === 0) {
+    return '';
+  }
+  if (list.length === 1) {
+    return list[0];
+  }
+  if (list.length === 2) {
+    return `${list[0]} and ${list[1]}`;
+  }
+  return `${list[0]}, et al.`;
+}
+
+/**
+ * Chapter in an edited book (MLA 9 container model — the book is container 1):
+ * Author. "Chapter Title." Book Title, edited by Editor Name, 2nd ed., Publisher, Year,
+ * pp. x-y.
+ */
+function chapter(c, html) {
+  const ex = c.extra || {};
+  const bookTitle = italic(safe(c.siteName) || 'Book title unknown', html);
+  const editors = editorNames(ex.editors);
+
+  const parts = [];
+  if (editors) {
+    parts.push(`edited by ${editors}`);
+  }
+  if (ex.edition) {
+    parts.push(`${safe(ex.edition)} ed.`);
+  }
+  if (safe(c.publisher)) {
+    parts.push(safe(c.publisher));
+  }
+  parts.push(getYear(c));
+  if (ex.pages) {
+    parts.push(`pp. ${safe(ex.pages)}`);
+  }
+  return endEntry(
+    `${formatAuthors(c.authors)} "${safe(c.title)}." ${bookTitle}, ${parts.join(', ')}`
+  );
+}
+
+/**
+ * Thesis or dissertation (MLA 9 §5.104):
+ * Author. Title. Year. Institution, PhD dissertation.
+ */
+function thesis(c, html) {
+  const ex = c.extra || {};
+  const kind = degreeKind(ex.thesisType);
+  let descriptor;
+  if (kind === 'doctoral') {
+    descriptor = 'PhD dissertation';
+  } else if (kind === 'masters') {
+    descriptor = 'MA thesis';
+  } else {
+    descriptor = safe(ex.thesisType) || 'Thesis';
+  }
+  const institution = safe(ex.institution) || safe(c.publisher);
+  const tail = institution ? `${institution}, ${descriptor}` : descriptor;
+  const year = endEntry(getYear(c));
+  return `${formatAuthors(c.authors)} ${italic(c.title, html)}. ${year} ${tail}.`;
 }
 
 function journal(c, html) {
@@ -170,7 +260,7 @@ function journal(c, html) {
   const volume = safe(ex.volume);
   const issue = safe(ex.issue);
   const pages = safe(ex.pages);
-  const year = dateParts(c.publicationDate) ? String(dateParts(c.publicationDate).year) : 'n.d.';
+  const year = getYear(c);
 
   let ref = `${authors} ${title} ${journal}`;
   if (volume) {
@@ -183,7 +273,7 @@ function journal(c, html) {
   if (pages) {
     ref += `, pp. ${pages}`;
   }
-  ref += '.';
+  ref = endEntry(ref);
   if (c.doi) {
     ref += ` ${safe(c.doi)}.`;
   } else if (isHttpUrl(c.url)) {
@@ -230,7 +320,7 @@ function social(c, html) {
  * Per-type renderer map. Canonical types not listed (website/pdf/other) fall back to `website`,
  * so adding a citation type needs an entry here only when it formats differently.
  */
-const RENDERERS = { book, journal, newspaper, video, social_media: social };
+const RENDERERS = { book, chapter, journal, newspaper, thesis, video, social_media: social };
 
 /**
  * Full MLA 9 reference-list entry.

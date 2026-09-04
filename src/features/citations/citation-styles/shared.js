@@ -12,12 +12,38 @@
 import { extractYear } from '../citation-model.js';
 
 /**
- * Resolve the citation year, falling back to access year, then 'n.d.'.
+ * Resolve the citation's PUBLICATION year, or the style's marker for an undated source.
+ *
+ * The access date is deliberately NOT a fallback: the day a student happened to open a page is
+ * not the year it was published, and every style has its own way of saying "undated" — Harvard
+ * (Cite Them Right) "no date", APA 7 / MLA 9 / Chicago 17 "n.d.". The access date still appears
+ * in the "Available at … (Accessed …)" clause where a style asks for it.
+ *
  * @param {Object} citation - normalised citation
+ * @param {string} [undated='n.d.'] - the calling style's undated marker
  * @returns {string}
  */
-export function getYear(citation) {
-  return extractYear(citation.publicationDate) || extractYear(citation.accessDate) || 'n.d.';
+export function getYear(citation, undated = 'n.d.') {
+  return extractYear(citation.publicationDate) || undated;
+}
+
+/**
+ * Classify a recorded degree ("PhD thesis", "MA dissertation") so each style can print its own
+ * descriptor — APA "Doctoral dissertation", MLA "PhD dissertation", Chicago "PhD diss.".
+ * Returns '' when the degree is unrecorded or unrecognised, so the caller can fall back to the
+ * student's own wording rather than invent a degree they did not claim.
+ * @param {string} thesisType
+ * @returns {'doctoral'|'masters'|''}
+ */
+export function degreeKind(thesisType) {
+  const t = safe(thesisType).toLowerCase();
+  if (/\b(phd|ph\.?d\.?|doctor(al|ate)?|dphil)\b/.test(t)) {
+    return 'doctoral';
+  }
+  if (/\b(ma|m\.a\.?|msc|m\.sc\.?|mphil|mfa|masters?)\b/.test(t)) {
+    return 'masters';
+  }
+  return '';
 }
 
 /**
@@ -146,13 +172,18 @@ export function formatLocator(locator, opts = {}) {
   return value;
 }
 
+/** Sorts after any four-digit year, whichever undated marker the style prints. */
+const UNDATED_SORT_TOKEN = '9999';
+
 /**
  * Sort key for alphabetical bibliographies: first author family (or 'anon') + year.
+ * Undated entries take a year token that sorts after any real year, so "Smith (no date)"
+ * follows "Smith (2019)" instead of landing among the 1900s.
  * @param {Object} citation - normalised citation
  * @returns {string}
  */
 export function sortKey(citation) {
   const first = (citation.authors && citation.authors[0]) || '';
   const family = parseAuthor(first).family.toLowerCase() || 'anon';
-  return `${family} ${getYear(citation)}`;
+  return `${family} ${extractYear(citation.publicationDate) || UNDATED_SORT_TOKEN}`;
 }

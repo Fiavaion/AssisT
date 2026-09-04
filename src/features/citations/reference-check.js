@@ -32,9 +32,9 @@
  * MATCHING RULES (locked):
  *   - Case-insensitive first-author family + year. "et al." ignores the rest; a multi-author
  *     in-text cite matches on its FIRST family only.
- *   - "2023a" matches a record year 2023. "n.d." matches a record whose resolved year is
- *     "n.d." (getYear falls back to the access-date year, mirroring the formatter — so a
- *     record with only an access date matches that year, exactly as it would be rendered).
+ *   - "2023a" matches a record year 2023. "n.d." matches a record with no publication date,
+ *     mirroring the formatter: the access date is never read as a publication year, so a
+ *     record saved but never dated is the one an "(Author, n.d.)" citation points at.
  *   - Particle tolerance: "van der Berg" matches a record whose parsed family is "Berg" and
  *     vice versa (word-suffix match), because parseAuthor derives different families from
  *     "van der Berg, Anna" vs "Anna van der Berg".
