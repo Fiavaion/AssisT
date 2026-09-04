@@ -43,9 +43,11 @@ describe('Highwire citation_* extraction', () => {
     expect(merged.siteName).toBe('Advances in Neural Information Processing Systems');
     expect(merged.doi).toBe('10.5555/3295222.3295349');
     expect(merged.publicationDate).toBe('2017-06-12'); // separators normalised
-    expect(merged.volume).toBe('30');
-    expect(merged.issue).toBe('2');
-    expect(merged.pages).toBe('5998-6008');
+    // Volume, issue and pages live on `extra` because that is where the four styles read them.
+    // They used to be written flat, which `createCitation` silently dropped.
+    expect(merged.extra.volume).toBe('30');
+    expect(merged.extra.issue).toBe('2');
+    expect(merged.extra.pages).toBe('5998-6008');
     expect(merged.type).toBe('journal');
   });
 
@@ -92,14 +94,16 @@ describe('HTML entity decoding in merged text fields', () => {
       {
         jsonLD: {
           headline: 'Tom &amp; Jerry',
-          author: 'Smith &amp; Jones',
+          // Not "Smith &amp; Jones": a decoded "&" is an author separator, so this asserts the
+          // decoding on a name that carries an entity of its own.
+          author: 'Durkheim, &Eacute;mile',
           publisher: { name: 'Faber &amp; Faber' },
         },
       },
       'https://example.org/a'
     );
     expect(merged.title).toBe('Tom & Jerry');
-    expect(merged.authors).toContain('Smith & Jones');
+    expect(merged.authors).toContain('Durkheim, Émile');
     expect(merged.publisher).toBe('Faber & Faber');
   });
 
