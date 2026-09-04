@@ -163,11 +163,17 @@ export function createCitationStore() {
 
   /**
    * Put a removed citation back into the library.
+   *
+   * The answer travels back to the caller because a restore can fail: the row may have been purged
+   * in another tab, or by Empty trash, inside the undo window. Swallowing that leaves the student
+   * looking at an "Undo" that did nothing and no way to know.
    * @param {string} id
+   * @returns {Promise<boolean>} false when there was nothing at that id to restore
    */
   async function restore(id) {
-    await CitationStorage.restore(id);
+    const restored = await CitationStorage.restore(id);
     await refresh();
+    return restored !== false;
   }
 
   /**

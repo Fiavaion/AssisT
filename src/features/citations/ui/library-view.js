@@ -28,7 +28,11 @@ import { injectCitationStyles } from './citation-styles.js';
 import { createCitationList } from './citation-list.js';
 import { createStyleSwitcher } from './style-switcher.js';
 import { showInfoTray } from '../../../utils/action-tray.js';
+import { EXPORT_FORMATS } from '../citation-export.js';
 import { TRASH_RETENTION_DAYS } from '../../../config/citation-messages.js';
+
+/** What a restore that found nothing has to say for itself. */
+const RESTORE_FAILED = 'That citation was deleted permanently and cannot be restored';
 
 // ── Public factory ────────────────────────────────────────────────────────────
 
@@ -220,9 +224,12 @@ export function createLibraryView(options = {}) {
   backBtn.type = 'button';
   backBtn.className = 'assist-cite-btn assist-cite-btn--primary assist-cite-trash__back';
   backBtn.textContent = 'Back to your library';
-  const backBtnCleanup = attachAccessibleHandler(backBtn, 'Back to your library', () =>
-    store.setView('library')
-  );
+  // Switching back hides this panel — with the focus still on this very button, which would leave
+  // it on <body>. Focus moves to the search box: the first thing in the library it uncovers.
+  const backBtnCleanup = attachAccessibleHandler(backBtn, 'Back to your library', () => {
+    store.setView('library');
+    searchInput.focus();
+  });
   trashActions.appendChild(backBtn);
 
   const emptyTrashBtn = document.createElement('button');
@@ -312,26 +319,69 @@ export function createLibraryView(options = {}) {
   };
 
   /**
-   * Move focus off a card that is about to be destroyed, onto its neighbour — otherwise it lands
-   * on <body> and a keyboard user loses their place in the list.
-   * @param {HTMLElement} fallback - where to go when there is no neighbour
+   * The button on `card` doing the same job as `label`, so focus lands on the action the student
+   * was already using, one card along. Falls back to the card's first button.
+   * @param {Element|null} card
+   * @param {string} label
+   * @returns {HTMLElement|null}
    */
-  function relocateFocusFromCard(fallback) {
-    const activeCard =
-      document.activeElement && document.activeElement.closest
-        ? document.activeElement.closest('.assist-cite-card')
-        : null;
-    if (!activeCard) {
+  function buttonLabelled(card, label) {
+    if (!card) {
+      return null;
+    }
+    const buttons = [...card.querySelectorAll('button')];
+    return buttons.find(b => b.textContent === label) || buttons[0] || null;
+  }
+
+  /**
+   * Plan where focus goes when the card holding it is about to be destroyed.
+   *
+   * This MUST run BEFORE the store call. The store's refresh emits while the handler is suspended
+   * at the await, so by the time it resumes the focused button has already been removed from the
+   * document and `document.activeElement` is <body> — there is nothing left to read, and a
+   * keyboard user has lost their place in the list.
+   * @param {HTMLElement} fallback - where to go when no neighbouring card survives
+   * @returns {{neighbour: HTMLElement|null, fallback: HTMLElement}|null} null when focus was not on a card
+   */
+  function planFocusFromCard(fallback) {
+    const active = document.activeElement;
+    const card = active && active.closest ? active.closest('.assist-cite-card') : null;
+    if (!card) {
+      return null;
+    }
+    const label = active.textContent;
+    return {
+      neighbour:
+        buttonLabelled(card.nextElementSibling, label) ||
+        buttonLabelled(card.previousElementSibling, label),
+      fallback,
+    };
+  }
+
+  /** Land a planned focus. A neighbour that went in the same batch takes the fallback. */
+  function landFocus(plan) {
+    if (!plan) {
       return;
     }
-    const next =
-      (activeCard.nextElementSibling && activeCard.nextElementSibling.querySelector('button')) ||
-      (activeCard.previousElementSibling &&
-        activeCard.previousElementSibling.querySelector('button')) ||
-      fallback;
-    if (next && typeof next.focus === 'function') {
-      next.focus();
+    const target = plan.neighbour && plan.neighbour.isConnected ? plan.neighbour : plan.fallback;
+    if (target && typeof target.focus === 'function') {
+      target.focus();
     }
+  }
+
+  /**
+   * Say whether one citation actually came back. `store.restore` answers false when the row is
+   * gone — purged in another tab, or by Empty trash inside the undo window — and an Undo that
+   * silently does nothing is worse than one that admits it cannot.
+   * @param {boolean} restored
+   * @param {string} successMessage
+   */
+  function reportRestore(restored, successMessage) {
+    if (restored === false) {
+      showInfoTray({ message: RESTORE_FAILED, variant: 'error', duration: 5000 });
+      return;
+    }
+    showInfoTray({ message: successMessage, duration: 3000 });
   }
 
   /** A title short enough for a tray message. */
@@ -354,12 +404,16 @@ export function createLibraryView(options = {}) {
    */
   async function removeWithUndo(citation) {
     const snapshot = { ...citation };
+    const plan = planFocusFromCard(searchInput);
     await store.remove(citation.id);
-    relocateFocusFromCard(searchInput);
+    landFocus(plan);
     showInfoTray({
       message: `Removed “${shortTitleOf(snapshot)}”`,
       actionLabel: 'Undo',
-      onAction: () => store.restore(snapshot.id),
+      onAction: async () => {
+        const restored = await store.restore(snapshot.id);
+        reportRestore(restored, `Restored “${shortTitleOf(snapshot)}” to your library`);
+      },
       duration: 8000,
     });
   }
@@ -371,12 +425,13 @@ export function createLibraryView(options = {}) {
    */
   async function restoreFromTrash(citation) {
     const snapshot = { ...citation };
-    await store.restore(citation.id);
-    relocateFocusFromCard(backBtn);
-    showInfoTray({
-      message: `Restored “${shortTitleOf(snapshot)}” to your library`,
-      duration: 3000,
-    });
+    const plan = planFocusFromCard(backBtn);
+    const restored = await store.restore(citation.id);
+    // A restore that found nothing leaves the card exactly where it was, focus included.
+    if (restored !== false) {
+      landFocus(plan);
+    }
+    reportRestore(restored, `Restored “${shortTitleOf(snapshot)}” to your library`);
   }
 
   /**
@@ -391,8 +446,9 @@ export function createLibraryView(options = {}) {
     if (!confirmed) {
       return;
     }
+    const plan = planFocusFromCard(backBtn);
     await store.purge(citation.id);
-    relocateFocusFromCard(backBtn);
+    landFocus(plan);
     showInfoTray({ message: `Deleted “${shortTitleOf(citation)}” permanently`, duration: 3000 });
   }
 
@@ -539,14 +595,7 @@ export function createLibraryView(options = {}) {
     exportSelect = document.createElement('select');
     exportSelect.className = 'assist-cite-btn assist-cite-selectbar__export';
     exportSelect.setAttribute('aria-label', 'Export as');
-    for (const [value, label] of [
-      ['', 'Choose format…'],
-      ['bibtex', 'BibTeX (.bib)'],
-      ['ris', 'RIS (.ris)'],
-      ['csl', 'CSL-JSON (.json)'],
-      ['csv', 'CSV (.csv)'],
-      ['json', 'AssisT JSON (.json)'],
-    ]) {
+    for (const [value, label] of EXPORT_FORMATS) {
       const opt = document.createElement('option');
       opt.value = value;
       opt.textContent = label;
@@ -617,6 +666,10 @@ export function createLibraryView(options = {}) {
   /**
    * File every selected citation into one collection. The store refiles the batch and refreshes
    * once, so the list redraws a single time however many were selected.
+   *
+   * The selection is always dropped afterwards. Filing ends the job the student selected FOR, and
+   * whether the cards stay on screen depends on which collection is being viewed — leaving the
+   * selection to that made the outcome unpredictable from the student's side.
    * @param {string} projectId
    */
   async function fileSelectionInto(projectId) {
@@ -628,6 +681,7 @@ export function createLibraryView(options = {}) {
       chosen.map(citation => citation.id),
       projectId
     );
+    clearSelection();
     const project = (store.getState().projects || []).find(p => String(p.id) === String(projectId));
     showInfoTray({
       message: project
@@ -648,22 +702,45 @@ export function createLibraryView(options = {}) {
       return;
     }
     const ids = chosen.map(citation => citation.id);
-    // A destroyed card takes the focus with it, and the bar goes when the selection empties —
-    // either way focus must not be dropped on <body>, which loses a keyboard user their place.
-    // relocateFocusFromCard is no help here: the neighbouring card may be in the batch too.
+    // The bar goes when the selection empties, taking the pressed button with it, and every card
+    // in the batch is destroyed — so focus is planned here, while the list is still standing, at
+    // the first card that is staying. planFocusFromCard is no help: the focus is on the bar, and
+    // the neighbouring cards may be in the batch too.
     const focusWasInView = el.contains(document.activeElement);
+    const stayingIndex = visibleNow.findIndex(citation => !selectedIds.has(String(citation.id)));
+    const stayingCard =
+      stayingIndex >= 0 ? list.el.querySelectorAll('.assist-cite-card')[stayingIndex] : null;
+    const plan = { neighbour: buttonLabelled(stayingCard, 'Remove'), fallback: searchInput };
+
     for (const id of ids) {
       await store.remove(id);
     }
-    if (focusWasInView && !el.contains(document.activeElement)) {
-      searchInput.focus();
+    if (focusWasInView) {
+      landFocus(plan);
     }
+
     showInfoTray({
       message: `Removed ${countPhrase(ids.length)}`,
       actionLabel: 'Undo',
       onAction: async () => {
+        let restored = 0;
         for (const id of ids) {
-          await store.restore(id);
+          if ((await store.restore(id)) !== false) {
+            restored += 1;
+          }
+        }
+        // Say how many came back: some may have been purged (another tab, or Empty trash) since
+        // the batch was removed, and a partial undo that looks total is a lie about the library.
+        if (restored === ids.length) {
+          showInfoTray({ message: `Restored ${countPhrase(restored)}`, duration: 3000 });
+        } else {
+          showInfoTray({
+            message:
+              `Restored ${restored} of ${countPhrase(ids.length)} — ` +
+              'the rest were deleted permanently',
+            variant: 'error',
+            duration: 5000,
+          });
         }
       },
       duration: 8000,

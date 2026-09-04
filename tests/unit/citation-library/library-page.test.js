@@ -11,6 +11,7 @@
 
 import 'fake-indexeddb/auto';
 import { CitationStorage } from '../../../src/features/citations/citation-storage.js';
+import { EXPORT_FORMATS } from '../../../src/features/citations/citation-export.js';
 import { installCitationRpcBridge } from '../citations/helpers/rpc-bridge.js';
 
 // AI off — keeps the sentinel/analyser (and any network) out of the mount path.
@@ -67,12 +68,11 @@ describe('full-page library bootstrap (jsdom smoke)', () => {
     expect(importBtn).toBeTruthy();
     expect(dedupeBtn).toBeTruthy();
 
-    // Export menu includes the new CSL option.
+    // Export menu offers exactly the shared format list — the selection bar builds its menu from
+    // the same constant, so the two can never drift apart.
     const select = header.querySelector('select');
     expect(select).toBeTruthy();
-    const values = [...select.options].map(o => o.value);
-    expect(values).toContain('csl');
-    expect(values).toContain('bibtex');
+    expect([...select.options].map(o => [o.value, o.textContent])).toEqual(EXPORT_FORMATS);
 
     // Sidebar (labelled nav landmark) mounted.
     const nav = document.querySelector('#assist-lib-sidebar-host nav.assist-lib-sidebar');

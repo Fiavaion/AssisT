@@ -14,6 +14,7 @@
 
 import { createLibraryView } from '../../../../src/features/citations/ui/library-view.js';
 import { showInfoTray } from '../../../../src/utils/action-tray.js';
+import { EXPORT_FORMATS } from '../../../../src/features/citations/citation-export.js';
 
 // The undo tray is asserted on directly (one tray per batch, carrying the undo), so it is mocked
 // rather than mounted into document.body with its own timers.
@@ -494,8 +495,18 @@ describe('createLibraryView() — the trash', () => {
   const TRASHED_A = { ...makeCitation('t1', 'Removed Alpha'), deletedAt: '2026-09-01T10:00:00Z' };
   const TRASHED_B = { ...makeCitation('t2', 'Removed Beta'), deletedAt: '2026-09-02T10:00:00Z' };
 
-  /** A fake store that can switch between the library and the trash. */
-  function makeTrashStore({ trashed = [TRASHED_A, TRASHED_B], view = 'trash' } = {}) {
+  /**
+   * A fake store that can switch between the library and the trash.
+   *
+   * Restore and purge behave as the real store does: the reload emits BEFORE the promise settles,
+   * so the card holding the focus is destroyed while the handler is still suspended. Anything that
+   * reads document.activeElement after the await is reading <body>.
+   */
+  function makeTrashStore({
+    trashed = [TRASHED_A, TRASHED_B],
+    view = 'trash',
+    restoreResult = true,
+  } = {}) {
     let _subscriber = null;
     const _state = {
       citations: [],
@@ -507,6 +518,15 @@ describe('createLibraryView() — the trash', () => {
       trashed,
       view,
     };
+    function _emit() {
+      if (_subscriber) {
+        _subscriber({ ..._state, trashed: [..._state.trashed] });
+      }
+    }
+    function _drop(id) {
+      _state.trashed = _state.trashed.filter(c => c.id !== id);
+      _emit();
+    }
     return {
       subscribe: jest.fn(fn => {
         _subscriber = fn;
@@ -514,19 +534,30 @@ describe('createLibraryView() — the trash', () => {
           _subscriber = null;
         };
       }),
-      getState: jest.fn(() => ({ ..._state })),
+      getState: jest.fn(() => ({ ..._state, trashed: [..._state.trashed] })),
       getVisibleCitations: jest.fn(() => []),
       setFilter: jest.fn(),
       setStyle: jest.fn(),
       remove: jest.fn(() => Promise.resolve()),
-      restore: jest.fn(() => Promise.resolve()),
-      purge: jest.fn(() => Promise.resolve()),
-      emptyTrash: jest.fn(() => Promise.resolve(2)),
+      restore: jest.fn(id => {
+        if (restoreResult) {
+          _drop(id);
+        }
+        return Promise.resolve(restoreResult);
+      }),
+      purge: jest.fn(id => {
+        _drop(id);
+        return Promise.resolve();
+      }),
+      emptyTrash: jest.fn(() => {
+        const purged = _state.trashed.length;
+        _state.trashed = [];
+        _emit();
+        return Promise.resolve(purged);
+      }),
       setView: jest.fn(next => {
         _state.view = next;
-        if (_subscriber) {
-          _subscriber({ ..._state });
-        }
+        _emit();
       }),
     };
   }
@@ -627,6 +658,105 @@ describe('createLibraryView() — the trash', () => {
     const empty = el.querySelector('.assist-cite-empty');
     expect(empty.hidden).toBe(false);
     expect(empty.textContent).toContain('Recently removed');
+  });
+
+  // ── Keyboard place-keeping ──────────────────────────────────────────────────
+  // Every action here destroys the card the student is standing on. Focus must land somewhere
+  // they can carry on from; <body> means the keyboard user starts the page again.
+
+  describe('focus never lands on <body>', () => {
+    /** Mount into the document — focus() on a detached tree does nothing. */
+    function mounted(store) {
+      const view = createLibraryView({ store });
+      document.body.appendChild(view.el);
+      return { view, el: view.el, store };
+    }
+
+    const cardButtons = (el, label) =>
+      [...el.querySelectorAll('.assist-cite-card')].map(card =>
+        [...card.querySelectorAll('button')].find(b => b.textContent === label)
+      );
+
+    /** Let the awaited store call inside the handler settle. */
+    const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    afterEach(() => {
+      document.body.replaceChildren();
+    });
+
+    test('Restore moves focus to the next card’s Restore button', async () => {
+      const { el } = mounted(makeTrashStore());
+      const [first, second] = cardButtons(el, 'Restore');
+      first.focus();
+
+      mousedown(first);
+      await settle();
+
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(second);
+    });
+
+    test('Delete permanently moves focus to the next card’s own Delete button', async () => {
+      const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true);
+      const { el } = mounted(makeTrashStore());
+      const [first, second] = cardButtons(el, 'Delete permanently');
+      first.focus();
+
+      mousedown(first);
+      await settle();
+
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(second);
+      confirmSpy.mockRestore();
+    });
+
+    test('emptying the last card falls back to the trash panel’s Back button', async () => {
+      const { el } = mounted(makeTrashStore({ trashed: [TRASHED_A] }));
+      const [only] = cardButtons(el, 'Restore');
+      only.focus();
+
+      mousedown(only);
+      await settle();
+
+      expect(document.activeElement).toBe(el.querySelector('.assist-cite-trash__back'));
+    });
+
+    test('Back to your library does not hide the panel with the focus still inside it', () => {
+      const { el } = mounted(makeTrashStore());
+
+      const back = el.querySelector('.assist-cite-trash__back');
+      back.focus();
+      mousedown(back);
+
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement).toBe(el.querySelector('input[type="search"]'));
+    });
+  });
+
+  // ── An undo that cannot work must say so ────────────────────────────────────
+
+  test('reports the failure when the citation was already deleted permanently', async () => {
+    const store = makeTrashStore({ restoreResult: false });
+    const { el } = createLibraryView({ store });
+
+    mousedown(buttonNamed(el, 'Restore'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(showInfoTray).toHaveBeenCalledTimes(1);
+    expect(showInfoTray.mock.calls[0][0]).toMatchObject({
+      message: 'That citation was deleted permanently and cannot be restored',
+      variant: 'error',
+    });
+  });
+
+  test('confirms the restore when it worked', async () => {
+    const { el } = createLibraryView({ store: makeTrashStore() });
+
+    mousedown(buttonNamed(el, 'Restore'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(showInfoTray.mock.calls[0][0].message).toContain('Restored');
+    expect(showInfoTray.mock.calls[0][0].variant).toBeUndefined();
   });
 });
 
@@ -839,6 +969,75 @@ describe('createLibraryView() — multi-select', () => {
     expect(store.restore.mock.calls.map(c => c[0])).toEqual(['a', 'b']);
   });
 
+  test('the batch undo says how many came back', async () => {
+    const { el, store } = mountedView();
+    store.restore.mockResolvedValue(true);
+    tick(boxesOf(el)[0]);
+    tick(boxesOf(el)[1]);
+
+    mousedown(barButton(el, 'Remove'));
+    await settle();
+    await showInfoTray.mock.calls[0][0].onAction();
+
+    expect(showInfoTray).toHaveBeenCalledTimes(2);
+    expect(showInfoTray.mock.calls[1][0].message).toBe('Restored 2 citations');
+  });
+
+  test('the batch undo reports the ones that could not come back', async () => {
+    const { el, store } = mountedView();
+    store.restore.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    tick(boxesOf(el)[0]);
+    tick(boxesOf(el)[1]);
+
+    mousedown(barButton(el, 'Remove'));
+    await settle();
+    await showInfoTray.mock.calls[0][0].onAction();
+
+    expect(showInfoTray.mock.calls[1][0]).toMatchObject({
+      message: 'Restored 1 of 2 citations — the rest were deleted permanently',
+      variant: 'error',
+    });
+  });
+
+  test('a card Remove keeps the focus in the list instead of dropping it on <body>', async () => {
+    const { el } = mountedView();
+    const removeButtons = [...el.querySelectorAll('.assist-cite-card')].map(card =>
+      [...card.querySelectorAll('button')].find(b => b.textContent === 'Remove')
+    );
+    removeButtons[0].focus();
+
+    mousedown(removeButtons[0]);
+    await settle();
+
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(removeButtons[1]);
+  });
+
+  test('the batch Remove hands focus to a card that survived it', async () => {
+    const { el } = mountedView();
+    const survivor = [...el.querySelectorAll('.assist-cite-card')][2].querySelector('button');
+    tick(boxesOf(el)[0]);
+    tick(boxesOf(el)[1]);
+    barButton(el, 'Remove').focus();
+
+    mousedown(barButton(el, 'Remove'));
+    await settle();
+
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(survivor);
+  });
+
+  test('the batch Remove falls back to the search box when nothing survives', async () => {
+    const { el } = mountedView();
+    tick(selectAllOf(el));
+    barButton(el, 'Remove').focus();
+
+    mousedown(barButton(el, 'Remove'));
+    await settle();
+
+    expect(document.activeElement).toBe(el.querySelector('input[type="search"]'));
+  });
+
   test('the selection empties itself once its citations are gone', async () => {
     const { el } = mountedView();
     tick(boxesOf(el)[0]);
@@ -864,6 +1063,20 @@ describe('createLibraryView() — multi-select', () => {
     expect(store.refileCitations).toHaveBeenCalledWith(['a', 'c'], 'p1');
   });
 
+  test('filing clears the selection, whether or not the cards stay on screen', async () => {
+    const { el } = mountedView();
+    tick(boxesOf(el)[0]);
+    tick(boxesOf(el)[2]);
+
+    const filePicker = el.querySelector('select.assist-cite-selectbar__file');
+    filePicker.value = 'p1';
+    filePicker.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+
+    expect(barOf(el).hidden).toBe(true);
+    expect(boxesOf(el).some(b => b.checked)).toBe(false);
+  });
+
   test('copies a bibliography of the selection only', () => {
     const onCopyBibliography = jest.fn();
     const { el } = mountedView({ onCopyBibliography });
@@ -886,6 +1099,13 @@ describe('createLibraryView() — multi-select', () => {
 
     expect(onExportCitations).toHaveBeenCalledWith('ris', [expect.objectContaining({ id: 'a' })]);
     expect(exportPicker.value).toBe('');
+  });
+
+  test('the format menu is the shared list, so it cannot drift from the header’s', () => {
+    const { el } = mountedView({ onExportCitations: jest.fn() });
+
+    const exportPicker = el.querySelector('select.assist-cite-selectbar__export');
+    expect([...exportPicker.options].map(o => [o.value, o.textContent])).toEqual(EXPORT_FORMATS);
   });
 
   test('offers no copy or export control when the page provides no handler', () => {

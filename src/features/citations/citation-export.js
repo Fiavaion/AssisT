@@ -20,6 +20,22 @@ import { normalizeCitation, getBibTeXType, getRISType } from './citation-types.j
 import { extractYear } from './citation-model.js';
 
 /**
+ * The export menu, in the order it is offered: the placeholder first, then one entry per format
+ * `exportCitations()` accepts. Every surface that offers an export builds its menu from this —
+ * the library header and the selection bar both did it from their own literal list, and a format
+ * added to one would silently be missing from the other.
+ * @type {Array<[string, string]>}
+ */
+export const EXPORT_FORMATS = [
+  ['', 'Choose format…'],
+  ['bibtex', 'BibTeX (.bib)'],
+  ['ris', 'RIS (.ris)'],
+  ['csl', 'CSL-JSON (.json)'],
+  ['csv', 'CSV (.csv)'],
+  ['json', 'AssisT JSON (.json)'],
+];
+
+/**
  * Export citations as JSON
  * @param {Array} citations - Citations to export
  * @returns {string} JSON string

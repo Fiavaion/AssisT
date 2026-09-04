@@ -259,6 +259,20 @@ describe('createCitationStore — the trash', () => {
     expect(seen[seen.length - 1]).toBe(1);
   });
 
+  it('restore() reports whether the citation actually came back', async () => {
+    store = createCitationStore();
+    await store.init();
+    const id = await store.add(makeData({ title: 'Recoverable' }));
+    await store.remove(id);
+
+    expect(await store.restore(id)).toBe(true);
+
+    // Gone for good — restoring it can only fail, and the caller has to be able to say so.
+    await store.remove(id);
+    await store.purge(id);
+    expect(await store.restore(id)).toBe(false);
+  });
+
   it('purge() removes one citation from the trash for good', async () => {
     store = createCitationStore();
     await store.init();

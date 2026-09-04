@@ -28,7 +28,11 @@ import {
 } from '../../features/citations/citation-clipboard.js';
 import { fetchDOIMetadata } from '../../features/citations/crossref-api.js';
 import { injectCitationStyles } from '../../features/citations/ui/citation-styles.js';
-import { exportCitations, importCitations } from '../../features/citations/citation-export.js';
+import {
+  EXPORT_FORMATS,
+  exportCitations,
+  importCitations,
+} from '../../features/citations/citation-export.js';
 import { findDuplicateGroups, dedupeCitations } from '../../features/citations/citation-dedupe.js';
 import { getAIMode } from '../../features/shared/ai-feature-client.js';
 import { createCitationSentinel } from '../../features/citations/sentinel/claim-sentinel.js';
@@ -258,14 +262,7 @@ function buildHeader(store, branding) {
   const exportSelect = document.createElement('select');
   exportSelect.className = 'assist-cite-btn';
   exportSelect.setAttribute('aria-label', 'Export all citations as');
-  for (const [value, label] of [
-    ['', 'Choose format…'],
-    ['bibtex', 'BibTeX (.bib)'],
-    ['ris', 'RIS (.ris)'],
-    ['csl', 'CSL-JSON (.json)'],
-    ['csv', 'CSV (.csv)'],
-    ['json', 'AssisT JSON (.json)'],
-  ]) {
+  for (const [value, label] of EXPORT_FORMATS) {
     const opt = document.createElement('option');
     opt.value = value;
     opt.textContent = label;

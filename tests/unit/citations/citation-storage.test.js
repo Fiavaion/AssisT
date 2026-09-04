@@ -12,6 +12,7 @@ import Dexie from 'dexie';
 import {
   CitationStorage,
   ProjectStorage,
+  openCitationDatabase,
   tokenizeRecord,
 } from '../../../src/features/citations/citation-storage.js';
 import { TRASH_RETENTION_DAYS } from '../../../src/config/citation-messages.js';
@@ -484,48 +485,64 @@ describe('CitationStorage.purgeExpiredTrash()', () => {
 
 // ---------------------------------------------------------------------------
 // v2 → v3 migration — every existing row is live, and the record says so.
-// Reproduces the production upgrade on a throwaway db, since the singleton opens fresh at v3.
+//
+// Seeded as a REAL v2 database (the schema an install carried before the trash existed) and then
+// opened through the production CitationDatabase, so what runs here is the upgrade a student's
+// install will run — not a copy of it written out again in the test.
 // ---------------------------------------------------------------------------
 
 describe('schema migration v2 → v3', () => {
-  test('backfills deletedAt: null on existing rows, and re-running changes nothing', async () => {
-    const name = `TrashMigrationProbe_${Math.random().toString(36).slice(2)}`;
+  /** The citations store exactly as v2 shipped it — no deletedAt index, no trash. */
+  const V2_CITATIONS = '++id, url, *authors, publicationDate, projectId, *tags, createdAt';
 
+  /** Seed a database at v2 holding one pre-trash row. */
+  async function seedV2Database(name) {
     const v2 = new Dexie(name);
-    v2.version(1).stores({ citations: '++id, url', projects: '++id, name' });
-    v2.version(2).stores({ citations: '++id, url, *searchTokens', projects: '++id, name' });
+    v2.version(1).stores({
+      citations: '++id, url, *authors, publicationDate, projectId, *tags, createdAt',
+      projects: '++id, name, createdAt',
+    });
+    v2.version(2).stores({
+      citations: `${V2_CITATIONS}, *searchTokens`,
+      projects: '++id, name, createdAt',
+    });
     await v2.open();
     await v2.table('citations').add({ title: 'Pre-trash', url: 'https://legacy.test/2' });
     v2.close();
+  }
 
-    /** Open the probe at v3 with the production upgrade. */
-    const openV3 = async () => {
-      const v3 = new Dexie(name);
-      v3.version(1).stores({ citations: '++id, url', projects: '++id, name' });
-      v3.version(2).stores({ citations: '++id, url, *searchTokens', projects: '++id, name' });
-      v3.version(3)
-        .stores({ citations: '++id, url, *searchTokens, deletedAt', projects: '++id, name' })
-        .upgrade(tx =>
-          tx
-            .table('citations')
-            .toCollection()
-            .modify(row => {
-              row.deletedAt = row.deletedAt === undefined ? null : row.deletedAt;
-            })
-        );
-      await v3.open();
-      return v3;
-    };
+  test('the production upgrade backfills deletedAt and indexes it', async () => {
+    const name = `TrashMigrationProbe_${Math.random().toString(36).slice(2)}`;
+    await seedV2Database(name);
 
-    const first = await openV3();
-    const row = await first.table('citations').toCollection().first();
-    expect(row.deletedAt).toBeNull();
+    const db = openCitationDatabase({ name });
+    await db.open();
+
+    const row = await db.citations.toCollection().first();
     expect(row.title).toBe('Pre-trash');
+    expect(row.deletedAt).toBeNull();
+
+    // The index is real, not just declared: this query is the one getTrashed() runs, and it
+    // throws on an unindexed field.
+    await db.citations.update(row.id, { deletedAt: '2026-09-01T10:00:00Z' });
+    const trashed = await db.citations.where('deletedAt').above('').toArray();
+    expect(trashed.map(c => c.title)).toEqual(['Pre-trash']);
+
+    db.close();
+  });
+
+  test('re-opening runs no upgrade and leaves the row exactly as it was', async () => {
+    const name = `TrashMigrationProbe_${Math.random().toString(36).slice(2)}`;
+    await seedV2Database(name);
+
+    const first = openCitationDatabase({ name });
+    await first.open();
+    const row = await first.citations.toCollection().first();
     first.close();
 
-    // Idempotent: reopening runs no upgrade and leaves the row exactly as it was.
-    const again = await openV3();
-    expect(await again.table('citations').toCollection().first()).toEqual(row);
+    const again = openCitationDatabase({ name });
+    await again.open();
+    expect(await again.citations.toCollection().first()).toEqual(row);
     again.close();
   });
 });

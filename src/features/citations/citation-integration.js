@@ -196,7 +196,10 @@ async function showSavedTray(saved) {
     itemNoun: 'citation',
     onUndo: async () => {
       try {
-        await CitationStorage.delete(saved.id);
+        // Destroyed, not soft-deleted. Undo here means "I did not mean to save this" — a citation
+        // the student never wanted has no business waiting 30 days in Recently removed for them to
+        // clear by hand. (Remove from the library is the other case, and stays a soft delete.)
+        await CitationStorage.purge(saved.id);
         showInfoTray({ message: 'Citation removed' });
       } catch (err) {
         console.error('[Citation] Undo failed:', err);

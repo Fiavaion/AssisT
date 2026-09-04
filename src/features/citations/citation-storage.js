@@ -83,12 +83,19 @@ function notifyChanged() {
   }
 }
 
+/** The one database every extension realm shares. */
+const DB_NAME = 'AssistCitations';
+
 /**
  * Initialize Dexie database for citations
  */
 class CitationDatabase extends Dexie {
-  constructor() {
-    super('AssistCitations');
+  /**
+   * @param {string} [name] - database name; only the migration tests pass anything else, so the
+   *                          upgrade path they exercise is the one a student's install runs.
+   */
+  constructor(name = DB_NAME) {
+    super(name);
 
     // v1 — original schema (retained so existing installs upgrade cleanly to v2).
     this.version(1).stores({
@@ -137,6 +144,20 @@ class CitationDatabase extends Dexie {
     this.citations = this.table('citations');
     this.projects = this.table('projects');
   }
+}
+
+/**
+ * Open a citation database, schema and upgrades included.
+ *
+ * The singleton below is the only one the extension opens. The seam exists so the migration tests
+ * can point the REAL class at a throwaway database instead of writing the upgrade out a second
+ * time — a test that re-declares the migration proves only that it agrees with itself.
+ * @param {Object} [options]
+ * @param {string} [options.name] - database name (defaults to the shared one)
+ * @returns {Dexie} an unopened Dexie instance carrying the citation schema
+ */
+export function openCitationDatabase({ name = DB_NAME } = {}) {
+  return new CitationDatabase(name);
 }
 
 // Singleton instance
