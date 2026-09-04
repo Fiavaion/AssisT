@@ -12,7 +12,7 @@
  *
  * Public API:
  *   createWizardStep({ id, legend, help, fields, draft, onChange })
- *     -> { id, el, focusFirst(), validate(), refresh(draft), destroy() }
+ *     -> { id, el, focusFirst(), getControl(key), validate(), refresh(draft), destroy() }
  *
  * A field descriptor:
  *   { key, label, type?: 'text'|'textarea'|'select'|'authors'|'tags', placeholder?, hint?, required?, options? }
@@ -84,7 +84,7 @@ function isEmpty(value) {
 
 /**
  * @param {Object} options
- * @returns {{ id: string, el: HTMLElement, focusFirst: Function, validate: Function, refresh: Function, destroy: Function }}
+ * @returns {{ id: string, el: HTMLElement, focusFirst: Function, getControl: Function, validate: Function, refresh: Function, destroy: Function }}
  */
 export function createWizardStep(options = {}) {
   const { id, legend, help, onChange } = options;
@@ -211,6 +211,17 @@ export function createWizardStep(options = {}) {
   }
 
   /**
+   * The live control for a field key, so the wizard can manage a field it does not own — the
+   * verification lock flips `readOnly` on the bibliographic controls scattered across steps.
+   * @param {string} key
+   * @returns {HTMLElement|null} null when this step has no such field
+   */
+  function getControl(key) {
+    const entry = entries.find(e => e.field.key === key);
+    return entry ? entry.control : null;
+  }
+
+  /**
    * Validate required fields. Shows inline errors and focuses the first invalid control.
    * @returns {{ valid: boolean, firstInvalidKey: string|null }}
    */
@@ -255,7 +266,7 @@ export function createWizardStep(options = {}) {
     entries.length = 0;
   }
 
-  return { id, el, focusFirst, validate, refresh, destroy };
+  return { id, el, focusFirst, getControl, validate, refresh, destroy };
 }
 
 export default { createWizardStep };

@@ -6,7 +6,11 @@
  * never fails validation with "Title is required".
  */
 
-import { extractMetadata, mergeMetadata } from '../../../src/features/citations/metadata-extractor.js';
+import {
+  extractMetadata,
+  mergeMetadata,
+  extractPDFMetadata,
+} from '../../../src/features/citations/metadata-extractor.js';
 
 function setHead(html) {
   document.head.innerHTML = html;
@@ -113,5 +117,16 @@ describe('HTML entity decoding in merged text fields', () => {
       'https://example.org/c'
     );
     expect(merged.title).toBe('A perfectly ordinary title');
+  });
+});
+
+describe('provenance', () => {
+  test('records that a merged citation was read off the page', () => {
+    const merged = mergeMetadata({ jsonLD: { headline: 'A paper' } }, 'https://example.org/d');
+    expect(merged.extra.source).toBe('page');
+  });
+
+  test('records the same for a PDF, whose details come from its filename', () => {
+    expect(extractPDFMetadata().extra.source).toBe('page');
   });
 });

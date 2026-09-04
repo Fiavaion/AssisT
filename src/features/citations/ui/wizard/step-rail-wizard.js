@@ -8,6 +8,13 @@
  * shows the deterministic "Is this right?" reassurance verdict and a live formatted preview, with
  * each issue deep-linking back to the exact step that fixes it.
  *
+ * The four bibliographic steps also say, in plain words, where their details came from. When they
+ * came back from CrossRef the record carries `extra.verified`, and those fields open locked behind
+ * the verification badge: an accidental keystroke cannot quietly rewrite the publisher's own record
+ * (SC 3.3.4). Unlocking is one activation, by pointer or keyboard, and the mark comes off the
+ * record the moment a locked field really changes. Notes, quote, locator, tags and the collection
+ * are the student's own and are never locked.
+ *
  * No confirmation dialogs anywhere: saving just completes (the caller offers an 8-second Undo via
  * the save tray), and Cancel just cancels (SC 3.3.4 — the safety net is undo, not a nag).
  *
@@ -19,6 +26,7 @@
 import { createBreadcrumb } from './breadcrumb.js';
 import { createWizardStep } from './wizard-step.js';
 import { createReassurancePanel } from '../reassurance-panel.js';
+import { createVerificationBadge } from '../verification-badge.js';
 import { injectCitationStyles } from '../citation-styles.js';
 import { formatReference } from '../../citation-styles/index.js';
 import { normalizeCitation, UI_TYPE_OPTIONS } from '../../citation-types.js';
@@ -35,6 +43,48 @@ const STEP_RAIL = [
 ];
 
 const STEP_ORDER = STEP_RAIL.map(s => s.id);
+
+/** The steps that describe the source itself, and so carry the provenance line and the lock. */
+const BIBLIOGRAPHIC_STEPS = new Set(['what', 'who', 'when', 'where']);
+
+/**
+ * The fields CrossRef supplies, and therefore the fields the lock protects. Deliberately absent:
+ * the student's own material (quote, locator, notes, tags, collection), which was never CrossRef's
+ * to verify, and the type picker, whose canonical value is the student's categorisation — the
+ * publisher's own type is kept separately on `extra.subtype`.
+ */
+const VERIFIED_FIELD_KEYS = Object.freeze([
+  'title',
+  'authors',
+  'publicationDate',
+  'url',
+  'doi',
+  'siteName',
+  'publisher',
+]);
+
+/** Plain-language provenance, so where the details came from is never left to a colour. */
+const PROVENANCE = Object.freeze({
+  crossref: 'Details verified against CrossRef, the publisher’s own record for this DOI.',
+  page: 'Details read from the page — check them.',
+  edited: 'You changed these details, so they are your own now, not CrossRef’s.',
+});
+
+/** Unique id per wizard, so the badge can point at its own provenance sentence. */
+let provenanceSeq = 0;
+
+/**
+ * Compare a field the way a student would: the same words in the same order, whether the field
+ * holds one string or a list of authors.
+ * @param {string|string[]} value
+ * @returns {string}
+ */
+function fieldSignature(value) {
+  if (Array.isArray(value)) {
+    return value.join('\n');
+  }
+  return value === undefined || value === null ? '' : String(value);
+}
 
 /**
  * @param {Object} [options]
@@ -72,6 +122,34 @@ export function createStepRailWizard(options = {}) {
   stepHost.className = 'assist-cite-wizard__host';
   el.appendChild(stepHost);
 
+  // ── Verification lock ─────────────────────────────────────────────────────────
+
+  // A record is verified only when CrossRef itself said so (crossref-api sets this on the metadata
+  // it returns). Anything else — a page scrape, a hand-typed entry — is not verified, and the
+  // wizard must not imply otherwise.
+  const verifiedMark = draft.extra && draft.extra.verified;
+  const isVerified = Boolean(verifiedMark && verifiedMark.source === 'crossref');
+  const fromPage = Boolean(draft.extra && draft.extra.source === 'page');
+
+  // The values the mark vouches for. A field that leaves this baseline is no longer CrossRef's.
+  const verifiedBaseline = new Map(
+    VERIFIED_FIELD_KEYS.map(key => [key, fieldSignature(draft[key])])
+  );
+
+  let badge = null;
+  let provenanceEl = null;
+  let provenanceText = null;
+
+  /**
+   * Take the mark off the record the moment a verified field actually changes, rather than
+   * quietly at save time: a badge that still says "Verified" over a retyped title is a lie.
+   */
+  function dropVerification() {
+    delete draft.extra.verified;
+    badge.setVerified(false); // → "Not verified", and the fields stay editable
+    provenanceText.textContent = PROVENANCE.edited;
+  }
+
   // ── Input steps (WHAT/WHO/WHEN/WHERE) ─────────────────────────────────────────
 
   const onFieldChange = (key, value) => {
@@ -82,6 +160,15 @@ export function createStepRailWizard(options = {}) {
       draft.projectId = value ? value : null;
     } else {
       draft[key] = value;
+    }
+
+    if (
+      badge &&
+      badge.isVerified() &&
+      VERIFIED_FIELD_KEYS.includes(key) &&
+      fieldSignature(draft[key]) !== verifiedBaseline.get(key)
+    ) {
+      dropVerification();
     }
   };
 
@@ -240,6 +327,42 @@ export function createStepRailWizard(options = {}) {
     }),
   };
 
+  // ── Provenance line (+ the lock, when there is something to lock) ─────────────
+
+  if (isVerified || fromPage) {
+    provenanceEl = document.createElement('div');
+    provenanceEl.className = 'assist-cite-wizard__provenance';
+
+    provenanceText = document.createElement('p');
+    provenanceText.className = 'assist-cite-wizard__provenance-text assist-cite-step__help';
+    provenanceText.id = `assist-cite-provenance-${++provenanceSeq}`;
+    // The sentence changes once, when an edit takes the mark off — announce it, because the
+    // student is typing in a field at that moment and would never see the badge change.
+    provenanceText.setAttribute('aria-live', 'polite');
+    provenanceText.textContent = isVerified ? PROVENANCE.crossref : PROVENANCE.page;
+
+    if (isVerified) {
+      // The lock manages the bibliographic controls wherever they live in the rail; the NOTES step
+      // holds none of these keys, so the student's own material is never locked.
+      const controls = [];
+      for (const step of Object.values(inputSteps)) {
+        for (const key of VERIFIED_FIELD_KEYS) {
+          const control = step.getControl(key);
+          if (control) {
+            controls.push(control);
+          }
+        }
+      }
+      badge = createVerificationBadge({ verified: true, controls });
+      badge.el.setAttribute('aria-describedby', provenanceText.id);
+      provenanceEl.appendChild(badge.el);
+    }
+
+    provenanceEl.appendChild(provenanceText);
+    // Above the fields it describes: you learn where the details came from before you read them.
+    el.insertBefore(provenanceEl, stepHost);
+  }
+
   // ── CHECK step (reassurance + live preview) ───────────────────────────────────
 
   const checkEl = document.createElement('section');
@@ -338,6 +461,11 @@ export function createStepRailWizard(options = {}) {
       legendToFocus = step.el.querySelector('.assist-cite-step__legend');
     }
 
+    // The provenance line belongs to the source's own fields; NOTES and CHECK are not its business.
+    if (provenanceEl) {
+      provenanceEl.hidden = !BIBLIOGRAPHIC_STEPS.has(id);
+    }
+
     // Rail.
     breadcrumb.setCurrent(id);
     breadcrumb.setCompleted(completed);
@@ -428,6 +556,9 @@ export function createStepRailWizard(options = {}) {
     backCleanup();
     nextCleanup();
     saveCleanup();
+    if (badge) {
+      badge.destroy();
+    }
     Object.values(inputSteps).forEach(s => s.destroy());
     reassurance.destroy();
     breadcrumb.destroy();

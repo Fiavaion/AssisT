@@ -288,6 +288,9 @@ export function mergeMetadata(metadata, url = window.location.href) {
     publisher: '',
     siteName: '',
     doi: hw.doi || metadata.doi || '',
+    // Provenance: read off the page, so it is a good guess and no more. The wizard says as much,
+    // and a later CrossRef lookup adds `extra.verified` alongside this.
+    extra: { source: 'page' },
   };
 
   // Extract title (priority order — Highwire citation_title wins for academic pages)
@@ -479,6 +482,7 @@ export function extractPDFMetadata() {
     publicationDate: '',
     publisher: '',
     siteName: 'PDF Document',
+    extra: { source: 'page' },
   };
 }
 

@@ -445,6 +445,13 @@ export const CITATION_CSS = `
     padding: var(--ac-pad);
     max-width: 560px;
   }
+  .assist-cite-wizard__provenance {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .assist-cite-wizard__provenance-text { margin: 0; }
   .assist-cite-breadcrumb {
     display: flex;
     flex-wrap: wrap;

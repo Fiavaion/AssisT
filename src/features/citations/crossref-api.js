@@ -81,6 +81,9 @@ function parseCrossRefResponse(data) {
       volume: message.volume || '',
       issue: message.issue || '',
       pages: message.page || '',
+      // Provenance the UI can trust: these details are the publisher's own record, not a guess
+      // scraped off a page. The wizard's verification lock reads this and nothing else.
+      verified: { source: 'crossref', at: new Date().toISOString() },
     },
     issn: message.ISSN?.[0] || '',
     isbn: message.ISBN?.[0] || '',
@@ -193,8 +196,14 @@ export async function enrichMetadataWithDOI(existingMetadata, doi) {
     type: existingTypeIsGeneric ? crossrefData.type : existingMetadata.type,
     // Keep the user's container name if set, else CrossRef's.
     siteName: existingMetadata.siteName || crossrefData.siteName || '',
-    // Merge journal metadata (volume/issue/pages/subtype) — existing values win per key.
-    extra: { ...(crossrefData.extra || {}), ...(existingMetadata.extra || {}) },
+    // Merge journal metadata (volume/issue/pages/subtype) — existing values win per key, except
+    // the provenance mark: this lookup just happened, so a stale mark on the incoming record must
+    // not outlive it.
+    extra: {
+      ...(crossrefData.extra || {}),
+      ...(existingMetadata.extra || {}),
+      verified: crossrefData.extra.verified,
+    },
     // Fill in authors when the page only found a placeholder.
     authors:
       existingMetadata.authors?.[0] === 'Anon.' ? crossrefData.authors : existingMetadata.authors,
