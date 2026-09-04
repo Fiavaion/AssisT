@@ -76,3 +76,63 @@ describe('enrichMetadataWithDOI()', () => {
     expect(enriched.extra.verified).toBeUndefined();
   });
 });
+
+// ── What the mark actually vouches for ───────────────────────────────────────
+
+describe('what the mark vouches for', () => {
+  const PAGE_GUESSES = {
+    title: 'Attention Is All You Need | ExampleBlog',
+    authors: ['ExampleBlog Staff'],
+    publicationDate: '2024',
+    publisher: '',
+    url: 'https://exampleblog.test/attention',
+    extra: { source: 'page' },
+  };
+
+  test("the publisher's own record wins over the page's guesses", async () => {
+    mockCrossRefOk();
+    const enriched = await enrichMetadataWithDOI(PAGE_GUESSES, '10.1000/xyz123');
+    expect(enriched.title).toBe('Attention Is All You Need');
+    expect(enriched.authors).toEqual(['Vaswani, Ashish']);
+    expect(enriched.publicationDate).toBe('2017-06-12');
+    expect(enriched.publisher).toBe('Curran');
+    expect(enriched.siteName).toBe('NeurIPS');
+    expect(enriched.url).toBe('https://doi.org/10.1000/xyz123');
+  });
+
+  test('names the fields CrossRef actually supplied, so only those can be claimed', async () => {
+    mockCrossRefOk();
+    const enriched = await enrichMetadataWithDOI(PAGE_GUESSES, '10.1000/xyz123');
+    expect(enriched.extra.verified.fields).toEqual(
+      expect.arrayContaining(['title', 'authors', 'publicationDate', 'publisher', 'siteName', 'url', 'doi'])
+    );
+  });
+
+  test('leaves a field CrossRef had nothing for to the page, and does not claim it', async () => {
+    const sparse = {
+      message: {
+        type: 'journal-article',
+        title: ['Attention Is All You Need'],
+        DOI: '10.1000/xyz123',
+        URL: 'https://doi.org/10.1000/xyz123',
+      },
+    };
+    mockCrossRefOk(sparse);
+    const enriched = await enrichMetadataWithDOI(PAGE_GUESSES, '10.1000/xyz123');
+    expect(enriched.authors).toEqual(['ExampleBlog Staff']);
+    expect(enriched.publicationDate).toBe('2024');
+    expect(enriched.extra.verified.fields).toEqual(
+      expect.arrayContaining(['title', 'url', 'doi'])
+    );
+    expect(enriched.extra.verified.fields).not.toContain('authors');
+    expect(enriched.extra.verified.fields).not.toContain('publicationDate');
+    expect(enriched.extra.verified.fields).not.toContain('publisher');
+  });
+
+  test("keeps the student's own type choice, which CrossRef never vouched for", async () => {
+    mockCrossRefOk();
+    const enriched = await enrichMetadataWithDOI({ ...PAGE_GUESSES, type: 'book' }, '10.1000/xyz123');
+    expect(enriched.type).toBe('book');
+    expect(enriched.extra.verified.fields).not.toContain('type');
+  });
+});

@@ -38,6 +38,18 @@ function provenance(wiz) {
   return wiz.el.querySelector('.assist-cite-wizard__provenance');
 }
 
+function statusEl(wiz) {
+  return wiz.el.querySelector('.assist-cite-wizard__provenance-status');
+}
+
+function stepEl(wiz) {
+  return wiz.el.querySelector('.assist-cite-wizard__host .assist-cite-step');
+}
+
+function firstFieldOfStep(wiz) {
+  return stepEl(wiz).querySelector('.assist-cite-step__field');
+}
+
 function provenanceText(wiz) {
   const el = wiz.el.querySelector('.assist-cite-wizard__provenance-text');
   return el ? el.textContent : '';
@@ -97,6 +109,14 @@ describe('a record that CrossRef never verified', () => {
     expect(provenance(wiz)).toBeNull();
   });
 
+  test('ignores a mark that vouches for no field at all', () => {
+    const wiz = createStepRailWizard({
+      draft: { ...BASE, extra: { verified: { source: 'crossref', fields: [] } } },
+    });
+    expect(badgeEl(wiz)).toBeNull();
+    expect(fieldByLabel(wiz, 'Title').readOnly).toBe(false);
+  });
+
   test('ignores a verification mark from anywhere but CrossRef', () => {
     const wiz = createStepRailWizard({ draft: { ...BASE, extra: { verified: { source: 'me' } } } });
     expect(badgeEl(wiz)).toBeNull();
@@ -152,15 +172,119 @@ describe('a CrossRef-verified record', () => {
     expect(fieldByLabel(wiz, 'Page or spot').readOnly).toBe(false);
   });
 
-  test('hides the badge on the steps it does not govern', () => {
+  test('takes the provenance row off the steps it does not govern', () => {
     const wiz = createStepRailWizard({ draft: VERIFIED });
-    expect(provenance(wiz).hidden).toBe(false);
+    expect(provenance(wiz)).toBeTruthy();
     ['Next', 'Next', 'Next', 'Next'].forEach(() => fireMousedown(navButton(wiz, 'Next')));
-    expect(provenance(wiz).hidden).toBe(true); // NOTES
+    expect(provenance(wiz)).toBeNull(); // NOTES
     wiz.goToStep('check');
-    expect(provenance(wiz).hidden).toBe(true);
+    expect(provenance(wiz)).toBeNull();
     wiz.goToStep('what');
-    expect(provenance(wiz).hidden).toBe(false);
+    expect(provenance(wiz)).toBeTruthy();
+  });
+
+  test('says that the source type is the student’s own to set', () => {
+    const wiz = createStepRailWizard({ draft: VERIFIED });
+    expect(provenanceText(wiz)).toMatch(/type is yours to set/i);
+  });
+
+  test('names the details it is vouching for, rather than all of them', () => {
+    const wiz = createStepRailWizard({
+      draft: { ...BASE, extra: { verified: { source: 'crossref', fields: ['title', 'authors'] } } },
+    });
+    expect(provenanceText(wiz)).toMatch(/title and authors/i);
+    expect(provenanceText(wiz)).not.toMatch(/site or journal/i);
+    expect(provenanceText(wiz)).not.toMatch(/year/i);
+  });
+});
+
+// ── Reaching the badge ───────────────────────────────────────────────────────
+
+describe('reaching the unlock control', () => {
+  test('sits inside the step, after its question and before its first field', () => {
+    const wiz = createStepRailWizard({ draft: VERIFIED });
+    const step = stepEl(wiz);
+    const legend = step.querySelector('.assist-cite-step__legend');
+    const badge = badgeEl(wiz);
+    expect(step.contains(badge)).toBe(true);
+    expect(legend.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      badge.compareDocumentPosition(firstFieldOfStep(wiz)) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  test('moves with the student to every step it governs', () => {
+    const wiz = createStepRailWizard({ draft: VERIFIED });
+    ['who', 'when', 'where'].forEach(id => {
+      wiz.goToStep(id);
+      expect(stepEl(wiz).contains(badgeEl(wiz))).toBe(true);
+    });
+  });
+});
+
+// ── Why a field is read only ─────────────────────────────────────────────────
+
+describe('a locked field', () => {
+  test('is described by the sentence that explains the lock', () => {
+    const wiz = createStepRailWizard({ draft: VERIFIED });
+    const title = fieldByLabel(wiz, 'Title');
+    const sentenceId = wiz.el.querySelector('.assist-cite-wizard__provenance-text').id;
+    expect(title.getAttribute('aria-describedby').split(' ')).toContain(sentenceId);
+  });
+
+  test('gives the way out as well as the reason', () => {
+    const wiz = createStepRailWizard({ draft: VERIFIED });
+    const ids = fieldByLabel(wiz, 'Title').getAttribute('aria-describedby').split(' ');
+    const reason = ids.map(id => wiz.el.querySelector('#' + id).textContent).join(' ');
+    expect(reason).toMatch(/verified against CrossRef/i);
+    expect(reason).toMatch(/Verified button/i);
+  });
+
+  test('drops that reason once it is unlocked, and regains it when re-locked', () => {
+    const wiz = createStepRailWizard({ draft: VERIFIED });
+    const title = fieldByLabel(wiz, 'Title');
+    const sentenceId = wiz.el.querySelector('.assist-cite-wizard__provenance-text').id;
+    fireMousedown(badgeEl(wiz));
+    expect(title.getAttribute('aria-describedby').split(' ')).not.toContain(sentenceId);
+    fireMousedown(badgeEl(wiz));
+    expect(title.getAttribute('aria-describedby').split(' ')).toContain(sentenceId);
+  });
+
+  test('keeps its own hint alongside the reason', () => {
+    const wiz = createStepRailWizard({ draft: VERIFIED });
+    const ids = fieldByLabel(wiz, 'Title').getAttribute('aria-describedby').split(' ');
+    expect(ids.length).toBeGreaterThan(1);
+    expect(wiz.el.querySelector('#' + ids[0]).textContent).toMatch(/name of the page/i);
+  });
+
+  test('a field CrossRef never supplied is neither locked nor explained away', () => {
+    const wiz = createStepRailWizard({
+      draft: { ...BASE, extra: { verified: { source: 'crossref', fields: ['title', 'authors'] } } },
+    });
+    wiz.goToStep('where');
+    const publisher = fieldByLabel(wiz, 'Publisher');
+    expect(publisher.readOnly).toBe(false);
+    expect(publisher.getAttribute('aria-describedby') || '').not.toMatch(/provenance/);
+    wiz.goToStep('what');
+    expect(fieldByLabel(wiz, 'Title').readOnly).toBe(true);
+  });
+
+  test('editing a field the mark never covered leaves the mark alone', () => {
+    const saved = jest.fn();
+    const wiz = createStepRailWizard({
+      draft: { ...BASE, extra: { verified: { source: 'crossref', fields: ['title'] } } },
+      onComplete: saved,
+    });
+    wiz.goToStep('where');
+    typeInto(fieldByLabel(wiz, 'Publisher'), 'A publisher I found myself');
+    fireMousedown(navButton(wiz, 'Save'));
+    expect(saved.mock.calls[0][0].extra.verified.source).toBe('crossref');
+  });
+
+  test('a record saved before field-level provenance locks all of them', () => {
+    const wiz = createStepRailWizard({ draft: VERIFIED });
+    wiz.goToStep('where');
+    expect(fieldByLabel(wiz, 'Publisher').readOnly).toBe(true);
   });
 });
 
@@ -218,15 +342,48 @@ describe('what the save carries', () => {
     const wiz = createStepRailWizard({ draft: VERIFIED });
     fireMousedown(badgeEl(wiz));
     typeInto(fieldByLabel(wiz, 'Title'), 'Something else entirely');
-    expect(badgeEl(wiz).getAttribute('aria-pressed')).toBe('false');
-    expect(badgeEl(wiz).querySelector('.assist-cite-verify__word').textContent).toBe('Not verified');
     expect(provenanceText(wiz)).toMatch(/your own/i);
+    expect(fieldByLabel(wiz, 'Title').readOnly).toBe(false);
   });
 
   test('announces that change, since the student is typing elsewhere when it happens', () => {
     const wiz = createStepRailWizard({ draft: VERIFIED });
-    const line = wiz.el.querySelector('.assist-cite-wizard__provenance-text');
-    expect(line.getAttribute('aria-live')).toBe('polite');
+    const status = statusEl(wiz);
+    expect(status.getAttribute('aria-live')).toBe('polite');
+    expect(status.textContent).toBe('');
+    fireMousedown(badgeEl(wiz));
+    typeInto(fieldByLabel(wiz, 'Title'), 'Something else entirely');
+    expect(status.textContent).toMatch(/your own/i);
+  });
+
+  test('keeps that live region mounted and unhidden on every step', () => {
+    const wiz = createStepRailWizard({ draft: VERIFIED });
+    ['what', 'who', 'when', 'where', 'notes', 'check'].forEach(id => {
+      wiz.goToStep(id);
+      const status = statusEl(wiz);
+      expect(status).toBeTruthy();
+      expect(status.hidden).toBe(false);
+    });
+  });
+
+  test('takes the badge away once the mark is gone, rather than leaving a dead control', () => {
+    const wiz = createStepRailWizard({ draft: VERIFIED });
+    fireMousedown(badgeEl(wiz));
+    typeInto(fieldByLabel(wiz, 'Title'), 'Something else entirely');
+    expect(badgeEl(wiz)).toBeNull();
+    expect(provenanceText(wiz)).toMatch(/your own/i);
+    wiz.goToStep('where');
+    expect(badgeEl(wiz)).toBeNull();
+    expect(fieldByLabel(wiz, 'Publisher').readOnly).toBe(false);
+  });
+
+  test('leaves no orphaned reason on the fields it stops governing', () => {
+    const wiz = createStepRailWizard({ draft: VERIFIED });
+    const title = fieldByLabel(wiz, 'Title');
+    const sentenceId = wiz.el.querySelector('.assist-cite-wizard__provenance-text').id;
+    fireMousedown(badgeEl(wiz));
+    typeInto(title, 'Something else entirely');
+    expect(title.getAttribute('aria-describedby').split(' ')).not.toContain(sentenceId);
   });
 
   test('keeps the mark when the student only adds notes and tags', () => {

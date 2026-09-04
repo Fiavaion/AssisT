@@ -172,8 +172,42 @@ function formatDate(year, month, day) {
 }
 
 /**
- * Enrich existing citation metadata with CrossRef data
- * Merges CrossRef data with priority given to existing data
+ * The metadata fields CrossRef itself can vouch for. A record's `extra.verified.fields` lists the
+ * subset CrossRef actually supplied on a given lookup, and the wizard locks exactly those — never a
+ * page guess wearing CrossRef's name. `type` is absent on purpose: the canonical type is the
+ * student's own categorisation (CrossRef's own is kept on `extra.subtype`).
+ */
+export const VERIFIED_FIELD_KEYS = Object.freeze([
+  'title',
+  'authors',
+  'publicationDate',
+  'url',
+  'doi',
+  'siteName',
+  'publisher',
+]);
+
+/**
+ * True when CrossRef actually returned something for a field, rather than an empty placeholder.
+ * @param {string|string[]|undefined} value
+ * @returns {boolean}
+ */
+function hasValue(value) {
+  if (Array.isArray(value)) {
+    return value.length > 0;
+  }
+  return String(value === undefined || value === null ? '' : value).trim().length > 0;
+}
+
+/**
+ * Enrich existing citation metadata with CrossRef data.
+ *
+ * For the fields CrossRef vouches for, CrossRef's own record wins wherever it supplied a value —
+ * a page-scraped title like "Attention Is All You Need | ExampleBlog" is a guess, and stamping it
+ * "verified" would be a lie. Page values fill only the gaps CrossRef left. Everything else (the
+ * student's type choice, notes, tags) is untouched, and `extra.verified.fields` records exactly
+ * which keys came from CrossRef so the UI can claim those and no others.
+ *
  * @param {Object} existingMetadata - Current citation metadata
  * @param {string} doi - DOI to lookup
  * @returns {Promise<Object>} - Enriched metadata
@@ -184,32 +218,35 @@ export async function enrichMetadataWithDOI(existingMetadata, doi) {
     return existingMetadata;
   }
 
-  // Merge with priority: existing user data wins, EXCEPT where the page-derived value is a
-  // generic fallback — then CrossRef's richer value is used (type, container, journal fields).
+  const merged = { ...crossrefData, ...existingMetadata };
+
+  // CrossRef wins per verified key when it has one; the page fills the rest.
+  const fields = [];
+  for (const key of VERIFIED_FIELD_KEYS) {
+    if (hasValue(crossrefData[key])) {
+      merged[key] = crossrefData[key];
+      fields.push(key);
+    }
+  }
+
+  // Prefer CrossRef's specific type when the page only had a generic guess.
   const existingType = String(existingMetadata.type || '').toLowerCase();
   const existingTypeIsGeneric = ['', 'website', 'webpage', 'other', 'pdf'].includes(existingType);
+  merged.type = existingTypeIsGeneric ? crossrefData.type : existingMetadata.type;
 
-  return {
-    ...crossrefData,
-    ...existingMetadata,
-    // Prefer CrossRef's specific type when the page only had a generic guess.
-    type: existingTypeIsGeneric ? crossrefData.type : existingMetadata.type,
-    // Keep the user's container name if set, else CrossRef's.
-    siteName: existingMetadata.siteName || crossrefData.siteName || '',
-    // Merge journal metadata (volume/issue/pages/subtype) — existing values win per key, except
-    // the provenance mark: this lookup just happened, so a stale mark on the incoming record must
-    // not outlive it.
-    extra: {
-      ...(crossrefData.extra || {}),
-      ...(existingMetadata.extra || {}),
-      verified: crossrefData.extra.verified,
-    },
-    // Fill in authors when the page only found a placeholder.
-    authors:
-      existingMetadata.authors?.[0] === 'Anon.' ? crossrefData.authors : existingMetadata.authors,
-    // Always keep the DOI.
-    doi: doi,
+  // Journal metadata (volume/issue/pages/subtype) merges per key with existing values winning,
+  // except the provenance mark: this lookup just happened, so a stale mark on the incoming record
+  // must not outlive it.
+  merged.extra = {
+    ...(crossrefData.extra || {}),
+    ...(existingMetadata.extra || {}),
+    verified: { ...(crossrefData.extra?.verified || {}), fields },
   };
+
+  // Always keep the DOI that was looked up, even if the record itself omitted one.
+  merged.doi = merged.doi || doi;
+
+  return merged;
 }
 
 /**
