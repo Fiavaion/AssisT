@@ -187,6 +187,41 @@ test.describe('citation library flows', () => {
     await page.close();
   });
 
+  for (const [format, file] of [
+    ['BibTeX', 'zotero-export.bib'],
+    ['RIS', 'zotero-export.ris'],
+  ]) {
+    test(`a Zotero ${format} export imports cleanly, and importing it twice leaves no duplicates`, async ({
+      context,
+      extensionId,
+    }) => {
+      const page = await openLibrary(context, extensionId);
+      const fixture = new URL(`./fixtures/${file}`, import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+
+      await page.locator('#assist-lib-import-input').setInputFiles(fixture);
+      // Zotero wraps protected capitals in braces; the student must never see them.
+      await expect(page.getByText('Array programming with NumPy', { exact: true }).first()).toBeVisible({
+        timeout: 15000,
+      });
+      await expect(page.getByText('Thinking, fast and slow', { exact: true }).first()).toBeVisible();
+      // Harvard prints initials, so prove the particle survived through search instead.
+      await page.getByRole('searchbox', { name: /search your citations/i }).fill('van der Walt');
+      await expect(page.getByText('Array programming with NumPy', { exact: true }).first()).toBeVisible();
+      await expect(page.getByText('Thinking, fast and slow', { exact: true })).toHaveCount(0);
+      await page.getByRole('searchbox', { name: /search your citations/i }).fill('');
+      await expect(page.getByText('Thinking, fast and slow', { exact: true }).first()).toBeVisible();
+
+      await page.locator('#assist-lib-import-input').setInputFiles(fixture);
+      await page.waitForTimeout(800);
+      page.once('dialog', d => d.accept());
+      await page.getByRole('button', { name: 'Remove duplicates' }).click();
+      await page.waitForTimeout(800);
+      await expect(page.getByText('Thinking, fast and slow', { exact: true })).toHaveCount(1);
+      await expect(page.getByText('Array programming with NumPy', { exact: true })).toHaveCount(1);
+      await page.close();
+    });
+  }
+
   test('five hundred records and one broken record: the library still opens and searches', async ({
     context,
     extensionId,
