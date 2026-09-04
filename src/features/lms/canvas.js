@@ -235,6 +235,8 @@ export function initializeCanvasModule(readText, settings) {
 let quizHelper_enabled = false;
 let quizHelper_questions = [];
 let quizHelper_currentIndex = -1;
+/** Listeners injectUI attached, so cleanup can detach exactly those. */
+let quizHelper_listeners = [];
 const quizHelper_settings = {
   readAnswers: true,
   autoRead: false,
@@ -310,8 +312,10 @@ function quizHelper_injectUI() {
     element.style.padding = '12px';
     element.style.marginBottom = '16px';
 
-    // Add click handler
-    element.addEventListener('click', e => {
+    // Each listener is kept so cleanup can take it off again. A settings change re-runs this on
+    // the same question elements, and before they were tracked every re-run stacked another set:
+    // one click read the question twice, then three times.
+    const onClick = e => {
       // Don't interfere with actual quiz interaction (radio buttons, etc.)
       if (e.target.matches('input, label, button')) {
         return;
@@ -319,22 +323,23 @@ function quizHelper_injectUI() {
 
       e.stopPropagation();
       quizHelper_readQuestion(index);
-    });
-
-    // Add hover effects
-    element.addEventListener('mouseenter', () => {
+    };
+    const onEnter = () => {
       if (quizHelper_currentIndex !== index) {
         element.style.border = `2px solid ${quizHelper_settings.highlightColor}80`;
         element.style.backgroundColor = `${quizHelper_settings.highlightColor}10`;
       }
-    });
-
-    element.addEventListener('mouseleave', () => {
+    };
+    const onLeave = () => {
       if (quizHelper_currentIndex !== index) {
         element.style.border = `2px dashed ${quizHelper_settings.highlightColor}40`;
         element.style.backgroundColor = '';
       }
-    });
+    };
+    element.addEventListener('click', onClick);
+    element.addEventListener('mouseenter', onEnter);
+    element.addEventListener('mouseleave', onLeave);
+    quizHelper_listeners.push({ element, onClick, onEnter, onLeave });
   });
 
   console.log('[QuizHelper] UI injected for', quizHelper_questions.length, 'questions');
@@ -519,6 +524,12 @@ function quizHelper_navigateToQuestion(index) {
 function quizHelper_cleanup() {
   // Remove event listeners
   document.removeEventListener('keydown', quizHelper_handleKeyPress);
+  quizHelper_listeners.forEach(({ element, onClick, onEnter, onLeave }) => {
+    element.removeEventListener('click', onClick);
+    element.removeEventListener('mouseenter', onEnter);
+    element.removeEventListener('mouseleave', onLeave);
+  });
+  quizHelper_listeners = [];
 
   // Remove visual indicators
   quizHelper_questions.forEach(q => {
