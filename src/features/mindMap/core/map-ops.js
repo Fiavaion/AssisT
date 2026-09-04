@@ -1,0 +1,463 @@
+/**
+ * Pure operations over a map: every one takes a map and returns a new map, never touching the one
+ * it was given. Unchanged nodes are shared by reference, so an edit deep in a large map copies a
+ * handful of objects rather than the tree.
+ *
+ * Two conventions the panes rely on:
+ *  - an op that would change nothing returns the *same* map object, which is how `history` knows not
+ *    to record an undo step for a keypress that did nothing;
+ *  - a request that cannot make sense (an id nothing defines, a move that would eat its own tail)
+ *    throws a MindMapError with a code, rather than quietly repairing itself.
+ */
+
+import { MindMapError, createNode } from './map-model.js';
+import { BRANCH_COLOURS } from './palette.js';
+
+const requireNode = (map, id) => {
+  const node = map.nodes[id];
+  if (!node) {
+    throw new MindMapError('UNKNOWN_NODE', `No node with id ${String(id)}.`);
+  }
+  return node;
+};
+
+const refuseRoot = (map, id, what) => {
+  if (id === map.rootId) {
+    throw new MindMapError('ROOT_IMMOVABLE', `The root node cannot ${what}.`);
+  }
+};
+
+/** A map with some nodes replaced and updatedAt left alone — the store stamps time, not the ops. */
+const withNodes = (map, replacements) => ({ ...map, nodes: { ...map.nodes, ...replacements } });
+
+const withChildren = (map, parentId, children) =>
+  withNodes(map, { [parentId]: { ...map.nodes[parentId], children } });
+
+const insertAt = (list, item, index) => {
+  const at =
+    index === undefined || index === null ? list.length : Math.max(0, Math.min(index, list.length));
+  return [...list.slice(0, at), item, ...list.slice(at)];
+};
+
+/** Set one field on one node, returning the same map when the value is already that. */
+function setField(map, id, field, value) {
+  const node = requireNode(map, id);
+  if (node[field] === value) {
+    return map;
+  }
+  return withNodes(map, { [id]: { ...node, [field]: value } });
+}
+
+const requireType = (value, ok, what) => {
+  if (!ok) {
+    throw new MindMapError(
+      'INVALID_VALUE',
+      `${what} got ${JSON.stringify(value) ?? String(value)}.`
+    );
+  }
+};
+
+/**
+ * Depth-first walk in outline order.
+ *
+ * @param {Object} map
+ * @param {(node: Object, depth: number, parent: Object|null) => void} visit
+ * @param {Object} [options]
+ * @param {boolean} [options.includeCollapsed=true] - false stops at a collapsed node's children.
+ */
+export function walk(map, visit, options = {}) {
+  const { includeCollapsed = true } = options;
+  const step = (id, depth, parent) => {
+    const node = map.nodes[id];
+    if (!node) {
+      return;
+    }
+    visit(node, depth, parent);
+    if (node.collapsed && !includeCollapsed) {
+      return;
+    }
+    for (const childId of node.children) {
+      step(childId, depth + 1, node);
+    }
+  };
+  step(map.rootId, 0, null);
+}
+
+/**
+ * Ids of a node and everything under it, in outline order.
+ *
+ * @param {Object} map
+ * @param {string} id
+ * @returns {string[]}
+ */
+export function subtreeIds(map, id) {
+  requireNode(map, id);
+  const out = [];
+  const step = current => {
+    out.push(current);
+    for (const childId of map.nodes[current].children) {
+      step(childId);
+    }
+  };
+  step(id);
+  return out;
+}
+
+/**
+ * Ids from the root down to a node, inclusive — what the outline pane announces as the path.
+ *
+ * @param {Object} map
+ * @param {string} id
+ * @returns {string[]}
+ */
+export function pathTo(map, id) {
+  let node = requireNode(map, id);
+  const path = [node.id];
+  while (node.parentId) {
+    node = requireNode(map, node.parentId);
+    path.unshift(node.id);
+  }
+  return path;
+}
+
+/**
+ * Ids in outline order with collapsed subtrees hidden — the rows the outline shows and the nodes
+ * the canvas lays out.
+ *
+ * @param {Object} map
+ * @returns {string[]}
+ */
+export function visibleOrder(map) {
+  const out = [];
+  walk(map, node => out.push(node.id), { includeCollapsed: false });
+  return out;
+}
+
+/**
+ * How many nodes the tree holds, collapsed ones included.
+ *
+ * @param {Object} map
+ * @returns {number}
+ */
+export function nodeCount(map) {
+  let count = 0;
+  walk(map, () => {
+    count += 1;
+  });
+  return count;
+}
+
+/**
+ * Add a node under a parent.
+ *
+ * @param {Object} map
+ * @param {{parentId: string, node: Object, index?: number}} args - `node` may be a partial node;
+ *   missing fields are filled from the contract defaults.
+ * @returns {Object} a new map.
+ */
+export function addChild(map, { parentId, node, index } = {}) {
+  const parent = requireNode(map, parentId);
+  if (!node || typeof node !== 'object') {
+    throw new MindMapError('INVALID_VALUE', 'addChild needs a node object.');
+  }
+  if (map.nodes[node.id]) {
+    throw new MindMapError('DUPLICATE_ID', `The map already holds a node with id ${node.id}.`);
+  }
+  const child = createNode({ ...node, parentId });
+  return withNodes(map, {
+    [parentId]: { ...parent, children: insertAt(parent.children, child.id, index) },
+    [child.id]: child,
+  });
+}
+
+/**
+ * Add a node beside an existing one.
+ *
+ * @param {Object} map
+ * @param {{siblingId: string, node: Object, after?: boolean}} args
+ * @returns {Object} a new map.
+ */
+export function addSibling(map, { siblingId, node, after = true } = {}) {
+  const sibling = requireNode(map, siblingId);
+  refuseRoot(map, siblingId, 'have a sibling');
+  const parent = requireNode(map, sibling.parentId);
+  const at = parent.children.indexOf(siblingId) + (after ? 1 : 0);
+  return addChild(map, { parentId: parent.id, node, index: at });
+}
+
+/**
+ * Remove a node, everything under it, and any cross-link touching what went.
+ *
+ * @param {Object} map
+ * @param {{id: string}} args
+ * @returns {Object} a new map.
+ */
+export function removeNode(map, { id } = {}) {
+  const node = requireNode(map, id);
+  refuseRoot(map, id, 'be removed');
+  const doomed = new Set(subtreeIds(map, id));
+  const nodes = {};
+  for (const [nodeId, value] of Object.entries(map.nodes)) {
+    if (!doomed.has(nodeId)) {
+      nodes[nodeId] = value;
+    }
+  }
+  const parent = nodes[node.parentId];
+  nodes[node.parentId] = { ...parent, children: parent.children.filter(childId => childId !== id) };
+  return {
+    ...map,
+    nodes,
+    links: map.links.filter(link => !doomed.has(link.from) && !doomed.has(link.to)),
+  };
+}
+
+/**
+ * @param {Object} map
+ * @param {{id: string, text: string}} args
+ * @returns {Object} a new map.
+ */
+export function setText(map, { id, text } = {}) {
+  requireType(text, typeof text === 'string', 'setText wants a string');
+  return setField(map, id, 'text', text);
+}
+
+/**
+ * @param {Object} map
+ * @param {{id: string, notes: string}} args
+ * @returns {Object} a new map.
+ */
+export function setNotes(map, { id, notes } = {}) {
+  requireType(notes, typeof notes === 'string', 'setNotes wants a string');
+  return setField(map, id, 'notes', notes);
+}
+
+/**
+ * @param {Object} map
+ * @param {{id: string, colour: number|null}} args - an index into BRANCH_COLOURS, or null to inherit.
+ * @returns {Object} a new map.
+ */
+export function setColour(map, { id, colour } = {}) {
+  const last = BRANCH_COLOURS.length - 1;
+  if (colour !== null && !(Number.isInteger(colour) && colour >= 0 && colour <= last)) {
+    throw new MindMapError(
+      'INVALID_COLOUR',
+      `Colour must be null or 0-${last}, got ${String(colour)}.`
+    );
+  }
+  return setField(map, id, 'colour', colour);
+}
+
+/**
+ * @param {Object} map
+ * @param {{id: string, symbol: string|null}} args
+ * @returns {Object} a new map.
+ */
+export function setSymbol(map, { id, symbol } = {}) {
+  requireType(
+    symbol,
+    symbol === null || typeof symbol === 'string',
+    'setSymbol wants a string or null'
+  );
+  return setField(map, id, 'symbol', symbol);
+}
+
+/**
+ * @param {Object} map
+ * @param {{id: string, source: {url: string, quote: string, title: string}|null}} args
+ * @returns {Object} a new map.
+ */
+export function setSource(map, { id, source } = {}) {
+  requireType(
+    source,
+    source === null || (typeof source === 'object' && !Array.isArray(source)),
+    'setSource wants an object or null'
+  );
+  return setField(map, id, 'source', source);
+}
+
+/**
+ * @param {Object} map
+ * @param {{id: string, citationId: string|null}} args
+ * @returns {Object} a new map.
+ */
+export function setCitation(map, { id, citationId } = {}) {
+  requireType(
+    citationId,
+    citationId === null || typeof citationId === 'string',
+    'setCitation wants a string or null'
+  );
+  return setField(map, id, 'citationId', citationId);
+}
+
+/**
+ * @param {Object} map
+ * @param {{id: string, done: boolean}} args
+ * @returns {Object} a new map.
+ */
+export function setDone(map, { id, done } = {}) {
+  requireType(done, typeof done === 'boolean', 'setDone wants a boolean');
+  return setField(map, id, 'done', done);
+}
+
+/**
+ * @param {Object} map
+ * @param {{title: string}} args
+ * @returns {Object} a new map.
+ */
+export function setTitle(map, { title } = {}) {
+  requireType(title, typeof title === 'string', 'setTitle wants a string');
+  return map.title === title ? map : { ...map, title };
+}
+
+/**
+ * @param {Object} map
+ * @param {{id: string}} args
+ * @returns {Object} a new map.
+ */
+export function toggleCollapsed(map, { id } = {}) {
+  const node = requireNode(map, id);
+  return setField(map, id, 'collapsed', !node.collapsed);
+}
+
+/**
+ * Re-parent a node, which is what a canvas drag and an outline indent both come down to.
+ *
+ * @param {Object} map
+ * @param {{id: string, newParentId: string, index?: number}} args - index is clamped into range.
+ * @returns {Object} a new map.
+ * @throws {MindMapError} CYCLE when the new parent is the node itself or one of its descendants.
+ */
+export function moveNode(map, { id, newParentId, index } = {}) {
+  const node = requireNode(map, id);
+  const newParent = requireNode(map, newParentId);
+  refuseRoot(map, id, 'be moved');
+
+  if (subtreeIds(map, id).includes(newParentId)) {
+    throw new MindMapError('CYCLE', `Node ${id} cannot be moved inside its own subtree.`);
+  }
+
+  const oldParentId = node.parentId;
+  const detached = map.nodes[oldParentId].children.filter(childId => childId !== id);
+
+  if (oldParentId === newParentId) {
+    const reordered = insertAt(detached, id, index);
+    if (reordered.every((childId, at) => childId === map.nodes[oldParentId].children[at])) {
+      return map;
+    }
+    return withChildren(map, oldParentId, reordered);
+  }
+
+  return withNodes(map, {
+    [oldParentId]: { ...map.nodes[oldParentId], children: detached },
+    [newParentId]: { ...newParent, children: insertAt(newParent.children, id, index) },
+    [id]: { ...node, parentId: newParentId },
+  });
+}
+
+/**
+ * Make a node the last child of the sibling above it. Returns the map unchanged when there is no
+ * sibling above — the outline's Tab key should feel inert at the top of a list, not error.
+ *
+ * @param {Object} map
+ * @param {{id: string}} args
+ * @returns {Object} a new map.
+ */
+export function indent(map, { id } = {}) {
+  const node = requireNode(map, id);
+  refuseRoot(map, id, 'be indented');
+  const siblings = map.nodes[node.parentId].children;
+  const at = siblings.indexOf(id);
+  if (at <= 0) {
+    return map;
+  }
+  return moveNode(map, { id, newParentId: siblings[at - 1] });
+}
+
+/**
+ * Make a node the next sibling of its parent. Returns the map unchanged for a first-level node,
+ * which has nowhere further out to go.
+ *
+ * @param {Object} map
+ * @param {{id: string}} args
+ * @returns {Object} a new map.
+ */
+export function outdent(map, { id } = {}) {
+  const node = requireNode(map, id);
+  refuseRoot(map, id, 'be outdented');
+  const parent = map.nodes[node.parentId];
+  if (parent.id === map.rootId) {
+    return map;
+  }
+  const grandparent = map.nodes[parent.parentId];
+  return moveNode(map, {
+    id,
+    newParentId: grandparent.id,
+    index: grandparent.children.indexOf(parent.id) + 1,
+  });
+}
+
+const shift = (map, id, delta) => {
+  const node = requireNode(map, id);
+  refuseRoot(map, id, 'be reordered');
+  const siblings = map.nodes[node.parentId].children;
+  const at = siblings.indexOf(id);
+  const to = at + delta;
+  if (to < 0 || to >= siblings.length) {
+    return map;
+  }
+  const reordered = [...siblings];
+  reordered[at] = siblings[to];
+  reordered[to] = id;
+  return withChildren(map, node.parentId, reordered);
+};
+
+/**
+ * @param {Object} map
+ * @param {{id: string}} args
+ * @returns {Object} a new map, or the same one when the node is already first.
+ */
+export function moveUp(map, { id } = {}) {
+  return shift(map, id, -1);
+}
+
+/**
+ * @param {Object} map
+ * @param {{id: string}} args
+ * @returns {Object} a new map, or the same one when the node is already last.
+ */
+export function moveDown(map, { id } = {}) {
+  return shift(map, id, 1);
+}
+
+/**
+ * Add a cross-link, the secondary relation that lives beside the tree rather than inside it.
+ *
+ * @param {Object} map
+ * @param {{id?: string, from: string, to: string, label?: string}} args - the id defaults to
+ *   `from->to`, which also makes a second identical link a DUPLICATE_ID rather than a silent twin.
+ * @returns {Object} a new map.
+ */
+export function addLink(map, { id, from, to, label = '' } = {}) {
+  requireNode(map, from);
+  requireNode(map, to);
+  if (from === to) {
+    throw new MindMapError('INVALID_LINK', 'A cross-link needs two different nodes.');
+  }
+  const linkId = typeof id === 'string' && id !== '' ? id : `${from}->${to}`;
+  if (map.links.some(link => link.id === linkId)) {
+    throw new MindMapError('DUPLICATE_ID', `The map already holds a link with id ${linkId}.`);
+  }
+  return { ...map, links: [...map.links, { id: linkId, from, to, label }] };
+}
+
+/**
+ * @param {Object} map
+ * @param {{id: string}} args
+ * @returns {Object} a new map.
+ */
+export function removeLink(map, { id } = {}) {
+  if (!map.links.some(link => link.id === id)) {
+    throw new MindMapError('UNKNOWN_LINK', `No cross-link with id ${String(id)}.`);
+  }
+  return { ...map, links: map.links.filter(link => link.id !== id) };
+}

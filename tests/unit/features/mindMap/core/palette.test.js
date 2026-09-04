@@ -1,0 +1,100 @@
+import { BRANCH_COLOURS, colourOf, resolveColourIndex } from '../../../../../src/features/mindMap/core/palette.js';
+import { setColour } from '../../../../../src/features/mindMap/core/map-ops.js';
+import { sampleMap } from './fixtures.js';
+
+/**
+ * WCAG 2.2 relative luminance and contrast, implemented here rather than imported, so the palette
+ * is graded against the specification instead of against the extension's own helper.
+ * https://www.w3.org/TR/WCAG22/#dfn-relative-luminance
+ */
+function channel(value) {
+  const srgb = value / 255;
+  return srgb <= 0.04045 ? srgb / 12.92 : Math.pow((srgb + 0.055) / 1.055, 2.4);
+}
+
+function luminance(hex) {
+  const int = parseInt(hex.slice(1), 16);
+  return (
+    0.2126 * channel((int >> 16) & 255) +
+    0.7152 * channel((int >> 8) & 255) +
+    0.0722 * channel(int & 255)
+  );
+}
+
+function contrast(a, b) {
+  const first = luminance(a);
+  const second = luminance(b);
+  const lighter = Math.max(first, second);
+  const darker = Math.min(first, second);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+describe('the contrast maths this suite grades with', () => {
+  it('reproduces the known WCAG values', () => {
+    expect(contrast('#ffffff', '#000000')).toBeCloseTo(21, 5);
+    expect(contrast('#ffffff', '#ffffff')).toBeCloseTo(1, 5);
+    expect(contrast('#767676', '#ffffff')).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('BRANCH_COLOURS', () => {
+  it('offers eight named pairs', () => {
+    expect(BRANCH_COLOURS).toHaveLength(8);
+    const names = BRANCH_COLOURS.map(colour => colour.name);
+    expect(new Set(names).size).toBe(8);
+    const fills = BRANCH_COLOURS.map(colour => colour.fill);
+    expect(new Set(fills).size).toBe(8);
+    for (const colour of BRANCH_COLOURS) {
+      expect(colour.fill).toMatch(/^#[0-9a-f]{6}$/);
+      expect(colour.ink).toMatch(/^#[0-9a-f]{6}$/);
+      expect(typeof colour.name).toBe('string');
+    }
+  });
+
+  it('reads its ink at 4.5:1 or better on its own fill', () => {
+    const failures = BRANCH_COLOURS
+      .filter(colour => contrast(colour.ink, colour.fill) < 4.5)
+      .map(colour => `${colour.name} ${contrast(colour.ink, colour.fill).toFixed(2)}:1`);
+    expect(failures).toEqual([]);
+  });
+
+  it('stands out at 3:1 or better against a white page and a dark one', () => {
+    const failures = BRANCH_COLOURS
+      .filter(colour => contrast(colour.fill, '#ffffff') < 3 || contrast(colour.fill, '#111111') < 3)
+      .map(
+        colour =>
+          `${colour.name} white ${contrast(colour.fill, '#ffffff').toFixed(2)}:1 ` +
+          `dark ${contrast(colour.fill, '#111111').toFixed(2)}:1`
+      );
+    expect(failures).toEqual([]);
+  });
+});
+
+describe('resolveColourIndex', () => {
+  it('gives the root colour 0 by default', () => {
+    const map = sampleMap();
+    expect(resolveColourIndex(map, map.rootId)).toBe(0);
+  });
+
+  it('inherits from the nearest coloured ancestor', () => {
+    const map = setColour(sampleMap(), { id: 'n2', colour: 3 });
+    expect(resolveColourIndex(map, 'n2')).toBe(3);
+    expect(resolveColourIndex(map, 'n3')).toBe(3);
+    expect(resolveColourIndex(map, 'n5')).toBe(0);
+  });
+
+  it('prefers a colour set on the node over an inherited one', () => {
+    let map = setColour(sampleMap(), { id: 'n2', colour: 3 });
+    map = setColour(map, { id: 'n3', colour: 6 });
+    expect(resolveColourIndex(map, 'n3')).toBe(6);
+  });
+
+  it('falls back to 0 for a node it cannot find', () => {
+    expect(resolveColourIndex(sampleMap(), 'ghost')).toBe(0);
+  });
+
+  it('colourOf returns the pair the index names', () => {
+    const map = setColour(sampleMap(), { id: 'n2', colour: 3 });
+    expect(colourOf(map, 'n3')).toBe(BRANCH_COLOURS[3]);
+  });
+});

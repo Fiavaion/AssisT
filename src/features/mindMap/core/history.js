@@ -1,0 +1,200 @@
+/**
+ * Undo history for one map.
+ *
+ * ADR 0001 makes the outline and the canvas two views of one model, so undo has to live under both
+ * rather than in either. Everything an editing surface does goes through `apply`, and both panes
+ * re-render from the same `subscribe` callback — there is no second state to keep in step.
+ *
+ * The stack holds whole maps rather than inverse operations. Ops share structure, so a snapshot
+ * costs a few objects, and restoring one cannot drift the way a hand-written inverse can.
+ */
+
+import { MindMapError } from './map-model.js';
+import {
+  addChild,
+  addLink,
+  addSibling,
+  indent,
+  moveDown,
+  moveNode,
+  moveUp,
+  outdent,
+  removeLink,
+  removeNode,
+  setCitation,
+  setColour,
+  setDone,
+  setNotes,
+  setSource,
+  setSymbol,
+  setText,
+  setTitle,
+  toggleCollapsed,
+} from './map-ops.js';
+
+/**
+ * The operations `apply` will run by name. Listed rather than taken from the module's exports, so
+ * that a helper such as `walk` can never be applied as though it returned a map.
+ */
+const OPS = {
+  addChild,
+  addLink,
+  addSibling,
+  indent,
+  moveDown,
+  moveNode,
+  moveUp,
+  outdent,
+  removeLink,
+  removeNode,
+  setCitation,
+  setColour,
+  setDone,
+  setNotes,
+  setSource,
+  setSymbol,
+  setText,
+  setTitle,
+  toggleCollapsed,
+};
+
+/** Typing produces one op per keystroke; anything closer together than this is one undo step. */
+const COALESCE_MS = 800;
+
+/** Entries kept before the oldest is forgotten. */
+const MAX_ENTRIES = 200;
+
+/**
+ * Create a history over a starting map.
+ *
+ * @param {Object} map - the map as loaded.
+ * @param {Object} [options]
+ * @param {() => number} [options.now] - clock in epoch ms; injected so tests drive coalescing
+ *   without sleeping, and so core never reads the real clock.
+ * @param {number} [options.limit=200] - entries kept.
+ * @param {number} [options.coalesceMs=800] - window in which consecutive setText on one node merge.
+ * @returns {{
+ *   apply: (op: string|Function, args: Object) => Object,
+ *   undo: () => Object, redo: () => Object, current: () => Object,
+ *   canUndo: () => boolean, canRedo: () => boolean,
+ *   subscribe: (listener: (map: Object, opName: string) => void) => () => void
+ * }}
+ */
+export function createHistory(map, options = {}) {
+  const { now = () => 0, limit = MAX_ENTRIES, coalesceMs = COALESCE_MS } = options;
+
+  /** Each entry is the map as it stood after that step; entry 0 is the map as loaded. */
+  const entries = [{ map, opName: null, targetId: null, at: now() }];
+  let index = 0;
+  const listeners = new Set();
+
+  const announce = opName => {
+    for (const listener of listeners) {
+      listener(entries[index].map, opName);
+    }
+  };
+
+  const resolve = op => {
+    if (typeof op === 'function') {
+      return op;
+    }
+    const found = Object.prototype.hasOwnProperty.call(OPS, op) ? OPS[op] : null;
+    if (typeof found !== 'function') {
+      throw new MindMapError('UNKNOWN_OP', `No map operation named ${String(op)}.`);
+    }
+    return found;
+  };
+
+  return {
+    /**
+     * Run an operation and record it.
+     *
+     * @param {string|Function} op - a name exported by map-ops, or the function itself.
+     * @param {Object} args - the operation's argument object.
+     * @returns {Object} the map after the operation.
+     */
+    apply(op, args) {
+      const run = resolve(op);
+      const opName = typeof op === 'string' ? op : op.name;
+      const next = run(entries[index].map, args);
+
+      // An op that changed nothing (Tab at the top of a list, an edit that retyped the same word)
+      // must not cost the student an undo step.
+      if (next === entries[index].map) {
+        return next;
+      }
+
+      const at = now();
+      const previous = entries[index];
+      const targetId = args && typeof args.id === 'string' ? args.id : null;
+      const coalesces =
+        index > 0 &&
+        opName === 'setText' &&
+        previous.opName === 'setText' &&
+        previous.targetId === targetId &&
+        targetId !== null &&
+        at - previous.at <= coalesceMs;
+
+      // Either way the future is gone: typing after an undo replaces what redo was holding, and a
+      // coalesced keystroke is still a keystroke that happened instead of it.
+      entries.length = index + 1;
+
+      if (coalesces) {
+        entries[index] = { map: next, opName, targetId, at };
+      } else {
+        entries.push({ map: next, opName, targetId, at });
+        index += 1;
+        if (entries.length > limit + 1) {
+          entries.splice(0, entries.length - (limit + 1));
+          index = entries.length - 1;
+        }
+      }
+
+      announce(opName);
+      return next;
+    },
+
+    /** @returns {Object} the map one step back, or the current map when there is nothing to undo. */
+    undo() {
+      if (index > 0) {
+        index -= 1;
+        announce('undo');
+      }
+      return entries[index].map;
+    },
+
+    /** @returns {Object} the map one step forward, or the current map when there is no redo. */
+    redo() {
+      if (index < entries.length - 1) {
+        index += 1;
+        announce('redo');
+      }
+      return entries[index].map;
+    },
+
+    /** @returns {Object} the map as it stands. */
+    current() {
+      return entries[index].map;
+    },
+
+    /** @returns {boolean} */
+    canUndo() {
+      return index > 0;
+    },
+
+    /** @returns {boolean} */
+    canRedo() {
+      return index < entries.length - 1;
+    },
+
+    /**
+     * @param {(map: Object, opName: string) => void} listener - called after every change, with the
+     *   map as it now stands and the name of what changed ('undo' and 'redo' included).
+     * @returns {() => void} unsubscribe.
+     */
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}

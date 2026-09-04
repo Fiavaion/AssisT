@@ -108,9 +108,10 @@ test-ai-features.html
 test-page.html
 start-ollama-cors.bat
 
-# === Project Documentation (internal, except docs/quality which is public) ===
+# === Project Documentation (internal, except docs/quality and docs/adr which are public) ===
 docs/*
 !docs/quality/
+!docs/adr/
 
 # === Legacy directories archived to ~/.claude/archive/AssisT/ ===
 # These folders were removed from the repo on 2026-04-19 pre-public-flip.
