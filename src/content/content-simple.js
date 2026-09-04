@@ -73,11 +73,11 @@ import '../features/focusMode/focusMode.js'; // Self-initializing module with Ch
 import '../features/customCursor/custom-cursor.js'; // Self-initializing custom cursor for better visibility
 import '../features/magnifyingLens/magnifying-lens.js'; // Self-initializing magnifying lens for content magnification
 import '../features/stt/stt.js'; // Self-initializing module with Chrome storage listeners
-import '../features/ocr/ocr.js'; // Self-initializing OCR module with Tesseract.js lazy loading
+import { ocr_cleanup } from '../features/ocr/ocr.js'; // Self-initializing OCR module with Tesseract.js lazy loading
 import '../features/maths/maths-feature.js'; // Self-initializing maths tools (calculator FAB + number formatting), lazy chunks
 import '../features/highlightMenu/highlightMenu.js'; // Self-initializing highlight menu with text selection actions
 import '../features/readingMode/readingMode.js'; // Self-initializing reading mode with Mozilla Readability
-import '../features/dictionary/dictionary.js'; // Self-initializing dictionary lookup with Free Dictionary API
+import { dictionary_cleanup } from '../features/dictionary/dictionary.js'; // Self-initializing dictionary lookup with Free Dictionary API
 import '../features/translation/translation-api.js'; // Self-initializing translation API with LibreTranslate and Google Translate support
 import '../features/translation/translation-ui.js'; // Self-initializing translation UI modal with TTS and clipboard integration
 import '../features/translation/full-page-translate.js'; // Self-initializing full-page translation with DOM traversal and batch translation
@@ -259,36 +259,35 @@ function loadVoices() {
 if (synth.getVoices().length > 0) {
   loadVoices();
 }
-synth.addEventListener('voiceschanged', loadVoices);
-
-// Store listener references so they can be removed on SPA navigation
-
-let _clickHandler = null;
-let _keydownHandler = null;
-let _storageHandler = null;
-let _voicesChangedHandler = loadVoices;
+/**
+ * The document-level listeners this script owns, so an in-page navigation can take every one of
+ * them down and put every one of them back. They are named function declarations further down and
+ * are referenced here by name, deliberately. An earlier design kept them in variables that cleanup
+ * set to null and re-init then handed straight back to addEventListener, which registers nothing
+ * when given null: click-to-read and every keyboard shortcut died on the first navigation inside
+ * Canvas, and the popstate path never re-registered anything at all.
+ */
+function installGlobalListeners() {
+  chrome.storage.onChanged.addListener(onSettingsChanged);
+  synth.addEventListener('voiceschanged', loadVoices);
+  document.addEventListener('click', onDocumentClick, true);
+  document.addEventListener('keydown', onDocumentKeydown, true);
+}
 
 /**
- * Remove all global event listeners registered by this content script.
- * Called before re-initialization on SPA navigation.
+ * Take down everything installGlobalListeners put up, release what features hold on to, and reset
+ * the reading state. Runs before re-initialisation on SPA navigation.
  */
 function cleanupContentScript() {
-  if (_clickHandler) {
-    document.removeEventListener('click', _clickHandler, true);
-    _clickHandler = null;
-  }
-  if (_keydownHandler) {
-    document.removeEventListener('keydown', _keydownHandler, true);
-    _keydownHandler = null;
-  }
-  if (_storageHandler) {
-    chrome.storage.onChanged.removeListener(_storageHandler);
-    _storageHandler = null;
-  }
-  if (_voicesChangedHandler) {
-    synth.removeEventListener('voiceschanged', _voicesChangedHandler);
-  }
-  // Cancel any active speech
+  chrome.storage.onChanged.removeListener(onSettingsChanged);
+  synth.removeEventListener('voiceschanged', loadVoices);
+  document.removeEventListener('click', onDocumentClick, true);
+  document.removeEventListener('keydown', onDocumentKeydown, true);
+
+  // Features holding more than DOM: a live Tesseract worker, an open lookup panel.
+  ocr_cleanup();
+  dictionary_cleanup();
+
   if (synth && (synth.speaking || synth.paused)) {
     synth.cancel();
   }
@@ -347,7 +346,7 @@ chrome.storage.local.get('assist_settings', result => {
 
 // Listen for settings updates (debounced to prevent loops)
 let updateTimeout = null;
-_storageHandler = changes => {
+function onSettingsChanged(changes) {
   if (changes.assist_settings && updateTimeout === null) {
     updateTimeout = setTimeout(() => {
       // Re-register all shortcuts if the user changed their key bindings
@@ -464,8 +463,7 @@ _storageHandler = changes => {
       updateTimeout = null;
     }, 100);
   }
-};
-chrome.storage.onChanged.addListener(_storageHandler);
+}
 
 // ✂️ EXTRACTED: removeHighlight() moved to src/core/dom/highlighting.js (Phase 1, Step 3)
 
@@ -801,7 +799,7 @@ function readChunked(resolved) {
 // Main click detection for reading text on click
 
 // Click handler - Detects clicks on readable elements and triggers TTS
-_clickHandler = e => {
+function onDocumentClick(e) {
   console.log('[AssisT][Click] ========== CLICK EVENT ==========');
   console.log('[AssisT][Click] Target:', e.target.tagName, e.target.className);
   console.log('[AssisT][Click] settings.enabled:', settings.enabled);
@@ -841,13 +839,12 @@ _clickHandler = e => {
   } else {
     console.log('[AssisT][Click] No readable text element found');
   }
-};
-document.addEventListener('click', _clickHandler, true);
+}
 
 // Keyboard controls for TTS playback (Space, +, -)
 
 // Keyboard shortcuts - Space (pause/resume), +/- (speed control)
-_keydownHandler = e => {
+function onDocumentKeydown(e) {
   // Skip if typing in input fields
   const target = e.target;
   if (target.matches('input, textarea, [contenteditable="true"]')) {
@@ -939,8 +936,9 @@ _keydownHandler = e => {
 
   // OCR keyboard shortcut is now dynamically registered via shortcuts manager
   // See initialization code below this event listener
-};
-document.addEventListener('keydown', _keydownHandler, true); // Use capture phase for better priority
+}
+
+installGlobalListeners();
 
 // Register dynamic keyboard shortcuts from shortcuts manager
 registerShortcut('ocr_activate', () => {
@@ -1582,20 +1580,7 @@ const _navObserver = new MutationObserver(() => {
     _lastUrl = location.href;
     console.log('[AssisT] SPA navigation detected, cleaning up listeners');
     cleanupContentScript();
-    // Re-register listeners after cleanup
-    _storageHandler = changes => {
-      if (changes.assist_settings && updateTimeout === null) {
-        updateTimeout = setTimeout(() => {
-          // Settings change re-applied via existing logic captured in closure
-          updateTimeout = null;
-        }, 100);
-      }
-    };
-    chrome.storage.onChanged.addListener(_storageHandler);
-    synth.addEventListener('voiceschanged', loadVoices);
-    _voicesChangedHandler = loadVoices;
-    document.addEventListener('click', _clickHandler, true);
-    document.addEventListener('keydown', _keydownHandler, true);
+    installGlobalListeners();
     // Re-detect + re-mount LMS integrations for the new route.
     reinitLmsModules();
   }
@@ -1605,6 +1590,7 @@ window.addEventListener('popstate', () => {
   if (location.href !== _lastUrl) {
     _lastUrl = location.href;
     cleanupContentScript();
+    installGlobalListeners();
     reinitLmsModules();
   }
 });
