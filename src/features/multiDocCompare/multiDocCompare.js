@@ -523,25 +523,25 @@ Rules:
         maxTokens: modeInfo.isLocal ? 700 : 1200,
         temperature: 0.3,
         feature: 'multiDocCompare',
+        // Asks a local model for JSON at the decoder, and has the shared client parse the reply
+        // into `json`. This used to be omitted, so `json` was always null and the text was
+        // brace-matched by hand, with a raw JSON.parse that threw on the first stray comma.
+        format: 'json',
       }
     );
 
     console.log(`[MultiDocCompare] AI response (${modeInfo.displayLabel}):`, aiResult?.text);
 
-    if (aiResult && aiResult.text) {
-      // Parse JSON response
-      const jsonMatch = aiResult.text.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        const parsed = JSON.parse(jsonMatch[0]);
-        mdc_comparisonResult = parsed;
-        mdc_displayResults(parsed);
-        const statusBar = mdc_panel?.querySelector('#mdc-status');
-        if (statusBar) {
-          statusBar.className = 'mdc-status visible success';
-          statusBar.textContent = getSuccessStatusMessage(modeInfo, 'compared');
-        }
-        return parsed;
+    if (aiResult?.json) {
+      const parsed = aiResult.json;
+      mdc_comparisonResult = parsed;
+      mdc_displayResults(parsed);
+      const statusBar = mdc_panel?.querySelector('#mdc-status');
+      if (statusBar) {
+        statusBar.className = 'mdc-status visible success';
+        statusBar.textContent = getSuccessStatusMessage(modeInfo, 'compared');
       }
+      return parsed;
     }
 
     // Fallback to heuristic comparison

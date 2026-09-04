@@ -158,7 +158,7 @@ export function tokenBudget(model, requested) {
  * @param {Object} data  Parsed body of an Ollama /api/generate reply.
  * @returns {{answer: string, thinking: string, problem: null|'reasoned-without-answering'|'empty'}}
  */
-export function readOllamaReply(data) {
+export function readOllamaReply(data, { wantJson = false } = {}) {
   const body = data && typeof data === 'object' ? data : {};
   const thinking = typeof body.thinking === 'string' ? body.thinking.trim() : '';
 
@@ -168,9 +168,62 @@ export function readOllamaReply(data) {
     return { answer, thinking, problem: null };
   }
 
+  // JSON mode on a reasoning model with thinking left separated files the whole object under
+  // `thinking` and leaves `response` empty (measured, Ollama 0.32.9). buildGenerateBody avoids
+  // that by switching separation off for JSON requests; this is the defence for a backend that
+  // does not honour the flag.
+  if (wantJson && thinking) {
+    const object = thinking.match(/\{[\s\S]*\}/);
+    if (object) {
+      try {
+        JSON.parse(object[0]);
+        return { answer: object[0], thinking, problem: null };
+      } catch {
+        // Not an object after all; fall through to the honest failure.
+      }
+    }
+  }
+
   const reasoned =
     Boolean(thinking) || Boolean(typeof body.response === 'string' && body.response.trim());
   return { answer: '', thinking, problem: reasoned ? 'reasoned-without-answering' : 'empty' };
+}
+
+/**
+ * The body of an /api/generate request, in one place so that the two facts below cannot drift
+ * apart from each other or from the tests that pin them.
+ *
+ * `think: false` is sent in exactly one case: JSON mode on a reasoning model. Measured on Ollama
+ * 0.32.9 against qwen3:4b and qwen3.5 — with separation left on, the model writes the whole JSON
+ * object into `thinking` and `response` comes back empty; with the flag, the JSON grammar leaves
+ * nothing for a monologue to be, the object lands in `response`, and it takes under a second.
+ * For plain text the flag must never be sent: there it merges an untagged monologue into the
+ * answer, which nothing downstream can separate. Neither `/no_think` in the prompt nor an
+ * explicit `think: true` changes either outcome.
+ *
+ * @param {string} model     Resolved Ollama model name.
+ * @param {string} prompt
+ * @param {Object} [options] Caller options: format, maxTokens, temperature, num_ctx.
+ * @param {Object} [profile] Model optimisation profile: num_ctx, temperature, top_p, top_k, repeat_penalty.
+ * @returns {Object} Ready for JSON.stringify.
+ */
+export function buildGenerateBody(model, prompt, options = {}, profile = {}) {
+  const wantJson = options.format === 'json';
+  return {
+    model,
+    prompt,
+    stream: false,
+    ...(options.format ? { format: options.format } : {}),
+    ...(wantJson && isReasoningModel(model) ? { think: false } : {}),
+    options: {
+      num_ctx: options.num_ctx ?? profile.num_ctx,
+      temperature: options.temperature ?? profile.temperature,
+      num_predict: tokenBudget(model, options.maxTokens),
+      top_p: profile.top_p,
+      top_k: profile.top_k,
+      repeat_penalty: profile.repeat_penalty,
+    },
+  };
 }
 
 /**

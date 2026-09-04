@@ -103,42 +103,22 @@ RULES:
         maxTokens,
         temperature: 0.2,
         feature: 'assignmentBreakdown',
+        // Constrains a local decoder to JSON and has the shared client do the parsing. The fence
+        // stripping, brace slicing and trailing-comma repair that lived here were a copy of what
+        // the client already does, minus the cases it handles that this did not.
+        format: 'json',
       }
     );
 
     if (aiResult && aiResult.text) {
-      // Try to parse JSON from response
       try {
-        let jsonStr = aiResult.text.trim();
-
-        // Remove markdown code blocks (various formats)
-        jsonStr = jsonStr
-          .replace(/```json\s*/gi, '')
-          .replace(/```JSON\s*/g, '')
-          .replace(/```\s*/g, '')
-          .replace(/^\s*json\s*/i, ''); // Remove leading "json" if present
-
-        // Try to extract JSON object from the string
-        // Find the first { and last } to extract the JSON
-        const firstBrace = jsonStr.indexOf('{');
-        const lastBrace = jsonStr.lastIndexOf('}');
-
-        if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
-          jsonStr = jsonStr.substring(firstBrace, lastBrace + 1);
+        const parsed = aiResult.json;
+        if (!parsed) {
+          throw new Error('No JSON object in the reply');
         }
 
-        // Clean up common JSON issues
-        jsonStr = jsonStr
-          .trim()
-          .replace(/,\s*}/g, '}') // Remove trailing commas before }
-          .replace(/,\s*]/g, ']'); // Remove trailing commas before ]
-
-        console.log('[AssignmentBreakdown] Parsing JSON:', jsonStr.substring(0, 200) + '...');
-
-        const parsed = JSON.parse(jsonStr);
-
         // Validate the structure has required fields
-        if (parsed && parsed.title && Array.isArray(parsed.tasks)) {
+        if (parsed.title && Array.isArray(parsed.tasks)) {
           console.log('[AssignmentBreakdown] JSON parsed successfully:', parsed.title);
           return { breakdown: parsed };
         } else {

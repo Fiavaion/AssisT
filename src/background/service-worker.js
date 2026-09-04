@@ -9,7 +9,7 @@ import { StorageManager } from '../utils/storage-manager.js';
 import { MessageRouter } from '../utils/message-router.js';
 import { sanitizeError } from '../utils/sanitize-error.js';
 import { getOllamaBaseUrl } from '../utils/ollama-url.js';
-import { readOllamaReply, tokenBudget } from '../utils/ollama-models.js';
+import { buildGenerateBody, readOllamaReply } from '../utils/ollama-models.js';
 import { isNewExperienceEnabled } from '../features/new-experience/new-experience.js';
 import { checkGeminiAvailability, generateText as geminiGenerateText } from '../ai/nano-client.js';
 
@@ -1943,32 +1943,10 @@ async function ollamaGenerate(prompt, options = {}) {
     response = await ollamaFetch('/api/generate', {
       method: 'POST',
       model: model, // Pass model for better error messages
-      body: JSON.stringify({
-        model,
-        prompt,
-        stream: false,
-        // format:'json' forces Ollama to emit JSON-only output at the inference level
-        ...(options.format ? { format: options.format } : {}),
-        // NOTE: do not send `think: false` here. It does not stop a reasoning model reasoning; it
-        // stops Ollama SEPARATING the reasoning, and the monologue then arrives inside `response`
-        // with no tags on it, where nothing can tell it apart from an answer. Measured on 0.32.9
-        // against qwen3:4b. Left to itself Ollama puts the trace in its own `thinking` field and
-        // `response` holds the answer alone, which is what readOllamaReply below relies on.
-        options: {
-          // Core optimization: reduced context window for speed
-          num_ctx: options.num_ctx ?? profile.num_ctx,
-          // Model-specific temperature (can be overridden)
-          temperature: options.temperature ?? profile.temperature,
-          // Token prediction limit
-          // A reasoning model spends its allowance on the monologue first, so a feature asking for
-          // 300 tokens gets cut off before the answer starts. tokenBudget adds that headroom.
-          num_predict: tokenBudget(model, options.maxTokens),
-          // Additional optimizations from profile
-          top_p: profile.top_p,
-          top_k: profile.top_k,
-          repeat_penalty: profile.repeat_penalty,
-        },
-      }),
+      // Built in one tested place. The two facts that matter here, both measured against the
+      // running Ollama, live with buildGenerateBody: a reasoning model needs token headroom before
+      // it answers, and `think: false` is sent for JSON mode only, never for text.
+      body: JSON.stringify(buildGenerateBody(model, prompt, options, profile)),
       signal: AbortSignal.timeout(options.timeout || 60000),
     });
   } catch (fetchError) {
@@ -1989,7 +1967,7 @@ async function ollamaGenerate(prompt, options = {}) {
 
   // Separate the answer from any reasoning ONCE, for every caller and both output shapes, because
   // everything past this line treats what it holds as the model's answer.
-  const { answer, problem } = readOllamaReply(data);
+  const { answer, problem } = readOllamaReply(data, { wantJson: options.format === 'json' });
 
   if (problem) {
     // Two different failures, and telling them apart is the difference between a student retrying

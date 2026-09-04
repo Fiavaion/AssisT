@@ -14,6 +14,7 @@ import {
   stripThinking,
   readOllamaReply,
   tokenBudget,
+  buildGenerateBody,
 } from '../../../src/utils/ollama-models.js';
 
 describe('isEmbeddingModel', () => {
@@ -284,5 +285,73 @@ describe('tokenBudget', () => {
   test('falls back to a sane budget when none was given', () => {
     expect(tokenBudget('llama3.2:3b')).toBe(500);
     expect(tokenBudget('llama3.2:3b', null)).toBe(500);
+  });
+});
+
+/**
+ * JSON mode and reasoning models, measured on Ollama 0.32.9. With thinking left separated, a
+ * qwen3 model in format:'json' puts the ENTIRE JSON object in the thinking field and returns an
+ * empty response with done_reason "stop". With think:false the grammar forces the JSON straight
+ * into response in under a second and there is no monologue for it to merge with. So the
+ * think:false rule has one precise exception: JSON mode wants it, text mode must never send it.
+ */
+describe('buildGenerateBody', () => {
+  const profile = { num_ctx: 2048, temperature: 0.7, top_p: 0.9, top_k: 40, repeat_penalty: 1.1 };
+
+  test('never sends think:false for plain text, even on a reasoning model', () => {
+    const body = buildGenerateBody('qwen3:4b', 'Hello', {}, profile);
+    expect(body).not.toHaveProperty('think');
+    expect(body).not.toHaveProperty('format');
+  });
+
+  test('sends think:false in JSON mode on a reasoning model', () => {
+    const body = buildGenerateBody('qwen3:4b', 'Hello', { format: 'json' }, profile);
+    expect(body.format).toBe('json');
+    expect(body.think).toBe(false);
+  });
+
+  test('leaves an ordinary model alone in JSON mode', () => {
+    const body = buildGenerateBody('llama3.2:3b', 'Hello', { format: 'json' }, profile);
+    expect(body.format).toBe('json');
+    expect(body).not.toHaveProperty('think');
+  });
+
+  test('applies the reasoning headroom to num_predict and honours overrides', () => {
+    const body = buildGenerateBody('qwen3:4b', 'Hello', { maxTokens: 300, temperature: 0.2, num_ctx: 4096 }, profile);
+    expect(body.options.num_predict).toBe(tokenBudget('qwen3:4b', 300));
+    expect(body.options.temperature).toBe(0.2);
+    expect(body.options.num_ctx).toBe(4096);
+    expect(body.options.top_k).toBe(40);
+  });
+
+  test('carries model, prompt and stream:false', () => {
+    const body = buildGenerateBody('mistral:latest', 'Hi', {}, profile);
+    expect(body).toMatchObject({ model: 'mistral:latest', prompt: 'Hi', stream: false });
+  });
+});
+
+describe('readOllamaReply — JSON that landed in the thinking field', () => {
+  // Captured: qwen3:4b, format:'json', think omitted. done_reason "stop", response "".
+  const captured = {
+    response: '',
+    thinking: '{\n  "term": "bibliography",\n  "definition": "A list of sources used in the research or writing of a document."\n}',
+    done_reason: 'stop',
+  };
+
+  test('salvages the object when the caller asked for JSON', () => {
+    const reply = readOllamaReply(captured, { wantJson: true });
+    expect(reply.problem).toBeNull();
+    expect(JSON.parse(reply.answer).term).toBe('bibliography');
+  });
+
+  test('does not treat thinking as an answer when the caller wanted text', () => {
+    const reply = readOllamaReply(captured);
+    expect(reply.answer).toBe('');
+    expect(reply.problem).toBe('reasoned-without-answering');
+  });
+
+  test('still reports a real failure when thinking holds no object', () => {
+    const reply = readOllamaReply({ response: '', thinking: 'Hmm, the user wants' }, { wantJson: true });
+    expect(reply.problem).toBe('reasoned-without-answering');
   });
 });

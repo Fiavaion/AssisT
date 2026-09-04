@@ -155,7 +155,9 @@ async function graph_extractFromText(text, modeInfo) {
   try {
     console.log(`[KnowledgeGraph] Calling AI for extraction (${modeInfo.displayLabel})...`);
 
-    // Pass system prompt for cloud, format:'json' for local
+    // format:'json' on both paths: locally it constrains the decoder to JSON, and everywhere it has
+    // the shared client parse the reply into `json`. The comment here used to promise that for
+    // local mode and the option was never actually passed, so the `.json` branch below was dead.
     const aiResult = await generateWithAI(
       prompt,
       modeInfo,
@@ -166,8 +168,16 @@ async function graph_extractFromText(text, modeInfo) {
             temperature: 0.3,
             feature: 'knowledgeGraph',
             noCache: true,
+            format: 'json',
           }
-        : { maxTokens, temperature: 0.3, feature: 'knowledgeGraph', timeout: 55000, num_ctx: 2048 }
+        : {
+            maxTokens,
+            temperature: 0.3,
+            feature: 'knowledgeGraph',
+            timeout: 55000,
+            num_ctx: 2048,
+            format: 'json',
+          }
     );
 
     console.log('[KnowledgeGraph] AI response received');
