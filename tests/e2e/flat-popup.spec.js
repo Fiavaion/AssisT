@@ -22,8 +22,10 @@ import { test, expect } from './extension-fixture.js';
 async function openFlatPopup(context, extensionId) {
   const page = await context.newPage();
 
+  // Wait for the whole init sequence, not just handler binding: a later step writes control
+  // state back from settings and would undo a click that landed too early.
   const ready = page.waitForEvent('console', {
-    predicate: message => message.text().includes('Event listener setup complete'),
+    predicate: message => message.text().includes('INITIALIZATION COMPLETE'),
     timeout: 20000,
   });
 

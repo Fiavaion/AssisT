@@ -44,14 +44,14 @@ export const test = base.extend({
     await use(extensionId);
   },
 
-  // Popup page fixture. Hands the test a popup whose handlers are bound, not merely a popup whose
-  // DOM has parsed: settings load and event wiring are async after domcontentloaded, and a test
-  // that clicked in that gap flipped a checkbox nothing was listening to yet. That is how the
-  // maths-toggle gate failed one run in three.
+  // Popup page fixture. Hands the test a popup that has finished initialising, not merely one
+  // whose DOM has parsed. Handlers bind at step 3 of eight, and step 5 then writes every control's
+  // state back from settings, so a click that landed between the two was silently undone. That is
+  // how the maths and OCR toggle gates each failed about one run in three.
   popupPage: async ({ context, extensionId }, use) => {
     const popupPage = await context.newPage();
     const ready = popupPage.waitForEvent('console', {
-      predicate: message => message.text().includes('Event listener setup complete'),
+      predicate: message => message.text().includes('INITIALIZATION COMPLETE'),
       timeout: 20000,
     });
     await popupPage.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
