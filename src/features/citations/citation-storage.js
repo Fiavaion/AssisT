@@ -506,34 +506,6 @@ export const ProjectStorage = {
   },
 
   /**
-   * Get annotations linked to a project (Task 5.15)
-   */
-  async getAnnotations(projectId) {
-    try {
-      const { getStorageAdapter } = await import('../annotations/storage-adapter.js');
-      const result = await new Promise(resolve => {
-        chrome.storage.local.get(['annotationStorageMode'], r => resolve(r));
-      });
-      const storageAdapter = getStorageAdapter(result.annotationStorageMode || 'local');
-      return await storageAdapter.getByProjectId(projectId);
-    } catch (error) {
-      console.error(`[ProjectStorage] Error getting annotations:`, error);
-      return [];
-    }
-  },
-
-  /**
-   * Get all resources (citations + annotations) for a project (Task 5.15)
-   */
-  async getAllResources(projectId) {
-    const [citations, annotations] = await Promise.all([
-      this.getCitations(projectId),
-      this.getAnnotations(projectId),
-    ]);
-    return { citations, annotations };
-  },
-
-  /**
    * Get all projects
    */
   async getAll() {
