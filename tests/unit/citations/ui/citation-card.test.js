@@ -662,3 +662,82 @@ describe('the collection picker on a card', () => {
   });
 });
 
+
+// ── Selection checkbox (multi-select) ─────────────────────────────────────────
+
+describe('createCitationCard() — selection checkbox', () => {
+  const selectBoxOf = card => card.el.querySelector('input.assist-cite-card__select');
+
+  test('draws no checkbox when no onToggleSelect is provided', () => {
+    const card = createCitationCard(COMPLETE);
+    expect(selectBoxOf(card)).toBeNull();
+  });
+
+  test('draws a checkbox named after its own citation when onToggleSelect is provided', () => {
+    const card = createCitationCard(COMPLETE, { onToggleSelect: jest.fn() });
+    const box = selectBoxOf(card);
+    expect(box).not.toBeNull();
+    expect(box.type).toBe('checkbox');
+    expect(box.getAttribute('aria-label')).toBe('Select A Well-Formed Source');
+  });
+
+  test('the checkbox names an untitled citation without an empty label', () => {
+    const card = createCitationCard(NO_TITLE, { onToggleSelect: jest.fn() });
+    expect(selectBoxOf(card).getAttribute('aria-label')).toBe('Select this citation');
+  });
+
+  test('a change event reports the citation and the new checked state', () => {
+    const onToggleSelect = jest.fn();
+    const card = createCitationCard(COMPLETE, { onToggleSelect });
+    const box = selectBoxOf(card);
+
+    box.checked = true;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(onToggleSelect).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'abc-123' }),
+      true
+    );
+
+    box.checked = false;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(onToggleSelect).toHaveBeenLastCalledWith(expect.anything(), false);
+  });
+
+  test('setSelected() drives the checkbox without firing the callback', () => {
+    const onToggleSelect = jest.fn();
+    const card = createCitationCard(COMPLETE, { onToggleSelect });
+
+    card.setSelected(true);
+    expect(selectBoxOf(card).checked).toBe(true);
+    card.setSelected(false);
+    expect(selectBoxOf(card).checked).toBe(false);
+    expect(onToggleSelect).not.toHaveBeenCalled();
+  });
+
+  test('setSelected() is safe on a card that has no checkbox', () => {
+    const card = createCitationCard(COMPLETE);
+    expect(() => card.setSelected(true)).not.toThrow();
+  });
+
+  test('update() renames the checkbox with the citation and can remove it', () => {
+    const card = createCitationCard(COMPLETE, { onToggleSelect: jest.fn() });
+
+    card.update({ ...COMPLETE, title: 'A Renamed Source' });
+    expect(selectBoxOf(card).getAttribute('aria-label')).toBe('Select A Renamed Source');
+
+    card.update(COMPLETE, { onToggleSelect: undefined });
+    expect(selectBoxOf(card)).toBeNull();
+  });
+
+  test('destroy() removes the change listener', () => {
+    const onToggleSelect = jest.fn();
+    const card = createCitationCard(COMPLETE, { onToggleSelect });
+    const box = selectBoxOf(card);
+
+    card.destroy();
+    box.checked = true;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+
+    expect(onToggleSelect).not.toHaveBeenCalled();
+  });
+});

@@ -154,6 +154,37 @@ function applyBranding(branding) {
   applyInstitutionTheme(branding);
 }
 
+/**
+ * Copy a bibliography of exactly these citations — alphabetised, with italics and a hanging indent
+ * for rich editors and plain text for bare textareas. The header copies everything on screen and
+ * the selection bar copies the ticked records; both come through here, so a bibliography of a
+ * selection is formatted and announced identically to a bibliography of the whole library.
+ * @param {object} store
+ * @param {Array} citations
+ */
+async function copyBibliographyOf(store, citations) {
+  if (citations.length === 0) {
+    showErrorToast('Nothing to copy yet — save a source first', 3000);
+    return;
+  }
+  const style = store.getState().style;
+  const text = formatBibliography(citations, style);
+  const html = bibliographyDocumentHtml(
+    formatBibliography(citations, style, { html: true }).split('\n\n')
+  );
+  const { ok, rich } = await copyRich({ html, text });
+  if (ok) {
+    showSuccessToast(
+      rich
+        ? `Bibliography copied (${citations.length}) — paste it into your essay, formatting included`
+        : `Bibliography copied (${citations.length}) — paste it into your essay`,
+      3000
+    );
+  } else {
+    showErrorToast('Could not copy the bibliography', 3000);
+  }
+}
+
 /** Build the header (brand + import / export / dedupe), wiring each action to the store.
  * @param {object} store
  * @param {{ name: string|null }} [branding] - resolved institution branding; a `name` renders the
@@ -259,29 +290,9 @@ function buildHeader(store, branding) {
   copyBibBtn.type = 'button';
   copyBibBtn.className = 'assist-cite-btn';
   copyBibBtn.textContent = 'Copy bibliography';
-  attachAccessibleHandler(copyBibBtn, 'Copy bibliography', async () => {
-    const visible = store.getVisibleCitations();
-    if (visible.length === 0) {
-      showErrorToast('Nothing to copy yet — save a source first', 3000);
-      return;
-    }
-    const style = store.getState().style;
-    const text = formatBibliography(visible, style);
-    const html = bibliographyDocumentHtml(
-      formatBibliography(visible, style, { html: true }).split('\n\n')
-    );
-    const { ok, rich } = await copyRich({ html, text });
-    if (ok) {
-      showSuccessToast(
-        rich
-          ? `Bibliography copied (${visible.length}) — paste it into your essay, formatting included`
-          : `Bibliography copied (${visible.length}) — paste it into your essay`,
-        3000
-      );
-    } else {
-      showErrorToast('Could not copy the bibliography', 3000);
-    }
-  });
+  attachAccessibleHandler(copyBibBtn, 'Copy bibliography', () =>
+    copyBibliographyOf(store, store.getVisibleCitations())
+  );
   actions.appendChild(copyBibBtn);
 
   // Add by DOI or link — the rescue path when a page can't be scraped (paywalled article, a DOI
@@ -442,6 +453,10 @@ async function main() {
         await store.update(citation.id, edited);
       }
     },
+    // The selection bar's two clipboard/file actions run the page's own paths: the same
+    // dual-flavour bibliography the header copies, and the same exporter the header's menu uses.
+    onCopyBibliography: chosen => copyBibliographyOf(store, chosen),
+    onExportCitations: (format, chosen) => exportCitations(format, chosen),
     onAssignProject: async (citation, projectId) => {
       // Filing from the card: a source is usually saved while reading, before the student knows
       // which essay it belongs to, so this has to work long after capture and in one step.

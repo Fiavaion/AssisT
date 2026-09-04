@@ -5,7 +5,8 @@
  * Owned by the library-view; the card knows nothing about storage or the store.
  *
  * Public API:
- *   createCitationCard(citation, options) -> { id, el, update(citation, options), destroy() }
+ *   createCitationCard(citation, options) -> { id, el, update(citation, options),
+ *                                               setSelected(bool), destroy() }
  *
  * Design principles:
  *   - All user-derived strings via textContent only — never innerHTML interpolation (XSS).
@@ -158,6 +159,9 @@ let cardSeq = 0;
  * @param {Function} [options.onPurge] - trash only: called with citation when Delete permanently is
  *                                      clicked
  * @param {Array} [options.projects] - the student's collections, used to populate the filing picker
+ * @param {Function} [options.onToggleSelect] - called with (citation, checked) when the student
+ *                                      ticks this card for a bulk action. The checkbox is only drawn
+ *                                      when this is provided, so the trash view has none.
  * @param {Function} [options.onAssignProject] - called with (citation, projectId) when the student
  *                                      files this citation from the card. The picker is only drawn
  *                                      when this is provided; an empty projectId means "unfile".
@@ -166,7 +170,8 @@ let cardSeq = 0;
  *                                      ONLY when AI is available. When absent, no "Analyse with AI"
  *                                      affordance is created (no-stub guarantee — deterministic card
  *                                      works fully with AI off).
- * @returns {{ id: string, el: HTMLLIElement, update: Function, destroy: Function }}
+ * @returns {{ id: string, el: HTMLLIElement, update: Function, setSelected: Function,
+ *             destroy: Function }}
  */
 export function createCitationCard(citation, options = {}) {
   let opts = { style: 'harvard', ...options };
@@ -186,12 +191,55 @@ export function createCitationCard(citation, options = {}) {
   const head = document.createElement('div');
   head.className = 'assist-cite-card__head';
 
+  // Selection checkbox — drawn only when the view wants multi-select (the trash does not). A
+  // checkbox is a form control, so it is bound with the native 'change' event: the mousedown-first
+  // interactive handler calls preventDefault(), which would cancel the tick.
+  const selectBox = document.createElement('input');
+  selectBox.type = 'checkbox';
+  selectBox.className = 'assist-cite-card__select';
+  const selectChangeHandler = () => {
+    if (typeof opts.onToggleSelect === 'function') {
+      opts.onToggleSelect(citationRef.current, selectBox.checked);
+    }
+  };
+  selectBox.addEventListener('change', selectChangeHandler);
+
   const titleEl = document.createElement('h3');
   titleEl.className = 'assist-cite-card__title';
   titleEl.textContent = c.title || '';
   head.appendChild(titleEl);
 
   el.appendChild(head);
+
+  /**
+   * Mount, name, or remove the selection checkbox for the current citation + options. Each box
+   * carries its own citation's title so a screen-reader user moving down the list can tell one
+   * from the next; an untitled record still gets a usable name rather than a bare "Select".
+   */
+  function syncSelect() {
+    if (typeof opts.onToggleSelect !== 'function') {
+      if (selectBox.parentNode) {
+        selectBox.checked = false;
+        selectBox.remove();
+      }
+      return;
+    }
+    if (!selectBox.parentNode) {
+      head.insertBefore(selectBox, titleEl);
+    }
+    selectBox.setAttribute('aria-label', c.title ? `Select ${c.title}` : 'Select this citation');
+  }
+
+  syncSelect();
+
+  /**
+   * Tick or untick this card from the outside (the view owns the selection). Never fires
+   * onToggleSelect — setting `checked` in script does not dispatch a change event.
+   * @param {boolean} selected
+   */
+  function setSelected(selected) {
+    selectBox.checked = !!selected;
+  }
 
   // Meta line
   const metaEl = document.createElement('p');
@@ -673,6 +721,10 @@ export function createCitationCard(citation, options = {}) {
     // Keep the filing picker in step: a collection created elsewhere must appear here, and a
     // citation moved elsewhere must show where it now lives.
     syncCollection();
+
+    // Rename (or remove) the selection checkbox for the citation now on the card. Its ticked state
+    // belongs to the view, which re-applies it through setSelected() after every reconcile.
+    syncSelect();
   }
 
   // ── destroy() ──────────────────────────────────────────────────────────────
@@ -692,6 +744,7 @@ export function createCitationCard(citation, options = {}) {
       analyseCleanup = null;
     }
     collectionSelect.removeEventListener('change', collectionChangeHandler);
+    selectBox.removeEventListener('change', selectChangeHandler);
     el.remove();
   }
 
@@ -701,6 +754,7 @@ export function createCitationCard(citation, options = {}) {
     id: String(c.id || ''),
     el,
     update,
+    setSelected,
     destroy,
   };
 }

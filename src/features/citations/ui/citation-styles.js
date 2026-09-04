@@ -143,6 +143,47 @@ export const CITATION_CSS = `
     border-radius: var(--ac-radius-sm);
     font: inherit;
   }
+  /* "Select all shown" — the head of the multi-select, in the toolbar. */
+  .assist-cite-toolbar__selectall {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  /* Every selection checkbox is a 24px target (SC 2.5.8), toolbar and card alike. */
+  .assist-cite-toolbar__selectall-box,
+  .assist-cite-card__select {
+    width: 24px;
+    height: 24px;
+    margin: 0;
+    flex: 0 0 auto;
+    accent-color: var(--ac-accent);
+  }
+
+  /* ── The selection bar ─────────────────────────────────────────────────── */
+  /* Appears between the toolbar and the list once anything is ticked, and acts on the whole
+     selection. Hidden (not removed) so the live count keeps its place in the DOM. */
+  .assist-cite-selectbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    background: var(--ac-surface-sunken);
+    border: 1px solid var(--ac-border-strong);
+    border-radius: var(--ac-radius);
+  }
+  .assist-cite-selectbar__count {
+    margin: 0;
+    font-weight: 700;
+  }
+  .assist-cite-selectbar__filelabel,
+  .assist-cite-selectbar__exportlabel {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
   .assist-cite-empty {
     padding: 24px;
     text-align: center;
@@ -203,7 +244,9 @@ export const CITATION_CSS = `
   .assist-cite-card__head {
     display: flex;
     align-items: flex-start;
-    justify-content: space-between;
+    /* The selection checkbox leads the head, so the title sits beside it rather than being
+       pushed to the far edge by a space-between. */
+    justify-content: flex-start;
     gap: 10px;
   }
   .assist-cite-card__title {

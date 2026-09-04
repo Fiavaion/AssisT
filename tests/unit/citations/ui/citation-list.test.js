@@ -278,3 +278,45 @@ describe('createCitationList() — edge cases', () => {
     expect(ul.children.length).toBe(1);
   });
 });
+
+// ── Selection ─────────────────────────────────────────────────────────────────
+
+describe('createCitationList() — setSelected()', () => {
+  const boxesOf = list => [...list.el.querySelectorAll('input.assist-cite-card__select')];
+
+  test('ticks only the cards whose ids are in the set', () => {
+    const list = createCitationList({ onToggleSelect: jest.fn() });
+    list.setCitations([A, B, C]);
+
+    list.setSelected(new Set(['a', 'c']));
+
+    expect(boxesOf(list).map(b => b.checked)).toEqual([true, false, true]);
+  });
+
+  test('an empty set clears every tick', () => {
+    const list = createCitationList({ onToggleSelect: jest.fn() });
+    list.setCitations([A, B]);
+    list.setSelected(new Set(['a', 'b']));
+
+    list.setSelected(new Set());
+
+    expect(boxesOf(list).map(b => b.checked)).toEqual([false, false]);
+  });
+
+  test('a card added after the selection was set starts unticked', () => {
+    const list = createCitationList({ onToggleSelect: jest.fn() });
+    list.setCitations([A]);
+    list.setSelected(new Set(['a']));
+
+    list.setCitations([A, B]);
+    list.setSelected(new Set(['a']));
+
+    expect(boxesOf(list).map(b => b.checked)).toEqual([true, false]);
+  });
+
+  test('does not throw when the cards have no checkboxes', () => {
+    const list = createCitationList();
+    list.setCitations([A, B]);
+    expect(() => list.setSelected(new Set(['a']))).not.toThrow();
+  });
+});

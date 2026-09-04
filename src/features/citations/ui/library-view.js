@@ -43,6 +43,12 @@ import { TRASH_RETENTION_DAYS } from '../../../config/citation-messages.js';
  * @param {Function} [options.onAssignProject] - called with (citation, projectId) when a card's
  *                                                collection picker is used; when absent, cards draw
  *                                                no picker
+ * @param {Function} [options.onCopyBibliography] - called with the selected citations when the
+ *                                                selection bar's "Copy bibliography" is used; the
+ *                                                button is only drawn when this is provided
+ * @param {Function} [options.onExportCitations] - called with (format, citations) when a format is
+ *                                                chosen for the selection; the menu is only drawn
+ *                                                when this is provided
  * @param {Object} [options.sentinel]           - AI Claim Sentinel orchestrator (createCitationSentinel()).
  *                                                Injected ONLY when AI is enabled; when absent, cards
  *                                                render no sentinel badge (no-stub guarantee, AI off).
@@ -60,6 +66,8 @@ export function createLibraryView(options = {}) {
     onCopyInText,
     onCopyQuote,
     onAssignProject,
+    onCopyBibliography,
+    onExportCitations,
     sentinel,
     analyser,
   } = options;
@@ -149,10 +157,38 @@ export function createLibraryView(options = {}) {
   sortLabel.appendChild(sortText);
   sortLabel.appendChild(sortSelect);
 
+  // "Select all shown" — the head of the multi-select. It reflects what is on screen: ticked when
+  // every visible citation is selected, indeterminate when only some are, so it never claims to
+  // have selected citations hidden behind a search.
+  const selectAllLabel = document.createElement('label');
+  selectAllLabel.className = 'assist-cite-toolbar__selectall';
+  const selectAllBox = document.createElement('input');
+  selectAllBox.type = 'checkbox';
+  selectAllBox.className = 'assist-cite-toolbar__selectall-box';
+  const selectAllText = document.createElement('span');
+  selectAllText.textContent = 'Select all shown';
+  // A checkbox is bound with the native 'change' event — the mousedown-first interactive handler
+  // calls preventDefault(), which would cancel the tick.
+  const selectAllHandler = () => {
+    if (selectAllBox.checked) {
+      for (const citation of visibleNow) {
+        selectedIds.add(String(citation.id));
+      }
+    } else {
+      selectedIds.clear();
+    }
+    list.setSelected(selectedIds);
+    syncSelectionUi();
+  };
+  selectAllBox.addEventListener('change', selectAllHandler);
+  selectAllLabel.appendChild(selectAllBox);
+  selectAllLabel.appendChild(selectAllText);
+
   toolbar.appendChild(searchInput);
   toolbar.appendChild(newBtn);
   toolbar.appendChild(sortLabel);
   toolbar.appendChild(switcher.el);
+  toolbar.appendChild(selectAllLabel);
 
   el.appendChild(toolbar);
 
@@ -249,6 +285,7 @@ export function createLibraryView(options = {}) {
     onCopyQuote: typeof onCopyQuote === 'function' ? onCopyQuote : undefined,
     onEdit: typeof onEditCitation === 'function' ? onEditCitation : undefined,
     onAssignProject: typeof onAssignProject === 'function' ? onAssignProject : undefined,
+    onToggleSelect: toggleSelected,
     onRemove: c => removeWithUndo(c),
     onRestore: undefined,
     onPurge: undefined,
@@ -268,6 +305,7 @@ export function createLibraryView(options = {}) {
     onCopyQuote: undefined,
     onEdit: undefined,
     onAssignProject: undefined,
+    onToggleSelect: undefined,
     onRemove: undefined,
     onRestore: c => restoreFromTrash(c),
     onPurge: c => purgeWithConfirm(c),
@@ -378,6 +416,261 @@ export function createLibraryView(options = {}) {
     });
   }
 
+  // ── Multi-select ──────────────────────────────────────────────────────────
+  // Filing, clearing and exporting one card at a time is what sends students back to Zotero, so
+  // the library selects in batches. The selection is VIEW state: never persisted, never handed to
+  // the store, and never holding a citation the student cannot currently see.
+
+  /** Ids (as strings) of the ticked citations. @type {Set<string>} */
+  const selectedIds = new Set();
+
+  /** The citations on screen, in display order — the universe the selection lives in. */
+  let visibleNow = [];
+
+  /** What the selection was made under; a different search or collection invalidates it. */
+  let selectionFilter = store.getState().filter;
+  let selectionProjectId = store.getState().activeProjectId;
+
+  const selectionBar = document.createElement('div');
+  selectionBar.className = 'assist-cite-selectbar';
+  selectionBar.setAttribute('role', 'toolbar');
+  selectionBar.setAttribute('aria-label', 'Actions for the citations you have selected');
+  selectionBar.hidden = true;
+
+  const selectionCount = document.createElement('p');
+  selectionCount.className = 'assist-cite-selectbar__count';
+  selectionCount.setAttribute('aria-live', 'polite');
+  selectionBar.appendChild(selectionCount);
+
+  /** "3 citations" / "1 citation" — the same phrasing in every batch message. */
+  function countPhrase(n) {
+    return `${n} citation${n === 1 ? '' : 's'}`;
+  }
+
+  /** The selected citations, in the order they appear on screen. */
+  function selectedCitations() {
+    return visibleNow.filter(citation => selectedIds.has(String(citation.id)));
+  }
+
+  /** Called by each card's checkbox. The card already shows the new state — only the bar follows. */
+  function toggleSelected(citation, checked) {
+    const id = String(citation.id);
+    if (checked) {
+      selectedIds.add(id);
+    } else {
+      selectedIds.delete(id);
+    }
+    syncSelectionUi();
+  }
+
+  /** Drop the whole selection and untick every card. */
+  function clearSelection() {
+    if (selectedIds.size === 0) {
+      return;
+    }
+    selectedIds.clear();
+    list.setSelected(selectedIds);
+    syncSelectionUi();
+  }
+
+  /**
+   * Reflect the selection in the toolbar checkbox and the bar. The bar is unhidden BEFORE the count
+   * is written: a live region whose text changes while it is display:none announces nothing, so
+   * this order is what makes the count reach a screen reader as the bar appears.
+   */
+  function syncSelectionUi() {
+    const total = visibleNow.length;
+    const chosen = selectedIds.size;
+    selectAllLabel.hidden = total === 0;
+    selectAllBox.checked = chosen > 0 && chosen === total;
+    selectAllBox.indeterminate = chosen > 0 && chosen < total;
+    selectionBar.hidden = chosen === 0;
+    selectionCount.textContent = chosen === 0 ? '' : `${chosen} selected`;
+  }
+
+  // File the selection into a collection — the reason multi-select exists: twenty stray captures
+  // land in the right essay in one move. One store call for the lot, so the list redraws once.
+  let fileSelect = null;
+  let fileSelectHandler = null;
+  if (typeof onAssignProject === 'function') {
+    const fileLabel = document.createElement('label');
+    fileLabel.className = 'assist-cite-selectbar__filelabel';
+    const fileText = document.createElement('span');
+    fileText.textContent = 'File into';
+    fileSelect = document.createElement('select');
+    fileSelect.className = 'assist-cite-btn assist-cite-selectbar__file';
+    // Contains the visible label text, so the visible name is part of the accessible name (SC 2.5.3).
+    fileSelect.setAttribute('aria-label', 'File into collection');
+    fileSelectHandler = () => {
+      const projectId = fileSelect.value;
+      fileSelect.value = '';
+      if (projectId) {
+        fileSelectionInto(projectId);
+      }
+    };
+    fileSelect.addEventListener('change', fileSelectHandler);
+    fileLabel.appendChild(fileText);
+    fileLabel.appendChild(fileSelect);
+    selectionBar.appendChild(fileLabel);
+  }
+
+  let copyBibCleanup = null;
+  if (typeof onCopyBibliography === 'function') {
+    const copyBibBtn = document.createElement('button');
+    copyBibBtn.type = 'button';
+    copyBibBtn.className = 'assist-cite-btn';
+    copyBibBtn.textContent = 'Copy bibliography';
+    copyBibCleanup = attachAccessibleHandler(copyBibBtn, 'Copy bibliography', () => {
+      const chosen = selectedCitations();
+      if (chosen.length > 0) {
+        onCopyBibliography(chosen);
+      }
+    });
+    selectionBar.appendChild(copyBibBtn);
+  }
+
+  let exportSelect = null;
+  let exportSelectHandler = null;
+  if (typeof onExportCitations === 'function') {
+    const exportLabel = document.createElement('label');
+    exportLabel.className = 'assist-cite-selectbar__exportlabel';
+    const exportText = document.createElement('span');
+    exportText.textContent = 'Export as';
+    exportSelect = document.createElement('select');
+    exportSelect.className = 'assist-cite-btn assist-cite-selectbar__export';
+    exportSelect.setAttribute('aria-label', 'Export as');
+    for (const [value, label] of [
+      ['', 'Choose format…'],
+      ['bibtex', 'BibTeX (.bib)'],
+      ['ris', 'RIS (.ris)'],
+      ['csl', 'CSL-JSON (.json)'],
+      ['csv', 'CSV (.csv)'],
+      ['json', 'AssisT JSON (.json)'],
+    ]) {
+      const opt = document.createElement('option');
+      opt.value = value;
+      opt.textContent = label;
+      exportSelect.appendChild(opt);
+    }
+    exportSelectHandler = () => {
+      const format = exportSelect.value;
+      exportSelect.value = '';
+      const chosen = selectedCitations();
+      if (format && chosen.length > 0) {
+        onExportCitations(format, chosen);
+      }
+    };
+    exportSelect.addEventListener('change', exportSelectHandler);
+    exportLabel.appendChild(exportText);
+    exportLabel.appendChild(exportSelect);
+    selectionBar.appendChild(exportLabel);
+  }
+
+  const removeSelectedBtn = document.createElement('button');
+  removeSelectedBtn.type = 'button';
+  removeSelectedBtn.className = 'assist-cite-btn assist-cite-btn--ghost';
+  removeSelectedBtn.textContent = 'Remove';
+  const removeSelectedCleanup = attachAccessibleHandler(removeSelectedBtn, 'Remove', () =>
+    removeSelection()
+  );
+  selectionBar.appendChild(removeSelectedBtn);
+
+  // Escape is the way out of a selection — the same key that closes every other transient state
+  // in the extension, and the one a student reaches for when a bar appears unexpectedly.
+  const selectionKeydownHandler = event => {
+    if (event.key === 'Escape') {
+      clearSelection();
+    }
+  };
+  el.addEventListener('keydown', selectionKeydownHandler);
+
+  /** Keep the bar's collection menu in step with the collections the student actually has. */
+  function syncFileOptions(projects) {
+    if (!fileSelect) {
+      return;
+    }
+    const wanted = [{ value: '', label: 'Choose a collection…' }].concat(
+      (Array.isArray(projects) ? projects : []).map(project => ({
+        value: String(project.id),
+        label: String(project.name),
+      }))
+    );
+    const same =
+      fileSelect.options.length === wanted.length &&
+      wanted.every(
+        (option, i) =>
+          fileSelect.options[i].value === option.value &&
+          fileSelect.options[i].textContent === option.label
+      );
+    if (same) {
+      return;
+    }
+    fileSelect.replaceChildren();
+    for (const { value, label } of wanted) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      fileSelect.appendChild(option);
+    }
+  }
+
+  /**
+   * File every selected citation into one collection. The store refiles the batch and refreshes
+   * once, so the list redraws a single time however many were selected.
+   * @param {string} projectId
+   */
+  async function fileSelectionInto(projectId) {
+    const chosen = selectedCitations();
+    if (chosen.length === 0) {
+      return;
+    }
+    await store.refileCitations(
+      chosen.map(citation => citation.id),
+      projectId
+    );
+    const project = (store.getState().projects || []).find(p => String(p.id) === String(projectId));
+    showInfoTray({
+      message: project
+        ? `Filed ${countPhrase(chosen.length)} in “${project.name}”`
+        : `Filed ${countPhrase(chosen.length)}`,
+      duration: 3000,
+    });
+  }
+
+  /**
+   * Remove every selected citation. Each one is a soft delete into the trash, exactly as the card's
+   * own Remove is — but the student pressed one button, so they get ONE tray whose Undo brings the
+   * whole batch back. (The tray is the fast path; the trash is the safety net for all 30 days.)
+   */
+  async function removeSelection() {
+    const chosen = selectedCitations();
+    if (chosen.length === 0) {
+      return;
+    }
+    const ids = chosen.map(citation => citation.id);
+    // A destroyed card takes the focus with it, and the bar goes when the selection empties —
+    // either way focus must not be dropped on <body>, which loses a keyboard user their place.
+    // relocateFocusFromCard is no help here: the neighbouring card may be in the batch too.
+    const focusWasInView = el.contains(document.activeElement);
+    for (const id of ids) {
+      await store.remove(id);
+    }
+    if (focusWasInView && !el.contains(document.activeElement)) {
+      searchInput.focus();
+    }
+    showInfoTray({
+      message: `Removed ${countPhrase(ids.length)}`,
+      actionLabel: 'Undo',
+      onAction: async () => {
+        for (const id of ids) {
+          await store.restore(id);
+        }
+      },
+      duration: 8000,
+    });
+  }
+
+  el.appendChild(selectionBar);
   el.appendChild(list.el);
 
   // ── Render function (called by the subscription and once at construction) ─
@@ -401,6 +694,11 @@ export function createLibraryView(options = {}) {
     trashPanel.hidden = !inTrash;
 
     if (inTrash) {
+      // Nothing on its way out is selectable: the trash cards carry no checkbox, so a selection
+      // made in the library must not survive the switch.
+      selectedIds.clear();
+      visibleNow = [];
+      syncSelectionUi();
       const trashed = snapshot.trashed || [];
       emptyTrashBtn.disabled = trashed.length === 0;
       list.setCitations(trashed, {
@@ -414,7 +712,28 @@ export function createLibraryView(options = {}) {
       return;
     }
 
+    // A different search or collection means a different set on screen, so a selection made under
+    // the old one no longer means what the student intended. Sorting and restyling change neither.
+    if (
+      snapshot.filter !== selectionFilter ||
+      String(snapshot.activeProjectId) !== String(selectionProjectId)
+    ) {
+      selectedIds.clear();
+    }
+    selectionFilter = snapshot.filter;
+    selectionProjectId = snapshot.activeProjectId;
+
     const visible = sortCitations(store.getVisibleCitations());
+    visibleNow = visible;
+
+    // Drop anything that has left the list — removed, filed elsewhere, edited out of the filter.
+    // The count must never claim more than the student can see.
+    const onScreen = new Set(visible.map(citation => String(citation.id)));
+    for (const id of [...selectedIds]) {
+      if (!onScreen.has(id)) {
+        selectedIds.delete(id);
+      }
+    }
 
     // Update the diffed list and forward the current style so card references reformat. The empty
     // message is search-aware: "no matches" while filtering must never read as "library is empty".
@@ -427,6 +746,12 @@ export function createLibraryView(options = {}) {
         ? `No matches for “${snapshot.filter}”. Clear the search to see all your citations.`
         : 'No saved citations yet. Capture a source to get started.',
     });
+
+    // Re-apply the selection: the list may have created fresh cards for citations that were
+    // already ticked, and a card's checkbox only knows what it is told.
+    list.setSelected(selectedIds);
+    syncFileOptions(snapshot.projects);
+    syncSelectionUi();
 
     // Keep the radiogroup in sync when style changed outside this view (programmatic,
     // does NOT fire onChange — no feedback loop).
@@ -464,6 +789,18 @@ export function createLibraryView(options = {}) {
     searchInput.removeEventListener('focus', searchFocusHandler);
     searchInput.removeEventListener('blur', searchBlurHandler);
     sortSelect.removeEventListener('change', sortHandler);
+    selectAllBox.removeEventListener('change', selectAllHandler);
+    el.removeEventListener('keydown', selectionKeydownHandler);
+    if (fileSelect) {
+      fileSelect.removeEventListener('change', fileSelectHandler);
+    }
+    if (exportSelect) {
+      exportSelect.removeEventListener('change', exportSelectHandler);
+    }
+    if (copyBibCleanup) {
+      copyBibCleanup();
+    }
+    removeSelectedCleanup();
     newBtnCleanup();
     backBtnCleanup();
     emptyTrashCleanup();

@@ -13,6 +13,11 @@
  */
 
 import { createLibraryView } from '../../../../src/features/citations/ui/library-view.js';
+import { showInfoTray } from '../../../../src/utils/action-tray.js';
+
+// The undo tray is asserted on directly (one tray per batch, carrying the undo), so it is mocked
+// rather than mounted into document.body with its own timers.
+jest.mock('../../../../src/utils/action-tray.js', () => ({ showInfoTray: jest.fn() }));
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -150,7 +155,10 @@ describe('createLibraryView() — structure', () => {
   });
 
   test('renders one card per visible citation on initial mount', () => {
-    const store = makeFakeStore({ citations: [CITE_A, CITE_B], visibleCitations: [CITE_A, CITE_B] });
+    const store = makeFakeStore({
+      citations: [CITE_A, CITE_B],
+      visibleCitations: [CITE_A, CITE_B],
+    });
     const { el } = createLibraryView({ store });
 
     const cards = el.querySelectorAll('.assist-cite-card');
@@ -200,7 +208,9 @@ describe('createLibraryView() — card callbacks', () => {
     const store = makeFakeStore({ citations: [CITE_A], visibleCitations: [CITE_A] });
     const { el } = createLibraryView({ store, onInsertCitation });
 
-    const insertBtn = el.querySelector('.assist-cite-card__actions button.assist-cite-btn--primary');
+    const insertBtn = el.querySelector(
+      '.assist-cite-card__actions button.assist-cite-btn--primary'
+    );
     expect(insertBtn).not.toBeNull();
     mousedown(insertBtn);
 
@@ -233,7 +243,10 @@ describe('createLibraryView() — subscription / re-render', () => {
   });
 
   test('when the store emits a filtered-down list, the rendered card count updates', () => {
-    const store = makeFakeStore({ citations: [CITE_A, CITE_B, CITE_C], visibleCitations: [CITE_A, CITE_B, CITE_C] });
+    const store = makeFakeStore({
+      citations: [CITE_A, CITE_B, CITE_C],
+      visibleCitations: [CITE_A, CITE_B, CITE_C],
+    });
     const { el } = createLibraryView({ store });
 
     expect(el.querySelectorAll('.assist-cite-card').length).toBe(3);
@@ -246,7 +259,10 @@ describe('createLibraryView() — subscription / re-render', () => {
   });
 
   test('surviving card node identity is preserved across a filter update', () => {
-    const store = makeFakeStore({ citations: [CITE_A, CITE_B], visibleCitations: [CITE_A, CITE_B] });
+    const store = makeFakeStore({
+      citations: [CITE_A, CITE_B],
+      visibleCitations: [CITE_A, CITE_B],
+    });
     const { el } = createLibraryView({ store });
 
     const cards = el.querySelectorAll('.assist-cite-card');
@@ -360,7 +376,10 @@ describe('createLibraryView() — AI Claim Sentinel wiring', () => {
 
   test('forwards options.sentinel to each card: verify is called once per visible citation', () => {
     const sentinel = fakeSentinel();
-    const store = makeFakeStore({ citations: [CITE_A, CITE_B], visibleCitations: [CITE_A, CITE_B] });
+    const store = makeFakeStore({
+      citations: [CITE_A, CITE_B],
+      visibleCitations: [CITE_A, CITE_B],
+    });
 
     createLibraryView({ store, sentinel });
 
@@ -386,7 +405,10 @@ describe('createLibraryView() — AI Claim Sentinel wiring', () => {
 
   test('forwards options.analyser to cards: an "Analyse with AI" button appears on each card', () => {
     const analyser = { analyse: jest.fn(() => Promise.resolve({ available: true })) };
-    const store = makeFakeStore({ citations: [CITE_A, CITE_B], visibleCitations: [CITE_A, CITE_B] });
+    const store = makeFakeStore({
+      citations: [CITE_A, CITE_B],
+      visibleCitations: [CITE_A, CITE_B],
+    });
 
     const { el } = createLibraryView({ store, analyser });
 
@@ -605,5 +627,316 @@ describe('createLibraryView() — the trash', () => {
     const empty = el.querySelector('.assist-cite-empty');
     expect(empty.hidden).toBe(false);
     expect(empty.textContent).toContain('Recently removed');
+  });
+});
+
+// ── Multi-select ──────────────────────────────────────────────────────────────
+
+describe('createLibraryView() — multi-select', () => {
+  /** A fake store carrying everything the selection bar touches. */
+  function makeSelectionStore({
+    citations = [CITE_A, CITE_B, CITE_C],
+    projects = [{ id: 'p1', name: 'Essay one' }],
+    view = 'library',
+  } = {}) {
+    let _subscriber = null;
+    let _visible = citations;
+    const _state = {
+      citations,
+      projects,
+      trashed: [],
+      filter: '',
+      activeProjectId: null,
+      style: 'harvard',
+      loading: false,
+      view,
+    };
+    function _emit() {
+      if (_subscriber) {
+        _subscriber({ ..._state, citations: [..._state.citations] });
+      }
+    }
+    const store = {
+      subscribe: jest.fn(fn => {
+        _subscriber = fn;
+        return () => {
+          _subscriber = null;
+        };
+      }),
+      getState: jest.fn(() => ({ ..._state })),
+      getVisibleCitations: jest.fn(() => [..._visible]),
+      setFilter: jest.fn(query => {
+        _state.filter = String(query || '');
+        _visible = _state.citations.filter(c =>
+          c.title.toLowerCase().includes(_state.filter.toLowerCase())
+        );
+        _emit();
+      }),
+      setActiveProject: jest.fn(id => {
+        _state.activeProjectId = id;
+        _emit();
+      }),
+      setStyle: jest.fn(id => {
+        _state.style = id;
+        _emit();
+      }),
+      setView: jest.fn(next => {
+        _state.view = next;
+        _emit();
+      }),
+      remove: jest.fn(id => {
+        _state.citations = _state.citations.filter(c => c.id !== id);
+        _visible = _visible.filter(c => c.id !== id);
+        _emit();
+        return Promise.resolve();
+      }),
+      restore: jest.fn(() => Promise.resolve()),
+      refileCitations: jest.fn(() => Promise.resolve()),
+      _emit,
+    };
+    return store;
+  }
+
+  const boxesOf = el => [...el.querySelectorAll('input.assist-cite-card__select')];
+  const barOf = el => el.querySelector('.assist-cite-selectbar');
+  const selectAllOf = el => el.querySelector('input.assist-cite-toolbar__selectall-box');
+  const barButton = (el, label) =>
+    [...barOf(el).querySelectorAll('button')].find(b => b.textContent === label);
+
+  function tick(box, checked = true) {
+    box.checked = checked;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function mountedView(options = {}) {
+    const store = options.store || makeSelectionStore();
+    const view = createLibraryView({
+      store,
+      onAssignProject: jest.fn(),
+      ...options,
+    });
+    document.body.appendChild(view.el);
+    return { store, view, el: view.el };
+  }
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  /** Let the awaited store calls inside a batch action settle. */
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  test('every library card carries a checkbox named after its citation', () => {
+    const { el } = mountedView();
+    expect(boxesOf(el).map(b => b.getAttribute('aria-label'))).toEqual([
+      'Select Alpha Source',
+      'Select Beta Source',
+      'Select Gamma Source',
+    ]);
+  });
+
+  test('the selection bar is hidden until something is selected', () => {
+    const { el } = mountedView();
+    const bar = barOf(el);
+    expect(bar).not.toBeNull();
+    expect(bar.hidden).toBe(true);
+    expect(bar.getAttribute('role')).toBe('toolbar');
+  });
+
+  test('selecting a card reveals the bar with a live count', () => {
+    const { el } = mountedView();
+
+    tick(boxesOf(el)[0]);
+
+    const bar = barOf(el);
+    expect(bar.hidden).toBe(false);
+    const count = bar.querySelector('.assist-cite-selectbar__count');
+    expect(count.getAttribute('aria-live')).toBe('polite');
+    expect(count.textContent).toBe('1 selected');
+
+    tick(boxesOf(el)[1]);
+    expect(bar.querySelector('.assist-cite-selectbar__count').textContent).toBe('2 selected');
+  });
+
+  test('the bar does not steal focus when it appears', () => {
+    const { el } = mountedView();
+    const box = boxesOf(el)[0];
+    box.focus();
+
+    tick(box);
+
+    expect(document.activeElement).toBe(box);
+  });
+
+  test('Select all shown selects every visible citation', () => {
+    const { el } = mountedView();
+
+    tick(selectAllOf(el));
+
+    expect(boxesOf(el).every(b => b.checked)).toBe(true);
+    expect(barOf(el).querySelector('.assist-cite-selectbar__count').textContent).toBe('3 selected');
+  });
+
+  test('Select all shown unticks everything when it is cleared', () => {
+    const { el } = mountedView();
+    tick(selectAllOf(el));
+
+    tick(selectAllOf(el), false);
+
+    expect(boxesOf(el).some(b => b.checked)).toBe(false);
+    expect(barOf(el).hidden).toBe(true);
+  });
+
+  test('Select all shown is indeterminate when only some are selected', () => {
+    const { el } = mountedView();
+
+    tick(boxesOf(el)[0]);
+    expect(selectAllOf(el).indeterminate).toBe(true);
+    expect(selectAllOf(el).checked).toBe(false);
+
+    tick(boxesOf(el)[1]);
+    tick(boxesOf(el)[2]);
+    expect(selectAllOf(el).indeterminate).toBe(false);
+    expect(selectAllOf(el).checked).toBe(true);
+  });
+
+  test('Escape clears the selection', () => {
+    const { el } = mountedView();
+    tick(boxesOf(el)[0]);
+
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    expect(barOf(el).hidden).toBe(true);
+    expect(boxesOf(el).some(b => b.checked)).toBe(false);
+  });
+
+  test('Remove soft-deletes each selected record and shows ONE undo tray', async () => {
+    const { el, store } = mountedView();
+    tick(boxesOf(el)[0]);
+    tick(boxesOf(el)[1]);
+
+    mousedown(barButton(el, 'Remove'));
+    await settle();
+
+    expect(store.remove).toHaveBeenCalledTimes(2);
+    expect(store.remove).toHaveBeenNthCalledWith(1, 'a');
+    expect(store.remove).toHaveBeenNthCalledWith(2, 'b');
+    expect(showInfoTray).toHaveBeenCalledTimes(1);
+    expect(showInfoTray.mock.calls[0][0].message).toBe('Removed 2 citations');
+  });
+
+  test('the batch undo restores every removed citation', async () => {
+    const { el, store } = mountedView();
+    tick(boxesOf(el)[0]);
+    tick(boxesOf(el)[1]);
+
+    mousedown(barButton(el, 'Remove'));
+    await settle();
+
+    await showInfoTray.mock.calls[0][0].onAction();
+
+    expect(store.restore).toHaveBeenCalledTimes(2);
+    expect(store.restore.mock.calls.map(c => c[0])).toEqual(['a', 'b']);
+  });
+
+  test('the selection empties itself once its citations are gone', async () => {
+    const { el } = mountedView();
+    tick(boxesOf(el)[0]);
+
+    mousedown(barButton(el, 'Remove'));
+    await settle();
+
+    expect(barOf(el).hidden).toBe(true);
+  });
+
+  test('files the whole selection into a collection in one store call', async () => {
+    const { el, store } = mountedView();
+    tick(boxesOf(el)[0]);
+    tick(boxesOf(el)[2]);
+
+    const filePicker = el.querySelector('select.assist-cite-selectbar__file');
+    expect([...filePicker.options].map(o => o.textContent)).toContain('Essay one');
+    filePicker.value = 'p1';
+    filePicker.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+
+    expect(store.refileCitations).toHaveBeenCalledTimes(1);
+    expect(store.refileCitations).toHaveBeenCalledWith(['a', 'c'], 'p1');
+  });
+
+  test('copies a bibliography of the selection only', () => {
+    const onCopyBibliography = jest.fn();
+    const { el } = mountedView({ onCopyBibliography });
+    tick(boxesOf(el)[1]);
+
+    mousedown(barButton(el, 'Copy bibliography'));
+
+    expect(onCopyBibliography).toHaveBeenCalledTimes(1);
+    expect(onCopyBibliography.mock.calls[0][0].map(c => c.id)).toEqual(['b']);
+  });
+
+  test('exports the selection in the chosen format and resets the menu', () => {
+    const onExportCitations = jest.fn();
+    const { el } = mountedView({ onExportCitations });
+    tick(boxesOf(el)[0]);
+
+    const exportPicker = el.querySelector('select.assist-cite-selectbar__export');
+    exportPicker.value = 'ris';
+    exportPicker.dispatchEvent(new Event('change', { bubbles: true }));
+
+    expect(onExportCitations).toHaveBeenCalledWith('ris', [expect.objectContaining({ id: 'a' })]);
+    expect(exportPicker.value).toBe('');
+  });
+
+  test('offers no copy or export control when the page provides no handler', () => {
+    const { el } = mountedView();
+    expect(el.querySelector('select.assist-cite-selectbar__export')).toBeNull();
+    tick(boxesOf(el)[0]);
+    expect(barButton(el, 'Copy bibliography')).toBeUndefined();
+  });
+
+  test('the selection survives a style switch and a re-sort', () => {
+    const { el, store } = mountedView();
+    tick(boxesOf(el)[0]);
+
+    store.setStyle('apa');
+    expect(barOf(el).querySelector('.assist-cite-selectbar__count').textContent).toBe('1 selected');
+
+    const sort = el.querySelector('.assist-cite-toolbar__sort select');
+    sort.value = 'title';
+    sort.dispatchEvent(new Event('change', { bubbles: true }));
+
+    expect(barOf(el).querySelector('.assist-cite-selectbar__count').textContent).toBe('1 selected');
+    expect(boxesOf(el).filter(b => b.checked)).toHaveLength(1);
+  });
+
+  test('a search clears the selection', () => {
+    const { el, store } = mountedView();
+    tick(boxesOf(el)[0]);
+
+    store.setFilter('Alpha');
+
+    expect(barOf(el).hidden).toBe(true);
+    expect(boxesOf(el).some(b => b.checked)).toBe(false);
+  });
+
+  test('changing the collection filter clears the selection', () => {
+    const { el, store } = mountedView();
+    tick(boxesOf(el)[0]);
+
+    store.setActiveProject('p1');
+
+    expect(barOf(el).hidden).toBe(true);
+  });
+
+  test('the trash offers no selection at all', () => {
+    const { el, store } = mountedView();
+    tick(boxesOf(el)[0]);
+
+    store.setView('trash');
+
+    expect(boxesOf(el)).toHaveLength(0);
+    expect(barOf(el).hidden).toBe(true);
+    expect(el.querySelector('.assist-cite-toolbar').hidden).toBe(true);
   });
 });

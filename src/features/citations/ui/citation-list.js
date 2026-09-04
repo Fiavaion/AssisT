@@ -6,7 +6,8 @@
  * no full rebuild, no innerHTML stomping, no focus or scroll destruction.
  *
  * Public API:
- *   createCitationList(options) -> { el, setCitations(citations, options), destroy() }
+ *   createCitationList(options) -> { el, setCitations(citations, options),
+ *                                    setSelected(idSet), destroy() }
  *
  * Design principles:
  *   - Reconcile is keyed by String(citation.id); citations without an id fall back
@@ -62,7 +63,8 @@ function keyFor(citation, index) {
  * @param {Function} [options.onEdit]           - passed to each card
  * @param {Function} [options.onRemove]         - passed to each card
  * @param {string} [options.emptyMessage]       - text shown when list is empty
- * @returns {{ el: HTMLDivElement, setCitations: Function, destroy: Function }}
+ * @returns {{ el: HTMLDivElement, setCitations: Function, setSelected: Function,
+ *             destroy: Function }}
  */
 export function createCitationList(options = {}) {
   /** Live options — merged in place on each setCitations call. */
@@ -165,6 +167,21 @@ export function createCitationList(options = {}) {
     emptyEl.hidden = !isEmpty;
   }
 
+  // ── setSelected ────────────────────────────────────────────────────────────
+
+  /**
+   * Apply the view's selection to the cards on screen. The selection belongs to the view, not to
+   * the cards: this is the one path that ticks them, so a card created by a later reconcile is
+   * given its state by the next call rather than remembering one of its own.
+   *
+   * @param {Set<string>} selectedIds - citation ids (as strings) that are currently selected
+   */
+  function setSelected(selectedIds) {
+    for (const [key, card] of cards) {
+      card.setSelected(selectedIds.has(key));
+    }
+  }
+
   // ── destroy ────────────────────────────────────────────────────────────────
 
   /**
@@ -184,6 +201,7 @@ export function createCitationList(options = {}) {
     /** Wrapper <div> containing the <ul> and the empty-state <div>. */
     el: wrapper,
     setCitations,
+    setSelected,
     destroy,
   };
 }
