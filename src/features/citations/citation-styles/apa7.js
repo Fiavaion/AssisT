@@ -17,22 +17,24 @@ import {
   dateParts,
   parseAuthor,
   initials,
+  withSuffix,
   safe,
   isHttpUrl,
   formatLocator,
 } from './shared.js';
 
 /**
- * Family + spaced initials, APA 7 style: "Smith, J. M." (single token kept verbatim).
+ * Family + spaced initials, APA 7 style: "Smith, J. M." (single token kept verbatim,
+ * a generational suffix trailing the initials: "King, M. L., Jr.").
  * @param {string} raw
  * @returns {string}
  */
 function authorName(raw) {
-  const { family, given } = parseAuthor(raw);
+  const { family, given, suffix } = parseAuthor(raw);
   if (!family) {
     return '';
   }
-  return given ? `${family}, ${initials(given, { spaced: true })}` : family;
+  return withSuffix(given ? `${family}, ${initials(given, { spaced: true })}` : family, suffix);
 }
 
 /**
@@ -157,11 +159,13 @@ function book(c, html) {
  * @returns {string}
  */
 function editorName(raw) {
-  const { family, given } = parseAuthor(raw);
+  const { family, given, suffix } = parseAuthor(raw);
   if (!family) {
     return '';
   }
-  return given ? `${initials(given, { spaced: true })} ${family}` : family;
+  return withSuffix(given ? `${initials(given, { spaced: true })} ${family}` : family, suffix, {
+    natural: true,
+  });
 }
 
 /**
@@ -214,8 +218,10 @@ function chapter(c, html) {
 }
 
 /**
- * Thesis or dissertation (APA 7 §10.6):
- * Author, A. A. (Year). Title [Doctoral dissertation, Institution].
+ * Thesis or dissertation (APA 7 §10.6). A thesis a reader can reach is the PUBLISHED form —
+ * "[Doctoral dissertation, Institution]. Repository. URL" — and one with no link is the
+ * unpublished form, where the descriptor says so and the institution follows the brackets:
+ * "[Unpublished doctoral dissertation]. Institution."
  */
 function thesis(c, html) {
   const ex = c.extra || {};
@@ -229,8 +235,24 @@ function thesis(c, html) {
     descriptor = safe(ex.thesisType) || 'Thesis';
   }
   const institution = safe(ex.institution) || safe(c.publisher);
+  let link = '';
+  if (c.doi) {
+    link = doiUrl(c.doi);
+  } else if (isHttpUrl(c.url)) {
+    link = safe(c.url);
+  }
+  const head = `${formatAuthors(c.authors)} (${getYear(c)}). ${italic(c.title, html)}`;
+
+  if (!link) {
+    // "Unpublished doctoral dissertation" — the descriptor keeps its own wording, lower-cased
+    // after "Unpublished" as APA sets it.
+    const unpublished = `Unpublished ${descriptor.charAt(0).toLowerCase()}${descriptor.slice(1)}`;
+    return institution ? `${head} [${unpublished}]. ${institution}.` : `${head} [${unpublished}].`;
+  }
+
   const bracket = institution ? `${descriptor}, ${institution}` : descriptor;
-  return `${formatAuthors(c.authors)} (${getYear(c)}). ${italic(c.title, html)} [${bracket}].`;
+  const repository = safe(ex.repository) ? ` ${safe(ex.repository)}.` : '';
+  return `${head} [${bracket}].${repository} ${link}`;
 }
 
 function journal(c, html) {
@@ -264,7 +286,10 @@ function newspaper(c, html) {
   const paper = safe(c.siteName) || 'Newspaper name unknown';
   const md = monthDay(c.publicationDate);
   const dateSuffix = md ? `, ${md}` : '';
-  let ref = `${authors} (${year}${dateSuffix}). ${safe(c.title)}. ${italic(paper, html)}.`;
+  // A print edition carries a page number; APA sets it after the newspaper's own title.
+  const pages = formatLocator(c.extra && c.extra.pages, { pageLabels: true });
+  const pageSuffix = pages ? `, ${pages}` : '';
+  let ref = `${authors} (${year}${dateSuffix}). ${safe(c.title)}. ${italic(paper, html)}${pageSuffix}.`;
   if (isHttpUrl(c.url)) {
     ref += ` ${safe(c.url)}`;
   }

@@ -149,7 +149,7 @@ describe('thesis — reference list', () => {
   });
   test('APA 7', () => {
     expect(formatReference(thesisFixture, 'apa7')).toBe(
-      'Nolan, A. (2022). Tactile interfaces for dyslexic readers [Doctoral dissertation, National College of Art and Design].'
+      'Nolan, A. (2022). Tactile interfaces for dyslexic readers [Unpublished doctoral dissertation]. National College of Art and Design.'
     );
   });
   test('MLA 9', () => {
@@ -175,7 +175,9 @@ describe('thesis — degree wording follows the recorded degree', () => {
     );
   });
   test('APA 7 uses its own descriptor', () => {
-    expect(formatReference(masters, 'apa7')).toContain("[Master's thesis, University of Limerick]");
+    expect(formatReference(masters, 'apa7')).toContain(
+      "[Unpublished master's thesis]. University of Limerick."
+    );
   });
   test('MLA 9 uses its own descriptor', () => {
     expect(formatReference(masters, 'mla9')).toContain('University of Limerick, MA thesis.');
@@ -299,5 +301,100 @@ describe('bibliography order — undated entries sort after dated ones', () => {
       'apa7'
     );
     expect(out.indexOf('Undated work')).toBeGreaterThan(out.indexOf('Later work'));
+  });
+});
+
+/**
+ * A thesis a student can actually reach is one they found in a repository, so the link is part of
+ * the reference. APA 7 §10.6 also changes the bracket: a thesis with no repository link is an
+ * UNPUBLISHED one, and the institution moves out of the brackets.
+ */
+describe('thesis in a repository — the link is part of the reference', () => {
+  const onlineThesis = {
+    ...thesisFixture,
+    url: 'https://repo.ncad.ie/thesis',
+    accessDate: '2025-11-24',
+    extra: { ...thesisFixture.extra, repository: 'NCAD Research Repository' },
+  };
+
+  test('APA 7 uses the published form: bracket, repository, URL', () => {
+    expect(formatReference(onlineThesis, 'apa7')).toBe(
+      'Nolan, A. (2022). Tactile interfaces for dyslexic readers [Doctoral dissertation, National College of Art and Design]. NCAD Research Repository. https://repo.ncad.ie/thesis'
+    );
+  });
+
+  test('APA 7 omits the repository name when none was recorded', () => {
+    const noRepo = { ...onlineThesis, extra: { ...thesisFixture.extra } };
+    expect(formatReference(noRepo, 'apa7')).toBe(
+      'Nolan, A. (2022). Tactile interfaces for dyslexic readers [Doctoral dissertation, National College of Art and Design]. https://repo.ncad.ie/thesis'
+    );
+  });
+
+  test('APA 7 counts a DOI as published and links it', () => {
+    const withDoi = { ...thesisFixture, doi: '10.1/thesis' };
+    expect(formatReference(withDoi, 'apa7')).toBe(
+      'Nolan, A. (2022). Tactile interfaces for dyslexic readers [Doctoral dissertation, National College of Art and Design]. https://doi.org/10.1/thesis'
+    );
+  });
+
+  test('Harvard adds the Available at / Accessed clause', () => {
+    expect(formatReference(onlineThesis, 'harvard')).toBe(
+      'Nolan, A. (2022) Tactile interfaces for dyslexic readers. PhD thesis. National College of Art and Design. Available at: https://repo.ncad.ie/thesis (Accessed: 24 November 2025).'
+    );
+  });
+
+  test('Harvard falls back to the doi when there is no URL', () => {
+    expect(formatReference({ ...thesisFixture, doi: '10.1/thesis' }, 'harvard')).toBe(
+      'Nolan, A. (2022) Tactile interfaces for dyslexic readers. PhD thesis. National College of Art and Design. doi: 10.1/thesis.'
+    );
+  });
+
+  test('MLA 9 appends the URL as it does for any online source', () => {
+    expect(formatReference(onlineThesis, 'mla9')).toBe(
+      'Nolan, Aoife. Tactile interfaces for dyslexic readers. 2022. National College of Art and Design, PhD dissertation. https://repo.ncad.ie/thesis.'
+    );
+  });
+
+  test('Chicago 17 appends the URL as it does for any online source', () => {
+    expect(formatReference(onlineThesis, 'chicago17')).toBe(
+      'Nolan, Aoife. 2022. "Tactile interfaces for dyslexic readers." PhD diss., National College of Art and Design. https://repo.ncad.ie/thesis.'
+    );
+  });
+
+  test('an offline thesis keeps its own wording in every style', () => {
+    expect(formatReference(thesisFixture, 'apa7')).toContain('[Unpublished doctoral dissertation]');
+    ['harvard', 'mla9', 'chicago17'].forEach(style => {
+      expect(formatReference(thesisFixture, style)).not.toContain('http');
+    });
+  });
+});
+
+describe('book chapter — three or more editors', () => {
+  const threeEditors = {
+    ...chapterFixture,
+    extra: { ...chapterFixture.extra, editors: ['Smith, Ann', 'Jones, Bob', 'Lee, Chris'] },
+  };
+
+  test('MLA 9 writes "et al." with no comma in the natural-order slot', () => {
+    expect(formatReference(threeEditors, 'mla9')).toContain('edited by Ann Smith et al.,');
+    expect(formatReference(threeEditors, 'mla9')).not.toContain('Ann Smith, et al.');
+  });
+
+  test('APA 7 names all three editors', () => {
+    expect(formatReference(threeEditors, 'apa7')).toContain(
+      'In A. Smith, B. Jones, & C. Lee (Eds.),'
+    );
+  });
+
+  test('Harvard names all three editors', () => {
+    expect(formatReference(threeEditors, 'harvard')).toContain(
+      'in Smith, A., Jones, B. and Lee, C. (eds.)'
+    );
+  });
+
+  test('Chicago 17 names all three editors', () => {
+    expect(formatReference(threeEditors, 'chicago17')).toContain(
+      'edited by Ann Smith, Bob Jones, and Chris Lee'
+    );
   });
 });

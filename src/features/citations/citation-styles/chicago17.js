@@ -20,6 +20,7 @@ import {
   italic,
   dateParts,
   parseAuthor,
+  withSuffix,
   safe,
   isHttpUrl,
   formatLocator,
@@ -32,11 +33,11 @@ import {
  * Single-token author (organisation) returned verbatim.
  */
 function firstAuthorName(raw) {
-  const { family, given } = parseAuthor(raw);
+  const { family, given, suffix } = parseAuthor(raw);
   if (!family) {
     return '';
   }
-  return given ? `${family}, ${given}` : family;
+  return withSuffix(given ? `${family}, ${given}` : family, suffix);
 }
 
 /**
@@ -44,11 +45,11 @@ function firstAuthorName(raw) {
  * Single-token author returned verbatim.
  */
 function naturalName(raw) {
-  const { family, given } = parseAuthor(raw);
+  const { family, given, suffix } = parseAuthor(raw);
   if (!family) {
     return '';
   }
-  return given ? `${given} ${family}` : family;
+  return withSuffix(given ? `${given} ${family}` : family, suffix, { natural: true });
 }
 
 /**
@@ -204,7 +205,7 @@ function chapter(c, html) {
 
 /**
  * Thesis or dissertation (CMOS 17 §15.47, author-date):
- * Author. Year. "Title." PhD diss., Institution.
+ * Author. Year. "Title." PhD diss., Institution. URL.
  */
 function thesis(c) {
   const ex = c.extra || {};
@@ -221,7 +222,13 @@ function thesis(c) {
   const tail = institution ? `${descriptor}, ${institution}` : descriptor;
   // A thesis title takes quotation marks, not italics (CMOS 17 §14.215), so this renderer
   // needs no `html` flag.
-  return `${formatAuthors(c.authors)} ${getYear(c)}. "${safe(c.title)}." ${tail}.`;
+  const ref = `${formatAuthors(c.authors)} ${getYear(c)}. "${safe(c.title)}." ${tail}.`;
+  // A thesis read online closes on its location, as every other online source here does.
+  const doi = safe(c.doi);
+  if (doi) {
+    return `${ref} https://doi.org/${doi.replace(/^https?:\/\/doi\.org\//i, '')}.`;
+  }
+  return isHttpUrl(c.url) ? `${ref} ${safe(c.url)}.` : ref;
 }
 
 function newspaper(c, html) {
@@ -234,6 +241,11 @@ function newspaper(c, html) {
   let ref = `${authors} ${year}. "${safe(c.title)}." ${italic(paper, html)}`;
   if (date) {
     ref += `, ${date}`;
+  }
+  // Chicago sets a page number bare, as it does in a chapter entry.
+  const pages = safe(c.extra && c.extra.pages);
+  if (pages) {
+    ref += `, ${pages}`;
   }
   ref += '.';
   if (isHttpUrl(url)) {

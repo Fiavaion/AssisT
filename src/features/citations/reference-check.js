@@ -32,9 +32,10 @@
  * MATCHING RULES (locked):
  *   - Case-insensitive first-author family + year. "et al." ignores the rest; a multi-author
  *     in-text cite matches on its FIRST family only.
- *   - "2023a" matches a record year 2023. "n.d." matches a record with no publication date,
- *     mirroring the formatter: the access date is never read as a publication year, so a
- *     record saved but never dated is the one an "(Author, n.d.)" citation points at.
+ *   - "2023a" matches a record year 2023. Every undated marker a style prints — "n.d." and
+ *     Harvard's "no date" — matches a record with no publication date, mirroring the formatter:
+ *     the access date is never read as a publication year, so a record saved but never dated is
+ *     the one an "(Author, no date)" citation points at.
  *   - Particle tolerance: "van der Berg" matches a record whose parsed family is "Berg" and
  *     vice versa (word-suffix match), because parseAuthor derives different families from
  *     "van der Berg, Anna" vs "Anna van der Berg".
@@ -81,8 +82,16 @@ const PARTICLES = new Set([
   'y',
 ]);
 
-/** Plausible citation year (1400s–2000s), optional disambiguating letter, or n.d. */
-const YEAR_SRC = String.raw`(?:1[4-9]\d{2}|20\d{2})[a-z]?|n\.d\.?`;
+/**
+ * How a style spells an undated source: "n.d" / "n.d." (APA, MLA, Chicago) and "no date"
+ * (Harvard — Cite Them Right, the default style). Written as character classes rather than an
+ * `i` flag because the patterns these join also carry `\p{Lu}`, which case-insensitive matching
+ * would stop distinguishing from a lowercase word.
+ */
+const UNDATED_SRC = String.raw`[nN]\.[dD]\.?|[nN][oO]\s+[dD][aA][tT][eE]`;
+
+/** Plausible citation year (1400s–2000s), optional disambiguating letter, or an undated marker. */
+const YEAR_SRC = String.raw`(?:1[4-9]\d{2}|20\d{2})[a-z]?|${UNDATED_SRC}`;
 
 /** A capitalised name word: "Smith", "Ó", "Súilleabháin", "O'Neill", "Smith-Jones", "J.". */
 const WORD_SRC = String.raw`[\p{Lu}][\p{L}'’.-]*`;
@@ -187,13 +196,14 @@ function parseAuthorPart(text) {
 }
 
 /**
- * Canonicalise a year token: "n.d" / "n.d." -> "n.d.", digits kept as written ("2019a").
+ * Canonicalise a year token: every undated spelling ("n.d", "n.d.", "no date", whatever the
+ * style prints) folds to "n.d."; digits are kept as written ("2019a").
  * @param {string} token
  * @returns {string}
  */
 function normaliseYearToken(token) {
   const t = String(token).trim();
-  return /^n\.d\.?$/iu.test(t) ? 'n.d.' : t;
+  return /^(?:n\.d\.?|no\s+date)$/iu.test(t) ? 'n.d.' : t;
 }
 
 /**

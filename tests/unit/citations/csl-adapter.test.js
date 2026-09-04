@@ -96,3 +96,103 @@ describe('CSL adapter — foreign CSL import', () => {
     expect(flat.siteName).toBe('Nature');
   });
 });
+
+describe('CSL adapter — chapter and thesis fields ride in CSL, not only in the overflow bag', () => {
+  const chapter = {
+    type: 'chapter',
+    title: 'Drawing as thinking',
+    siteName: 'The Handbook of Art Education',
+    authors: ['Roe, Richard'],
+    publisher: 'Pub House',
+    publicationDate: '2015',
+    isbn: '',
+    issn: '',
+    projectId: null,
+    createdAt: 1700000000000,
+    extra: {
+      editors: ['Smith, Ann', 'Jones, Bob'],
+      edition: '2nd',
+      place: 'London',
+      pages: '10-20',
+    },
+  };
+
+  const thesis = {
+    type: 'thesis',
+    title: 'Tactile interfaces for dyslexic readers',
+    authors: ['Nolan, Aoife'],
+    publicationDate: '2022',
+    url: 'https://repo.ncad.ie/thesis',
+    isbn: '',
+    issn: '',
+    projectId: null,
+    createdAt: 1700000000000,
+    extra: { thesisType: 'PhD thesis', institution: 'National College of Art and Design' },
+  };
+
+  it('emits a chapter as idiomatic CSL', () => {
+    const csl = toCSL(chapter);
+    expect(csl['container-title']).toBe('The Handbook of Art Education');
+    expect(csl.editor).toEqual([
+      { family: 'Smith', given: 'Ann' },
+      { family: 'Jones', given: 'Bob' },
+    ]);
+    expect(csl.edition).toBe('2nd');
+    expect(csl['publisher-place']).toBe('London');
+    expect(csl.page).toBe('10-20');
+  });
+
+  it('emits a thesis as idiomatic CSL, the institution as its publisher', () => {
+    const csl = toCSL(thesis);
+    expect(csl.genre).toBe('PhD thesis');
+    expect(csl.publisher).toBe('National College of Art and Design');
+  });
+
+  it('round-trips a chapter and a thesis without loss', () => {
+    expect(fromCSL(toCSL(chapter))).toEqual(normalizeCitation(chapter));
+    expect(fromCSL(toCSL(thesis))).toEqual(normalizeCitation(thesis));
+  });
+
+  it('keeps a thesis publisher of its own out of the institution slot', () => {
+    const withPublisher = { ...thesis, publisher: 'ProQuest', extra: { thesisType: 'PhD thesis' } };
+    expect(fromCSL(toCSL(withPublisher))).toEqual(normalizeCitation(withPublisher));
+  });
+
+  it('reads those fields back from a foreign CSL item that has no overflow bag', () => {
+    const foreignChapter = {
+      type: 'chapter',
+      title: 'A chapter',
+      'container-title': 'A Handbook',
+      editor: [{ family: 'Smith', given: 'Ann' }],
+      edition: '3rd',
+      'publisher-place': 'Dublin',
+      publisher: 'Pub House',
+      page: '1-9',
+    };
+    const flat = fromCSL(foreignChapter);
+    expect(flat.type).toBe('chapter');
+    expect(flat.siteName).toBe('A Handbook');
+    expect(flat.extra.editors).toEqual(['Smith, Ann']);
+    expect(flat.extra.edition).toBe('3rd');
+    expect(flat.extra.place).toBe('Dublin');
+    expect(flat.extra.pages).toBe('1-9');
+
+    const foreignThesis = {
+      type: 'thesis',
+      title: 'A thesis',
+      genre: 'PhD thesis',
+      publisher: 'University of Limerick',
+    };
+    const flatThesis = fromCSL(foreignThesis);
+    expect(flatThesis.extra.thesisType).toBe('PhD thesis');
+    expect(flatThesis.extra.institution).toBe('University of Limerick');
+  });
+
+  it('carries a generational suffix through the CSL name object', () => {
+    const suffixed = { type: 'book', title: 'A book', authors: ['King, Martin Luther, Jr.'] };
+    expect(toCSL(suffixed).author).toEqual([
+      { family: 'King', given: 'Martin Luther', suffix: 'Jr.' },
+    ]);
+    expect(fromCSL(toCSL(suffixed)).authors).toEqual(['King, Martin Luther, Jr.']);
+  });
+});

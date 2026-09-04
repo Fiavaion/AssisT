@@ -78,8 +78,35 @@ const ORGANISATION_WORDS = new Set([
   'contributors',
 ]);
 
+/**
+ * Generational suffixes, held without their full stop so "Jr" and "Jr." are one entry. They are
+ * neither given nor family name: they trail the whole name ("King, Martin Luther, Jr.").
+ */
+const SUFFIXES = new Set(['jr', 'sr', 'ii', 'iii', 'iv']);
+
+/**
+ * An organisation named "<Head> of/for <something>" — "Department of Health and Social Care",
+ * "Ministry of Housing, Communities and Local Government". What follows "of"/"for" is a
+ * coordinated list, so such a name is NOT complete at its first "and": splitting there cuts it
+ * in half. Every other organisation name ("World Health Organization", "Oxford University
+ * Press") is complete as it stands and can be an author beside another one.
+ */
+const OPEN_ENDED_ORG = /^(?:the\s+)?\p{L}+\s+(?:of|for)\s+/iu;
+
 /** Splits an author list on the separators pages and bibliography files actually use. */
 const SEPARATORS = /(\s+and\s+|\s*;\s*|\s+&\s+)/i;
+
+/**
+ * Is this token a generational suffix ("Jr.", "III")?
+ * @param {string} token
+ * @returns {boolean}
+ */
+export function isNameSuffix(token) {
+  if (typeof token !== 'string') {
+    return false;
+  }
+  return SUFFIXES.has(token.trim().toLowerCase().replace(/\.$/, ''));
+}
 
 /**
  * Is this name an organisation rather than a person?
@@ -101,7 +128,8 @@ export function isOrganisation(raw) {
  *
  * Already-canonical names ("Smith, J.") pass through with their spacing tidied; organisations and
  * single-token names ("Aristotle") keep their reading order; everything else is reordered with any
- * particle kept on the family name ("Stéfan J van der Walt" -> "van der Walt, Stéfan J").
+ * particle kept on the family name ("Stéfan J van der Walt" -> "van der Walt, Stéfan J") and any
+ * generational suffix moved to the end ("Martin Luther King Jr." -> "King, Martin Luther, Jr.").
  * @param {string} raw - a single author name
  * @returns {string} the canonical name, or '' if there was nothing usable
  */
@@ -116,7 +144,10 @@ export function canonicalName(raw) {
 
   if (name.includes(',')) {
     const [family, ...rest] = name.split(',');
-    const given = rest.join(', ').trim();
+    const given = rest
+      .map(part => part.trim())
+      .filter(Boolean)
+      .join(', ');
     return given ? `${family.trim()}, ${given}` : family.trim();
   }
 
@@ -125,8 +156,13 @@ export function canonicalName(raw) {
   }
 
   const tokens = name.split(' ');
+  const suffixes = [];
+  while (tokens.length > 1 && isNameSuffix(tokens[tokens.length - 1])) {
+    suffixes.unshift(tokens.pop());
+  }
+  const suffix = suffixes.length ? `, ${suffixes.join(' ')}` : '';
   if (tokens.length < 2) {
-    return name;
+    return `${tokens.join(' ')}${suffix}`;
   }
 
   // The family name starts at the first particle that still leaves a given name before it and a
@@ -146,15 +182,22 @@ export function canonicalName(raw) {
     break;
   }
 
-  return `${tokens.slice(familyStart).join(' ')}, ${tokens.slice(0, familyStart).join(' ')}`;
+  return `${tokens.slice(familyStart).join(' ')}, ${tokens.slice(0, familyStart).join(' ')}${suffix}`;
 }
 
 /**
  * Split a run-together author string into canonical names.
  *
  * Splits on " and ", ";" and " & ", then puts back any split that cut an organisation's own name in
- * half: a fragment that cannot stand alone as an author is rejoined to its neighbour when the pair
- * reads as one organisation.
+ * half. A split survives only when each side can be an author in its own right: either a complete
+ * organisation ("World Health Organization") or a fragment that at least reads as a person's name.
+ * "Department of Health" + "Social Care" fails that test on both counts — the head is open-ended
+ * and the tail names no one — so the two are rejoined.
+ *
+ * The remaining ambiguity is inherent: "Ministry of Justice and Jane Doe" has the same shape as
+ * "Department of Health and Social Care", and resolves to one organisation. A student sees the
+ * joined name in the author field and can split it; a silently mangled "Care, Social" they would
+ * not think to look at.
  * @param {string} raw - e.g. "Smith, J. and Doe, M." or "Women and Equalities Unit"
  * @returns {Array<string>} canonical names, in the order given
  */
@@ -174,7 +217,7 @@ export function splitAuthorList(raw) {
     const previous = merged[merged.length - 1];
     if (previous) {
       const joined = `${previous.text}${previous.separator}${part.text}`;
-      if (isOrganisation(joined) && !(standsAlone(previous.text) && standsAlone(part.text))) {
+      if (belongsTogether(previous.text, part.text, joined)) {
         previous.text = joined;
         previous.separator = part.separator;
         continue;
@@ -187,6 +230,23 @@ export function splitAuthorList(raw) {
 }
 
 /**
+ * Are these two fragments one organisation's name, split down the middle?
+ * @param {string} left - the fragment before the separator
+ * @param {string} right - the fragment after it
+ * @param {string} joined - the two with their separator back in place
+ * @returns {boolean}
+ */
+function belongsTogether(left, right, joined) {
+  if (!isOrganisation(joined)) {
+    return false;
+  }
+  if (!standsAlone(left) || !standsAlone(right)) {
+    return true;
+  }
+  return !isCompleteOrganisation(left) && !isCompleteOrganisation(right);
+}
+
+/**
  * Could this fragment be an author on its own? A lone word that is not an organisation ("Women")
  * is the tell-tale of a split that landed inside an organisation's name.
  * @param {string} text
@@ -196,4 +256,14 @@ function standsAlone(text) {
   return isOrganisation(text) || text.split(' ').filter(Boolean).length >= 2;
 }
 
-export default { canonicalName, isOrganisation, splitAuthorList };
+/**
+ * An organisation named in full, rather than the open-ended "<Head> of/for …" that carries on
+ * past an "and".
+ * @param {string} text
+ * @returns {boolean}
+ */
+function isCompleteOrganisation(text) {
+  return isOrganisation(text) && !OPEN_ENDED_ORG.test(text);
+}
+
+export default { canonicalName, isOrganisation, isNameSuffix, splitAuthorList };

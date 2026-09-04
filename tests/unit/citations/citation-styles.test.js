@@ -176,3 +176,144 @@ describe('robustness — malformed records never throw', () => {
     expect(typeof formatReference(crashy, style)).toBe('string');
   });
 });
+
+/**
+ * A generational suffix belongs to neither the given name nor the family name. Read as a family
+ * name it produces "Jr., M." — an author no reader could look up.
+ */
+describe('generational suffixes', () => {
+  const suffixed = {
+    type: 'book',
+    authors: ['King, Martin Luther, Jr.'],
+    title: 'Why We Cant Wait',
+    publisher: 'Harper',
+    publicationDate: '1964',
+  };
+  const naturalOrder = { ...suffixed, authors: ['Martin Luther King Jr.'] };
+
+  test('Harvard keeps the suffix after the initials', () => {
+    expect(formatReference(suffixed, 'harvard')).toBe(
+      'King, M.L., Jr. (1964) Why We Cant Wait. Harper.'
+    );
+  });
+
+  test('APA 7 keeps the suffix after the initials', () => {
+    expect(formatReference(suffixed, 'apa7')).toBe(
+      'King, M. L., Jr. (1964). Why We Cant Wait. Harper.'
+    );
+  });
+
+  test('MLA 9 keeps the suffix after the given name', () => {
+    expect(formatReference(suffixed, 'mla9')).toBe(
+      'King, Martin Luther, Jr. Why We Cant Wait. Harper, 1964.'
+    );
+  });
+
+  test('Chicago 17 keeps the suffix after the given name', () => {
+    expect(formatReference(suffixed, 'chicago17')).toBe(
+      'King, Martin Luther, Jr. 1964. Why We Cant Wait. Harper.'
+    );
+  });
+
+  test('a suffix written in natural order is never read as the family name', () => {
+    ['harvard', 'apa7', 'mla9', 'chicago17'].forEach(style => {
+      expect(formatReference(naturalOrder, style)).toContain('King');
+      expect(formatReference(naturalOrder, style)).not.toMatch(/^Jr/);
+      expect(formatInText(naturalOrder, style)).toContain('King');
+    });
+  });
+
+  test('the in-text citation names the family only', () => {
+    expect(formatInText(suffixed, 'harvard')).toBe('(King, 1964)');
+    expect(formatInText(suffixed, 'chicago17')).toBe('(King 1964)');
+  });
+
+  test('a second author in natural order carries its suffix without a comma', () => {
+    const two = { ...suffixed, authors: ['Smith, Ann', 'Sammy Davis Jr'] };
+    expect(formatReference(two, 'mla9')).toContain('Smith, Ann, and Sammy Davis Jr.');
+    expect(formatReference(two, 'chicago17')).toContain('Smith, Ann, and Sammy Davis Jr.');
+  });
+});
+
+/**
+ * A newspaper article the student read in print has a page number, and every style prints it —
+ * the wizard now asks for it, so losing it in the reference would be a mark lost for nothing.
+ */
+describe('newspaper page numbers', () => {
+  const printEdition = {
+    type: 'newspaper',
+    authors: ['Doyle, Maria'],
+    title: 'Students trial new reading tools',
+    siteName: 'The Irish Times',
+    publicationDate: '2021-03-04',
+    extra: { pages: '12' },
+  };
+  const onlineEdition = {
+    ...printEdition,
+    url: 'https://irishtimes.example/story',
+    accessDate: '2025-11-24',
+  };
+  const noPages = { ...printEdition, extra: {} };
+
+  test('Harvard puts the page after the date', () => {
+    expect(formatReference(printEdition, 'harvard')).toBe(
+      "Doyle, M. (2021) 'Students trial new reading tools', The Irish Times, 4 March, p. 12."
+    );
+    expect(formatReference(onlineEdition, 'harvard')).toBe(
+      "Doyle, M. (2021) 'Students trial new reading tools', The Irish Times, 4 March, p. 12. Available at: https://irishtimes.example/story (Accessed: 24 November 2025)."
+    );
+  });
+
+  test('APA 7 puts the page after the newspaper title', () => {
+    expect(formatReference(printEdition, 'apa7')).toBe(
+      'Doyle, M. (2021, March 4). Students trial new reading tools. The Irish Times, p. 12.'
+    );
+    expect(formatReference(onlineEdition, 'apa7')).toBe(
+      'Doyle, M. (2021, March 4). Students trial new reading tools. The Irish Times, p. 12. https://irishtimes.example/story'
+    );
+  });
+
+  test('MLA 9 ends the entry on the page', () => {
+    expect(formatReference(printEdition, 'mla9')).toBe(
+      'Doyle, Maria. "Students trial new reading tools." The Irish Times, 4 Mar. 2021, p. 12.'
+    );
+    expect(formatReference(onlineEdition, 'mla9')).toBe(
+      'Doyle, Maria. "Students trial new reading tools." The Irish Times, 4 Mar. 2021, p. 12, https://irishtimes.example/story.'
+    );
+  });
+
+  test('Chicago 17 puts a bare page after the date, as it does for a chapter', () => {
+    expect(formatReference(printEdition, 'chicago17')).toBe(
+      'Doyle, Maria. 2021. "Students trial new reading tools." The Irish Times, March 4, 2021, 12.'
+    );
+    expect(formatReference(onlineEdition, 'chicago17')).toBe(
+      'Doyle, Maria. 2021. "Students trial new reading tools." The Irish Times, March 4, 2021, 12. https://irishtimes.example/story.'
+    );
+  });
+
+  test('a page range takes the plural label where the style uses one', () => {
+    const range = { ...printEdition, extra: { pages: '12-14' } };
+    expect(formatReference(range, 'harvard')).toContain(', pp. 12-14.');
+    expect(formatReference(range, 'apa7')).toContain('The Irish Times, pp. 12-14.');
+    expect(formatReference(range, 'mla9')).toContain(', pp. 12-14.');
+    expect(formatReference(range, 'chicago17')).toContain(', March 4, 2021, 12-14.');
+  });
+
+  test('an article with no recorded page reads exactly as before, with no dangling separator', () => {
+    expect(formatReference(noPages, 'harvard')).toBe(
+      "Doyle, M. (2021) 'Students trial new reading tools', The Irish Times, 4 March."
+    );
+    expect(formatReference(noPages, 'apa7')).toBe(
+      'Doyle, M. (2021, March 4). Students trial new reading tools. The Irish Times.'
+    );
+    expect(formatReference(noPages, 'mla9')).toBe(
+      'Doyle, Maria. "Students trial new reading tools." The Irish Times, 4 Mar. 2021.'
+    );
+    expect(formatReference(noPages, 'chicago17')).toBe(
+      'Doyle, Maria. 2021. "Students trial new reading tools." The Irish Times, March 4, 2021.'
+    );
+    ['harvard', 'apa7', 'mla9', 'chicago17'].forEach(style => {
+      expect(formatReference(noPages, style)).not.toMatch(/,\s*$/);
+    });
+  });
+});

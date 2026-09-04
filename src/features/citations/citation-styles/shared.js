@@ -10,6 +10,7 @@
  */
 
 import { extractYear } from '../citation-model.js';
+import { isNameSuffix } from '../author-names.js';
 
 /**
  * Resolve the citation's PUBLICATION year, or the style's marker for an undated source.
@@ -82,26 +83,47 @@ export function dateParts(dateString) {
 }
 
 /**
- * Parse an author token into family + given parts. Handles "Family, Given" and "Given Family".
+ * Parse an author token into family + given parts, with any generational suffix ("Jr.", "III")
+ * held separately: it is neither name, and read as a family name it yields "Jr., M." — an author
+ * no reader could look up. Handles "Family, Given, Jr." and "Given Family Jr.".
  * A single token (e.g. an organisation) is treated as the family name with empty given.
  * @param {string} raw
- * @returns {{family:string, given:string}}
+ * @returns {{family:string, given:string, suffix:string}}
  */
 export function parseAuthor(raw) {
   const name = safe(raw).trim();
   if (!name) {
-    return { family: '', given: '' };
+    return { family: '', given: '', suffix: '' };
   }
   if (name.includes(',')) {
-    const [family, ...rest] = name.split(',');
-    return { family: family.trim(), given: rest.join(',').trim() };
+    const parts = name.split(',').map(p => p.trim());
+    const suffix = parts.length > 1 && isNameSuffix(parts[parts.length - 1]) ? parts.pop() : '';
+    const [family, ...rest] = parts;
+    return { family, given: rest.join(', '), suffix };
   }
   const words = name.split(/\s+/);
+  const suffix = words.length > 1 && isNameSuffix(words[words.length - 1]) ? words.pop() : '';
   if (words.length === 1) {
-    return { family: words[0], given: '' };
+    return { family: words[0], given: '', suffix };
   }
   const family = words.pop();
-  return { family, given: words.join(' ') };
+  return { family, given: words.join(' '), suffix };
+}
+
+/**
+ * Attach a generational suffix to a rendered name. An inverted name takes a comma before it
+ * ("King, M.L., Jr."); a natural-order name takes a space ("Sammy Davis Jr").
+ * @param {string} name - the rendered name, suffix not yet attached
+ * @param {string} suffix
+ * @param {{natural?: boolean}} [opts]
+ * @returns {string}
+ */
+export function withSuffix(name, suffix, opts = {}) {
+  const s = safe(suffix).trim();
+  if (!name || !s) {
+    return name;
+  }
+  return opts.natural === true ? `${name} ${s}` : `${name}, ${s}`;
 }
 
 /**

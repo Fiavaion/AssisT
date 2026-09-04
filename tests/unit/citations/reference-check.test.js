@@ -10,6 +10,7 @@ import {
   checkReferences,
   describeCheckResult,
 } from '../../../src/features/citations/reference-check.js';
+import { formatInText } from '../../../src/features/citations/citation-styles/index.js';
 
 /** Minimal library record helper (checkReferences normalises internally). */
 const rec = (authors, year, title = 'A Title', extraFields = {}) => ({
@@ -463,5 +464,64 @@ describe('describeCheckResult — anxiety-aware plain language', () => {
     const result = checkReferences('It was found (Smtih, 2023).', [rec(['Smith, Jane'], '2023')]);
     const msgs = describeCheckResult(result);
     expect(msgs[0]).toContain('did you mean Smith?');
+  });
+});
+
+/**
+ * Grade Protection depends on the checker reading the SAME words the formatter writes. Harvard
+ * (Cite Them Right) is the default style and spells an undated source "(Roe, no date)", so an
+ * undated citation must be recognised in that wording as well as in the "n.d." of the other three.
+ */
+describe('undated citations — every styleʼs own wording is recognised', () => {
+  const undatedRecord = {
+    type: 'website',
+    title: 'A page about cats',
+    authors: ['Roe, Jane'],
+    publicationDate: '',
+    accessDate: '2025-11-24',
+    url: 'https://cats.example/page',
+  };
+
+  it("matches Harvard's own in-text output for an undated record", () => {
+    const inText = formatInText(undatedRecord, 'harvard');
+    expect(inText).toBe('(Roe, no date)');
+    const result = checkReferences(`Cats have been studied ${inText}.`, [undatedRecord]);
+    expect(result.counts.matched).toBe(1);
+    expect(result.citedNotListed).toEqual([]);
+    expect(result.listedNotCited).toEqual([]);
+  });
+
+  it("matches APA 7's own in-text output for an undated record", () => {
+    const inText = formatInText(undatedRecord, 'apa7');
+    expect(inText).toBe('(Roe, n.d.)');
+    const result = checkReferences(`Cats have been studied ${inText}.`, [undatedRecord]);
+    expect(result.counts.matched).toBe(1);
+    expect(result.listedNotCited).toEqual([]);
+  });
+
+  it('canonicalises every undated spelling to one token', () => {
+    const year = essay => extractInTextCitations(essay)[0].year;
+    expect(year('Guidance exists (NHS, no date).')).toBe('n.d.');
+    expect(year('Guidance exists (NHS, No Date).')).toBe('n.d.');
+    expect(year('Guidance exists (NHS,  no  date).')).toBe('n.d.');
+    expect(year('Guidance exists (NHS, n.d).')).toBe('n.d.');
+    expect(year('Guidance exists (NHS, n.d.).')).toBe('n.d.');
+  });
+
+  it('recognises the narrative form "Roe (no date)"', () => {
+    const out = extractInTextCitations('Roe (no date) disagrees.');
+    expect(out).toHaveLength(1);
+    expect(out[0].families).toEqual(['Roe']);
+    expect(out[0].year).toBe('n.d.');
+  });
+
+  it('still flags a "no date" citation with no undated record in the list', () => {
+    const result = checkReferences('Guidance exists (NHS, no date).', [rec(['NHS'], '2020')]);
+    expect(result.counts.matched).toBe(0);
+    expect(result.citedNotListed).toHaveLength(1);
+  });
+
+  it('never reads a bare "(no date)" as a citation', () => {
+    expect(extractInTextCitations('The letter is undated (no date).')).toEqual([]);
   });
 });

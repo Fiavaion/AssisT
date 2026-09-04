@@ -13,6 +13,7 @@ import {
   dateParts,
   parseAuthor,
   initials,
+  withSuffix,
   safe,
   isHttpUrl,
   formatLocator,
@@ -27,14 +28,15 @@ function pubYear(citation) {
 }
 
 /**
- * Family + closed-up initials, Harvard style: "Smith, J.M." (single token kept verbatim).
+ * Family + closed-up initials, Harvard style: "Smith, J.M." (single token kept verbatim,
+ * a generational suffix trailing the initials: "King, M.L., Jr.").
  */
 function authorName(raw) {
-  const { family, given } = parseAuthor(raw);
+  const { family, given, suffix } = parseAuthor(raw);
   if (!family) {
     return '';
   }
-  return given ? `${family}, ${initials(given)}` : family;
+  return withSuffix(given ? `${family}, ${initials(given)}` : family, suffix);
 }
 
 /** Reference-list author list: "A, B. and C, D." / "A, B., C, D. and E, F." */
@@ -208,6 +210,8 @@ function chapter(c, html) {
  * Thesis or dissertation: Author, A. (Year) Title. PhD thesis. Institution.
  * The degree is printed as the student recorded it ("PhD thesis", "MA dissertation"), which is
  * what Cite Them Right asks for; an unrecorded degree degrades to the neutral "Thesis".
+ * A thesis read online closes with the same "Available at: … (Accessed: …)" clause as any other
+ * online source, so the marker can follow the link.
  */
 function thesis(c, html) {
   const ex = c.extra || {};
@@ -216,6 +220,11 @@ function thesis(c, html) {
   const institution = safe(ex.institution) || safe(c.publisher);
   if (institution) {
     ref += ` ${institution}.`;
+  }
+  if (isHttpUrl(c.url)) {
+    ref += ` Available at: ${safe(c.url)}${accessedClause(c)}.`;
+  } else if (c.doi) {
+    ref += ` doi: ${safe(c.doi)}.`;
   }
   return ref;
 }
@@ -250,9 +259,13 @@ function newspaper(c, html) {
   const year = pubYear(c);
   const paper = safe(c.siteName) || 'Newspaper name unknown';
   const date = dayMonth(c.publicationDate);
+  const pages = formatLocator(c.extra && c.extra.pages, { pageLabels: true });
   let ref = `${authors} (${year}) '${safe(c.title)}', ${italic(paper, html)}`;
   if (date) {
     ref += `, ${date}`;
+  }
+  if (pages) {
+    ref += `, ${pages}`;
   }
   ref += '.';
   if (isHttpUrl(c.url)) {

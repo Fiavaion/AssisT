@@ -22,6 +22,7 @@ import {
   italic,
   dateParts,
   parseAuthor,
+  withSuffix,
   safe,
   isHttpUrl,
   formatLocator,
@@ -68,11 +69,11 @@ function mlaDate(dateString) {
  * @returns {string}
  */
 function firstAuthor(raw) {
-  const { family, given } = parseAuthor(raw);
+  const { family, given, suffix } = parseAuthor(raw);
   if (!family) {
     return '';
   }
-  return given ? `${family}, ${given}` : family;
+  return withSuffix(given ? `${family}, ${given}` : family, suffix);
 }
 
 /**
@@ -82,11 +83,11 @@ function firstAuthor(raw) {
  * @returns {string}
  */
 function naturalAuthor(raw) {
-  const { family, given } = parseAuthor(raw);
+  const { family, given, suffix } = parseAuthor(raw);
   if (!family) {
     return '';
   }
-  return given ? `${given} ${family}` : family;
+  return withSuffix(given ? `${given} ${family}` : family, suffix, { natural: true });
 }
 
 /**
@@ -104,10 +105,10 @@ function formatAuthors(authors) {
   }
   const first = firstAuthor(list[0]);
   if (list.length === 1) {
-    return `${first}.`;
+    return endEntry(first);
   }
   if (list.length === 2) {
-    return `${first}, and ${naturalAuthor(list[1])}.`;
+    return endEntry(`${first}, and ${naturalAuthor(list[1])}`);
   }
   return `${first}, et al.`;
 }
@@ -183,7 +184,7 @@ function book(c, html) {
 
 /**
  * Editors of a containing book, in MLA's natural order:
- * "Ann Smith" / "Ann Smith and Bob Jones" / "Ann Smith, et al." (three or more).
+ * "Ann Smith" / "Ann Smith and Bob Jones" / "Ann Smith et al." (three or more).
  * Empty when no editors are recorded, so the caller drops the "edited by" clause.
  * @param {string[]} editors
  * @returns {string}
@@ -199,7 +200,8 @@ function editorNames(editors) {
   if (list.length === 2) {
     return `${list[0]} and ${list[1]}`;
   }
-  return `${list[0]}, et al.`;
+  // No comma: these names are in natural order, so nothing is inverted for "et al." to close.
+  return `${list[0]} et al.`;
 }
 
 /**
@@ -233,7 +235,7 @@ function chapter(c, html) {
 
 /**
  * Thesis or dissertation (MLA 9 §5.104):
- * Author. Title. Year. Institution, PhD dissertation.
+ * Author. Title. Year. Institution, PhD dissertation. URL
  */
 function thesis(c, html) {
   const ex = c.extra || {};
@@ -249,7 +251,12 @@ function thesis(c, html) {
   const institution = safe(ex.institution) || safe(c.publisher);
   const tail = institution ? `${institution}, ${descriptor}` : descriptor;
   const year = endEntry(getYear(c));
-  return `${formatAuthors(c.authors)} ${italic(c.title, html)}. ${year} ${tail}.`;
+  const ref = `${formatAuthors(c.authors)} ${italic(c.title, html)}. ${year} ${tail}.`;
+  // A thesis read online carries its location, exactly as an online journal article does.
+  if (c.doi) {
+    return `${ref} ${safe(c.doi)}.`;
+  }
+  return isHttpUrl(c.url) ? `${ref} ${safe(c.url)}.` : ref;
 }
 
 function journal(c, html) {
@@ -286,10 +293,15 @@ function newspaper(c, html) {
   const authors = formatAuthors(c.authors);
   const title = `"${safe(c.title)}."`;
   const paper = italic(safe(c.siteName) || 'Newspaper name unknown', html);
-  const pubDate = mlaDate(c.publicationDate);
-  const dateSegment = pubDate ? ` ${pubDate},` : '';
-  const url = isHttpUrl(c.url) ? ` ${safe(c.url)}.` : '';
-  return `${authors} ${title} ${paper},${dateSegment}${url}`;
+  // Date, then page, then URL — MLA's container order, each part present only if recorded, so a
+  // print-only article never trails a separator with nothing behind it.
+  const pages = formatLocator(c.extra && c.extra.pages, { pageLabels: true });
+  const parts = [mlaDate(c.publicationDate), pages];
+  if (isHttpUrl(c.url)) {
+    parts.push(safe(c.url));
+  }
+  const tail = parts.filter(Boolean).join(', ');
+  return endEntry(`${authors} ${title} ${paper}${tail ? `, ${tail}` : ''}`);
 }
 
 function video(c, html) {

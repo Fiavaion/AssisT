@@ -38,19 +38,28 @@ const CANONICAL_TO_CSL = Object.freeze({
 
 const pad = n => String(n).padStart(2, '0');
 
-/** Flat author strings → CSL name objects ({family, given} or {literal} for orgs/single tokens). */
-function authorsToCSL(authors) {
-  return (authors || [])
+/** '' for null/undefined, the string otherwise. */
+const safeString = v => (v === null || v === undefined ? '' : String(v));
+
+/**
+ * Flat name strings → CSL name objects ({family, given, suffix} or {literal} for organisations
+ * and single tokens). Used for both `author` and `editor`.
+ */
+function namesToCSL(names) {
+  return (names || [])
     .filter(a => typeof a === 'string' && a.trim())
     .map(a => {
-      const { family, given } = parseAuthor(a);
-      return given ? { family, given } : { literal: a.trim() };
+      const { family, given, suffix } = parseAuthor(a);
+      if (!given) {
+        return { literal: a.trim() };
+      }
+      return suffix ? { family, given, suffix } : { family, given };
     });
 }
 
-/** CSL name objects → flat author strings ("Family, Given" / literal). */
-function authorsFromCSL(cslAuthors) {
-  return (cslAuthors || [])
+/** CSL name objects → flat name strings ("Family, Given, Jr." / literal). */
+function namesFromCSL(cslNames) {
+  return (cslNames || [])
     .map(a => {
       if (!a || typeof a !== 'object') {
         return '';
@@ -58,10 +67,8 @@ function authorsFromCSL(cslAuthors) {
       if (a.literal) {
         return String(a.literal);
       }
-      if (a.family && a.given) {
-        return `${a.family}, ${a.given}`;
-      }
-      return a.family || a.given || '';
+      const base = a.family && a.given ? `${a.family}, ${a.given}` : a.family || a.given || '';
+      return base && a.suffix ? `${base}, ${a.suffix}` : base;
     })
     .filter(Boolean);
 }
@@ -135,12 +142,28 @@ export function toCSL(flat) {
   if (c.siteName) {
     csl['container-title'] = c.siteName;
   }
-  if (c.publisher) {
-    csl.publisher = c.publisher;
+  // A thesis names its institution where CSL expects a publisher, so a citeproc run or an export
+  // shows the awarding body rather than nothing.
+  const publisher = c.publisher || (c.type === 'thesis' ? safeString(extra.institution) : '');
+  if (publisher) {
+    csl.publisher = publisher;
   }
-  const authors = authorsToCSL(c.authors);
+  const authors = namesToCSL(c.authors);
   if (authors.length) {
     csl.author = authors;
+  }
+  const editors = namesToCSL(extra.editors);
+  if (editors.length) {
+    csl.editor = editors;
+  }
+  if (extra.place) {
+    csl['publisher-place'] = safeString(extra.place);
+  }
+  if (extra.edition) {
+    csl.edition = safeString(extra.edition);
+  }
+  if (extra.thesisType) {
+    csl.genre = safeString(extra.thesisType);
   }
   const issued = dateToCSL(c.publicationDate);
   if (issued) {
@@ -163,7 +186,9 @@ export function toCSL(flat) {
     csl.note = c.notes;
   }
 
-  // Overflow: only fields CSL can't natively carry. volume/issue/pages already mapped above.
+  // Overflow: our own exact copy of the leftover flat fields. volume/issue/pages are dropped
+  // because they map 1:1 onto CSL; editors/place/edition/thesisType stay, because rebuilding
+  // them from CSL would re-order a name the student typed in their own order.
   const { volume, issue, pages, ...restExtra } = extra;
   void volume;
   void issue;
@@ -174,6 +199,11 @@ export function toCSL(flat) {
     tags: c.tags || [],
     projectId: c.projectId ?? null,
   };
+  if (c.publisher !== (csl.publisher || '')) {
+    // A thesis lends its institution to the CSL publisher slot; the flat record kept them apart,
+    // so the flat value rides along and the round-trip stays exact.
+    overflow.publisher = c.publisher || '';
+  }
   if (c.id !== undefined) {
     overflow.id = c.id;
   }
@@ -211,15 +241,34 @@ export function fromCSL(csl) {
   if (csl.page) {
     extra.pages = String(csl.page);
   }
+  // A foreign item carries no overflow bag, so the chapter/thesis fields are read back out of
+  // CSL proper. Our own items keep the bag's copy, which is exact.
+  if (!csl[OVERFLOW_KEY]) {
+    if (Array.isArray(csl.editor) && csl.editor.length) {
+      extra.editors = namesFromCSL(csl.editor);
+    }
+    if (csl['publisher-place']) {
+      extra.place = String(csl['publisher-place']);
+    }
+    if (csl.edition) {
+      extra.edition = String(csl.edition);
+    }
+    if (csl.genre) {
+      extra.thesisType = String(csl.genre);
+    }
+    if (type === 'thesis' && csl.publisher) {
+      extra.institution = String(csl.publisher);
+    }
+  }
 
   const flat = {
     type,
     url: csl.URL || '',
     title: csl.title || '',
-    authors: authorsFromCSL(csl.author),
+    authors: namesFromCSL(csl.author),
     publicationDate: cslDateToString(csl.issued),
     accessDate: cslDateToString(csl.accessed),
-    publisher: csl.publisher || '',
+    publisher: ov.publisher !== undefined ? ov.publisher : csl.publisher || '',
     siteName: csl['container-title'] || '',
     doi: csl.DOI || '',
     isbn: csl.ISBN || '',

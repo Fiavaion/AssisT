@@ -111,3 +111,40 @@ describe('splitAuthorList', () => {
     expect(splitAuthorList(' ; ')).toEqual([]);
   });
 });
+
+describe('canonicalName — generational suffixes', () => {
+  test('moves a suffix behind the given name', () => {
+    expect(canonicalName('Martin Luther King Jr.')).toBe('King, Martin Luther, Jr.');
+    expect(canonicalName('Sammy Davis Jr')).toBe('Davis, Sammy, Jr');
+    expect(canonicalName('Henry Ford II')).toBe('Ford, Henry, II');
+  });
+
+  test('leaves an already-canonical suffixed name alone, with single spaces', () => {
+    expect(canonicalName('King, Martin Luther, Jr.')).toBe('King, Martin Luther, Jr.');
+    expect(canonicalName('King,  Martin Luther,   Jr.')).toBe('King, Martin Luther, Jr.');
+  });
+
+  test('does not treat an ordinary last word as a suffix', () => {
+    expect(canonicalName('Jane Doe')).toBe('Doe, Jane');
+  });
+});
+
+describe('splitAuthorList — organisations whose names contain "and"', () => {
+  test.each([
+    ['Department of Health and Social Care', ['Department of Health and Social Care']],
+    ['Arts Council England', ['Arts Council England']],
+    ['The National Gallery', ['The National Gallery']],
+    ['Women and Equalities Unit', ['Women and Equalities Unit']],
+  ])('keeps %s whole', (input, expected) => {
+    expect(splitAuthorList(input)).toEqual(expected);
+  });
+
+  test('still splits genuine author lists', () => {
+    expect(splitAuthorList('Smith, J. & Jones, K.')).toEqual(['Smith, J.', 'Jones, K.']);
+    expect(splitAuthorList('Smith; Jones')).toEqual(['Smith', 'Jones']);
+    expect(splitAuthorList('Jane Doe and World Health Organization')).toEqual([
+      'Doe, Jane',
+      'World Health Organization',
+    ]);
+  });
+});
