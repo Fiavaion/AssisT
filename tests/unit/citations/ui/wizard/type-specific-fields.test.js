@@ -1,13 +1,14 @@
 /**
  * @jest-environment jsdom
  *
- * Book-chapter and thesis details in the step-rail wizard's WHERE step.
+ * The details that belong to one kind of source, in the step-rail wizard's WHERE step.
  *
- * The four styles render a chapter from its editors, edition, place and page range and a thesis
- * from its institution and degree, so a hand-typed chapter or thesis is only as good as the boxes
- * the wizard offers. These fields belong to two source types and nobody else, so they appear and
- * disappear with the type picker — without throwing away what a student already typed — and none
- * of them is ever covered by the CrossRef verification lock.
+ * The styles render a chapter from its editors, edition, place and page range, a thesis from its
+ * institution and degree, and an article from its page range, so a hand-typed source is only as
+ * good as the boxes the wizard offers. Each of these belongs to some source types and not others,
+ * so they appear and disappear with the type picker — keeping what a student typed while the
+ * wizard is open, and dropping what the saved type has no use for on the way out. None of them is
+ * ever covered by the CrossRef verification lock.
  */
 
 import { createStepRailWizard } from '../../../../../src/features/citations/ui/wizard/step-rail-wizard.js';
@@ -36,12 +37,7 @@ function choose(wiz, labelText, value) {
   el.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-const CHAPTER_FIELDS = [
-  'Editors of the book',
-  'Edition',
-  'Place of publication',
-  'Pages of the chapter',
-];
+const CHAPTER_FIELDS = ['Editors of the book', 'Edition', 'Place of publication', 'Pages'];
 const THESIS_FIELDS = ['University or institution', 'Degree'];
 
 /** A chapter draft with everything the styles need except the chapter-only extras. */
@@ -118,7 +114,7 @@ describe('WHERE step — what the fields store', () => {
     const wiz = openWhere(CHAPTER_DRAFT);
     type(wiz, 'Edition', '2nd');
     type(wiz, 'Place of publication', 'London');
-    type(wiz, 'Pages of the chapter', '10-20');
+    type(wiz, 'Pages', '10-20');
     const { extra } = wiz.getDraft();
     expect(extra.edition).toBe('2nd');
     expect(extra.place).toBe('London');
@@ -169,7 +165,7 @@ describe('WHERE step — editing a saved record', () => {
     expect(control(wiz, 'Editors of the book').value).toBe('Smith, Ann\nJones, Bob');
     expect(control(wiz, 'Edition').value).toBe('2nd');
     expect(control(wiz, 'Place of publication').value).toBe('London');
-    expect(control(wiz, 'Pages of the chapter').value).toBe('10-20');
+    expect(control(wiz, 'Pages').value).toBe('10-20');
   });
 
   test('a saved thesis opens with its institution and degree selected', () => {
@@ -216,13 +212,129 @@ describe('WHERE step — changing the source type', () => {
   });
 });
 
+describe('WHERE step — the page range', () => {
+  test('is offered for the source types whose references print one', () => {
+    ['chapter', 'journal', 'newspaper'].forEach(sourceType => {
+      const wiz = openWhere({ title: 'A source', type: sourceType });
+      expect(isOffered(wiz, 'Pages')).toBe(true);
+    });
+  });
+
+  test('is not offered where a page range means nothing', () => {
+    ['website', 'book', 'thesis', 'video'].forEach(sourceType => {
+      const wiz = openWhere({ title: 'A source', type: sourceType });
+      expect(isOffered(wiz, 'Pages')).toBe(false);
+    });
+  });
+
+  test('a journal article stores its page range on extra', () => {
+    const wiz = openWhere({ title: 'An article', type: 'journal' });
+    type(wiz, 'Pages', '357-362');
+    expect(wiz.getDraft().extra.pages).toBe('357-362');
+  });
+});
+
+describe('saving — details the saved type has no use for', () => {
+  /** A wizard on the WHERE step whose Save hands the finished citation to onComplete. */
+  function savedThrough(draft) {
+    const onComplete = jest.fn();
+    const wiz = createStepRailWizard({ draft, onComplete });
+    wiz.goToStep('where');
+    return { wiz, onComplete };
+  }
+
+  test('a chapter keeps its editors, edition, place and pages', () => {
+    const { wiz, onComplete } = savedThrough({
+      ...CHAPTER_DRAFT,
+      extra: { editors: ['Smith, Ann'], edition: '2nd', place: 'London', pages: '10-20' },
+    });
+    wiz.goToStep('check');
+    wiz.el.querySelectorAll('.assist-cite-step__nav button').forEach(b => {
+      if (b.textContent === 'Save') {
+        b.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      }
+    });
+    const { extra } = onComplete.mock.calls[0][0];
+    expect(extra.editors).toEqual(['Smith, Ann']);
+    expect(extra.edition).toBe('2nd');
+    expect(extra.place).toBe('London');
+    expect(extra.pages).toBe('10-20');
+  });
+
+  test('a chapter retyped as a website is saved without the book details', () => {
+    const wiz = openWhere({
+      ...CHAPTER_DRAFT,
+      extra: {
+        editors: ['Smith, Ann'],
+        edition: '2nd',
+        place: 'London',
+        chapter: '4',
+        pages: '10-20',
+      },
+    });
+    wiz.goToStep('what');
+    choose(wiz, 'Type', 'website');
+    const { extra } = wiz.getDraft();
+    expect(extra.editors).toBeUndefined();
+    expect(extra.edition).toBeUndefined();
+    expect(extra.place).toBeUndefined();
+    expect(extra.chapter).toBeUndefined();
+    expect(extra.pages).toBeUndefined();
+  });
+
+  test('a thesis retyped as a journal article keeps its pages and loses its degree', () => {
+    const wiz = openWhere({
+      title: 'Tactile interfaces',
+      type: 'thesis',
+      extra: { thesisType: 'PhD thesis', institution: 'NCAD', pages: '357-362' },
+    });
+    wiz.goToStep('what');
+    choose(wiz, 'Type', 'journal');
+    const { extra } = wiz.getDraft();
+    expect(extra.thesisType).toBeUndefined();
+    expect(extra.institution).toBeUndefined();
+    expect(extra.pages).toBe('357-362');
+  });
+
+  test('a book keeps the edition and place its references print', () => {
+    const wiz = openWhere({
+      title: 'On Growth and Form',
+      type: 'book',
+      extra: { edition: '2nd', place: 'Cambridge', editors: ['Smith, Ann'] },
+    });
+    const { extra } = wiz.getDraft();
+    expect(extra.edition).toBe('2nd');
+    expect(extra.place).toBe('Cambridge');
+    expect(extra.editors).toBeUndefined();
+  });
+
+  test('the wizard keeps what was pruned, so changing your mind back restores it', () => {
+    const wiz = openWhere({
+      ...CHAPTER_DRAFT,
+      extra: { editors: ['Smith, Ann'], place: 'London', pages: '10-20' },
+    });
+    wiz.goToStep('what');
+    choose(wiz, 'Type', 'website');
+    expect(wiz.getDraft().extra.editors).toBeUndefined();
+
+    choose(wiz, 'Type', 'chapter');
+    wiz.goToStep('where');
+    expect(control(wiz, 'Editors of the book').value).toBe('Smith, Ann');
+    expect(control(wiz, 'Place of publication').value).toBe('London');
+    const { extra } = wiz.getDraft();
+    expect(extra.editors).toEqual(['Smith, Ann']);
+    expect(extra.place).toBe('London');
+    expect(extra.pages).toBe('10-20');
+  });
+});
+
 describe('CHECK step — the preview reads back what was typed', () => {
   test('Harvard renders the editor clause, edition, place and pages', () => {
     const wiz = openWhere(CHAPTER_DRAFT, 'harvard');
     type(wiz, 'Editors of the book', 'Smith, Ann and Jones, Bob');
     type(wiz, 'Edition', '2nd');
     type(wiz, 'Place of publication', 'London');
-    type(wiz, 'Pages of the chapter', '10-20');
+    type(wiz, 'Pages', '10-20');
     wiz.goToStep('check');
     expect(wiz.el.querySelector('.assist-cite-card__reference').textContent).toBe(
       "Roe, R. (2015) 'Drawing as thinking', in Smith, A. and Jones, B. (eds.) " +

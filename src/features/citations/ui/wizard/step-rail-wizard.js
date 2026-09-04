@@ -107,10 +107,32 @@ const DEGREE_OPTIONS = Object.freeze([
   { value: 'BA dissertation', label: 'BA dissertation' },
 ]);
 
+/**
+ * Which source types each `extra` detail is kept for when the citation is saved. A chapter retyped
+ * as a web page should not carry its editors out with it: nothing will print them, and a stale key
+ * is a wrong answer waiting to turn up in an export. The list is deliberately wider than the boxes
+ * the WHERE step offers — every style prints an edition and a place of publication for a plain
+ * book, so a lookup that filled those in keeps them even though the wizard has no box for them.
+ */
+const TYPE_ONLY_EXTRAS = Object.freeze([
+  { key: 'editors', types: ['chapter'] },
+  { key: 'chapter', types: ['chapter'] },
+  { key: 'edition', types: ['chapter', 'book'] },
+  { key: 'place', types: ['chapter', 'book'] },
+  { key: 'institution', types: ['thesis'] },
+  { key: 'thesisType', types: ['thesis'] },
+  { key: 'pages', types: ['chapter', 'journal', 'newspaper'] },
+]);
+
+/** The types whose references print a page range, and so are asked for one. */
+const PAGED_TYPES = TYPE_ONLY_EXTRAS.find(entry => entry.key === 'pages').types;
+
 /** @param {Object} d @returns {boolean} */
 const isChapter = d => d.type === 'chapter';
 /** @param {Object} d @returns {boolean} */
 const isThesis = d => d.type === 'thesis';
+/** @param {Object} d @returns {boolean} */
+const hasPages = d => PAGED_TYPES.includes(d.type);
 
 /**
  * Compare a field the way a student would: the same words in the same order, whether the field
@@ -415,11 +437,11 @@ export function createStepRailWizard(options = {}) {
         },
         {
           key: 'extra.pages',
-          label: 'Pages of the chapter',
+          label: 'Pages',
           type: 'text',
-          placeholder: 'e.g. 10-20',
-          hint: 'The first and last page of your chapter in the book.',
-          showWhen: isChapter,
+          placeholder: 'e.g. 357-362',
+          hint: 'The first and last page of your chapter or article.',
+          showWhen: hasPages,
         },
         {
           key: 'extra.institution',
@@ -704,9 +726,20 @@ export function createStepRailWizard(options = {}) {
     renderCurrentStep();
   }
 
-  /** @returns {Object} a normalised copy of the working draft. */
+  /**
+   * The finished citation: a normalised copy of the working draft, carrying only the details its
+   * source type has a use for. The working draft keeps the rest for as long as the wizard is open,
+   * so a type picked by mistake — or picked to see what it looked like — costs nothing.
+   * @returns {Object}
+   */
   function getDraft() {
-    return normalizeCitation({ ...draft });
+    const citation = normalizeCitation({ ...draft });
+    for (const { key, types } of TYPE_ONLY_EXTRAS) {
+      if (!types.includes(citation.type)) {
+        delete citation.extra[key];
+      }
+    }
+    return citation;
   }
 
   const cancelCleanup = attachAccessibleHandler(cancelBtn, 'Cancel', () => {

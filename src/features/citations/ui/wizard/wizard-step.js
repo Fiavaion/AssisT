@@ -12,7 +12,7 @@
  *
  * Public API:
  *   createWizardStep({ id, legend, help, fields, draft, onChange })
- *     -> { id, el, focusFirst(), getControl(key), validate(), refresh(draft), destroy() }
+ *     -> { id, el, getControl(key), validate(), refresh(draft), destroy() }
  *
  * A field descriptor:
  *   { key, label, type?: 'text'|'textarea'|'select'|'select-other'|'authors'|'names'|'tags',
@@ -139,7 +139,7 @@ function isEmpty(value) {
 
 /**
  * @param {Object} options
- * @returns {{ id: string, el: HTMLElement, focusFirst: Function, getControl: Function, validate: Function, refresh: Function, destroy: Function }}
+ * @returns {{ id: string, el: HTMLElement, getControl: Function, validate: Function, refresh: Function, destroy: Function }}
  */
 export function createWizardStep(options = {}) {
   const { id, legend, help, onChange } = options;
@@ -292,15 +292,6 @@ export function createWizardStep(options = {}) {
     entries.push(entry);
   });
 
-  /** Focus the first field control, or the legend when there are none. */
-  function focusFirst() {
-    if (entries.length > 0) {
-      entries[0].control.focus();
-    } else {
-      legendEl.focus();
-    }
-  }
-
   /**
    * The live control for a field key, so the wizard can manage a field it does not own — the
    * verification lock flips `readOnly` on the bibliographic controls scattered across steps.
@@ -407,7 +398,7 @@ export function createWizardStep(options = {}) {
   // wording and visibility settled for the source type it describes.
   refresh(draft);
 
-  return { id, el, focusFirst, getControl, validate, refresh, destroy };
+  return { id, el, getControl, validate, refresh, destroy };
 }
 
 export default { createWizardStep };
