@@ -44,12 +44,19 @@ export const test = base.extend({
     await use(extensionId);
   },
 
-  // Popup page fixture
+  // Popup page fixture. Hands the test a popup whose handlers are bound, not merely a popup whose
+  // DOM has parsed: settings load and event wiring are async after domcontentloaded, and a test
+  // that clicked in that gap flipped a checkbox nothing was listening to yet. That is how the
+  // maths-toggle gate failed one run in three.
   popupPage: async ({ context, extensionId }, use) => {
-    // Open popup
     const popupPage = await context.newPage();
+    const ready = popupPage.waitForEvent('console', {
+      predicate: message => message.text().includes('Event listener setup complete'),
+      timeout: 20000,
+    });
     await popupPage.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
     await popupPage.waitForLoadState('domcontentloaded');
+    await ready;
 
     await use(popupPage);
     await popupPage.close();

@@ -94,8 +94,9 @@ test.describe('Flat popup', () => {
     const settings = page.locator('#flat-root .assist-flat__settings').first();
     await expect(settings).toBeVisible();
 
-    // Named with its tool, never a bare "Speed".
-    await expect(page.locator('#flat-root #rate-slider')).toHaveAttribute(
+    // Named with its tool, never a bare "Speed". Flat namespaces every id it draws (see
+    // renderedId in control-renderer.js), so the accordion's #rate-slider is #flat-rate-slider here.
+    await expect(page.locator('#flat-root #flat-rate-slider')).toHaveAttribute(
       'aria-label',
       'Read Aloud — Speed'
     );

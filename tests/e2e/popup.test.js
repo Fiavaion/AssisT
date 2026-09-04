@@ -13,9 +13,11 @@ test.describe('Popup UI - Core', () => {
     // Check that popup loaded
     await expect(popupPage).toHaveTitle(/AssisT/i);
 
-    // Check header exists
-    const header = popupPage.locator('h1, .header');
+    // Check the header title is there. One element, named: `h1, .header` matched two and tripped
+    // strict mode, which read as a broken popup when nothing was wrong.
+    const header = popupPage.locator('h1.header-title');
     await expect(header).toBeVisible();
+    await expect(header).toHaveText('AssisT');
   });
 
   test('should display TTS controls when enabled', async ({ popupPage }) => {
