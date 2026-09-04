@@ -38,12 +38,26 @@ import { createHeaderMenu } from './header-menu.js';
 import { attachAccessibleHandler } from '../utils/event-handlers.js';
 import { showInfoTray } from '../utils/action-tray.js';
 import { exportSettings, importSettingsFromFile } from '../utils/settings-portability.js';
+import { StorageManager } from '../utils/storage-manager.js';
+import { getHardcodedFallbackModels } from '../ai/model-registry.js';
 import {
   saveInstitutionKey,
   clearInstitutionKey,
   getStoredInstitutionKey,
   resolveBrandingFromToken,
 } from '../features/institution/institution-resolver.js';
+
+/**
+ * The models each cloud provider offers when no live list is available, straight from the model
+ * registry. There is deliberately no list of models in this file: two hand-kept copies drifted
+ * from the registry and went on offering retired ids.
+ * @returns {Record<string, Array<{id: string, name: string, description: string}>>}
+ */
+function cloudFallbackModels() {
+  return Object.fromEntries(
+    ['anthropic', 'openai', 'google', 'perplexity'].map(p => [p, getHardcodedFallbackModels(p)])
+  );
+}
 
 // Make DOMPurify available for sanitize.js (popup runs in separate context from content script)
 window.DOMPurify = DOMPurify;
@@ -1625,14 +1639,11 @@ class PopupController {
 
       const ocrEnabled = document.getElementById('ocr-enabled');
       if (ocrEnabled) {
-        // Initialize OCR settings if they don't exist
+        // An install that predates OCR has no ocr key at all, and getSettings() does not merge
+        // defaults in. Seed from the one definition of the default: the literal that used to live
+        // here said enabled: true and switched OCR on for every one of those installs.
         if (!this.settings.ocr) {
-          this.settings.ocr = {
-            enabled: true,
-            autoActivateReadingMode: true,
-            filterNoise: true,
-            upscaleFactor: 1.5,
-          };
+          this.settings.ocr = structuredClone(StorageManager.DEFAULT_SETTINGS.ocr);
         }
 
         ocrEnabled.checked = this.settings.ocr.enabled !== false;
@@ -4379,43 +4390,10 @@ class PopupController {
       return;
     }
 
-    // Hardcoded fallbacks (used when no cached/fetched models available)
-    const fallbackModels = {
-      anthropic: [
-        {
-          id: 'claude-haiku-4-5-20251001',
-          name: 'Haiku (Fast)',
-          description: 'Fast and economical',
-        },
-        {
-          id: 'claude-sonnet-4-6',
-          name: 'Sonnet (Recommended)',
-          description: 'Best for everyday tasks',
-        },
-        {
-          id: 'claude-opus-4-7',
-          name: 'Opus (Most Capable)',
-          description: 'Most capable for complex work',
-        },
-      ],
-      openai: [
-        { id: 'gpt-5.5', name: 'GPT-5.5 (Most Capable)' },
-        { id: 'gpt-4o', name: 'GPT-4o (Recommended)' },
-        { id: 'gpt-4o-mini', name: 'GPT-4o Mini (Fast)' },
-        { id: 'o3-mini', name: 'o3 Mini (Reasoning)' },
-      ],
-      google: [
-        { id: 'gemini-3.1-pro-preview', name: 'Gemini 3.1 Pro (Most Capable)' },
-        { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro' },
-        { id: 'gemini-2.0-flash', name: 'Gemini 2.0 Flash (Recommended)' },
-        { id: 'gemini-2.0-flash-lite', name: 'Gemini 2.0 Flash Lite (Fast)' },
-      ],
-      perplexity: [
-        { id: 'sonar', name: 'Sonar (Recommended)' },
-        { id: 'sonar-pro', name: 'Sonar Pro (Most Capable)' },
-        { id: 'sonar-reasoning', name: 'Sonar Reasoning' },
-      ],
-    };
+    // Used when nothing is cached or fetched. Read off the registry rather than kept as a
+    // second list: the copy that lived here still offered a retired Gemini generation as
+    // "Recommended", and a fresh install that picked it got a 404.
+    const fallbackModels = cloudFallbackModels();
 
     let modelList = models;
 
@@ -10328,30 +10306,7 @@ class PopupController {
     container.appendChild(modelRow);
 
     // ── Populate model dropdown ───────────────────────────────────
-    const FALLBACK_MODELS = {
-      anthropic: [
-        { id: 'claude-haiku-4-5-20251001', name: 'Haiku (Fast)' },
-        { id: 'claude-sonnet-4-6', name: 'Sonnet (Recommended)' },
-        { id: 'claude-opus-4-7', name: 'Opus (Most Capable)' },
-      ],
-      openai: [
-        { id: 'gpt-5.5', name: 'GPT-5.5 (Most Capable)' },
-        { id: 'gpt-4o', name: 'GPT-4o (Recommended)' },
-        { id: 'gpt-4o-mini', name: 'GPT-4o Mini (Fast)' },
-        { id: 'o3-mini', name: 'o3 Mini (Reasoning)' },
-      ],
-      google: [
-        { id: 'gemini-3.1-pro-preview', name: 'Gemini 3.1 Pro (Most Capable)' },
-        { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro' },
-        { id: 'gemini-2.0-flash', name: 'Gemini 2.0 Flash (Recommended)' },
-        { id: 'gemini-2.0-flash-lite', name: 'Gemini 2.0 Flash Lite (Fast)' },
-      ],
-      perplexity: [
-        { id: 'sonar', name: 'Sonar (Recommended)' },
-        { id: 'sonar-pro', name: 'Sonar Pro (Most Capable)' },
-        { id: 'sonar-reasoning', name: 'Sonar Reasoning' },
-      ],
-    };
+    const FALLBACK_MODELS = cloudFallbackModels();
 
     const populateModels = async provider => {
       modelSel.innerHTML = '';
