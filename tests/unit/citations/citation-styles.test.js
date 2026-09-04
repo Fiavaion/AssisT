@@ -141,14 +141,12 @@ describe('html option wraps italics', () => {
 });
 
 describe('registry behaviour', () => {
-  test('exposes six styles and a default', () => {
+  test('exposes four styles and a default', () => {
     expect(STYLES.map(s => s.id)).toEqual([
       'harvard',
       'apa7',
       'mla9',
       'chicago17',
-      'vancouver',
-      'oscola',
     ]);
     expect(DEFAULT_STYLE).toBe('harvard');
   });
