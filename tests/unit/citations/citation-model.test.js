@@ -207,7 +207,7 @@ describe('Citation Model', () => {
       expect(key.length).toBeLessThan(50);
     });
 
-    test('should use access date if no publication date', () => {
+    test('marks an undated source "n.d." rather than dating it by its access date', () => {
       const citation = createCitation({
         authors: ['Smith, John'],
         accessDate: '2025-11-24',
@@ -215,7 +215,7 @@ describe('Citation Model', () => {
       });
 
       const key = createCitationKey(citation);
-      expect(key).toMatch(/^Smith2025-/);
+      expect(key).toMatch(/^Smithn\.d\.-/);
     });
   });
 });

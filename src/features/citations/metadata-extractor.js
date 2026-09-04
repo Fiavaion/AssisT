@@ -103,9 +103,20 @@ function extractScholarly(doc) {
   const issue = one('citation_issue', 'prism.number');
   const firstpage = one('citation_firstpage', 'prism.startingpage');
   const lastpage = one('citation_lastpage', 'prism.endingpage');
+  // A page that names its own address here IS the PDF; a landing page names the file beside it.
+  const pdfUrl = one('citation_pdf_url');
 
   // Only return an object if at least one meaningful field was found.
-  if (!title && authors.length === 0 && !journal && !doi && !date && !arxivId && !volume) {
+  if (
+    !title &&
+    authors.length === 0 &&
+    !journal &&
+    !doi &&
+    !date &&
+    !arxivId &&
+    !volume &&
+    !pdfUrl
+  ) {
     return null;
   }
 
@@ -127,6 +138,7 @@ function extractScholarly(doc) {
     pages,
     isbn: one('citation_isbn', 'prism.isbn'),
     issn: one('citation_issn', 'prism.issn'),
+    pdfUrl,
   };
 }
 
@@ -215,6 +227,8 @@ const JSONLD_TYPE_SCORES = {
   blogposting: 4,
   book: 4,
   techarticle: 4,
+  videoobject: 5,
+  socialmediaposting: 5,
   webpage: 2,
   faqpage: 2,
 };
@@ -328,12 +342,26 @@ function extractHTMLMeta(doc) {
       doc.querySelector('h1')?.textContent?.trim() ||
       '',
     description: doc.querySelector('meta[name="description"]')?.content || '',
-    author: doc.querySelector('meta[name="author"]')?.content || '',
+    author: doc.querySelector('meta[name="author"]')?.content || microdataAuthor(doc),
     keywords: doc.querySelector('meta[name="keywords"]')?.content || '',
     canonical: doc.querySelector('link[rel="canonical"]')?.href || window.location.href,
   };
 
   return html;
+}
+
+/**
+ * The author a page states as Schema.org microdata instead of a meta tag. YouTube names the
+ * channel only there, and as a `<link itemprop="name" content="...">` rather than as text.
+ * @param {Document} doc
+ * @returns {string}
+ */
+function microdataAuthor(doc) {
+  const name = doc.querySelector('[itemprop="author"] [itemprop="name"]');
+  if (!name) {
+    return '';
+  }
+  return (name.getAttribute('content') || name.textContent || '').trim();
 }
 
 /**
@@ -426,6 +454,7 @@ export function mergeMetadata(metadata, url = window.location.href) {
       og.articlePublishedTime ||
       og.ogArticlePublishedTime ||
       text(ld.datePublished) ||
+      text(ld.uploadDate) ||
       dc.dcDate ||
       coins.date ||
       ''
@@ -467,7 +496,7 @@ export function mergeMetadata(metadata, url = window.location.href) {
     citation.issn = sc.issn;
   }
 
-  citation.type = detectType(sc, ld, og);
+  citation.type = detectType(sc, ld, og, url);
 
   // Decode HTML character references in the human-readable text fields. Some sources — notably
   // JSON-LD, whose <script> text is NOT HTML-decoded by the parser — deliver entity-encoded values,
@@ -478,20 +507,56 @@ export function mergeMetadata(metadata, url = window.location.href) {
   return citation;
 }
 
+/** Hosts that serve video, matched on the host itself or any subdomain of it. */
+const VIDEO_HOSTS = ['youtube.com', 'youtu.be', 'vimeo.com', 'tiktok.com'];
+
 /**
- * Which of the citation types this page declares itself to be.
+ * Hosts that serve social media posts. Mastodon is federated, so only its largest instances can be
+ * named here; every other instance is caught by the `SocialMediaPosting` it declares in JSON-LD.
+ */
+const SOCIAL_HOSTS = [
+  'twitter.com',
+  'x.com',
+  'instagram.com',
+  'facebook.com',
+  'threads.net',
+  'threads.com',
+  'bsky.app',
+  'mastodon.social',
+  'mastodon.online',
+];
+
+/**
+ * Which of the citation types this page declares itself to be. Art and design students cite videos
+ * and social posts constantly, and neither declares itself in scholarly meta tags — the host, the
+ * `og:type` and the Schema.org type are all such a page gives.
  * @param {Object} sc - scholarly tags
  * @param {Object} ld - JSON-LD node
  * @param {Object} og - OpenGraph tags
+ * @param {string} url - the page's own address
  * @returns {string} a CitationType value
  */
-function detectType(sc, ld, og) {
+function detectType(sc, ld, og, url) {
+  // A journal article is a journal article wherever it is hosted, PDF or not.
   if (sc.journal) {
     return 'journal';
   }
   const types = (Array.isArray(ld['@type']) ? ld['@type'] : [ld['@type']]).map(type =>
     String(type).toLowerCase()
   );
+  if (isPDFPage(sc, url)) {
+    return 'pdf';
+  }
+  if (
+    types.includes('videoobject') ||
+    String(og.ogType || '').startsWith('video.') ||
+    matchesHost(url, VIDEO_HOSTS)
+  ) {
+    return 'video';
+  }
+  if (types.includes('socialmediaposting') || matchesHost(url, SOCIAL_HOSTS)) {
+    return 'social_media';
+  }
   if (types.includes('newsarticle')) {
     return 'newspaper';
   }
@@ -500,6 +565,52 @@ function detectType(sc, ld, og) {
     return 'newspaper';
   }
   return 'website';
+}
+
+/**
+ * Is the page itself a PDF? Either its address points at one — read from the path, so a
+ * `?download=1` does not hide it — or the page declares its own address as `citation_pdf_url`.
+ * @param {Object} sc - scholarly tags
+ * @param {string} url
+ * @returns {boolean}
+ */
+function isPDFPage(sc, url) {
+  try {
+    if (/\.pdf$/i.test(new URL(url).pathname)) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return Boolean(sc.pdfUrl) && sameResource(sc.pdfUrl, url);
+}
+
+/**
+ * Do two addresses name the same resource? Compared without the fragment, which never changes
+ * which document was fetched.
+ * @param {string} a
+ * @param {string} b
+ * @returns {boolean}
+ */
+function sameResource(a, b) {
+  try {
+    const one = new URL(a);
+    const two = new URL(b);
+    return one.origin === two.origin && one.pathname === two.pathname && one.search === two.search;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Is this URL on one of these hosts, or on a subdomain of one? (`m.youtube.com` is YouTube.)
+ * @param {string} url
+ * @param {Array<string>} hosts
+ * @returns {boolean}
+ */
+function matchesHost(url, hosts) {
+  const host = safeHostname(url).toLowerCase();
+  return hosts.some(known => host === known || host.endsWith(`.${known}`));
 }
 
 /**
@@ -539,11 +650,48 @@ function toAuthorNames(value) {
   // Decode BEFORE splitting — an entity like &amp; contains a ';' that would otherwise be
   // mistaken for an author separator.
   const name = decodeEntities(value).trim();
-  // `article:author` is routinely a link to the writer's profile page, not their name.
-  if (!name || /^(https?:)?\/\//i.test(name)) {
+  // `article:author` is routinely a link to the writer's profile page, not their name — written
+  // with a scheme, without one ("www.theguardian.com/profile/..."), or as a bare path.
+  if (!name || ADDRESS_LIKE.test(name)) {
     return [];
   }
-  return splitAuthorList(name);
+  return splitNameList(name).flatMap(splitAuthorList);
+}
+
+/**
+ * An address rather than a name: anything containing a slash, or a dot-delimited hostname. Names
+ * survive it — initials leave no segment of two or more letters after a dot ("Smith, J.R.").
+ */
+const ADDRESS_LIKE = /\/|(^|\s)[\w-]+(\.[\w-]+)*\.[a-z]{2,}(\s|$)/i;
+
+/**
+ * A comma-separated list of whole names — `<meta name="author" content="Jane Doe, John Smith">` —
+ * split into its parts. That same comma also separates ONE name written family-first
+ * ("van der Walt, Stéfan J."), so a list is recognised only when every part is a whole name: two
+ * or more words, none of them an initial. Splitting on ";" and "&" is `splitAuthorList`'s job.
+ * @param {string} name
+ * @returns {Array<string>} the parts of a list, or the name unchanged
+ */
+function splitNameList(name) {
+  if (!name.includes(',')) {
+    return [name];
+  }
+  const parts = name
+    .split(',')
+    .map(part => part.trim())
+    .filter(Boolean);
+  return parts.length > 1 && parts.every(isWholeName) ? parts : [name];
+}
+
+/**
+ * Two or more words, none of them an initial: "Jane Doe" and "Women and Equalities Unit", but
+ * neither half of a family-first name — "Doe" or "Stéfan J.".
+ * @param {string} part
+ * @returns {boolean}
+ */
+function isWholeName(part) {
+  const words = part.split(/\s+/);
+  return words.length > 1 && !words.some(word => /^\p{L}\.?$/u.test(word));
 }
 
 /**

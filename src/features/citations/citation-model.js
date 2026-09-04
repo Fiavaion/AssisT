@@ -197,7 +197,8 @@ export function createCitationKey(citation) {
     .split(',')[0]
     .trim()
     .replace(/[^a-zA-Z0-9]/g, '');
-  const year = extractYear(citation.publicationDate) || extractYear(citation.accessDate);
+  // An undated source is "n.d.", as every style prints it; the date it was read is not its date.
+  const year = extractYear(citation.publicationDate) || 'n.d.';
   const shortTitle = citation.title
     .split(/\s+/)
     .slice(0, 3)

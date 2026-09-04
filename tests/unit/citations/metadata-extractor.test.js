@@ -134,3 +134,121 @@ describe('provenance', () => {
     expect(extractPDFMetadata().extra.source).toBe('page');
   });
 });
+
+describe('type detection: video, social media and PDF', () => {
+  const merge = (metadata, url) => mergeMetadata(metadata, url);
+
+  test.each([
+    ['https://www.youtube.com/watch?v=dQw4w9WgXcQ'],
+    ['https://youtu.be/dQw4w9WgXcQ'],
+    ['https://m.youtube.com/watch?v=dQw4w9WgXcQ'],
+    ['https://vimeo.com/76979871'],
+    ['https://www.tiktok.com/@tate/video/7231'],
+  ])('a video host makes a video: %s', url => {
+    expect(merge({}, url).type).toBe('video');
+  });
+
+  test.each([
+    ['https://x.com/nasa/status/1'],
+    ['https://twitter.com/nasa/status/1'],
+    ['https://www.instagram.com/p/Cabc/'],
+    ['https://www.facebook.com/nasa/posts/1'],
+    ['https://www.threads.net/@nasa/post/1'],
+    ['https://bsky.app/profile/nasa.bsky.social/post/1'],
+    ['https://mastodon.social/@nasa/1'],
+  ])('a social host makes a social media post: %s', url => {
+    expect(merge({}, url).type).toBe('social_media');
+  });
+
+  test('og:type video.other on any host is a video', () => {
+    expect(merge({ openGraph: { ogType: 'video.other' } }, 'https://films.example/a').type).toBe(
+      'video'
+    );
+  });
+
+  test('a JSON-LD VideoObject is a video', () => {
+    expect(merge({ jsonLD: { '@type': 'VideoObject' } }, 'https://films.example/b').type).toBe(
+      'video'
+    );
+  });
+
+  test('a JSON-LD SocialMediaPosting is a social media post on an unknown host', () => {
+    // Mastodon is federated: a self-hosted instance is not on any list, but it says what it is.
+    expect(
+      merge({ jsonLD: { '@type': 'SocialMediaPosting' } }, 'https://toot.example/@a/1').type
+    ).toBe('social_media');
+  });
+
+  test('a .pdf URL is a PDF, query string and all', () => {
+    expect(merge({}, 'https://repo.example/paper.pdf?download=1').type).toBe('pdf');
+  });
+
+  test('citation_pdf_url equal to the page URL means the page IS the PDF', () => {
+    setHead(`
+      <meta name="citation_title" content="A Report">
+      <meta name="citation_pdf_url" content="https://repo.example/files/report">
+    `);
+    const merged = mergeMetadata(extractMetadata(document), 'https://repo.example/files/report');
+    expect(merged.type).toBe('pdf');
+  });
+
+  test('a landing page whose citation_pdf_url points elsewhere is not a PDF', () => {
+    setHead(`
+      <meta name="citation_title" content="A Report">
+      <meta name="citation_pdf_url" content="https://repo.example/files/report.pdf">
+    `);
+    const merged = mergeMetadata(extractMetadata(document), 'https://repo.example/record/42');
+    expect(merged.type).toBe('website');
+  });
+
+  test('a journal article served as a PDF is still a journal article', () => {
+    setHead(`
+      <meta name="citation_title" content="A Paper">
+      <meta name="citation_journal_title" content="Journal of Things">
+    `);
+    const merged = mergeMetadata(extractMetadata(document), 'https://journals.example/a.pdf');
+    expect(merged.type).toBe('journal');
+  });
+
+  test('an ordinary page is still a website', () => {
+    expect(merge({}, 'https://example.org/about').type).toBe('website');
+  });
+});
+
+describe('author values that are not one person’s name', () => {
+  const authorsFor = content => {
+    setHead(`<meta name="author" content="${content}">`);
+    return mergeMetadata(extractMetadata(document), 'https://example.org/a').authors;
+  };
+
+  test('a comma list of whole names becomes several authors', () => {
+    expect(authorsFor('Jane Doe, John Smith')).toEqual(['Doe, Jane', 'Smith, John']);
+  });
+
+  test('a single name written family-first keeps its comma', () => {
+    expect(authorsFor('Doe, Jane')).toEqual(['Doe, Jane']);
+  });
+
+  test('a family name with a particle and initials is one author, not two', () => {
+    expect(authorsFor('van der Walt, Stéfan J.')).toEqual(['van der Walt, Stéfan J.']);
+  });
+
+  test('a scheme-less profile URL is not an author', () => {
+    expect(authorsFor('www.theguardian.com/profile/jonathan-jones')).toEqual(['Anon.']);
+  });
+
+  test('a bare hostname is not an author', () => {
+    expect(authorsFor('theguardian.com')).toEqual(['Anon.']);
+  });
+
+  test('a path is not an author', () => {
+    expect(authorsFor('/profile/jonathan-jones')).toEqual(['Anon.']);
+  });
+
+  test('an organisation whose name contains a comma list of whole names still splits', () => {
+    expect(authorsFor('Jane Doe, Women and Equalities Unit')).toEqual([
+      'Doe, Jane',
+      'Women and Equalities Unit',
+    ]);
+  });
+});

@@ -111,3 +111,19 @@ describe('an arXiv abstract page', () => {
     expect(m.siteName).toBe('arXiv');
   });
 });
+
+describe('a YouTube watch page (the channel is the author, the upload date the date)', () => {
+  const m = load('youtube-watch');
+  test('a video is recognised as a video, not a website', () => {
+    expect(m.type).toBe('video');
+  });
+  test('title, channel and site', () => {
+    expect(m.title).toBe('Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)');
+    // The channel is stated only in the page's microdata, as a <link itemprop="name">.
+    expect(m.authors).toEqual(['Astley, Rick']);
+    expect(m.siteName).toBe('YouTube');
+  });
+  test('the upload date is the publication date', () => {
+    expect(m.publicationDate).toBe('2009-10-24');
+  });
+});

@@ -20,8 +20,7 @@
 
 import { CitationStorage, onCitationsChanged } from './citation-storage.js';
 import { normalizeCitation } from './citation-types.js';
-import { extractYear } from './citation-model.js';
-import { parseAuthor } from './citation-styles/shared.js';
+import { getYear, parseAuthor } from './citation-styles/shared.js';
 
 /** chrome.storage.local key holding the projection array. */
 export const INDEX_KEY = 'citationIndex';
@@ -68,7 +67,8 @@ export function projectCitation(record) {
     id: record && record.id !== undefined && record.id !== null ? String(record.id) : '',
     title: c.title || '',
     firstAuthor: parseAuthor(first).family || first || '',
-    year: extractYear(c.publicationDate) || extractYear(c.accessDate) || '',
+    // Undated is "n.d.", exactly as the styles print it — never the year the student read it.
+    year: getYear(c),
     assistType: c.type,
     projectId: c.projectId ?? null,
     sentinelState: (c.extra && c.extra.sentinel && c.extra.sentinel.state) || null,

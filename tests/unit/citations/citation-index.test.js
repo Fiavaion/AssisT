@@ -41,6 +41,19 @@ describe('projectCitation', () => {
     });
   });
 
+  it('an undated citation is "n.d.", never the year it was read', () => {
+    // The styles print "n.d." for an undated source; the projection must agree with them, or the
+    // popup list dates a source by the day the student happened to open it.
+    const p = projectCitation({
+      id: 8,
+      title: 'Undated',
+      authors: ['Doe, J.'],
+      url: 'https://x',
+      accessDate: '2026-09-04',
+    });
+    expect(p.year).toBe('n.d.');
+  });
+
   it('reads sentinel state from extra when present', () => {
     const p = projectCitation({
       id: 1,
