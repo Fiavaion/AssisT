@@ -13,6 +13,7 @@
 
 import { CitationStorageRPC as CitationStorage } from './citation-rpc.js';
 import { exportAsCSL, importFromCSL } from './citation-csl-io.js';
+import { parseBibTeX, parseRIS } from './citation-interchange.js';
 import { formatBibliography } from './citation-styles/index.js';
 import { showSuccessToast, showErrorToast } from './citation-toast.js';
 import { normalizeCitation, getBibTeXType, getRISType } from './citation-types.js';
@@ -96,6 +97,25 @@ function exportAsCSV(citations) {
   return [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
 }
 
+/** BibTeX month macros, in month order. */
+const BIBTEX_MONTHS = [
+  'jan',
+  'feb',
+  'mar',
+  'apr',
+  'may',
+  'jun',
+  'jul',
+  'aug',
+  'sep',
+  'oct',
+  'nov',
+  'dec',
+];
+
+/** RIS reference types whose SN line carries an ISSN rather than an ISBN. */
+const RIS_ISSN_TYPES = new Set(['JOUR', 'MGZN', 'NEWS']);
+
 /**
  * Export citations as BibTeX
  * @param {Array} citations - Citations to export
@@ -111,22 +131,22 @@ function exportAsBibTeX(citations) {
     return str.replace(/[{}&%$#_^~\\]/g, char => `\\${char}`);
   };
 
-  const formatAuthorBibTeX = authors => {
-    if (!authors || authors.length === 0) {
+  const formatAuthorBibTeX = names => {
+    if (!Array.isArray(names) || names.length === 0) {
       return '';
     }
-    return authors
-      .map(author => {
+    return names
+      .map(name => {
         // If already "Last, First" form, keep it; otherwise convert "First Last" -> "Last, First"
-        if (author.includes(',')) {
-          return author.trim();
+        if (name.includes(',')) {
+          return escapeBibTeX(name.trim());
         }
-        const parts = author.trim().split(' ');
+        const parts = name.trim().split(' ');
         if (parts.length >= 2) {
           const last = parts.pop();
-          return `${last}, ${parts.join(' ')}`;
+          return escapeBibTeX(`${last}, ${parts.join(' ')}`);
         }
-        return author;
+        return escapeBibTeX(name);
       })
       .join(' and ');
   };
@@ -152,41 +172,46 @@ function exportAsBibTeX(citations) {
       const type = getBibTeXType(c);
       const key = generateKey(c);
       const year = extractYear(c.publicationDate);
+      const ex = c.extra || {};
+      const isChapter = type === 'incollection' || type === 'inbook';
+      const isThesis = type === 'phdthesis' || type === 'mastersthesis';
       const fields = [];
+      const add = (name, value) => {
+        if (value) {
+          fields.push(`  ${name} = {${value}}`);
+        }
+      };
 
-      if (c.authors.length > 0) {
-        fields.push(`  author = {${formatAuthorBibTeX(c.authors)}}`);
+      add('author', formatAuthorBibTeX(c.authors));
+      add('editor', formatAuthorBibTeX(ex.editors));
+      add('title', escapeBibTeX(c.title));
+      add('year', year);
+      // BibTeX states the month as a macro; a full date has no BibTeX field, so it goes in the
+      // biblatex `date` field, which the importer reads back in preference to year + month.
+      const month = c.publicationDate.match(/^\d{4}-(\d{2})/);
+      if (month) {
+        fields.push(`  month = ${BIBTEX_MONTHS[Number(month[1]) - 1]}`);
       }
-      if (c.title) {
-        fields.push(`  title = {${escapeBibTeX(c.title)}}`);
-      }
-      if (year) {
-        fields.push(`  year = {${year}}`);
-      }
-      if (c.siteName) {
-        fields.push(`  journal = {${escapeBibTeX(c.siteName)}}`);
-      }
-      if (c.publisher) {
-        fields.push(`  publisher = {${escapeBibTeX(c.publisher)}}`);
-      }
-      if (c.extra.volume) {
-        fields.push(`  volume = {${c.extra.volume}}`);
-      }
-      if (c.extra.issue) {
-        fields.push(`  number = {${c.extra.issue}}`);
-      }
-      if (c.extra.pages) {
-        fields.push(`  pages = {${c.extra.pages}}`);
-      }
-      if (c.doi) {
-        fields.push(`  doi = {${c.doi}}`);
-      }
-      if (c.url) {
-        fields.push(`  url = {${c.url}}`);
-      }
-      if (c.accessDate) {
-        fields.push(`  urldate = {${c.accessDate}}`);
-      }
+      add('date', /^\d{4}-\d{2}-\d{2}$/.test(c.publicationDate) ? c.publicationDate : '');
+      add(isChapter ? 'booktitle' : 'journal', escapeBibTeX(c.siteName));
+      add('publisher', escapeBibTeX(c.publisher));
+      add(isThesis ? 'school' : 'institution', escapeBibTeX(ex.institution));
+      // For a thesis, BibTeX's `type` field is the degree ("Master's thesis"), not the entry type.
+      add('type', isThesis ? escapeBibTeX(ex.thesisType) : '');
+      add('address', escapeBibTeX(ex.place));
+      add('edition', escapeBibTeX(ex.edition));
+      add('chapter', escapeBibTeX(ex.chapter));
+      add('volume', ex.volume);
+      add('number', ex.issue);
+      // BibTeX writes a page range with an en-dash.
+      add('pages', ex.pages ? String(ex.pages).replace(/\s*-\s*/, '--') : '');
+      add('isbn', c.isbn);
+      add('issn', c.issn);
+      add('doi', c.doi);
+      add('url', c.url);
+      add('urldate', c.accessDate);
+      add('note', escapeBibTeX(c.notes));
+      add('keywords', escapeBibTeX(c.tags.join(', ')));
 
       return `@${type}{${key},\n${fields.join(',\n')}\n}`;
     })
@@ -237,15 +262,17 @@ function exportAsRIS(citations) {
         lines.push(`PY  - ${year}`);
       }
 
-      // Full publication date
-      if (c.publicationDate) {
-        const date = new Date(c.publicationDate);
-        if (!isNaN(date.getTime())) {
-          lines.push(
-            `DA  - ${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`
-          );
-        }
+      // Full publication date, at the precision the record actually has: a year alone stays in PY,
+      // because writing DA 2011/01/01 for it would invent a day the source never stated.
+      const stated = c.publicationDate.match(/^(\d{4})-(\d{2})(?:-(\d{2}))?$/);
+      if (stated) {
+        lines.push(`DA  - ${stated.slice(1).filter(Boolean).join('/')}`);
       }
+
+      // Editors of the containing book
+      (c.extra.editors || []).forEach(editor => {
+        lines.push(`A2  - ${editor.trim()}`);
+      });
 
       // Journal / container / site name
       if (c.siteName) {
@@ -253,9 +280,20 @@ function exportAsRIS(citations) {
         lines.push(`T2  - ${c.siteName}`);
       }
 
-      // Publisher
-      if (c.publisher) {
-        lines.push(`PB  - ${c.publisher}`);
+      // Publisher — a thesis states its awarding institution here.
+      const publisher = c.publisher || c.extra.institution || '';
+      if (publisher) {
+        lines.push(`PB  - ${publisher}`);
+      }
+
+      // Place of publication
+      if (c.extra.place) {
+        lines.push(`CY  - ${c.extra.place}`);
+      }
+
+      // Edition
+      if (c.extra.edition) {
+        lines.push(`ET  - ${c.extra.edition}`);
       }
 
       // Volume
@@ -304,9 +342,10 @@ function exportAsRIS(citations) {
         });
       }
 
-      // ISBN (preserved from raw citation in case present)
-      if (c.isbn) {
-        lines.push(`SN  - ${c.isbn}`);
+      // RIS has one serial-number line: an ISSN on a periodical, an ISBN on anything else.
+      const serial = RIS_ISSN_TYPES.has(type) ? c.issn || c.isbn : c.isbn || c.issn;
+      if (serial) {
+        lines.push(`SN  - ${serial}`);
       }
 
       // End of record — trailing space required by RIS spec
@@ -315,232 +354,6 @@ function exportAsRIS(citations) {
       return lines.join('\n');
     })
     .join('\n\n');
-}
-
-/**
- * Parse RIS format and import citations
- * @param {string} risContent - RIS format content
- * @returns {Array} Parsed citations
- */
-function parseRIS(risContent) {
-  const typeMappings = {
-    JOUR: 'journal-article',
-    BOOK: 'book',
-    CHAP: 'book-chapter',
-    THES: 'thesis',
-    CONF: 'conference-paper',
-    RPRT: 'report',
-    ELEC: 'website',
-    VIDEO: 'video',
-    NEWS: 'news-article',
-    GEN: 'unknown',
-  };
-
-  const records = risContent.split(/ER\s+-\s*/);
-  const citations = [];
-
-  for (const record of records) {
-    if (!record.trim()) {
-      continue;
-    }
-
-    const lines = record.split('\n');
-    const citation = {
-      authors: [],
-      tags: [],
-      createdAt: Date.now(),
-      accessDate: new Date().toISOString().split('T')[0],
-    };
-
-    for (const line of lines) {
-      const match = line.match(/^([A-Z][A-Z0-9])\s+-\s+(.*)$/);
-      if (!match) {
-        continue;
-      }
-
-      const [, tag, value] = match;
-      const trimmedValue = value.trim();
-
-      switch (tag) {
-        case 'TY':
-          citation.type = typeMappings[trimmedValue] || 'unknown';
-          break;
-        case 'AU':
-        case 'A1': {
-          // Convert "Last, First" to "First Last"
-          const parts = trimmedValue.split(',');
-          if (parts.length >= 2) {
-            citation.authors.push(`${parts[1].trim()} ${parts[0].trim()}`);
-          } else {
-            citation.authors.push(trimmedValue);
-          }
-          break;
-        }
-        case 'TI':
-        case 'T1':
-          citation.title = trimmedValue;
-          break;
-        case 'PY':
-        case 'Y1':
-          citation.year = trimmedValue.split('/')[0];
-          break;
-        case 'JO':
-        case 'T2':
-          citation.journal = trimmedValue;
-          break;
-        case 'PB':
-          citation.publisher = trimmedValue;
-          break;
-        case 'VL':
-          citation.volume = trimmedValue;
-          break;
-        case 'IS':
-          citation.issue = trimmedValue;
-          break;
-        case 'SP':
-          citation.startPage = trimmedValue;
-          break;
-        case 'EP':
-          citation.endPage = trimmedValue;
-          break;
-        case 'DO':
-          citation.doi = trimmedValue;
-          break;
-        case 'UR':
-          citation.url = trimmedValue;
-          break;
-        case 'N1':
-        case 'AB':
-          citation.notes = trimmedValue;
-          break;
-        case 'KW':
-          citation.tags.push(trimmedValue);
-          break;
-        case 'SN':
-          citation.isbn = trimmedValue;
-          break;
-        default:
-          break;
-      }
-    }
-
-    // Combine start and end pages
-    if (citation.startPage) {
-      citation.pages = citation.endPage
-        ? `${citation.startPage}-${citation.endPage}`
-        : citation.startPage;
-      delete citation.startPage;
-      delete citation.endPage;
-    }
-
-    // Only add if we have at least a title
-    if (citation.title) {
-      citations.push(citation);
-    }
-  }
-
-  return citations;
-}
-
-/**
- * Parse BibTeX format and import citations
- * @param {string} bibtexContent - BibTeX format content
- * @returns {Array} Parsed citations
- */
-function parseBibTeX(bibtexContent) {
-  const typeMappings = {
-    article: 'journal-article',
-    book: 'book',
-    inbook: 'book-chapter',
-    incollection: 'book-chapter',
-    phdthesis: 'thesis',
-    mastersthesis: 'thesis',
-    inproceedings: 'conference-paper',
-    conference: 'conference-paper',
-    techreport: 'report',
-    misc: 'website',
-    online: 'website',
-    unpublished: 'unknown',
-  };
-
-  // Match BibTeX entries
-  const entryRegex = /@(\w+)\s*\{\s*([^,]+)\s*,([^}]+)\}/g;
-  const citations = [];
-  let match;
-
-  while ((match = entryRegex.exec(bibtexContent)) !== null) {
-    const [, type, , fieldsStr] = match;
-    const citation = {
-      type: typeMappings[type.toLowerCase()] || 'unknown',
-      authors: [],
-      tags: [],
-      createdAt: Date.now(),
-      accessDate: new Date().toISOString().split('T')[0],
-    };
-
-    // Parse fields
-    const fieldRegex = /(\w+)\s*=\s*\{([^}]*)\}/g;
-    let fieldMatch;
-
-    while ((fieldMatch = fieldRegex.exec(fieldsStr)) !== null) {
-      const [, field, value] = fieldMatch;
-      const cleanValue = value.replace(/\\/g, '');
-
-      switch (field.toLowerCase()) {
-        case 'author':
-          // Split on " and " and convert "Last, First" to "First Last"
-          citation.authors = cleanValue.split(/\s+and\s+/i).map(author => {
-            const parts = author.split(',');
-            if (parts.length >= 2) {
-              return `${parts[1].trim()} ${parts[0].trim()}`;
-            }
-            return author.trim();
-          });
-          break;
-        case 'title':
-          citation.title = cleanValue;
-          break;
-        case 'year':
-          citation.year = cleanValue;
-          break;
-        case 'journal':
-          citation.journal = cleanValue;
-          break;
-        case 'publisher':
-          citation.publisher = cleanValue;
-          break;
-        case 'volume':
-          citation.volume = cleanValue;
-          break;
-        case 'number':
-          citation.issue = cleanValue;
-          break;
-        case 'pages':
-          citation.pages = cleanValue.replace('--', '-');
-          break;
-        case 'doi':
-          citation.doi = cleanValue;
-          break;
-        case 'url':
-          citation.url = cleanValue;
-          break;
-        case 'urldate':
-          citation.accessDate = cleanValue;
-          break;
-        case 'keywords':
-          citation.tags = cleanValue.split(',').map(t => t.trim());
-          break;
-        default:
-          break;
-      }
-    }
-
-    if (citation.title) {
-      citations.push(citation);
-    }
-  }
-
-  return citations;
 }
 
 /**
@@ -715,10 +528,14 @@ async function importCitations(file) {
 
     // Give DOI-bearing imports a resolvable URL when they have none (RIS/BibTeX often omit it), so
     // the reference links out. Citations with neither URL nor DOI still validate via their ISBN.
+    // Normalising here — not in storage — is what stops a foreign record's flat `year`/`journal`
+    // keys being dropped on the way in.
     citations = citations.map(c =>
-      !c.url && c.doi
-        ? { ...c, url: `https://doi.org/${String(c.doi).replace(/^https?:\/\/doi\.org\//i, '')}` }
-        : c
+      normalizeCitation(
+        !c.url && c.doi
+          ? { ...c, url: `https://doi.org/${String(c.doi).replace(/^https?:\/\/doi\.org\//i, '')}` }
+          : c
+      )
     );
 
     // Save imported citations. Isolate each add so one malformed record (missing
@@ -829,8 +646,6 @@ export {
   exportAsCSV,
   exportAsBibTeX,
   exportAsRIS,
-  parseRIS,
-  parseBibTeX,
   looksLikeCSL,
   exportCitations,
   importCitations,

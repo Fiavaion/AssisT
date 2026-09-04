@@ -84,12 +84,18 @@ function extractScholarly(doc) {
     'citation_conference_title',
     'prism.publicationname'
   );
-  const date = one(
-    'citation_publication_date',
-    'dcterms.issued',
-    'citation_date',
-    'prism.publicationdate',
-    'citation_online_date'
+  // Pages state the same date at different precisions — Nature gives citation_publication_date
+  // "2020/09" and prism.publicationDate "2020-09-16" — and a bibliography wants the precise one.
+  // Sources that AGREE with the preferred tag as far as it goes may sharpen it; a source that
+  // disagrees is a different date (an online-first date, say) and is left alone.
+  const date = mostPrecise(
+    [
+      'citation_publication_date',
+      'dcterms.issued',
+      'citation_date',
+      'prism.publicationdate',
+      'citation_online_date',
+    ].map(name => toIsoDate(meta.get(name)?.[0] || ''))
   );
   const doi = cleanDOI(one('citation_doi', 'prism.doi', 'dc.identifier', 'dcterms.identifier'));
   const arxivId = one('citation_arxiv_id');
@@ -112,7 +118,7 @@ function extractScholarly(doc) {
     title,
     authors,
     journal,
-    date: toIsoDate(date),
+    date,
     doi,
     arxivId,
     publisher: one('citation_publisher', 'dc.publisher', 'dcterms.publisher'),
@@ -630,6 +636,20 @@ function toIsoDate(value) {
 
   const year = raw.match(/^(\d{4})$/);
   return year ? year[1] : raw;
+}
+
+/**
+ * The most precise of several ISO dates that state the same date: the first (most trusted) value,
+ * sharpened by any later one that extends it exactly — "2020-09" by "2020-09-16".
+ * @param {Array<string>} dates - ISO dates, most trusted first
+ * @returns {string}
+ */
+function mostPrecise(dates) {
+  const stated = dates.filter(Boolean);
+  return stated.reduce(
+    (best, date) => (date.length > best.length && date.startsWith(best) ? date : best),
+    stated[0] || ''
+  );
 }
 
 /**

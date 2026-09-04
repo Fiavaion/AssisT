@@ -62,6 +62,37 @@ describe('highlight-capture', () => {
     expect(Array.isArray(draft.authors)).toBe(true);
   });
 
+  it('carries the whole record: a journal page keeps its type, journal fields and ISSN', () => {
+    document.head.innerHTML = `
+      <meta name="citation_title" content="Array programming with NumPy">
+      <meta name="citation_author" content="Harris, Charles R.">
+      <meta name="citation_journal_title" content="Nature">
+      <meta name="citation_volume" content="585">
+      <meta name="citation_issue" content="7825">
+      <meta name="citation_firstpage" content="357">
+      <meta name="citation_lastpage" content="362">
+      <meta name="citation_issn" content="1476-4687">
+      <meta name="citation_doi" content="10.1038/s41586-020-2649-2">
+    `;
+
+    const draft = buildHighlightDraft({
+      doc: document,
+      win: fakeWin('an important sentence', 'https://ex.com/numpy'),
+    });
+
+    expect(draft.type).toBe('journal');
+    expect(draft.title).toBe('Array programming with NumPy');
+    expect(draft.siteName).toBe('Nature');
+    expect(draft.extra.volume).toBe('585');
+    expect(draft.extra.issue).toBe('7825');
+    expect(draft.extra.pages).toBe('357-362');
+    expect(draft.issn).toBe('1476-4687');
+    expect(draft.doi).toBe('10.1038/s41586-020-2649-2');
+    expect(draft.quotedText).toBe('an important sentence');
+
+    document.head.innerHTML = '';
+  });
+
   it('captureSelection pushes the draft to the buffer', async () => {
     const entry = await captureSelection({
       doc: document,

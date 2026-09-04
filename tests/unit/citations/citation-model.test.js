@@ -6,8 +6,6 @@ import {
   CitationType,
   createCitation,
   validateCitation,
-  detectCitationType,
-  parseAuthors,
   formatAuthorHarvard,
   extractYear,
   createCitationKey,
@@ -122,74 +120,6 @@ describe('Citation Model', () => {
 
       expect(result.valid).toBe(false);
       expect(result.errors).toContain('At least one author is required (use "Anon." if unknown)');
-    });
-  });
-
-  describe('detectCitationType', () => {
-    test('should detect YouTube video', () => {
-      const type = detectCitationType('https://www.youtube.com/watch?v=123', {});
-      expect(type).toBe(CitationType.VIDEO);
-    });
-
-    test('should detect social media', () => {
-      const type1 = detectCitationType('https://twitter.com/user/status/123', {});
-      const type2 = detectCitationType('https://facebook.com/post/123', {});
-
-      expect(type1).toBe(CitationType.SOCIAL_MEDIA);
-      expect(type2).toBe(CitationType.SOCIAL_MEDIA);
-    });
-
-    test('should detect PDF', () => {
-      const type = detectCitationType('https://example.com/document.pdf', {});
-      expect(type).toBe(CitationType.PDF);
-    });
-
-    test('should detect book from JSON-LD', () => {
-      const metadata = {
-        jsonLD: { '@type': 'Book' },
-      };
-      const type = detectCitationType('https://example.com', metadata);
-      expect(type).toBe(CitationType.BOOK);
-    });
-
-    test('should detect news article from JSON-LD', () => {
-      const metadata = {
-        jsonLD: { '@type': 'NewsArticle' },
-      };
-      const type = detectCitationType('https://example.com', metadata);
-      expect(type).toBe(CitationType.NEWSPAPER);
-    });
-
-    test('should default to website', () => {
-      const type = detectCitationType('https://example.com', {});
-      expect(type).toBe(CitationType.WEBSITE);
-    });
-  });
-
-  describe('parseAuthors', () => {
-    test('should parse single author', () => {
-      const authors = parseAuthors('Smith, John');
-      expect(authors).toEqual(['Smith, John']);
-    });
-
-    test('should parse multiple authors with semicolon', () => {
-      const authors = parseAuthors('Smith, John; Doe, Jane');
-      expect(authors).toEqual(['Smith, John', 'Doe, Jane']);
-    });
-
-    test('should parse authors with "and"', () => {
-      const authors = parseAuthors('Smith, John and Doe, Jane');
-      expect(authors).toEqual(['Smith, John', 'Doe, Jane']);
-    });
-
-    test('should handle empty string', () => {
-      const authors = parseAuthors('');
-      expect(authors).toEqual([]);
-    });
-
-    test('should handle null', () => {
-      const authors = parseAuthors(null);
-      expect(authors).toEqual([]);
     });
   });
 

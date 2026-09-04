@@ -40,6 +40,10 @@ describe('a Nature article (Highwire citation_* tags)', () => {
     expect(m.extra.issue).toBe('7825');
     expect(m.extra.pages).toBe('357-362');
   });
+  test('the precise date wins: citation_publication_date says 2020/09, prism says 2020-09-16', () => {
+    // Both tags state the same publication; the one with the day is the one a bibliography prints.
+    expect(m.publicationDate).toBe('2020-09-16');
+  });
 });
 
 describe('the same article on PubMed Central (names in Given Family order)', () => {

@@ -10,6 +10,7 @@
  */
 
 import { extractMetadata, mergeMetadata } from '../metadata-extractor.js';
+import { normalizeCitation } from '../citation-types.js';
 import { pushDraft } from './draft-buffer.js';
 
 /**
@@ -42,15 +43,15 @@ export function buildHighlightDraft(opts = {}) {
     citation = { url, title: (doc && doc.title) || '', authors: ['Anon.'] };
   }
 
+  // Carry the whole record, not a hand-picked few fields: a journal article states its type,
+  // volume, issue, pages and ISSN, and copying only title/authors/date threw all of that away.
+  const metadata = normalizeCitation(citation);
+
   return {
+    ...metadata,
     source: 'highlight',
     url,
-    title: citation.title || (doc && doc.title) || '',
-    authors: citation.authors || [],
-    publicationDate: citation.publicationDate || '',
-    publisher: citation.publisher || '',
-    siteName: citation.siteName || '',
-    doi: citation.doi || '',
+    title: metadata.title || (doc && doc.title) || '',
     quotedText,
   };
 }

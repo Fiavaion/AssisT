@@ -14,8 +14,9 @@
 /**
  * Citation types supported by the system. Mirrors the canonical ids registered in
  * type-registry.js, which is the single source of truth for their labels and export types.
- * `detectCitationType` below infers only what a page can reveal: chapter and thesis arrive
- * from manual entry, a DOI/CrossRef lookup, or a BibTeX/RIS import, never from page markup.
+ * What a page can reveal about its own type is decided in metadata-extractor.js; chapter and
+ * thesis arrive from manual entry, a DOI/CrossRef lookup, or a BibTeX/RIS import instead, because
+ * page markup never says which one it is.
  * @enum {string}
  */
 export const CitationType = {
@@ -144,68 +145,6 @@ export function validateCitation(citation) {
 }
 
 /**
- * Detect citation type from URL and metadata
- * @param {string} url
- * @param {ExtractedMetadata} metadata
- * @returns {CitationType}
- */
-export function detectCitationType(url, metadata) {
-  // Check URL patterns
-  if (url.includes('youtube.com') || url.includes('vimeo.com')) {
-    return CitationType.VIDEO;
-  }
-
-  if (
-    url.includes('twitter.com') ||
-    url.includes('facebook.com') ||
-    url.includes('instagram.com')
-  ) {
-    return CitationType.SOCIAL_MEDIA;
-  }
-
-  if (url.endsWith('.pdf')) {
-    return CitationType.PDF;
-  }
-
-  // Check metadata
-  if (metadata?.openGraph?.ogType === 'article') {
-    return CitationType.JOURNAL;
-  }
-
-  if (metadata?.jsonLD?.['@type'] === 'Book') {
-    return CitationType.BOOK;
-  }
-
-  if (metadata?.jsonLD?.['@type'] === 'NewsArticle') {
-    return CitationType.NEWSPAPER;
-  }
-
-  // Default to website
-  return CitationType.WEBSITE;
-}
-
-/**
- * Parse author string into structured format
- * Handles formats: "Smith, John", "John Smith", "Smith, J.", etc.
- * @param {string} authorString
- * @returns {Array<string>}
- */
-export function parseAuthors(authorString) {
-  if (!authorString) {
-    return [];
-  }
-
-  // Split by "and" first, then by semicolons
-  const authors = authorString
-    .split(/\s+and\s+/)
-    .flatMap(part => part.split(/\s*;\s*/))
-    .map(a => a.trim())
-    .filter(a => a.length > 0);
-
-  return authors;
-}
-
-/**
  * Format author name for citation (Harvard style)
  * @param {string} authorName - Full name or "Last, First" format
  * @returns {string} - Formatted as "Last, F." for Harvard
@@ -273,8 +212,6 @@ export default {
   CitationType,
   createCitation,
   validateCitation,
-  detectCitationType,
-  parseAuthors,
   formatAuthorHarvard,
   extractYear,
   createCitationKey,
