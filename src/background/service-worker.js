@@ -11,6 +11,7 @@ import { sanitizeError } from '../utils/sanitize-error.js';
 import { getOllamaBaseUrl } from '../utils/ollama-url.js';
 import { buildGenerateBody, readOllamaReply } from '../utils/ollama-models.js';
 import { checkGeminiAvailability, generateText as geminiGenerateText } from '../ai/nano-client.js';
+import { handleMindMapMessage } from './mindmap-handlers.js';
 
 self.addEventListener('unhandledrejection', event => {
   console.error('[AssisT SW] Unhandled promise rejection:', event.reason);
@@ -371,6 +372,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     });
     sendResponse({ success: true });
     return false;
+  }
+
+  // Mind map: open the editor, capture a highlight, map a page, list maps for the picker.
+  // The worker owns the writes because a capture can come from any page (see mindmap-handlers.js).
+  if (handleMindMapMessage(message, sender, sendResponse)) {
+    return true; // async response
   }
 
   // Handle opening discovery quiz page
