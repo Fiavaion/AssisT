@@ -179,9 +179,16 @@ function sendToOffscreen(action, payload = {}) {
     });
     try {
       await ensureAssistOffscreen();
+      // A send that fails never produces a reply, so fail the caller now rather than leaving it
+      // to wait out the full timeout for an answer that cannot come.
       chrome.runtime
         .sendMessage({ ...payload, action, target: 'offscreen-webllm', requestId })
-        .catch(() => {});
+        .catch(err => {
+          if (pendingWebLLMRequests.delete(requestId)) {
+            clearTimeout(timer);
+            reject(err);
+          }
+        });
     } catch (err) {
       clearTimeout(timer);
       pendingWebLLMRequests.delete(requestId);
@@ -210,9 +217,15 @@ function sendToCitationOffscreen(action, args = []) {
     });
     try {
       await ensureAssistOffscreen();
+      // Same as the WebLLM relay: a failed send means no reply will ever arrive, so fail now.
       chrome.runtime
         .sendMessage({ target: 'offscreen-citations', action, requestId, args })
-        .catch(() => {});
+        .catch(err => {
+          if (pendingCitationRequests.delete(requestId)) {
+            clearTimeout(timer);
+            reject(err);
+          }
+        });
     } catch (err) {
       clearTimeout(timer);
       pendingCitationRequests.delete(requestId);
