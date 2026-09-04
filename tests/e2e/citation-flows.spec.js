@@ -75,7 +75,7 @@ test.describe('citation library flows', () => {
     context,
     extensionId,
   }) => {
-    let page = await openLibrary(context, extensionId);
+    const page = await openLibrary(context, extensionId);
     const replies = await seed(page, [
       record(),
       record({
