@@ -582,7 +582,10 @@ test.describe('Mind map accessibility', () => {
     await expect(page.locator('.assist-mm-skip')).toBeFocused();
 
     // Help is one keystroke away from anywhere, and gives focus back where it found it (SC 3.2.6).
+    // Fit is the canvas's own control, in the zoom cluster: the toolbar's copy of it is gone, so
+    // this id names one button rather than two that could drift apart.
     const fit = page.locator('#assist-mm-fit');
+    await expect(fit).toBeVisible();
     await fit.focus();
     await page.keyboard.press('?');
     const dialog = page.locator('dialog.assist-mm-shortcuts');
@@ -596,6 +599,65 @@ test.describe('Mind map accessibility', () => {
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth), { timeout: 10000 })
       .toBeLessThanOrEqual(320);
+    await page.close();
+  });
+
+  /*
+   * Details, AI and Study were two focus-trapped popovers and a boxed-in third column before this,
+   * both able to be open at once and to cover the canvas's zoom cluster between them. One dock, one
+   * visible panel, no trap.
+   */
+  test('the right dock shows one panel at a time and never holds the keyboard', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openLibrary(context, extensionId);
+    await startMap(page, { title: 'Dock check', template: 'blank' });
+
+    const tab = name => page.locator(`#assist-mm-tab-${name}`);
+    const panel = name => page.locator(`#assist-mm-panel-${name}`);
+
+    await expect(tab('details')).toHaveAttribute('aria-selected', 'true');
+    await expect(panel('details')).toBeVisible();
+    await expect(panel('study')).toBeHidden();
+
+    // One tab stop in the list; the arrows move between the tabs inside it (WAI-ARIA tabs).
+    await tab('details').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(tab('study')).toBeFocused();
+    await expect(panel('study')).toBeVisible();
+    await expect(panel('details')).toBeHidden();
+    await expect(panel('ai')).toBeHidden();
+
+    // The zoom cluster is a corner of the canvas, not something a panel can sit over.
+    await expect(page.locator('#assist-mm-fit')).toBeVisible();
+
+    // Escape leaves the panel rather than closing anything the student cannot reopen.
+    await page.keyboard.press('Escape');
+    await expect(panel('details')).toBeVisible();
+    await expect(tab('details')).toBeFocused();
+
+    // And the toolbar button says whether its panel is the one showing.
+    const study = page.locator('#assist-mm-study');
+    await expect(study).toHaveAttribute('aria-pressed', 'false');
+    await study.focus();
+    await page.keyboard.press('Enter');
+    await expect(study).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel('study')).toBeVisible();
+
+    // Below 900px the docks become sheets over the canvas. The zoom cluster must stay on top of
+    // them: a click is the proof, because Playwright refuses to click an element another one covers.
+    // Narrowing with both docks open closes the right one, so the canvas is not buried under two.
+    await page.setViewportSize({ width: 800, height: 700 });
+    await expect(panel('study')).toBeHidden();
+    await expect(study).toHaveAttribute('aria-pressed', 'false');
+    await study.focus();
+    await page.keyboard.press('Enter');
+    await expect(study).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#assist-mm-fit').click({ timeout: 5000 });
+    await expect(panel('study')).toBeVisible();
+
     await page.close();
   });
 });

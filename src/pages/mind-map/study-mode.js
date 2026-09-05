@@ -57,9 +57,14 @@ export function studyQueue(map, fromId) {
 }
 
 /**
- * Mount study mode: one toolbar button and the practice panel behind it.
+ * Mount study mode into the right dock's Study tab.
  *
- * @param {HTMLElement} host - appended to, not emptied; the toolbar holds several of these.
+ * It used to be a popover hanging off a toolbar button, which could sit over the AI panel and the
+ * canvas zoom cluster at the same time. It is now the contents of a dock tab: an invitation to
+ * start while it is idle, the practice itself while a session is running. The dock owns which tab
+ * is showing and the page owns Escape, so nothing here traps a student.
+ *
+ * @param {HTMLElement} host - appended to, not emptied.
  * @param {Object} options
  * @param {Object} options.history - a `createHistory` instance.
  * @param {Object} options.selection - the shared selection store.
@@ -69,7 +74,8 @@ export function studyQueue(map, fromId) {
  *   and the flashcard offer simply does not appear.
  * @returns {{
  *   startWithQuestions: (questions: Array<{question: string, answer: string}>) => void,
- *   isOpen: () => boolean,
+ *   isActive: () => boolean,
+ *   focusFirst: () => void,
  *   destroy: () => void
  * }}
  */
@@ -84,16 +90,25 @@ export function mountStudyMode(host, options = {}) {
   const root = document.createElement('div');
   root.className = 'mm-study';
 
+  const intro = document.createElement('div');
+  intro.className = 'mm-study__intro';
+  const hint = document.createElement('p');
+  hint.className = 'mm-study__hint';
+  hint.textContent =
+    'Practise recall from the selected branch. Every node with children becomes a question, and ' +
+    'you grade yourself.';
+
   const enter = document.createElement('button');
   enter.type = 'button';
   enter.className = 'mm-study__enter';
   enter.dataset.action = 'study';
-  enter.textContent = 'Study';
+  enter.textContent = 'Start practice';
+  intro.append(hint, enter);
 
   const panel = document.createElement('section');
   panel.className = 'mm-study__panel';
-  panel.setAttribute('role', 'region');
-  panel.setAttribute('aria-label', 'Study mode');
+  panel.setAttribute('role', 'group');
+  panel.setAttribute('aria-label', 'Study practice');
   panel.hidden = true;
 
   const progress = document.createElement('p');
@@ -109,7 +124,7 @@ export function mountStudyMode(host, options = {}) {
   leave.textContent = 'Leave study mode';
 
   panel.append(progress, body, leave);
-  root.append(enter, panel);
+  root.append(intro, panel);
   host.appendChild(root);
 
   /** The queue for this session, and how it has been graded so far. */
@@ -130,6 +145,7 @@ export function mountStudyMode(host, options = {}) {
     }
     clearStep();
     panel.hidden = true;
+    intro.hidden = false;
     queue = [];
     at = 0;
     grades = [];
@@ -319,25 +335,15 @@ export function mountStudyMode(host, options = {}) {
     at = 0;
     grades = [];
     panel.hidden = false;
+    // The invitation goes while the practice is on, so the tab holds one thing at a time and there
+    // is no second Start button under the question a student is answering.
+    intro.hidden = true;
     announce(`Study mode: ${items.length} question${items.length === 1 ? '' : 's'}.`);
     showStep();
   }
 
-  const onPanelKeydown = event => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      exit(true);
-    }
-  };
-  panel.addEventListener('keydown', onPanelKeydown);
-  cleanups.push(() => panel.removeEventListener('keydown', onPanelKeydown));
-
   cleanups.push(
     attachAccessibleHandler(enter, 'Mind map study mode', () => {
-      if (!panel.hidden) {
-        exit(true);
-        return;
-      }
       const map = history.current();
       const from = selection.get() && map.nodes[selection.get()] ? selection.get() : map.rootId;
       begin(studyQueue(map, from));
@@ -364,11 +370,20 @@ export function mountStudyMode(host, options = {}) {
     },
 
     /**
-     * @returns {boolean} true while the practice panel is up. The page's own keys read this:
-     *   Alt+R must not start a voice over a question the student is answering.
+     * @returns {boolean} true while a practice session is running — whether or not the Study tab
+     *   is the one showing. The page's own keys read this: Alt+R must not start a voice over a
+     *   question the student is part way through answering.
      */
-    isOpen() {
+    isActive() {
       return !panel.hidden;
+    },
+
+    /** Put the keyboard on whatever this tab is waiting for: Start, or the current step. */
+    focusFirst() {
+      const first = panel.hidden
+        ? enter
+        : panel.querySelector('button:not([disabled]), textarea, input:not([disabled])');
+      (first || enter).focus();
     },
 
     destroy() {

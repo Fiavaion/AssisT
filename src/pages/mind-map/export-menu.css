@@ -1,50 +1,19 @@
 /*
  * Export menu: one button, one menu, one hidden file input.
  *
- * The menu is a real button plus `role="menu"` rather than a `<details>` or a hover panel, because
- * it has to be reachable and dismissable from the keyboard alone (SC 2.1.1, SC 2.1.2).
+ * Layout only — the palette, the font, the button family and the focus ring are the page's, in
+ * mindmap.css. The menu is a real button plus `role="menu"` rather than a `<details>` or a hover
+ * panel, because it has to be reachable and dismissable from the keyboard alone (SC 2.1.1, 2.1.2).
  */
 
 .mm-export {
-  --mm-export-surface: #ffffff;
-  --mm-export-ink: #1a1a1a;
-  --mm-export-line: #5a5a5a;
-  --mm-export-focus: #0b68d3;
-  --mm-export-hover: #eef3fb;
-
   position: relative;
   display: inline-block;
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    sans-serif;
-  font-size: 14px;
-}
-
-.mm-export__button {
-  min-height: 32px;
-  padding: 6px 12px;
-  border: 1px solid var(--mm-export-line);
-  border-radius: 6px;
-  background: var(--mm-export-surface);
-  color: var(--mm-export-ink);
-  font: inherit;
-  cursor: pointer;
-}
-
-.mm-export__button:hover {
-  border-color: var(--mm-export-focus);
-}
-
-/* The flex rule below outranks the browser's [hidden] display:none, so restate it. */
-.mm-export__menu[hidden] {
-  display: none;
 }
 
 .mm-export__menu {
   position: absolute;
-  z-index: 1;
+  z-index: 5;
   top: calc(100% + 4px);
   /* Anchored to the button's right edge: the button sits at the end of the header, so a menu
      growing rightwards would run past a narrow viewport and force sideways scrolling. */
@@ -53,40 +22,36 @@
   min-width: 220px;
   flex-direction: column;
   padding: 4px;
-  border: 1px solid var(--mm-export-line);
-  border-radius: 8px;
-  background: var(--mm-export-surface);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 20%);
+  border: 1px solid var(--mm-line-strong, #6f7869);
+  border-radius: var(--mm-radius, 8px);
+  background: var(--mm-surface, #fbfaf6);
+  box-shadow: var(--mm-shadow, 0 1px 2px rgba(31, 42, 48, 0.14));
 }
 
 .mm-export__item {
+  min-height: 32px;
   padding: 8px 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--mm-radius-sm, 6px);
   background: transparent;
-  color: var(--mm-export-ink);
+  color: var(--mm-strong, #1f2a30);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
 .mm-export__item:hover {
-  background: var(--mm-export-hover);
+  background: var(--mm-accent-soft, rgba(67, 98, 107, 0.12));
 }
 
 .mm-export__separator {
   height: 1px;
   margin: 4px 2px;
-  background: var(--mm-export-line);
+  background: var(--mm-line, #d2d7c9);
 }
 
 .mm-export__file {
   display: none;
-}
-
-.mm-export :focus-visible {
-  outline: 3px solid var(--mm-export-focus);
-  outline-offset: -1px;
 }
 
 @media (forced-colors: active) {

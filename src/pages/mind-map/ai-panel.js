@@ -176,9 +176,14 @@ const RULES =
   'Write every piece of text in the same language as the source below.';
 
 /**
- * Mount the AI panel: one toolbar button and the popover behind it.
+ * Mount the AI panel into the right dock's AI tab.
  *
- * @param {HTMLElement} host - appended to, not emptied; the toolbar holds several of these.
+ * It used to be a popover with a toolbar button of its own, a `role="dialog"` and a focus trap,
+ * which meant a student could not reach their own map while it was open and that it could sit on
+ * top of study mode and the canvas zoom cluster at the same time. It is now a plain region: the
+ * dock owns which tab is showing, the page owns Escape, and Tab leads out of here to the canvas.
+ *
+ * @param {HTMLElement} host - appended to, not emptied.
  * @param {Object} options
  * @param {Object} options.history - a `createHistory` instance.
  * @param {Object} options.selection - the shared selection store.
@@ -188,7 +193,8 @@ const RULES =
  * @param {() => string} [options.newId] - id source for generated nodes.
  * @param {(questions: Array<{question: string, answer: string}>) => void} [options.onQuestions] -
  *   handed the recall questions; study mode takes them as its queue. They are stored nowhere.
- * @returns {{isOpen: () => boolean, destroy: () => void}}
+ * @returns {{refresh: () => Promise<void>, focusFirst: () => void, cancel: () => void,
+ *   destroy: () => void}}
  */
 export function mountAiPanel(host, options = {}) {
   const {
@@ -206,27 +212,9 @@ export function mountAiPanel(host, options = {}) {
 
   const root = document.createElement('div');
   root.className = 'mm-ai';
-
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'mm-ai__button';
-  const icon = document.createElement('span');
-  icon.className = 'mm-ai__icon';
-  icon.setAttribute('aria-hidden', 'true');
-  icon.textContent = '🤖';
-  const buttonText = document.createElement('span');
-  buttonText.textContent = 'AI';
-  button.append(icon, buttonText);
-  button.setAttribute('aria-haspopup', 'dialog');
-  button.setAttribute('aria-expanded', 'false');
-  button.setAttribute('aria-controls', `${uid}-panel`);
-
-  const panel = document.createElement('div');
-  panel.className = 'mm-ai__panel';
-  panel.id = `${uid}-panel`;
-  panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', 'AI help for this map');
-  panel.hidden = true;
+  // Not a tab stop: somewhere for focus to land when the control it was on goes away, and nothing
+  // more. A student tabbing through the dock never stops here.
+  root.tabIndex = -1;
 
   const status = document.createElement('p');
   status.className = 'mm-ai__status';
@@ -319,17 +307,16 @@ export function mountAiPanel(host, options = {}) {
   cancel.textContent = 'Cancel';
   busy.append(busyText, cancel);
 
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.className = 'mm-ai__close';
-  close.dataset.action = 'close';
-  close.textContent = 'Close';
-
-  panel.append(status, setup, buildSection, nodeSection, result, busy, close);
-  root.append(button, panel);
+  root.append(status, setup, buildSection, nodeSection, result, busy);
   host.appendChild(root);
 
   const actions = [buildFromPage, buildFromPaste, suggest, explain, questions];
+
+  // Nothing is live until the panel has been told what AI is set up. The dock calls `refresh()`
+  // each time the AI tab is shown, and an action that answered before that could only fail.
+  for (const element of actions) {
+    element.disabled = true;
+  }
 
   // ---- availability ------------------------------------------------------
 
@@ -371,10 +358,10 @@ export function mountAiPanel(host, options = {}) {
    * Show or hide the busy state, and carry the focus across it.
    *
    * A disabled button cannot hold focus and a hidden one cannot either: the browser drops focus on
-   * `<body>`, outside this panel and outside its focus trap. So pressing "Suggest sub-points" used
-   * to leave a keyboard student nowhere, and the reply arriving put them nowhere a second time.
-   * Cancel is live for exactly as long as the actions are not, so focus rides out to Cancel and
-   * back to the button that started the request.
+   * `<body>`, at the top of the page and nowhere near the panel. So pressing "Suggest sub-points"
+   * used to leave a keyboard student nowhere, and the reply arriving put them nowhere a second
+   * time. Cancel is live for exactly as long as the actions are not, so focus rides out to Cancel
+   * and back to the button that started the request.
    *
    * @param {boolean} running
    */
@@ -397,8 +384,8 @@ export function mountAiPanel(host, options = {}) {
       return;
     }
     if (fromCancel) {
-      // Close is the fallback: it is never disabled, and it is inside the panel.
-      (startedFrom && !startedFrom.disabled ? startedFrom : close).focus();
+      // The panel itself is the fallback: it can always take focus, and it is where the reply is.
+      (startedFrom && !startedFrom.disabled ? startedFrom : root).focus();
     }
     startedFrom = null;
   }
@@ -718,94 +705,21 @@ export function mountAiPanel(host, options = {}) {
             list.length === 1 ? 'is' : 'are'
           } ready in study mode.`
         );
-        closePanel(true);
       },
     });
   }
 
-  // ---- opening, closing and the focus trap -------------------------------
+  // ---- focus -------------------------------------------------------------
 
   const FOCUSABLE = 'button, input, textarea, select, a[href]';
 
   /** The stops a Tab may land on right now: nothing disabled, nothing inside a hidden block. */
   const focusStops = () =>
-    [...panel.querySelectorAll(FOCUSABLE)].filter(
+    [...root.querySelectorAll(FOCUSABLE)].filter(
       element => !element.disabled && !element.closest('[hidden]')
     );
 
-  let opener = null;
-
-  function openPanel() {
-    if (!panel.hidden) {
-      return;
-    }
-    panel.hidden = false;
-    button.setAttribute('aria-expanded', 'true');
-    opener = button;
-    refreshStatus().then(() => {
-      const stops = focusStops();
-      if (!panel.hidden && stops.length > 0 && !panel.contains(document.activeElement)) {
-        stops[0].focus();
-      }
-    });
-    const stops = focusStops();
-    if (stops.length > 0) {
-      stops[0].focus();
-    }
-  }
-
-  function closePanel(returnFocus) {
-    if (panel.hidden) {
-      return;
-    }
-    // Closing abandons whatever is in flight. There is no way to abort the request itself, so the
-    // ticket is bumped and the reply is dropped: a panel nobody is looking at must not write to
-    // the map behind the student.
-    ticket += 1;
-    setBusy(false);
-    panel.hidden = true;
-    button.setAttribute('aria-expanded', 'false');
-    if (returnFocus && opener && opener.isConnected) {
-      opener.focus();
-    }
-    opener = null;
-  }
-
-  const onPanelKeydown = event => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      closePanel(true);
-      return;
-    }
-    if (event.key !== 'Tab') {
-      return;
-    }
-    const stops = focusStops();
-    if (stops.length === 0) {
-      return;
-    }
-    const at = stops.indexOf(document.activeElement);
-    const last = stops.length - 1;
-    if (event.shiftKey && at <= 0) {
-      event.preventDefault();
-      stops[last].focus();
-    } else if (!event.shiftKey && at === last) {
-      event.preventDefault();
-      stops[0].focus();
-    }
-  };
-  panel.addEventListener('keydown', onPanelKeydown);
-  cleanups.push(() => panel.removeEventListener('keydown', onPanelKeydown));
-
   cleanups.push(
-    attachAccessibleHandler(button, 'Mind map AI panel', () => {
-      if (panel.hidden) {
-        openPanel();
-      } else {
-        closePanel(true);
-      }
-    }),
-    attachAccessibleHandler(close, 'Mind map AI close', () => closePanel(true)),
     attachAccessibleHandler(setup, 'Mind map AI setup', () =>
       chrome.runtime.sendMessage({ action: 'OPEN_AI_SETUP' })
     ),
@@ -828,11 +742,36 @@ export function mountAiPanel(host, options = {}) {
 
   return {
     /**
-     * @returns {boolean} true while the panel has the screen and the focus trap. The page's own
-     *   keys read this: Alt+R must not start a voice underneath an open panel.
+     * Read the AI mode again. The dock calls this every time the AI tab is shown, because a student
+     * can configure a provider in another tab while this page is open.
+     *
+     * @returns {Promise<void>}
      */
-    isOpen() {
-      return !panel.hidden;
+    refresh() {
+      return refreshStatus();
+    },
+
+    /** Put the keyboard on the first thing in the panel that can be used. */
+    focusFirst() {
+      const stops = focusStops();
+      (stops.length > 0 ? stops[0] : root).focus();
+    },
+
+    /**
+     * Abandon whatever is in flight. The dock calls this when the student leaves the AI tab.
+     *
+     * There is no abort on the messaging channel, so the ticket is bumped and the reply is dropped
+     * when it arrives: a panel nobody is looking at must never write to the map behind the student.
+     * It is said out loud, because a request that was running and then was not is something they
+     * asked for and heard nothing about.
+     */
+    cancel() {
+      if (busy.hidden) {
+        return;
+      }
+      ticket += 1;
+      setBusy(false);
+      announce('The AI request was stopped because you left the AI panel. Nothing was changed.');
     },
 
     destroy() {

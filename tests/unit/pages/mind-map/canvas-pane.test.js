@@ -24,6 +24,17 @@ import path from 'node:path';
 
 import { ROOT_ID, activate, createSelectionStub, makeHistory, makeMap, mouse, press } from './pane-fixtures.js';
 
+/**
+ * One button of the zoom cluster, by its accessible name.
+ *
+ * The two zoom controls carry a glyph and an `aria-label`; Fit's whole label is the word. Looking
+ * the buttons up by the name a screen reader would read is the honest way to find them either way.
+ */
+const zoomButton = (host, label) =>
+  [...host.querySelectorAll('.mm-canvas__zoomButton')].find(
+    element => (element.getAttribute('aria-label') || element.textContent) === label
+  );
+
 const nodeGroup = (host, id) => host.querySelector(`.mm-node[data-node-id="${id}"]`);
 const nodeIds = host => [...host.querySelectorAll('.mm-node')].map(g => g.dataset.nodeId);
 
@@ -215,7 +226,7 @@ describe('canvas pane — collapsing', () => {
       return [parseFloat(toggle.style.width), parseFloat(toggle.style.height)];
     };
     const zoomOut = () =>
-      press([...host.querySelectorAll('.mm-canvas__toolbarButton')].find(b => b.textContent === 'Zoom out'));
+      press(zoomButton(host, 'Zoom out'));
 
     expect(sizeOf('arg')).toEqual([24, 24]);
 
@@ -332,11 +343,35 @@ describe('canvas pane — view controls', () => {
     host.remove();
   });
 
-  const button = label => [...host.querySelectorAll('.mm-canvas__toolbarButton')].find(b => b.textContent === label);
+  const button = label => zoomButton(host, label);
 
   it('offers zoom and fit as named buttons in a labelled group', () => {
-    expect(host.querySelector('.mm-canvas__toolbar').getAttribute('aria-label')).toBe('Canvas view');
+    expect(host.querySelector('.mm-canvas__zoom').getAttribute('aria-label')).toBe('Canvas view');
     expect(['Zoom in', 'Zoom out', 'Fit'].every(label => Boolean(button(label)))).toBe(true);
+  });
+
+  // The toolbar used to carry a second Fit control. This is the only one now, so it carries the
+  // page's id: one target for the wiring, the shortcuts help and the end-to-end spec alike.
+  it('is where Fit lives, under the page id', () => {
+    expect(button('Fit').id).toBe('assist-mm-fit');
+  });
+
+  // The glyphs on the two zoom buttons are decoration; the name is on the button.
+  it('names the zoom controls in words rather than by their glyph', () => {
+    expect(button('Zoom in').textContent).toBe('+');
+    expect(button('Zoom out').textContent).toBe('−');
+    expect(button('Zoom in').querySelector('[aria-hidden="true"]')).not.toBe(null);
+  });
+
+  it('shows the scale as text between the two zoom controls', () => {
+    const level = host.querySelector('.mm-canvas__zoomLevel');
+    expect(level.textContent).toBe('100%');
+    // Read by the eye only: every change is already spoken through the live region.
+    expect(level.getAttribute('aria-hidden')).toBe('true');
+
+    press(button('Zoom in'));
+
+    expect(level.textContent).toBe('130%');
   });
 
   it('announces the new scale when the student zooms', () => {
@@ -389,8 +424,7 @@ describe('canvas pane — following a selection made elsewhere', () => {
     host.remove();
   });
 
-  const button = label =>
-    [...host.querySelectorAll('.mm-canvas__toolbarButton')].find(b => b.textContent === label);
+  const button = label => zoomButton(host, label);
 
   /** Where a node's box sits in the view, once the pan and the zoom have been applied. */
   function centreOnScreen(id) {

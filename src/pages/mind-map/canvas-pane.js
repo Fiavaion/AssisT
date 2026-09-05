@@ -181,10 +181,16 @@ export function mountCanvasPane(host, options = {}) {
   const root = document.createElement('div');
   root.className = 'mm-canvas';
 
-  const toolbar = document.createElement('div');
-  toolbar.className = 'mm-canvas__toolbar';
-  toolbar.setAttribute('role', 'group');
-  toolbar.setAttribute('aria-label', 'Canvas view');
+  const zoomCluster = document.createElement('div');
+  zoomCluster.className = 'mm-canvas__zoom';
+  zoomCluster.setAttribute('role', 'group');
+  zoomCluster.setAttribute('aria-label', 'Canvas view');
+
+  // The level is written for the eye only: every change to it is already spoken through the live
+  // region by `zoomByStep` and by Fit, and a second announcement per wheel notch would be noise.
+  const zoomLevel = document.createElement('span');
+  zoomLevel.className = 'mm-canvas__zoomLevel';
+  zoomLevel.setAttribute('aria-hidden', 'true');
 
   const svg = svgEl('svg', {
     class: 'mm-canvas__svg',
@@ -217,7 +223,7 @@ export function mountCanvasPane(host, options = {}) {
   const overlay = document.createElement('div');
   overlay.className = 'mm-canvas__overlay';
 
-  root.append(toolbar, svg, overlay);
+  root.append(svg, overlay, zoomCluster);
   host.replaceChildren(root);
 
   /** Cleanups for handlers on elements this render created; cleared before the next render. */
@@ -247,7 +253,13 @@ export function mountCanvasPane(host, options = {}) {
       transform = event.transform;
       viewport.setAttribute('transform', transform.toString());
       positionOverlay();
+      showZoomLevel();
     });
+
+  /** Keep the number in the zoom cluster honest, whatever moved the view — button, wheel or pinch. */
+  function showZoomLevel() {
+    zoomLevel.textContent = `${Math.round(transform.k * 100)}%`;
+  }
 
   // Double-click means "edit this node" here, so d3's double-click-to-zoom would fight the editor.
   select(svg).call(zoomBehaviour).on('dblclick.zoom', null);
@@ -589,6 +601,10 @@ export function mountCanvasPane(host, options = {}) {
     const group = svgEl('g', { class: 'mm-node' });
     group.dataset.nodeId = box.id;
 
+    if (box.id === map.rootId) {
+      group.classList.add('mm-node--root');
+    }
+
     if (box.id === selectedId) {
       group.classList.add('mm-node--selected');
       group.appendChild(selectionRing(box));
@@ -798,24 +814,48 @@ export function mountCanvasPane(host, options = {}) {
     }
   }
 
-  const toolbarButtons = [
-    { label: 'Zoom in', run: () => zoomByStep(ZOOM_STEP) },
-    { label: 'Zoom out', run: () => zoomByStep(1 / ZOOM_STEP) },
+  /**
+   * The zoom cluster, in the order it reads: out, the level, in, fit.
+   *
+   * The glyphs are decoration — `aria-hidden`, with the real name on the button — except for Fit,
+   * whose whole label is a word. Fit carries the page's `assist-mm-fit` id because this is now the
+   * only Fit control: the toolbar's copy of it is gone, so the page wiring and the tests have one
+   * target rather than two that could drift apart.
+   */
+  const zoomButtons = [
+    { name: 'Zoom out', glyph: '−', run: () => zoomByStep(1 / ZOOM_STEP) },
+    { name: 'Zoom in', glyph: '+', run: () => zoomByStep(ZOOM_STEP) },
     {
-      label: 'Fit',
+      name: 'Fit',
+      id: 'assist-mm-fit',
       run: () => {
         fitToView();
         announce('Fitted the whole map into the view');
       },
     },
   ];
-  const toolbarCleanups = toolbarButtons.map(({ label, run }) => {
+  const zoomCleanups = zoomButtons.map(({ name, glyph, id, run }) => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'mm-canvas__toolbarButton';
-    button.textContent = label;
-    toolbar.appendChild(button);
-    return attachAccessibleHandler(button, `Mind map ${label}`, run);
+    button.className = 'mm-canvas__zoomButton';
+    if (id) {
+      button.id = id;
+    }
+    if (glyph) {
+      const mark = document.createElement('span');
+      mark.setAttribute('aria-hidden', 'true');
+      mark.textContent = glyph;
+      button.appendChild(mark);
+      button.setAttribute('aria-label', name);
+    } else {
+      button.textContent = name;
+    }
+    zoomCluster.appendChild(button);
+    // "Zoom out −  100%  + Fit": the level goes between the two zoom controls it belongs to.
+    if (name === 'Zoom out') {
+      zoomCluster.appendChild(zoomLevel);
+    }
+    return attachAccessibleHandler(button, `Mind map ${name}`, run);
   });
 
   const unsubscribeHistory = history.subscribe(() => render());
@@ -829,6 +869,7 @@ export function mountCanvasPane(host, options = {}) {
 
   render();
   fitToView(false);
+  showZoomLevel();
 
   return {
     destroy() {
@@ -836,7 +877,7 @@ export function mountCanvasPane(host, options = {}) {
       window.clearTimeout(motionTimer);
       unsubscribeHistory();
       unsubscribeSelection();
-      for (const cleanup of [...nodeCleanups, ...toolbarCleanups]) {
+      for (const cleanup of [...nodeCleanups, ...zoomCleanups]) {
         cleanup();
       }
       nodeCleanups = [];

@@ -48,42 +48,60 @@ describe('study mode', () => {
   });
 
   describe('entering and leaving', () => {
-    it('offers a button and hides the panel until it is pressed', () => {
+    it('invites the student to start, and shows the practice only once they have', () => {
       expect(action('study')).not.toBe(null);
+      expect(find('.mm-study__intro').hidden).toBe(false);
       expect(find('.mm-study__panel').hidden).toBe(true);
-    });
 
-    it('says whether it is open, so the page can hold Alt+R back while it is', () => {
-      expect(study.isOpen()).toBe(false);
       enter();
-      expect(study.isOpen()).toBe(true);
-      find('.mm-study__panel').dispatchEvent(
-        new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
-      );
-      expect(study.isOpen()).toBe(false);
+
+      expect(find('.mm-study__panel').hidden).toBe(false);
+      // One thing in the tab at a time: no Start button under the question being answered.
+      expect(find('.mm-study__intro').hidden).toBe(true);
     });
 
-    it('names itself as a region so a screen reader can jump to it', () => {
+    it('says whether a session is running, so the page can hold Alt+R back while one is', () => {
+      expect(study.isActive()).toBe(false);
+      enter();
+      expect(study.isActive()).toBe(true);
+      activate(action('leave'));
+      expect(study.isActive()).toBe(false);
+    });
+
+    it('names the practice as a group so a screen reader can say what it is', () => {
       enter();
       const panel = find('.mm-study__panel');
       expect(panel.hidden).toBe(false);
-      expect(panel.getAttribute('role')).toBe('region');
-      expect(panel.getAttribute('aria-label')).toBe('Study mode');
+      expect(panel.getAttribute('role')).toBe('group');
+      expect(panel.getAttribute('aria-label')).toBe('Study practice');
     });
 
-    it('leaves on Escape, and puts focus back on the button that opened it', () => {
+    // The dock owns Escape: it takes the student back to Details and to the toolbar button they
+    // came from. A second Escape here would end their practice session behind that.
+    it('leaves Escape to the page rather than ending the session on it', () => {
       enter();
-      find('.mm-study__panel').dispatchEvent(
-        new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
-      );
-      expect(find('.mm-study__panel').hidden).toBe(true);
-      expect(document.activeElement).toBe(action('study'));
+      const event = new window.KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      find('.mm-study__panel').dispatchEvent(event);
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(study.isActive()).toBe(true);
     });
 
-    it('leaves from its own button too', () => {
+    it('leaves from its own button, and gives focus back to the invitation', () => {
       enter();
       activate(action('leave'));
       expect(find('.mm-study__panel').hidden).toBe(true);
+      expect(find('.mm-study__intro').hidden).toBe(false);
+      expect(document.activeElement).toBe(action('study'));
+    });
+
+    it('puts focus where the tab is waiting when the dock opens it', () => {
+      study.focusFirst();
+      expect(document.activeElement).toBe(action('study'));
     });
 
     it('says so and stays shut when there is nothing to practise', () => {

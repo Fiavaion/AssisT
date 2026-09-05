@@ -1,41 +1,32 @@
 /*
  * Inspector: the fields a single outline row cannot hold.
  *
+ * Layout only. The palette, the font, the button family and the focus ring are the page's, declared
+ * once in mindmap.css — this pane used to carry a light-only palette of its own and was bridged
+ * back to the page's tokens, which is how one page ended up with three button styles.
+ *
  * Every control is a real labelled form control, so the pane needs no ARIA of its own beyond the
  * name on the form. Colour is chosen from a radio group where each option carries a swatch AND its
  * name, because a student who cannot tell the swatches apart must still be able to say "green".
  */
 
 .mm-inspector {
-  --mm-inspector-surface: #ffffff;
-  --mm-inspector-ink: #1a1a1a;
-  --mm-inspector-line: #5a5a5a;
-  --mm-inspector-focus: #0b68d3;
-
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 12px;
-  background: var(--mm-inspector-surface);
-  color: var(--mm-inspector-ink);
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    sans-serif;
-  font-size: 14px;
-  /* SC 1.4.12: the pane must survive a user stylesheet that opens the text out. */
-  line-height: 1.5;
+  color: var(--mm-body, #33414a);
 }
 
 .mm-inspector__title {
   margin: 0;
-  font-size: 16px;
+  color: var(--mm-strong, #1f2a30);
+  font-size: 1rem;
 }
 
 .mm-inspector__empty {
   margin: 0;
-  color: var(--mm-inspector-ink);
+  color: var(--mm-muted, #5b655c);
 }
 
 .mm-inspector__fields {
@@ -60,53 +51,58 @@
 .mm-inspector__field label,
 .mm-inspector__group legend,
 .mm-inspector__linksTitle {
+  color: var(--mm-strong, #1f2a30);
   font-weight: 600;
-}
-
-.mm-inspector input[type='text'],
-.mm-inspector input[type='url'],
-.mm-inspector textarea,
-.mm-inspector select {
-  box-sizing: border-box;
-  width: 100%;
-  padding: 6px 8px;
-  border: 1px solid var(--mm-inspector-line);
-  border-radius: 6px;
-  background: var(--mm-inspector-surface);
-  color: var(--mm-inspector-ink);
-  font: inherit;
-}
-
-.mm-inspector textarea {
-  resize: vertical;
 }
 
 .mm-inspector__group {
   margin: 0;
   padding: 8px;
-  border: 1px solid var(--mm-inspector-line);
-  border-radius: 6px;
+  border: 1px solid var(--mm-line, #d2d7c9);
+  border-radius: var(--mm-radius-sm, 6px);
 }
 
+/*
+ * One column of rows, not three.
+ *
+ * Three columns put "Inherit" and its radio in 90 pixels and the label collided with the control
+ * next to it — "Inheri○", "Green○" — at the dock's own width, before any text-spacing preference or
+ * zoom was applied at all. A row per colour cannot collide however wide the words become (SC 1.4.12),
+ * and the whole row is the target, which clears 24px on its shortest side (SC 2.5.8).
+ */
 .mm-inspector__colours {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .mm-inspector__colour {
   display: flex;
-  gap: 6px;
+  min-height: 32px;
   align-items: center;
-  padding: 4px;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: var(--mm-radius-sm, 6px);
+  cursor: pointer;
+}
+
+.mm-inspector__colour:hover {
+  background: var(--mm-accent-soft, rgba(67, 98, 107, 0.12));
+}
+
+.mm-inspector__colour input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin: 2px;
 }
 
 .mm-inspector__swatch {
   display: inline-block;
+  width: 24px;
+  height: 24px;
   flex: none;
-  width: 16px;
-  height: 16px;
-  border: 1px solid var(--mm-inspector-ink);
+  border: 1px solid var(--mm-line-strong, #6f7869);
   border-radius: 4px;
 }
 
@@ -114,8 +110,8 @@
 .mm-inspector__linkForm {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
   align-items: flex-end;
+  gap: 6px;
 }
 
 .mm-inspector__quickPick {
@@ -124,31 +120,17 @@
   gap: 4px;
 }
 
-.mm-inspector button {
-  min-width: 32px;
-  min-height: 32px;
-  padding: 4px 8px;
-  border: 1px solid var(--mm-inspector-line);
-  border-radius: 6px;
-  background: var(--mm-inspector-surface);
-  color: var(--mm-inspector-ink);
-  font: inherit;
-  cursor: pointer;
-}
-
-.mm-inspector button:hover {
-  border-color: var(--mm-inspector-focus);
-}
-
 .mm-inspector__check {
   display: flex;
-  gap: 6px;
+  min-height: 24px;
   align-items: center;
+  gap: 8px;
 }
 
 .mm-inspector__check input {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
+  margin: 2px;
 }
 
 .mm-inspector__links {
@@ -162,14 +144,14 @@
 
 .mm-inspector__link {
   display: flex;
-  gap: 8px;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
 }
 
 .mm-inspector__sourceLink,
 .mm-inspector a {
-  color: var(--mm-inspector-focus);
+  color: var(--mm-accent, #43626b);
 }
 
 /*
@@ -180,19 +162,14 @@
 .mm-inspector__citationRow {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
   align-items: center;
+  gap: 8px;
 }
 
 .mm-inspector__citationRef {
   margin: 0;
-  color: var(--mm-inspector-ink);
+  color: var(--mm-body, #33414a);
   font-style: italic;
-}
-
-.mm-inspector :focus-visible {
-  outline: 3px solid var(--mm-inspector-focus);
-  outline-offset: 2px;
 }
 
 @media (forced-colors: active) {

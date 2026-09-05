@@ -1,151 +1,93 @@
 /*
- * Study mode: a toolbar button and the practice panel it opens.
+ * Study mode: the contents of the right dock's Study tab.
  *
- * Light-only fallbacks live on the root element; the page overrides them through the `--mm-*`
- * bridge in mindmap.css. There are no transitions anywhere in here — a step that fades in is one
- * more thing between a student and the answer they are trying to recall, and a reduced-motion
- * preference should not have to switch anything off that was never turned on.
+ * Layout only — the palette, the font, the button family and the focus ring are the page's, in
+ * mindmap.css. There are no transitions anywhere in here: a step that fades in is one more thing
+ * between a student and the answer they are trying to recall, and a reduced-motion preference
+ * should not have to switch off something that was never turned on.
  */
 
 .mm-study {
-  --mm-study-surface: #ffffff;
-  --mm-study-ink: #1a1a1a;
-  --mm-study-muted: #4a4a4a;
-  --mm-study-line: #5a5a5a;
-  --mm-study-focus: #0b68d3;
-  --mm-study-hover: #eef3fb;
-
-  position: relative;
-  display: inline-block;
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    sans-serif;
-  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  color: var(--mm-body, #33414a);
 }
 
-.mm-study button {
-  min-height: 32px;
-  padding: 6px 12px;
-  border: 1px solid var(--mm-study-line);
-  border-radius: 6px;
-  background: var(--mm-study-surface);
-  color: var(--mm-study-ink);
-  font: inherit;
-  cursor: pointer;
+.mm-study__intro {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
 }
 
-.mm-study button:hover:not(:disabled) {
-  background: var(--mm-study-hover);
-  border-color: var(--mm-study-focus);
-}
-
-.mm-study button:disabled {
-  border-style: dashed;
-  color: var(--mm-study-muted);
-  cursor: not-allowed;
+.mm-study__hint {
+  margin: 0;
+  color: var(--mm-muted, #5b655c);
 }
 
 .mm-study__panel {
-  position: absolute;
-  z-index: 2;
-  top: calc(100% + 4px);
-  left: 0;
   display: flex;
-  width: 360px;
-  max-width: calc(100vw - 32px);
-  max-height: min(70vh, 560px);
   flex-direction: column;
   gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--mm-study-line);
-  border-radius: 8px;
-  background: var(--mm-study-surface);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 20%);
-  color: var(--mm-study-ink);
-  overflow-y: auto;
-  text-align: left;
 }
 
 .mm-study__progress,
 .mm-study__score {
   margin: 0;
-  color: var(--mm-study-ink);
+  color: var(--mm-muted, #5b655c);
 }
 
 .mm-study__body {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 8px;
 }
 
 .mm-study__question,
 .mm-study__heading {
   margin: 0;
-  font-size: 15px;
+  color: var(--mm-strong, #1f2a30);
+  font-size: 0.95rem;
   font-weight: 600;
 }
 
-.mm-study__answer {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 6px;
-  border: 1px solid var(--mm-study-line);
-  border-radius: 6px;
-  background: var(--mm-study-surface);
-  color: var(--mm-study-ink);
-  font: inherit;
-  resize: vertical;
+.mm-study__answerLabel {
+  color: var(--mm-strong, #1f2a30);
+  font-weight: 600;
 }
 
 .mm-study__answerText {
+  align-self: stretch;
   margin: 0;
   padding: 8px;
-  border-radius: 6px;
-  background: var(--mm-study-hover);
+  border-radius: var(--mm-radius-sm, 6px);
+  background: var(--mm-accent-soft, rgba(67, 98, 107, 0.12));
   font-weight: 600;
 }
 
 .mm-study__summary {
   display: flex;
   flex-direction: column;
+  align-self: stretch;
   gap: 8px;
-}
-
-.mm-study__summary:focus-visible {
-  outline: 3px solid var(--mm-study-focus);
-  outline-offset: 2px;
 }
 
 .mm-study__missedList {
   display: flex;
   flex-direction: column;
+  gap: 6px;
   margin: 0;
   padding: 0;
-  gap: 6px;
   list-style: none;
 }
 
 .mm-study__missed {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-
-.mm-study :focus-visible {
-  outline: 3px solid var(--mm-study-focus);
-  outline-offset: -1px;
-}
-
-@media (forced-colors: active) {
-  .mm-study__panel,
-  .mm-study button {
-    border: 1px solid CanvasText;
-  }
-
-  .mm-study button:disabled {
-    color: GrayText;
-  }
 }

@@ -3,14 +3,15 @@
  *
  * AI panel.
  *
- * The three things worth grading: with no provider configured the panel is honest and inert (ADR
- * 0001 — every capability works with AI off, and AI degrades to a message); a generated tree is one
- * undo step, not forty; and nothing a model says reaches the map without being cleaned and capped
- * first, or without the student ticking it.
+ * The four things worth grading: it is a region in the right dock rather than a popover with a
+ * focus trap, so a student can leave it for their own map; with no provider configured it is honest
+ * and inert (ADR 0001 — every capability works with AI off, and AI degrades to a message); a
+ * generated tree is one undo step, not forty; and nothing a model says reaches the map without
+ * being cleaned and capped first, or without the student ticking it.
  */
 
 import { mountAiPanel, normaliseTree } from '../../../../src/pages/mind-map/ai-panel.js';
-import { createSelectionStub, activate, makeHistory, press } from './pane-fixtures.js';
+import { createSelectionStub, activate, makeHistory } from './pane-fixtures.js';
 
 jest.mock('../../../../src/features/shared/ai-feature-client.js', () => ({
   getAIMode: jest.fn(),
@@ -54,8 +55,9 @@ describe('ai panel', () => {
 
   const find = selector => host.querySelector(selector);
   const action = name => host.querySelector(`[data-action="${name}"]`);
+  /** What the dock does when the AI tab is shown: read the mode, then let the actions answer. */
   const openPanel = async () => {
-    activate(find('.mm-ai__button'));
+    await panel.refresh();
     await settle();
   };
 
@@ -116,61 +118,60 @@ describe('ai panel', () => {
     });
   });
 
-  describe('the popover', () => {
+  /*
+   * The panel used to be a popover with a toolbar button, `role="dialog"` and a Tab loop, and the
+   * whole of that is the defect this block now guards: a student in the AI tab has to be able to
+   * walk out of it to their own map, and only one thing may be visible in the dock at a time —
+   * which is the dock's business, not the panel's.
+   */
+  describe('as a dock panel', () => {
     beforeEach(() => mount());
 
-    it('opens from a pointer as well as from the keyboard', () => {
-      press(find('.mm-ai__button'));
-      expect(find('.mm-ai__panel').hidden).toBe(false);
+    it('renders its contents into the host, with no button and no popover of its own', () => {
+      expect(find('.mm-ai__button')).toBe(null);
+      expect(find('.mm-ai__panel')).toBe(null);
+      expect(find('.mm-ai')).not.toBe(null);
+      expect(find('.mm-ai__status')).not.toBe(null);
+      expect(action('suggest')).not.toBe(null);
     });
 
-    it('says whether it is open, so the page can hold Alt+R back while it is', async () => {
-      expect(panel.isOpen()).toBe(false);
-      await openPanel();
-      expect(panel.isOpen()).toBe(true);
-      find('.mm-ai__panel').dispatchEvent(
-        new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
-      );
-      expect(panel.isOpen()).toBe(false);
-    });
+    it('is not a dialog and holds no focus trap', () => {
+      expect(host.querySelector('[role="dialog"]')).toBe(null);
 
-    it('starts closed, with the button saying so', () => {
-      expect(find('.mm-ai__panel').hidden).toBe(true);
-      expect(find('.mm-ai__button').getAttribute('aria-expanded')).toBe('false');
-    });
-
-    it('opens as a dialog and takes focus', async () => {
-      await openPanel();
-      const dialog = find('.mm-ai__panel');
-      expect(dialog.hidden).toBe(false);
-      expect(dialog.getAttribute('role')).toBe('dialog');
-      expect(dialog.contains(document.activeElement)).toBe(true);
-    });
-
-    it('closes on Escape and gives focus back to the button', async () => {
-      await openPanel();
-      find('.mm-ai__panel').dispatchEvent(
-        new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
-      );
-      expect(find('.mm-ai__panel').hidden).toBe(true);
-      expect(document.activeElement).toBe(find('.mm-ai__button'));
-    });
-
-    it('keeps Tab inside the dialog', async () => {
-      await openPanel();
-      const dialog = find('.mm-ai__panel');
-      const stops = [...dialog.querySelectorAll('button, input, textarea')].filter(
-        element => !element.disabled && !element.closest('[hidden]')
-      );
+      const stops = [...host.querySelectorAll('button, input, textarea')];
       stops[stops.length - 1].focus();
       const event = new window.KeyboardEvent('keydown', {
         key: 'Tab',
         bubbles: true,
         cancelable: true,
       });
-      dialog.dispatchEvent(event);
-      expect(event.defaultPrevented).toBe(true);
-      expect(document.activeElement).toBe(stops[0]);
+      find('.mm-ai').dispatchEvent(event);
+
+      // Nothing was claimed, so the browser's own Tab carries the student out of the panel.
+      expect(event.defaultPrevented).toBe(false);
+    });
+
+    it('leaves Escape to the page, which owns what closing a dock panel means', () => {
+      const event = new window.KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      find('.mm-ai').dispatchEvent(event);
+
+      expect(event.defaultPrevented).toBe(false);
+    });
+
+    it('answers nothing until the dock has asked it what AI is set up', () => {
+      for (const name of ['build-paste', 'suggest', 'explain', 'questions']) {
+        expect(action(name).disabled).toBe(true);
+      }
+    });
+
+    it('puts focus on its first live control when the dock opens it', async () => {
+      await openPanel();
+      panel.focusFirst();
+      expect(find('.mm-ai').contains(document.activeElement)).toBe(true);
     });
   });
 
@@ -437,6 +438,46 @@ describe('ai panel', () => {
 
       expect(action('suggest').disabled).toBe(true);
       expect(document.activeElement).toBe(host.querySelector('[data-action="cancel"]'));
+    });
+
+    /*
+     * The old popover bumped the request ticket as it closed, so a generation the student walked
+     * away from could not write to their map afterwards. There is nothing to close now — the dock
+     * simply shows another tab — so the dock calls this instead, and it has to do the same job.
+     */
+    it('drops a reply that arrives after the student left the AI tab, and says so', async () => {
+      let release;
+      generateWithAI.mockImplementation(
+        () =>
+          new Promise(resolve => {
+            release = () => resolve({ text: '', json: { children: [{ text: 'Too late' }] } });
+          })
+      );
+      mount();
+      await openPanel();
+      activate(action('suggest'));
+      await settle();
+      expect(find('.mm-ai__busy').hidden).toBe(false);
+
+      panel.cancel();
+
+      expect(find('.mm-ai__busy').hidden).toBe(true);
+      expect(announce).toHaveBeenCalledWith(expect.stringMatching(/stopped/i));
+
+      release();
+      await settle();
+      expect(host.querySelectorAll('.mm-ai__suggestion').length).toBe(0);
+      expect(history.canUndo()).toBe(false);
+    });
+
+    it('says nothing when there was nothing running to stop', async () => {
+      mount();
+      await openPanel();
+      announce.mockClear();
+
+      panel.cancel();
+
+      expect(announce).not.toHaveBeenCalled();
     });
 
     it('gives focus back to the action it came from when the request ends', async () => {

@@ -28,14 +28,14 @@ const mockRegistry = {
   handles: {},
   maps: {},
   mapListeners: [],
-  /** Which of the screen-taking panes is up; the page reads these to hold Alt+R back. */
-  open: { ai: false, study: false, shortcuts: false },
+  /** What is holding the student's attention; the page reads these to hold Alt+R back. */
+  open: { study: false, shortcuts: false },
   reset() {
     this.mounts = {};
     this.handles = {};
     this.maps = {};
     this.mapListeners = [];
-    this.open = { ai: false, study: false, shortcuts: false };
+    this.open = { study: false, shortcuts: false };
   },
   mount(name, host, options, extra) {
     this.mounts[name] = { host, options };
@@ -104,7 +104,11 @@ jest.mock('../../../../src/pages/mind-map/export-menu.js', () => ({
 
 jest.mock('../../../../src/pages/mind-map/ai-panel.js', () => ({
   mountAiPanel: (host, options) =>
-    mockRegistry.mount('ai', host, options, { isOpen: () => mockRegistry.open.ai }),
+    mockRegistry.mount('ai', host, options, {
+      refresh: jest.fn().mockResolvedValue(undefined),
+      focusFirst: jest.fn(),
+      cancel: jest.fn(),
+    }),
 }));
 
 jest.mock('../../../../src/pages/mind-map/read-aloud.js', () => ({
@@ -115,7 +119,8 @@ jest.mock('../../../../src/pages/mind-map/study-mode.js', () => ({
   mountStudyMode: (host, options) =>
     mockRegistry.mount('study', host, options, {
       startWithQuestions: jest.fn(),
-      isOpen: () => mockRegistry.open.study,
+      isActive: () => mockRegistry.open.study,
+      focusFirst: jest.fn(),
     }),
 }));
 
@@ -281,23 +286,289 @@ describe('the toolbar', () => {
     expect(history.current().nodes.arg.text).toBe('Argument, reworded');
   });
 
-  it('fits the map to the view from the keyboard', async () => {
+  // Fit lives in the canvas's own zoom cluster now. Two controls with one id was the alternative,
+  // and a toolbar copy of a canvas control is a second thing to keep in step for no gain.
+  it('keeps no Fit control of its own: the canvas owns the one there is', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
 
-    activate(el('assist-mm-fit'));
-
-    expect(mockRegistry.handles.canvas.fitToView).toHaveBeenCalled();
+    expect(el('assist-mm-editor').querySelector('.assist-mm-toolbar #assist-mm-fit')).toBe(null);
   });
 
-  it('opens Help and dismisses the banner from the keyboard', async () => {
+  it('opens Help from the keyboard', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
 
     activate(el('assist-mm-help'));
-    expect(mockRegistry.handles.shortcuts.open).toHaveBeenCalled();
 
-    el('assist-mm-banner').hidden = false;
-    activate(el('assist-mm-banner-dismiss'));
+    expect(mockRegistry.handles.shortcuts.open).toHaveBeenCalled();
+  });
+});
+
+/*
+ * The banner used to render as a strip of colour with a Dismiss button and no words in it, on every
+ * load of the page — `.assist-mm-banner` declared `display: flex`, and an author rule beats the
+ * browser's `[hidden] { display: none }`. Both halves are graded: the stylesheet states `[hidden]`
+ * for the whole page, and the wiring cannot show the strip without text whatever it is handed.
+ */
+describe('the banner', () => {
+  const CSS = fs.readFileSync(path.join(PAGE, 'mindmap.css'), 'utf8');
+
+  const fromPage = source => ({ ...makeMap(), source });
+
+  it('is hidden by a stylesheet that outranks nothing', () => {
+    expect(CSS).toMatch(/\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
+  });
+
+  it('shows what the map was built from, with words in it', async () => {
+    await loadPage({
+      search: '?map=m1&from=page',
+      map: fromPage({ url: 'https://example.org/a', title: 'Photosynthesis notes' }),
+    });
+
+    expect(el('assist-mm-banner').hidden).toBe(false);
+    expect(el('assist-mm-banner-text').textContent).toContain('Photosynthesis notes');
+  });
+
+  it('falls back to the address when the page had no title', async () => {
+    await loadPage({
+      search: '?map=m1&from=page',
+      map: fromPage({ url: 'https://example.org/a', title: '' }),
+    });
+
+    expect(el('assist-mm-banner').hidden).toBe(false);
+    expect(el('assist-mm-banner-text').textContent).toContain('https://example.org/a');
+  });
+
+  it('stays away when there is nothing to say, rather than showing an empty strip', async () => {
+    await loadPage({ search: '?map=m1&from=page', map: fromPage({ url: '  ', title: '' }) });
+
     expect(el('assist-mm-banner').hidden).toBe(true);
+    expect(el('assist-mm-banner-text').textContent).toBe('');
+  });
+
+  it('is not shown for a map that did not come from a page', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    expect(el('assist-mm-banner').hidden).toBe(true);
+  });
+
+  it('dismisses from the keyboard, and empties itself as it goes', async () => {
+    await loadPage({
+      search: '?map=m1&from=page',
+      map: fromPage({ url: 'https://example.org/a', title: 'Photosynthesis notes' }),
+    });
+
+    activate(el('assist-mm-banner-dismiss'));
+
+    expect(el('assist-mm-banner').hidden).toBe(true);
+    expect(el('assist-mm-banner-text').textContent).toBe('');
+  });
+
+  // Dismiss is inside the strip it removes, and a hidden element cannot hold focus: Chrome drops
+  // it on `<body>`, which is the top of the page with the student's place lost.
+  it('takes the keyboard out of the strip it is hiding', async () => {
+    await loadPage({
+      search: '?map=m1&from=page',
+      map: fromPage({ url: 'https://example.org/a', title: 'Photosynthesis notes' }),
+    });
+
+    activate(el('assist-mm-banner-dismiss'));
+
+    expect(document.activeElement).toBe(el('assist-mm-main'));
+  });
+});
+
+/*
+ * The right dock. The AI panel and study mode were absolutely positioned popovers before this, both
+ * able to be open at once, both focus-trapped `dialog`s — so the student could not reach their own
+ * map while either was up, and the pair could cover the canvas's zoom cluster between them.
+ */
+describe('the right dock', () => {
+  const tab = name => el(`assist-mm-tab-${name}`);
+  const panel = name => el(`assist-mm-panel-${name}`);
+  const visiblePanels = () =>
+    ['details', 'ai', 'study'].filter(name => panel(name).hidden === false);
+
+  it('mounts the inspector, the AI panel and study mode into their own tabpanels', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    expect(panel('details').contains(mockRegistry.mounts.inspector.host)).toBe(true);
+    expect(panel('ai').contains(mockRegistry.mounts.ai.host)).toBe(true);
+    expect(panel('study').contains(mockRegistry.mounts.study.host)).toBe(true);
+  });
+
+  it('shows exactly one panel, whichever tab is chosen', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    expect(visiblePanels()).toEqual(['details']);
+
+    activate(tab('ai'));
+    expect(visiblePanels()).toEqual(['ai']);
+
+    activate(tab('study'));
+    expect(visiblePanels()).toEqual(['study']);
+  });
+
+  it('moves between the tabs on the arrow keys, with one tab stop in the list', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    tab('details').focus();
+    key(tab('details'), { key: 'ArrowRight' });
+
+    expect(document.activeElement).toBe(tab('ai'));
+    expect(tab('ai').getAttribute('aria-selected')).toBe('true');
+    expect(['details', 'ai', 'study'].map(name => tab(name).tabIndex)).toEqual([-1, 0, -1]);
+  });
+
+  it('opens the AI tab from the toolbar, and says so on the button', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const button = el('assist-mm-ai');
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(button.getAttribute('aria-controls')).toBe('assist-mm-panel-ai');
+
+    activate(button);
+
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(visiblePanels()).toEqual(['ai']);
+    expect(mockRegistry.handles.ai.focusFirst).toHaveBeenCalled();
+    // A provider may have been set up in another tab since this page loaded.
+    expect(mockRegistry.handles.ai.refresh).toHaveBeenCalled();
+  });
+
+  it('closes the dock when the button for the panel already showing is pressed again', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const button = el('assist-mm-study');
+
+    activate(button);
+    expect(el('assist-mm-dock').hidden).toBe(false);
+
+    activate(button);
+
+    expect(el('assist-mm-dock').hidden).toBe(true);
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('gives Escape back to the toolbar button that opened the panel', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    activate(el('assist-mm-study'));
+
+    const event = pressAndRead(panel('study'), { key: 'Escape' });
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(visiblePanels()).toEqual(['details']);
+    expect(document.activeElement).toBe(el('assist-mm-study'));
+  });
+
+  it('has no focus trap: Tab out of a panel is the browser’s', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    activate(el('assist-mm-ai'));
+
+    expect(pressAndRead(panel('ai'), { key: 'Tab' }).defaultPrevented).toBe(false);
+  });
+
+  // Details is what Escape goes back TO, and it is a form: the inspector's text, notes, symbol,
+  // source and cross-link controls all live in it. Taking the key there pulled a student out of a
+  // paragraph they were part way through writing and put them on a tab button.
+  it('leaves Escape alone in the Details panel', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const notes = document.createElement('textarea');
+    el('assist-mm-inspector-host').appendChild(notes);
+    notes.focus();
+
+    const event = pressAndRead(notes, { key: 'Escape' });
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(notes);
+    expect(visiblePanels()).toEqual(['details']);
+  });
+
+  // The AI panel's paste box and study mode's answer box are text the student is in the middle of.
+  it('leaves Escape to a text box wherever in the dock it sits', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    activate(el('assist-mm-ai'));
+    const paste = document.createElement('textarea');
+    el('assist-mm-ai-host').appendChild(paste);
+    paste.focus();
+
+    const event = pressAndRead(paste, { key: 'Escape' });
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(visiblePanels()).toEqual(['ai']);
+  });
+
+  // There is no abort on the messaging channel, so a generation the student walked away from would
+  // still arrive and write a tree into a map they are no longer looking at.
+  it('cancels an in-flight AI request when the student leaves the AI tab', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    activate(el('assist-mm-ai'));
+    expect(mockRegistry.handles.ai.cancel).not.toHaveBeenCalled();
+
+    activate(tab('study'));
+    expect(mockRegistry.handles.ai.cancel).toHaveBeenCalledTimes(1);
+
+    // And closing the dock on the AI tab is leaving it too.
+    activate(el('assist-mm-ai'));
+    activate(el('assist-mm-ai'));
+    expect(mockRegistry.handles.ai.cancel).toHaveBeenCalledTimes(2);
+
+    activate(el('assist-mm-ai'));
+    activate(el('assist-mm-dock-toggle'));
+    expect(mockRegistry.handles.ai.cancel).toHaveBeenCalledTimes(3);
+  });
+
+  // The shared event helper prevents the default on mousedown, so a pointer press never focuses
+  // the button it lands on: every toggle has to put the keyboard back on itself, or a mouse user
+  // who then reaches for Tab starts again at the top of the page.
+  it('leaves the keyboard on the toggle that closed a dock, not on the body', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const ai = el('assist-mm-ai');
+
+    activate(ai);
+    // The panel took the focus, and the same button now has to take it back.
+    activate(ai);
+
+    expect(el('assist-mm-dock').hidden).toBe(true);
+    expect(document.activeElement).toBe(ai);
+
+    activate(el('assist-mm-dock-toggle'));
+    expect(document.activeElement).toBe(el('assist-mm-dock-toggle'));
+  });
+
+  it('hides and shows the outline dock from the toolbar', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const toggle = el('assist-mm-outline-toggle');
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+
+    activate(toggle);
+
+    expect(el('assist-mm-outline-region').hidden).toBe(true);
+    expect(el('assist-mm-separator').hidden).toBe(true);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent).toContain('Show outline');
+
+    activate(toggle);
+
+    expect(el('assist-mm-outline-region').hidden).toBe(false);
+    expect(toggle.textContent).toContain('Hide outline');
+  });
+
+  it('opens the outline dock for Ctrl+F rather than focusing a box nobody can see', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    activate(el('assist-mm-outline-toggle'));
+    expect(el('assist-mm-outline-region').hidden).toBe(true);
+
+    key(document.body, { key: 'f', ctrlKey: true });
+
+    expect(el('assist-mm-outline-region').hidden).toBe(false);
+    expect(document.activeElement).toBe(el('assist-mm-find'));
+  });
+
+  it('takes the questions the AI panel produced to the Study tab', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const questions = [{ question: 'Why?', answer: 'Because.' }];
+
+    mockRegistry.options('ai').onQuestions(questions);
+
+    expect(visiblePanels()).toEqual(['study']);
+    expect(mockRegistry.handles.study.startWithQuestions).toHaveBeenCalledWith(questions);
   });
 });
 
@@ -507,6 +778,20 @@ describe('the toast', () => {
     expect(el('assist-mm-toast').dataset.kind).toBe('error');
   });
 
+  // The offer to reload appears because another tab changed this map, and goes when the save that
+  // made it moot lands. A student standing on it would be dropped on `<body>` by its removal.
+  it('takes the keyboard off the Reload button before hiding it', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const reload = el('assist-mm-reload');
+    reload.hidden = false;
+    reload.focus();
+
+    mockRegistry.options('autosave').onStateChange({ status: 'saved', at: 1700000000000 });
+
+    expect(reload.hidden).toBe(true);
+    expect(document.activeElement).toBe(el('assist-mm-main'));
+  });
+
   it('leaves a message that is not a failure unprefixed and unmarked', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
 
@@ -528,8 +813,12 @@ describe('what the panes are handed', () => {
   });
 
   // Alt+R is page-wide. A modal dialog holds focus inside itself, so a voice started underneath
-  // the shortcuts list is a voice whose Stop button the student cannot reach.
-  it('holds read-aloud back while the shortcuts dialog has the screen', async () => {
+  // the shortcuts list is a voice whose Stop button the student cannot reach; a voice started over
+  // the recall question they are reading answers it for them.
+  //
+  // What is on screen decides it. A practice session left running behind another tab used to kill
+  // Alt+R across the whole page with no study interface anywhere to explain why.
+  it('holds read-aloud back only while the shortcuts list or the Study tab is on screen', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
     const { isBlocked } = mockRegistry.options('read');
 
@@ -537,14 +826,26 @@ describe('what the panes are handed', () => {
 
     mockRegistry.open.shortcuts = true;
     expect(isBlocked()).toBe(true);
-
     mockRegistry.open.shortcuts = false;
-    mockRegistry.open.ai = true;
+
+    activate(el('assist-mm-study'));
     expect(isBlocked()).toBe(true);
 
-    mockRegistry.open.ai = false;
+    // The session is still running; the student is looking at something else.
     mockRegistry.open.study = true;
+    activate(el('assist-mm-tab-details'));
+    expect(isBlocked()).toBe(false);
+
+    // And a dock closed on the Study tab is not the Study tab on screen either.
+    activate(el('assist-mm-study'));
     expect(isBlocked()).toBe(true);
+    activate(el('assist-mm-study'));
+    expect(el('assist-mm-dock').hidden).toBe(true);
+    expect(isBlocked()).toBe(false);
+
+    // The AI tab never blocked it: it is a region with the Stop button beside it in the toolbar.
+    activate(el('assist-mm-ai'));
+    expect(isBlocked()).toBe(false);
   });
 
   it('gives the library the map change feed, so another tab shows up without a reload', async () => {
@@ -560,6 +861,96 @@ describe('what the panes are handed', () => {
 
     expect(typeof mockRegistry.options('read').isBlocked).toBe('function');
     expect(mockRegistry.options('read').isBlocked()).toBe(false);
+  });
+});
+
+describe('the outline dock separator', () => {
+  /** jsdom measures nothing, so the workspace is given a width the way a browser would have one. */
+  const workspaceWidth = width => {
+    el('assist-mm-layout-grid').getBoundingClientRect = () => ({ left: 0, width });
+  };
+
+  const separator = () => el('assist-mm-separator');
+
+  it('caps the outline at half the workspace, and says so in the ARIA range', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    workspaceWidth(1600);
+
+    separator().focus();
+    key(separator(), { key: 'End' });
+
+    expect(separator().getAttribute('aria-valuemax')).toBe('800');
+    expect(separator().getAttribute('aria-valuenow')).toBe('800');
+  });
+
+  // The body does not scroll. A window narrowed after the outline was widened would otherwise
+  // leave the right dock off the edge of a page with no way to bring it back.
+  it('re-clamps the width when the window narrows under it', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    workspaceWidth(1600);
+    separator().focus();
+    key(separator(), { key: 'End' });
+    expect(separator().getAttribute('aria-valuenow')).toBe('800');
+
+    workspaceWidth(700);
+    window.dispatchEvent(new window.Event('resize'));
+
+    expect(separator().getAttribute('aria-valuemax')).toBe('350');
+    expect(separator().getAttribute('aria-valuenow')).toBe('350');
+    expect(el('assist-mm-layout-grid').style.getPropertyValue('--mm-outline-width')).toBe('350px');
+  });
+
+  it('stops listening for resizes once the page is going away', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    workspaceWidth(1600);
+    separator().focus();
+    key(separator(), { key: 'End' });
+
+    window.dispatchEvent(new window.Event('pagehide'));
+    workspaceWidth(700);
+    window.dispatchEvent(new window.Event('resize'));
+
+    expect(separator().getAttribute('aria-valuenow')).toBe('800');
+  });
+});
+
+/*
+ * Three claims the markup and the wiring cannot make on their own, read out of the stylesheet the
+ * way the contrast suite reads the theme tokens.
+ */
+describe('the stylesheet', () => {
+  const CSS = fs.readFileSync(path.join(PAGE, 'mindmap.css'), 'utf8');
+
+  /** The body of the first rule matching a selector, so a claim is graded where it is made. */
+  const ruleFor = (selector, from = 0) => {
+    const at = CSS.indexOf(`${selector} {`, from);
+    expect(at).toBeGreaterThan(-1);
+    return CSS.slice(at, CSS.indexOf('}', at));
+  };
+
+  // A 6px line is a 6px target, and this one is a drag handle (SC 2.5.8). The line stays thin and
+  // the grab area is widened around it.
+  // All of the extra width is on the canvas side: the outline dock's own scrollbar sits in the
+  // pixels immediately before the handle, and a grab area over it would swallow that scrollbar.
+  it('gives the 6px separator a 24px grab area, clear of the outline scrollbar', () => {
+    expect(ruleFor('.assist-mm-separator::after')).toContain('inset: 0 -18px 0 0');
+  });
+
+  // Below 900px the docks are sheets over the canvas, and at the narrow end a sheet covers the
+  // whole of it — including a row of focusable zoom buttons underneath (SC 2.4.11).
+  it('lifts the canvas zoom cluster above the dock sheets at sheet widths', () => {
+    const narrow = CSS.indexOf('@media (max-width: 899px)');
+    expect(narrow).toBeGreaterThan(-1);
+    // Through the dock class, not bare: canvas-pane.css is bundled after this file and its own
+    // `z-index: 2` would win a tie on source order. Specificity is what no bundler can reorder.
+    expect(ruleFor('.assist-mm-canvas .mm-canvas__zoom', narrow)).toContain('z-index: 4');
+    expect(ruleFor('.assist-mm-dock', narrow)).toContain('z-index: 3');
+  });
+
+  // The stored outline width is clamped in the wiring on every resize; the track caps it as well,
+  // so a window narrowed between two events cannot push the right dock off the page.
+  it('caps the outline track at half the workspace in the grid itself', () => {
+    expect(CSS).toContain('min(var(--mm-outline-width), 50%)');
   });
 });
 

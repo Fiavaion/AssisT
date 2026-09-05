@@ -111,8 +111,9 @@ export function readingPlan(map, rootId) {
  *   the extra reads.
  * @param {() => boolean} [options.isBlocked] - true while something else on the page has the
  *   screen and the focus. Alt+R is page-wide, and a voice that starts under an open panel is a
- *   voice whose stop button the student cannot reach. The buttons themselves are unaffected: a
- *   student who can see them and press them meant to press them.
+ *   voice whose stop button the student cannot reach; the key says so in the live region rather
+ *   than going quietly dead. The buttons themselves are unaffected: a student who can see them and
+ *   press them meant to press them.
  * @returns {{destroy: () => void}}
  */
 export function mountReadAloud(host, options = {}) {
@@ -135,6 +136,10 @@ export function mountReadAloud(host, options = {}) {
 
   const root = document.createElement('div');
   root.className = 'mm-read';
+  // Play and Stop are one control in two halves, drawn as one pill: the group says so to a screen
+  // reader as well, so "Stop" is never met on its own with nothing to say what it would stop.
+  root.setAttribute('role', 'group');
+  root.setAttribute('aria-label', 'Read aloud');
 
   const toggle = document.createElement('button');
   toggle.type = 'button';
@@ -272,8 +277,19 @@ export function mountReadAloud(host, options = {}) {
       return;
     }
     // `removed` covers the student who turned reading aloud off: the controls went, and a key that
-    // still starts a voice with no visible way to stop it is worse than no key at all.
-    if (removed || isBlocked()) {
+    // still starts a voice with no visible way to stop it is worse than no key at all. There is
+    // nothing to say about a feature that is switched off.
+    if (removed) {
+      return;
+    }
+    // A key that does nothing and says nothing is indistinguishable from a broken one, and this
+    // one is held back by something at the other end of the page. The buttons are unaffected, so
+    // the way through is named rather than only the refusal.
+    if (isBlocked()) {
+      announce(
+        'Read aloud is held back while the shortcuts list or study practice is on screen. The ' +
+          'Read aloud button in the toolbar still works.'
+      );
       return;
     }
     event.preventDefault();

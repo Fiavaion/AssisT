@@ -28,7 +28,18 @@ const SHORTCUT_GROUPS = Object.freeze([
       { key: 'Enter in the search box', does: 'Go to the next match' },
       { key: 'Shift+Enter in the search box', does: 'Go to the previous match' },
       { key: 'Alt+R', does: 'Read the map aloud, and pause or carry on' },
-      { key: '?', does: 'Open this list' },
+      { key: '? or Ctrl+/', does: 'Open this list' },
+    ],
+  },
+  {
+    name: 'The panels',
+    keys: [
+      {
+        key: 'Escape',
+        does: 'Leave the AI or Study panel: back to Details, and to the button that opened it',
+      },
+      { key: 'Left and Right', does: 'Move between Details, AI and Study, on the tabs themselves' },
+      { key: 'Tab', does: 'Leave a panel for the map: nothing here holds the keyboard' },
     ],
   },
   {

@@ -43,10 +43,13 @@ const AUTOSAVE_MS = 600;
 /** How long a failure stays on screen. */
 const TOAST_MS = 8000;
 
-/** Outline pane width, as a percentage of the editor, and the range the separator allows. */
-const WIDTH_MIN = 20;
-const WIDTH_MAX = 70;
-const WIDTH_STEP = 2;
+/** Outline dock width in pixels: the floor, the step an arrow key takes, and the ceiling's share. */
+const WIDTH_MIN = 240;
+const WIDTH_STEP = 16;
+const WIDTH_SHARE = 0.5;
+
+/** The right dock's tabs, in the order they are shown. */
+const DOCK_TABS = ['details', 'ai', 'study'];
 
 const el = id => document.getElementById(id);
 const newId = () => crypto.randomUUID();
@@ -121,6 +124,46 @@ function showToast(text, kind = 'info') {
   toastTimer = setTimeout(() => {
     toast.hidden = true;
   }, TOAST_MS);
+}
+
+/**
+ * Show the strip under the header, or leave it away.
+ *
+ * An empty banner is a strip of colour with a Dismiss button in it and nothing to dismiss, which
+ * is what this page shipped: `.assist-mm-banner` set `display: flex`, and an author rule beats the
+ * browser's own `[hidden] { display: none }` at equal specificity, so the element was drawn
+ * whatever its `hidden` attribute said. The stylesheet now states `[hidden]` for the whole page,
+ * and this is the only way the banner is ever written to — so it cannot be shown without words in
+ * it, whatever a caller passes.
+ *
+ * @param {string} text - blank hides the banner.
+ */
+function showBanner(text) {
+  const message = String(text || '').trim();
+  if (message === '') {
+    // Dismiss is inside the strip it removes, so the press that hides it would leave the keyboard
+    // nowhere. The main region takes it: it is where the map is, and Tab carries on from there.
+    rescueFocus(banner, el('assist-mm-main'));
+  }
+  el('assist-mm-banner-text').textContent = message;
+  banner.hidden = message === '';
+}
+
+/**
+ * Take the keyboard out of something about to be hidden.
+ *
+ * A hidden element cannot hold focus: Chrome drops it on `<body>`, which is the top of the page
+ * with the student's place lost. Every control on this page that hides the thing it is standing in
+ * — the banner's own Dismiss button, the Reload button an autosave takes away, a dock closing on a
+ * resize — calls this on the way.
+ *
+ * @param {HTMLElement} container - hidden, or about to be.
+ * @param {HTMLElement} fallback - where the keyboard goes if it was inside.
+ */
+function rescueFocus(container, fallback) {
+  if (container.contains(document.activeElement)) {
+    fallback.focus();
+  }
 }
 
 /** @param {string} id - the map to open, by reloading the page at its URL. */
@@ -265,35 +308,43 @@ function mountEditorModules({
 
   // The three additive tools. Every one of them is optional: the map is built, edited, saved and
   // exported without any of them, and the AI panel says so in words when no provider is set up.
-  const extras = el('assist-mm-tools-extra');
+  // Two of them are dock tabs and the third is a pair of toolbar buttons.
 
-  // Study mode is mounted last so the toolbar reads AI, Read aloud, Study, but the AI panel needs
-  // to hand it the questions it produces. The panel cannot be pressed before this function
-  // returns, so the reference is always filled in by the time the closure runs.
+  // Study mode is mounted last, but the AI panel needs to hand it the questions it produces. No
+  // panel can be pressed before this function returns, so the reference is always filled in by the
+  // time the closure runs.
   const tools = {};
 
-  const ai = mountAiPanel(extras, {
+  const ai = mountAiPanel(el('assist-mm-ai-host'), {
     history,
     selection,
     announce,
     mapSource,
     newId,
-    onQuestions: list => tools.study.startWithQuestions(list),
+    // The questions are useless in the tab the student cannot see, and leaving focus in the AI
+    // panel as it is hidden would put them on `<body>`. The Study tab comes forward and takes the
+    // keyboard with it; `startWithQuestions` then moves it on to the first question.
+    onQuestions: list => {
+      editor.dock.showTab('study', { focus: true });
+      tools.study.startWithQuestions(list);
+    },
   });
 
-  const readAloud = mountReadAloud(extras, {
+  const readAloud = mountReadAloud(el('assist-mm-read-host'), {
     history,
     selection,
     announce,
     getSettings: () => settings,
-    // Alt+R is a page-wide key. The AI panel, study mode and the shortcuts dialog all take over
-    // the screen and the focus, and speech starting underneath one of them is a voice the student
-    // cannot find the stop button for — least of all under a modal dialog, which holds the focus
-    // inside itself until it is closed.
-    isBlocked: () => ai.isOpen() || tools.study.isOpen() || shortcuts.isOpen(),
+    // Alt+R is a page-wide key. A voice that starts over a question the student is reading, or
+    // underneath the modal shortcuts list, is a voice whose stop button they cannot find.
+    //
+    // What is on screen decides it, not what is merely still going on: a practice session the
+    // student has tabbed away from used to leave Alt+R dead across the whole page, with nothing
+    // anywhere to say why. So the block lasts exactly as long as the Study tab is the one showing.
+    isBlocked: () => Boolean(editor.dock?.isShowing('study')) || shortcuts.isOpen(),
   });
 
-  tools.study = mountStudyMode(extras, {
+  tools.study = mountStudyMode(el('assist-mm-study-host'), {
     history,
     selection,
     announce,
@@ -371,6 +422,9 @@ async function openEditor(mapId, { fromPage }) {
         setStatus(
           `Saved ${new Date(state.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
         );
+        // The offer to reload goes when there is nothing left to reload for, and a student may be
+        // standing on it: it appeared because another tab changed this map under them.
+        rescueFocus(reloadButton, el('assist-mm-main'));
         reloadButton.hidden = true;
         return;
       }
@@ -389,6 +443,8 @@ async function openEditor(mapId, { fromPage }) {
     selection,
     autosave,
     panes: null,
+    dock: null,
+    separator: null,
     lastSavedAt: map.updatedAt,
   };
 
@@ -412,9 +468,10 @@ async function openEditor(mapId, { fromPage }) {
   refreshToolbar();
 
   if (fromPage && map.source) {
-    banner.hidden = false;
-    el('assist-mm-banner-text').textContent =
-      `Built from ${map.source.title || map.source.url}. Headings became branches.`;
+    // A map built from a page that named neither itself nor its address has nothing to say here,
+    // and "Built from ." is worse than no banner at all.
+    const from = String(map.source.title || map.source.url || '').trim();
+    showBanner(from === '' ? '' : `Built from ${from}. Headings became branches.`);
     // Drop the flag so a reload does not show the banner a second time.
     window.history.replaceState({}, '', `?map=${encodeURIComponent(mapId)}`);
   }
@@ -627,14 +684,9 @@ function wirePage() {
   attachAccessibleHandler(el('assist-mm-help'), 'Shortcuts', () => shortcuts.open(), {
     enableVisualFeedback: false,
   });
-  attachAccessibleHandler(
-    el('assist-mm-banner-dismiss'),
-    'Dismiss banner',
-    () => {
-      banner.hidden = true;
-    },
-    { enableVisualFeedback: false }
-  );
+  attachAccessibleHandler(el('assist-mm-banner-dismiss'), 'Dismiss banner', () => showBanner(''), {
+    enableVisualFeedback: false,
+  });
 
   document.addEventListener('keydown', event => {
     const control = event.ctrlKey || event.metaKey;
@@ -677,11 +729,19 @@ function wirePage() {
       // library. Bound once here so neither view can claim the key out from under the other.
       event.preventDefault();
       if (editor) {
+        // The find box lives in the outline dock, and focusing a hidden box does nothing at all.
+        editor.dock?.showOutline();
         findInput.focus();
         findInput.select();
         return;
       }
       libraryHost.querySelector('.assist-mm-library__search')?.focus();
+      return;
+    }
+    if (control && event.key === '/') {
+      // The same list as `?`, on a key that needs no shift and no US layout to reach.
+      event.preventDefault();
+      shortcuts.open();
       return;
     }
     if (event.key === '?' && !isTyping(event.target)) {
@@ -704,10 +764,6 @@ function wireEditor() {
   attachAccessibleHandler(el('assist-mm-new-child'), 'New child', () => addNode(true));
   attachAccessibleHandler(el('assist-mm-new-sibling'), 'New sibling', () => addNode(false));
   attachAccessibleHandler(el('assist-mm-delete'), 'Delete node', deleteSelected);
-  attachAccessibleHandler(el('assist-mm-fit'), 'Fit to view', () => {
-    editor.panes.canvas.fitToView();
-    announce('The whole map is in view.');
-  });
   attachAccessibleHandler(reloadButton, 'Reload map', () => location.reload());
 
   findInput.addEventListener('input', () => {
@@ -748,7 +804,281 @@ function wireEditor() {
     location.reload();
   });
 
-  wireSeparator();
+  editor.dock = wireDock();
+  editor.separator = wireSeparator();
+}
+
+/**
+ * The two docks: the outline on the left, the tabbed panel on the right.
+ *
+ * Details, AI and Study were three separate things before this: two absolutely positioned popovers
+ * hanging off toolbar buttons — each a focus-trapped `dialog`, so a student could not reach their
+ * own map while either was open — and an inspector boxed into a third column. They are three tabs
+ * over one panel now. Only one is visible, none of them traps the keyboard, and neither dock can
+ * cover the canvas or its zoom cluster: they are columns of the grid, not panels floating over it.
+ *
+ * Below 900px they are sheets over the canvas instead, one at a time, because two columns and a
+ * canvas do not fit in 320px and the canvas must keep the viewport.
+ *
+ * @returns {{
+ *   showTab: (name: string, options?: Object) => void,
+ *   showOutline: () => void,
+ *   isShowing: (name: string) => boolean,
+ *   destroy: () => void
+ * }}
+ */
+function wireDock() {
+  const dock = el('assist-mm-dock');
+  const outlineRegion = el('assist-mm-outline-region');
+  const outlineToggle = el('assist-mm-outline-toggle');
+  const dockToggle = el('assist-mm-dock-toggle');
+  const tabList = dock.querySelector('[role="tablist"]');
+  const tabs = new Map(DOCK_TABS.map(name => [name, el(`assist-mm-tab-${name}`)]));
+  const panels = new Map(DOCK_TABS.map(name => [name, el(`assist-mm-panel-${name}`)]));
+  const toolbarToggles = new Map([
+    ['ai', el('assist-mm-ai')],
+    ['study', el('assist-mm-study')],
+  ]);
+  const narrow = window.matchMedia('(max-width: 899px)');
+  const cleanups = [];
+
+  let current = 'details';
+  let dockOpen = true;
+  let outlineOpen = true;
+
+  /** The toolbar button a panel was opened from, so Escape can put the student back on it. */
+  let opener = null;
+
+  /**
+   * Leaving the AI tab abandons whatever it had in flight.
+   *
+   * There is no abort on the messaging channel, so a generation the student walked away from would
+   * otherwise still arrive and write a tree into their map from a panel they cannot see. The panel
+   * drops the reply and says so if there was one; this is what the old popover did when it closed.
+   *
+   * @param {string} nextName - the tab about to be shown.
+   * @param {boolean} nextOpen - whether the dock will be open at all.
+   */
+  function cancelAiIfLeaving(nextName, nextOpen) {
+    if (current === 'ai' && (nextName !== 'ai' || !nextOpen)) {
+      editor.panes.ai.cancel();
+    }
+  }
+
+  const setLabel = (button, text) => {
+    button.querySelector('.assist-mm-button__label').textContent = text;
+  };
+
+  function sync() {
+    for (const [name, tab] of tabs) {
+      const chosen = name === current;
+      tab.setAttribute('aria-selected', String(chosen));
+      // One tab stop for the whole tablist; the arrow keys move between the tabs inside it.
+      tab.tabIndex = chosen ? 0 : -1;
+      panels.get(name).hidden = !chosen;
+    }
+    for (const [name, button] of toolbarToggles) {
+      button.setAttribute('aria-pressed', String(dockOpen && current === name));
+    }
+    dock.hidden = !dockOpen;
+    dockToggle.setAttribute('aria-expanded', String(dockOpen));
+    setLabel(dockToggle, dockOpen ? 'Hide details' : 'Show details');
+    outlineRegion.hidden = !outlineOpen;
+    separator.hidden = !outlineOpen;
+    outlineToggle.setAttribute('aria-expanded', String(outlineOpen));
+    setLabel(outlineToggle, outlineOpen ? 'Hide outline' : 'Show outline');
+    layoutGrid.dataset.outline = outlineOpen ? 'open' : 'closed';
+    layoutGrid.dataset.dock = dockOpen ? 'open' : 'closed';
+    // Nothing may be hidden out from under the keyboard. A press always leaves focus on the button
+    // that did it, but a window narrowed to sheet width closes a dock nobody pressed anything to
+    // close, and focus inside it would go to `<body>` — the top of the page, place lost.
+    if (dock.hidden) {
+      rescueFocus(dock, dockToggle);
+    }
+    if (outlineRegion.hidden) {
+      rescueFocus(outlineRegion, outlineToggle);
+    }
+  }
+
+  /**
+   * @param {'details'|'ai'|'study'} name
+   * @param {{focus?: boolean, from?: HTMLElement|null}} [options] - `from` is the control focus
+   *   goes back to when the student presses Escape inside the panel.
+   */
+  function showTab(name, { focus = false, from = null } = {}) {
+    cancelAiIfLeaving(name, true);
+    current = name;
+    dockOpen = true;
+    // One sheet at a time when they are sheets: two of them over a 320px canvas is a pile.
+    if (narrow.matches) {
+      outlineOpen = false;
+    }
+    opener = from;
+    sync();
+    if (name === 'ai') {
+      // A provider may have been configured in another tab since this page loaded.
+      editor.panes.ai.refresh();
+    }
+    if (!focus) {
+      return;
+    }
+    const pane = name === 'ai' ? editor.panes.ai : name === 'study' ? editor.panes.study : null;
+    if (pane) {
+      pane.focusFirst();
+    } else {
+      panels.get(name).focus();
+    }
+  }
+
+  /**
+   * @param {boolean} open
+   * @param {{moveFocus?: boolean}} [options] - `moveFocus` puts the keyboard on the toggle, which
+   *   is right when the toggle is what was pressed and wrong when the outline was opened on the
+   *   way to something inside it.
+   */
+  function setOutlineOpen(open, { moveFocus = true } = {}) {
+    outlineOpen = open;
+    if (open && narrow.matches) {
+      dockOpen = false;
+    }
+    sync();
+    if (moveFocus) {
+      // The shared event helper answers `mousedown` and prevents its default, so a pointer press
+      // never focuses the button it lands on. Every one of these toggles puts the keyboard back on
+      // itself, so the pointer and the keyboard leave the student in the same place.
+      outlineToggle.focus();
+    }
+    announce(open ? 'Outline shown' : 'Outline hidden');
+  }
+
+  for (const [name, button] of toolbarToggles) {
+    cleanups.push(
+      attachAccessibleHandler(button, `Mind map ${name} panel`, () => {
+        if (dockOpen && current === name) {
+          // Pressing the button a panel is already showing under puts the canvas back, and the
+          // keyboard comes back to the button, which now reads as not pressed.
+          cancelAiIfLeaving(current, false);
+          dockOpen = false;
+          opener = null;
+          sync();
+          button.focus();
+          return;
+        }
+        showTab(name, { focus: true, from: button });
+      })
+    );
+  }
+
+  cleanups.push(
+    attachAccessibleHandler(outlineToggle, 'Mind map outline dock', () =>
+      setOutlineOpen(!outlineOpen)
+    ),
+    attachAccessibleHandler(dockToggle, 'Mind map details dock', () => {
+      cancelAiIfLeaving(current, !dockOpen);
+      dockOpen = !dockOpen;
+      if (dockOpen && narrow.matches) {
+        outlineOpen = false;
+      }
+      opener = null;
+      sync();
+      dockToggle.focus();
+    })
+  );
+
+  for (const [name, tab] of tabs) {
+    cleanups.push(
+      attachAccessibleHandler(tab, `Mind map ${name} tab`, () => {
+        showTab(name);
+        tab.focus();
+      })
+    );
+  }
+
+  /** The tablist's own keys: the arrows move between tabs, Home and End go to the ends. */
+  const onTabKeydown = event => {
+    const order = [...tabs.keys()];
+    const at = order.indexOf(current);
+    const moves = {
+      ArrowRight: () => order[(at + 1) % order.length],
+      ArrowLeft: () => order[(at - 1 + order.length) % order.length],
+      Home: () => order[0],
+      End: () => order[order.length - 1],
+    };
+    if (!moves[event.key]) {
+      return;
+    }
+    event.preventDefault();
+    const next = moves[event.key]();
+    showTab(next);
+    tabs.get(next).focus();
+  };
+  tabList.addEventListener('keydown', onTabKeydown);
+  cleanups.push(() => tabList.removeEventListener('keydown', onTabKeydown));
+
+  /**
+   * Escape in the AI or Study panel goes back to Details and puts the student on the button that
+   * brought them here. Nothing is trapped, so this is a courtesy rather than the only way out —
+   * Tab still leads to the canvas and the rest of the page.
+   *
+   * Two things it must keep its hands off. Details is not a panel anybody was sent into, it is
+   * what Escape goes back TO, and it is a form: taking the key there would pull a student out of
+   * the notes they are writing. And a text box may want Escape for itself wherever it sits, so the
+   * key is left to the field the way Ctrl+Z and Ctrl+F are.
+   */
+  const onDockKeydown = event => {
+    if (event.key !== 'Escape' || current === 'details' || isTextField(event.target)) {
+      return;
+    }
+    event.preventDefault();
+    const back = opener && opener.isConnected ? opener : tabs.get('details');
+    showTab('details');
+    back.focus();
+  };
+  dock.addEventListener('keydown', onDockKeydown);
+  cleanups.push(() => dock.removeEventListener('keydown', onDockKeydown));
+
+  /** Coming down to sheet width with both docks open would bury the canvas under both of them. */
+  const onNarrowChange = () => {
+    if (narrow.matches && outlineOpen && dockOpen) {
+      cancelAiIfLeaving(current, false);
+      dockOpen = false;
+      sync();
+    }
+  };
+  if (typeof narrow.addEventListener === 'function') {
+    narrow.addEventListener('change', onNarrowChange);
+    cleanups.push(() => narrow.removeEventListener('change', onNarrowChange));
+  }
+
+  onNarrowChange();
+  sync();
+
+  return {
+    showTab,
+
+    /** Bring the outline back if it is away. The find box lives in it, and Ctrl+F goes there. */
+    showOutline() {
+      if (!outlineOpen) {
+        setOutlineOpen(true, { moveFocus: false });
+      }
+    },
+
+    /**
+     * @param {string} name
+     * @returns {boolean} true when that tab is the one on screen. Read aloud asks: what is in
+     *   front of the student decides whether Alt+R may start a voice, not what is still running
+     *   somewhere behind them.
+     */
+    isShowing(name) {
+      return dockOpen && current === name;
+    },
+
+    destroy() {
+      for (const cleanup of cleanups) {
+        cleanup();
+      }
+    },
+  };
 }
 
 /**
@@ -770,22 +1100,41 @@ function teardownEditor() {
   }
   tornDown = true;
   const panes = editor ? Object.values(editor.panes || {}) : [];
-  for (const handle of [...panes, editor?.autosave, library, shortcuts]) {
+  const handles = [...panes, editor?.autosave, editor?.dock, editor?.separator, library, shortcuts];
+  for (const handle of handles) {
     handle?.destroy();
   }
   clearTimeout(findTimer);
   clearTimeout(toastTimer);
 }
 
-/** The keyboard-operable pane divider. */
+/**
+ * The keyboard-operable dock divider.
+ *
+ * Pixels, not a percentage of the editor: the outline is a column of text, so what it needs is a
+ * width it can hold a line of an outline in, not a share of however wide the screen happens to be.
+ * The ceiling is half the workspace, so the canvas is never squeezed out by the pane describing it.
+ *
+ * @returns {{destroy: () => void}}
+ */
 function wireSeparator() {
   let width = Number(separator.getAttribute('aria-valuenow'));
 
+  /** Half the workspace, or the markup's ceiling before the page has been laid out (jsdom, tests). */
+  const maxWidth = () =>
+    Math.max(
+      WIDTH_MIN,
+      Math.round(layoutGrid.getBoundingClientRect().width * WIDTH_SHARE) ||
+        Number(separator.getAttribute('aria-valuemax'))
+    );
+
   const setWidth = next => {
-    width = Math.min(WIDTH_MAX, Math.max(WIDTH_MIN, Math.round(next)));
-    layoutGrid.style.setProperty('--mm-outline-width', `${width}%`);
+    const max = maxWidth();
+    width = Math.min(max, Math.max(WIDTH_MIN, Math.round(next)));
+    layoutGrid.style.setProperty('--mm-outline-width', `${width}px`);
+    separator.setAttribute('aria-valuemax', String(max));
     separator.setAttribute('aria-valuenow', String(width));
-    separator.setAttribute('aria-valuetext', `${width} percent`);
+    separator.setAttribute('aria-valuetext', `${width} pixels`);
   };
 
   separator.addEventListener('keydown', event => {
@@ -793,7 +1142,7 @@ function wireSeparator() {
       ArrowLeft: () => setWidth(width - WIDTH_STEP),
       ArrowRight: () => setWidth(width + WIDTH_STEP),
       Home: () => setWidth(WIDTH_MIN),
-      End: () => setWidth(WIDTH_MAX),
+      End: () => setWidth(maxWidth()),
     };
     if (keys[event.key]) {
       event.preventDefault();
@@ -804,8 +1153,7 @@ function wireSeparator() {
   separator.addEventListener('pointerdown', event => {
     separator.setPointerCapture(event.pointerId);
     const drag = move => {
-      const box = layoutGrid.getBoundingClientRect();
-      setWidth(((move.clientX - box.left) / box.width) * 100);
+      setWidth(move.clientX - layoutGrid.getBoundingClientRect().left);
     };
     const stop = () => {
       separator.removeEventListener('pointermove', drag);
@@ -814,6 +1162,22 @@ function wireSeparator() {
     separator.addEventListener('pointermove', drag);
     separator.addEventListener('pointerup', stop);
   });
+
+  // A window narrowed after the outline was widened leaves a dock that no longer fits, and the
+  // body does not scroll: the right dock would go off the edge of the page with no way back to it.
+  // The ceiling is half the workspace, so re-stating the width against the new one is the whole fix.
+  const onResize = () => setWidth(width);
+  window.addEventListener('resize', onResize);
+
+  // The markup's ceiling is a guess made before the page had a width. Stating the width once now
+  // replaces it with half of the workspace this student actually has.
+  setWidth(width);
+
+  return {
+    destroy() {
+      window.removeEventListener('resize', onResize);
+    },
+  };
 }
 
 async function start() {

@@ -272,6 +272,9 @@ describe('read aloud', () => {
 
     altR();
     expect(synth.spoken).toHaveLength(0);
+    // A key that does nothing and says nothing is a key the student reports as broken.
+    expect(announce).toHaveBeenCalledWith(expect.stringMatching(/held back/i));
+    expect(announce).toHaveBeenCalledWith(expect.stringMatching(/button in the toolbar/i));
 
     blocked = false;
     altR();
