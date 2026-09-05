@@ -141,7 +141,16 @@ export function mountStudyMode(host, options = {}) {
 
   /** Make a flashcard out of one missed item, once. */
   function offerCard(item, button) {
+    // A disabled button cannot hold focus, and this one is disabled by the very press that puts
+    // focus on it, which would drop a keyboard student out of the summary and on to `<body>`. The
+    // summary takes focus instead: it is where the rest of the missed items are, and it is where
+    // the announcement about this card is heard.
+    const fromButton = document.activeElement === button;
+    const summary = button.closest('.mm-study__summary');
     button.disabled = true;
+    if (fromButton && summary) {
+      summary.focus();
+    }
     const card = createCard(
       {
         front: item.question,
@@ -152,22 +161,25 @@ export function mountStudyMode(host, options = {}) {
       },
       Date.now()
     );
+    /** The offer is live again, so the student who made it gets it back to try once more. */
+    const restore = message => {
+      button.disabled = false;
+      if (fromButton) {
+        button.focus();
+      }
+      announce(message);
+    };
+
     Promise.resolve(saveFlashcard(card))
       .then(result => {
         if (result && result.saved === false) {
-          button.disabled = false;
-          announce(
-            `That flashcard was not saved: ${result.reason || 'the deck would not take it'}`
-          );
+          restore(`That flashcard was not saved: ${result.reason || 'the deck would not take it'}`);
           return;
         }
         button.textContent = 'Flashcard made';
         announce(`Flashcard made: ${item.question}`);
       })
-      .catch(error => {
-        button.disabled = false;
-        announce(`That flashcard was not saved: ${error.message}`);
-      });
+      .catch(error => restore(`That flashcard was not saved: ${error.message}`));
   }
 
   function showSummary() {

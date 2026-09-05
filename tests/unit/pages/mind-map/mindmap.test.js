@@ -28,11 +28,14 @@ const mockRegistry = {
   handles: {},
   maps: {},
   mapListeners: [],
+  /** Which of the screen-taking panes is up; the page reads these to hold Alt+R back. */
+  open: { ai: false, study: false, shortcuts: false },
   reset() {
     this.mounts = {};
     this.handles = {};
     this.maps = {};
     this.mapListeners = [];
+    this.open = { ai: false, study: false, shortcuts: false };
   },
   mount(name, host, options, extra) {
     this.mounts[name] = { host, options };
@@ -101,7 +104,7 @@ jest.mock('../../../../src/pages/mind-map/export-menu.js', () => ({
 
 jest.mock('../../../../src/pages/mind-map/ai-panel.js', () => ({
   mountAiPanel: (host, options) =>
-    mockRegistry.mount('ai', host, options, { isOpen: () => false }),
+    mockRegistry.mount('ai', host, options, { isOpen: () => mockRegistry.open.ai }),
 }));
 
 jest.mock('../../../../src/pages/mind-map/read-aloud.js', () => ({
@@ -112,7 +115,7 @@ jest.mock('../../../../src/pages/mind-map/study-mode.js', () => ({
   mountStudyMode: (host, options) =>
     mockRegistry.mount('study', host, options, {
       startWithQuestions: jest.fn(),
-      isOpen: () => false,
+      isOpen: () => mockRegistry.open.study,
     }),
 }));
 
@@ -126,7 +129,7 @@ jest.mock('../../../../src/pages/mind-map/shortcuts-dialog.js', () => ({
     mockRegistry.mount('shortcuts', host, options, {
       open: jest.fn(),
       close: jest.fn(),
-      isOpen: () => false,
+      isOpen: () => mockRegistry.open.shortcuts,
     }),
 }));
 
@@ -476,18 +479,41 @@ describe('the find box', () => {
 });
 
 describe('the toast', () => {
-  it('is mirrored into the live region, so a failed save reaches a screen reader', async () => {
-    await loadPage({ search: '?map=m1', map: makeMap() });
-
+  const failSave = () =>
     mockRegistry.options('autosave').onStateChange({
       status: 'error',
       at: null,
       message: 'the database is full',
     });
 
+  it('is mirrored into the live region, so a failed save reaches a screen reader', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    failSave();
+
     expect(el('assist-mm-toast').hidden).toBe(false);
     expect(el('assist-mm-toast').textContent).toContain('the database is full');
-    expect(spoken).toContain('This map could not be saved: the database is full');
+    expect(spoken).toContain('Problem: this map could not be saved — the database is full');
+  });
+
+  // A red border is a distinction only a student who can see it and tell it from grey receives
+  // (SC 1.4.1). The words have to carry it, in the toast and in the live region alike.
+  it('says in words that something went wrong, rather than only turning red', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    failSave();
+
+    expect(el('assist-mm-toast').textContent).toMatch(/^Problem: /);
+    expect(el('assist-mm-toast').dataset.kind).toBe('error');
+  });
+
+  it('leaves a message that is not a failure unprefixed and unmarked', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    mockRegistry.options('export').notify('Copied as Markdown.');
+
+    expect(el('assist-mm-toast').textContent).toBe('Copied as Markdown.');
+    expect(el('assist-mm-toast').dataset.kind).toBe('info');
   });
 });
 
@@ -495,9 +521,30 @@ describe('what the panes are handed', () => {
   it('gives the export menu the page toast, so a failed export is seen as well as said', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
 
-    mockRegistry.options('export').notify('The picture could not be made.', 'error');
+    mockRegistry.options('export').notify('the picture could not be made.', 'error');
 
-    expect(el('assist-mm-toast').textContent).toBe('The picture could not be made.');
+    expect(el('assist-mm-toast').textContent).toBe('Problem: the picture could not be made.');
+    expect(el('assist-mm-toast').dataset.kind).toBe('error');
+  });
+
+  // Alt+R is page-wide. A modal dialog holds focus inside itself, so a voice started underneath
+  // the shortcuts list is a voice whose Stop button the student cannot reach.
+  it('holds read-aloud back while the shortcuts dialog has the screen', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const { isBlocked } = mockRegistry.options('read');
+
+    expect(isBlocked()).toBe(false);
+
+    mockRegistry.open.shortcuts = true;
+    expect(isBlocked()).toBe(true);
+
+    mockRegistry.open.shortcuts = false;
+    mockRegistry.open.ai = true;
+    expect(isBlocked()).toBe(true);
+
+    mockRegistry.open.ai = false;
+    mockRegistry.open.study = true;
+    expect(isBlocked()).toBe(true);
   });
 
   it('gives the library the map change feed, so another tab shows up without a reload', async () => {
@@ -553,5 +600,53 @@ describe('teardown', () => {
 
     expect(mockRegistry.handles.library.destroy).toHaveBeenCalledTimes(1);
     expect(mockRegistry.handles.shortcuts.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  // `pagehide` fires on the way INTO the back/forward cache; coming back out is `pageshow` with
+  // `persisted`. The restored DOM looks like a working editor and is not one — every pane was
+  // unsubscribed on the way in — so the page loads again rather than showing a corpse.
+  describe('coming back from the back/forward cache', () => {
+    let reload;
+    let realLocation;
+
+    beforeEach(() => {
+      reload = jest.fn();
+      realLocation = window.location;
+      delete window.location;
+      window.location = { search: '', reload, assign: jest.fn(), href: '/mindmap.html' };
+    });
+
+    afterEach(() => {
+      delete window.location;
+      window.location = realLocation;
+    });
+
+    const pageshow = persisted =>
+      window.dispatchEvent(new window.PageTransitionEvent('pageshow', { persisted }));
+
+    it('loads the page again when the editor was torn down', async () => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+      window.dispatchEvent(new window.Event('pagehide'));
+
+      pageshow(true);
+
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves a live page alone on the ordinary first pageshow', async () => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+
+      pageshow(false);
+
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('leaves a restored page alone when nothing was torn down', async () => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+
+      pageshow(true);
+
+      expect(reload).not.toHaveBeenCalled();
+    });
   });
 });

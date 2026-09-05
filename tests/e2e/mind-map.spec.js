@@ -441,7 +441,10 @@ test.describe('Mind map entry points', () => {
     expect(group).toBe('Study');
 
     const opened = context.waitForEvent('page', { timeout: 15000 });
-    await page.locator('#flat-btn-open-mind-maps').click();
+    // Activated from the keyboard: this button is drawn by the registry renderer, and a student
+    // who never touches a mouse has to be able to reach the map library (SC 2.1.1).
+    await page.locator('#flat-btn-open-mind-maps').focus();
+    await page.keyboard.press('Enter');
     const library = await opened;
     await library.waitForLoadState('domcontentloaded');
     expect(library.url()).toMatch(/\/src\/pages\/mind-map\/mindmap\.html$/);
@@ -467,9 +470,12 @@ test.describe('Mind map entry points', () => {
     await ready;
 
     const opened = context.waitForEvent('page', { timeout: 20000 });
-    // Dispatched rather than clicked: the popup is deliberately in the background here, where
-    // Chrome does not guarantee hit testing, and the handler this button carries is a mousedown.
-    await popup.locator('#btn-map-this-page').dispatchEvent('mousedown');
+    // Activated from the keyboard. It is the honest test — a student has to be able to map a page
+    // without a mouse — and it is also the reliable one here: the popup is deliberately in the
+    // background, where Chrome does not guarantee hit testing for a synthesised mouse event, while
+    // a key event goes straight to the focused element in the page.
+    await popup.locator('#btn-map-this-page').focus();
+    await popup.keyboard.press('Enter');
     const editor = await opened;
 
     await expect(editor.locator('[role="tree"] [role="treeitem"]').first()).toBeVisible({

@@ -10,9 +10,10 @@
  * focus landing somewhere sensible at every step.
  */
 
-import { mountStudyMode } from '../../../../src/pages/mind-map/study-mode.js';
+import { mountStudyMode, studyQueue } from '../../../../src/pages/mind-map/study-mode.js';
 import { SOURCE_TYPES } from '../../../../src/features/flashcards/card-model.js';
-import { createSelectionStub, activate, makeHistory } from './pane-fixtures.js';
+import { removeNode, setText } from '../../../../src/features/mindMap/core/map-ops.js';
+import { ROOT_ID, createSelectionStub, activate, makeHistory, makeMap } from './pane-fixtures.js';
 
 describe('study mode', () => {
   let host;
@@ -178,6 +179,30 @@ describe('study mode', () => {
       await Promise.resolve();
       expect(announce).toHaveBeenCalledWith(expect.stringContaining('card limit reached'));
     });
+
+    // The press that makes the card is the press that disables the button, and a disabled button
+    // cannot hold focus: the browser drops it on `<body>`, out of the panel entirely.
+    it('moves focus to the summary rather than losing it with the button', async () => {
+      const button = host.querySelector('.mm-study__missed button');
+      activate(button);
+      expect(button.disabled).toBe(true);
+      expect(document.activeElement).toBe(find('.mm-study__summary'));
+
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(document.activeElement).toBe(find('.mm-study__summary'));
+    });
+
+    it('hands focus back to the offer when the save failed and it is live again', async () => {
+      saveFlashcard.mockResolvedValue({ saved: false, reason: 'card limit reached (500)' });
+      const button = host.querySelector('.mm-study__missed button');
+      activate(button);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(button.disabled).toBe(false);
+      expect(document.activeElement).toBe(button);
+    });
   });
 
   describe('questions from the AI panel', () => {
@@ -227,5 +252,55 @@ describe('study mode', () => {
       enter();
       expect(seen[0]).toEqual(['m1-root', 'program']);
     });
+  });
+});
+
+/**
+ * `studyQueue` is the whole no-AI claim in one function: the deck is read out of the tree. Graded
+ * on its own so the determinism — same map, same questions, same order — is stated once and held.
+ */
+describe('studyQueue', () => {
+  it('asks about every node that has children, in outline order', () => {
+    expect(studyQueue(makeMap(), ROOT_ID)).toEqual([
+      {
+        nodeId: ROOT_ID,
+        question: 'What comes under "Essay plan"?',
+        answer: 'Argument, Sources',
+      },
+      {
+        nodeId: 'arg',
+        question: 'What comes under "Argument"?',
+        answer: 'Evidence, Counterpoint',
+      },
+    ]);
+  });
+
+  it('skips the leaves: a node with nothing under it is not a recall question', () => {
+    const ids = studyQueue(makeMap(), ROOT_ID).map(item => item.nodeId);
+    expect(ids).not.toContain('ev');
+    expect(ids).not.toContain('counter');
+    expect(ids).not.toContain('src');
+  });
+
+  it('is empty for a branch with no children anywhere in it', () => {
+    expect(studyQueue(makeMap(), 'src')).toEqual([]);
+  });
+
+  it('is empty for a node that is not in the map', () => {
+    expect(studyQueue(makeMap(), 'nope')).toEqual([]);
+  });
+
+  it('walks only the branch it was given', () => {
+    expect(studyQueue(makeMap(), 'arg').map(item => item.nodeId)).toEqual(['arg']);
+  });
+
+  it('names an empty node rather than quoting an empty string', () => {
+    const map = setText(makeMap(), { id: 'arg', text: '  ' });
+    expect(studyQueue(map, 'arg')[0].question).toBe('What comes under "this node"?');
+  });
+
+  it('is the same queue every time, for the same map', () => {
+    const map = removeNode(makeMap(), { id: 'src' });
+    expect(studyQueue(map, ROOT_ID)).toEqual(studyQueue(map, ROOT_ID));
   });
 });

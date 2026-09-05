@@ -60,8 +60,7 @@ const {
   listMaps,
   onMapsChanged,
   openMindMapDb,
-  saveMap,
-  setTargetMap
+  saveMap
 } = require('../../../../src/features/mindMap/mindmap-db.js');
 
 /** A minimal valid map. */
@@ -205,7 +204,7 @@ describe('getInbox', () => {
   });
 });
 
-describe('getTargetMap / setTargetMap', () => {
+describe('getTargetMap', () => {
   beforeEach(() => {
     chrome.storage.local.get.mockResolvedValue({});
     chrome.storage.local.set.mockResolvedValue(undefined);
@@ -226,12 +225,6 @@ describe('getTargetMap / setTargetMap', () => {
     chrome.storage.local.get.mockResolvedValue({ [TARGET_KEY]: 'gone' });
 
     expect((await getTargetMap({ now: clockAt(3) })).id).toBe(INBOX_ID);
-  });
-
-  it('remembers the chosen map', async () => {
-    await setTargetMap('chosen');
-
-    expect(chrome.storage.local.set).toHaveBeenCalledWith({ [TARGET_KEY]: 'chosen' });
   });
 });
 

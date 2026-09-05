@@ -818,7 +818,16 @@ class OrganizeMode {
   }
 }
 
-class PopupController {
+/**
+ * The keyboard listener `attachInteractiveHandler` last put on an element.
+ *
+ * `element.onmousedown = ...` replaces itself; `addEventListener` stacks. Wiring the same control
+ * twice — a panel rebuilt, a section re-rendered — would otherwise leave two listeners and fire the
+ * handler twice per keypress, so the previous one is taken off first.
+ */
+const popupKeyListeners = new WeakMap();
+
+export class PopupController {
   constructor() {
     this.settings = null;
     this.currentTab = null;
@@ -829,8 +838,15 @@ class PopupController {
   }
 
   /**
-   * Attaches mousedown event handler to prevent race conditions
-   * Per LESSONS_UI_EVENT_HANDLING.md - mousedown fires before document listeners
+   * Attaches the popup's activation handlers: mousedown for the pointer, Enter and Space for the
+   * keyboard.
+   *
+   * Mousedown is what beats the document-level listeners that would otherwise hide the control
+   * before a click landed (LESSONS_UI_EVENT_HANDLING.md). It is also the one event a keyboard
+   * never sends: a native button pressed with Enter fires `click`, and Space fires `click` on the
+   * way up, so mousedown alone made every button in this popup mouse-only — a straight SC 2.1.1
+   * failure across the whole surface.
+   *
    * @param {HTMLElement} element - The element to attach handler to
    * @param {string} label - Debug label for logging
    * @param {Function} handler - The handler function to execute
@@ -841,7 +857,7 @@ class PopupController {
       return;
     }
 
-    element.onmousedown = e => {
+    const activate = e => {
       console.log(`[Popup] ${label} triggered`);
       e.preventDefault();
       e.stopPropagation();
@@ -853,6 +869,26 @@ class PopupController {
         this.updateStatus(`Error: ${error.message}`, 'error');
       }
     };
+
+    element.onmousedown = activate;
+
+    // addEventListener, not `.onkeydown`: the property is a single slot, and the popup's own
+    // keyboard wiring (Escape on the menus, arrow keys on the sliders) sets it on some of these
+    // elements. `preventDefault()` above also cancels the click the browser would synthesise from
+    // the key, so the handler runs once per press, and `repeat` keeps a held key to one run.
+    const onKeydown = e => {
+      if ((e.key !== 'Enter' && e.key !== ' ') || e.repeat) {
+        return;
+      }
+      activate(e);
+    };
+
+    const previous = popupKeyListeners.get(element);
+    if (previous) {
+      element.removeEventListener('keydown', previous);
+    }
+    popupKeyListeners.set(element, onKeydown);
+    element.addEventListener('keydown', onKeydown);
 
     // Visual feedback
     element.onmouseenter = () => {

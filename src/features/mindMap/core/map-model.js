@@ -15,7 +15,7 @@
 export const MAP_SCHEMA = 'assist-mindmap/1';
 
 /** Branch colour the root falls back to when nothing sets one. */
-export const DEFAULT_COLOUR = 0;
+const DEFAULT_COLOUR = 0;
 
 /**
  * An error with a code a caller can branch on, so the editor can tell "no such node" from

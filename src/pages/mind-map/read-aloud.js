@@ -178,7 +178,15 @@ export function mountReadAloud(host, options = {}) {
           ? 'Resume reading'
           : 'Read the map aloud'
     );
+    // Stop goes dead the moment a reading ends — on its own at the last node, or because the
+    // student pressed it. A disabled button cannot hold focus, so the browser would drop focus on
+    // `<body>` and a keyboard student would be back at the top of the page. The toggle is the same
+    // control in a different state and is never disabled, so focus moves there.
+    const fromStop = document.activeElement === stop;
     stop.disabled = state === 'idle';
+    if (stop.disabled && fromStop) {
+      toggle.focus();
+    }
   }
 
   function stopReading(message) {

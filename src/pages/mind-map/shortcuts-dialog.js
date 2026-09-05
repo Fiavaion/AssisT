@@ -17,7 +17,7 @@ import { attachAccessibleHandler } from '../../utils/event-handlers.js';
  * Every key the page binds, grouped the way a student would look for them.
  * @type {ReadonlyArray<{name: string, keys: Array<{key: string, does: string}>}>}
  */
-export const SHORTCUT_GROUPS = Object.freeze([
+const SHORTCUT_GROUPS = Object.freeze([
   {
     name: 'The whole page',
     keys: [

@@ -10,8 +10,16 @@
  * bear at a speed they cannot follow is not a reading aid.
  */
 
-import { mountReadAloud } from '../../../../src/pages/mind-map/read-aloud.js';
-import { createSelectionStub, activate, makeHistory } from './pane-fixtures.js';
+import { mountReadAloud, readingPlan } from '../../../../src/pages/mind-map/read-aloud.js';
+import { removeNode, setText } from '../../../../src/features/mindMap/core/map-ops.js';
+import {
+  ROOT_ID,
+  createSelectionStub,
+  activate,
+  makeHistory,
+  makeMap,
+  press,
+} from './pane-fixtures.js';
 
 /** Let the mount's settings read settle. */
 const settle = async () => {
@@ -306,5 +314,86 @@ describe('read aloud', () => {
     synth.spoken[0].onerror({ error: 'synthesis-failed' });
     expect(announce).toHaveBeenCalledWith(expect.stringMatching(/could not read/i));
     expect(toggle().textContent).toBe('Read aloud');
+  });
+
+  // Stop goes dead the instant the reading ends. A disabled button cannot hold focus, so the
+  // browser drops it on `<body>` and the student who pressed Stop is back at the top of the page.
+  describe('focus when Stop goes dead', () => {
+    const stop = () => find('.mm-read__stop');
+
+    it('moves to the toggle when the student presses Stop', async () => {
+      await mount();
+      activate(toggle());
+      activate(stop());
+
+      expect(stop().disabled).toBe(true);
+      expect(document.activeElement).toBe(toggle());
+    });
+
+    it('moves to the toggle when the reading finishes on its own', async () => {
+      selection.set('src', { source: 'outline' });
+      await mount();
+      activate(toggle());
+      stop().focus();
+      finishOne();
+
+      expect(stop().disabled).toBe(true);
+      expect(document.activeElement).toBe(toggle());
+    });
+
+    it('leaves focus where it is when Stop was not the thing holding it', async () => {
+      await mount();
+      activate(toggle());
+      const elsewhere = document.createElement('button');
+      document.body.appendChild(elsewhere);
+      elsewhere.focus();
+      press(stop());
+
+      expect(stop().disabled).toBe(true);
+      expect(document.activeElement).toBe(elsewhere);
+      elsewhere.remove();
+    });
+  });
+});
+
+/**
+ * `readingPlan` is what turns a tree into speech, and the shape is the point: a student hears how
+ * many sub-points hang off a node before they hear the sub-points. Graded on its own, because the
+ * order and the counts are the contract the outline and the Markdown export share.
+ */
+describe('readingPlan', () => {
+  it('reads depth first, in outline order', () => {
+    expect(readingPlan(makeMap(), ROOT_ID).map(step => step.id)).toEqual([
+      ROOT_ID,
+      'arg',
+      'ev',
+      'counter',
+      'src',
+    ]);
+  });
+
+  it('names the sub-points of a node, and how many there are', () => {
+    const plan = readingPlan(makeMap(), 'arg');
+    expect(plan[0].text).toBe('Argument. 2 sub-points: Evidence, Counterpoint.');
+  });
+
+  it('says "sub-point" in the singular for one child', () => {
+    let map = makeMap();
+    map = removeNode(map, { id: 'counter' });
+    expect(readingPlan(map, 'arg')[0].text).toBe('Argument. 1 sub-point: Evidence.');
+  });
+
+  it('says nothing about sub-points for a leaf', () => {
+    expect(readingPlan(makeMap(), 'ev')).toEqual([{ id: 'ev', text: 'Evidence.' }]);
+  });
+
+  it('names an empty node rather than reading a full stop on its own', () => {
+    const map = setText(makeMap(), { id: 'ev', text: '   ' });
+    expect(readingPlan(map, 'ev')[0].text).toBe('Untitled node.');
+    expect(readingPlan(map, 'arg')[0].text).toContain('Untitled node');
+  });
+
+  it('is empty for a node that is not in the map', () => {
+    expect(readingPlan(makeMap(), 'nope')).toEqual([]);
   });
 });

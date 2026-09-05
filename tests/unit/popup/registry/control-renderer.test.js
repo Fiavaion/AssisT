@@ -249,6 +249,18 @@ describe('chips', () => {
       .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     expect(changes[1]).toEqual(['stem']);
   });
+
+  it('toggles from the keyboard, not the pointer alone', () => {
+    const changes = [];
+    const node = renderControl(toolById('stt'), control, {
+      value: [],
+      onChange: v => changes.push(v),
+    });
+    node
+      .querySelector('#flat-vocab-preset-stem')
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(changes[0]).toEqual(['stem']);
+  });
 });
 
 describe('renderControls', () => {
@@ -284,5 +296,15 @@ describe('renderAction', () => {
     expect(button.getAttribute('aria-label')).toBe('Read Aloud — Read Page');
     button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     expect(invoked).toEqual(['btn-read-page']);
+  });
+
+  it('answers the keyboard as well as the pointer', () => {
+    const invoked = [];
+    const button = renderAction(tool, { id: 'btn-read-page', label: 'Read Page' }, a =>
+      invoked.push(a.id)
+    );
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    expect(invoked).toEqual(['btn-read-page', 'btn-read-page']);
   });
 });

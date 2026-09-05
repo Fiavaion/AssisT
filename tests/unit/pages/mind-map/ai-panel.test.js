@@ -9,7 +9,7 @@
  * first, or without the student ticking it.
  */
 
-import { mountAiPanel } from '../../../../src/pages/mind-map/ai-panel.js';
+import { mountAiPanel, normaliseTree } from '../../../../src/pages/mind-map/ai-panel.js';
 import { createSelectionStub, activate, makeHistory, press } from './pane-fixtures.js';
 
 jest.mock('../../../../src/features/shared/ai-feature-client.js', () => ({
@@ -424,5 +424,89 @@ describe('ai panel', () => {
       expect(find('.mm-ai__busy').hidden).toBe(true);
       expect(announce).toHaveBeenCalledWith(expect.stringContaining('the model refused'));
     });
+
+    // Disabling the button a student is standing on drops focus to `<body>`, which is outside the
+    // panel and outside its focus trap: the press appears to do nothing and the next Tab starts
+    // again at the top of the page.
+    it('keeps focus inside the panel when the action that started it goes dead', async () => {
+      generateWithAI.mockImplementation(() => new Promise(() => {}));
+      mount();
+      await openPanel();
+      activate(action('suggest'));
+      await settle();
+
+      expect(action('suggest').disabled).toBe(true);
+      expect(document.activeElement).toBe(host.querySelector('[data-action="cancel"]'));
+    });
+
+    it('gives focus back to the action it came from when the request ends', async () => {
+      generateWithAI.mockImplementation(() => new Promise(() => {}));
+      mount();
+      await openPanel();
+      activate(action('explain'));
+      await settle();
+
+      activate(host.querySelector('[data-action="cancel"]'));
+      expect(document.activeElement).toBe(action('explain'));
+    });
+  });
+});
+
+/**
+ * `normaliseTree` is the only thing standing between a model's reply and the student's map, so it
+ * is graded on its own rather than through a mounted panel: control characters, empty nodes, the
+ * depth ceiling and the node budget are each a way a reply could otherwise wreck a map.
+ */
+describe('normaliseTree', () => {
+  it('keeps the text and the nesting a well-behaved reply gives it', () => {
+    expect(
+      normaliseTree([{ text: 'Causes', children: [{ text: 'Drought' }] }, { text: 'Effects' }])
+    ).toEqual([
+      { text: 'Causes', children: [{ text: 'Drought', children: [] }] },
+      { text: 'Effects', children: [] },
+    ]);
+  });
+
+  it('is empty for anything that is not an array', () => {
+    for (const raw of [null, undefined, 'Causes', 42, { text: 'Causes' }]) {
+      expect(normaliseTree(raw)).toEqual([]);
+    }
+  });
+
+  it('drops a node with no text rather than adding a blank one, and keeps its siblings', () => {
+    expect(normaliseTree([{ text: '   ' }, { text: 'Kept' }, { text: null }, {}])).toEqual([
+      { text: 'Kept', children: [] },
+    ]);
+  });
+
+  it('strips the control characters that would break an ARIA label or a Markdown export', () => {
+    const raw = ['Two', String.fromCharCode(0), String.fromCharCode(9), 'lines' + String.fromCharCode(10) + 'here  '].join('');
+    expect(normaliseTree([{ text: raw }])[0].text).toBe('Two lines here');
+  });
+
+  it('caps a single node at 120 characters', () => {
+    expect(normaliseTree([{ text: 'x'.repeat(500) }])[0].text).toHaveLength(120);
+  });
+
+  it('stops at three levels, however deep the reply nests', () => {
+    const deep = { text: 'L1', children: [{ text: 'L2', children: [{ text: 'L3', children: [{ text: 'L4' }] }] }] };
+    const tree = normaliseTree([deep]);
+    expect(tree[0].children[0].children[0].text).toBe('L3');
+    expect(tree[0].children[0].children[0].children).toEqual([]);
+  });
+
+  it('never adds more than 200 nodes, whatever the reply asks for', () => {
+    const flat = Array.from({ length: 500 }, (unused, index) => ({ text: `Node ${index}` }));
+    expect(normaliseTree(flat)).toHaveLength(200);
+  });
+
+  it('spends the budget across the whole tree, not per level', () => {
+    const wide = Array.from({ length: 150 }, (unused, index) => ({
+      text: `Branch ${index}`,
+      children: [{ text: 'Child' }],
+    }));
+    const count = tree =>
+      tree.reduce((total, node) => total + 1 + count(node.children), 0);
+    expect(count(normaliseTree(wide))).toBe(200);
   });
 });

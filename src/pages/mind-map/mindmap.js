@@ -104,12 +104,19 @@ function setStatus(text, { warn = false } = {}) {
  * is text a screen reader never hears. So every toast is said in the live region as well: the
  * sighted student sees it, everyone else is told it, and neither depends on the other.
  *
+ * A failure says so in words. `data-kind` is there for the stylesheet, but a red border is a
+ * distinction only a sighted student who can tell red from grey receives (SC 1.4.1), so the prefix
+ * carries it too — in the toast and in the live region alike.
+ *
  * @param {string} text
+ * @param {'info'|'error'} [kind]
  */
-function showToast(text) {
-  toast.textContent = text;
+function showToast(text, kind = 'info') {
+  const message = kind === 'error' ? `Problem: ${text}` : text;
+  toast.dataset.kind = kind;
+  toast.textContent = message;
   toast.hidden = false;
-  announce(text);
+  announce(message);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     toast.hidden = true;
@@ -279,10 +286,11 @@ function mountEditorModules({
     selection,
     announce,
     getSettings: () => settings,
-    // Alt+R is a page-wide key. The AI panel and study mode both take over the screen and the
-    // focus, and speech starting underneath one of them is a voice the student cannot find the
-    // stop button for.
-    isBlocked: () => ai.isOpen() || tools.study.isOpen(),
+    // Alt+R is a page-wide key. The AI panel, study mode and the shortcuts dialog all take over
+    // the screen and the focus, and speech starting underneath one of them is a voice the student
+    // cannot find the stop button for — least of all under a modal dialog, which holds the focus
+    // inside itself until it is closed.
+    isBlocked: () => ai.isOpen() || tools.study.isOpen() || shortcuts.isOpen(),
   });
 
   tools.study = mountStudyMode(extras, {
@@ -368,7 +376,7 @@ async function openEditor(mapId, { fromPage }) {
       }
       if (state.status === 'error') {
         setStatus(`Not saved: ${state.message}`, { warn: true });
-        showToast(`This map could not be saved: ${state.message}`);
+        showToast(`this map could not be saved — ${state.message}`, 'error');
         return;
       }
       setStatus('Unsaved changes');
@@ -751,7 +759,10 @@ function wireEditor() {
  * and drop the rest, which left the read-aloud engine talking, the AI panel's reply still able to
  * write into a map nobody is looking at, and a document-level Alt+R listener per mount.
  *
- * Safe to call twice: `pagehide` fires on a back/forward cache restore as well as on a close.
+ * Safe to call twice: `pagehide` fires for a close, for a navigation away and for the page going
+ * INTO the back/forward cache, and the last of those can be followed by another. Coming back out
+ * of that cache is `pageshow` with `event.persisted`, which is handled separately — a torn-down
+ * editor must never be shown.
  */
 function teardownEditor() {
   if (tornDown) {
@@ -815,6 +826,17 @@ async function start() {
   // navigates. So one teardown on the way out covers both, and `pagehide` is the event that fires
   // for a close, a navigation and a tab discarded under memory pressure alike.
   window.addEventListener('pagehide', teardownEditor);
+
+  // Going back to a page that was put in the back/forward cache restores it whole — DOM, timers
+  // and all — and fires `pageshow` with `persisted` set. But `pagehide` tore this editor down on
+  // the way in: the panes are unsubscribed and their handlers released, so what the student would
+  // be looking at is a picture of a map that no longer answers anything they do to it. Loading it
+  // again is the honest answer, and it costs one read of a local database.
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && tornDown) {
+      location.reload();
+    }
+  });
 
   const params = new URLSearchParams(location.search);
   const mapId = params.get('map');

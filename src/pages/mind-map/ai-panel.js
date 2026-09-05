@@ -364,11 +364,43 @@ export function mountAiPanel(host, options = {}) {
    */
   let ticket = 0;
 
+  /** The action the request was started from, so focus can go back where it came from. */
+  let startedFrom = null;
+
+  /**
+   * Show or hide the busy state, and carry the focus across it.
+   *
+   * A disabled button cannot hold focus and a hidden one cannot either: the browser drops focus on
+   * `<body>`, outside this panel and outside its focus trap. So pressing "Suggest sub-points" used
+   * to leave a keyboard student nowhere, and the reply arriving put them nowhere a second time.
+   * Cancel is live for exactly as long as the actions are not, so focus rides out to Cancel and
+   * back to the button that started the request.
+   *
+   * @param {boolean} running
+   */
   function setBusy(running) {
+    // Read before anything is hidden or disabled: that is what moves focus off the element.
+    const focused = document.activeElement;
+    const fromAction = actions.includes(focused);
+    const fromCancel = focused === cancel;
+
     busy.hidden = !running;
     for (const element of actions) {
       element.disabled = running || !(availability && availability.available);
     }
+
+    if (running) {
+      if (fromAction) {
+        startedFrom = focused;
+        cancel.focus();
+      }
+      return;
+    }
+    if (fromCancel) {
+      // Close is the fallback: it is never disabled, and it is inside the panel.
+      (startedFrom && !startedFrom.disabled ? startedFrom : close).focus();
+    }
+    startedFrom = null;
   }
 
   /**
@@ -779,9 +811,9 @@ export function mountAiPanel(host, options = {}) {
     ),
     attachAccessibleHandler(cancel, 'Mind map AI cancel', () => {
       ticket += 1;
+      // `setBusy` puts focus back on the action this request was started from.
       setBusy(false);
       announce('Stopped. Nothing was changed.');
-      suggest.focus();
     }),
     attachAccessibleHandler(buildFromPage, 'Mind map build from page', () =>
       buildFrom(mapSource && mapSource.text)

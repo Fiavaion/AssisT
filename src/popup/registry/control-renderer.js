@@ -18,7 +18,7 @@
  * know what a group or a filter is — the view owns all of that.
  */
 
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { controlAriaLabel } from './tool-schema.js';
 
 /** Class prefix for everything this module builds. */
@@ -293,7 +293,7 @@ function renderChips(tool, control, { value, onChange }) {
     chip.id = renderedId(option.id);
     chip.setAttribute('aria-pressed', String(chosen.has(option.value)));
 
-    attachInteractiveHandler(chip, `${tool.name} — ${option.label}`, () => {
+    attachAccessibleHandler(chip, `${tool.name} — ${option.label}`, () => {
       const on = chip.getAttribute('aria-pressed') === 'true';
       chip.setAttribute('aria-pressed', String(!on));
       if (on) {
@@ -347,7 +347,7 @@ export function renderAction(tool, action, onInvoke) {
   button.type = 'button';
   button.id = renderedId(action.id);
   button.setAttribute('aria-label', controlAriaLabel(tool, action));
-  attachInteractiveHandler(button, `${tool.name} — ${action.label}`, () => {
+  attachAccessibleHandler(button, `${tool.name} — ${action.label}`, () => {
     if (onInvoke) {
       onInvoke(action);
     }

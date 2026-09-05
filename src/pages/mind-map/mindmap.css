@@ -591,9 +591,13 @@ body {
   padding: 10px 16px;
   color: var(--mm-strong);
   background: var(--mm-surface);
-  border: 1px solid var(--mm-danger);
+  border: 1px solid var(--mm-line-strong);
   border-radius: var(--mm-radius);
   box-shadow: var(--mm-shadow);
+}
+/* The border is the second signal only: the toast's own text says "Problem:" when it is one. */
+.assist-mm-toast[data-kind='error'] {
+  border-color: var(--mm-danger);
 }
 
 /*
