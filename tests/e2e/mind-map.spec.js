@@ -1,0 +1,595 @@
+/**
+ * Mind maps, with the AI switched off — the path a student walks without any model in the room.
+ *
+ * ADR 0001 makes the outline the canonical editor and the canvas a rendering of the same history,
+ * so almost everything here is asserted through ARIA: levels, positions, the single tab stop, the
+ * live region. A jsdom suite can prove the modules agree with each other; only a real Chrome can
+ * prove the built extension opens the page, keeps the map in Dexie across a reload, hands the
+ * browser a file, and lets the popup and a highlight reach the same database from three realms.
+ *
+ * Each test starts from a fresh profile — the fixture launches its own persistent context — and
+ * builds the map it needs, so no test depends on what another one left behind.
+ */
+
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { test, expect } from './extension-fixture.js';
+
+const EDITOR = id => `chrome-extension://${id}/src/pages/mind-map/mindmap.html`;
+const POPUP = id => `chrome-extension://${id}/src/popup/popup.html`;
+
+/** Downloads and the import file land here and are removed again; overridable for CI. */
+const SCRATCH = process.env.ASSIST_E2E_SCRATCH || path.join(os.tmpdir(), 'assist-mind-map-e2e');
+
+const FIXTURE_PAGE = fileURLToPath(new URL('./fixtures/mind-map-page.html', import.meta.url));
+
+/**
+ * An LMS URL, so the manifest injects the content script without a permission prompt, served from
+ * the local fixture so the test does not depend on Canvas being reachable or on its markup.
+ */
+const LMS_URL = 'https://canvas.instructure.com/courses/1/pages/photosynthesis';
+
+/** The quote captured in the highlight test; the node text is the same words. */
+const CALVIN_TEXT =
+  'The stroma reactions fix carbon dioxide into a three carbon sugar without needing light directly.';
+
+test.beforeAll(async () => {
+  await mkdir(SCRATCH, { recursive: true });
+});
+
+test.afterAll(async () => {
+  await rm(SCRATCH, { recursive: true, force: true });
+});
+
+/**
+ * The outline as ARIA reports it, in document order.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<Array<{text: string, level: number, position: number, setSize: number,
+ *   selected: boolean, expanded: string|null, tabStop: boolean}>>}
+ */
+function outlineOf(page) {
+  return page.locator('[role="tree"] [role="treeitem"]').evaluateAll(items =>
+    items.map(item => ({
+      text:
+        item.querySelector(':scope > .assist-mm-row > [data-testid="outline-row-text"]')
+          ?.textContent ?? '',
+      level: Number(item.getAttribute('aria-level')),
+      position: Number(item.getAttribute('aria-posinset')),
+      setSize: Number(item.getAttribute('aria-setsize')),
+      selected: item.getAttribute('aria-selected') === 'true',
+      expanded: item.getAttribute('aria-expanded'),
+      tabStop: item.getAttribute('tabindex') === '0',
+    }))
+  );
+}
+
+/**
+ * A tree has exactly one tab stop, whatever has just happened to it. Checked after every
+ * structural step: a rebuild that loses the roving tabindex locks a keyboard student out of the
+ * editor entirely, and it is the failure a purely visual assertion would never see.
+ *
+ * @param {import('@playwright/test').Page} page
+ */
+async function expectOneTabStop(page) {
+  await expect
+    .poll(async () => (await outlineOf(page)).filter(item => item.tabStop).length)
+    .toBe(1);
+}
+
+/**
+ * @param {import('@playwright/test').BrowserContext} context
+ * @param {string} extensionId
+ * @returns {Promise<import('@playwright/test').Page>} the library, drawn and listed.
+ */
+async function openLibrary(context, extensionId) {
+  const page = await context.newPage();
+  await page.goto(EDITOR(extensionId));
+  await expect(page.getByRole('button', { name: 'New map', exact: true })).toBeVisible({
+    timeout: 15000,
+  });
+  return page;
+}
+
+/**
+ * Start a map the way a student does: the New map dialog, a template, a title. The page navigates
+ * to `?map=<id>`, so the same Page object is the editor afterwards.
+ *
+ * @param {import('@playwright/test').Page} page - showing the library
+ * @param {{title: string, template: string}} options - template is a TEMPLATES id
+ */
+async function startMap(page, { title, template }) {
+  await page.getByRole('button', { name: 'New map', exact: true }).click();
+  await page.locator('#assist-mm-new-input').fill(title);
+  await page.locator(`#assist-mm-template-${template}`).check();
+  await page.getByRole('button', { name: 'Create map' }).click();
+  await expect(page.locator('[role="tree"] [role="treeitem"]').first()).toBeVisible({
+    timeout: 15000,
+  });
+}
+
+/**
+ * Open the fixture page at an LMS address so the content script is injected by the manifest, and
+ * wait until it says it is ready — the one signal that does not depend on any feature being on.
+ *
+ * @param {import('@playwright/test').BrowserContext} context
+ * @returns {Promise<import('@playwright/test').Page>}
+ */
+async function openFixturePage(context) {
+  const html = await readFile(FIXTURE_PAGE, 'utf8');
+  const page = await context.newPage();
+  const logs = [];
+  page.on('console', message => logs.push(message.text()));
+  await page.route(LMS_URL, route =>
+    route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html })
+  );
+  await page.goto(LMS_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await expect
+    .poll(() => logs.some(line => line.includes('[AssisT] Ready!')), { timeout: 20000 })
+    .toBe(true);
+  return page;
+}
+
+/**
+ * Open the popup and put it into the new experience, the way flat-popup.spec.js does.
+ *
+ * @param {import('@playwright/test').BrowserContext} context
+ * @param {string} extensionId
+ * @returns {Promise<import('@playwright/test').Page>}
+ */
+async function openFlatPopup(context, extensionId) {
+  const page = await context.newPage();
+  const ready = page.waitForEvent('console', {
+    predicate: message => message.text().includes('INITIALIZATION COMPLETE'),
+    timeout: 20000,
+  });
+  await page.goto(POPUP(extensionId));
+  await page.waitForSelector('.popup-container');
+  await ready;
+
+  const toggle = page.locator('#new-experience-toggle');
+  await toggle.waitFor({ state: 'attached' });
+  if (!(await toggle.isChecked())) {
+    await toggle.check({ force: true });
+  }
+  await page.waitForSelector('#flat-root .assist-flat__row', { timeout: 15000 });
+  return page;
+}
+
+test.describe('Mind map editor', () => {
+  test('a fresh profile has no maps, and a template starts one', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openLibrary(context, extensionId);
+
+    // The empty state has to say what to do next, not merely that there is nothing here.
+    const empty = page.getByTestId('library-empty');
+    await expect(empty).toBeVisible();
+    await expect(empty).toContainText('no mind maps yet');
+    await expect(page.getByTestId('map-card')).toHaveCount(0);
+
+    await startMap(page, { title: 'Photosynthesis essay', template: 'essay-plan' });
+
+    await expect(page.locator('[role="tree"]')).toHaveAttribute('aria-label', 'Mind map outline');
+
+    const items = await outlineOf(page);
+    // The template's own shape: the title at the centre, its six sections beneath it.
+    expect(items[0]).toMatchObject({ text: 'Photosynthesis essay', level: 1, position: 1 });
+    expect(items.filter(item => item.level === 2).map(item => item.text)).toEqual([
+      'Introduction',
+      'Argument one',
+      'Argument two',
+      'Argument three',
+      'Counter-argument',
+      'Conclusion',
+    ]);
+    // Every row carries a level, and a leaf sits one deeper than its section.
+    expect(items.every(item => Number.isInteger(item.level) && item.level >= 1)).toBe(true);
+    expect(items.some(item => item.level === 3 && item.text === 'Thesis statement')).toBe(true);
+    expect(items.filter(item => item.level === 2).every(item => item.setSize === 6)).toBe(true);
+
+    await expectOneTabStop(page);
+    await page.close();
+  });
+
+  test('the outline can be built and unbuilt from the keyboard alone', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openLibrary(context, extensionId);
+    await startMap(page, { title: 'Keyboard map', template: 'blank' });
+
+    const items = page.locator('[role="tree"] [role="treeitem"]');
+    const editing = page.getByTestId('outline-row-edit');
+    const live = page.locator('#assist-mm-live');
+
+    // Into the tree, and nothing but the keyboard from here.
+    await items.first().focus();
+    await expect(items.first()).toBeFocused();
+    await expect(items.first()).toHaveAttribute('aria-selected', 'true');
+
+    // Enter on the centre of the map makes a child of it — there is nothing to be a sibling of.
+    await page.keyboard.press('Enter');
+    await expect(editing).toBeFocused();
+    await page.keyboard.type('First branch');
+    // Ctrl+Enter finishes the node and stays; plain Enter would finish it and open the next one.
+    await page.keyboard.press('Control+Enter');
+    await expect(editing).toHaveCount(0);
+    await expect(items).toHaveCount(2);
+    await expectOneTabStop(page);
+
+    await page.keyboard.press('Enter');
+    await expect(editing).toBeFocused();
+    await page.keyboard.type('Second branch');
+    await page.keyboard.press('Control+Enter');
+    await expect(items).toHaveCount(3);
+    expect(await outlineOf(page)).toMatchObject([
+      { text: 'Keyboard map', level: 1, position: 1, setSize: 1 },
+      { text: 'First branch', level: 2, position: 1, setSize: 2 },
+      { text: 'Second branch', level: 2, position: 2, setSize: 2, selected: true },
+    ]);
+    await expectOneTabStop(page);
+
+    // Tab indents the node under the one above it, Shift+Tab brings it back out.
+    await page.keyboard.press('Tab');
+    await expect
+      .poll(async () => (await outlineOf(page)).map(item => item.level))
+      .toEqual([1, 2, 3]);
+    await expectOneTabStop(page);
+
+    await page.keyboard.press('Shift+Tab');
+    await expect
+      .poll(async () => (await outlineOf(page)).map(item => item.level))
+      .toEqual([1, 2, 2]);
+    await expectOneTabStop(page);
+
+    // Alt+Down reorders among siblings rather than moving focus.
+    await page.keyboard.press('ArrowUp');
+    await expect(items.nth(1)).toBeFocused();
+    await page.keyboard.press('Alt+ArrowDown');
+    await expect
+      .poll(async () => (await outlineOf(page)).map(item => item.text))
+      .toEqual(['Keyboard map', 'Second branch', 'First branch']);
+    await expectOneTabStop(page);
+
+    // Shift+Enter goes inwards: a child of the node that has focus.
+    await page.keyboard.press('Shift+Enter');
+    await expect(editing).toBeFocused();
+    await page.keyboard.type('Leaf');
+    await page.keyboard.press('Control+Enter');
+    expect(await outlineOf(page)).toMatchObject([
+      { text: 'Keyboard map', level: 1 },
+      { text: 'Second branch', level: 2 },
+      { text: 'First branch', level: 2, expanded: 'true' },
+      { text: 'Leaf', level: 3, selected: true },
+    ]);
+    await expectOneTabStop(page);
+
+    // A deletion a student cannot see has to be said, including the way back.
+    await page.keyboard.press('Delete');
+    await expect(items).toHaveCount(3);
+    await expect(live).toContainText("Deleted 'Leaf'. Press Ctrl+Z to undo");
+    await expectOneTabStop(page);
+
+    await page.keyboard.press('Control+z');
+    await expect(items).toHaveCount(4);
+    await expect
+      .poll(async () => (await outlineOf(page)).map(item => item.text))
+      .toEqual(['Keyboard map', 'Second branch', 'First branch', 'Leaf']);
+    await expectOneTabStop(page);
+    await page.close();
+  });
+
+  test('an edit survives a reload and the library counts it', async ({ context, extensionId }) => {
+    const page = await openLibrary(context, extensionId);
+    await startMap(page, { title: 'Persistence check', template: 'blank' });
+
+    // Every line the status bar shows, recorded as it is written. Reading the element after the
+    // edit would be a race in both directions: the map opens already saying "Saved", and the
+    // autosave writes 600 ms after the last keystroke, so a single read can miss either state.
+    await page.evaluate(() => {
+      const status = document.getElementById('assist-mm-status');
+      window.__mmStatus = [];
+      new MutationObserver(() => window.__mmStatus.push(status.textContent)).observe(status, {
+        characterData: true,
+        childList: true,
+        subtree: true,
+      });
+    });
+
+    await page.locator('[role="tree"] [role="treeitem"]').first().focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Saved branch');
+    await page.keyboard.press('Control+Enter');
+
+    // Dirty first, then written: a "Saved" that was never preceded by unsaved work is the line
+    // the editor already showed when the map opened, and proves nothing about this edit.
+    const statusSaw = pattern =>
+      page.evaluate(
+        source => (window.__mmStatus || []).some(line => new RegExp(source).test(line)),
+        pattern.source
+      );
+    await expect.poll(() => statusSaw(/Unsaved changes|Saving/)).toBe(true);
+    await expect.poll(() => statusSaw(/^Saved /), { timeout: 15000 }).toBe(true);
+
+    expect(page.url()).toContain('mindmap.html?map=');
+    await page.reload();
+    await expect(page.locator('[role="tree"] [role="treeitem"]')).toHaveCount(2, {
+      timeout: 15000,
+    });
+    await expect
+      .poll(async () => (await outlineOf(page)).map(item => item.text))
+      .toEqual(['Persistence check', 'Saved branch']);
+
+    // And the library, which reads the same records back through its own summary path.
+    await page.goto(EDITOR(extensionId));
+    const card = page.getByTestId('map-card').filter({ hasText: 'Persistence check' });
+    await expect(card).toHaveCount(1, { timeout: 15000 });
+    await expect(card.getByTestId('map-card-meta')).toContainText('2 nodes');
+    await page.close();
+  });
+
+  test('the canvas and the outline are two views of one selection', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openLibrary(context, extensionId);
+    await startMap(page, { title: 'Two views', template: 'lecture-notes' });
+
+    const items = page.locator('[role="tree"] [role="treeitem"]');
+    const svg = page.getByTestId('canvas-svg');
+    await expect(page.getByTestId('canvas-svg').locator('g.mm-node').first()).toBeVisible({ timeout: 15000 });
+
+    // The picture names itself and says how big it is; a screen reader gets that much and is sent
+    // to the outline for the rest.
+    await expect(svg).toHaveAttribute('role', 'img');
+    const total = await items.count();
+    await expect(svg).toHaveAttribute('aria-label', new RegExp(`Map canvas, ${total} nodes`));
+
+    // Canvas to outline.
+    const branchId = await items.nth(1).getAttribute('data-id');
+    // The node's text sits above its box and takes the pointer; the group receives either.
+    await page.locator(`g.mm-node[data-node-id="${branchId}"]`).click();
+    await expect(page.locator(`[role="treeitem"][data-id="${branchId}"]`)).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+
+    // Outline to canvas: the selected node is marked by a class and a ring, not by colour alone.
+    const rootId = await items.first().getAttribute('data-id');
+    await items.first().focus();
+    await expect(page.locator(`g.mm-node[data-node-id="${rootId}"]`)).toHaveClass(
+      /mm-node--selected/
+    );
+    await expect(
+      page.locator(`g.mm-node[data-node-id="${rootId}"] rect.mm-node__ring`)
+    ).toHaveCount(1);
+    await expect(page.locator(`g.mm-node[data-node-id="${branchId}"]`)).not.toHaveClass(
+      /mm-node--selected/
+    );
+    await page.close();
+  });
+
+  test('a map leaves as Markdown and an outline file comes back as a map', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openLibrary(context, extensionId);
+    await startMap(page, { title: 'Photosynthesis essay', template: 'essay-plan' });
+
+    // Opened and driven from the keyboard: it is a menu, so ArrowDown opens it onto the first
+    // item and Enter chooses that item. A student who cannot use a pointer has no other way to
+    // get their map out, so this is asserted through the keys rather than through a click — if
+    // the download never arrives, the menu item is answering the pointer only (SC 2.1.1).
+    const exportButton = page.getByTestId('export-button');
+    await exportButton.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(exportButton).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('menuitem', { name: 'Markdown (.md)' })).toBeFocused();
+
+    const download = page.waitForEvent('download', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    const saved = path.join(SCRATCH, 'photosynthesis-essay.md');
+    await (await download).saveAs(saved);
+
+    const markdown = await readFile(saved, 'utf8');
+    expect(markdown.startsWith('# Photosynthesis essay')).toBe(true);
+    // The centre of the map is the first bullet, so a section sits one step in.
+    expect(markdown).toMatch(/^ {2}- Introduction$/m);
+    // Depth is the whole point of an outline export: a leaf is indented under its section.
+    expect(markdown).toMatch(/^ {4}- Thesis statement$/m);
+
+    // And back in. A file always arrives as a new map, never over one already here.
+    const importFile = path.join(SCRATCH, 'imported-outline.md');
+    await writeFile(
+      importFile,
+      ['# Imported outline', '', '- Roots', '  - Absorb water', '- Leaves', ''].join('\n'),
+      'utf8'
+    );
+    await page.getByTestId('export-file').setInputFiles(importFile);
+
+    await expect(page.locator('#assist-mm-title-input')).toHaveValue('Imported outline', {
+      timeout: 15000,
+    });
+    await expect
+      .poll(async () => (await outlineOf(page)).map(item => `${item.level}:${item.text}`))
+      .toEqual(['1:Imported outline', '2:Roots', '3:Absorb water', '2:Leaves']);
+    await page.close();
+  });
+});
+
+test.describe('Mind map entry points', () => {
+  test('the popup opens the map library in its own tab', async ({ context, extensionId }) => {
+    const page = await openFlatPopup(context, extensionId);
+
+    const row = page.locator('#flat-root .assist-flat__row[data-tool="mindmap"]');
+    await expect(row).toBeVisible();
+    await expect(row.locator('.assist-flat__name')).toHaveText('Mind Map');
+
+    // Filed with the other study supports, not under Reading or Writing.
+    const group = await page.evaluate(() => {
+      let node = document.querySelector('#flat-root .assist-flat__row[data-tool="mindmap"]');
+      while (node && !node.classList.contains('assist-flat__group')) {
+        node = node.previousElementSibling;
+      }
+      return node ? node.textContent : null;
+    });
+    expect(group).toBe('Study');
+
+    const opened = context.waitForEvent('page', { timeout: 15000 });
+    await page.locator('#flat-btn-open-mind-maps').click();
+    const library = await opened;
+    await library.waitForLoadState('domcontentloaded');
+    expect(library.url()).toMatch(/\/src\/pages\/mind-map\/mindmap\.html$/);
+    await expect(library.getByRole('button', { name: 'New map', exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+    await library.close();
+  });
+
+  test('Map this page turns the page headings into branches', async ({ context, extensionId }) => {
+    const lms = await openFixturePage(context);
+    const popup = await context.newPage();
+    await popup.goto(POPUP(extensionId));
+
+    // The popup reads the active tab once, at startup. Opening it took the foreground, so the page
+    // under test is put back in front and the popup is re-initialised against it.
+    await lms.bringToFront();
+    const ready = popup.waitForEvent('console', {
+      predicate: message => message.text().includes('INITIALIZATION COMPLETE'),
+      timeout: 20000,
+    });
+    await popup.reload();
+    await ready;
+
+    const opened = context.waitForEvent('page', { timeout: 20000 });
+    // Dispatched rather than clicked: the popup is deliberately in the background here, where
+    // Chrome does not guarantee hit testing, and the handler this button carries is a mousedown.
+    await popup.locator('#btn-map-this-page').dispatchEvent('mousedown');
+    const editor = await opened;
+
+    await expect(editor.locator('[role="tree"] [role="treeitem"]').first()).toBeVisible({
+      timeout: 20000,
+    });
+    expect(editor.url()).toContain('/src/pages/mind-map/mindmap.html?map=');
+    // The editor drops `&from=page` from the address as soon as it has read it, so the banner is
+    // what proves the map came from a page rather than from a template.
+    await expect(editor.locator('#assist-mm-banner')).toBeVisible();
+    await expect(editor.locator('#assist-mm-banner-text')).toContainText('Photosynthesis notes');
+
+    expect(await outlineOf(editor)).toMatchObject([
+      { text: 'Photosynthesis notes', level: 1 },
+      { text: 'Photosynthesis', level: 2 },
+      { text: 'Light reactions', level: 2 },
+      { text: 'The Calvin cycle', level: 2 },
+      { text: 'Rubisco', level: 3 },
+    ]);
+
+    await editor.close();
+    await popup.close();
+    await lms.close();
+  });
+
+  test('a highlight on a page lands in the Inbox map', async ({ context, extensionId }) => {
+    const lms = await openFixturePage(context);
+
+    // The toast clears itself after two seconds, so what it said is recorded as it is written
+    // rather than raced for afterwards.
+    await lms.evaluate(() => {
+      window.__assistToasts = [];
+      new MutationObserver(() => {
+        const toast = document.getElementById('assist-toast');
+        if (toast) {
+          window.__assistToasts.push(toast.textContent);
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+
+    // A selection, then the mouseup the highlight menu listens for.
+    await lms.evaluate(() => {
+      const range = document.createRange();
+      range.selectNodeContents(document.getElementById('calvin'));
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+
+    const addToMap = lms.locator('#assist-highlight-menu button[aria-label="Add to mind map"]');
+    await expect(addToMap).toBeVisible({ timeout: 10000 });
+    await addToMap.click();
+
+    await expect
+      .poll(() => lms.evaluate(() => window.__assistToasts || []), { timeout: 15000 })
+      .toContain('Added to Inbox');
+
+    const library = await context.newPage();
+    await library.goto(EDITOR(extensionId));
+    const inbox = library.getByTestId('map-card').filter({ hasText: 'Inbox' });
+    await expect(inbox).toHaveCount(1, { timeout: 15000 });
+    await expect(inbox.getByTestId('map-card-meta')).toContainText('2 nodes');
+
+    await inbox.getByRole('button', { name: /^Open / }).click();
+    await expect
+      .poll(async () => (await outlineOf(library)).map(item => item.text), { timeout: 15000 })
+      .toContain(CALVIN_TEXT);
+
+    await library.close();
+    await lms.close();
+  });
+});
+
+test.describe('Mind map accessibility', () => {
+  test('the editor is reachable, escapable and usable at 320 pixels', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openLibrary(context, extensionId);
+    await startMap(page, { title: 'Access check', template: 'lecture-notes' });
+
+    // A positive tabindex reorders the whole document for everyone who tabs (SC 2.4.3).
+    const positive = await page
+      .locator('#assist-mm-editor [tabindex]')
+      .evaluateAll(elements =>
+        elements.map(element => Number(element.getAttribute('tabindex'))).filter(value => value > 0)
+      );
+    expect(positive).toEqual([]);
+
+    // The way past the toolbar is the first thing a keyboard reaches (SC 2.4.1).
+    const firstFocusable = await page.evaluate(() => {
+      const candidates = document.querySelectorAll(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      for (const element of candidates) {
+        if (element.offsetParent !== null || element.classList.contains('assist-mm-skip')) {
+          return element.className;
+        }
+      }
+      return null;
+    });
+    expect(firstFocusable).toContain('assist-mm-skip');
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.assist-mm-skip')).toBeFocused();
+
+    // Help is one keystroke away from anywhere, and gives focus back where it found it (SC 3.2.6).
+    const fit = page.locator('#assist-mm-fit');
+    await fit.focus();
+    await page.keyboard.press('?');
+    const dialog = page.locator('dialog.assist-mm-shortcuts');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(fit).toBeFocused();
+
+    // Reflow: a student at 400% zoom must not have to scroll sideways to read (SC 1.4.10).
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth), { timeout: 10000 })
+      .toBeLessThanOrEqual(320);
+    await page.close();
+  });
+});
