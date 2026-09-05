@@ -9,12 +9,13 @@
  * Adding a pane is one import and one line in `mountEditorModules`.
  */
 
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { applySettingWrites } from '../../utils/setting-writes.js';
 import { loadAndApplyTheme } from '../../popup/theme.js';
+import { saveCard } from '../../features/flashcards/flashcards-store.js';
 
 import { createHistory } from '../../features/mindMap/core/history.js';
-import { pathTo, setTitle } from '../../features/mindMap/core/map-ops.js';
+import { pathTo, setTitle, walk } from '../../features/mindMap/core/map-ops.js';
 import { templateById } from '../../features/mindMap/core/templates.js';
 import {
   deleteMap,
@@ -26,6 +27,9 @@ import {
 
 import { createAutosave } from './autosave.js';
 import { createSelection } from './selection.js';
+import { mountAiPanel } from './ai-panel.js';
+import { mountReadAloud } from './read-aloud.js';
+import { mountStudyMode } from './study-mode.js';
 import { mountLibraryView } from './library-view.js';
 import { mountOutlinePane } from './outline-pane.js';
 import { mountShortcutsDialog } from './shortcuts-dialog.js';
@@ -66,7 +70,13 @@ const shortcuts = mountShortcutsDialog(el('assist-mm-dialog-host'));
 /** Everything the editor holds while a map is open; null in the library. */
 let editor = null;
 
+/** The library list, mounted instead of the editor when no map is named; null in the editor. */
+let library = null;
+
 let toastTimer = null;
+
+/** Set once `teardownEditor` has run, so a second `pagehide` cannot destroy a pane twice. */
+let tornDown = false;
 
 /**
  * Say something in the page's live region. Re-setting the same text would say nothing, so the
@@ -87,10 +97,19 @@ function setStatus(text, { warn = false } = {}) {
   status.classList.toggle('assist-mm-status--warn', warn);
 }
 
-/** @param {string} text */
+/**
+ * Show a message that has to be noticed — a save that did not happen, a file that did not arrive.
+ *
+ * The toast is hidden until there is something to say, and text written into a hidden `role="status"`
+ * is text a screen reader never hears. So every toast is said in the live region as well: the
+ * sighted student sees it, everyone else is told it, and neither depends on the other.
+ *
+ * @param {string} text
+ */
 function showToast(text) {
   toast.textContent = text;
   toast.hidden = false;
+  announce(text);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     toast.hidden = true;
@@ -165,7 +184,7 @@ function openLibrary() {
   libraryHost.hidden = false;
   editorHost.hidden = true;
 
-  mountLibraryView(libraryHost, {
+  library = mountLibraryView(libraryHost, {
     listMaps,
     deleteMap,
     renameMap,
@@ -173,15 +192,11 @@ function openLibrary() {
     importMap,
     onOpen: openMap,
     announce,
+    // A capture from a page, or an edit in another tab, writes to the database this list came from.
+    subscribeMapsChanged: onMapsChanged,
   });
 
   setStatus('');
-  document.addEventListener('keydown', event => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
-      event.preventDefault();
-      libraryHost.querySelector('.assist-mm-library__search')?.focus();
-    }
-  });
 }
 
 // ── The editor ──────────────────────────────────────────────────────────────
@@ -196,11 +211,21 @@ function openLibrary() {
  * @param {Object} context.selection
  * @param {() => 'map'|'tree'} context.getLayoutMode
  * @param {boolean} context.reducedMotion
- * @returns {Object} the canvas pane, the one handle the page itself needs (fit to view, and the
- *   SVG the export menu turns into a picture).
+ * @param {Object|null} context.mapSource - the page the map was built from, for AI generation.
+ * @param {Object} context.settings - the stored `assist_settings`, read once when the map opened.
+ * @returns {Object} every mounted pane by name. The page keeps all of them: the canvas because it
+ *   fits the view and hands the export menu its picture, and the rest because a page that mounts
+ *   nine things and remembers one cannot take any of them down again.
  */
-function mountEditorModules({ history, selection, getLayoutMode, reducedMotion }) {
-  mountOutlinePane(el('assist-mm-outline-host'), {
+function mountEditorModules({
+  history,
+  selection,
+  getLayoutMode,
+  reducedMotion,
+  mapSource,
+  settings,
+}) {
+  const outline = mountOutlinePane(el('assist-mm-outline-host'), {
     history,
     selection,
     announce,
@@ -215,26 +240,74 @@ function mountEditorModules({ history, selection, getLayoutMode, reducedMotion }
     reducedMotion,
   });
 
-  mountInspector(el('assist-mm-inspector-host'), {
+  const inspector = mountInspector(el('assist-mm-inspector-host'), {
     history,
     selection,
     announce,
   });
 
-  mountExportMenu(el('assist-mm-export-host'), {
+  const exportMenu = mountExportMenu(el('assist-mm-export-host'), {
     history,
     getSvgElement: () => canvas.getSvgElement(),
     announce,
+    // An export that failed is a file that never arrived; saying it in the live region alone would
+    // leave everyone else looking at an unchanged screen.
+    notify: showToast,
     onImport: async map => openMap(await storeImported(map)),
   });
 
-  return canvas;
+  // The three additive tools. Every one of them is optional: the map is built, edited, saved and
+  // exported without any of them, and the AI panel says so in words when no provider is set up.
+  const extras = el('assist-mm-tools-extra');
+
+  // Study mode is mounted last so the toolbar reads AI, Read aloud, Study, but the AI panel needs
+  // to hand it the questions it produces. The panel cannot be pressed before this function
+  // returns, so the reference is always filled in by the time the closure runs.
+  const tools = {};
+
+  const ai = mountAiPanel(extras, {
+    history,
+    selection,
+    announce,
+    mapSource,
+    newId,
+    onQuestions: list => tools.study.startWithQuestions(list),
+  });
+
+  const readAloud = mountReadAloud(extras, {
+    history,
+    selection,
+    announce,
+    getSettings: () => settings,
+    // Alt+R is a page-wide key. The AI panel and study mode both take over the screen and the
+    // focus, and speech starting underneath one of them is a voice the student cannot find the
+    // stop button for.
+    isBlocked: () => ai.isOpen() || tools.study.isOpen(),
+  });
+
+  tools.study = mountStudyMode(extras, {
+    history,
+    selection,
+    announce,
+    saveFlashcard: saveCard,
+  });
+
+  return { outline, canvas, inspector, exportMenu, ai, readAloud, study: tools.study };
 }
 
-/** @returns {'map'|'tree'} the layout the student last chose */
-async function readLayoutMode() {
-  const stored = await chrome.storage.local.get('assist_settings');
-  return stored?.assist_settings?.mindMap?.layout === 'tree' ? 'tree' : 'map';
+/**
+ * The student's stored settings. Read once when a map opens: the layout, and the TTS voice the
+ * read-aloud tool speaks in, both come out of the same object.
+ *
+ * @returns {Promise<Object>} `assist_settings`, or an empty object when it cannot be read.
+ */
+async function readSettings() {
+  try {
+    const stored = await chrome.storage.local.get('assist_settings');
+    return stored?.assist_settings || {};
+  } catch {
+    return {};
+  }
 }
 
 /**
@@ -268,7 +341,8 @@ async function openEditor(mapId, { fromPage }) {
 
   const history = createHistory(map, { now: () => Date.now() });
   const selection = createSelection(map.rootId);
-  let layoutMode = await readLayoutMode();
+  const settings = await readSettings();
+  let layoutMode = settings.mindMap?.layout === 'tree' ? 'tree' : 'map';
   layoutSelect.value = layoutMode;
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -306,15 +380,17 @@ async function openEditor(mapId, { fromPage }) {
     history,
     selection,
     autosave,
-    canvas: null,
+    panes: null,
     lastSavedAt: map.updatedAt,
   };
 
-  editor.canvas = mountEditorModules({
+  editor.panes = mountEditorModules({
     history,
     selection,
     getLayoutMode: () => layoutMode,
     reducedMotion,
+    mapSource: map.source,
+    settings,
   });
 
   history.subscribe(() => {
@@ -343,7 +419,7 @@ async function openEditor(mapId, { fromPage }) {
   layoutSelect.addEventListener('change', async () => {
     layoutMode = layoutSelect.value === 'tree' ? 'tree' : 'map';
     await applySettingWrites([{ path: 'mindMap.layout', value: layoutMode }]);
-    editor.canvas.fitToView();
+    editor.panes.canvas.fitToView();
     announce(
       layoutMode === 'tree' ? 'Layout: tree, left to right' : 'Layout: map, branches both ways'
     );
@@ -406,36 +482,112 @@ function deleteSelected() {
   announce(`Deleted '${node.text}'. Press Ctrl+Z to undo`);
 }
 
-/** Which of the current matches the find box is sitting on. */
-let findAt = 0;
+/** Quiet time before the find box counts what the student has typed so far. */
+const FIND_DEBOUNCE_MS = 300;
+
+/** Which of the current matches the find box is sitting on; -1 before the first jump. */
+let findAt = -1;
+
+let findTimer = null;
 
 /**
- * Jump to the nodes matching the find box.
- * @param {boolean} advance - true moves on to the next match
+ * The nodes whose text contains the find term, in outline order.
+ *
+ * Outline order rather than `Object.values` order: "next match" has to mean the next one down the
+ * outline the student is looking at, not the next one the map happens to hold in its node table.
+ *
+ * @returns {Array<Object>} the matching nodes; empty when the box is empty.
  */
-function runFind(advance) {
-  const { history, selection } = editor;
+function findMatches() {
   const needle = findInput.value.trim().toLowerCase();
-  if (!needle) {
+  if (needle === '') {
+    return [];
+  }
+  const matches = [];
+  walk(editor.history.current(), node => {
+    if (node.text.toLowerCase().includes(needle)) {
+      matches.push(node);
+    }
+  });
+  return matches;
+}
+
+/**
+ * Say how many nodes the term matches, and nothing else.
+ *
+ * Typing must never change the map. The box used to jump — and jumping opened collapsed branches —
+ * so a student searching for "evidence" rewrote their own outline five keystrokes deep and then had
+ * five undo steps to climb back out of. Counting is the whole of what a keystroke does now; moving
+ * is Enter, which the student asked for.
+ */
+function countMatches() {
+  const term = findInput.value.trim();
+  findAt = -1;
+  if (term === '') {
     return;
   }
-  const map = history.current();
-  const matches = Object.values(map.nodes).filter(node => node.text.toLowerCase().includes(needle));
+  const total = findMatches().length;
+  if (total === 0) {
+    announce(`No node matches "${term}"`);
+    return;
+  }
+  announce(
+    `${total} match${total === 1 ? '' : 'es'} for "${term}". Press Enter to go to ${
+      total === 1 ? 'it' : 'the first'
+    }.`
+  );
+}
+
+/**
+ * Go to the next match, or the previous one.
+ *
+ * A match inside a collapsed branch is no use hidden, so the ancestors are opened on the way — as
+ * ONE history entry, because opening four branches to show one node is one thing the student did
+ * and has to cost them one Ctrl+Z.
+ *
+ * @param {number} step - +1 for the next match, -1 for the previous one.
+ */
+function gotoMatch(step) {
+  const { history, selection } = editor;
+  const matches = findMatches();
   if (matches.length === 0) {
-    announce(`No node matches "${findInput.value.trim()}"`);
+    countMatches();
     return;
   }
-  findAt = advance ? (findAt + 1) % matches.length : 0;
+  findAt = (((findAt + step) % matches.length) + matches.length) % matches.length;
   const match = matches[findAt];
 
-  // A match inside a collapsed branch is no use hidden, so the branch is opened on the way.
-  for (const ancestorId of pathTo(map, match.id)) {
-    if (history.current().nodes[ancestorId].collapsed) {
-      history.apply('toggleCollapsed', { id: ancestorId });
-    }
+  // The match itself is left as the student had it: it is the ancestors that were hiding it.
+  const reveal = pathTo(history.current(), match.id)
+    .slice(0, -1)
+    .filter(id => history.current().nodes[id].collapsed)
+    .map(id => ({ op: 'toggleCollapsed', args: { id } }));
+  if (reveal.length > 0) {
+    history.applyBatch(reveal, { name: 'reveal' });
   }
+
   selection.set(match.id, { source: 'program' });
   announce(`Match ${findAt + 1} of ${matches.length}: ${match.text}`);
+  focusOutlineRow(match.id);
+}
+
+/**
+ * Put the keyboard on a node's outline row.
+ *
+ * The outline only moves focus for a selection when it already had focus, which is right — a
+ * read-aloud walking the tree must not drag the caret out of whatever the student is typing. Find
+ * is the case where moving is the point: the student asked to be taken to the match. Pressing
+ * Ctrl+F again comes back to the box, where Enter carries on to the match after this one.
+ *
+ * @param {string} id
+ */
+function focusOutlineRow(id) {
+  for (const row of el('assist-mm-outline-host').querySelectorAll('[role="treeitem"]')) {
+    if (row.dataset.id === id) {
+      row.focus();
+      return;
+    }
+  }
 }
 
 // ── Page-wide wiring ────────────────────────────────────────────────────────
@@ -445,11 +597,29 @@ function isTyping(target) {
   return Boolean(target?.closest?.('input, textarea, select, [contenteditable="true"]'));
 }
 
+/**
+ * A box with text in it, where the browser's own editing keys have to win.
+ *
+ * Undo is a command history over the map and Ctrl+F is the map's search, so the page claims both
+ * everywhere — which is right on the outline rows and the canvas picture, and wrong in every text
+ * box on the page. Ctrl+Z in the title box took a step off the map instead of putting back the word
+ * the student had just deleted; Ctrl+F in the inspector's notes threw them out of a paragraph they
+ * were part way through writing.
+ *
+ * The two inline editors (an outline row, a node on the canvas) are not listed because they never
+ * reach here: both stop the keystroke at their own input, so text they hold behaves like text.
+ *
+ * A `select` is deliberately not a text box — there is nothing in it to undo or search.
+ */
+function isTextField(target) {
+  return Boolean(target?.closest?.('input, textarea, [contenteditable="true"]'));
+}
+
 function wirePage() {
-  attachInteractiveHandler(el('assist-mm-help'), 'Shortcuts', () => shortcuts.open(), {
+  attachAccessibleHandler(el('assist-mm-help'), 'Shortcuts', () => shortcuts.open(), {
     enableVisualFeedback: false,
   });
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     el('assist-mm-banner-dismiss'),
     'Dismiss banner',
     () => {
@@ -460,6 +630,12 @@ function wirePage() {
 
   document.addEventListener('keydown', event => {
     const control = event.ctrlKey || event.metaKey;
+    const editingKey = control && ['z', 'y', 'f'].includes(event.key.toLowerCase());
+    if (editingKey && isTextField(event.target)) {
+      // Let the browser undo the typing, or search the text. Nothing is prevented, so the box
+      // behaves as any other box on any other page.
+      return;
+    }
     if (control && event.key.toLowerCase() === 'z') {
       event.preventDefault();
       if (editor) {
@@ -488,6 +664,18 @@ function wirePage() {
       }
       return;
     }
+    if (control && event.key.toLowerCase() === 'f') {
+      // One search key, two searches: the map's find box in the editor, the title filter in the
+      // library. Bound once here so neither view can claim the key out from under the other.
+      event.preventDefault();
+      if (editor) {
+        findInput.focus();
+        findInput.select();
+        return;
+      }
+      libraryHost.querySelector('.assist-mm-library__search')?.focus();
+      return;
+    }
     if (event.key === '?' && !isTyping(event.target)) {
       event.preventDefault();
       shortcuts.open();
@@ -497,37 +685,35 @@ function wirePage() {
 
 /** The editor's own keys, bound once a map is open. */
 function wireEditor() {
-  attachInteractiveHandler(el('assist-mm-undo'), 'Undo', () => {
+  attachAccessibleHandler(el('assist-mm-undo'), 'Undo', () => {
     editor.history.undo();
     announce('Undone');
   });
-  attachInteractiveHandler(el('assist-mm-redo'), 'Redo', () => {
+  attachAccessibleHandler(el('assist-mm-redo'), 'Redo', () => {
     editor.history.redo();
     announce('Redone');
   });
-  attachInteractiveHandler(el('assist-mm-new-child'), 'New child', () => addNode(true));
-  attachInteractiveHandler(el('assist-mm-new-sibling'), 'New sibling', () => addNode(false));
-  attachInteractiveHandler(el('assist-mm-delete'), 'Delete node', deleteSelected);
-  attachInteractiveHandler(el('assist-mm-fit'), 'Fit to view', () => {
-    editor.canvas.fitToView();
+  attachAccessibleHandler(el('assist-mm-new-child'), 'New child', () => addNode(true));
+  attachAccessibleHandler(el('assist-mm-new-sibling'), 'New sibling', () => addNode(false));
+  attachAccessibleHandler(el('assist-mm-delete'), 'Delete node', deleteSelected);
+  attachAccessibleHandler(el('assist-mm-fit'), 'Fit to view', () => {
+    editor.panes.canvas.fitToView();
     announce('The whole map is in view.');
   });
-  attachInteractiveHandler(reloadButton, 'Reload map', () => location.reload());
+  attachAccessibleHandler(reloadButton, 'Reload map', () => location.reload());
 
-  findInput.addEventListener('input', () => runFind(false));
-  findInput.addEventListener('keydown', event => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      runFind(true);
-    }
+  findInput.addEventListener('input', () => {
+    clearTimeout(findTimer);
+    findTimer = setTimeout(countMatches, FIND_DEBOUNCE_MS);
   });
-
-  document.addEventListener('keydown', event => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
-      event.preventDefault();
-      findInput.focus();
-      findInput.select();
+  findInput.addEventListener('keydown', event => {
+    if (event.key !== 'Enter') {
+      return;
     }
+    event.preventDefault();
+    // The count may still be pending behind the debounce; going somewhere makes it moot.
+    clearTimeout(findTimer);
+    gotoMatch(event.shiftKey ? -1 : 1);
   });
 
   window.addEventListener('beforeunload', event => {
@@ -555,6 +741,29 @@ function wireEditor() {
   });
 
   wireSeparator();
+}
+
+/**
+ * Take the page down: every pane, the autosave and the shortcuts dialog.
+ *
+ * Each `mount*` hands back a `destroy()` that unsubscribes from the history and the selection,
+ * releases its event handlers and takes its DOM away. The page used to keep only the canvas handle
+ * and drop the rest, which left the read-aloud engine talking, the AI panel's reply still able to
+ * write into a map nobody is looking at, and a document-level Alt+R listener per mount.
+ *
+ * Safe to call twice: `pagehide` fires on a back/forward cache restore as well as on a close.
+ */
+function teardownEditor() {
+  if (tornDown) {
+    return;
+  }
+  tornDown = true;
+  const panes = editor ? Object.values(editor.panes || {}) : [];
+  for (const handle of [...panes, editor?.autosave, library, shortcuts]) {
+    handle?.destroy();
+  }
+  clearTimeout(findTimer);
+  clearTimeout(toastTimer);
 }
 
 /** The keyboard-operable pane divider. */
@@ -601,6 +810,11 @@ async function start() {
   document.documentElement.dataset.assistMmTheme = theme.theme;
 
   wirePage();
+
+  // The library and the editor are two loads of this page, never two states of one: opening a map
+  // navigates. So one teardown on the way out covers both, and `pagehide` is the event that fires
+  // for a close, a navigation and a tab discarded under memory pressure alike.
+  window.addEventListener('pagehide', teardownEditor);
 
   const params = new URLSearchParams(location.search);
   const mapId = params.get('map');

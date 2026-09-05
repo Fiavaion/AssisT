@@ -11,11 +11,14 @@
  * no Dexie in the room.
  */
 
-import { attachDelegatedHandler, attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { TEMPLATES } from '../../features/mindMap/core/templates.js';
 
 /** Radio group name for the template picker. */
 const TEMPLATE_FIELD = 'assist-mm-template';
+
+/** Quiet time before the map count is rewritten, so a search says its answer once. */
+const COUNT_DELAY_MS = 250;
 
 /**
  * The site a map started from, in the short form a student would recognise.
@@ -60,6 +63,9 @@ function whenOf(updatedAt) {
  * @param {(file: File) => Promise<string>} options.importMap - resolves with the imported map's id.
  * @param {(id: string) => void} options.onOpen
  * @param {(text: string) => void} [options.announce]
+ * @param {(listener: (change: {mapId: string}) => void) => (() => void)} [options.subscribeMapsChanged]
+ *   - `onMapsChanged` from mindmap-db.js. A map saved in another tab, or by a highlight capture
+ *   while this one is open, has to show up here without the student reloading the page.
  * @returns {{ refresh: () => Promise<void>, destroy: () => void }}
  */
 export function mountLibraryView(host, options = {}) {
@@ -71,10 +77,13 @@ export function mountLibraryView(host, options = {}) {
     importMap,
     onOpen,
     announce = () => {},
+    subscribeMapsChanged = null,
   } = options;
 
   const doc = host.ownerDocument;
   const cleanups = [];
+  /** Handlers on the cards, torn down and rebuilt with the cards they belong to. */
+  let cardCleanups = [];
   /** @type {Array<Object>} */
   let summaries = [];
   let query = '';
@@ -117,6 +126,7 @@ export function mountLibraryView(host, options = {}) {
   fileInput.className = 'assist-mm-library__file';
   fileInput.accept = '.md,.markdown,.opml,.json';
   fileInput.hidden = true;
+  fileInput.dataset.testid = 'library-import-file';
 
   bar.append(searchLabel, search, newButton, importButton, fileInput);
 
@@ -131,6 +141,7 @@ export function mountLibraryView(host, options = {}) {
   list.setAttribute('aria-label', 'Your mind maps');
 
   const empty = el('p', 'assist-mm-library__empty');
+  empty.dataset.testid = 'library-empty';
   empty.hidden = true;
 
   root.append(bar, count, error, list, empty);
@@ -274,8 +285,11 @@ export function mountLibraryView(host, options = {}) {
   function buildCard(summary) {
     const card = el('li', 'assist-mm-card');
     card.dataset.id = summary.id;
+    card.dataset.testid = 'map-card';
 
-    card.appendChild(el('h2', 'assist-mm-card__title', summary.title));
+    const title = el('h2', 'assist-mm-card__title', summary.title);
+    title.dataset.testid = 'map-card-title';
+    card.appendChild(title);
 
     const parts = [`${summary.nodeCount} ${summary.nodeCount === 1 ? 'node' : 'nodes'}`];
     const when = whenOf(summary.updatedAt);
@@ -286,7 +300,9 @@ export function mountLibraryView(host, options = {}) {
     if (site) {
       parts.push(site);
     }
-    card.appendChild(el('p', 'assist-mm-card__meta', parts.join(' · ')));
+    const meta = el('p', 'assist-mm-card__meta', parts.join(' · '));
+    meta.dataset.testid = 'map-card-meta';
+    card.appendChild(meta);
 
     const actions = el('div', 'assist-mm-card__actions');
     for (const [action, label] of [
@@ -300,21 +316,45 @@ export function mountLibraryView(host, options = {}) {
       // The visible word starts the accessible name, so speech input still reaches it (SC 2.5.3).
       button.setAttribute('aria-label', `${label} ${summary.title}`);
       actions.appendChild(button);
+      // Bound per card rather than delegated from the list: a delegated mousedown handler answers
+      // the pointer only, and Open, Rename and Delete are the whole of what this page does.
+      cardCleanups.push(
+        attachAccessibleHandler(button, `Map ${action}`, () => runCardAction(summary, action))
+      );
     }
     card.appendChild(actions);
     return card;
   }
 
+  /** @param {Object} summary @param {string} action - 'open', 'rename' or 'delete' */
+  function runCardAction(summary, action) {
+    if (action === 'open') {
+      onOpen(summary.id);
+      return;
+    }
+    subject = summary;
+    if (action === 'rename') {
+      renameError.textContent = '';
+      renameInput.value = summary.title;
+      openDialog(renameDialog, renameInput);
+      return;
+    }
+    deleteBody.textContent = `${summary.title} will be deleted for good. There is no trash for maps, so this cannot be undone.`;
+    openDialog(deleteDialog, deleteCancel);
+  }
+
   function renderList() {
     const shown = matching();
+    for (const cleanup of cardCleanups) {
+      cleanup();
+    }
+    cardCleanups = [];
     list.textContent = '';
     for (const summary of shown) {
       list.appendChild(buildCard(summary));
     }
 
-    count.textContent = summaries.length
-      ? `${shown.length} of ${summaries.length} ${summaries.length === 1 ? 'map' : 'maps'}`
-      : '';
+    announceCount(shown.length);
 
     if (shown.length > 0) {
       empty.hidden = true;
@@ -324,6 +364,27 @@ export function mountLibraryView(host, options = {}) {
     empty.textContent = summaries.length
       ? `No map matches "${query.trim()}". Clear the search to see them all.`
       : 'You have no mind maps yet. New map starts one from a template, or Import brings in an outline you already have.';
+  }
+
+  /**
+   * The count is a live region, so every rewrite interrupts a screen reader. Typing "lecture" would
+   * otherwise queue seven readings of a number the student is still changing; this speaks the
+   * answer once the typing stops. The list itself is never delayed.
+   */
+  let countTimer = null;
+
+  /** @param {number} shown */
+  function announceCount(shown) {
+    const text = summaries.length
+      ? `${shown} of ${summaries.length} ${summaries.length === 1 ? 'map' : 'maps'}`
+      : '';
+    if (countTimer !== null) {
+      clearTimeout(countTimer);
+    }
+    countTimer = setTimeout(() => {
+      countTimer = null;
+      count.textContent = text;
+    }, COUNT_DELAY_MS);
   }
 
   /** Read the maps again and redraw. @returns {Promise<void>} */
@@ -361,16 +422,16 @@ export function mountLibraryView(host, options = {}) {
   });
 
   cleanups.push(
-    attachInteractiveHandler(newButton, 'New map', () => {
+    attachAccessibleHandler(newButton, 'New map', () => {
       newError.textContent = '';
       newInput.value = '';
       openDialog(newDialog, newInput);
     }),
-    attachInteractiveHandler(importButton, 'Import map', () => fileInput.click()),
-    attachInteractiveHandler(deleteCancel, 'Keep map', () => closeDialog(deleteDialog)),
-    attachInteractiveHandler(renameCancel, 'Cancel rename', () => closeDialog(renameDialog)),
-    attachInteractiveHandler(newCancel, 'Cancel new map', () => closeDialog(newDialog)),
-    attachInteractiveHandler(deleteConfirm, 'Delete map', async () => {
+    attachAccessibleHandler(importButton, 'Import map', () => fileInput.click()),
+    attachAccessibleHandler(deleteCancel, 'Keep map', () => closeDialog(deleteDialog)),
+    attachAccessibleHandler(renameCancel, 'Cancel rename', () => closeDialog(renameDialog)),
+    attachAccessibleHandler(newCancel, 'Cancel new map', () => closeDialog(newDialog)),
+    attachAccessibleHandler(deleteConfirm, 'Delete map', async () => {
       const target = subject;
       closeDialog(deleteDialog);
       if (!target) {
@@ -383,32 +444,7 @@ export function mountLibraryView(host, options = {}) {
       } catch (problem) {
         showError(problem, `${target.title} could not be deleted`);
       }
-    }),
-    attachDelegatedHandler(
-      list,
-      '.assist-mm-card__actions button',
-      'Map action',
-      (event, button) => {
-        const card = button.closest('.assist-mm-card');
-        const summary = summaries.find(entry => entry.id === card.dataset.id);
-        if (!summary) {
-          return;
-        }
-        if (button.dataset.action === 'open') {
-          onOpen(summary.id);
-          return;
-        }
-        subject = summary;
-        if (button.dataset.action === 'rename') {
-          renameError.textContent = '';
-          renameInput.value = summary.title;
-          openDialog(renameDialog, renameInput);
-          return;
-        }
-        deleteBody.textContent = `${summary.title} will be deleted for good. There is no trash for maps, so this cannot be undone.`;
-        openDialog(deleteDialog, deleteCancel);
-      }
-    )
+    })
   );
 
   renameForm.addEventListener('submit', async event => {
@@ -449,6 +485,11 @@ export function mountLibraryView(host, options = {}) {
     }
   });
 
+  // A capture from a page, or an edit in another tab, writes to the same database this list came
+  // from. Without this the library would sit there showing an answer that is already out of date.
+  const unsubscribeMaps =
+    typeof subscribeMapsChanged === 'function' ? subscribeMapsChanged(() => refresh()) : null;
+
   refresh();
 
   return {
@@ -456,9 +497,17 @@ export function mountLibraryView(host, options = {}) {
 
     /** Remove the library and every listener it added. */
     destroy() {
-      for (const cleanup of cleanups) {
+      if (countTimer !== null) {
+        clearTimeout(countTimer);
+        countTimer = null;
+      }
+      if (unsubscribeMaps) {
+        unsubscribeMaps();
+      }
+      for (const cleanup of [...cleanups, ...cardCleanups]) {
         cleanup();
       }
+      cardCleanups = [];
       root.remove();
     },
   };

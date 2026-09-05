@@ -181,6 +181,74 @@ describe('createHistory', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
+  describe('applyBatch', () => {
+    it('records several ops as a single undo step', () => {
+      const map = sampleMap();
+      const history = createHistory(map, { now: () => 0 });
+
+      const next = history.applyBatch(
+        [
+          { op: 'addChild', args: { parentId: 'n1', node: { id: 'g1', text: 'Generated one' } } },
+          { op: 'addChild', args: { parentId: 'g1', node: { id: 'g2', text: 'Generated two' } } },
+          { op: 'addChild', args: { parentId: 'g1', node: { id: 'g3', text: 'Generated three' } } }
+        ],
+        { name: 'generate' }
+      );
+
+      expect(Object.keys(next.nodes)).toEqual(expect.arrayContaining(['g1', 'g2', 'g3']));
+      expect(history.current()).toBe(next);
+
+      history.undo();
+      expect(history.current()).toBe(map);
+      expect(history.canUndo()).toBe(false);
+    });
+
+    it('tells subscribers once, under the name it was given', () => {
+      const listener = jest.fn();
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      history.subscribe(listener);
+
+      history.applyBatch(
+        [
+          { op: 'setText', args: { id: 'n3', text: 'One' } },
+          { op: 'setText', args: { id: 'n4', text: 'Two' } }
+        ],
+        { name: 'generate' }
+      );
+
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener).toHaveBeenCalledWith(history.current(), 'generate');
+    });
+
+    it('leaves the stack alone when a step throws, so half a batch never lands', () => {
+      const map = sampleMap();
+      const history = createHistory(map, { now: () => 0 });
+
+      expect(() =>
+        history.applyBatch([
+          { op: 'setText', args: { id: 'n3', text: 'Landed' } },
+          { op: 'setText', args: { id: 'ghost', text: 'Never' } }
+        ])
+      ).toThrow(/ghost/);
+
+      expect(history.current()).toBe(map);
+      expect(history.canUndo()).toBe(false);
+    });
+
+    it('costs no undo step when every op changed nothing', () => {
+      const map = sampleMap();
+      const history = createHistory(map, { now: () => 0 });
+      const next = history.applyBatch([{ op: 'setText', args: { id: 'n3', text: map.nodes.n3.text } }]);
+      expect(next).toBe(map);
+      expect(history.canUndo()).toBe(false);
+    });
+
+    it('rejects a batch that is not a list of steps', () => {
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      expect(() => history.applyBatch('nonsense')).toThrow(/list of steps/);
+    });
+  });
+
   it('lets a failing op through without disturbing the stack', () => {
     const map = sampleMap();
     const history = createHistory(map, { now: () => 0 });

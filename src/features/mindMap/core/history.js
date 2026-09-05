@@ -75,6 +75,7 @@ const MAX_ENTRIES = 200;
  * @param {number} [options.coalesceMs=800] - window in which consecutive setText on one node merge.
  * @returns {{
  *   apply: (op: string|Function, args: Object) => Object,
+ *   applyBatch: (steps: Array<{op: string|Function, args: Object}>, options?: {name?: string}) => Object,
  *   undo: () => Object, redo: () => Object, current: () => Object,
  *   canUndo: () => boolean, canRedo: () => boolean,
  *   subscribe: (listener: (map: Object, opName: string) => void) => () => void
@@ -151,6 +152,51 @@ export function createHistory(map, options = {}) {
       }
 
       announce(opName);
+      return next;
+    },
+
+    /**
+     * Run several operations and record them as ONE undo step.
+     *
+     * A generated tree arrives as dozens of `addChild` ops. Recording each of them would leave a
+     * student pressing Ctrl+Z forty times to get rid of something they never asked for, so the
+     * whole tree has to come and go in one press. The stack holds whole maps, so a batch is one
+     * snapshot: nothing about undo changes except how many entries the work costs.
+     *
+     * Every step runs against the map the previous step returned, and the entry is only pushed once
+     * they all succeed — a step that throws leaves the stack exactly as it was.
+     *
+     * @param {Array<{op: string|Function, args: Object}>} steps
+     * @param {Object} [options]
+     * @param {string} [options.name='batch'] - what subscribers are told changed.
+     * @returns {Object} the map after every step.
+     */
+    applyBatch(steps, { name = 'batch' } = {}) {
+      if (!Array.isArray(steps)) {
+        throw new MindMapError('BAD_BATCH', 'applyBatch wants a list of steps.');
+      }
+
+      const before = entries[index].map;
+      let next = before;
+      for (const step of steps) {
+        next = resolve(step && step.op)(next, step && step.args);
+      }
+
+      // A batch that changed nothing must not cost the student an undo step, exactly as a single
+      // op that changed nothing does not.
+      if (next === before) {
+        return next;
+      }
+
+      entries.length = index + 1;
+      entries.push({ map: next, opName: name, targetId: null, at: now() });
+      index += 1;
+      if (entries.length > limit + 1) {
+        entries.splice(0, entries.length - (limit + 1));
+        index = entries.length - 1;
+      }
+
+      announce(name);
       return next;
     },
 

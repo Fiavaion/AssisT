@@ -59,7 +59,8 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
   hint.id = 'assist-mm-outline-hint';
   hint.tabIndex = -1;
   hint.textContent =
-    'Arrow keys move. Enter adds a node, Tab indents it, F2 renames it. Escape leaves the outline.';
+    'Arrow keys move. Enter adds a node, F2 renames it, and Tab indents the node the arrows are ' +
+    'on. Escape leaves the outline.';
 
   pane.append(tree, hint);
   host.appendChild(pane);
@@ -138,12 +139,14 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       const input = doc.createElement('input');
       input.type = 'text';
       input.className = 'assist-mm-row__edit';
+      input.dataset.testid = 'outline-row-edit';
       input.value = node.text;
       input.setAttribute('aria-label', 'Node text');
       row.appendChild(input);
     } else {
       const text = doc.createElement('span');
       text.className = 'assist-mm-row__text';
+      text.dataset.testid = 'outline-row-text';
       text.textContent = node.text;
       row.appendChild(text);
 
@@ -162,6 +165,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
               startEdit(id);
               return;
             }
+            armStructure();
             focusNode(id);
           },
           { enableVisualFeedback: false, enableLogging: false }
@@ -231,7 +235,10 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     if (editing && liveInput) {
       editing.caret = liveInput.selectionStart;
     }
-    if (editing && !map.nodes[editing.id]) {
+    // An edit survives a rebuild, but only while the row it belongs to is still on screen. The
+    // node can go two ways: deleted, or hidden because an ancestor collapsed over it (from the
+    // canvas, the inspector or an undo). Either way there is no row left to put the input in.
+    if (editing && !visibleOrder(map).includes(editing.id)) {
       editing = null;
     }
     if (!map.nodes[focusedId] || !visibleOrder(map).includes(focusedId)) {
@@ -323,6 +330,26 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     }
     render();
   }
+
+  /**
+   * Tab means two different things depending on how focus got here.
+   *
+   * Inside the tree it indents the node — the outliner gesture the whole pane is built around.
+   * Arriving at the tree, it means "move on", and claiming it there would be a keyboard trap and,
+   * worse, a silent edit: Escape parks focus on the hint after the tree, and Shift+Tab from the
+   * hint passes back through the roving row on its way out. Without this flag that second
+   * Shift+Tab outdented whatever the student had last been reading.
+   *
+   * So the tree only treats Tab as indent once the student has demonstrably started working in
+   * it — an arrow, Enter, F2, a typed character, or a press on a row. Leaving the tree clears it.
+   */
+  const armStructure = () => {
+    tree.dataset.editingStructure = 'true';
+  };
+
+  const disarmStructure = () => {
+    delete tree.dataset.editingStructure;
+  };
 
   /** @param {string} id */
   function focusNode(id) {
@@ -510,6 +537,11 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       return;
     }
 
+    // Every key the tree owns except the two that are about leaving it.
+    if (event.key !== 'Tab' && event.key !== 'Escape') {
+      armStructure();
+    }
+
     switch (event.key) {
       case 'ArrowDown':
         event.preventDefault();
@@ -566,6 +598,10 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
         }
         return;
       case 'Tab':
+        if (tree.dataset.editingStructure !== 'true') {
+          // Focus is only passing through: let it carry on out of the pane.
+          return;
+        }
         event.preventDefault();
         reparent(id, event.shiftKey);
         return;
@@ -583,6 +619,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
         return;
       case 'Escape':
         event.preventDefault();
+        disarmStructure();
         hint.focus();
         return;
       default:
@@ -590,7 +627,15 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     }
 
     // Typing on a row starts the edit with the character that was typed, the way an outliner does.
-    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    // '?' is the exception: it is the page's shortcut for the help dialog (SC 3.2.6), and help a
+    // student can only reach by first leaving the editor is help they will not find.
+    if (
+      event.key.length === 1 &&
+      event.key !== '?' &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey
+    ) {
       event.preventDefault();
       startEdit(id, event.key);
     }
@@ -606,8 +651,21 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     refreshFlags();
   }
 
+  /**
+   * @param {FocusEvent} event
+   */
+  function onFocusOut(event) {
+    // A rebuild takes the focused row out of the document and puts a new one back; that is not the
+    // student leaving.
+    if (rendering || tree.contains(event.relatedTarget)) {
+      return;
+    }
+    disarmStructure();
+  }
+
   tree.addEventListener('keydown', onTreeKeyDown);
   tree.addEventListener('focusin', onFocusIn);
+  tree.addEventListener('focusout', onFocusOut);
 
   const unsubscribeHistory = history.subscribe(() => {
     if (!suppressRender) {
@@ -645,6 +703,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       rowCleanups = [];
       tree.removeEventListener('keydown', onTreeKeyDown);
       tree.removeEventListener('focusin', onFocusIn);
+      tree.removeEventListener('focusout', onFocusOut);
       pane.remove();
     },
   };

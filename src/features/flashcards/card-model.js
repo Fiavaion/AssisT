@@ -15,6 +15,7 @@ export const SOURCE_TYPES = Object.freeze({
   CITATION: 'citation',
   OCR: 'ocr',
   MANUAL: 'manual',
+  MINDMAP: 'mindmap',
 });
 
 function defaultGenerateId() {

@@ -13,8 +13,16 @@
  */
 
 import { toggleCollapsed } from '../../../../src/features/mindMap/core/map-ops.js';
-import { canDropOn, mountCanvasPane, nodeAtPoint } from '../../../../src/pages/mind-map/canvas-pane.js';
-import { ROOT_ID, createSelectionStub, makeHistory, makeMap, mouse, press } from './pane-fixtures.js';
+import {
+  canDropOn,
+  dropSteps,
+  mountCanvasPane,
+  nodeAtPoint,
+} from '../../../../src/pages/mind-map/canvas-pane.js';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { ROOT_ID, activate, createSelectionStub, makeHistory, makeMap, mouse, press } from './pane-fixtures.js';
 
 const nodeGroup = (host, id) => host.querySelector(`.mm-node[data-node-id="${id}"]`);
 const nodeIds = host => [...host.querySelectorAll('.mm-node')].map(g => g.dataset.nodeId);
@@ -193,6 +201,43 @@ describe('canvas pane — collapsing', () => {
     expect(history.current().nodes.arg.collapsed).toBe(false);
     expect(nodeIds(host)).toContain('ev');
   });
+
+  it('collapses from the keyboard as well as the pointer (SC 2.1.1)', () => {
+    activate(toggleFor('arg'));
+
+    expect(history.current().nodes.arg.collapsed).toBe(true);
+    expect(announce).toHaveBeenCalledWith('Collapsed Argument, 2 hidden nodes');
+  });
+
+  it('keeps a 24 px target however far the map is zoomed out (SC 2.5.8)', () => {
+    const sizeOf = id => {
+      const toggle = toggleFor(id);
+      return [parseFloat(toggle.style.width), parseFloat(toggle.style.height)];
+    };
+    const zoomOut = () =>
+      press([...host.querySelectorAll('.mm-canvas__toolbarButton')].find(b => b.textContent === 'Zoom out'));
+
+    expect(sizeOf('arg')).toEqual([24, 24]);
+
+    zoomOut();
+    zoomOut();
+    zoomOut();
+
+    // The badge shrinks with the picture; the thing a finger has to land on does not.
+    expect(sizeOf('arg')).toEqual([24, 24]);
+  });
+
+  it('backs that size with a floor in the stylesheet, so CSS cannot undercut it', () => {
+    const css = fs.readFileSync(
+      path.join(__dirname, '../../../../src/pages/mind-map/canvas-pane.css'),
+      'utf8'
+    );
+    const at = css.indexOf('.mm-canvas__toggle {');
+    const rule = css.slice(at, css.indexOf('}', at));
+
+    expect(rule).toContain('min-inline-size: 24px');
+    expect(rule).toContain('min-block-size: 24px');
+  });
 });
 
 describe('canvas pane — inline editor', () => {
@@ -248,6 +293,24 @@ describe('canvas pane — inline editor', () => {
     expect(history.canUndo()).toBe(false);
     expect(host.querySelector('input.mm-canvas__editor')).toBeNull();
   });
+
+  it('keeps every keystroke to itself, so the page cannot undo the map under the caret', () => {
+    const input = openOn('src');
+    const seen = [];
+    const listener = event => seen.push(event.key);
+    document.addEventListener('keydown', listener);
+
+    for (const key of ['z', 'y', 'f']) {
+      input.dispatchEvent(
+        new window.KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true })
+      );
+    }
+    document.removeEventListener('keydown', listener);
+
+    // Ctrl+Z here has to put back the word the student just deleted, not a step off the map; the
+    // page's own handler owns those keys everywhere the editor is not.
+    expect(seen).toEqual([]);
+  });
 });
 
 describe('canvas pane — view controls', () => {
@@ -297,6 +360,90 @@ describe('canvas pane — view controls', () => {
     press(button('Fit'));
     expect(announce).toHaveBeenCalledWith('Fitted the whole map into the view');
   });
+
+  it('answers the keyboard on every view control (SC 2.1.1)', () => {
+    activate(button('Zoom in'));
+    expect(announce).toHaveBeenCalledWith('Zoom 130 per cent');
+
+    activate(button('Fit'));
+    expect(announce).toHaveBeenLastCalledWith('Fitted the whole map into the view');
+  });
+});
+
+describe('canvas pane — following a selection made elsewhere', () => {
+  let host;
+  let history;
+  let selection;
+  let pane;
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory();
+    selection = createSelectionStub();
+    pane = mountCanvasPane(host, { history, selection, announce: jest.fn() });
+  });
+
+  afterEach(() => {
+    pane.destroy();
+    host.remove();
+  });
+
+  const button = label =>
+    [...host.querySelectorAll('.mm-canvas__toolbarButton')].find(b => b.textContent === label);
+
+  /** Where a node's box sits in the view, once the pan and the zoom have been applied. */
+  function centreOnScreen(id) {
+    const box = nodeGroup(host, id).querySelector('rect.mm-node__box');
+    const x = Number(box.getAttribute('x')) + Number(box.getAttribute('width')) / 2;
+    const y = Number(box.getAttribute('y')) + Number(box.getAttribute('height')) / 2;
+    const transform = pane.getSvgElement().querySelector('.mm-canvas__viewport').getAttribute('transform');
+    const [, tx, ty, k] = transform.match(
+      /translate\(([-\d.]+),([-\d.]+)\) scale\(([-\d.]+)\)/
+    );
+    return { x: Number(tx) + Number(k) * x, y: Number(ty) + Number(k) * y };
+  }
+
+  // The pane is 900x600 in jsdom (the fallback the module uses when nothing has been laid out).
+  const VIEW_CENTRE = { x: 450, y: 300 };
+
+  it('pans an off-screen node into the middle when the outline selects it', () => {
+    // Zoomed to 3x, a node on the far side of the root is well outside the view.
+    for (let step = 0; step < 5; step += 1) {
+      press(button('Zoom in'));
+    }
+    selection.set(ROOT_ID, { source: 'outline' });
+    expect(centreOnScreen('src').x).toBeLessThan(0 + 24);
+
+    selection.set('src', { source: 'outline' });
+
+    expect(centreOnScreen('src').x).toBeCloseTo(VIEW_CENTRE.x, 3);
+    expect(centreOnScreen('src').y).toBeCloseTo(VIEW_CENTRE.y, 3);
+  });
+
+  it('makes the same move when the page asks for it by hand', () => {
+    for (let step = 0; step < 5; step += 1) {
+      press(button('Zoom in'));
+    }
+    selection.set(ROOT_ID, { source: 'outline' });
+
+    pane.zoomTo('src');
+
+    expect(centreOnScreen('src').x).toBeCloseTo(VIEW_CENTRE.x, 3);
+    expect(centreOnScreen('src').y).toBeCloseTo(VIEW_CENTRE.y, 3);
+  });
+
+  it('leaves the view alone when the click was on the canvas itself', () => {
+    for (let step = 0; step < 5; step += 1) {
+      press(button('Zoom in'));
+    }
+    selection.set(ROOT_ID, { source: 'outline' });
+    const before = pane.getSvgElement().querySelector('.mm-canvas__viewport').getAttribute('transform');
+
+    selection.set('src', { source: 'canvas' });
+
+    expect(pane.getSvgElement().querySelector('.mm-canvas__viewport').getAttribute('transform')).toBe(before);
+  });
 });
 
 describe('canvas pane — drop decisions', () => {
@@ -323,6 +470,34 @@ describe('canvas pane — drop decisions', () => {
   it('allows a drop onto a collapsed node, which the drop then expands', () => {
     const map = toggleCollapsed(makeMap(), { id: 'src' });
     expect(canDropOn(map, 'arg', 'src')).toBe(true);
+  });
+
+  it('moves a node onto an open target in one step', () => {
+    expect(dropSteps(makeMap(), 'ev', 'src')).toEqual([
+      { op: 'moveNode', args: { id: 'ev', newParentId: 'src', index: 0 } },
+    ]);
+  });
+
+  it('moves and expands together, so one Ctrl+Z puts the whole drag back', () => {
+    const map = toggleCollapsed(makeMap(), { id: 'src' });
+
+    const steps = dropSteps(map, 'ev', 'src');
+
+    expect(steps).toEqual([
+      { op: 'moveNode', args: { id: 'ev', newParentId: 'src', index: 0 } },
+      { op: 'toggleCollapsed', args: { id: 'src' } },
+    ]);
+
+    // The pair is one undo entry, which is the point of running them as a batch.
+    const history = makeHistory(map);
+    history.applyBatch(steps, { name: 'moveNode' });
+    expect(history.current().nodes.ev.parentId).toBe('src');
+    expect(history.current().nodes.src.collapsed).toBe(false);
+
+    history.undo();
+    expect(history.current().nodes.ev.parentId).toBe('arg');
+    expect(history.current().nodes.src.collapsed).toBe(true);
+    expect(history.canUndo()).toBe(false);
   });
 });
 

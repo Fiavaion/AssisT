@@ -1,0 +1,370 @@
+/**
+ * Study mode: recall practice over a map, with no AI in it anywhere.
+ *
+ * ADR 0001 puts the deterministic path first, and this is the clearest case of it. A node with
+ * children already is a recall question — "what comes under this?" — so the queue is read out of
+ * the tree rather than generated, and it works identically with every provider switched off.
+ *
+ * The student grades themselves. Nothing compares what they typed against the answer, because a
+ * comparison would mark a correct paraphrase wrong and a lucky keyword right, and because the box
+ * is optional: thinking the answer is a legitimate way to use this. What they type is never stored.
+ *
+ * When the AI panel has produced recall questions it hands them here through
+ * `startWithQuestions`, and they become the queue for that session. They are stored nowhere either:
+ * only a flashcard the student explicitly makes outlives the session.
+ *
+ * @module pages/mind-map/study-mode
+ */
+
+import { SOURCE_TYPES, createCard } from '../../features/flashcards/card-model.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+
+import './study-mode.css';
+
+/** Ids must be unique in the page, and the editor could hold more than one of these. */
+let studySerial = 0;
+
+/** A node with no text is still a node the student put there, and still has to be nameable. */
+const labelFor = node => (node && node.text.trim() !== '' ? node.text.trim() : 'this node');
+
+/**
+ * The recall questions a branch produces: every node with children, in outline order.
+ *
+ * @param {Object} map
+ * @param {string} fromId - the node to walk from.
+ * @returns {Array<{nodeId: string, question: string, answer: string}>}
+ */
+export function studyQueue(map, fromId) {
+  const items = [];
+  const visit = id => {
+    const node = map.nodes[id];
+    if (!node) {
+      return;
+    }
+    if (node.children.length > 0) {
+      items.push({
+        nodeId: id,
+        question: `What comes under "${labelFor(node)}"?`,
+        answer: node.children.map(childId => labelFor(map.nodes[childId])).join(', '),
+      });
+    }
+    for (const childId of node.children) {
+      visit(childId);
+    }
+  };
+  visit(fromId);
+  return items;
+}
+
+/**
+ * Mount study mode: one toolbar button and the practice panel behind it.
+ *
+ * @param {HTMLElement} host - appended to, not emptied; the toolbar holds several of these.
+ * @param {Object} options
+ * @param {Object} options.history - a `createHistory` instance.
+ * @param {Object} options.selection - the shared selection store.
+ * @param {(text: string) => void} [options.announce]
+ * @param {(card: Object) => Promise<{saved: boolean, reason?: string}>} [options.saveFlashcard] -
+ *   the flashcard store's `saveCard`; injected so this module stays free of chrome APIs. Omit it
+ *   and the flashcard offer simply does not appear.
+ * @returns {{
+ *   startWithQuestions: (questions: Array<{question: string, answer: string}>) => void,
+ *   isOpen: () => boolean,
+ *   destroy: () => void
+ * }}
+ */
+export function mountStudyMode(host, options = {}) {
+  const { history, selection, announce = () => {}, saveFlashcard = null } = options;
+
+  studySerial += 1;
+  const uid = `mm-study${studySerial}`;
+  const cleanups = [];
+  const stepCleanups = [];
+
+  const root = document.createElement('div');
+  root.className = 'mm-study';
+
+  const enter = document.createElement('button');
+  enter.type = 'button';
+  enter.className = 'mm-study__enter';
+  enter.dataset.action = 'study';
+  enter.textContent = 'Study';
+
+  const panel = document.createElement('section');
+  panel.className = 'mm-study__panel';
+  panel.setAttribute('role', 'region');
+  panel.setAttribute('aria-label', 'Study mode');
+  panel.hidden = true;
+
+  const progress = document.createElement('p');
+  progress.className = 'mm-study__progress';
+
+  const body = document.createElement('div');
+  body.className = 'mm-study__body';
+
+  const leave = document.createElement('button');
+  leave.type = 'button';
+  leave.className = 'mm-study__leave';
+  leave.dataset.action = 'leave';
+  leave.textContent = 'Leave study mode';
+
+  panel.append(progress, body, leave);
+  root.append(enter, panel);
+  host.appendChild(root);
+
+  /** The queue for this session, and how it has been graded so far. */
+  let queue = [];
+  let at = 0;
+  let grades = [];
+
+  function clearStep() {
+    for (const cleanup of stepCleanups.splice(0)) {
+      cleanup();
+    }
+    body.replaceChildren();
+  }
+
+  function exit(returnFocus) {
+    if (panel.hidden) {
+      return;
+    }
+    clearStep();
+    panel.hidden = true;
+    queue = [];
+    at = 0;
+    grades = [];
+    progress.textContent = '';
+    if (returnFocus) {
+      enter.focus();
+    }
+  }
+
+  /** Make a flashcard out of one missed item, once. */
+  function offerCard(item, button) {
+    button.disabled = true;
+    const card = createCard(
+      {
+        front: item.question,
+        back: item.answer,
+        sourceType: SOURCE_TYPES.MINDMAP,
+        sourceRef: { mapId: history.current().id, nodeId: item.nodeId },
+        tags: ['mind map'],
+      },
+      Date.now()
+    );
+    Promise.resolve(saveFlashcard(card))
+      .then(result => {
+        if (result && result.saved === false) {
+          button.disabled = false;
+          announce(
+            `That flashcard was not saved: ${result.reason || 'the deck would not take it'}`
+          );
+          return;
+        }
+        button.textContent = 'Flashcard made';
+        announce(`Flashcard made: ${item.question}`);
+      })
+      .catch(error => {
+        button.disabled = false;
+        announce(`That flashcard was not saved: ${error.message}`);
+      });
+  }
+
+  function showSummary() {
+    clearStep();
+    const recalled = grades.filter(grade => grade.got).length;
+    progress.textContent = `Finished: ${queue.length} question${queue.length === 1 ? '' : 's'}`;
+
+    const summary = document.createElement('div');
+    summary.className = 'mm-study__summary';
+    summary.tabIndex = -1;
+
+    const score = document.createElement('p');
+    score.className = 'mm-study__score';
+    score.textContent = `${recalled} of ${queue.length} recalled`;
+    summary.appendChild(score);
+
+    const missed = grades.filter(grade => !grade.got);
+    if (missed.length > 0) {
+      const heading = document.createElement('h3');
+      heading.className = 'mm-study__heading';
+      heading.textContent = 'What to come back to';
+      const list = document.createElement('ul');
+      list.className = 'mm-study__missedList';
+
+      for (const grade of missed) {
+        const item = document.createElement('li');
+        item.className = 'mm-study__missed';
+        const text = document.createElement('span');
+        text.textContent = grade.item.question;
+        item.appendChild(text);
+
+        if (typeof saveFlashcard === 'function') {
+          const make = document.createElement('button');
+          make.type = 'button';
+          make.dataset.action = 'make-card';
+          make.textContent = 'Make a flashcard';
+          make.setAttribute('aria-label', `Make a flashcard for ${grade.item.question}`);
+          item.appendChild(make);
+          stepCleanups.push(
+            attachAccessibleHandler(make, 'Mind map study flashcard', () =>
+              offerCard(grade.item, make)
+            )
+          );
+        }
+        list.appendChild(item);
+      }
+      summary.append(heading, list);
+    }
+
+    body.appendChild(summary);
+    announce(`${recalled} of ${queue.length} recalled.`);
+    summary.focus();
+  }
+
+  function showStep() {
+    if (at >= queue.length) {
+      showSummary();
+      return;
+    }
+    clearStep();
+    const item = queue[at];
+    progress.textContent = `Question ${at + 1} of ${queue.length}`;
+
+    // The map follows the practice: the outline moves its focus ring and the canvas pans, so the
+    // student can see where in their own plan they are being asked about.
+    if (item.nodeId && history.current().nodes[item.nodeId]) {
+      selection.set(item.nodeId, { source: 'program' });
+    }
+
+    const heading = document.createElement('h3');
+    heading.className = 'mm-study__question';
+    heading.textContent = item.question;
+
+    const label = document.createElement('label');
+    label.className = 'mm-study__answerLabel';
+    label.htmlFor = `${uid}-answer`;
+    label.textContent = 'Your answer (optional)';
+    const answer = document.createElement('textarea');
+    answer.className = 'mm-study__answer';
+    answer.id = label.htmlFor;
+    answer.rows = 2;
+
+    const reveal = document.createElement('button');
+    reveal.type = 'button';
+    reveal.dataset.action = 'reveal';
+    reveal.textContent = 'Reveal';
+
+    const score = document.createElement('p');
+    score.className = 'mm-study__score';
+    const recalled = grades.filter(grade => grade.got).length;
+    score.textContent =
+      grades.length === 0 ? 'Nothing graded yet' : `${recalled} of ${grades.length} so far`;
+
+    body.append(heading, label, answer, reveal, score);
+
+    stepCleanups.push(
+      attachAccessibleHandler(reveal, 'Mind map study reveal', () => {
+        reveal.remove();
+        const answerText = document.createElement('p');
+        answerText.className = 'mm-study__answerText';
+        answerText.textContent = item.answer;
+
+        const got = document.createElement('button');
+        got.type = 'button';
+        got.dataset.action = 'got';
+        got.textContent = 'Got it';
+        const missedIt = document.createElement('button');
+        missedIt.type = 'button';
+        missedIt.dataset.action = 'missed';
+        missedIt.textContent = 'Missed it';
+
+        score.before(answerText, got, missedIt);
+        announce(item.answer);
+
+        const grade = wasRecalled => {
+          grades.push({ item, got: wasRecalled });
+          at += 1;
+          showStep();
+        };
+        stepCleanups.push(
+          attachAccessibleHandler(got, 'Mind map study got it', () => grade(true)),
+          attachAccessibleHandler(missedIt, 'Mind map study missed it', () => grade(false))
+        );
+        got.focus();
+      })
+    );
+
+    reveal.focus();
+  }
+
+  function begin(items) {
+    if (items.length === 0) {
+      announce('There is nothing to practise here: no node under this one has children.');
+      return;
+    }
+    queue = items;
+    at = 0;
+    grades = [];
+    panel.hidden = false;
+    announce(`Study mode: ${items.length} question${items.length === 1 ? '' : 's'}.`);
+    showStep();
+  }
+
+  const onPanelKeydown = event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      exit(true);
+    }
+  };
+  panel.addEventListener('keydown', onPanelKeydown);
+  cleanups.push(() => panel.removeEventListener('keydown', onPanelKeydown));
+
+  cleanups.push(
+    attachAccessibleHandler(enter, 'Mind map study mode', () => {
+      if (!panel.hidden) {
+        exit(true);
+        return;
+      }
+      const map = history.current();
+      const from = selection.get() && map.nodes[selection.get()] ? selection.get() : map.rootId;
+      begin(studyQueue(map, from));
+    }),
+    attachAccessibleHandler(leave, 'Mind map leave study mode', () => exit(true))
+  );
+
+  return {
+    /**
+     * Practise a list of questions instead of the ones the tree produces.
+     *
+     * @param {Array<{question: string, answer: string}>} questions
+     */
+    startWithQuestions(questions) {
+      const items = (Array.isArray(questions) ? questions : [])
+        .filter(entry => entry && entry.question && entry.answer)
+        .map(entry => ({ nodeId: null, question: entry.question, answer: entry.answer }));
+      if (items.length === 0) {
+        announce('There were no questions to practise.');
+        return;
+      }
+      exit(false);
+      begin(items);
+    },
+
+    /**
+     * @returns {boolean} true while the practice panel is up. The page's own keys read this:
+     *   Alt+R must not start a voice over a question the student is answering.
+     */
+    isOpen() {
+      return !panel.hidden;
+    },
+
+    destroy() {
+      clearStep();
+      for (const cleanup of cleanups) {
+        cleanup();
+      }
+      root.remove();
+    },
+  };
+}

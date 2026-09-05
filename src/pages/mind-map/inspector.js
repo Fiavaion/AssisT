@@ -15,9 +15,11 @@
  * @module pages/mind-map/inspector
  */
 
+import { CitationStorageRPC } from '../../features/citations/citation-rpc.js';
+import { formatInText } from '../../features/citations/citation-styles/index.js';
 import { walk } from '../../features/mindMap/core/map-ops.js';
 import { BRANCH_COLOURS } from '../../features/mindMap/core/palette.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 import './inspector.css';
 
@@ -35,6 +37,23 @@ let inspectorSerial = 0;
 
 /** A node with no text yet still has to be nameable in a list and a select. */
 const labelFor = node => (node && node.text.trim() !== '' ? node.text : '(untitled)');
+
+/** How much of a citation title fits in a picker before it stops helping. */
+const CITATION_TITLE = 60;
+
+/**
+ * A citation as a student would recognise it in a list: who, when, and enough of the title to tell
+ * two papers by the same author apart.
+ *
+ * @param {Object} citation
+ * @returns {string}
+ */
+function citationLabel(citation) {
+  const author = (citation.authors && citation.authors[0]) || citation.siteName || 'Unknown author';
+  const year = String(citation.publicationDate || '').slice(0, 4) || 'no date';
+  const title = String(citation.title || 'Untitled').slice(0, CITATION_TITLE);
+  return `${author}, ${year}, ${title}`;
+}
 
 /**
  * Wait for the typing to stop, then write once. The arguments are captured per call, so a write
@@ -194,6 +213,23 @@ export function mountInspector(host, options = {}) {
   doneRow.append(done, doneLabel);
   fields.appendChild(doneRow);
 
+  // ---- linked citation ---------------------------------------------------
+  // A node that came from a source usually has a citation already saved beside it. Linking the two
+  // is what lets a plan become an essay with its references intact, which is the reason the
+  // citation was captured at reading time in the first place.
+  const citationSelect = document.createElement('select');
+  const citationField = field(`${uid}-citation`, 'Linked citation', citationSelect);
+  const citationRow = document.createElement('div');
+  citationRow.className = 'mm-inspector__citationRow';
+  const clearCitation = document.createElement('button');
+  clearCitation.type = 'button';
+  clearCitation.className = 'mm-inspector__citationClear';
+  clearCitation.textContent = 'Clear';
+  const citationRef = document.createElement('p');
+  citationRef.className = 'mm-inspector__citationRef';
+  citationRow.append(clearCitation, citationRef);
+  fields.append(citationField, citationRow);
+
   // ---- cross-links -------------------------------------------------------
   const linksTitle = document.createElement('h3');
   linksTitle.className = 'mm-inspector__linksTitle';
@@ -320,7 +356,7 @@ export function mountInspector(host, options = {}) {
     button.setAttribute('aria-label', `Use symbol ${glyph}`);
     quickPick.appendChild(button);
     cleanups.push(
-      attachInteractiveHandler(button, `Mind map symbol ${glyph}`, () => {
+      attachAccessibleHandler(button, `Mind map symbol ${glyph}`, () => {
         const id = selected();
         if (!id) {
           return;
@@ -334,7 +370,7 @@ export function mountInspector(host, options = {}) {
   }
 
   cleanups.push(
-    attachInteractiveHandler(clearSymbol, 'Mind map clear symbol', () => {
+    attachAccessibleHandler(clearSymbol, 'Mind map clear symbol', () => {
       const id = selected();
       if (!id) {
         return;
@@ -347,7 +383,7 @@ export function mountInspector(host, options = {}) {
   );
 
   cleanups.push(
-    attachInteractiveHandler(addLink, 'Mind map add cross-link', () => {
+    attachAccessibleHandler(addLink, 'Mind map add cross-link', () => {
       const from = selected();
       const to = linkTarget.value;
       if (!from || !to) {
@@ -361,6 +397,79 @@ export function mountInspector(host, options = {}) {
         // A second link between the same pair is a DUPLICATE_ID, not a crash.
         announce(error.message);
       }
+    })
+  );
+
+  // ---- the citation library ----------------------------------------------
+
+  /** Citations as the library holds them, by id, once they have been read. */
+  let citations = new Map();
+
+  /** The style the student picked in the citation library; the in-text form follows it. */
+  let citationStyle = 'harvard';
+
+  /** Set when the library could not be read, so the row can say so instead of looking empty. */
+  let citationsUnavailable = false;
+
+  const citationNone = document.createElement('option');
+  citationNone.value = '';
+  citationNone.textContent = 'No citation';
+  citationSelect.appendChild(citationNone);
+
+  /**
+   * Read the library once. The store lives in an offscreen document that may not be up yet, and a
+   * node's citation link is a nicety — a failure here must cost the student nothing but this row.
+   */
+  async function loadCitations() {
+    try {
+      const stored = await chrome.storage.local.get('citationStyle');
+      if (stored && typeof stored.citationStyle === 'string') {
+        citationStyle = stored.citationStyle;
+      }
+    } catch {
+      // The default style still formats.
+    }
+    try {
+      const all = await CitationStorageRPC.getAll();
+      citations = new Map((Array.isArray(all) ? all : []).map(entry => [entry.id, entry]));
+    } catch {
+      citationsUnavailable = true;
+      render();
+      return;
+    }
+    for (const citation of citations.values()) {
+      const option = document.createElement('option');
+      option.value = citation.id;
+      option.textContent = citationLabel(citation);
+      citationSelect.appendChild(option);
+    }
+    render();
+  }
+
+  const onCitationChange = () => {
+    const id = selected();
+    if (!id) {
+      return;
+    }
+    const citationId = citationSelect.value === '' ? null : citationSelect.value;
+    history.apply('setCitation', { id, citationId });
+    announce(
+      citationId === null
+        ? 'Citation link cleared'
+        : `Linked to ${citationLabel(citations.get(citationId) || {})}`
+    );
+  };
+  citationSelect.addEventListener('change', onCitationChange);
+  cleanups.push(() => citationSelect.removeEventListener('change', onCitationChange));
+
+  cleanups.push(
+    attachAccessibleHandler(clearCitation, 'Mind map clear citation', () => {
+      const id = selected();
+      if (!id) {
+        return;
+      }
+      history.apply('setCitation', { id, citationId: null });
+      announce('Citation link cleared');
     })
   );
 
@@ -405,7 +514,7 @@ export function mountInspector(host, options = {}) {
       item.append(description, remove);
       linkList.appendChild(item);
       linkCleanups.push(
-        attachInteractiveHandler(remove, `Mind map remove link ${link.id}`, () => {
+        attachAccessibleHandler(remove, `Mind map remove link ${link.id}`, () => {
           history.apply('removeLink', { id: link.id });
           announce(`Removed the cross-link to ${target}`);
         })
@@ -427,7 +536,7 @@ export function mountInspector(host, options = {}) {
       }
     });
 
-    const signature = candidates.map(candidate => `${candidate.id} ${candidate.label}`).join('');
+    const signature = JSON.stringify(candidates);
     if (signature === linkTarget.dataset.signature) {
       return;
     }
@@ -443,6 +552,35 @@ export function mountInspector(host, options = {}) {
     }
     if (candidates.some(candidate => candidate.id === previous)) {
       linkTarget.value = previous;
+    }
+  }
+
+  /** The picker and the short reference for one node's citation link. */
+  function renderCitation(node) {
+    citationSelect.disabled = citationsUnavailable;
+    if (document.activeElement !== citationSelect) {
+      citationSelect.value =
+        node.citationId && citations.has(node.citationId) ? node.citationId : '';
+    }
+
+    if (citationsUnavailable) {
+      citationRef.textContent = 'Citation library unavailable';
+      return;
+    }
+    if (!node.citationId) {
+      citationRef.textContent = '';
+      return;
+    }
+    const citation = citations.get(node.citationId);
+    if (!citation) {
+      // The citation was deleted after the node was linked to it. Saying so beats a blank row.
+      citationRef.textContent = 'Citation no longer in your library';
+      return;
+    }
+    try {
+      citationRef.textContent = formatInText(citation, citationStyle);
+    } catch {
+      citationRef.textContent = citationLabel(citation);
     }
   }
 
@@ -467,6 +605,8 @@ export function mountInspector(host, options = {}) {
       setValue(sourceQuote, '', true);
       done.checked = false;
       sourceLink.hidden = true;
+      citationSelect.value = '';
+      citationRef.textContent = '';
       linkList.replaceChildren();
       return;
     }
@@ -488,6 +628,8 @@ export function mountInspector(host, options = {}) {
       }
     }
 
+    renderCitation(node);
+
     const url = (node.source && node.source.url) || '';
     sourceLink.hidden = url === '';
     if (url !== '') {
@@ -506,6 +648,7 @@ export function mountInspector(host, options = {}) {
   const unsubscribeHistory = history.subscribe(() => render());
   const unsubscribeSelection = selection.subscribe(() => render());
   render();
+  loadCitations();
 
   return {
     destroy() {

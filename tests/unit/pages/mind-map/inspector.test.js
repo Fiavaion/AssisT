@@ -8,8 +8,31 @@
  * keystroke does not yank the caret out of the box they are typing in.
  */
 
+jest.mock('../../../../src/features/citations/citation-rpc.js', () => ({
+  CitationStorageRPC: { getAll: jest.fn() },
+}));
+
 import { mountInspector } from '../../../../src/pages/mind-map/inspector.js';
-import { createSelectionStub, makeHistory, press } from './pane-fixtures.js';
+import { CitationStorageRPC } from '../../../../src/features/citations/citation-rpc.js';
+import { activate, createSelectionStub, makeHistory } from './pane-fixtures.js';
+
+/** Two citations shaped the way the library stores them. */
+const LIBRARY = [
+  {
+    id: 'cit-1',
+    type: 'journal-article',
+    title: 'Working memory and note taking',
+    authors: ['Ahmed, Layla'],
+    publicationDate: '2019-04-02',
+  },
+  {
+    id: 'cit-2',
+    type: 'webpage',
+    title: 'Study skills guide',
+    authors: ['Byrne, Sean'],
+    publicationDate: '2023',
+  },
+];
 
 /** The debounce is real, so a typed value only reaches the history once the timers run out. */
 const settle = () => jest.advanceTimersByTime(250);
@@ -44,6 +67,7 @@ describe('inspector', () => {
     history = makeHistory();
     selection = createSelectionStub();
     announce = jest.fn();
+    CitationStorageRPC.getAll.mockResolvedValue(LIBRARY);
     inspector = mountInspector(host, { history, selection, announce });
   });
 
@@ -166,7 +190,7 @@ describe('inspector', () => {
 
     it('applies a quick pick immediately and announces it', () => {
       const pick = control('.mm-inspector__quickPick button');
-      press(pick);
+      activate(pick);
       expect(history.current().nodes.src.symbol).toBe(pick.textContent);
       expect(announce).toHaveBeenCalledWith(`Symbol ${pick.textContent}`);
     });
@@ -174,7 +198,7 @@ describe('inspector', () => {
     it('clears the symbol', () => {
       history.apply('setSymbol', { id: 'src', symbol: '📌' });
       const clear = [...host.querySelectorAll('button')].find(b => b.textContent === 'Clear');
-      press(clear);
+      activate(clear);
       expect(history.current().nodes.src.symbol).toBeNull();
       expect(announce).toHaveBeenCalledWith('Symbol cleared');
     });
@@ -251,7 +275,7 @@ describe('inspector', () => {
       labelled('Add link to').value = 'src';
       typeInto(labelled('Link label'), 'supports');
       const add = [...host.querySelectorAll('button')].find(b => b.textContent === 'Add');
-      press(add);
+      activate(add);
 
       expect(history.current().links).toEqual([
         { id: 'ev->src', from: 'ev', to: 'src', label: 'supports' }
@@ -263,7 +287,7 @@ describe('inspector', () => {
       history.apply('addLink', { from: 'ev', to: 'src', label: '' });
       labelled('Add link to').value = 'src';
       const add = [...host.querySelectorAll('button')].find(b => b.textContent === 'Add');
-      expect(() => press(add)).not.toThrow();
+      expect(() => activate(add)).not.toThrow();
       expect(history.current().links).toHaveLength(1);
       expect(announce).toHaveBeenCalledWith(expect.stringContaining('already holds a link'));
     });
@@ -276,7 +300,7 @@ describe('inspector', () => {
 
       const remove = items[0].querySelector('button');
       expect(remove.getAttribute('aria-label')).toBe('Remove cross-link to Sources');
-      press(remove);
+      activate(remove);
       expect(history.current().links).toHaveLength(0);
       expect(announce).toHaveBeenCalledWith('Removed the cross-link to Sources');
     });
@@ -285,6 +309,69 @@ describe('inspector', () => {
       expect(host.querySelector('.mm-inspector__links').textContent).toBe(
         'No cross-links from this node'
       );
+    });
+  });
+
+  describe('the linked citation', () => {
+    /** The library is read once, asynchronously, so the options land a microtask after mount. */
+    const loaded = async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+
+    beforeEach(async () => {
+      selection.set('arg', { source: 'outline' });
+      await loaded();
+    });
+
+    it('lists every citation as author, year and short title', () => {
+      const select = labelled('Linked citation');
+      const labels = [...select.options].map(option => option.textContent);
+      expect(labels[0]).toBe('No citation');
+      expect(labels).toContain('Ahmed, Layla, 2019, Working memory and note taking');
+      expect(labels).toContain('Byrne, Sean, 2023, Study skills guide');
+    });
+
+    it('writes the choice through the history so undo covers it', () => {
+      const select = labelled('Linked citation');
+      select.value = 'cit-1';
+      select.dispatchEvent(new window.Event('change', { bubbles: true }));
+
+      expect(history.current().nodes.arg.citationId).toBe('cit-1');
+      history.undo();
+      expect(history.current().nodes.arg.citationId).toBe(null);
+    });
+
+    it('shows the short reference beside a linked citation', () => {
+      const select = labelled('Linked citation');
+      select.value = 'cit-1';
+      select.dispatchEvent(new window.Event('change', { bubbles: true }));
+      expect(control('.mm-inspector__citationRef').textContent).toBe('(Ahmed, 2019)');
+    });
+
+    it('clears the link', () => {
+      history.apply('setCitation', { id: 'arg', citationId: 'cit-1' });
+      activate(control('.mm-inspector__citationClear'));
+      expect(history.current().nodes.arg.citationId).toBe(null);
+      expect(control('.mm-inspector__citationRef').textContent).toBe('');
+    });
+
+    it('says the library is unavailable rather than showing an empty picker', async () => {
+      inspector.destroy();
+      host.replaceChildren();
+      CitationStorageRPC.getAll.mockRejectedValue(new Error('offscreen document not ready'));
+      inspector = mountInspector(host, { history, selection, announce });
+      selection.set('arg', { source: 'outline' });
+      await loaded();
+
+      expect(labelled('Linked citation').disabled).toBe(true);
+      expect(control('.mm-inspector__citationRef').textContent).toBe('Citation library unavailable');
+    });
+
+    it('falls back to author and year when the linked citation has gone', () => {
+      history.apply('setCitation', { id: 'arg', citationId: 'cit-gone' });
+      expect(control('.mm-inspector__citationRef').textContent).toBe('Citation no longer in your library');
     });
   });
 

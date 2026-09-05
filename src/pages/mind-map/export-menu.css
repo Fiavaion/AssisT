@@ -37,11 +37,18 @@
   border-color: var(--mm-export-focus);
 }
 
+/* The flex rule below outranks the browser's [hidden] display:none, so restate it. */
+.mm-export__menu[hidden] {
+  display: none;
+}
+
 .mm-export__menu {
   position: absolute;
   z-index: 1;
   top: calc(100% + 4px);
-  left: 0;
+  /* Anchored to the button's right edge: the button sits at the end of the header, so a menu
+     growing rightwards would run past a narrow viewport and force sideways scrolling. */
+  right: 0;
   display: flex;
   min-width: 220px;
   flex-direction: column;

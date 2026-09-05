@@ -26,7 +26,7 @@ import { zoom, zoomIdentity } from 'd3-zoom';
 import { layoutMap, wrapText } from '../../features/mindMap/core/layout.js';
 import { nodeCount, subtreeIds } from '../../features/mindMap/core/map-ops.js';
 import { colourOf } from '../../features/mindMap/core/palette.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/event-handlers.js';
 
 import './canvas-pane.css';
 
@@ -44,6 +44,10 @@ const FIT_PADDING = 32;
 
 /** How close a node may sit to the edge before "follow the selection" pans to it. */
 const EDGE_MARGIN = 24;
+
+/** WCAG 2.2 SC 2.5.8: a pointer target is never smaller than 24 by 24 CSS pixels. The collapse
+ *  toggles sit on top of a picture that scales, so their size has a floor the zoom cannot cross. */
+const MIN_TARGET = 24;
 
 const MIN_SCALE = 0.2;
 const MAX_SCALE = 3;
@@ -98,6 +102,32 @@ export function nodeAtPoint(nodes, x, y, excludeId) {
     }
   }
   return null;
+}
+
+/**
+ * What a drop does, as history steps.
+ *
+ * A drop onto a shut branch is two operations — move it, then open the branch so the student can
+ * see where it went — but it is ONE thing the student did with one gesture, so it has to cost one
+ * Ctrl+Z. `applyBatch` records the pair as a single entry; this function is the pair itself, kept
+ * separate because jsdom has no SVG geometry and so the drag can only be graded by its decisions.
+ *
+ * @param {Object} map
+ * @param {string} id - the node being dragged.
+ * @param {string} targetId - the node it was dropped on; `canDropOn` has already allowed it.
+ * @returns {Array<{op: string, args: Object}>} steps for `history.applyBatch`.
+ */
+export function dropSteps(map, id, targetId) {
+  const target = map.nodes[targetId];
+  const steps = [
+    { op: 'moveNode', args: { id, newParentId: targetId, index: target.children.length } },
+  ];
+  if (target.collapsed) {
+    // Dropping into a shut branch would otherwise look like the node had vanished, so the branch
+    // opens to show where it went.
+    steps.push({ op: 'toggleCollapsed', args: { id: targetId } });
+  }
+  return steps;
 }
 
 /**
@@ -156,7 +186,12 @@ export function mountCanvasPane(host, options = {}) {
   toolbar.setAttribute('role', 'group');
   toolbar.setAttribute('aria-label', 'Canvas view');
 
-  const svg = svgEl('svg', { class: 'mm-canvas__svg', role: 'img', focusable: 'false' });
+  const svg = svgEl('svg', {
+    class: 'mm-canvas__svg',
+    role: 'img',
+    focusable: 'false',
+    'data-testid': 'canvas-svg',
+  });
 
   const defs = svgEl('defs');
   const marker = svgEl('marker', {
@@ -217,11 +252,23 @@ export function mountCanvasPane(host, options = {}) {
   // Double-click means "edit this node" here, so d3's double-click-to-zoom would fight the editor.
   select(svg).call(zoomBehaviour).on('dblclick.zoom', null);
 
+  /**
+   * Put an overlay control over the layout box it tracks.
+   *
+   * The control follows the zoom, but only upwards: a map zoomed out to a fifth would otherwise
+   * leave the collapse toggles at four pixels across, which is unusable with a finger and a
+   * failure of SC 2.5.8. Below the floor the control is grown about its own centre, so it stays
+   * on the badge it belongs to.
+   */
   function placeOverlay(item) {
-    item.element.style.left = `${transform.applyX(item.x)}px`;
-    item.element.style.top = `${transform.applyY(item.y)}px`;
-    item.element.style.width = `${item.w * transform.k}px`;
-    item.element.style.height = `${item.h * transform.k}px`;
+    const drawnWidth = item.w * transform.k;
+    const drawnHeight = item.h * transform.k;
+    const width = Math.max(drawnWidth, MIN_TARGET);
+    const height = Math.max(drawnHeight, MIN_TARGET);
+    item.element.style.left = `${transform.applyX(item.x) - (width - drawnWidth) / 2}px`;
+    item.element.style.top = `${transform.applyY(item.y) - (height - drawnHeight) / 2}px`;
+    item.element.style.width = `${width}px`;
+    item.element.style.height = `${height}px`;
   }
 
   function positionOverlay() {
@@ -256,8 +303,16 @@ export function mountCanvasPane(host, options = {}) {
 
   const boxOf = id => (layout ? layout.nodes.find(node => node.id === id) : undefined);
 
-  /** Put a node in the middle of the view at the current scale. */
-  function centreOn(id, animate) {
+  /**
+   * Put a node in the middle of the view at the current scale.
+   *
+   * The page's handle for "show me this node", and the move the pane makes for itself when a
+   * selection arrives from the outline, the inspector or a programmatic jump.
+   *
+   * @param {string} id
+   * @param {boolean} [animate=true]
+   */
+  function zoomTo(id, animate = true) {
     const box = boxOf(id);
     if (!box) {
       return;
@@ -290,7 +345,7 @@ export function mountCanvasPane(host, options = {}) {
       right <= viewWidth() - EDGE_MARGIN &&
       bottom <= viewHeight() - EDGE_MARGIN;
     if (!onScreen) {
-      centreOn(id, animate);
+      zoomTo(id, animate);
     }
   }
 
@@ -377,6 +432,10 @@ export function mountCanvasPane(host, options = {}) {
     // An input binds its own events: the shared helper's preventDefault on mousedown would stop the
     // student placing a caret in the text they are editing.
     input.addEventListener('keydown', event => {
+      // Nothing typed in here belongs to the page. Ctrl+Z has to put back the word just deleted
+      // rather than take a step off the map, and Ctrl+F must not throw the student out of the node
+      // they are part way through renaming — the same rule the outline's own editor follows.
+      event.stopPropagation();
       if (event.key === 'Enter') {
         event.preventDefault();
         finish(true);
@@ -417,17 +476,15 @@ export function mountCanvasPane(host, options = {}) {
   };
 
   function applyDrop(id, targetId) {
-    const before = history.current();
-    const target = before.nodes[targetId];
-    history.apply('moveNode', { id, newParentId: targetId, index: target.children.length });
-    if (target.collapsed) {
-      // Dropping into a collapsed node would otherwise look like the node vanished; showing the
-      // result is worth the second undo step.
-      history.apply('toggleCollapsed', { id: targetId });
-      announce(`Moved ${textOf(id)} into ${target.text} and expanded it`);
-    } else {
-      announce(`Moved ${textOf(id)} into ${target.text}`);
-    }
+    const target = history.current().nodes[targetId];
+    const opened = target.collapsed;
+    const text = textOf(id);
+    history.applyBatch(dropSteps(history.current(), id, targetId), { name: 'moveNode' });
+    announce(
+      opened
+        ? `Moved ${text} into ${target.text} and expanded it`
+        : `Moved ${text} into ${target.text}`
+    );
   }
 
   /** Everything a drag needs to remember between its start and its end. */
@@ -618,7 +675,7 @@ export function mountCanvasPane(host, options = {}) {
       );
       toggle.setAttribute('aria-expanded', node.collapsed ? 'false' : 'true');
       nodeCleanups.push(
-        attachInteractiveHandler(
+        attachAccessibleHandler(
           toggle,
           `Mind map collapse ${box.id}`,
           () => toggleCollapse(box.id),
@@ -631,7 +688,9 @@ export function mountCanvasPane(host, options = {}) {
     }
 
     // Selection is bound before the drag behaviour on purpose: d3-drag stops immediate propagation
-    // once it takes a mousedown, so a handler registered after it would never run.
+    // once it takes a mousedown, so a handler registered after it would never run. This is the
+    // pointer half only: an SVG `<g>` cannot take focus, so the keyboard reaches these nodes
+    // through the outline tree, which is the canonical editor (ADR 0001).
     nodeCleanups.push(
       attachInteractiveHandler(
         group,
@@ -756,7 +815,7 @@ export function mountCanvasPane(host, options = {}) {
     button.className = 'mm-canvas__toolbarButton';
     button.textContent = label;
     toolbar.appendChild(button);
-    return attachInteractiveHandler(button, `Mind map ${label}`, run);
+    return attachAccessibleHandler(button, `Mind map ${label}`, run);
   });
 
   const unsubscribeHistory = history.subscribe(() => render());
@@ -785,9 +844,7 @@ export function mountCanvasPane(host, options = {}) {
       root.remove();
     },
     fitToView,
-    zoomTo(id) {
-      centreOn(id, true);
-    },
+    zoomTo,
     getSvgElement() {
       return svg;
     },

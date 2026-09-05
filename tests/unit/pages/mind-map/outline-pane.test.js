@@ -71,6 +71,32 @@ function press(key, init = {}) {
 
 const editor = () => host.querySelector('.assist-mm-row__edit');
 
+/**
+ * Reach a row the way a student does with a pointer.
+ *
+ * A bare `.focus()` is how focus arrives from a Tab, and Tab-to-indent is deliberately not armed
+ * by that — see "Tab out of the tree" below. Pressing the row is the pointer route in, and leaves
+ * the tree in the state the arrow keys would.
+ *
+ * @param {string} id
+ */
+function focusRow(id) {
+  item(id)
+    .querySelector('.assist-mm-row')
+    .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+}
+
+/**
+ * @param {string} key
+ * @param {Object} [init]
+ * @returns {KeyboardEvent} the event, so a test can read whether the pane claimed it.
+ */
+function pressAndRead(key, init = {}) {
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+  document.activeElement.dispatchEvent(event);
+  return event;
+}
+
 afterEach(() => {
   if (pane) {
     pane.destroy();
@@ -189,6 +215,45 @@ describe('moving about', () => {
   });
 });
 
+/**
+ * Tab means "indent this node" inside the tree and "leave" everywhere else, and the tree has to
+ * tell the two apart. Escape parks focus on the hint after the tree; Shift+Tab from there passes
+ * back through the roving row on its way out, and a second Shift+Tab must carry on out rather than
+ * quietly outdent the branch the student was reading (SC 2.1.2, and no change nobody asked for).
+ */
+describe('Tab out of the tree', () => {
+  it('carries focus out instead of outdenting after Escape and back', () => {
+    mount();
+    item('evidence').focus();
+    press('Escape');
+    expect(document.activeElement).toBe(host.querySelector('.assist-mm-outline__hint'));
+
+    // Shift+Tab from the hint puts focus back on the roving row — the browser's own move.
+    item('evidence').focus();
+    const before = history.current();
+    const event = pressAndRead('Tab', { shiftKey: true });
+
+    expect(history.current()).toBe(before);
+    expect(rows()).toEqual(['root', 'intro', 'arg', 'point', 'evidence', 'conc']);
+    // Not claimed, so focus goes where it would have gone.
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('indents again as soon as the student moves inside the tree', () => {
+    mount();
+    item('evidence').focus();
+    press('Escape');
+    item('evidence').focus();
+    pressAndRead('Tab', { shiftKey: true });
+
+    press('ArrowUp');
+    const event = pressAndRead('Tab', { shiftKey: true });
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(item('point').getAttribute('aria-level')).toBe('2');
+  });
+});
+
 describe('structural editing', () => {
   it('adds a sibling below on Enter and starts editing it', () => {
     mount();
@@ -222,7 +287,7 @@ describe('structural editing', () => {
 
   it('indents on Tab and says where the node went', () => {
     mount();
-    item('arg').focus();
+    focusRow('arg');
 
     press('Tab');
 
@@ -232,7 +297,7 @@ describe('structural editing', () => {
 
   it('outdents on Shift+Tab', () => {
     mount();
-    item('point').focus();
+    focusRow('point');
 
     press('Tab', { shiftKey: true });
 
@@ -371,6 +436,44 @@ describe('inline text editing', () => {
     expect(editor().value).toBe('Open');
     expect(editor().selectionStart).toBe(2);
     expect(document.activeElement).toBe(editor());
+  });
+});
+
+describe('an edit that goes out of view', () => {
+  it('is dropped when an ancestor collapses over it', () => {
+    mount();
+    item('point').focus();
+    press('F2');
+    expect(editor()).not.toBeNull();
+
+    // Collapsing 'arg' from the canvas or the inspector hides the row being typed into.
+    history.apply('toggleCollapsed', { id: 'arg' });
+
+    expect(editor()).toBeNull();
+    expect(rows()).toEqual(['root', 'intro', 'arg', 'conc']);
+  });
+});
+
+describe('the question mark', () => {
+  it('is left to the page, so ? opens Help rather than renaming the node', () => {
+    mount();
+    item('arg').focus();
+
+    const event = pressAndRead('?');
+
+    expect(editor()).toBeNull();
+    expect(history.current().nodes.arg.text).toBe('Argument one');
+    // Not claimed and not stopped, so the page's own ? handler still sees it.
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('still starts an edit from any other printable character', () => {
+    mount();
+    item('arg').focus();
+
+    press('x');
+
+    expect(editor().value).toBe('x');
   });
 });
 

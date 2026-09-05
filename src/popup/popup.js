@@ -36,7 +36,7 @@ import { createControlFinder, mountFlat } from './flat/flat-mount.js';
 import { THEMES, THEME_LABELS, loadAndApplyTheme, setThemePreference } from './theme.js';
 import { createHeaderMenu } from './header-menu.js';
 import { attachAccessibleHandler } from '../utils/event-handlers.js';
-import { INBOX_ID, TARGET_KEY } from '../features/mindMap/mindmap-keys.js';
+import { INBOX_ID, TARGET_KEY, writeTargetId } from '../features/mindMap/mindmap-keys.js';
 import { showInfoTray } from '../utils/action-tray.js';
 import { exportSettings, importSettingsFromFile } from '../utils/settings-portability.js';
 import { StorageManager } from '../utils/storage-manager.js';
@@ -6544,9 +6544,10 @@ class PopupController {
     select.value = [...select.options].some(option => option.value === chosen) ? chosen : INBOX_ID;
 
     // A select binds `change` directly: the shared handler's preventDefault on mousedown would
-    // stop the list opening at all.
+    // stop the list opening at all. The write goes through mindmap-keys.js so the popup and the
+    // service worker cannot drift about where the choice is stored.
     select.addEventListener('change', e => {
-      chrome.storage.local.set({ [TARGET_KEY]: e.target.value });
+      writeTargetId(e.target.value);
     });
   }
 

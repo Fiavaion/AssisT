@@ -3,12 +3,15 @@
  *
  * The outline is the canonical editor (ADR 0001), which means the keys are the interface rather
  * than a shortcut to it. A student who cannot find out what Tab does on a tree row is locked out of
- * half the product, so the list is one keystroke away from anywhere on the page — and the Help
- * button that opens it sits in the page header, where every other AssisT page keeps its help
- * (WCAG 2.2 SC 3.2.6).
+ * half the product, so the list is one keystroke away from anywhere on the page.
+ *
+ * The Help button that opens it is the last control in the page header. No other AssisT page offers
+ * a help control yet, so this page sets the placement rather than following one: any page that adds
+ * help later puts it in the same slot, because SC 3.2.6 (Consistent Help) is about help being in the
+ * same relative order everywhere it appears, not about it appearing everywhere.
  */
 
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 /**
  * Every key the page binds, grouped the way a student would look for them.
@@ -22,6 +25,9 @@ export const SHORTCUT_GROUPS = Object.freeze([
       { key: 'Ctrl+Y or Ctrl+Shift+Z', does: 'Redo' },
       { key: 'Ctrl+S', does: 'Save now' },
       { key: 'Ctrl+F', does: 'Search this map' },
+      { key: 'Enter in the search box', does: 'Go to the next match' },
+      { key: 'Shift+Enter in the search box', does: 'Go to the previous match' },
+      { key: 'Alt+R', does: 'Read the map aloud, and pause or carry on' },
       { key: '?', does: 'Open this list' },
     ],
   },
@@ -110,7 +116,7 @@ export function mountShortcutsDialog(host) {
 
   let opener = null;
 
-  const cleanupClose = attachInteractiveHandler(closeButton, 'Shortcuts close', () =>
+  const cleanupClose = attachAccessibleHandler(closeButton, 'Shortcuts close', () =>
     dialog.close()
   );
 

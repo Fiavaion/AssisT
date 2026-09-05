@@ -1,0 +1,64 @@
+/*
+ * Read aloud: two toolbar buttons.
+ *
+ * Light-only fallbacks live on the root element; the page overrides them through the `--mm-*`
+ * bridge in mindmap.css. The play state is carried by the button's own label ("Read aloud",
+ * "Pause", "Resume") rather than by an icon or a colour, so it survives high contrast mode and a
+ * screen reader alike (SC 1.4.1).
+ */
+
+.mm-read {
+  --mm-read-surface: #ffffff;
+  --mm-read-ink: #1a1a1a;
+  --mm-read-muted: #4a4a4a;
+  --mm-read-line: #5a5a5a;
+  --mm-read-focus: #0b68d3;
+  --mm-read-hover: #eef3fb;
+
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  font-size: 14px;
+}
+
+.mm-read button {
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 1px solid var(--mm-read-line);
+  border-radius: 6px;
+  background: var(--mm-read-surface);
+  color: var(--mm-read-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.mm-read button:hover:not(:disabled) {
+  background: var(--mm-read-hover);
+  border-color: var(--mm-read-focus);
+}
+
+.mm-read button:disabled {
+  border-style: dashed;
+  color: var(--mm-read-muted);
+  cursor: not-allowed;
+}
+
+.mm-read :focus-visible {
+  outline: 3px solid var(--mm-read-focus);
+  outline-offset: -1px;
+}
+
+@media (forced-colors: active) {
+  .mm-read button {
+    border: 1px solid CanvasText;
+  }
+
+  .mm-read button:disabled {
+    color: GrayText;
+  }
+}

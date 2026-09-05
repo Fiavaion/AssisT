@@ -1,0 +1,231 @@
+/**
+ * @jest-environment jsdom
+ *
+ * Study mode.
+ *
+ * The point of this module is that it needs no AI at all: a tree of nodes with children already
+ * IS a deck of recall questions, and reading one out of the map is arithmetic, not generation. So
+ * the queue is graded for being deterministic, the grading for being the student's own judgement
+ * rather than a string comparison, and the whole thing for being reachable from the keyboard with
+ * focus landing somewhere sensible at every step.
+ */
+
+import { mountStudyMode } from '../../../../src/pages/mind-map/study-mode.js';
+import { SOURCE_TYPES } from '../../../../src/features/flashcards/card-model.js';
+import { createSelectionStub, activate, makeHistory } from './pane-fixtures.js';
+
+describe('study mode', () => {
+  let host;
+  let history;
+  let selection;
+  let announce;
+  let saveFlashcard;
+  let study;
+
+  const find = selector => host.querySelector(selector);
+  const action = name => host.querySelector(`[data-action="${name}"]`);
+  const question = () => find('.mm-study__question').textContent;
+  const enter = () => activate(action('study'));
+
+  const mount = () => {
+    study = mountStudyMode(host, { history, selection, announce, saveFlashcard });
+  };
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory();
+    selection = createSelectionStub();
+    announce = jest.fn();
+    saveFlashcard = jest.fn().mockResolvedValue({ saved: true });
+    mount();
+  });
+
+  afterEach(() => {
+    study?.destroy();
+    host.remove();
+  });
+
+  describe('entering and leaving', () => {
+    it('offers a button and hides the panel until it is pressed', () => {
+      expect(action('study')).not.toBe(null);
+      expect(find('.mm-study__panel').hidden).toBe(true);
+    });
+
+    it('says whether it is open, so the page can hold Alt+R back while it is', () => {
+      expect(study.isOpen()).toBe(false);
+      enter();
+      expect(study.isOpen()).toBe(true);
+      find('.mm-study__panel').dispatchEvent(
+        new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      );
+      expect(study.isOpen()).toBe(false);
+    });
+
+    it('names itself as a region so a screen reader can jump to it', () => {
+      enter();
+      const panel = find('.mm-study__panel');
+      expect(panel.hidden).toBe(false);
+      expect(panel.getAttribute('role')).toBe('region');
+      expect(panel.getAttribute('aria-label')).toBe('Study mode');
+    });
+
+    it('leaves on Escape, and puts focus back on the button that opened it', () => {
+      enter();
+      find('.mm-study__panel').dispatchEvent(
+        new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      );
+      expect(find('.mm-study__panel').hidden).toBe(true);
+      expect(document.activeElement).toBe(action('study'));
+    });
+
+    it('leaves from its own button too', () => {
+      enter();
+      activate(action('leave'));
+      expect(find('.mm-study__panel').hidden).toBe(true);
+    });
+
+    it('says so and stays shut when there is nothing to practise', () => {
+      selection.set('ev', { source: 'outline' });
+      enter();
+      expect(find('.mm-study__panel').hidden).toBe(true);
+      expect(announce).toHaveBeenCalledWith(expect.stringMatching(/nothing to practise/i));
+    });
+  });
+
+  describe('the deterministic queue', () => {
+    it('asks what comes under every node that has children, in outline order', () => {
+      enter();
+      expect(question()).toBe('What comes under "Essay plan"?');
+      expect(find('.mm-study__progress').textContent).toBe('Question 1 of 2');
+
+      activate(action('reveal'));
+      activate(action('got'));
+      expect(question()).toBe('What comes under "Argument"?');
+    });
+
+    it('walks only the selected branch when one is selected', () => {
+      selection.set('arg', { source: 'outline' });
+      enter();
+      expect(question()).toBe('What comes under "Argument"?');
+      expect(find('.mm-study__progress').textContent).toBe('Question 1 of 1');
+    });
+
+    it('hides the children until Reveal, then shows them', () => {
+      selection.set('arg', { source: 'outline' });
+      enter();
+      expect(find('.mm-study__answerText')).toBe(null);
+
+      activate(action('reveal'));
+      expect(find('.mm-study__answerText').textContent).toBe('Evidence, Counterpoint');
+    });
+
+    it('never grades what the student typed — they grade themselves', () => {
+      selection.set('arg', { source: 'outline' });
+      enter();
+      find('.mm-study__answer').value = 'complete nonsense';
+      activate(action('reveal'));
+      activate(action('got'));
+      expect(find('.mm-study__summary').textContent).toContain('1 of 1 recalled');
+    });
+  });
+
+  describe('scoring', () => {
+    beforeEach(() => {
+      enter();
+      activate(action('reveal'));
+      activate(action('got'));
+      activate(action('reveal'));
+      activate(action('missed'));
+    });
+
+    it('sums the self-grades at the end', () => {
+      expect(find('.mm-study__summary').textContent).toContain('1 of 2 recalled');
+    });
+
+    it('lists what was missed and offers a flashcard for it', async () => {
+      const missed = [...host.querySelectorAll('.mm-study__missed')];
+      expect(missed.length).toBe(1);
+      expect(missed[0].textContent).toContain('What comes under "Argument"?');
+
+      activate(missed[0].querySelector('button'));
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(saveFlashcard).toHaveBeenCalledTimes(1);
+      const card = saveFlashcard.mock.calls[0][0];
+      expect(card.front).toBe('What comes under "Argument"?');
+      expect(card.back).toBe('Evidence, Counterpoint');
+      expect(card.sourceType).toBe(SOURCE_TYPES.MINDMAP);
+      expect(card.sourceRef).toEqual({ mapId: 'm1', nodeId: 'arg' });
+      expect(card.tags).toEqual(['mind map']);
+      expect(card.id).toEqual(expect.any(String));
+    });
+
+    it('does not offer the same card twice', async () => {
+      const button = host.querySelector('.mm-study__missed button');
+      activate(button);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(button.disabled).toBe(true);
+      expect(announce).toHaveBeenCalledWith(expect.stringMatching(/flashcard/i));
+    });
+
+    it('says why when the card could not be saved', async () => {
+      saveFlashcard.mockResolvedValue({ saved: false, reason: 'card limit reached (500)' });
+      activate(host.querySelector('.mm-study__missed button'));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(announce).toHaveBeenCalledWith(expect.stringContaining('card limit reached'));
+    });
+  });
+
+  describe('questions from the AI panel', () => {
+    it('uses them as the queue instead of the "what comes under" form', () => {
+      study.startWithQuestions([
+        { question: 'Why does the counter-argument matter?', answer: 'It tests the claim.' },
+        { question: 'Name one source.', answer: 'The 2019 review.' },
+      ]);
+
+      expect(find('.mm-study__panel').hidden).toBe(false);
+      expect(question()).toBe('Why does the counter-argument matter?');
+      activate(action('reveal'));
+      expect(find('.mm-study__answerText').textContent).toBe('It tests the claim.');
+    });
+
+    it('offers a flashcard for a missed AI question with no node behind it', async () => {
+      study.startWithQuestions([{ question: 'Why?', answer: 'Because.' }]);
+      activate(action('reveal'));
+      activate(action('missed'));
+      activate(host.querySelector('.mm-study__missed button'));
+      await Promise.resolve();
+      await Promise.resolve();
+
+      const card = saveFlashcard.mock.calls[0][0];
+      expect(card.front).toBe('Why?');
+      expect(card.sourceRef).toEqual({ mapId: 'm1', nodeId: null });
+    });
+  });
+
+  describe('the keyboard', () => {
+    it('moves focus to the action each step is waiting for', () => {
+      selection.set('arg', { source: 'outline' });
+      enter();
+      expect(document.activeElement).toBe(action('reveal'));
+
+      activate(action('reveal'));
+      expect(document.activeElement).toBe(action('got'));
+
+      activate(action('got'));
+      expect(find('.mm-study__summary').getAttribute('tabindex')).toBe('-1');
+      expect(document.activeElement).toBe(find('.mm-study__summary'));
+    });
+
+    it('selects the node being practised so the map follows along', () => {
+      const seen = [];
+      selection.subscribe((id, meta) => seen.push([id, meta.source]));
+      enter();
+      expect(seen[0]).toEqual(['m1-root', 'program']);
+    });
+  });
+});

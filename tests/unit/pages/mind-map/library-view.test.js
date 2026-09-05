@@ -68,9 +68,25 @@ const card = id => host.querySelector(`.assist-mm-card[data-id="${id}"]`);
 /** @returns {string[]} the map ids on screen, in order */
 const listed = () => [...host.querySelectorAll('.assist-mm-card')].map(el => el.dataset.id);
 
-/** @param {HTMLElement} element */
+/** @param {HTMLElement} element - pressed the way a pointer presses it */
 function activate(element) {
   element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+}
+
+/**
+ * Activate a control the way a keyboard student does: Enter on the focused element.
+ *
+ * `element.click()` proves nothing here. The shared event helper binds `mousedown` and `keydown`,
+ * never `click`, so a dispatched click would run no handler at all — and a control only a pointer
+ * can reach is the defect this covers (SC 2.1.1).
+ *
+ * @param {HTMLElement} element
+ */
+function pressEnter(element) {
+  element.focus();
+  element.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+  );
 }
 
 const dialogNamed = name => host.querySelector(`dialog[data-dialog="${name}"]`);
@@ -124,6 +140,64 @@ describe('the list', () => {
 
     expect(options.onOpen).toHaveBeenCalledWith('lecture');
   });
+
+  it('opens a map from the keyboard, not only from a pointer (SC 2.1.1)', async () => {
+    await mount();
+
+    pressEnter(card('lecture').querySelector('[data-action="open"]'));
+
+    expect(options.onOpen).toHaveBeenCalledWith('lecture');
+  });
+
+  it('carries the hooks the browser suite selects it by', async () => {
+    await mount();
+
+    expect(card('essay').dataset.testid).toBe('map-card');
+    expect(card('essay').querySelector('.assist-mm-card__title').dataset.testid).toBe(
+      'map-card-title'
+    );
+    expect(card('essay').querySelector('.assist-mm-card__meta').dataset.testid).toBe(
+      'map-card-meta'
+    );
+    expect(host.querySelector('.assist-mm-library__file').dataset.testid).toBe(
+      'library-import-file'
+    );
+  });
+
+  it('names its empty state for the browser suite as well as for the student', async () => {
+    await mount({ listMaps: jest.fn().mockResolvedValue([]) });
+
+    expect(host.querySelector('.assist-mm-library__empty').dataset.testid).toBe('library-empty');
+  });
+});
+
+describe('keeping up with the database', () => {
+  it('redraws when a map is written somewhere else', async () => {
+    let fire;
+    const unsubscribe = jest.fn();
+    const subscribeMapsChanged = jest.fn(listener => {
+      fire = listener;
+      return unsubscribe;
+    });
+    await mount({ subscribeMapsChanged });
+    expect(options.listMaps).toHaveBeenCalledTimes(1);
+
+    options.listMaps.mockResolvedValue([SUMMARIES[1]]);
+    fire({ mapId: 'essay', updatedAt: 1 });
+    await flush();
+
+    expect(listed()).toEqual(['lecture']);
+  });
+
+  it('stops listening when the view goes away', async () => {
+    const unsubscribe = jest.fn();
+    await mount({ subscribeMapsChanged: jest.fn(() => unsubscribe) });
+
+    view.destroy();
+    view = null;
+
+    expect(unsubscribe).toHaveBeenCalled();
+  });
 });
 
 describe('search', () => {
@@ -136,6 +210,32 @@ describe('search', () => {
 
     expect(listed()).toEqual(['lecture']);
     expect(options.listMaps).toHaveBeenCalledTimes(1);
+  });
+
+  // The debounce is the only timer in this view, so the clock is only driven where it matters.
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('announces the count once the typing stops, not once per keystroke', async () => {
+    await mount();
+    jest.useFakeTimers();
+    const search = host.querySelector('.assist-mm-library__search');
+    const count = host.querySelector('[role="status"]');
+    count.textContent = '';
+
+    for (const value of ['l', 'le', 'lec', 'lect']) {
+      search.value = value;
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    // The list itself keeps up with the typing; only the spoken count waits.
+    expect(listed()).toEqual(['lecture']);
+    expect(count.textContent).toBe('');
+
+    jest.advanceTimersByTime(250);
+
+    expect(count.textContent).toBe('1 of 2 maps');
   });
 
   it('says when a search matches nothing', async () => {

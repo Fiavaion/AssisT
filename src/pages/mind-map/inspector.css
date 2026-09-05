@@ -172,6 +172,24 @@
   color: var(--mm-inspector-focus);
 }
 
+/*
+ * The citation row: the picker, a Clear button and the in-text form of whatever is linked. The
+ * reference is text rather than an icon or a colour, so a student can read what they linked to
+ * without opening the citation library (SC 1.4.1).
+ */
+.mm-inspector__citationRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.mm-inspector__citationRef {
+  margin: 0;
+  color: var(--mm-inspector-ink);
+  font-style: italic;
+}
+
 .mm-inspector :focus-visible {
   outline: 3px solid var(--mm-inspector-focus);
   outline-offset: 2px;

@@ -1,0 +1,310 @@
+/**
+ * @jest-environment jsdom
+ *
+ * Read aloud.
+ *
+ * A mind map is the one document where the shape carries as much as the words, so what is graded
+ * here is that the branch is read in outline order and that each node is announced with how many
+ * sub-points hang off it — and that the node being spoken is selected, so the outline and the
+ * canvas both follow along. The student's own TTS settings are the other half: a voice they cannot
+ * bear at a speed they cannot follow is not a reading aid.
+ */
+
+import { mountReadAloud } from '../../../../src/pages/mind-map/read-aloud.js';
+import { createSelectionStub, activate, makeHistory } from './pane-fixtures.js';
+
+/** Let the mount's settings read settle. */
+const settle = async () => {
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+};
+
+/** A speech engine the test drives: nothing is spoken until the previous utterance is ended. */
+function fakeSynth(voices = []) {
+  const listeners = new Map();
+  return {
+    spoken: [],
+    cancelled: 0,
+    paused: false,
+    resumed: 0,
+    voices,
+    getVoices() {
+      return this.voices;
+    },
+    speak(utterance) {
+      this.spoken.push(utterance);
+    },
+    cancel() {
+      this.cancelled += 1;
+    },
+    pause() {
+      this.paused = true;
+    },
+    resume() {
+      this.paused = false;
+      this.resumed += 1;
+    },
+    addEventListener(type, handler) {
+      listeners.set(type, [...(listeners.get(type) || []), handler]);
+    },
+    removeEventListener(type, handler) {
+      listeners.set(type, (listeners.get(type) || []).filter(entry => entry !== handler));
+    },
+    /** Fire `voiceschanged` with a voice list the engine only learned about late. */
+    loadVoices(list) {
+      this.voices = list;
+      for (const handler of listeners.get('voiceschanged') || []) {
+        handler();
+      }
+    },
+  };
+}
+
+const SETTINGS = {
+  tts: { voice: 'Test Voice', rate: 1.4, pitch: 0.8, volume: 0.6 },
+  mindMap: { readAloud: true },
+};
+
+describe('read aloud', () => {
+  let host;
+  let history;
+  let selection;
+  let announce;
+  let reader;
+  let synth;
+  let realSynth;
+  let realUtterance;
+
+  const find = selector => host.querySelector(selector);
+  const toggle = () => find('.mm-read__toggle');
+  const spokenText = () => synth.spoken.map(utterance => utterance.text);
+
+  /** End the utterance the engine is holding, the way the browser does when it finishes. */
+  const finishOne = () => {
+    const utterance = synth.spoken[synth.spoken.length - 1];
+    utterance.onend();
+  };
+
+  const mount = async (settings = SETTINGS) => {
+    reader = mountReadAloud(host, {
+      history,
+      selection,
+      announce,
+      getSettings: () => Promise.resolve(settings),
+    });
+    await settle();
+  };
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory();
+    selection = createSelectionStub();
+    announce = jest.fn();
+    synth = fakeSynth([{ name: 'Test Voice' }, { name: 'Other Voice' }]);
+    realSynth = window.speechSynthesis;
+    realUtterance = window.SpeechSynthesisUtterance;
+    Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
+    window.SpeechSynthesisUtterance = class {
+      constructor(text) {
+        this.text = text;
+        this.onend = null;
+        this.onerror = null;
+      }
+    };
+  });
+
+  afterEach(() => {
+    reader?.destroy();
+    host.remove();
+    Object.defineProperty(window, 'speechSynthesis', { value: realSynth, configurable: true });
+    window.SpeechSynthesisUtterance = realUtterance;
+  });
+
+  it('does not appear when the student has turned reading aloud off', async () => {
+    await mount({ tts: {}, mindMap: { readAloud: false } });
+    expect(find('.mm-read')).toBe(null);
+  });
+
+  it('appears when the setting is absent, because reading aloud is on by default', async () => {
+    await mount({});
+    expect(toggle()).not.toBe(null);
+  });
+
+  it('reads the selected branch depth first, naming the sub-points of each node', async () => {
+    selection.set('arg', { source: 'outline' });
+    await mount();
+    activate(toggle());
+
+    expect(spokenText()).toEqual(['Argument. 2 sub-points: Evidence, Counterpoint.']);
+    finishOne();
+    expect(spokenText()[1]).toBe('Evidence.');
+    finishOne();
+    expect(spokenText()[2]).toBe('Counterpoint.');
+    finishOne();
+    expect(synth.spoken.length).toBe(3);
+    expect(announce).toHaveBeenCalledWith('Finished reading.');
+  });
+
+  it('reads the whole map from the root when nothing is selected', async () => {
+    await mount();
+    activate(toggle());
+    expect(spokenText()[0]).toBe('Essay plan. 2 sub-points: Argument, Sources.');
+  });
+
+  it('selects the node it is reading so both panes follow it', async () => {
+    selection.set('arg', { source: 'outline' });
+    await mount();
+    const seen = [];
+    selection.subscribe((id, meta) => seen.push([id, meta.source]));
+
+    activate(toggle());
+    finishOne();
+    expect(seen).toContainEqual(['ev', 'program']);
+  });
+
+  it('speaks with the voice, rate, pitch and volume the student stored', async () => {
+    await mount();
+    activate(toggle());
+    const utterance = synth.spoken[0];
+    expect(utterance.voice).toEqual({ name: 'Test Voice' });
+    expect(utterance.rate).toBe(1.4);
+    expect(utterance.pitch).toBe(0.8);
+    expect(utterance.volume).toBe(0.6);
+  });
+
+  it('waits for the engine to publish its voices before resolving one', async () => {
+    synth = fakeSynth([]);
+    Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
+    reader = mountReadAloud(host, {
+      history,
+      selection,
+      announce,
+      getSettings: () => Promise.resolve(SETTINGS),
+    });
+    await settle();
+
+    synth.loadVoices([{ name: 'Test Voice' }]);
+    await settle();
+
+    activate(toggle());
+    expect(synth.spoken[0].voice).toEqual({ name: 'Test Voice' });
+  });
+
+  it('falls back to the engine default when the stored voice is gone', async () => {
+    await mount({ tts: { voice: 'A Voice Nobody Has' } });
+    activate(toggle());
+    expect(synth.spoken[0].voice).toBe(null);
+  });
+
+  it('pauses and resumes from the same button, saying which it will do next', async () => {
+    await mount();
+    expect(toggle().textContent).toBe('Read aloud');
+
+    activate(toggle());
+    expect(toggle().textContent).toBe('Pause');
+
+    activate(toggle());
+    expect(synth.paused).toBe(true);
+    expect(toggle().textContent).toBe('Resume');
+
+    activate(toggle());
+    expect(synth.resumed).toBe(1);
+    expect(toggle().textContent).toBe('Pause');
+  });
+
+  it('stops, and will not carry on with the utterance that was in flight', async () => {
+    await mount();
+    activate(toggle());
+    const held = synth.spoken[0];
+
+    activate(find('.mm-read__stop'));
+    expect(synth.cancelled).toBe(1);
+    expect(toggle().textContent).toBe('Read aloud');
+
+    held.onend();
+    expect(synth.spoken.length).toBe(1);
+  });
+
+  it('disables Stop until there is something to stop', async () => {
+    await mount();
+    expect(find('.mm-read__stop').disabled).toBe(true);
+    activate(toggle());
+    expect(find('.mm-read__stop').disabled).toBe(false);
+  });
+
+  it('toggles from Alt+R', async () => {
+    await mount();
+    const altR = () =>
+      document.dispatchEvent(
+        new window.KeyboardEvent('keydown', { key: 'r', altKey: true, bubbles: true })
+      );
+
+    altR();
+    expect(synth.spoken.length).toBe(1);
+    altR();
+    expect(synth.paused).toBe(true);
+  });
+
+  it('leaves Alt+R alone while another panel has the screen', async () => {
+    let blocked = true;
+    reader = mountReadAloud(host, {
+      history,
+      selection,
+      announce,
+      getSettings: () => Promise.resolve(SETTINGS),
+      isBlocked: () => blocked,
+    });
+    await settle();
+    const altR = () =>
+      document.dispatchEvent(
+        new window.KeyboardEvent('keydown', { key: 'r', altKey: true, bubbles: true })
+      );
+
+    altR();
+    expect(synth.spoken).toHaveLength(0);
+
+    blocked = false;
+    altR();
+    expect(synth.spoken).toHaveLength(1);
+  });
+
+  it('leaves Alt+R alone when the student has turned reading aloud off', async () => {
+    await mount({ tts: {}, mindMap: { readAloud: false } });
+
+    document.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'r', altKey: true, bubbles: true })
+    );
+
+    expect(synth.spoken).toHaveLength(0);
+  });
+
+  it('stops speaking on destroy and lets Alt+R go', async () => {
+    await mount();
+    activate(toggle());
+    reader.destroy();
+    reader = null;
+    expect(synth.cancelled).toBe(1);
+
+    document.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'r', altKey: true, bubbles: true })
+    );
+    expect(synth.spoken.length).toBe(1);
+  });
+
+  it('stops speaking when the page is unloaded', async () => {
+    await mount();
+    activate(toggle());
+    window.dispatchEvent(new window.Event('beforeunload'));
+    expect(synth.cancelled).toBe(1);
+  });
+
+  it('says so when the engine fails rather than sitting silent', async () => {
+    await mount();
+    activate(toggle());
+    synth.spoken[0].onerror({ error: 'synthesis-failed' });
+    expect(announce).toHaveBeenCalledWith(expect.stringMatching(/could not read/i));
+    expect(toggle().textContent).toBe('Read aloud');
+  });
+});

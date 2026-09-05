@@ -12,7 +12,7 @@
 import Dexie from 'dexie';
 import { MindMapError, createMap, validateMap } from './core/map-model.js';
 import { addChild, nodeCount } from './core/map-ops.js';
-import { INBOX_ID, TARGET_KEY } from './mindmap-keys.js';
+import { INBOX_ID, TARGET_KEY, readTargetId, writeTargetId } from './mindmap-keys.js';
 
 const DB_NAME = 'AssistMindMaps';
 
@@ -209,8 +209,7 @@ export async function getInbox({ now = Date.now } = {}) {
  * @returns {Promise<Object>}
  */
 export async function getTargetMap({ now = Date.now } = {}) {
-  const stored = await chrome.storage.local.get(TARGET_KEY);
-  const targetId = stored?.[TARGET_KEY];
+  const targetId = await readTargetId();
   if (targetId) {
     const target = await getMap(targetId);
     if (target) {
@@ -222,9 +221,13 @@ export async function getTargetMap({ now = Date.now } = {}) {
 
 /**
  * Remember which map captures land in.
+ *
+ * The write itself belongs to mindmap-keys.js, which the popup can import without dragging Dexie
+ * into its bundle; this is the storage module's door onto the same one line.
+ *
  * @param {string} id
  * @returns {Promise<void>}
  */
 export async function setTargetMap(id) {
-  await chrome.storage.local.set({ [TARGET_KEY]: id });
+  await writeTargetId(id);
 }

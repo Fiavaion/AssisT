@@ -74,6 +74,16 @@ it('closes from its own button', () => {
   expect(element().open).toBe(false);
 });
 
+it('closes from the keyboard, which is the only way half its readers can reach it', () => {
+  dialog.open();
+  const close = element().querySelector('[data-action="close"]');
+
+  close.focus();
+  close.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+
+  expect(element().open).toBe(false);
+});
+
 it('is titled, so a screen reader names the window', () => {
   const labelledBy = element().getAttribute('aria-labelledby');
 

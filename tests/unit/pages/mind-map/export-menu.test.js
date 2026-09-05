@@ -10,7 +10,7 @@
 
 import { toMarkdown } from '../../../../src/features/mindMap/core/serialisers/markdown.js';
 import { mountExportMenu, parseImport, slugify } from '../../../../src/pages/mind-map/export-menu.js';
-import { makeHistory, makeMap, mouse, press } from './pane-fixtures.js';
+import { activate, makeHistory, makeMap, mouse, press } from './pane-fixtures.js';
 
 /** Blobs remember what they were built from, so a test can read the bytes that would be saved. */
 class RecordingBlob extends window.Blob {
@@ -28,6 +28,7 @@ describe('export menu', () => {
   let announce;
   let onImport;
   let downloads;
+  let notify;
   let originalBlob;
   let clickSpy;
   let menu;
@@ -53,10 +54,12 @@ describe('export menu', () => {
     document.body.appendChild(host);
     history = makeHistory();
     announce = jest.fn();
+    notify = jest.fn();
     onImport = jest.fn();
     menu = mountExportMenu(host, {
       history,
       announce,
+      notify,
       onImport,
       getSvgElement: () => ({ dataset: { layoutMode: 'map' } })
     });
@@ -95,6 +98,21 @@ describe('export menu', () => {
         'Copy as Markdown',
         'Import a file…'
       ]);
+    });
+
+    it('answers the keyboard, not only the pointer (SC 2.1.1)', () => {
+      activate(button());
+      expect(panel().hidden).toBe(false);
+
+      activate(item('Markdown (.md)'));
+
+      expect(panel().hidden).toBe(true);
+      expect(lastDownload().filename).toBe('essay-plan.md');
+    });
+
+    it('carries the hooks the browser suite selects it by', () => {
+      expect(button().dataset.testid).toBe('export-button');
+      expect(host.querySelector('input[type="file"]').dataset.testid).toBe('export-file');
     });
 
     it('opens onto the first item', () => {
@@ -226,6 +244,42 @@ describe('export menu', () => {
       expect(announce).toHaveBeenCalledWith(
         'This browser could not draw the picture, so try the SVG export instead.'
       );
+      // A live region alone reaches a screen reader and nobody else; the same words go on screen.
+      expect(notify).toHaveBeenCalledWith(
+        'This browser could not draw the picture, so try the SVG export instead.',
+        'error'
+      );
+      getContext.mockRestore();
+    });
+
+    it('shows the reason a picture could not be drawn, as well as saying it', async () => {
+      const context = { fillStyle: '', fillRect: jest.fn(), drawImage: jest.fn() };
+      const getContext = jest
+        .spyOn(window.HTMLCanvasElement.prototype, 'getContext')
+        .mockReturnValue(context);
+      const OriginalImage = window.Image;
+      window.Image = class FailingImage {
+        set src(value) {
+          this.source = value;
+          Promise.resolve().then(() => this.onerror());
+        }
+      };
+      global.Image = window.Image;
+
+      press(button());
+      press(item('PNG (.png)'));
+      await flush();
+
+      expect(announce).toHaveBeenCalledWith(
+        'The picture could not be saved: The picture could not be drawn.'
+      );
+      expect(notify).toHaveBeenCalledWith(
+        'The picture could not be saved: The picture could not be drawn.',
+        'error'
+      );
+
+      window.Image = OriginalImage;
+      global.Image = OriginalImage;
       getContext.mockRestore();
     });
   });
@@ -241,6 +295,20 @@ describe('export menu', () => {
 
       expect(writeText).toHaveBeenCalledWith(toMarkdown(makeMap()));
       expect(announce).toHaveBeenCalledWith('Copied the map as Markdown');
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it('shows a refused clipboard rather than only announcing it', async () => {
+      Object.defineProperty(window.navigator, 'clipboard', { value: undefined, configurable: true });
+
+      press(button());
+      press(item('Copy as Markdown'));
+      await flush();
+
+      expect(notify).toHaveBeenCalledWith(
+        'This browser did not allow copying; use the Markdown download instead.',
+        'error'
+      );
     });
   });
 
@@ -275,6 +343,11 @@ describe('export menu', () => {
       await chooseFile('broken.json', '{ not json');
       expect(onImport).not.toHaveBeenCalled();
       expect(announce).toHaveBeenCalledWith(expect.stringContaining('not valid JSON'));
+    });
+
+    it('puts a damaged file on screen too, not only in the live region', async () => {
+      await chooseFile('broken.json', '{ not json');
+      expect(notify).toHaveBeenCalledWith(expect.stringContaining('not valid JSON'), 'error');
     });
   });
 });

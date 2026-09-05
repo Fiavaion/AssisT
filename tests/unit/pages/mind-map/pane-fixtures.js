@@ -65,6 +65,20 @@ export function createSelectionStub(initial = null) {
 export const mouse = (type, init = {}) =>
   new window.MouseEvent(type, { bubbles: true, cancelable: true, view: window, ...init });
 
+/**
+ * Activate a control the way a keyboard student does: Enter on the focused element.
+ *
+ * `element.click()` proves nothing here. The shared event helper binds `mousedown` and `keydown`,
+ * never `click`, so a dispatched click would run no handler at all — and a button that only a
+ * pointer can reach is the defect this helper exists to catch.
+ */
+export function activate(element) {
+  element.focus();
+  element.dispatchEvent(
+    new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+  );
+}
+
 /** Press an element the way the shared event helper listens for it. */
 export function press(element) {
   element.dispatchEvent(mouse('mousedown'));

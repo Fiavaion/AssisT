@@ -1,0 +1,317 @@
+/**
+ * Reading a map aloud.
+ *
+ * A mind map is the one document where the shape carries as much meaning as the words. Reading the
+ * node text alone would give a student a list; reading "Argument. 2 sub-points: Evidence,
+ * Counterpoint." gives them the tree. So each node is spoken with the count and the names of what
+ * hangs off it, and then each of those is spoken in turn, depth first — the same order the outline
+ * shows and the same order the Markdown export writes.
+ *
+ * The node being read is selected as it is read, with source 'program', so the outline moves its
+ * focus ring and the canvas pans to it. Following along is the point.
+ *
+ * The voice, rate, pitch and volume are the ones the student already chose for AssisT's TTS
+ * (`assist_settings.tts`). A reading aid in a voice they cannot bear at a speed they cannot follow
+ * is not an aid, and asking them to set it twice is worse.
+ *
+ * Nothing here is required to use a map, and it is skipped entirely when
+ * `assist_settings.mindMap.readAloud` is false or the browser has no speech engine.
+ *
+ * @module pages/mind-map/read-aloud
+ */
+
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+
+import './read-aloud.css';
+
+/** How long to wait for an engine that has not published its voices yet. */
+const VOICES_TIMEOUT_MS = 2000;
+
+/** What the TTS settings fall back to, matching the rest of the extension's defaults. */
+const DEFAULTS = { rate: 1, pitch: 1, volume: 1 };
+
+/** A number the speech API will accept, or the default when the stored value is nonsense. */
+const numberOr = (value, fallback) =>
+  typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+
+/**
+ * Resolve the voice list, waiting for the engine to publish it.
+ *
+ * Chrome returns an empty list on the first call and fires `voiceschanged` once the platform
+ * voices are in. The timeout is the fallback for an engine that never fires it at all, which would
+ * otherwise leave the button silently doing nothing.
+ *
+ * @param {SpeechSynthesis} synth
+ * @returns {Promise<SpeechSynthesisVoice[]>}
+ */
+function loadVoices(synth) {
+  return new Promise(resolve => {
+    const ready = synth.getVoices();
+    if (ready && ready.length > 0) {
+      resolve(ready);
+      return;
+    }
+    let timer = 0;
+    const done = () => {
+      synth.removeEventListener('voiceschanged', onChanged);
+      clearTimeout(timer);
+      resolve(synth.getVoices() || []);
+    };
+    const onChanged = () => {
+      if ((synth.getVoices() || []).length > 0) {
+        done();
+      }
+    };
+    synth.addEventListener('voiceschanged', onChanged);
+    timer = setTimeout(done, VOICES_TIMEOUT_MS);
+  });
+}
+
+/**
+ * The sentences for a branch, in outline order.
+ *
+ * @param {Object} map
+ * @param {string} rootId - the node to start from.
+ * @returns {Array<{id: string, text: string}>}
+ */
+export function readingPlan(map, rootId) {
+  const plan = [];
+  const visit = id => {
+    const node = map.nodes[id];
+    if (!node) {
+      return;
+    }
+    const label = node.text.trim() || 'Untitled node';
+    const children = node.children.map(
+      childId => map.nodes[childId].text.trim() || 'Untitled node'
+    );
+    const summary =
+      children.length === 0
+        ? ''
+        : ` ${children.length} sub-point${children.length === 1 ? '' : 's'}: ${children.join(', ')}.`;
+    plan.push({ id, text: `${label}.${summary}` });
+    for (const childId of node.children) {
+      visit(childId);
+    }
+  };
+  visit(rootId);
+  return plan;
+}
+
+/**
+ * Mount the read-aloud controls.
+ *
+ * @param {HTMLElement} host - appended to, not emptied; the toolbar holds several of these.
+ * @param {Object} options
+ * @param {Object} options.history - a `createHistory` instance.
+ * @param {Object} options.selection - the shared selection store.
+ * @param {(text: string) => void} [options.announce]
+ * @param {() => (Object|Promise<Object>)} [options.getSettings] - the stored `assist_settings`;
+ *   read once at mount, because a student changing their voice mid-sentence is not a case worth
+ *   the extra reads.
+ * @param {() => boolean} [options.isBlocked] - true while something else on the page has the
+ *   screen and the focus. Alt+R is page-wide, and a voice that starts under an open panel is a
+ *   voice whose stop button the student cannot reach. The buttons themselves are unaffected: a
+ *   student who can see them and press them meant to press them.
+ * @returns {{destroy: () => void}}
+ */
+export function mountReadAloud(host, options = {}) {
+  const {
+    history,
+    selection,
+    announce = () => {},
+    getSettings = () => ({}),
+    isBlocked = () => false,
+  } = options;
+
+  const synth = window.speechSynthesis;
+  const Utterance = window.SpeechSynthesisUtterance;
+  if (!synth || typeof Utterance !== 'function') {
+    // No speech engine: there is nothing to offer, and an inert button would only mislead.
+    return { destroy() {} };
+  }
+
+  const cleanups = [];
+
+  const root = document.createElement('div');
+  root.className = 'mm-read';
+
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'mm-read__toggle';
+  toggle.dataset.action = 'read-toggle';
+  toggle.textContent = 'Read aloud';
+
+  const stop = document.createElement('button');
+  stop.type = 'button';
+  stop.className = 'mm-read__stop';
+  stop.dataset.action = 'read-stop';
+  stop.textContent = 'Stop';
+  stop.disabled = true;
+
+  root.append(toggle, stop);
+  host.appendChild(root);
+
+  /** 'idle' | 'speaking' | 'paused' — ours, not the engine's: the flags lie across platforms. */
+  let state = 'idle';
+
+  /** Bumped whenever a reading ends, so a late `onend` from a cancelled run is ignored. */
+  let run = 0;
+
+  let plan = [];
+  let at = 0;
+  let voice = null;
+  let speech = { ...DEFAULTS };
+
+  /** Set when the settings said no, or when the pane was destroyed: nothing may speak after this. */
+  let removed = false;
+
+  function setState(next) {
+    state = next;
+    toggle.textContent =
+      state === 'speaking' ? 'Pause' : state === 'paused' ? 'Resume' : 'Read aloud';
+    toggle.setAttribute(
+      'aria-label',
+      state === 'speaking'
+        ? 'Pause reading'
+        : state === 'paused'
+          ? 'Resume reading'
+          : 'Read the map aloud'
+    );
+    stop.disabled = state === 'idle';
+  }
+
+  function stopReading(message) {
+    run += 1;
+    plan = [];
+    at = 0;
+    synth.cancel();
+    setState('idle');
+    if (message) {
+      announce(message);
+    }
+  }
+
+  function speakNext(mine) {
+    if (mine !== run || at >= plan.length) {
+      if (mine === run) {
+        stopReading('Finished reading.');
+      }
+      return;
+    }
+    const step = plan[at];
+    at += 1;
+    selection.set(step.id, { source: 'program' });
+
+    const utterance = new Utterance(step.text);
+    utterance.voice = voice;
+    utterance.rate = speech.rate;
+    utterance.pitch = speech.pitch;
+    utterance.volume = speech.volume;
+    utterance.onend = () => speakNext(mine);
+    utterance.onerror = event => {
+      if (mine !== run) {
+        return;
+      }
+      stopReading(
+        `The map could not read aloud: ${(event && event.error) || 'the voice stopped'}.`
+      );
+    };
+    synth.speak(utterance);
+  }
+
+  function start() {
+    const map = history.current();
+    const from = selection.get() && map.nodes[selection.get()] ? selection.get() : map.rootId;
+    plan = readingPlan(map, from);
+    at = 0;
+    if (plan.length === 0) {
+      announce('There is nothing to read here.');
+      return;
+    }
+    // No cancel here: nothing can be speaking while the state is idle, and stopping already
+    // cancels. A cancel on the way in would only mask a bug in that pairing.
+    run += 1;
+    setState('speaking');
+    announce(`Reading ${plan.length} node${plan.length === 1 ? '' : 's'} aloud.`);
+    speakNext(run);
+  }
+
+  function toggleReading() {
+    if (state === 'speaking') {
+      synth.pause();
+      setState('paused');
+      announce('Paused.');
+      return;
+    }
+    if (state === 'paused') {
+      synth.resume();
+      setState('speaking');
+      announce('Reading again.');
+      return;
+    }
+    start();
+  }
+
+  cleanups.push(
+    attachAccessibleHandler(toggle, 'Mind map read aloud', toggleReading),
+    attachAccessibleHandler(stop, 'Mind map stop reading', () => stopReading('Stopped reading.'))
+  );
+
+  // Alt+R rather than a bare letter: the outline treats a plain keystroke as the start of an edit.
+  const onKeydown = event => {
+    if (!event.altKey || event.ctrlKey || event.metaKey || event.key.toLowerCase() !== 'r') {
+      return;
+    }
+    // `removed` covers the student who turned reading aloud off: the controls went, and a key that
+    // still starts a voice with no visible way to stop it is worse than no key at all.
+    if (removed || isBlocked()) {
+      return;
+    }
+    event.preventDefault();
+    toggleReading();
+  };
+  document.addEventListener('keydown', onKeydown);
+  cleanups.push(() => document.removeEventListener('keydown', onKeydown));
+
+  // A tab that navigates away while speaking leaves the engine talking to nobody.
+  const onUnload = () => stopReading('');
+  window.addEventListener('beforeunload', onUnload);
+  cleanups.push(() => window.removeEventListener('beforeunload', onUnload));
+
+  Promise.resolve(getSettings())
+    .then(async settings => {
+      const mindMap = (settings && settings.mindMap) || {};
+      if (mindMap.readAloud === false) {
+        removed = true;
+        root.remove();
+        return;
+      }
+      const tts = (settings && settings.tts) || {};
+      speech = {
+        rate: numberOr(tts.rate, DEFAULTS.rate),
+        pitch: numberOr(tts.pitch, DEFAULTS.pitch),
+        volume: numberOr(tts.volume, DEFAULTS.volume),
+      };
+      const voices = await loadVoices(synth);
+      if (removed) {
+        return;
+      }
+      // No match means the engine's own default, which still speaks — better than refusing to.
+      voice = voices.find(candidate => candidate.name === tts.voice) || null;
+    })
+    .catch(() => {
+      // Unreadable settings are not a reason to withhold the feature; the defaults still speak.
+    });
+
+  return {
+    destroy() {
+      removed = true;
+      stopReading('');
+      for (const cleanup of cleanups) {
+        cleanup();
+      }
+      root.remove();
+    },
+  };
+}

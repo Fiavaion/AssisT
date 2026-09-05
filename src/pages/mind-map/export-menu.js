@@ -16,7 +16,7 @@ import { fromJSON, toJSON } from '../../features/mindMap/core/serialisers/json.j
 import { fromMarkdown, toMarkdown } from '../../features/mindMap/core/serialisers/markdown.js';
 import { fromOPML, toOPML } from '../../features/mindMap/core/serialisers/opml.js';
 import { toSVG } from '../../features/mindMap/core/serialisers/svg.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 import './export-menu.css';
 
@@ -131,12 +131,27 @@ const readFile = file =>
  * @param {() => SVGSVGElement} [options.getSvgElement] - the live canvas, read for the layout mode
  *   so the exported picture matches the one the student is looking at.
  * @param {(text: string) => void} [options.announce]
+ * @param {(text: string, kind: string) => void} [options.notify] - the page's toast. A failure
+ *   here is a file that did not arrive or did not leave, and a live region is only heard by a
+ *   screen reader: everything that goes wrong is said AND shown.
  * @param {(map: Object) => void} [options.onImport] - handed the parsed map; the page decides
  *   whether that replaces the open map or starts a new one.
  * @returns {{destroy: () => void}}
  */
 export function mountExportMenu(host, options = {}) {
-  const { history, getSvgElement, announce = () => {}, onImport = () => {} } = options;
+  const {
+    history,
+    getSvgElement,
+    announce = () => {},
+    notify = () => {},
+    onImport = () => {},
+  } = options;
+
+  /** Say it to a screen reader and show it to everyone else. */
+  const reportFailure = text => {
+    announce(text);
+    notify(text, 'error');
+  };
 
   menuSerial += 1;
   const menuId = `mm-export-menu-${menuSerial}`;
@@ -152,6 +167,7 @@ export function mountExportMenu(host, options = {}) {
   button.setAttribute('aria-haspopup', 'menu');
   button.setAttribute('aria-expanded', 'false');
   button.setAttribute('aria-controls', menuId);
+  button.dataset.testid = 'export-button';
 
   const menu = document.createElement('div');
   menu.className = 'mm-export__menu';
@@ -165,6 +181,7 @@ export function mountExportMenu(host, options = {}) {
   fileInput.className = 'mm-export__file';
   fileInput.accept = '.md,.markdown,.opml,.json';
   fileInput.setAttribute('aria-label', 'Import a mind map file');
+  fileInput.dataset.testid = 'export-file';
 
   root.append(button, menu, fileInput);
   host.replaceChildren(root);
@@ -192,7 +209,7 @@ export function mountExportMenu(host, options = {}) {
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
     if (!context) {
-      announce('This browser could not draw the picture, so try the SVG export instead.');
+      reportFailure('This browser could not draw the picture, so try the SVG export instead.');
       return;
     }
 
@@ -215,7 +232,7 @@ export function mountExportMenu(host, options = {}) {
       downloadBlob(blob, filename);
       announce(`Downloaded ${filename}`);
     } catch (error) {
-      announce(`The picture could not be saved: ${error.message}`);
+      reportFailure(`The picture could not be saved: ${error.message}`);
     } finally {
       URL.revokeObjectURL(url);
     }
@@ -224,14 +241,14 @@ export function mountExportMenu(host, options = {}) {
   async function copyMarkdown() {
     const text = toMarkdown(map());
     if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
-      announce('This browser did not allow copying; use the Markdown download instead.');
+      reportFailure('This browser did not allow copying; use the Markdown download instead.');
       return;
     }
     try {
       await navigator.clipboard.writeText(text);
       announce('Copied the map as Markdown');
     } catch (error) {
-      announce(`The map could not be copied: ${error.message}`);
+      reportFailure(`The map could not be copied: ${error.message}`);
     }
   }
 
@@ -268,7 +285,7 @@ export function mountExportMenu(host, options = {}) {
     menu.appendChild(item);
     items.push(item);
     cleanups.push(
-      attachInteractiveHandler(item, `Mind map export ${entry.label}`, () => {
+      attachAccessibleHandler(item, `Mind map export ${entry.label}`, () => {
         close(true);
         entry.run();
       })
@@ -293,7 +310,7 @@ export function mountExportMenu(host, options = {}) {
   }
 
   cleanups.push(
-    attachInteractiveHandler(button, 'Mind map export menu', () => {
+    attachAccessibleHandler(button, 'Mind map export menu', () => {
       if (menu.hidden) {
         open();
       } else {
@@ -360,7 +377,7 @@ export function mountExportMenu(host, options = {}) {
       announce(`Imported ${imported.title}`);
       onImport(imported);
     } catch (error) {
-      announce(error.message);
+      reportFailure(error.message);
     } finally {
       // Clearing lets the student pick the same file again after fixing it.
       fileInput.value = '';

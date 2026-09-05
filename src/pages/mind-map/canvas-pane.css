@@ -201,6 +201,10 @@
  * real button so that it carries a name, a role and a focus ring.
  */
 .mm-canvas__toggle {
+  /* SC 2.5.8: the toggle sits over a picture that scales, so the target has a floor of its own.
+     canvas-pane.js holds the same floor for the inline size it writes as the zoom changes. */
+  min-inline-size: 24px;
+  min-block-size: 24px;
   padding: 0;
   border: 0;
   border-radius: 50%;

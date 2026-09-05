@@ -1,0 +1,206 @@
+/*
+ * AI panel: a toolbar button and the popover behind it.
+ *
+ * Light-only fallbacks are declared on the root element and the page overrides them through the
+ * `--mm-*` bridge in mindmap.css, so the panel follows the editor's theme without importing it.
+ * Every target is at least 24 px on its shortest side (SC 2.5.8), and the busy and unavailable
+ * states are carried by text rather than by colour (SC 1.4.1).
+ */
+
+.mm-ai {
+  --mm-ai-surface: #ffffff;
+  --mm-ai-ink: #1a1a1a;
+  --mm-ai-muted: #4a4a4a;
+  --mm-ai-line: #5a5a5a;
+  --mm-ai-focus: #0b68d3;
+  --mm-ai-hover: #eef3fb;
+
+  position: relative;
+  display: inline-block;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  font-size: 14px;
+}
+
+.mm-ai__button {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--mm-ai-line);
+  border-radius: 6px;
+  background: var(--mm-ai-surface);
+  color: var(--mm-ai-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.mm-ai__button:hover {
+  border-color: var(--mm-ai-focus);
+}
+
+.mm-ai__icon {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.mm-ai__panel {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 4px);
+  left: 0;
+  display: flex;
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  max-height: min(70vh, 560px);
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--mm-ai-line);
+  border-radius: 8px;
+  background: var(--mm-ai-surface);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 20%);
+  color: var(--mm-ai-ink);
+  overflow-y: auto;
+}
+
+.mm-ai__status {
+  margin: 0;
+  color: var(--mm-ai-ink);
+}
+
+.mm-ai__section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--mm-ai-line);
+}
+
+.mm-ai__heading {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: none;
+}
+
+.mm-ai__paste {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px;
+  border: 1px solid var(--mm-ai-line);
+  border-radius: 6px;
+  background: var(--mm-ai-surface);
+  color: var(--mm-ai-ink);
+  font: inherit;
+  resize: vertical;
+}
+
+.mm-ai__check {
+  display: flex;
+  min-height: 24px;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 20 px plus the margin clears the 24 px minimum target on its shortest side (SC 2.5.8). */
+.mm-ai__check input {
+  width: 20px;
+  height: 20px;
+  margin: 2px;
+}
+
+.mm-ai__panel button {
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid var(--mm-ai-line);
+  border-radius: 6px;
+  background: var(--mm-ai-surface);
+  color: var(--mm-ai-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mm-ai__panel button:hover:not(:disabled) {
+  background: var(--mm-ai-hover);
+}
+
+.mm-ai__panel button:disabled {
+  border-style: dashed;
+  color: var(--mm-ai-muted);
+  cursor: not-allowed;
+}
+
+.mm-ai__result:empty {
+  display: none;
+}
+
+.mm-ai__result {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--mm-ai-line);
+}
+
+.mm-ai__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  gap: 4px;
+  list-style: none;
+}
+
+.mm-ai__suggestion {
+  display: flex;
+  min-height: 24px;
+  align-items: center;
+  gap: 8px;
+}
+
+.mm-ai__suggestion input {
+  width: 20px;
+  height: 20px;
+  margin: 2px;
+  flex: none;
+}
+
+.mm-ai__preview {
+  margin: 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--mm-ai-hover);
+}
+
+.mm-ai__busy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mm-ai__busyText {
+  margin: 0;
+}
+
+.mm-ai :focus-visible {
+  outline: 3px solid var(--mm-ai-focus);
+  outline-offset: -1px;
+}
+
+@media (forced-colors: active) {
+  .mm-ai__panel,
+  .mm-ai__button {
+    border: 1px solid CanvasText;
+  }
+
+  .mm-ai__panel button:disabled {
+    color: GrayText;
+  }
+}
