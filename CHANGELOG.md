@@ -12,6 +12,24 @@ For download links and full release notes see the
 
 ## [Unreleased]
 
+### Added
+
+- **Mind Map** — an outline-first planning and revision tool that works with AI switched off.
+  - The outline pane is a WAI-ARIA tree with a full keyboard map (arrows, Enter, Tab and
+    Shift+Tab, F2, Delete, Ctrl+Z and Ctrl+Y) and live announcements; the canvas is a second view
+    of the same map with pan, zoom and drag re-parenting, so both edit one model.
+  - Free-standing library of maps with six templates (essay plan, lecture notes, compare and
+    contrast, project plan, reading notes, blank), search, rename, delete and import.
+  - Export to Markdown, OPML, JSON, SVG and PNG; Markdown, OPML and JSON round-trip losslessly.
+  - Reached from the popup (Study group), from the highlight menu ("Add to mind map" sends a
+    phrase from any page into the chosen map) and from a keyboard shortcut (Alt+Shift+M).
+  - "Map this page" turns a page's headings into branches without AI; with a provider set up,
+    the AI panel builds a map from the page or pasted text, suggests sub-points, explains a node
+    into its notes and turns a branch into recall questions.
+  - Read aloud speaks a branch with the student's stored voice and highlights the node being read.
+    Study mode hides children for recall practice and turns misses into flashcards. Nodes can link
+    a citation from the library and keep the source URL and quote they came from.
+
 ### Planned
 
 - Whisper offline STT engine
