@@ -42,6 +42,7 @@ import { showInfoTray } from '../utils/action-tray.js';
 import { exportSettings, importSettingsFromFile } from '../utils/settings-portability.js';
 import { StorageManager } from '../utils/storage-manager.js';
 import { getHardcodedFallbackModels } from '../ai/model-registry.js';
+import { takePopupSurfaceRequest, POPUP_SURFACE_AI } from '../utils/popup-open-request.js';
 import {
   saveInstitutionKey,
   clearInstitutionKey,
@@ -970,6 +971,10 @@ export class PopupController {
         this.refreshHideUnused();
       }
 
+      // A student who pressed Open Settings on an AI panel asked for a particular screen, and the
+      // worker could only leave a note saying which — this is where that note is honoured.
+      await this.honourPendingOpenRequest();
+
       this.isInitialized = true;
       this.updateStatus('Ready');
       console.log('[Popup] ✓✓✓ INITIALIZATION COMPLETE ✓✓✓');
@@ -981,6 +986,54 @@ export class PopupController {
       console.error('[Popup] Error stack:', error.stack);
       this.updateStatus(`Initialization failed: ${error.message}`, 'error');
     }
+  }
+
+  /**
+   * Open the screen the student asked for from somewhere the popup could not be reached.
+   *
+   * The Open Settings button on an AI panel lives in a content script, which cannot open the popup
+   * or talk to one that is not there. The worker opens it and leaves a note; this reads the note,
+   * which spends it, so only the opening that was asked for is diverted.
+   *
+   * @returns {Promise<void>}
+   */
+  async honourPendingOpenRequest() {
+    let surface = null;
+    try {
+      surface = await takePopupSurfaceRequest();
+    } catch (error) {
+      // A popup that cannot read the note is still a working popup.
+      console.warn('[Popup] Could not read the pending open request:', error?.message);
+      return;
+    }
+
+    if (surface !== POPUP_SURFACE_AI) {
+      return;
+    }
+
+    this.showAdvancedOptions();
+    this.openModalTab('ai');
+  }
+
+  /**
+   * Show one tab of the Advanced Options modal by name, as pressing that tab would.
+   * @param {string} tabId - The tab's `data-tab` value.
+   */
+  openModalTab(tabId) {
+    const modal = document.getElementById('advanced-options-modal');
+    const tab = modal?.querySelector(`.modal-tab[data-tab="${tabId}"]`);
+    const content = modal?.querySelector(`#tab-${tabId}`);
+    if (!tab || !content) {
+      console.warn(`[Popup] No Advanced Options tab named ${tabId}`);
+      return;
+    }
+
+    modal.querySelectorAll('.modal-tab').forEach(other => other.classList.remove('active'));
+    modal.querySelectorAll('.tab-content').forEach(other => other.classList.remove('active'));
+    tab.classList.add('active');
+    content.classList.add('active');
+    // The tab is where the student's attention has just been sent, so send the keyboard there too.
+    tab.focus();
   }
 
   /**
@@ -4377,20 +4430,10 @@ export class PopupController {
   }
 
   setupModalTabs(modal) {
-    const tabs = modal.querySelectorAll('.modal-tab');
-    const contents = modal.querySelectorAll('.tab-content');
-
-    tabs.forEach(tab => {
-      this.attachInteractiveHandler(tab, 'Modal Tab', () => {
-        // Remove active from all tabs
-        tabs.forEach(t => t.classList.remove('active'));
-        contents.forEach(c => c.classList.remove('active'));
-
-        // Add active to clicked tab
-        tab.classList.add('active');
-        const tabId = tab.getAttribute('data-tab');
-        modal.querySelector(`#tab-${tabId}`).classList.add('active');
-      });
+    modal.querySelectorAll('.modal-tab').forEach(tab => {
+      this.attachInteractiveHandler(tab, 'Modal Tab', () =>
+        this.openModalTab(tab.getAttribute('data-tab'))
+      );
     });
   }
 

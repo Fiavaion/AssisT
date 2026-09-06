@@ -11,8 +11,8 @@
  * Everything else is dead wiring awaiting deletion under the zero-debt rule.
  *
  * These began as the findings of the gate's first run, on 2026-09-01. The dead wiring was deleted on
- * 2026-09-04; what remains is either a product decision or an operation kept for a reason given
- * below. Shrink this file; never grow it.
+ * 2026-09-04 and the last three defects were fixed on 2026-09-06, which is why every bucket below
+ * is empty. Shrink this file; never grow it.
  */
 
 /** Message types with a handler and no sender — a listener nothing can ever wake. */
@@ -21,12 +21,6 @@ const NO_SENDER = {
 
 /** Message types with a sender and no handler — a call that silently goes nowhere. */
 const NO_HANDLER = {
-  OPEN_POPUP:
-    'DEFECT — the AI-setup wizard asks the worker to reopen the popup when setup finishes, and no handler exists, so that hand-off silently does nothing.',
-  OPEN_POPUP_ADVANCED_OPTIONS:
-    'DEFECT — eight AI features offer the student a way into Advanced Options and no handler exists, so all eight of those affordances do nothing at all.',
-  TOGGLE_ASSIST_PANEL:
-    'DEFECT — the service worker sends this to the active tab and the content script has no case for it, so whatever invokes it is inert.',
 };
 
 /** Citation RPC operations no shipped surface calls. */

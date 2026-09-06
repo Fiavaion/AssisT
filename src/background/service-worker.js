@@ -12,6 +12,7 @@ import { getOllamaBaseUrl, hasOllamaPermission } from '../utils/ollama-url.js';
 import { buildGenerateBody, readOllamaReply } from '../utils/ollama-models.js';
 import { checkGeminiAvailability, generateText as geminiGenerateText } from '../ai/nano-client.js';
 import { handleMindMapMessage } from './mindmap-handlers.js';
+import { handlePopupOpenMessage } from './popup-open-handler.js';
 
 self.addEventListener('unhandledrejection', event => {
   console.error('[AssisT SW] Unhandled promise rejection:', event.reason);
@@ -390,6 +391,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   // Handle opening demo page
+
+  // The AI panels' Open Settings button, and the setup wizard handing back when it finishes.
+  if (handlePopupOpenMessage(message, sendResponse)) {
+    return true; // async response
+  }
 
   // Handle opening AI setup page (dedicated setup wizard)
   if (message.action === 'OPEN_AI_SETUP') {
@@ -1884,16 +1890,6 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   }, DEBOUNCE_MS);
 
   injectionTimers.set(tabId, timer);
-});
-
-// Handle extension icon click (if popup is disabled)
-chrome.action.onClicked.addListener(async tab => {
-  console.log('[AssisT] Extension icon clicked on tab:', tab.id);
-
-  // Send message to content script to toggle AssisT panel
-  chrome.tabs.sendMessage(tab.id, {
-    type: 'TOGGLE_ASSIST_PANEL',
-  });
 });
 
 /**

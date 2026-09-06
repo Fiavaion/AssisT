@@ -799,9 +799,7 @@ function mdc_displayResults(result) {
   const readAllBtn = document.getElementById('mdc-read-all-btn');
   if (readAllBtn && !readAllBtn.dataset.handlerAttached) {
     readAllBtn.dataset.handlerAttached = 'true';
-    attachAccessibleHandler(readAllBtn, 'Multi-Doc Read All Button', () =>
-      mdc_readAll(readAllBtn)
-    );
+    attachAccessibleHandler(readAllBtn, 'Multi-Doc Read All Button', () => mdc_readAll(readAllBtn));
   }
 
   // Agreement level
@@ -1257,9 +1255,6 @@ function mdc_showApiKeyWarning() {
     if (openSettingsBtn) {
       attachAccessibleHandler(openSettingsBtn, 'Open Settings Button', () => {
         chrome.runtime.sendMessage({ action: 'OPEN_POPUP_ADVANCED_OPTIONS' });
-        alert(
-          'To add your API key:\n\n1. Click the AssisT extension icon\n2. Click "Advanced Options"\n3. Go to the "AI" tab\n4. Select your AI provider and enter your API key\n5. Click Save'
-        );
       });
     }
 

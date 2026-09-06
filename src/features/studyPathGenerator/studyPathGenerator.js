@@ -641,12 +641,7 @@ function spg_showApiKeyWarning() {
   const openSettingsBtn = contentArea.querySelector('#spg-open-settings');
   if (openSettingsBtn) {
     attachAccessibleHandler(openSettingsBtn, 'Open Settings Button', () => {
-      // Open the popup's advanced options
       chrome.runtime.sendMessage({ action: 'OPEN_POPUP_ADVANCED_OPTIONS' });
-      // Also show an alert with instructions
-      alert(
-        'To add your API key:\n\n1. Click the AssisT extension icon\n2. Click "Advanced Options"\n3. Go to the "AI" tab\n4. Select your AI provider and enter your API key\n5. Click Save'
-      );
     });
   }
 
