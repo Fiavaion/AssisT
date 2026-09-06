@@ -2655,7 +2655,7 @@ export class PopupController {
 
       this.setupAnnotations();
 
-      this.setupLocalLLM();
+      this.setupAIAssist();
 
       this.setupCompanionSection();
 
@@ -9408,58 +9408,6 @@ export class PopupController {
       console.log('[Popup] Could not get citation count:', error.message);
       countBadge.textContent = '0';
     }
-  }
-
-  setupLocalLLM() {
-    // Initialize localLLM settings if they don't exist
-    if (!this.settings.localLLM) {
-      this.settings.localLLM = {
-        enabled: false,
-        baseUrl: 'http://localhost:11434',
-        preferredModel: 'mistral:7b-instruct',
-        fastModel: 'phi3:mini',
-        visionModel: 'llava',
-        vramTier: '8gb', // Default to 8GB tier
-        features: {
-          smartSummarization: true,
-          textSimplification: true,
-          cognitiveProfile: true,
-          struggleDetection: true,
-          socraticTutor: true,
-          assignmentAnalyzer: true,
-          citationAnalyzer: true,
-          visionAnalysis: true,
-          knowledgeGraph: true,
-          predictiveLoading: true,
-        },
-        cognitiveProfile: {
-          persistence: '6months',
-          lastCleared: null,
-          exportEnabled: true,
-        },
-        privacy: {
-          neverSendToCloud: true,
-          clearContextAfterSession: false,
-          noPersonalDataInPrompts: true,
-          localProcessingOnly: true,
-        },
-        performance: {
-          cacheResponses: true,
-          cacheTTL: 300000,
-          maxConcurrentRequests: 2,
-          timeoutMs: 30000,
-        },
-        ui: {
-          showAIIndicator: true,
-          showFallbackMessages: true,
-          compactMode: false,
-        },
-      };
-    }
-
-    this.setupAIAssist();
-
-    // Extension UI dark mode button (in header) remains functional
   }
 
   /**
