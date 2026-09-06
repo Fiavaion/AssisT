@@ -125,3 +125,61 @@ describe('the read-aloud affordance on a quiz question', () => {
     expect(readText).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * The button is the affordance. A second, mouse-only way to do the same thing is not a bonus: it
+ * paints a dashed box and a pointer cursor over a quiz a student is being marked on, promising a
+ * click to anyone who can see colour and offering nothing to anyone who cannot.
+ */
+describe('the mouse-only path the button replaced', () => {
+  it('does not read the question when the container is clicked', async () => {
+    const question = makeQuestion(1, 'What is the capital of Ireland?');
+    const { readText } = await mountQuizHelper([question]);
+
+    question.element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+    expect(readText).not.toHaveBeenCalled();
+  });
+
+  it('leaves the container without a pointer cursor promising a click', async () => {
+    const question = makeQuestion(1, 'Pick one.');
+    await mountQuizHelper([question]);
+
+    expect(question.element.style.cursor).toBe('');
+  });
+
+  it('paints no colour-only border on the container', async () => {
+    const question = makeQuestion(1, 'Pick one.');
+    await mountQuizHelper([question]);
+
+    expect(question.element.style.border).toBe('');
+  });
+
+  it("leaves the host page's spacing alone", async () => {
+    const question = makeQuestion(1, 'Pick one.');
+    await mountQuizHelper([question]);
+
+    expect(question.element.style.padding).toBe('');
+    expect(question.element.style.marginBottom).toBe('');
+  });
+
+  it('does not repaint the container on hover', async () => {
+    const question = makeQuestion(1, 'Pick one.');
+    await mountQuizHelper([question]);
+
+    question.element.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+
+    expect(question.element.style.border).toBe('');
+    expect(question.element.style.backgroundColor).toBe('');
+  });
+
+  it('still highlights the question it is reading', async () => {
+    // The reading highlight is a different thing from the resting cue, and it stays.
+    const question = makeQuestion(1, 'Pick one.');
+    await mountQuizHelper([question]);
+
+    pressKey(question.element.querySelector('.assist-quiz-read-btn'), 'Enter');
+
+    expect(question.element.style.border).not.toBe('');
+  });
+});

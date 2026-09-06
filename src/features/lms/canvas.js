@@ -236,8 +236,6 @@ export function initializeCanvasModule(readText, settings) {
 let quizHelper_enabled = false;
 let quizHelper_questions = [];
 let quizHelper_currentIndex = -1;
-/** Listeners injectUI attached, so cleanup can detach exactly those. */
-let quizHelper_listeners = [];
 /** The read-aloud button injectUI added to each question, with its handler cleanup. */
 let quizHelper_buttons = [];
 const quizHelper_settings = {
@@ -305,10 +303,11 @@ function quizHelper_injectUI() {
     // Add data attribute for tracking
     element.dataset.quizQuestionIndex = index;
 
-    // The dashed border and the pointer cursor were the whole affordance: a colour-only cue
-    // (SC 1.4.1) that a keyboard could not reach at all (SC 2.1.1). A real button carries it
-    // instead — it says in words what it does, it is in the tab order, and it answers Enter and
-    // Space. The question container itself is deliberately NOT given role="button": it holds the
+    // The affordance is this button and nothing else. It used to be the question container: a
+    // dashed border in the highlight colour and a pointer cursor, which is a colour-only cue
+    // (SC 1.4.1) that a keyboard could not reach at all (SC 2.1.1), painted over a quiz a student
+    // is being marked on. The button says in words what it does, it is in the tab order, and it
+    // answers Enter and Space. The container is deliberately NOT given role="button": it holds the
     // answer radios, and a button role wrapping them would both mislead assistive technology and
     // swallow the Space press that picks an answer.
     // A settings change re-runs this over the same question elements, so the button is added only
@@ -347,45 +346,6 @@ function quizHelper_injectUI() {
         ),
       });
     }
-
-    // Add hover effect
-    element.style.cursor = 'pointer';
-    element.style.transition = 'all 0.3s ease';
-
-    // Add border to indicate clickable
-    element.style.border = `2px dashed ${quizHelper_settings.highlightColor}40`;
-    element.style.borderRadius = '8px';
-    element.style.padding = '12px';
-    element.style.marginBottom = '16px';
-
-    // Each listener is kept so cleanup can take it off again. A settings change re-runs this on
-    // the same question elements, and before they were tracked every re-run stacked another set:
-    // one click read the question twice, then three times.
-    const onClick = e => {
-      // Don't interfere with actual quiz interaction (radio buttons, etc.)
-      if (e.target.matches('input, label, button')) {
-        return;
-      }
-
-      e.stopPropagation();
-      quizHelper_readQuestion(index);
-    };
-    const onEnter = () => {
-      if (quizHelper_currentIndex !== index) {
-        element.style.border = `2px solid ${quizHelper_settings.highlightColor}80`;
-        element.style.backgroundColor = `${quizHelper_settings.highlightColor}10`;
-      }
-    };
-    const onLeave = () => {
-      if (quizHelper_currentIndex !== index) {
-        element.style.border = `2px dashed ${quizHelper_settings.highlightColor}40`;
-        element.style.backgroundColor = '';
-      }
-    };
-    element.addEventListener('click', onClick);
-    element.addEventListener('mouseenter', onEnter);
-    element.addEventListener('mouseleave', onLeave);
-    quizHelper_listeners.push({ element, onClick, onEnter, onLeave });
   });
 
   console.log('[QuizHelper] UI injected for', quizHelper_questions.length, 'questions');
@@ -446,10 +406,10 @@ function quizHelper_readQuestion(index) {
  * @returns {void}
  */
 function quizHelper_highlightQuestion(element) {
-  // Remove previous highlights
+  // Only one question is being read, so every other one goes back to the page's own styling.
   quizHelper_questions.forEach(q => {
     if (q.element && q.element !== element) {
-      q.element.style.border = `2px dashed ${quizHelper_settings.highlightColor}40`;
+      q.element.style.border = '';
       q.element.style.backgroundColor = '';
       q.element.style.boxShadow = '';
     }
@@ -570,27 +530,18 @@ function quizHelper_navigateToQuestion(index) {
 function quizHelper_cleanup() {
   // Remove event listeners
   document.removeEventListener('keydown', quizHelper_handleKeyPress);
-  quizHelper_listeners.forEach(({ element, onClick, onEnter, onLeave }) => {
-    element.removeEventListener('click', onClick);
-    element.removeEventListener('mouseenter', onEnter);
-    element.removeEventListener('mouseleave', onLeave);
-  });
-  quizHelper_listeners = [];
   quizHelper_buttons.forEach(({ button, cleanup }) => {
     cleanup();
     button.remove();
   });
   quizHelper_buttons = [];
 
-  // Remove visual indicators
+  // Take the reading highlight back off, and leave the page as it was found.
   quizHelper_questions.forEach(q => {
     if (q.element) {
       q.element.style.border = '';
-      q.element.style.cursor = '';
       q.element.style.backgroundColor = '';
       q.element.style.boxShadow = '';
-      q.element.style.padding = '';
-      q.element.style.marginBottom = '';
       delete q.element.dataset.quizQuestionIndex;
     }
   });
