@@ -15,7 +15,7 @@
  */
 
 import { sanitizeHTML, sanitizeText } from '../../utils/sanitize.js';
-import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { injectAIBadgeStyles } from '../../utils/ai-badge.js';
 import {
   getAIMode,
@@ -136,14 +136,15 @@ const SPG_PANEL_CSS = `
     display: flex;
     align-items: center;
     gap: 12px;
-    cursor: pointer;
   }
 
   .spg-topic-header:hover {
     background: rgba(0,0,0,0.02);
   }
 
+  /* The circle is the label; the checkbox itself lies over it, invisible but focusable. */
   .spg-topic-checkbox {
+    position: relative;
     width: 24px;
     height: 24px;
     border: 2px solid #ccc;
@@ -155,10 +156,65 @@ const SPG_PANEL_CSS = `
     flex-shrink: 0;
   }
 
+  .spg-topic-done {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .spg-topic-checkbox:focus-within {
+    outline: 3px solid #2563eb;
+    outline-offset: 2px;
+  }
+
+  .spg-topic-tick {
+    visibility: hidden;
+  }
+
   .spg-topic.completed .spg-topic-checkbox {
     background: #4CAF50;
     border-color: #4CAF50;
     color: white;
+  }
+
+  .spg-topic.completed .spg-topic-tick {
+    visibility: visible;
+  }
+
+  .spg-topic-toggle {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .spg-topic-toggle:focus-visible {
+    outline: 3px solid #2563eb;
+    outline-offset: 2px;
+  }
+
+  .spg-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 
   .spg-topic-info {
@@ -166,6 +222,7 @@ const SPG_PANEL_CSS = `
   }
 
   .spg-topic-title {
+    display: block;
     font-weight: 600;
     font-size: 15px;
     margin-bottom: 4px;
@@ -1098,18 +1155,24 @@ function spg_displayPath(path) {
           topic => `
       <div class="spg-topic ${topic.completed ? 'completed' : ''}" data-id="${topic.id}">
         <div class="spg-topic-header">
-          <div class="spg-topic-checkbox">${topic.completed ? '✓' : ''}</div>
-          <div class="spg-topic-info">
-            <div class="spg-topic-title">${topic.title}</div>
-            <div class="spg-topic-meta">
-              <span>${topic.estimatedMinutes} min</span>
-              <span class="spg-topic-badge ${topic.difficulty}">${topic.difficulty}</span>
-              ${topic.prerequisites.length > 0 ? `<span>Requires: Topic ${topic.prerequisites.join(', ')}</span>` : ''}
-            </div>
-          </div>
-          <div class="spg-topic-expand">▼</div>
+          <label class="spg-topic-checkbox">
+            <input type="checkbox" class="spg-topic-done" ${topic.completed ? 'checked' : ''}>
+            <span class="spg-topic-tick" aria-hidden="true">✓</span>
+            <span class="spg-sr-only">Mark ${topic.title} as done</span>
+          </label>
+          <button type="button" class="spg-topic-toggle" aria-expanded="false" aria-controls="spg-topic-details-${topic.id}">
+            <span class="spg-topic-info">
+              <span class="spg-topic-title">${topic.title}</span>
+              <span class="spg-topic-meta">
+                <span>${topic.estimatedMinutes} min</span>
+                <span class="spg-topic-badge ${topic.difficulty}">${topic.difficulty}</span>
+                ${topic.prerequisites.length > 0 ? `<span>Requires: Topic ${topic.prerequisites.join(', ')}</span>` : ''}
+              </span>
+            </span>
+            <span class="spg-topic-expand" aria-hidden="true">▼</span>
+          </button>
         </div>
-        <div class="spg-topic-details">
+        <div class="spg-topic-details" id="spg-topic-details-${topic.id}">
           <div class="spg-detail-section">
             <h5>Description</h5>
             <div class="spg-detail-list">${topic.description}</div>
@@ -1157,28 +1220,24 @@ function spg_displayPath(path) {
 
     // Add event listeners
     topicsEl.querySelectorAll('.spg-topic').forEach(el => {
-      const header = el.querySelector('.spg-topic-header');
-      const checkbox = el.querySelector('.spg-topic-checkbox');
+      const toggle = el.querySelector('.spg-topic-toggle');
+      const checkbox = el.querySelector('.spg-topic-done');
       const topicId = parseInt(el.dataset.id);
 
       // Toggle expand
-      attachInteractiveHandler(header, 'Study Path Topic Header', e => {
-        if (!e.target.closest('.spg-topic-checkbox')) {
-          el.classList.toggle('expanded');
-        }
+      attachAccessibleHandler(toggle, 'Study Path Topic Header', () => {
+        const expanded = el.classList.toggle('expanded');
+        toggle.setAttribute('aria-expanded', String(expanded));
       });
 
-      // Toggle completion
-      attachInteractiveHandler(checkbox, 'Study Path Topic Checkbox', e => {
-        e.stopPropagation();
-        if (el.classList.contains('completed')) {
-          spg_markIncomplete(topicId);
-          el.classList.remove('completed');
-          checkbox.textContent = '';
-        } else {
+      // Toggle completion. A checkbox listens for `change` and nothing else: the shared helper
+      // cancels the mousedown that flips it, and the keyboard flips it without a mousedown at all.
+      checkbox.addEventListener('change', () => {
+        el.classList.toggle('completed', checkbox.checked);
+        if (checkbox.checked) {
           spg_markComplete(topicId);
-          el.classList.add('completed');
-          checkbox.textContent = '✓';
+        } else {
+          spg_markIncomplete(topicId);
         }
       });
     });
