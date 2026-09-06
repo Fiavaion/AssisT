@@ -19,10 +19,8 @@ import * as harvard from './harvard.js';
 import * as apa7 from './apa7.js';
 import * as mla9 from './mla9.js';
 import * as chicago17 from './chicago17.js';
-import * as vancouver from './vancouver.js';
-import * as oscola from './oscola.js';
 
-const FORMATTERS = { harvard, apa7, mla9, chicago17, vancouver, oscola };
+const FORMATTERS = { harvard, apa7, mla9, chicago17 };
 
 /** Ordered list for the style-picker dropdown. */
 export const STYLES = Object.freeze([
@@ -31,11 +29,6 @@ export const STYLES = Object.freeze([
   { id: 'mla9', label: 'MLA 9th edition' },
   { id: 'chicago17', label: 'Chicago 17th (author–date)' },
 ]);
-
-// Vancouver and OSCOLA engines exist but are not offered: Vancouver has no caller that numbers
-// citations in order of first use, so it would hand a student wrongly numbered references, and
-// OSCOLA's footnote contract has no footnote surface. The product decision (2026-09-04) is four
-// styles; the engines stay callable by id until that decision is final.
 
 export const DEFAULT_STYLE = 'harvard';
 

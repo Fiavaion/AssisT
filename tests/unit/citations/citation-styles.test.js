@@ -151,6 +151,19 @@ describe('registry behaviour', () => {
     expect(DEFAULT_STYLE).toBe('harvard');
   });
 
+  test('the two engines the picker never offered are gone, not hidden', () => {
+    // Vancouver numbers references in order of first use and nothing here numbers them; OSCOLA is
+    // a footnote style and there is no footnote surface. Kept callable by id, either would have
+    // handed a student a reference list that is wrong in a way they cannot see. They are now
+    // unknown ids like any other.
+    expect(formatReference(journalFixture, 'vancouver')).toBe(
+      formatReference(journalFixture, 'harvard')
+    );
+    expect(formatReference(journalFixture, 'oscola')).toBe(
+      formatReference(journalFixture, 'harvard')
+    );
+  });
+
   test('unknown style id falls back to the default (Harvard)', () => {
     expect(formatReference(journalFixture, 'does-not-exist')).toBe(
       formatReference(journalFixture, 'harvard')
