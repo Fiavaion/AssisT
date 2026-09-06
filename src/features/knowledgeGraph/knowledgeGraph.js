@@ -19,7 +19,7 @@
 import { showToast } from '../../core/ui/toast.js';
 import { Z } from '../../utils/z-index.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { injectAIBadgeStyles } from '../../utils/ai-badge.js';
 import {
   getAIMode,
@@ -1184,27 +1184,27 @@ async function graph_initSVG() {
   graph_initZoom();
 
   // Button events
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     graph_panel.querySelector('.kg-close'),
     'Knowledge Graph Close Button',
     graph_hide
   );
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     graph_panel.querySelector('#kg-export'),
     'Knowledge Graph Export Button',
     graph_export
   );
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     graph_panel.querySelector('#kg-reset'),
     'Knowledge Graph Reset View Button',
     graph_resetView
   );
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     graph_panel.querySelector('#kg-zoom-in'),
     'Knowledge Graph Zoom In Button',
     graph_zoomIn
   );
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     graph_panel.querySelector('#kg-zoom-out'),
     'Knowledge Graph Zoom Out Button',
     graph_zoomOut
@@ -1449,7 +1449,7 @@ function graph_showApiKeyWarning() {
     // Attach handlers for buttons
     const openSettingsBtn = empty.querySelector('.graph-open-settings');
     if (openSettingsBtn) {
-      attachInteractiveHandler(openSettingsBtn, 'Open Settings Button', () => {
+      attachAccessibleHandler(openSettingsBtn, 'Open Settings Button', () => {
         chrome.runtime.sendMessage({ action: 'OPEN_POPUP_ADVANCED_OPTIONS' });
         alert(
           'To add your API key:\n\n1. Click the AssisT extension icon\n2. Click "Advanced Options"\n3. Go to the "AI" tab\n4. Select your AI provider and enter your API key\n5. Click Save'
@@ -1459,7 +1459,7 @@ function graph_showApiKeyWarning() {
 
     const useLocalBtn = empty.querySelector('.graph-use-local');
     if (useLocalBtn) {
-      attachInteractiveHandler(useLocalBtn, 'Use Local AI Button', async () => {
+      attachAccessibleHandler(useLocalBtn, 'Use Local AI Button', async () => {
         await chrome.storage.local.set({ aiMode: 'local' });
         console.log('[KnowledgeGraph] Switched to local AI mode');
         graph_showEmptyState();

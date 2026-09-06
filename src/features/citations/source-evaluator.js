@@ -17,7 +17,7 @@
 
 import { CitationStorageRPC as CitationStorage } from './citation-rpc.js';
 import { getSourceTypeWeight } from './citation-types.js';
-import { attachInteractiveHandler, attachQuietHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/event-handlers.js';
 import { trapFocus } from '../../utils/focus-trap.js';
 
 /**
@@ -619,11 +619,13 @@ class CraapTestModal {
   attachEventListeners(overlay) {
     // Close button
     const closeBtn = overlay.querySelector('.craap-close-btn');
-    attachQuietHandler(closeBtn, 'CRAAP Close Button', () => this.close());
+    attachAccessibleHandler(closeBtn, 'CRAAP Close Button', () => this.close(), {
+      enableVisualFeedback: false,
+    });
 
     // Cancel button
     const cancelBtn = overlay.querySelector('.craap-cancel-btn');
-    attachInteractiveHandler(cancelBtn, 'CRAAP Cancel Button', () => this.close());
+    attachAccessibleHandler(cancelBtn, 'CRAAP Cancel Button', () => this.close());
 
     // Click outside overlay
     attachInteractiveHandler(
@@ -655,7 +657,7 @@ class CraapTestModal {
 
     // Save button
     const saveBtn = overlay.querySelector('.craap-save-btn');
-    attachInteractiveHandler(saveBtn, 'CRAAP Save Button', async _e => {
+    attachAccessibleHandler(saveBtn, 'CRAAP Save Button', async _e => {
       try {
         const evaluation = await SourceEvaluator.saveCraapEvaluation(
           String(this.citation.id),

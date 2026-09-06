@@ -22,7 +22,7 @@
 
 import { registerShortcut } from '../../utils/keyboard-shortcuts.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
-import { attachQuietHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { Z } from '../../utils/z-index.js';
 
 let readingMode_isActive = false;
@@ -179,9 +179,14 @@ function readingMode_createOverlay(article) {
   };
 
   // Use quiet handler (button has custom hover logic above)
-  attachQuietHandler(closeButton, 'Reading Mode Exit', () => {
-    readingMode_exit();
-  });
+  attachAccessibleHandler(
+    closeButton,
+    'Reading Mode Exit',
+    () => {
+      readingMode_exit();
+    },
+    { enableVisualFeedback: false }
+  );
 
   overlay.appendChild(content);
   overlay.appendChild(closeButton);

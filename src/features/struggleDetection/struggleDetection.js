@@ -23,7 +23,7 @@
  */
 
 import { showToast } from '../../core/ui/toast.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { isCompanionEnabled } from '../companion/companion-settings.js';
 
@@ -541,17 +541,17 @@ function struggle_showAssistancePanel(message, action) {
   document.body.appendChild(struggle_panel);
 
   // Event listeners
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     struggle_panel.querySelector('.struggle-close'),
     'Struggle Detection Close Button',
     () => struggle_dismissPanel()
   );
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     struggle_panel.querySelector('#struggle-dismiss'),
     'Struggle Detection Dismiss Button',
     () => struggle_dismissPanel()
   );
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     struggle_panel.querySelector('#struggle-accept'),
     'Struggle Detection Accept Button',
     () => struggle_acceptHelp(action)

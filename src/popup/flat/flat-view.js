@@ -19,7 +19,7 @@
  *     words next to its switch, not by being greyed out.
  */
 
-import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 // Bundled into the popup stylesheet by Vite; jest maps it to a stub.
 import './flat-view.css';
@@ -153,7 +153,7 @@ export function createFlatView({
     // No hover scaling: the press rebuilds this button, and a replacement that arrives un-hovered
     // would snap back to full size under a pointer that has not moved — the bar changing size on
     // the press, which is the thing this whole arrangement exists to stop.
-    attachInteractiveHandler(
+    attachAccessibleHandler(
       filter,
       'Flat filter',
       () => {
@@ -243,7 +243,7 @@ export function createFlatView({
     groups.forEach(group => {
       const button = el('button', `${CSS}__jump-btn`, group);
       button.type = 'button';
-      attachInteractiveHandler(button, `Jump to ${group}`, () => {
+      attachAccessibleHandler(button, `Jump to ${group}`, () => {
         const heading = scroll.querySelector(`[data-group="${group}"]`);
         if (!heading) {
           return;

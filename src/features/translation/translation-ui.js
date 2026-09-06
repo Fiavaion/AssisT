@@ -29,7 +29,7 @@
 
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { Z } from '../../utils/z-index.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 let translationUI_modal = null;
 let translationUI_recentLanguages = [];
@@ -195,7 +195,7 @@ function translationUI_createModal(originalText, translatedText = '') {
   `;
   closeButton.onmouseenter = () => (closeButton.style.background = '#e0e0e0');
   closeButton.onmouseleave = () => (closeButton.style.background = 'none');
-  attachInteractiveHandler(closeButton, 'Translation Close Button', () =>
+  attachAccessibleHandler(closeButton, 'Translation Close Button', () =>
     translationUI_closeModal()
   );
 
@@ -293,7 +293,7 @@ function translationUI_createModal(originalText, translatedText = '') {
   `;
   translateButton.onmouseenter = () => (translateButton.style.background = '#2563eb');
   translateButton.onmouseleave = () => (translateButton.style.background = '#3b82f6');
-  attachInteractiveHandler(translateButton, 'Translation Translate Button', () =>
+  attachAccessibleHandler(translateButton, 'Translation Translate Button', () =>
     translationUI_handleTranslate()
   );
 
@@ -387,7 +387,7 @@ function translationUI_createColumn(label, text, type, langCode) {
 
   // Store reference to textarea ID for accessing current text
   const textareaId = `assist-translation-${type}-text`;
-  attachInteractiveHandler(ttsButton, 'Translation TTS Button', () => {
+  attachAccessibleHandler(ttsButton, 'Translation TTS Button', () => {
     const textarea = document.getElementById(textareaId);
     const currentText = textarea ? textarea.textContent : text;
     translationUI_speakText(currentText, langCode);
@@ -421,7 +421,7 @@ function translationUI_createColumn(label, text, type, langCode) {
       copyButton.style.background = 'none';
       copyButton.style.transform = 'scale(1)';
     };
-    attachInteractiveHandler(copyButton, 'Translation Copy Button', () =>
+    attachAccessibleHandler(copyButton, 'Translation Copy Button', () =>
       translationUI_copyToClipboard(text)
     );
 

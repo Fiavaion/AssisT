@@ -21,7 +21,7 @@
 
 import { showToast } from '../../core/ui/toast.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { getAIBadgeInfo, renderAIBadge, injectAIBadgeStyles } from '../../utils/ai-badge.js';
 import {
   getAIMode,
@@ -232,7 +232,7 @@ function summarization_createPanel() {
   summarization_injectStyles();
 
   const closeBtn = panel.querySelector('.assist-summary-close');
-  attachInteractiveHandler(closeBtn, 'Summarization Close Button', summarization_hide);
+  attachAccessibleHandler(closeBtn, 'Summarization Close Button', summarization_hide);
 
   const levelSelect = panel.querySelector('.assist-summary-level');
   levelSelect.value = summarization_settings.defaultLevel;
@@ -244,13 +244,13 @@ function summarization_createPanel() {
   });
 
   const copyBtn = panel.querySelector('.assist-summary-copy');
-  attachInteractiveHandler(copyBtn, 'Summarization Copy Button', summarization_copy);
+  attachAccessibleHandler(copyBtn, 'Summarization Copy Button', summarization_copy);
 
   const speakBtn = panel.querySelector('.assist-summary-speak');
-  attachInteractiveHandler(speakBtn, 'Summarization Speak Button', summarization_speak);
+  attachAccessibleHandler(speakBtn, 'Summarization Speak Button', summarization_speak);
 
   const regenerateBtn = panel.querySelector('.assist-summary-regenerate');
-  attachInteractiveHandler(regenerateBtn, 'Summarization Regenerate Button', () => {
+  attachAccessibleHandler(regenerateBtn, 'Summarization Regenerate Button', () => {
     if (summarization_currentText) {
       summarization_summarize(summarization_currentText, summarization_settings.defaultLevel);
     }
@@ -885,7 +885,7 @@ function summarization_showApiKeyWarning() {
 
   const openSettingsBtn = contentArea.querySelector('.summary-open-settings');
   if (openSettingsBtn) {
-    attachInteractiveHandler(openSettingsBtn, 'Open Settings Button', () => {
+    attachAccessibleHandler(openSettingsBtn, 'Open Settings Button', () => {
       chrome.runtime.sendMessage({ action: 'OPEN_POPUP_ADVANCED_OPTIONS' });
       alert(
         'To add your API key:\n\n1. Click the AssisT extension icon\n2. Click "Advanced Options"\n3. Go to the "AI" tab\n4. Select your AI provider and enter your API key\n5. Click Save'
@@ -895,7 +895,7 @@ function summarization_showApiKeyWarning() {
 
   const useLocalBtn = contentArea.querySelector('.summary-use-local');
   if (useLocalBtn) {
-    attachInteractiveHandler(useLocalBtn, 'Use Local AI Button', async () => {
+    attachAccessibleHandler(useLocalBtn, 'Use Local AI Button', async () => {
       await chrome.storage.local.set({ aiMode: 'local' });
       console.log('[Summarization] Switched to local AI mode');
       summarization_showEmptyState();

@@ -30,7 +30,7 @@ import { Z } from '../../utils/z-index.js';
 import { exportAnnotations } from './export-manager.js';
 import { getExistingTags } from './tag-manager.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
-import { attachInteractiveHandler, attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 /** @type {BaseStorageAdapter} Current storage adapter instance */
 let storageAdapter = null;
@@ -252,19 +252,19 @@ function createSidebar() {
   `);
 
   const closeBtn = sidebar.querySelector('#sidebar-close-btn');
-  attachInteractiveHandler(closeBtn, 'Sidebar Close', closeSidebar);
+  attachAccessibleHandler(closeBtn, 'Sidebar Close', closeSidebar);
 
   const filterBtn = sidebar.querySelector('#sidebar-filter-btn');
-  attachInteractiveHandler(filterBtn, 'Sidebar Filter', handleFilterClick);
+  attachAccessibleHandler(filterBtn, 'Sidebar Filter', handleFilterClick);
 
   const exportBtn = sidebar.querySelector('#sidebar-export-btn');
-  attachInteractiveHandler(exportBtn, 'Sidebar Export', handleExportClick);
+  attachAccessibleHandler(exportBtn, 'Sidebar Export', handleExportClick);
 
   const searchInput = sidebar.querySelector('#sidebar-search-input');
   const searchClearBtn = sidebar.querySelector('#sidebar-search-clear');
 
   searchInput.addEventListener('input', handleSearchInput);
-  attachInteractiveHandler(searchClearBtn, 'Search Clear', clearSearch);
+  attachAccessibleHandler(searchClearBtn, 'Search Clear', clearSearch);
 
   sidebar.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
@@ -574,7 +574,7 @@ async function showFilterDropdown() {
   // Attach clear all filters button listener
   const clearBtn = dropdownContainer.querySelector('#clear-all-filters-btn');
   if (clearBtn) {
-    attachInteractiveHandler(clearBtn, 'Clear All Filters', clearAllFilters);
+    attachAccessibleHandler(clearBtn, 'Clear All Filters', clearAllFilters);
   }
 
   console.log('[AnnotationSidebar] Filter dropdown shown');
@@ -713,7 +713,7 @@ function renderActiveFilters() {
 
   // Attach remove listeners
   container.querySelectorAll('.assist-filter-badge-remove').forEach(btn => {
-    attachInteractiveHandler(btn, 'Filter Badge Remove', () => {
+    attachAccessibleHandler(btn, 'Filter Badge Remove', () => {
       const filterType = btn.dataset.filterType;
       const filterValue = btn.dataset.filterValue;
       removeFilter(filterType, filterValue);
@@ -1406,7 +1406,7 @@ function showExportDropdown() {
 
   // Attach click handlers
   dropdownContainer.querySelectorAll('.assist-export-option').forEach(btn => {
-    attachInteractiveHandler(btn, `Export ${btn.dataset.format}`, () => {
+    attachAccessibleHandler(btn, `Export ${btn.dataset.format}`, () => {
       const format = btn.dataset.format;
       handleExportFormat(format);
     });

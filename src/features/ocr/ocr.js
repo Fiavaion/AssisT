@@ -22,7 +22,7 @@
 
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { Z } from '../../utils/z-index.js';
-import { attachInteractiveHandler, attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { reconstructLayout, linesFromTesseract } from './ocr-layout.js';
 import { renderMarkdownToHtml, stripMarkdownForSpeech } from './ocr-markdown.js';
 import {
@@ -905,7 +905,7 @@ async function ocr_showScreenshotUI() {
 
   // Handle button clicks using shared event handler utility
   return new Promise(resolve => {
-    attachInteractiveHandler(
+    attachAccessibleHandler(
       document.getElementById('assist-ocr-visible'),
       'OCR Capture Visible',
       async () => {
@@ -922,7 +922,7 @@ async function ocr_showScreenshotUI() {
       }
     );
 
-    attachInteractiveHandler(
+    attachAccessibleHandler(
       document.getElementById('assist-ocr-fullpage'),
       'OCR Capture Full Page',
       async () => {
@@ -939,7 +939,7 @@ async function ocr_showScreenshotUI() {
       }
     );
 
-    attachInteractiveHandler(
+    attachAccessibleHandler(
       document.getElementById('assist-ocr-region'),
       'OCR Capture Region',
       async () => {
@@ -956,7 +956,7 @@ async function ocr_showScreenshotUI() {
       }
     );
 
-    attachInteractiveHandler(document.getElementById('assist-ocr-cancel'), 'OCR Cancel', () => {
+    attachAccessibleHandler(document.getElementById('assist-ocr-cancel'), 'OCR Cancel', () => {
       overlay.remove();
       resolve(null);
     });

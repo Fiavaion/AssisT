@@ -19,7 +19,7 @@
  * @module features/highlightMenu
  */
 
-import { attachQuietHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { captureFromSelection } from '../mindMap/capture.js';
 
 let highlightMenu_toolbar = null;
@@ -496,9 +496,14 @@ function highlightMenu_createButton(icon, shortLabel, fullLabel, onClick, index)
   button.appendChild(labelSpan);
 
   // Attach event handler using shared utility (provides race-condition prevention, logging, error handling)
-  attachQuietHandler(button, `HighlightMenu ${fullLabel}`, () => {
-    onClick();
-  });
+  attachAccessibleHandler(
+    button,
+    `HighlightMenu ${fullLabel}`,
+    () => {
+      onClick();
+    },
+    { enableVisualFeedback: false }
+  );
 
   return button;
 }

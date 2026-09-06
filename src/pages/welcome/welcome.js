@@ -37,7 +37,7 @@ import {
 } from '../onboarding/onboarding-queue.js';
 import { applyCleanSetup } from '../onboarding/clean-setup.js';
 import { importSettingsFromFile } from '../../utils/settings-portability.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 /** The queue this page is currently working through. */
 let currentQueue = [];
@@ -123,7 +123,7 @@ function createStepPanel(step, handlers) {
     button.className = 'btn btn-secondary btn-setup';
     button.textContent = 'Start';
     button.setAttribute('aria-label', `Start ${step.label}`);
-    attachInteractiveHandler(button, `Start ${step.label}`, () => {
+    attachAccessibleHandler(button, `Start ${step.label}`, () => {
       if (handlers.onSetup) {
         handlers.onSetup(step);
       }
@@ -145,7 +145,7 @@ function createStepPanel(step, handlers) {
     button.type = 'button';
     button.className = 'btn btn-secondary btn-destructive';
     button.textContent = 'Switch everything off';
-    attachInteractiveHandler(button, 'Switch everything off', () => {
+    attachAccessibleHandler(button, 'Switch everything off', () => {
       if (handlers.onRunClean) {
         handlers.onRunClean(step);
       }
@@ -303,7 +303,7 @@ export function renderImportResult(container, result, onUndo) {
     undoBtn.type = 'button';
     undoBtn.className = 'btn btn-text btn-undo';
     undoBtn.textContent = 'Undo this import';
-    attachInteractiveHandler(undoBtn, 'Undo this import', () => onUndo(result));
+    attachAccessibleHandler(undoBtn, 'Undo this import', () => onUndo(result));
     container.appendChild(undoBtn);
   }
 }
@@ -585,14 +585,14 @@ function handleFinish() {
 function wireButtons() {
   const continueBtn = document.getElementById('btn-continue');
   if (continueBtn) {
-    attachInteractiveHandler(continueBtn, 'Continue', () => {
+    attachAccessibleHandler(continueBtn, 'Continue', () => {
       handleContinue();
     });
   }
 
   const finishBtn = document.getElementById('btn-finish');
   if (finishBtn) {
-    attachInteractiveHandler(finishBtn, 'Open AssisT', () => {
+    attachAccessibleHandler(finishBtn, 'Open AssisT', () => {
       handleFinish();
     });
   }

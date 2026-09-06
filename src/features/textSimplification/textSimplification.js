@@ -23,7 +23,7 @@
 
 import { showToast } from '../../core/ui/toast.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { getAIBadgeInfo, renderAIBadge, injectAIBadgeStyles } from '../../utils/ai-badge.js';
 import {
   getAIMode,
@@ -570,7 +570,7 @@ async function simplification_createPanel() {
   simplification_injectStyles();
 
   const closeBtn = panel.querySelector('.assist-simplify-close');
-  attachInteractiveHandler(closeBtn, 'Text Simplification Close Button', simplification_hide);
+  attachAccessibleHandler(closeBtn, 'Text Simplification Close Button', simplification_hide);
 
   const levelSelect = panel.querySelector('.assist-simplify-level');
   levelSelect.value = simplification_settings.defaultLevel;
@@ -582,13 +582,13 @@ async function simplification_createPanel() {
   });
 
   const copyBtn = panel.querySelector('.assist-simplify-copy');
-  attachInteractiveHandler(copyBtn, 'Text Simplification Copy Button', simplification_copy);
+  attachAccessibleHandler(copyBtn, 'Text Simplification Copy Button', simplification_copy);
 
   const speakBtn = panel.querySelector('.assist-simplify-speak');
-  attachInteractiveHandler(speakBtn, 'Text Simplification Speak Button', simplification_speak);
+  attachAccessibleHandler(speakBtn, 'Text Simplification Speak Button', simplification_speak);
 
   const regenerateBtn = panel.querySelector('.assist-simplify-regenerate');
-  attachInteractiveHandler(regenerateBtn, 'Text Simplification Regenerate Button', async () => {
+  attachAccessibleHandler(regenerateBtn, 'Text Simplification Regenerate Button', async () => {
     if (simplification_currentText) {
       simplification_simplify(simplification_currentText, simplification_settings.defaultLevel);
     }
@@ -1210,7 +1210,7 @@ function simplification_showApiKeyWarning() {
 
   const openSettingsBtn = contentArea.querySelector('.simplify-open-settings');
   if (openSettingsBtn) {
-    attachInteractiveHandler(openSettingsBtn, 'Open Settings Button', () => {
+    attachAccessibleHandler(openSettingsBtn, 'Open Settings Button', () => {
       chrome.runtime.sendMessage({ action: 'OPEN_POPUP_ADVANCED_OPTIONS' });
       alert(
         'To add your API key:\n\n1. Click the AssisT extension icon\n2. Click "Advanced Options"\n3. Go to the "AI" tab\n4. Select your AI provider and enter your API key\n5. Click Save'
@@ -1220,7 +1220,7 @@ function simplification_showApiKeyWarning() {
 
   const useLocalBtn = contentArea.querySelector('.simplify-use-local');
   if (useLocalBtn) {
-    attachInteractiveHandler(useLocalBtn, 'Use Local AI Button', async () => {
+    attachAccessibleHandler(useLocalBtn, 'Use Local AI Button', async () => {
       await chrome.storage.local.set({ aiMode: 'local' });
       console.log('[TextSimplification] Switched to local AI mode');
       simplification_showEmptyState();

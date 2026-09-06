@@ -16,7 +16,7 @@
 import { showToast } from '../../core/ui/toast.js';
 import { Z } from '../../utils/z-index.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { getAIBadgeInfo, renderAIBadge, injectAIBadgeStyles } from '../../utils/ai-badge.js';
 import {
   getAIMode,
@@ -473,21 +473,21 @@ async function tutor_createPanel() {
   `);
 
   // Close button
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     panel.querySelector('.assist-tutor-close'),
     'Socratic Tutor Close Button',
     () => tutor_hide()
   );
 
   // Copy button
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     panel.querySelector('#assist-tutor-copy'),
     'Socratic Tutor Copy Button',
     () => tutor_copyQuestions()
   );
 
   // New questions button
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     panel.querySelector('#assist-tutor-new'),
     'Socratic Tutor New Questions Button',
     async () => {
@@ -605,7 +605,7 @@ async function tutor_renderResult(result, isAI, isCloud = false, modelName = '')
   const hintButtons = contentArea.querySelectorAll('.assist-tutor-hint-btn');
   hintButtons.forEach(btn => {
     const index = btn.getAttribute('data-hint-index');
-    attachInteractiveHandler(btn, `Show Hint ${index}`, () => {
+    attachAccessibleHandler(btn, `Show Hint ${index}`, () => {
       const hint = document.getElementById(`hint-${index}`);
       const followup = document.getElementById(`followup-${index}`);
       if (hint) {
@@ -878,7 +878,7 @@ function tutor_showApiKeyWarning() {
   // Attach handlers for buttons
   const openSettingsBtn = contentArea.querySelector('.tutor-open-settings');
   if (openSettingsBtn) {
-    attachInteractiveHandler(openSettingsBtn, 'Open Settings Button', () => {
+    attachAccessibleHandler(openSettingsBtn, 'Open Settings Button', () => {
       chrome.runtime.sendMessage({ action: 'OPEN_POPUP_ADVANCED_OPTIONS' });
       alert(
         'To add your API key:\n\n1. Click the AssisT extension icon\n2. Click "Advanced Options"\n3. Go to the "AI" tab\n4. Select your AI provider and enter your API key\n5. Click Save'
@@ -888,7 +888,7 @@ function tutor_showApiKeyWarning() {
 
   const useLocalBtn = contentArea.querySelector('.tutor-use-local');
   if (useLocalBtn) {
-    attachInteractiveHandler(useLocalBtn, 'Use Local AI Button', async () => {
+    attachAccessibleHandler(useLocalBtn, 'Use Local AI Button', async () => {
       await chrome.storage.local.set({ aiMode: 'local' });
       console.log('[SocraticTutor] Switched to local AI mode');
       tutor_showEmptyState();

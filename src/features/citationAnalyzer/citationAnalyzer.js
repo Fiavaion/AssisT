@@ -22,7 +22,7 @@
 
 import { showToast } from '../../core/ui/toast.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { getAIBadgeInfo, renderAIBadge, injectAIBadgeStyles } from '../../utils/ai-badge.js';
 import {
   getAIMode,
@@ -619,23 +619,23 @@ async function citation_createPanel() {
   `);
 
   // Event handlers
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     panel.querySelector('.assist-citation-close'),
     'Citation Analyzer Close Button',
     citation_hide
   );
 
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     panel.querySelector('[data-action="copy"]'),
     'Citation Analyzer Copy Button',
     citation_copy
   );
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     panel.querySelector('[data-action="speak"]'),
     'Citation Analyzer Speak Button',
     citation_speak
   );
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     panel.querySelector('[data-action="reanalyze"]'),
     'Citation Analyzer Reanalyze Button',
     async () => {
@@ -1592,7 +1592,7 @@ function citation_showApiKeyWarning() {
   // Attach handlers for buttons
   const openSettingsBtn = contentArea.querySelector('.citation-open-settings');
   if (openSettingsBtn) {
-    attachInteractiveHandler(openSettingsBtn, 'Open Settings Button', () => {
+    attachAccessibleHandler(openSettingsBtn, 'Open Settings Button', () => {
       chrome.runtime.sendMessage({ action: 'OPEN_POPUP_ADVANCED_OPTIONS' });
       alert(
         'To add your API key:\n\n1. Click the AssisT extension icon\n2. Click "Advanced Options"\n3. Go to the "AI" tab\n4. Select your AI provider and enter your API key\n5. Click Save'
@@ -1602,7 +1602,7 @@ function citation_showApiKeyWarning() {
 
   const useLocalBtn = contentArea.querySelector('.citation-use-local');
   if (useLocalBtn) {
-    attachInteractiveHandler(useLocalBtn, 'Use Local AI Button', async () => {
+    attachAccessibleHandler(useLocalBtn, 'Use Local AI Button', async () => {
       await chrome.storage.local.set({ aiMode: 'local' });
       console.log('[CitationAnalyzer] Switched to local AI mode');
       citation_showEmptyState();

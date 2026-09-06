@@ -3,7 +3,7 @@
  * Common DOM manipulation helpers
  */
 
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 /**
  * Convert hex color to rgba with opacity
@@ -181,7 +181,7 @@ export function createFAB(options) {
     button.style.boxShadow = '0 4px 12px rgba(0,0,0,0.3)';
   });
 
-  attachInteractiveHandler(button, 'FAB Button', onClick, { enableVisualFeedback: false });
+  attachAccessibleHandler(button, 'FAB Button', onClick, { enableVisualFeedback: false });
 
   return button;
 }

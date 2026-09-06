@@ -23,7 +23,7 @@
 
 import { showToast } from '../../core/ui/toast.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { getAIBadgeInfo, renderAIBadge, injectAIBadgeStyles } from '../../utils/ai-badge.js';
 import {
   getAIMode,
@@ -459,16 +459,16 @@ async function breakdown_createPanel() {
   breakdown_injectStyles();
 
   const closeBtn = panel.querySelector('.assist-breakdown-close');
-  attachInteractiveHandler(closeBtn, 'Assignment Breakdown Close Button', breakdown_hide);
+  attachAccessibleHandler(closeBtn, 'Assignment Breakdown Close Button', breakdown_hide);
 
   const copyBtn = panel.querySelector('.assist-breakdown-copy');
-  attachInteractiveHandler(copyBtn, 'Assignment Breakdown Copy Button', breakdown_copy);
+  attachAccessibleHandler(copyBtn, 'Assignment Breakdown Copy Button', breakdown_copy);
 
   const speakBtn = panel.querySelector('.assist-breakdown-speak');
-  attachInteractiveHandler(speakBtn, 'Assignment Breakdown Speak Button', breakdown_speak);
+  attachAccessibleHandler(speakBtn, 'Assignment Breakdown Speak Button', breakdown_speak);
 
   const regenerateBtn = panel.querySelector('.assist-breakdown-regenerate');
-  attachInteractiveHandler(regenerateBtn, 'Assignment Breakdown Regenerate Button', async () => {
+  attachAccessibleHandler(regenerateBtn, 'Assignment Breakdown Regenerate Button', async () => {
     if (breakdown_currentText) {
       breakdown_analyze(breakdown_currentText);
     }
@@ -1138,7 +1138,7 @@ async function breakdown_renderResult(result, isAI, _isCloud = false, _modelName
   contentArea.querySelectorAll('.assist-breakdown-task-checkbox').forEach(checkbox => {
     const step = parseInt(checkbox.getAttribute('data-task-step'), 10);
     if (!isNaN(step)) {
-      attachInteractiveHandler(checkbox, `Task ${step} Checkbox`, () => {
+      attachAccessibleHandler(checkbox, `Task ${step} Checkbox`, () => {
         breakdown_toggleTask(step);
       });
     }
@@ -1486,7 +1486,7 @@ function breakdown_showApiKeyWarning() {
 
   const openSettingsBtn = contentArea.querySelector('.breakdown-open-settings');
   if (openSettingsBtn) {
-    attachInteractiveHandler(openSettingsBtn, 'Open Settings Button', () => {
+    attachAccessibleHandler(openSettingsBtn, 'Open Settings Button', () => {
       chrome.runtime.sendMessage({ action: 'OPEN_POPUP_ADVANCED_OPTIONS' });
       alert(
         'To add your API key:\n\n1. Click the AssisT extension icon\n2. Click "Advanced Options"\n3. Go to the "AI" tab\n4. Select your AI provider and enter your API key\n5. Click Save'
@@ -1496,7 +1496,7 @@ function breakdown_showApiKeyWarning() {
 
   const useLocalBtn = contentArea.querySelector('.breakdown-use-local');
   if (useLocalBtn) {
-    attachInteractiveHandler(useLocalBtn, 'Use Local AI Button', async () => {
+    attachAccessibleHandler(useLocalBtn, 'Use Local AI Button', async () => {
       await chrome.storage.local.set({ aiMode: 'local' });
       console.log('[AssignmentBreakdown] Switched to local AI mode');
       breakdown_showEmptyState();

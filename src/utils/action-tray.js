@@ -19,7 +19,7 @@
  */
 
 import { Z } from './z-index.js';
-import { attachInteractiveHandler } from './event-handlers.js';
+import { attachAccessibleHandler } from './event-handlers.js';
 
 const STYLE_ID = 'assist-action-tray-styles';
 let activeTray = null;
@@ -148,7 +148,7 @@ function makeButton(label, ariaLabel, handler) {
   btn.type = 'button';
   btn.textContent = label;
   btn.setAttribute('aria-label', ariaLabel);
-  attachInteractiveHandler(btn, `Action Tray ${label}`, handler);
+  attachAccessibleHandler(btn, `Action Tray ${label}`, handler);
   return btn;
 }
 

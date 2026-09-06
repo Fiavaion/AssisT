@@ -25,7 +25,7 @@
 import { registerShortcut } from '../../utils/keyboard-shortcuts.js';
 import { Z } from '../../utils/z-index.js';
 import { sanitizeHTML, sanitizeText } from '../../utils/sanitize.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/event-handlers.js';
 
 let dictionary_modal = null;
 const dictionary_cache = new Map(); // LRU cache for lookups
@@ -400,7 +400,7 @@ function dictionary_addModalEventListeners(modal, _data) {
   // Close button
   const closeBtn = modal.querySelector('.assist-dictionary-close');
   if (closeBtn) {
-    attachInteractiveHandler(closeBtn, 'Dictionary Close Button', () => dictionary_hide());
+    attachAccessibleHandler(closeBtn, 'Dictionary Close Button', () => dictionary_hide());
   }
 
   // Click outside to close
@@ -422,7 +422,7 @@ function dictionary_addModalEventListeners(modal, _data) {
   // Audio playback
   const audioBtn = modal.querySelector('.assist-dictionary-play-audio');
   if (audioBtn) {
-    attachInteractiveHandler(audioBtn, 'Dictionary Audio Playback Button', () => {
+    attachAccessibleHandler(audioBtn, 'Dictionary Audio Playback Button', () => {
       const audioUrl = audioBtn.getAttribute('data-audio-url');
       dictionary_playAudio(audioUrl);
     });
@@ -431,7 +431,7 @@ function dictionary_addModalEventListeners(modal, _data) {
   // Synonym buttons (clickable to look up synonym)
   const synonymBtns = modal.querySelectorAll('.assist-dictionary-synonym');
   synonymBtns.forEach(btn => {
-    attachInteractiveHandler(btn, 'Dictionary Synonym Button', () => {
+    attachAccessibleHandler(btn, 'Dictionary Synonym Button', () => {
       const word = btn.getAttribute('data-word');
       dictionary_lookup(word);
     });

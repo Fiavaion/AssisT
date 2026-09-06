@@ -16,7 +16,7 @@
  */
 
 import { sanitizeHTML } from '../../utils/sanitize.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 /**
  * Confidence level thresholds
@@ -900,7 +900,7 @@ export class ConfidenceFeedback {
     // Add close handler
     const closeBtn = panel.querySelector('.assist-stats-close');
     if (closeBtn) {
-      attachInteractiveHandler(closeBtn, 'Stats Close', () => this.hideStatsPanel());
+      attachAccessibleHandler(closeBtn, 'Stats Close', () => this.hideStatsPanel());
     }
 
     document.body.appendChild(panel);

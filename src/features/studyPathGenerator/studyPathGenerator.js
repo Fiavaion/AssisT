@@ -15,7 +15,7 @@
  */
 
 import { sanitizeHTML, sanitizeText } from '../../utils/sanitize.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/event-handlers.js';
 import { injectAIBadgeStyles } from '../../utils/ai-badge.js';
 import {
   getAIMode,
@@ -640,7 +640,7 @@ function spg_showApiKeyWarning() {
   // Attach handlers for buttons
   const openSettingsBtn = contentArea.querySelector('#spg-open-settings');
   if (openSettingsBtn) {
-    attachInteractiveHandler(openSettingsBtn, 'Open Settings Button', () => {
+    attachAccessibleHandler(openSettingsBtn, 'Open Settings Button', () => {
       // Open the popup's advanced options
       chrome.runtime.sendMessage({ action: 'OPEN_POPUP_ADVANCED_OPTIONS' });
       // Also show an alert with instructions
@@ -652,7 +652,7 @@ function spg_showApiKeyWarning() {
 
   const useLocalBtn = contentArea.querySelector('#spg-use-local');
   if (useLocalBtn) {
-    attachInteractiveHandler(useLocalBtn, 'Use Local AI Button', async () => {
+    attachAccessibleHandler(useLocalBtn, 'Use Local AI Button', async () => {
       // Switch to local mode
       await chrome.storage.local.set({ aiMode: 'local' });
       console.log('[StudyPathGenerator] Switched to local AI mode');
@@ -682,7 +682,7 @@ function spg_showEmptyState() {
   // Re-attach generate button handler
   const generateBtn = contentArea.querySelector('#spg-generate');
   if (generateBtn) {
-    attachInteractiveHandler(generateBtn, 'Study Path Generate Button', () => {
+    attachAccessibleHandler(generateBtn, 'Study Path Generate Button', () => {
       const selection = window.getSelection().toString().trim();
       if (selection && selection.length > 100) {
         spg_generatePath(selection);
@@ -1200,7 +1200,7 @@ function spg_displayPath(path) {
   // Wire up Copy All and Read All buttons
   const copyBtn = document.getElementById('spg-copy-all-btn');
   if (copyBtn) {
-    attachInteractiveHandler(copyBtn, 'Study Path Copy All', async () => {
+    attachAccessibleHandler(copyBtn, 'Study Path Copy All', async () => {
       const text = spg_buildCopyText(path);
       try {
         await navigator.clipboard.writeText(text);
@@ -1220,7 +1220,7 @@ function spg_displayPath(path) {
 
   const readBtn = document.getElementById('spg-read-all-btn');
   if (readBtn) {
-    attachInteractiveHandler(readBtn, 'Study Path Read All', () => {
+    attachAccessibleHandler(readBtn, 'Study Path Read All', () => {
       spg_readAll(path, readBtn);
     });
   }
@@ -1292,12 +1292,12 @@ function spg_show(text = null) {
   // Setup event handlers
   const closeBtn = spg_panel.querySelector('.spg-close');
   if (closeBtn) {
-    attachInteractiveHandler(closeBtn, 'Study Path Close Button', spg_hide);
+    attachAccessibleHandler(closeBtn, 'Study Path Close Button', spg_hide);
   }
 
   const generateBtn = document.getElementById('spg-generate-btn');
   if (generateBtn) {
-    attachInteractiveHandler(generateBtn, 'Study Path Generate Button', () => {
+    attachAccessibleHandler(generateBtn, 'Study Path Generate Button', () => {
       const selection = text || window.getSelection().toString().trim();
       if (selection && selection.length > 100) {
         spg_generatePath(selection);

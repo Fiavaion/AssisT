@@ -18,7 +18,7 @@
 
 import { MESSAGE_TYPES } from '../config/constants.js';
 import { sanitizeHTML } from '../utils/sanitize.js';
-import { attachInteractiveHandler, attachDelegatedHandler } from '../utils/event-handlers.js';
+import { attachAccessibleHandler, attachDelegatedHandler } from '../utils/event-handlers.js';
 import { normalizeCitation } from '../features/citations/citation-types.js';
 import { formatReference } from '../features/citations/citation-styles/index.js';
 
@@ -665,7 +665,7 @@ export class CitationManagerPanel {
     // View tabs
     const viewTabs = this.container.querySelectorAll('.view-tab');
     viewTabs.forEach(tab => {
-      attachInteractiveHandler(tab, 'View Tab', e => {
+      attachAccessibleHandler(tab, 'View Tab', e => {
         this.setView(e.currentTarget.dataset.view);
       });
 
@@ -677,7 +677,7 @@ export class CitationManagerPanel {
     // Display mode toggle
     const displayBtns = this.container.querySelectorAll('.display-btn');
     displayBtns.forEach(btn => {
-      attachInteractiveHandler(btn, 'Display Mode Button', e => {
+      attachAccessibleHandler(btn, 'Display Mode Button', e => {
         this.setDisplayMode(e.currentTarget.dataset.mode);
       });
     });
@@ -714,7 +714,7 @@ export class CitationManagerPanel {
     // Quick action buttons
     const quickActions = this.container.querySelectorAll('.quick-action-btn');
     quickActions.forEach(btn => {
-      attachInteractiveHandler(btn, 'Quick Action Button', () => {
+      attachAccessibleHandler(btn, 'Quick Action Button', () => {
         this.handleQuickAction(btn.dataset.action);
       });
     });
@@ -1046,7 +1046,7 @@ export class CitationManagerPanel {
 
     const saveBtn = list.querySelector('[data-action="save-first"]');
     if (saveBtn) {
-      attachInteractiveHandler(saveBtn, 'Save First Action', () => {
+      attachAccessibleHandler(saveBtn, 'Save First Action', () => {
         this.handleQuickAction('save');
       });
     }

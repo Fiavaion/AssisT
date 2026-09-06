@@ -12,7 +12,7 @@ import {
   calculateBestPreset,
   applyPreset,
 } from './recommendations.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/event-handlers.js';
 
 // Note: sanitizeHTML removed - all HTML content is extension-controlled
 // (hardcoded in questions.js, no user input) - safe for Chrome Web Store
@@ -531,7 +531,7 @@ function renderResults() {
   });
 
   elements.recommendationsContainer.querySelectorAll('.expand-btn').forEach(btn => {
-    attachInteractiveHandler(btn, 'Discovery Recommendation Expand Button', e => {
+    attachAccessibleHandler(btn, 'Discovery Recommendation Expand Button', e => {
       const card = e.target.closest('.recommendation-card');
       const details = card.querySelector('.card-details');
       const isExpanded = btn.getAttribute('aria-expanded') === 'true';

@@ -24,7 +24,7 @@
 import { getStorageAdapter } from './storage-adapter.js';
 import { createTagInput, renderTagPills } from './tag-manager.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/event-handlers.js';
 import { registerShortcut } from '../../utils/keyboard-shortcuts.js';
 
 /** @type {BaseStorageAdapter} Current storage adapter instance */
@@ -294,7 +294,7 @@ function renderStickyNote(note) {
   colorBtn.innerHTML = sanitizeHTML('🎨');
   colorBtn.setAttribute('aria-label', 'Change note color');
   colorBtn.setAttribute('title', 'Change color');
-  attachInteractiveHandler(colorBtn, 'Sticky Note Color', () => {
+  attachAccessibleHandler(colorBtn, 'Sticky Note Color', () => {
     toggleColorPicker(note.id, colorBtn);
   });
 
@@ -303,7 +303,7 @@ function renderStickyNote(note) {
   deleteBtn.innerHTML = sanitizeHTML('×');
   deleteBtn.setAttribute('aria-label', 'Delete note');
   deleteBtn.setAttribute('title', 'Delete note');
-  attachInteractiveHandler(deleteBtn, 'Sticky Note Delete', () => {
+  attachAccessibleHandler(deleteBtn, 'Sticky Note Delete', () => {
     deleteStickyNote(note.id);
   });
 
@@ -429,7 +429,7 @@ function createRichTextToolbar(noteId) {
     button.setAttribute('type', 'button');
     button.dataset.command = btn.command;
 
-    attachInteractiveHandler(button, `Format ${btn.command}`, () => {
+    attachAccessibleHandler(button, `Format ${btn.command}`, () => {
       executeFormatCommand(btn.command);
     });
 
@@ -449,7 +449,7 @@ function createRichTextToolbar(noteId) {
   ttsBtn.setAttribute('type', 'button');
   ttsBtn.dataset.noteId = noteId;
 
-  attachInteractiveHandler(ttsBtn, 'Note TTS', () => {
+  attachAccessibleHandler(ttsBtn, 'Note TTS', () => {
     speakNoteContent(noteId, ttsBtn);
   });
 
@@ -463,7 +463,7 @@ function createRichTextToolbar(noteId) {
   sttBtn.setAttribute('type', 'button');
   sttBtn.dataset.noteId = noteId;
 
-  attachInteractiveHandler(sttBtn, 'Note STT', () => {
+  attachAccessibleHandler(sttBtn, 'Note STT', () => {
     startNoteDictation(noteId, sttBtn);
   });
 
@@ -845,7 +845,7 @@ function toggleColorPicker(noteId, colorBtn) {
     option.setAttribute('role', 'menuitem');
     option.dataset.color = color.name;
 
-    attachInteractiveHandler(option, `Color ${color.name}`, async () => {
+    attachAccessibleHandler(option, `Color ${color.name}`, async () => {
       await changeNoteColor(noteId, color.name);
       picker.remove();
     });
@@ -1203,10 +1203,10 @@ function openTagEditModal(noteId, currentTags = []) {
   const tagInputContainer = modal.querySelector('#tag-input-container');
   const tagInput = createTagInput(tagInputContainer, currentTags);
 
-  attachInteractiveHandler(closeBtn, 'Tag Modal Close', () => modal.remove());
-  attachInteractiveHandler(cancelBtn, 'Tag Modal Cancel', () => modal.remove());
+  attachAccessibleHandler(closeBtn, 'Tag Modal Close', () => modal.remove());
+  attachAccessibleHandler(cancelBtn, 'Tag Modal Cancel', () => modal.remove());
 
-  attachInteractiveHandler(saveBtn, 'Tag Modal Save', async () => {
+  attachAccessibleHandler(saveBtn, 'Tag Modal Save', async () => {
     const newTags = tagInput.getTags();
     try {
       await storageAdapter.update(noteId, { tags: newTags });

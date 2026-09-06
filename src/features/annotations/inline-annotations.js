@@ -34,11 +34,7 @@ import { describeRange, resolveAnchor } from './annotation-anchor.js';
 import { Z } from '../../utils/z-index.js';
 import { createTagInput } from './tag-manager.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
-import {
-  attachAccessibleHandler,
-  attachInteractiveHandler,
-  hasSelectionOver,
-} from '../../utils/event-handlers.js';
+import { attachAccessibleHandler, hasSelectionOver } from '../../utils/event-handlers.js';
 import { showInfoTray } from '../../utils/action-tray.js';
 import { trapFocus } from '../../utils/focus-trap.js';
 
@@ -688,14 +684,14 @@ export function openAnnotationModal(
   const tagInputContainer = modal.querySelector('#annotation-tag-input-container');
   const tagInput = createTagInput(tagInputContainer, annotation?.tags || []);
 
-  attachInteractiveHandler(closeBtn, 'Annotation Modal Close', () => closeAnnotationModal());
-  attachInteractiveHandler(cancelBtn, 'Annotation Modal Cancel', () => closeAnnotationModal());
-  attachInteractiveHandler(saveBtn, 'Annotation Modal Save', () =>
+  attachAccessibleHandler(closeBtn, 'Annotation Modal Close', () => closeAnnotationModal());
+  attachAccessibleHandler(cancelBtn, 'Annotation Modal Cancel', () => closeAnnotationModal());
+  attachAccessibleHandler(saveBtn, 'Annotation Modal Save', () =>
     saveAnnotationFromModal(selectedText, position, tagInput, selectedColor)
   );
 
   if (deleteBtn) {
-    attachInteractiveHandler(deleteBtn, 'Annotation Modal Delete', () =>
+    attachAccessibleHandler(deleteBtn, 'Annotation Modal Delete', () =>
       deleteAnnotationFromModal(deleteBtn)
     );
   }
@@ -711,7 +707,7 @@ export function openAnnotationModal(
   let selectedColor = annotation?.color || 'yellow';
   const colorOptions = modal.querySelectorAll('.assist-annotation-color-option');
   colorOptions.forEach(option => {
-    attachInteractiveHandler(option, 'Annotation Color', () => {
+    attachAccessibleHandler(option, 'Annotation Color', () => {
       colorOptions.forEach(opt => opt.classList.remove('selected'));
       option.classList.add('selected');
       selectedColor = option.dataset.color;

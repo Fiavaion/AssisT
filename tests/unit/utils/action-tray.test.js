@@ -4,11 +4,11 @@
  * Unit tests for action-tray.js — showSaveTray, showInfoTray, hideTray.
  *
  * KEY DETAIL — event dispatching:
- *   Tray buttons are wired with attachInteractiveHandler() from
- *   src/utils/event-handlers.js.  That utility listens on the 'mousedown'
- *   DOM event (NOT 'click') and calls e.preventDefault() + e.stopPropagation().
- *   To trigger an onUndo/onEdit/onAction callback in tests we therefore
- *   dispatch a MouseEvent with type 'mousedown'.
+ *   Tray buttons are wired with attachAccessibleHandler() from
+ *   src/utils/event-handlers.js.  That utility activates on the 'mousedown'
+ *   DOM event (NOT 'click') and calls e.preventDefault() + e.stopPropagation(),
+ *   and separately on Enter and Space. So a pointer press is a MouseEvent of type
+ *   'mousedown', and a keyboard press is a real KeyboardEvent — see the last block.
  *
  *   requestAnimationFrame is not implemented in jsdom so we call the
  *   rAF callback synchronously via a spy in beforeEach, which ensures the
@@ -208,5 +208,58 @@ describe('showInfoTray()', () => {
     showInfoTray({ message: 'Info only' });
     const btns = document.querySelectorAll('.assist-action-tray-btn');
     expect(btns.length).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Keyboard operability (WCAG 2.2 SC 2.1.1)
+// ---------------------------------------------------------------------------
+
+/**
+ * A native button never emits mousedown from the keyboard: Enter and Space produce a click.
+ * These press the key itself rather than going through fireMousedown, which is the whole point —
+ * a tray wired to mousedown alone passes every test above and is still dead to a keyboard.
+ */
+function pressEnter(el) {
+  el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+}
+
+function pressSpace(el) {
+  el.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+}
+
+function trayButton(label) {
+  return Array.from(document.querySelectorAll('.assist-action-tray-btn')).find(
+    b => b.textContent === label
+  );
+}
+
+describe('tray buttons from the keyboard', () => {
+  test('Undo answers Enter', () => {
+    const onUndo = jest.fn();
+    showSaveTray({ title: 'T', projectName: 'P', onUndo });
+    pressEnter(trayButton('Undo'));
+    expect(onUndo).toHaveBeenCalledTimes(1);
+  });
+
+  test('Undo answers Space', () => {
+    const onUndo = jest.fn();
+    showSaveTray({ title: 'T', projectName: 'P', onUndo });
+    pressSpace(trayButton('Undo'));
+    expect(onUndo).toHaveBeenCalledTimes(1);
+  });
+
+  test('Edit answers Enter', () => {
+    const onEdit = jest.fn();
+    showSaveTray({ title: 'T', projectName: 'P', onEdit });
+    pressEnter(trayButton('Edit'));
+    expect(onEdit).toHaveBeenCalledTimes(1);
+  });
+
+  test('the info tray action answers Enter', () => {
+    const onAction = jest.fn();
+    showInfoTray({ message: 'Already saved', actionLabel: 'Edit', onAction });
+    pressEnter(trayButton('Edit'));
+    expect(onAction).toHaveBeenCalledTimes(1);
   });
 });

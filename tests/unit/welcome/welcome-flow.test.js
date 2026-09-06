@@ -335,3 +335,39 @@ describe('resuming after an external guide', () => {
     expect(document.getElementById('view-hub').hasAttribute('hidden')).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Keyboard operability (WCAG 2.2 SC 2.1.1)
+// ---------------------------------------------------------------------------
+
+describe('working the page without a mouse', () => {
+  // A native button never emits mousedown from the keyboard: Enter and Space produce a click.
+  // `press` above therefore proves nothing about the keyboard, and a page wired to mousedown alone
+  // passes every test in this file while leaving a keyboard user stuck on the first screen.
+  const pressKey = (el, key) =>
+    el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+
+  it('moves on from the picker when Continue is pressed with Enter', async () => {
+    await mountPage();
+    pressKey(document.getElementById('btn-continue'), 'Enter');
+    await settle();
+    expect(document.getElementById('view-hub').hasAttribute('hidden')).toBe(false);
+    expect(lastWrite('onboardingComplete')).toBe(true);
+  });
+
+  it('moves on from the picker when Continue is pressed with Space', async () => {
+    await mountPage();
+    pressKey(document.getElementById('btn-continue'), ' ');
+    await settle();
+    expect(document.getElementById('view-hub').hasAttribute('hidden')).toBe(false);
+  });
+
+  it('closes the tab when Open AssisT is pressed with Enter', async () => {
+    await mountPage();
+    const close = jest.spyOn(window, 'close').mockImplementation(() => {});
+    await pressContinue();
+    pressKey(document.getElementById('btn-finish'), 'Enter');
+    expect(close).toHaveBeenCalled();
+    close.mockRestore();
+  });
+});

@@ -14,7 +14,7 @@
  * @module features/rsvp/rsvp-ui
  */
 
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { Z } from '../../utils/z-index.js';
 
 /**
@@ -311,25 +311,25 @@ export class RSVPUI {
     const closeBtn = this.overlay.querySelector('#assist-rsvp-close');
 
     // Use mousedown pattern to prevent race conditions with document listeners
-    attachInteractiveHandler(this.playPauseBtn, 'RSVP Play/Pause', () => {
+    attachAccessibleHandler(this.playPauseBtn, 'RSVP Play/Pause', () => {
       if (this.onPlayPause) {
         this.onPlayPause();
       }
     });
 
-    attachInteractiveHandler(slowerBtn, 'RSVP Slower', () => {
+    attachAccessibleHandler(slowerBtn, 'RSVP Slower', () => {
       if (this.onSpeedChange) {
         this.onSpeedChange(-25);
       }
     });
 
-    attachInteractiveHandler(fasterBtn, 'RSVP Faster', () => {
+    attachAccessibleHandler(fasterBtn, 'RSVP Faster', () => {
       if (this.onSpeedChange) {
         this.onSpeedChange(25);
       }
     });
 
-    attachInteractiveHandler(closeBtn, 'RSVP Close', () => {
+    attachAccessibleHandler(closeBtn, 'RSVP Close', () => {
       if (this.onClose) {
         this.onClose();
       }

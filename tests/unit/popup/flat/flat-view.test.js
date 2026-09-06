@@ -464,3 +464,36 @@ describe('lifecycle', () => {
     expect(container.classList.contains('assist-flat')).toBe(false);
   });
 });
+
+describe('the bar and the jump strip from the keyboard', () => {
+  // A native button never emits mousedown from the keyboard — Enter and Space produce a click —
+  // so these press the key itself. Wired to mousedown alone, both controls pass every test above
+  // and are still dead to a keyboard (WCAG 2.2 SC 2.1.1).
+  const pressKey = (el, key) =>
+    el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+
+  it('turns the filter over on Enter', () => {
+    const { model, container } = mount();
+    pressKey(container.querySelector('.assist-flat__filter'), 'Enter');
+    expect(model.isFiltering()).toBe(true);
+    expect(container.querySelector('.assist-flat__filter').getAttribute('aria-pressed')).toBe(
+      'true'
+    );
+  });
+
+  it('turns the filter over on Space', () => {
+    const { model, container } = mount();
+    pressKey(container.querySelector('.assist-flat__filter'), ' ');
+    expect(model.isFiltering()).toBe(true);
+  });
+
+  it('jumps to a group on Enter', () => {
+    const { container } = mount(settingsWith(['pomodoro']));
+    const jump = container.querySelector('.assist-flat__jump-btn');
+    const heading = container.querySelector(`[data-group="${jump.textContent}"]`);
+    heading.scrollIntoView = jest.fn();
+    pressKey(jump, 'Enter');
+    expect(heading.scrollIntoView).toHaveBeenCalled();
+    expect(document.activeElement).toBe(heading);
+  });
+});

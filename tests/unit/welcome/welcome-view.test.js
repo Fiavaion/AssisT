@@ -263,3 +263,50 @@ describe('renderImportResult()', () => {
     expect(container.querySelectorAll('p').length).toBe(1);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Keyboard operability (WCAG 2.2 SC 2.1.1)
+// ---------------------------------------------------------------------------
+
+/**
+ * The welcome page is the first thing a student meets, and for several of them it is the first
+ * thing they meet without a mouse. A native button never emits mousedown from the keyboard —
+ * Enter and Space produce a click — so these press the key rather than reusing fireMousedown.
+ */
+describe('the welcome buttons from the keyboard', () => {
+  const pressKey = (el, key) =>
+    el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+
+  const [cleanStep] = buildQueue(['clean']);
+  const [discoverStep] = buildQueue(['discover']);
+
+  it('starts an external step on Enter', () => {
+    const onSetup = jest.fn();
+    const li = createHubStep(discoverStep, { actionable: true }, { onSetup });
+    pressKey(li.querySelector('button'), 'Enter');
+    expect(onSetup).toHaveBeenCalledWith(discoverStep);
+  });
+
+  it('starts an external step on Space', () => {
+    const onSetup = jest.fn();
+    const li = createHubStep(discoverStep, { actionable: true }, { onSetup });
+    pressKey(li.querySelector('button'), ' ');
+    expect(onSetup).toHaveBeenCalledWith(discoverStep);
+  });
+
+  it('runs clean setup on Enter', () => {
+    const onRunClean = jest.fn();
+    const li = createHubStep(cleanStep, { actionable: true }, { onRunClean });
+    pressKey(li.querySelector('button'), 'Enter');
+    expect(onRunClean).toHaveBeenCalledWith(cleanStep);
+  });
+
+  it('undoes an import on Enter', () => {
+    const container = document.createElement('div');
+    const onUndo = jest.fn();
+    const result = { ok: true, applied: ['aiMode'], ignored: [], undo: jest.fn() };
+    renderImportResult(container, result, onUndo);
+    pressKey(container.querySelector('button'), 'Enter');
+    expect(onUndo).toHaveBeenCalledWith(result);
+  });
+});

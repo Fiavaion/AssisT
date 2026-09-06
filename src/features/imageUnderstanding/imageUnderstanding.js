@@ -17,7 +17,7 @@
 import { showToast } from '../../core/ui/toast.js';
 import { Z } from '../../utils/z-index.js';
 import { sanitizeHTML as _sanitizeHTML, sanitizeURL } from '../../utils/sanitize.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 let imageUI_panel = null;
 let imageUI_currentImage = null;
@@ -530,14 +530,14 @@ function imageUI_createPanel() {
   `;
 
   // Close button
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     panel.querySelector('.assist-image-close'),
     'Image Understanding Close Button',
     () => imageUI_hide()
   );
 
   // Read aloud button - uses pre-loaded TTS settings (same pattern as StickyNotes)
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     panel.querySelector('#assist-image-read'),
     'Image Understanding Read Button',
     () => {
@@ -572,7 +572,7 @@ function imageUI_createPanel() {
   );
 
   // Copy button
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     panel.querySelector('#assist-image-copy'),
     'Image Understanding Copy Button',
     async () => {
@@ -588,7 +588,7 @@ function imageUI_createPanel() {
   );
 
   // More detail button
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     panel.querySelector('#assist-image-detailed'),
     'Image Understanding Detail Button',
     () => {

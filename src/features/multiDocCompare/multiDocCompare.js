@@ -14,7 +14,7 @@
  */
 
 import { sanitizeHTML } from '../../utils/sanitize.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { injectAIBadgeStyles } from '../../utils/ai-badge.js';
 import {
   getAIMode,
@@ -755,7 +755,7 @@ function mdc_updateDocumentList() {
     listEl.appendChild(item);
 
     // Add remove handler
-    attachInteractiveHandler(item.querySelector('.mdc-doc-remove'), 'Multi-Doc Remove Button', () =>
+    attachAccessibleHandler(item.querySelector('.mdc-doc-remove'), 'Multi-Doc Remove Button', () =>
       mdc_removeDocument(doc.id)
     );
   });
@@ -799,7 +799,7 @@ function mdc_displayResults(result) {
   const readAllBtn = document.getElementById('mdc-read-all-btn');
   if (readAllBtn && !readAllBtn.dataset.handlerAttached) {
     readAllBtn.dataset.handlerAttached = 'true';
-    attachInteractiveHandler(readAllBtn, 'Multi-Doc Read All Button', () =>
+    attachAccessibleHandler(readAllBtn, 'Multi-Doc Read All Button', () =>
       mdc_readAll(readAllBtn)
     );
   }
@@ -1088,12 +1088,12 @@ function mdc_show(initialText = null) {
   // Setup event handlers
   const closeBtn = mdc_panel.querySelector('.mdc-close');
   if (closeBtn) {
-    attachInteractiveHandler(closeBtn, 'Multi-Doc Close Button', mdc_hide);
+    attachAccessibleHandler(closeBtn, 'Multi-Doc Close Button', mdc_hide);
   }
 
   const addBtn = document.getElementById('mdc-add-btn');
   if (addBtn) {
-    attachInteractiveHandler(addBtn, 'Multi-Doc Add Button', () => {
+    attachAccessibleHandler(addBtn, 'Multi-Doc Add Button', () => {
       const selection = window.getSelection().toString().trim();
       if (selection) {
         mdc_addDocument(selection);
@@ -1106,7 +1106,7 @@ function mdc_show(initialText = null) {
   const compareBtn = document.getElementById('mdc-compare-btn');
   if (compareBtn) {
     console.log('[MDC] Wiring compare button, disabled:', compareBtn.disabled);
-    attachInteractiveHandler(compareBtn, 'Multi-Doc Compare Button', () => {
+    attachAccessibleHandler(compareBtn, 'Multi-Doc Compare Button', () => {
       console.log(
         '[MDC] Compare button clicked! disabled:',
         compareBtn.disabled,
@@ -1255,7 +1255,7 @@ function mdc_showApiKeyWarning() {
     // Attach handlers for buttons
     const openSettingsBtn = emptyDiv.querySelector('.mdc-open-settings');
     if (openSettingsBtn) {
-      attachInteractiveHandler(openSettingsBtn, 'Open Settings Button', () => {
+      attachAccessibleHandler(openSettingsBtn, 'Open Settings Button', () => {
         chrome.runtime.sendMessage({ action: 'OPEN_POPUP_ADVANCED_OPTIONS' });
         alert(
           'To add your API key:\n\n1. Click the AssisT extension icon\n2. Click "Advanced Options"\n3. Go to the "AI" tab\n4. Select your AI provider and enter your API key\n5. Click Save'
@@ -1265,7 +1265,7 @@ function mdc_showApiKeyWarning() {
 
     const useLocalBtn = emptyDiv.querySelector('.mdc-use-local');
     if (useLocalBtn) {
-      attachInteractiveHandler(useLocalBtn, 'Use Local AI Button', async () => {
+      attachAccessibleHandler(useLocalBtn, 'Use Local AI Button', async () => {
         await chrome.storage.local.set({ aiMode: 'local' });
         console.log('[MultiDocCompare] Switched to local AI mode');
         mdc_showEmptyState();

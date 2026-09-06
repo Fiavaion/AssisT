@@ -17,7 +17,7 @@
 import { showToast } from '../../core/ui/toast.js';
 import { Z } from '../../utils/z-index.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 let profile_data = null;
 let profile_panel = null;
@@ -610,19 +610,19 @@ function profile_createPanel() {
   `);
 
   // Close button
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     panel.querySelector('.assist-profile-close'),
     'Cognitive Profile Close Button',
     () => profile_hide()
   );
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     panel.querySelector('#assist-profile-close-btn'),
     'Cognitive Profile Close Bottom Button',
     () => profile_hide()
   );
 
   // Reset button
-  attachInteractiveHandler(
+  attachAccessibleHandler(
     panel.querySelector('#assist-profile-reset'),
     'Cognitive Profile Reset Button',
     async () => {

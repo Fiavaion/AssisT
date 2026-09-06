@@ -26,7 +26,7 @@
  * @module features/translation/full-page-translate
  */
 
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { Z } from '../../utils/z-index.js';
 
 let fullPageTranslate_isTranslated = false;
@@ -188,7 +188,7 @@ function fullPageTranslate_createRevertButton() {
     button.style.boxShadow = '0 4px 12px rgba(239, 68, 68, 0.4)';
   };
 
-  attachInteractiveHandler(button, 'Full Page Translate Revert Button', () =>
+  attachAccessibleHandler(button, 'Full Page Translate Revert Button', () =>
     fullPageTranslate_revert()
   );
 
