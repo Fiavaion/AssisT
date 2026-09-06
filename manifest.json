@@ -103,8 +103,6 @@
     "*://*.moodlecloud.com/*",
     "*://classroom.google.com/*",
     "*://docs.google.com/*",
-    "http://localhost:11434/*",
-    "http://127.0.0.1:11434/*",
     "https://generativelanguage.googleapis.com/*",
     "https://huggingface.co/*",
     "https://*.huggingface.co/*",
@@ -114,6 +112,8 @@
     "https://raw.githubusercontent.com/*"
   ],
   "optional_host_permissions": [
+    "http://localhost:11434/*",
+    "http://127.0.0.1:11434/*",
     "<all_urls>"
   ],
   "privacy_policy": "https://fiavaion.com/products/assist/privacy"

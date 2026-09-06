@@ -8,7 +8,7 @@ import browser from '../core/browser-api.js';
 import { StorageManager } from '../utils/storage-manager.js';
 import { MessageRouter } from '../utils/message-router.js';
 import { sanitizeError } from '../utils/sanitize-error.js';
-import { getOllamaBaseUrl } from '../utils/ollama-url.js';
+import { getOllamaBaseUrl, hasOllamaPermission } from '../utils/ollama-url.js';
 import { buildGenerateBody, readOllamaReply } from '../utils/ollama-models.js';
 import { checkGeminiAvailability, generateText as geminiGenerateText } from '../ai/nano-client.js';
 import { handleMindMapMessage } from './mindmap-handlers.js';
@@ -1046,9 +1046,20 @@ async function ollamaFetch(endpoint, options = {}) {
   const baseUrl = await getOllamaBaseUrl();
   const url = `${baseUrl}${endpoint}`;
 
-  // The default localhost origin is declared in host_permissions; a custom origin
-  // is granted via optional_host_permissions when the user configures it. Either
-  // grant gives the service worker an explicit CORS bypass for Ollama. Do not set
+  // Every Ollama origin — the loopback default included — is an optional host permission, asked
+  // for when the student turns local AI on (ADR 0002). Without the grant this fetch fails as a
+  // plain network error, which reads exactly like Ollama not running and sends people off
+  // restarting a server that was fine. So check first and say what is actually wrong.
+  if (!(await hasOllamaPermission(baseUrl))) {
+    const error = new Error(
+      `AssisT does not have permission to reach local AI at ${baseUrl} yet. ` +
+        'Open the AssisT popup, choose Local AI, and select Allow when Chrome asks.'
+    );
+    error.code = 'no-permission';
+    throw error;
+  }
+
+  // The grant also gives the service worker an explicit CORS bypass for Ollama. Do not set
   // mode:'cors' explicitly — let Chrome use its default so the grant applies.
   const fetchOptions = {
     ...options,
@@ -1109,6 +1120,17 @@ async function checkOllamaAvailability() {
   } catch (error) {
     if (error.name !== 'AbortError') {
       console.log('[LLM Bridge] Ollama not available:', error.message);
+    }
+    // A missing host permission is not "Ollama is offline", and telling a student to start a
+    // server that is already running is worse than saying nothing. Name the real cause.
+    if (error.code === 'no-permission') {
+      return {
+        available: false,
+        models: [],
+        visionAvailable: false,
+        needsPermission: true,
+        message: error.message,
+      };
     }
   }
 

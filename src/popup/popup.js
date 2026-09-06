@@ -20,6 +20,7 @@ import {
   DEFAULT_OLLAMA_BASE_URL,
   getOllamaBaseUrl,
   applyOllamaBaseUrlChange,
+  ensureOllamaPermission,
 } from '../utils/ollama-url.js';
 import Sortable from 'sortablejs';
 import {
@@ -4307,6 +4308,9 @@ export class PopupController {
           return;
         }
         const newMode = radio.value;
+        if (newMode === 'local') {
+          await ensureOllamaPermission();
+        }
         chrome.storage.local.set({
           aiMode: newMode,
           llmEnabled: newMode === 'local',
@@ -9558,6 +9562,14 @@ export class PopupController {
         }
         const newMode = radio.value;
 
+        // Local AI talks to Ollama over a loopback origin the extension does not hold at install
+        // (ADR 0002). Ask for it here, inside the press that turned local AI on — the only moment
+        // Chrome will show the prompt. A refusal still selects the mode; the panel below then says
+        // in words what is missing, rather than reporting a server that is running as dead.
+        if (newMode === 'local') {
+          await ensureOllamaPermission();
+        }
+
         // Persist immediately — skip the legacy flags that triggered storage onChanged re-render
         chrome.storage.local.set({
           aiMode: newMode,
@@ -10350,7 +10362,11 @@ export class PopupController {
           }
         } else {
           dot.className = 'ai-status-dot offline';
-          statusText.textContent = 'Offline — start Ollama to use Local AI';
+          // A missing permission is not a stopped server. Saying "start Ollama" to someone whose
+          // Ollama is already running sends them to fix the one thing that is not broken.
+          statusText.textContent = r?.needsPermission
+            ? 'AssisT needs your permission to reach Ollama on this computer — press Check and choose Allow.'
+            : 'Offline — start Ollama to use Local AI';
           populateModels([]);
           const badge = document.getElementById('llm-status-badge');
           if (badge) {
@@ -10367,7 +10383,12 @@ export class PopupController {
 
     await checkOllama();
 
-    this.attachInteractiveHandler(checkBtn, 'Check Ollama Status', checkOllama);
+    // Check is a press, so it is also the second chance at the permission prompt for a student who
+    // dismissed the first one — asked before the check, so a granted permission is checked against.
+    this.attachInteractiveHandler(checkBtn, 'Check Ollama Status', async () => {
+      await ensureOllamaPermission();
+      await checkOllama();
+    });
 
     // Server endpoint — where Ollama lives. Default is the student's own machine; an
     // institution can point every seat at one shared Ollama server on the LAN. A custom

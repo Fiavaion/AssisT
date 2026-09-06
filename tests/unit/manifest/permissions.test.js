@@ -1,0 +1,64 @@
+/**
+ * The permissions AssisT asks for at install.
+ *
+ * Least privilege is a promise made to a student before they have used anything, so it is checked
+ * against the manifest itself rather than against what the code happens to call. The particular
+ * thing guarded here (ADR 0002): the loopback Ollama address is OPTIONAL, requested the first time
+ * Local AI is turned on. It shipped as a required host permission, which asked every install for
+ * access to a server most students never run.
+ *
+ * A CSP `connect-src` entry is not a permission — it grants no access to any page — so the same
+ * hosts are expected there, and their absence would break the features silently.
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const manifest = JSON.parse(
+  fs.readFileSync(path.join(__dirname, '..', '..', '..', 'manifest.json'), 'utf8')
+);
+
+const LOOPBACK = ['http://localhost:11434/*', 'http://127.0.0.1:11434/*'];
+const isLoopback = pattern => /(?:localhost|127\.0\.0\.1|\[::1\])/.test(pattern);
+
+describe('host permissions', () => {
+  it('asks for no loopback address at install', () => {
+    expect(manifest.host_permissions.filter(isLoopback)).toEqual([]);
+  });
+
+  it('offers both spellings of the loopback Ollama address as optional', () => {
+    LOOPBACK.forEach(pattern => {
+      expect(manifest.optional_host_permissions).toContain(pattern);
+    });
+  });
+
+  it('still asks at install only for the LMS hosts and the AI providers it ships with', () => {
+    // A guard against a loopback address creeping back in under another name: every required host
+    // is a public https origin or one of the declared LMS domains.
+    manifest.host_permissions.forEach(pattern => {
+      expect(pattern).toMatch(/^(https:\/\/|\*:\/\/)/);
+    });
+  });
+});
+
+describe('content security policy', () => {
+  const connectSrc = manifest.content_security_policy.extension_pages
+    .split(';')
+    .map(directive => directive.trim())
+    .find(directive => directive.startsWith('connect-src'));
+
+  it('lets extension pages reach CrossRef, for add-by-DOI and citation verification', () => {
+    expect(connectSrc).toContain('https://api.crossref.org');
+  });
+
+  it('lets extension pages reach a local Ollama, both spellings', () => {
+    expect(connectSrc).toContain('http://localhost:11434');
+    expect(connectSrc).toContain('http://127.0.0.1:11434');
+  });
+});
+
+describe('managed policy', () => {
+  it('keeps the managed schema, so an institution deployment still configures itself', () => {
+    expect(manifest.storage.managed_schema).toBe('managed_schema.json');
+  });
+});

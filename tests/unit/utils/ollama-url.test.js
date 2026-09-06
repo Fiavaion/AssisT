@@ -1,9 +1,9 @@
 /**
  * Configurable Ollama base URL — validation, storage, and the permission-gated change flow.
  *
- * The contract: the default localhost endpoint needs no setup (it ships in host_permissions); any
- * other origin must be a clean http(s) origin AND be granted by the user via optional host
- * permissions before it is saved. Junk in storage can never leak into a fetch URL.
+ * The contract: every endpoint, the default loopback one included, must be a clean http(s) origin
+ * AND be granted by the user through optional host permissions before it is used or saved (ADR
+ * 0002). Junk in storage can never leak into a fetch URL.
  */
 
 import {
@@ -13,6 +13,8 @@ import {
   ollamaOriginPattern,
   getOllamaBaseUrl,
   applyOllamaBaseUrlChange,
+  hasOllamaPermission,
+  ensureOllamaPermission,
 } from '../../../src/utils/ollama-url.js';
 
 describe('normaliseOllamaBaseUrl', () => {
@@ -87,18 +89,35 @@ describe('applyOllamaBaseUrlChange', () => {
     expect(chrome.storage.local.set).not.toHaveBeenCalled();
   });
 
-  it('resets to the default by clearing storage — no permission needed (ships in the manifest)', async () => {
-    const requestPermission = jest.fn();
-    const result = await applyOllamaBaseUrlChange('http://localhost:11434/', { requestPermission });
+  it('asks for the default loopback address too, then resets by clearing storage', async () => {
+    // It used to ship in host_permissions and so needed no prompt. It is optional now, so the
+    // reset path has to ask like any other origin, or a student who resets loses local AI.
+    const requestPermission = jest.fn(async () => true);
+    const hasPermission = jest.fn(async () => false);
+    const result = await applyOllamaBaseUrlChange('http://localhost:11434/', {
+      requestPermission,
+      hasPermission,
+    });
     expect(result).toEqual({ ok: true, url: DEFAULT_OLLAMA_BASE_URL, isDefault: true });
-    expect(requestPermission).not.toHaveBeenCalled();
+    expect(requestPermission).toHaveBeenCalledWith('http://localhost:11434/*');
     expect(chrome.storage.local.remove).toHaveBeenCalledWith(OLLAMA_BASE_URL_STORAGE);
   });
 
-  it('treats an empty input as a reset to the default', async () => {
-    const result = await applyOllamaBaseUrlChange('   ', { requestPermission: jest.fn() });
+  it('does not re-ask for an address already granted', async () => {
+    const requestPermission = jest.fn();
+    const hasPermission = jest.fn(async () => true);
+    const result = await applyOllamaBaseUrlChange('', { requestPermission, hasPermission });
     expect(result).toEqual({ ok: true, url: DEFAULT_OLLAMA_BASE_URL, isDefault: true });
-    expect(chrome.storage.local.remove).toHaveBeenCalledWith(OLLAMA_BASE_URL_STORAGE);
+    expect(requestPermission).not.toHaveBeenCalled();
+  });
+
+  it('leaves the default unset when the prompt is refused', async () => {
+    const result = await applyOllamaBaseUrlChange('', {
+      requestPermission: jest.fn(async () => false),
+      hasPermission: jest.fn(async () => false),
+    });
+    expect(result).toEqual({ ok: false, reason: 'permission' });
+    expect(chrome.storage.local.remove).not.toHaveBeenCalled();
   });
 
   it('requests the origin permission and saves when granted', async () => {
@@ -125,5 +144,62 @@ describe('applyOllamaBaseUrlChange', () => {
     const result = await applyOllamaBaseUrlChange('http://rig.local:11434', { requestPermission });
     expect(result).toEqual({ ok: false, reason: 'permission' });
     expect(chrome.storage.local.set).not.toHaveBeenCalled();
+  });
+});
+
+describe('hasOllamaPermission / ensureOllamaPermission', () => {
+  // The pair the popup and the service worker split between them: the worker only ever asks
+  // whether the grant is held (it cannot prompt), the popup asks and prompts.
+  beforeEach(() => {
+    chrome.storage.local.get.mockResolvedValue({});
+  });
+
+  it('reports a held grant for the active endpoint', async () => {
+    const hasPermission = jest.fn(async () => true);
+    expect(await hasOllamaPermission(undefined, { hasPermission })).toBe(true);
+    expect(hasPermission).toHaveBeenCalledWith('http://localhost:11434/*');
+  });
+
+  it('reports a missing grant rather than throwing when permissions cannot be read', async () => {
+    const hasPermission = jest.fn(async () => {
+      throw new Error('no such api');
+    });
+    expect(await hasOllamaPermission(undefined, { hasPermission })).toBe(false);
+  });
+
+  it('asks for the loopback address the first time local AI is turned on', async () => {
+    const requestPermission = jest.fn(async () => true);
+    const hasPermission = jest.fn(async () => false);
+    expect(await ensureOllamaPermission(undefined, { requestPermission, hasPermission })).toBe(
+      true
+    );
+    expect(requestPermission).toHaveBeenCalledWith('http://localhost:11434/*');
+  });
+
+  it('does not prompt again once the grant is held', async () => {
+    const requestPermission = jest.fn();
+    const hasPermission = jest.fn(async () => true);
+    expect(await ensureOllamaPermission(undefined, { requestPermission, hasPermission })).toBe(
+      true
+    );
+    expect(requestPermission).not.toHaveBeenCalled();
+  });
+
+  it('asks for the stored custom endpoint, not the default', async () => {
+    chrome.storage.local.get.mockResolvedValue({ [OLLAMA_BASE_URL_STORAGE]: 'http://rig.local:11434' });
+    const requestPermission = jest.fn(async () => true);
+    const hasPermission = jest.fn(async () => false);
+    await ensureOllamaPermission(undefined, { requestPermission, hasPermission });
+    expect(requestPermission).toHaveBeenCalledWith('http://rig.local:11434/*');
+  });
+
+  it('treats a refusal outside a user gesture as a denial, never a throw', async () => {
+    const requestPermission = jest.fn(async () => {
+      throw new Error('This function must be called during a user gesture');
+    });
+    const hasPermission = jest.fn(async () => false);
+    expect(await ensureOllamaPermission(undefined, { requestPermission, hasPermission })).toBe(
+      false
+    );
   });
 });

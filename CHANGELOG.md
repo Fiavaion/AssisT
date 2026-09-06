@@ -153,6 +153,11 @@ work that was prepared but never published.
   page-injected script cannot reach the citation database directly.
 - Translation API keys are stored encrypted rather than in plain text.
 - A custom local-AI server address is scoped to loopback in the public build.
+- AssisT no longer asks at install for permission to reach the local-AI server. The loopback
+  Ollama address (`http://localhost:11434`, `http://127.0.0.1:11434`) is now an optional
+  permission, requested the first time a student turns Local AI on; `https://api.crossref.org`
+  and the same loopback address remain in the extension's `connect-src` policy, which grants no
+  access to any page a student visits.
 - Institution branding text is stripped of Unicode bidi and zero-width controls, to prevent
   visual spoofing of the rendered name.
 - Speech-to-text no longer logs dictated transcripts to the console.
