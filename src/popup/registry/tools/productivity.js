@@ -103,13 +103,14 @@ export const PRODUCTIVITY_TOOLS = [
         id: 'pomodoro-position',
         label: 'Timer position',
         path: 'pomodoro.position',
-        // setupPomodoro() reads `|| 'bottom-right'`.
-        default: 'bottom-right',
+        // setupPomodoro() reads `|| 'top-right'`. Top right is the one corner the shared
+        // control rails leave free - see src/utils/corner-slots.js.
+        default: 'top-right',
         options: [
-          { value: 'bottom-right', label: 'Bottom Right' },
-          { value: 'bottom-left', label: 'Bottom Left' },
           { value: 'top-right', label: 'Top Right' },
           { value: 'top-left', label: 'Top Left' },
+          { value: 'bottom-right', label: 'Bottom Right' },
+          { value: 'bottom-left', label: 'Bottom Left' },
         ],
       },
       {

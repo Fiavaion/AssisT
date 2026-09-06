@@ -143,7 +143,7 @@ const pomodoro_settings = {
   autoStartWork: false,
   showNotifications: true,
   playSound: true,
-  position: 'bottom-left',
+  position: 'top-right',
 };
 
 /** @type {Object} Default settings for Pomodoro Timer */
@@ -157,7 +157,7 @@ const DEFAULT_SETTINGS = {
   autoStartWork: false,
   showNotifications: true,
   playSound: true,
-  position: 'bottom-left',
+  position: 'top-right',
 };
 
 /**

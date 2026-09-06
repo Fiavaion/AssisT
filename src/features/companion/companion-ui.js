@@ -9,7 +9,13 @@
  */
 
 import { Z } from '../../utils/z-index.js';
-import { EDGE_INSET, SLOT_GAP } from '../../utils/corner-slots.js';
+import {
+  CORNER,
+  EDGE_INSET,
+  SLOT_GAP,
+  onRailChange,
+  railExtent,
+} from '../../utils/corner-slots.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 const STYLE_ID = 'assist-companion-styles';
@@ -18,6 +24,10 @@ export function injectCompanionStyles() {
   if (document.getElementById(STYLE_ID)) {
     return;
   }
+  // Follow the bottom-right rail: when the control below the cards appears or goes away, the
+  // cards move with it instead of covering it or leaving a hole. Registering the same function
+  // twice is a no-op, so this is safe on every re-injection.
+  onRailChange(CORNER.BOTTOM_RIGHT, restackFloatingCards);
   const style = document.createElement('style');
   style.id = STYLE_ID;
   style.textContent = `
@@ -130,13 +140,13 @@ export function injectCompanionStyles() {
  * (SC 2.4.11 Focus Not Obscured): the first sits at the base offset, each further card above it.
  *
  * The cards are a lane rather than fixed slots - there can be any number of them, at any
- * height - but they use the same inset and gap as every other floating control, and the
- * bottom-right corner is reserved for them in src/utils/corner-slots.js so nothing else is
- * placed underneath.
+ * height - but they use the same gap as every other floating control and start above
+ * whatever else the bottom-right rail is carrying, which is the text statistics badge when
+ * it is on screen (see src/utils/corner-slots.js).
  */
 export function restackFloatingCards() {
   const cards = document.querySelectorAll('.assist-companion-card--floating');
-  let bottom = EDGE_INSET;
+  let bottom = railExtent(CORNER.BOTTOM_RIGHT);
   for (const card of cards) {
     card.style.bottom = `${bottom}px`;
     bottom += (card.offsetHeight || 0) + SLOT_GAP;

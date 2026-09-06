@@ -20,7 +20,7 @@ import { textStatsEngine } from './textStats.js';
 import { Z } from '../../utils/z-index.js';
 import { placeInRail, releaseFromRail } from '../../utils/corner-slots.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
-import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { registerShortcut } from '../../utils/keyboard-shortcuts.js';
 
 /**
@@ -80,8 +80,8 @@ export class TextStatsUI {
       document.documentElement.classList.contains('dark-mode');
 
     // Placement comes from the shared corner rail below - see src/utils/corner-slots.js.
-    // The badge sits top-left because the bottom-right corner is the companion-card lane,
-    // and a card stacked there used to cover the badge outright.
+    // The badge is the base of the bottom-right rail; the companion cards stack above it
+    // rather than over it, which is what used to happen.
     this.badge.style.cssText = `
       background: ${isDarkMode ? '#1e2330' : 'rgba(255, 255, 255, 0.95)'};
       border: 2px solid ${isDarkMode ? '#3a4353' : '#4a90e2'};
@@ -146,13 +146,13 @@ export class TextStatsUI {
 
     // Close button
     const closeBtn = this.badge.querySelector('#assist-textstats-close');
-    attachInteractiveHandler(closeBtn, 'TextStats Badge Close', () => {
+    attachAccessibleHandler(closeBtn, 'TextStats Badge Close', () => {
       this.hideBadge();
     });
 
     // Speed Read button (on badge) - Calls new modular RSVP API
     const speedReadBadgeBtn = this.badge.querySelector('#assist-textstats-speed-read-badge');
-    attachInteractiveHandler(speedReadBadgeBtn, 'TextStats Badge Speed Read', () => {
+    attachAccessibleHandler(speedReadBadgeBtn, 'TextStats Badge Speed Read', () => {
       const text = document.body.innerText || '';
 
       if (window.assistFeatures?.rsvp) {
@@ -170,7 +170,7 @@ export class TextStatsUI {
 
     // Details button
     const detailsBtn = this.badge.querySelector('#assist-textstats-details');
-    attachInteractiveHandler(detailsBtn, 'TextStats View Details', () => {
+    attachAccessibleHandler(detailsBtn, 'TextStats View Details', () => {
       this.showModal();
     });
 
@@ -318,8 +318,8 @@ export class TextStatsUI {
     const modalClose = this.modal.querySelector('#assist-textstats-modal-close');
     const modalDone = this.modal.querySelector('#assist-textstats-modal-done');
 
-    attachInteractiveHandler(modalClose, 'TextStats Modal Close', () => this.hideModal());
-    attachInteractiveHandler(modalDone, 'TextStats Modal Done', () => this.hideModal());
+    attachAccessibleHandler(modalClose, 'TextStats Modal Close', () => this.hideModal());
+    attachAccessibleHandler(modalDone, 'TextStats Modal Done', () => this.hideModal());
 
     // Click outside to close
     this.modal.addEventListener('click', e => {
@@ -331,7 +331,7 @@ export class TextStatsUI {
     // Scope buttons
     const scopeButtons = this.modal.querySelectorAll('.scope-btn');
     scopeButtons.forEach(btn => {
-      attachInteractiveHandler(btn, `TextStats Scope: ${btn.dataset.scope}`, () => {
+      attachAccessibleHandler(btn, `TextStats Scope: ${btn.dataset.scope}`, () => {
         this.currentScope = btn.dataset.scope;
         scopeButtons.forEach(b => {
           b.style.border = '2px solid #e0e0e0';
@@ -349,7 +349,7 @@ export class TextStatsUI {
 
     // Speed Read button (on modal) - Calls new modular RSVP API
     const speedReadBtn = this.modal.querySelector('#assist-textstats-speed-read');
-    attachInteractiveHandler(speedReadBtn, 'TextStats Modal Speed Read', () => {
+    attachAccessibleHandler(speedReadBtn, 'TextStats Modal Speed Read', () => {
       const text = this.getTextForScope();
 
       if (window.assistFeatures?.rsvp) {
@@ -367,7 +367,7 @@ export class TextStatsUI {
 
     // Refresh button
     const refreshBtn = this.modal.querySelector('#assist-textstats-refresh');
-    attachInteractiveHandler(refreshBtn, 'TextStats Refresh', () => this.updateStats());
+    attachAccessibleHandler(refreshBtn, 'TextStats Refresh', () => this.updateStats());
 
     document.body.appendChild(this.modal);
   }
@@ -510,6 +510,8 @@ export class TextStatsUI {
     if (this.badge) {
       this.badge.style.display = 'block';
       this.badgeVisible = true;
+      // Retake the base of the rail, so anything stacked above it moves up to make room.
+      placeInRail(this.badge, 'text-stats-badge');
       this.updateStats();
     }
   }
@@ -521,6 +523,8 @@ export class TextStatsUI {
     if (this.badge) {
       this.badge.style.display = 'none';
       this.badgeVisible = false;
+      // A hidden control holds no space; the rail closes up behind it.
+      placeInRail(this.badge, 'text-stats-badge');
     }
   }
 

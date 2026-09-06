@@ -22,7 +22,17 @@ jest.mock('../../../src/features/companion/companion-ui.js', () => ({
 
 import { isCompanionEnabled } from '../../../src/features/companion/companion-settings.js';
 import { isLmsHost } from '../../../src/features/companion/companion-ui.js';
-import { CORNER, MIN_SLOT_SIZE, SLOTS, resetRails } from '../../../src/utils/corner-slots.js';
+import {
+  CORNER,
+  MIN_SLOT_SIZE,
+  SLOTS,
+  placeInRail,
+  resetRails,
+} from '../../../src/utils/corner-slots.js';
+import {
+  createCompanionCard,
+  restackFloatingCards,
+} from '../../../src/features/companion/companion-ui.js';
 import {
   mountMathCalculator,
   unmountMathCalculator,
@@ -117,6 +127,46 @@ test('closing a control lets the one above it move down to the corner', async ()
   expect(toggle.style.bottom).toBe('16px');
 });
 
-test('the text statistics badge stays clear of the companion card lane', () => {
-  expect(SLOTS['text-stats-badge'].corner).not.toBe(SLOTS['companion-card-lane'].corner);
+test('companion cards stack above the text statistics badge, never over it', () => {
+  const badge = document.createElement('div');
+  Object.defineProperty(badge, 'offsetHeight', { value: 70, configurable: true });
+  document.body.appendChild(badge);
+  placeInRail(badge, 'text-stats-badge');
+
+  const card = createCompanionCard({ id: 'assist-test-card', title: 'A card', floating: true });
+  document.body.appendChild(card.root);
+  restackFloatingCards();
+
+  expect(badge.style.bottom).toBe('16px');
+  expect(parseFloat(card.root.style.bottom)).toBeGreaterThanOrEqual(70 + 16);
+});
+
+test('a card follows the badge when the student closes or reopens it', () => {
+  const badge = document.createElement('div');
+  Object.defineProperty(badge, 'offsetHeight', { value: 70, configurable: true });
+  document.body.appendChild(badge);
+  placeInRail(badge, 'text-stats-badge');
+
+  const card = createCompanionCard({ id: 'assist-test-card', title: 'A card', floating: true });
+  document.body.appendChild(card.root);
+  restackFloatingCards();
+  expect(parseFloat(card.root.style.bottom)).toBeGreaterThanOrEqual(86);
+
+  // Closing the badge lets the card drop to the corner...
+  badge.style.display = 'none';
+  placeInRail(badge, 'text-stats-badge');
+  expect(card.root.style.bottom).toBe('16px');
+
+  // ...and reopening it pushes the card back up rather than letting the two overlap.
+  badge.style.display = 'block';
+  placeInRail(badge, 'text-stats-badge');
+  expect(parseFloat(card.root.style.bottom)).toBeGreaterThanOrEqual(86);
+});
+
+test('a card returns to the corner when the badge is not on screen', () => {
+  const card = createCompanionCard({ id: 'assist-test-card', title: 'A card', floating: true });
+  document.body.appendChild(card.root);
+  restackFloatingCards();
+
+  expect(card.root.style.bottom).toBe('16px');
 });

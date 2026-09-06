@@ -143,15 +143,37 @@ describe('rail layout', () => {
     expect(lecture.style.bottom).toBe(`${EDGE_INSET}px`);
   });
 
-  test('right-hand and top corners are measured from their own edges', () => {
+  test('a right-hand corner is measured from its own edges', () => {
     const badge = mount('text-stats-badge');
-    expect(badge.style.top).toBe(`${EDGE_INSET}px`);
-    expect(badge.style.left).toBe(`${EDGE_INSET}px`);
-    expect(badge.style.bottom).toBe('');
+    expect(badge.style.right).toBe(`${EDGE_INSET}px`);
+    expect(badge.style.bottom).toBe(`${EDGE_INSET}px`);
+    expect(badge.style.left).toBe('');
+  });
 
-    const lane = mount('companion-card-lane');
-    expect(lane.style.right).toBe(`${EDGE_INSET}px`);
-    expect(lane.style.bottom).toBe(`${EDGE_INSET}px`);
+  test('the companion-card lane starts above the badge, and at the corner without it', () => {
+    expect(railExtent(CORNER.BOTTOM_RIGHT)).toBe(EDGE_INSET);
+
+    mount('text-stats-badge', 70);
+    expect(railExtent(CORNER.BOTTOM_RIGHT)).toBe(EDGE_INSET + 70 + SLOT_GAP);
+  });
+
+  test('a control the student cannot see takes no space on its rail', () => {
+    const badge = mount('text-stats-badge', 70);
+    badge.style.display = 'none';
+    expect(railExtent(CORNER.BOTTOM_RIGHT)).toBe(EDGE_INSET);
+
+    badge.style.display = 'block';
+    expect(railExtent(CORNER.BOTTOM_RIGHT)).toBe(EDGE_INSET + 70 + SLOT_GAP);
+  });
+
+  test('a hidden control does not push its neighbours up the rail', () => {
+    const fab = mount('maths-fab', 48);
+    const lecture = mount('lecture-toggle', 34);
+    expect(lecture.style.bottom).toBe(`${EDGE_INSET + 48 + SLOT_GAP}px`);
+
+    fab.hidden = true;
+    layoutRail(CORNER.BOTTOM_LEFT);
+    expect(lecture.style.bottom).toBe(`${EDGE_INSET}px`);
   });
 
   test('railExtent reports where a panel must start to clear the rail', () => {

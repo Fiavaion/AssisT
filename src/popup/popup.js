@@ -6430,7 +6430,7 @@ export class PopupController {
 
     // Position select
     const positionSelect = document.getElementById('pomodoro-position');
-    positionSelect.value = this.settings.pomodoro.position || 'bottom-right';
+    positionSelect.value = this.settings.pomodoro.position || 'top-right';
     positionSelect.addEventListener('change', e => {
       this.settings.pomodoro.position = e.target.value;
       this.saveSettings();

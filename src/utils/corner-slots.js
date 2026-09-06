@@ -16,9 +16,14 @@
  * corner however many of its neighbours are switched on. Index order is fixed, so a control
  * never swaps places with another between page loads.
  *
- * Wide, variable-height surfaces get a lane instead of a slot: they own their corner and
- * stack themselves inside it (the companion cards, see restackFloatingCards). A lane still
- * takes a slot entry so nothing else can be assigned that corner by accident.
+ * Wide, variable-height surfaces get a lane instead of a slot: they own the rest of their
+ * corner and stack themselves inside it (the companion cards, see restackFloatingCards),
+ * starting above whatever slots sit below them. A lane still takes a slot entry so nothing
+ * else can be assigned its place by accident.
+ *
+ * No rail runs from the top-right corner. That is where the pomodoro timer - which the
+ * student positions and drags for themselves - now defaults, and where the transient
+ * feature panels appear; keep it free of persistent controls.
  *
  * Z-order stays with src/utils/z-index.js; this module decides position only.
  */
@@ -81,18 +86,18 @@ export const SLOTS = Object.freeze({
     defaultOn: true,
     label: 'Authorship Shield indicator',
   },
-  'companion-card-lane': {
+  'text-stats-badge': {
     corner: CORNER.BOTTOM_RIGHT,
     index: 0,
     defaultOn: true,
+    label: 'Text statistics badge',
+  },
+  'companion-card-lane': {
+    corner: CORNER.BOTTOM_RIGHT,
+    index: 1,
+    defaultOn: true,
     lane: true,
     label: 'Companion cards',
-  },
-  'text-stats-badge': {
-    corner: CORNER.TOP_LEFT,
-    index: 0,
-    defaultOn: true,
-    label: 'Text statistics badge',
   },
 });
 
@@ -126,8 +131,55 @@ export function slotIdsFor(corner) {
 /** Live rail members: slot id -> element. */
 const members = new Map();
 
+/** corner -> listeners told whenever that rail is laid out again. */
+const listeners = new Map();
+
+/** Guards against a listener that re-enters the layout it was told about. */
+let notifying = false;
+
+/**
+ * Be told when a rail is laid out again, so a surface that stacks itself above the rail can
+ * follow it - the companion cards do this when the text statistics badge below them appears
+ * or goes away.
+ *
+ * @param {string} corner - a CORNER value
+ * @param {() => void} fn
+ * @returns {() => void} unsubscribe
+ */
+export function onRailChange(corner, fn) {
+  if (!listeners.has(corner)) {
+    listeners.set(corner, new Set());
+  }
+  listeners.get(corner).add(fn);
+  return () => listeners.get(corner)?.delete(fn);
+}
+
+function notify(corner) {
+  const fns = listeners.get(corner);
+  if (notifying || !fns || fns.size === 0) {
+    return;
+  }
+  notifying = true;
+  try {
+    for (const fn of fns) {
+      try {
+        fn();
+      } catch {
+        // A listener must never break the layout of the controls themselves.
+      }
+    }
+  } finally {
+    notifying = false;
+  }
+}
+
 function measure(el) {
   return Math.max(el.offsetHeight || 0, MIN_SLOT_SIZE);
+}
+
+/** A control the student cannot see takes no space on its rail. */
+function isHidden(el) {
+  return el.hidden === true || el.style.display === 'none';
 }
 
 /**
@@ -150,12 +202,16 @@ export function layoutRail(corner) {
     if (!el) {
       continue;
     }
+    if (isHidden(el)) {
+      continue;
+    }
     el.style.position = 'fixed';
     el.style[inline] = `${EDGE_INSET}px`;
     el.style[block] = `${offset}px`;
     offset += measure(el) + SLOT_GAP;
   }
 
+  notify(corner);
   return offset;
 }
 
@@ -196,7 +252,8 @@ export function railExtent(corner) {
   return layoutRail(corner);
 }
 
-/** Test seam: forget every placed control. */
+/** Test seam: forget every placed control and everyone listening for a layout. */
 export function resetRails() {
   members.clear();
+  listeners.clear();
 }
