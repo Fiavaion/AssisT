@@ -29,8 +29,21 @@ const ANTHROPIC_MODELS = {
     description: 'Most capable for complex work',
     avgCost: 0.015,
     outputCost: 0.075,
+    // Opus 4.7 and later reject temperature/top_p/top_k with a 400; depth is set by effort, not sampling.
+    sampling: false,
   },
 };
+
+/**
+ * Whether an Anthropic model accepts sampling parameters (temperature/top_p/top_k).
+ * Unknown IDs are assumed to accept them, matching the older models the client was written for.
+ * @param {string} modelId - Actual model ID, e.g. 'claude-opus-4-7'
+ * @returns {boolean}
+ */
+export function modelSupportsSampling(modelId) {
+  const entry = Object.values(ANTHROPIC_MODELS).find(m => m.id === modelId);
+  return entry ? entry.sampling !== false : true;
+}
 
 const OPENAI_MODELS = {
   'gpt-5.5': {

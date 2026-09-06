@@ -18,7 +18,7 @@ import {
   getSecureAPIKey as getApiKey,
   hasSecureAPIKey as hasApiKey,
 } from '../core/storage/secure-key-storage.js';
-import { REGISTRY } from './model-registry.js';
+import { REGISTRY, modelSupportsSampling } from './model-registry.js';
 
 // Anthropic API endpoint
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
@@ -193,7 +193,7 @@ export async function claudeGenerate(prompt, options = {}) {
       body: JSON.stringify({
         model: modelId,
         max_tokens: opts.maxTokens,
-        temperature: opts.temperature,
+        ...(modelSupportsSampling(modelId) ? { temperature: opts.temperature } : {}),
         ...(opts.system ? { system: opts.system } : {}),
         messages: [
           {
