@@ -61,13 +61,6 @@ export const COMPANION_FEATURES = [
     description: 'Live captions and structured notes from the microphone',
   },
   {
-    num: 19,
-    key: 'newStyles',
-    label: 'Vancouver & OSCOLA',
-    description:
-      'Citation styles for health and law courses (always listed in the style picker — removing them is a code revert, this switch is informational)',
-  },
-  {
     num: 20,
     key: 'voiceCommands',
     label: 'Voice commands',
