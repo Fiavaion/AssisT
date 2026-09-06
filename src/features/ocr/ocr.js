@@ -965,7 +965,7 @@ async function ocr_showScreenshotUI() {
 
 /**
  * Reads the offline-accuracy preprocessing toggle. Default OFF (unset/false) — recognition output
- * only changes when a user explicitly opts in (Phase 5 B1 ADR).
+ * only changes when a user explicitly opts in (per the ADR).
  *
  * @returns {Promise<boolean>}
  */
@@ -1001,7 +1001,7 @@ function ocr_loadImageElement(dataUrl) {
  * Off/unset (the default) is a byte-identical passthrough: the ocr-preprocess.js pure transforms are
  * never invoked, so recognition output is unchanged from today. When
  * `assist_settings.ocr.offlineAccuracy` is explicitly `true`, runs grayscale → contrast normalize →
- * Otsu binarize → adaptive upscale (Phase 5 B1 module) on the image before Tesseract sees it.
+ * Otsu binarize → adaptive upscale on the image before Tesseract sees it.
  *
  * Any failure anywhere in this chain (settings read, image decode, canvas unavailable, a transform
  * throwing) falls back to the original, unmodified image — preprocessing must never be able to break
@@ -1734,7 +1734,7 @@ function ocr_visionMediaType(base64) {
 }
 
 /**
- * High-fidelity OCR via a cloud/local vision model (Phase 5, B3). Sends the captured image (not the
+ * High-fidelity OCR via a cloud/local vision model. Sends the captured image (not the
  * Tesseract text) to the configured vision model with the structure-preserving `ocrLayout` prompt and
  * returns format-preserving Markdown. Routes by the user's AI mode: cloud → Claude vision, local →
  * Ollama LLaVA. Reuses the existing vision pipeline — no new endpoint or permission.

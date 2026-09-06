@@ -400,7 +400,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
-  // Handle opening the unified onboarding front door (Phase 3, new experience).
+  // Handle opening the unified onboarding front door (new experience).
 
   // System assessment: ping Ollama from service worker (pages can't access localhost)
   if (message.action === 'SYSTEM_ASSESS_OLLAMA') {

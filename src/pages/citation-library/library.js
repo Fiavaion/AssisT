@@ -1,5 +1,5 @@
 /**
- * Full-page citation library (Phase 2).
+ * Full-page citation library.
  *
  * A standalone extension-origin page (opened in its own tab) that hosts the whole citation library:
  * the tested M6 library view (search, style switcher, cards, AI affordances) plus a collections/tags

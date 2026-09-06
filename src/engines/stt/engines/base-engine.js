@@ -1,5 +1,5 @@
 /**
- * Base STT Engine Interface (Phase 2.8 - S.8)
+ * Base STT Engine Interface
  * Abstract base class for all speech recognition engines
  *
  * @module BaseSTTEngine

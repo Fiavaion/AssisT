@@ -1,5 +1,5 @@
 /**
- * Web Speech API Engine (Phase 2.8 - S.8)
+ * Web Speech API Engine
  * Wrapper for the browser's built-in Web Speech API
  *
  * @module WebSpeechEngine

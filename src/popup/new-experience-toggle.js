@@ -1,12 +1,12 @@
 /**
- * Popup "Try the new AssisT" toggle controller (Phase 4, Slice 1).
+ * Popup "Try the new AssisT" toggle controller.
  *
  * Thin, testable wiring between the popup checkbox and the new-experience master flag. Keeps the
  * popup monolith surgical: popup.js only locates the element and calls this. The flag itself (read /
  * write / cross-context change) lives in src/features/new-experience/new-experience.js.
  *
  * Default OFF — so a fresh install keeps today's UI and the existing how-to videos stay accurate.
- * The flag is retired at the Phase 10 cutover.
+ * The flag is retired at the cutover.
  */
 
 import {
@@ -66,7 +66,7 @@ export function initNewExperienceToggle({ checkbox, onStatus } = {}) {
 /**
  * Reflect the new-experience flag onto a popup root element as a `new-experience` class, kept live.
  *
- * The class is the gate for the popup's new-experience presentation (Phase 4): CSS hides the dense
+ * The class is the gate for the popup's new-experience presentation: CSS hides the dense
  * per-LMS sub-options when it is present, leaving the three simple injection toggles. The adapters
  * and their stored settings are untouched, so removing the controls never changes injection
  * behaviour — only what the popup shows.

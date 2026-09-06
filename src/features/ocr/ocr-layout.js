@@ -1,5 +1,5 @@
 /**
- * OCR layout reconstruction (Phase 5, B1).
+ * OCR layout reconstruction.
  *
  * Turns recognised text geometry into structured, format-preserving Markdown instead of a flat blob.
  * Pure and deterministic: it consumes a normalized line model (text + bbox per line) — decoupled from

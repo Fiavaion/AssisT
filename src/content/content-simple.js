@@ -466,17 +466,17 @@ function onSettingsChanged(changes) {
   }
 }
 
-// ✂️ EXTRACTED: removeHighlight() moved to src/core/dom/highlighting.js (Phase 1, Step 3)
+// ✂️ EXTRACTED: removeHighlight() moved to src/core/dom/highlighting.js
 
-// ✂️ EXTRACTED: hexToRgba() moved to src/core/utils/color.js (Phase 1, Step 2)
+// ✂️ EXTRACTED: hexToRgba() moved to src/core/utils/color.js
 
-// ✂️ EXTRACTED: highlightElement() moved to src/core/dom/highlighting.js (Phase 1, Step 3)
+// ✂️ EXTRACTED: highlightElement() moved to src/core/dom/highlighting.js
 
-// ✂️ EXTRACTED: highlightWordByWord() moved to src/core/dom/highlighting.js (Phase 1, Step 3)
+// ✂️ EXTRACTED: highlightWordByWord() moved to src/core/dom/highlighting.js
 
-// ✂️ EXTRACTED: cleanupWordByWord() moved to src/core/dom/highlighting.js (Phase 1, Step 3)
+// ✂️ EXTRACTED: cleanupWordByWord() moved to src/core/dom/highlighting.js
 
-// ✂️ EXTRACTED: removeElementHighlight() moved to src/core/dom/highlighting.js (Phase 1, Step 3)
+// ✂️ EXTRACTED: removeElementHighlight() moved to src/core/dom/highlighting.js
 
 /**
  * Read text aloud using TTS with synchronized highlighting
@@ -1428,7 +1428,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     case 'GET_STT_STATS':
-      // Phase 2.7 - S.4: Get STT confidence statistics from popup
+      // Get STT confidence statistics from popup
       if (
         window.assistFeatures &&
         window.assistFeatures.stt &&
@@ -1495,7 +1495,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             }
             break;
           case 'getStats':
-            // Phase 2.7 - S.4: Get confidence feedback statistics
+            // Get confidence feedback statistics
             if (sttFeature.controller && sttFeature.controller.getConfidenceStats) {
               const stats = sttFeature.controller.getConfidenceStats();
               sendResponse({ success: true, stats });
@@ -1512,7 +1512,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             }
             break;
           case 'updateConfidenceConfig':
-            // Phase 2.7 - S.4: Update confidence feedback settings
+            // Update confidence feedback settings
             if (sttFeature.controller && sttFeature.controller.updateConfidenceFeedbackConfig) {
               sttFeature.controller.updateConfidenceFeedbackConfig(message.config || {});
               sendResponse({ success: true });
@@ -1521,7 +1521,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             }
             break;
           case 'resetSession':
-            // Phase 2.7 - S.4: Reset confidence session
+            // Reset confidence session
             if (sttFeature.controller && sttFeature.controller.resetConfidenceSession) {
               sttFeature.controller.resetConfidenceSession();
               sendResponse({ success: true });

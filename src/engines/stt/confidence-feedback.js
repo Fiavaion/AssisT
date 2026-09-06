@@ -1,5 +1,5 @@
 /**
- * Confidence & Quality Feedback Module (Phase 2.7 - S.4)
+ * Confidence & Quality Feedback Module
  * Provides visual feedback for speech recognition confidence
  *
  * Features:

@@ -2,7 +2,7 @@
 
 Thanks for wanting to contribute to AssisT. AssisT is a free, open-source accessibility tool for neurodivergent learners — the kind of project where every small improvement reaches people who otherwise hit a wall. We welcome bug reports, feature ideas, accessibility feedback, translations, documentation fixes, and code.
 
-AssisT is part of the [Fiavaion](https://fiavaion.com) portfolio of open-source tools built on a community-funded model.
+AssisT is part of the [Fiavaion](https://fiavaion.com) portfolio of open-source tools.
 
 ## Ways to contribute
 

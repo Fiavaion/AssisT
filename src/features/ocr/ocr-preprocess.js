@@ -1,5 +1,5 @@
 /**
- * OCR preprocessing (Phase 5, B1).
+ * OCR preprocessing.
  *
  * Pure pixel transforms that lift recognition accuracy before Tesseract runs: grayscale, Otsu
  * thresholding + binarization, contrast normalization, and an upscale-factor heuristic. They operate

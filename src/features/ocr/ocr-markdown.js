@@ -1,5 +1,5 @@
 /**
- * Minimal, safe Markdown renderer for OCR output (Phase 5, B2).
+ * Minimal, safe Markdown renderer for OCR output.
  *
  * Renders the constrained subset that layout reconstruction (B1) and cloud-vision (B3) emit —
  * headings (#–###), paragraphs, and inline bold/italic — into HTML. The security boundary is simple

@@ -1,5 +1,5 @@
 /**
- * Whisper.cpp WebAssembly Engine (Phase 2.8 - S.8.1)
+ * Whisper.cpp WebAssembly Engine
  * Offline speech recognition using Whisper.cpp compiled to WebAssembly
  *
  * Features:

@@ -1,5 +1,5 @@
 /**
- * OCR text chunking for "Read entire page" local-AI cleanup (Phase 5).
+ * OCR text chunking for "Read entire page" local-AI cleanup.
  *
  * A full-page capture produces far more text than a small local model can process within Chrome's
  * 30-second message timeout. These pure helpers break the text into model-sized pieces, let the

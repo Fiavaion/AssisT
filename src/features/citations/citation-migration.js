@@ -1,5 +1,5 @@
 /**
- * Citation store migration (Phase 1, Road to 1.0).
+ * Citation store migration.
  *
  * Runs once, in the offscreen document, the first time the canonical extension-origin store comes
  * online. Two user-chosen paths:

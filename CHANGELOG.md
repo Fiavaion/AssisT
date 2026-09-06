@@ -178,7 +178,7 @@ work that was prepared but never published.
 - **`@fiavaion/lms-adapter` package scaffold** (`packages/lms-adapter/`) —
   standalone package for LMS detection, course/assignment context extraction,
   and SPA navigation support (Canvas, Moodle, Google Classroom). Public API is
-  stable; full extraction from `src/features/lms/` is an NLnet deliverable.
+  stable; full extraction from `src/features/lms/` is still to come.
 - **`@fiavaion/local-ai-router` package scaffold** (`packages/local-ai-router/`)
   — four-mode local AI routing library (Ollama → WebLLM → Chrome Prompt API →
   cloud fallback) extracted from AssisT's AI layer. Functional at this stage;
@@ -186,7 +186,7 @@ work that was prepared but never published.
 - **Pluggable prompt registry** (`src/ai/prompts/registry.js`) — centralised
   store for feature prompts keyed by feature × discipline × user profile.
   Allows institutions to swap discipline-adapted prompts without touching
-  feature code. NLnet deliverable; feature modules migrate progressively.
+  feature code. Feature modules migrate progressively.
 - **Firefox build target** — `BROWSER=firefox vite build` now produces a
   `.vite-firefox/` build using `manifest.firefox.json` (falls back to Chrome
   manifest while the Firefox port is in progress). Build-time flags
@@ -290,7 +290,7 @@ work that was prepared but never published.
 ### Added
 
 - **EUPL-1.2 licence** replacing MIT — legally clearer for European educational
-  deployment and grant applications.
+  deployment.
 - **VPAT 2.5** voluntary product accessibility template published in the repo.
 - Community health files: `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`.
 - **All fonts bundled locally** (Lexend, OpenDyslexic, Atkinson Hyperlegible,

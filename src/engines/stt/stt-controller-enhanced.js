@@ -1,5 +1,5 @@
 /**
- * Enhanced Speech-to-Text Controller (Phase 2.8 - S.8)
+ * Enhanced Speech-to-Text Controller
  * Multi-engine speech recognition with automatic fallback
  *
  * Features:
@@ -9,7 +9,7 @@
  * - All features from original STT Controller
  *
  * @module STTControllerEnhanced
- * @version 3.0.0 (Phase 2.8 - Advanced Recognition Engine)
+ * @version 3.0.0 (Advanced Recognition Engine)
  */
 
 import { CommandParser, CommandType } from './command-parser.js';

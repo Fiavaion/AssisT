@@ -1,6 +1,6 @@
 /**
  * Citation messaging contract — single source of truth for the message-type strings used by the
- * canonical citation store (Phase 1, Road to 1.0).
+ * canonical citation store.
  *
  * Why this exists: the `AssistCitations` Dexie DB now lives in ONE shared extension-origin offscreen
  * document instead of in each visited page's origin (which siloed citations per website). Content

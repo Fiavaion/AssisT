@@ -1,5 +1,5 @@
 /**
- * STT Engine Manager (Phase 2.8 - S.8)
+ * STT Engine Manager
  * Manages multiple STT engines with automatic fallback chain
  *
  * Fallback Chain: Whisper (offline) -> Web Speech (online) -> Azure (institutional)

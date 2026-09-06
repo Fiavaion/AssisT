@@ -1,5 +1,5 @@
 /**
- * STT Engines Module Index (Phase 2.8 - S.8)
+ * STT Engines Module Index
  * Exports all STT engine classes and utilities
  *
  * @module STTEngines

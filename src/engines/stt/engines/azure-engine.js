@@ -1,5 +1,5 @@
 /**
- * Azure Speech Services Engine (Phase 2.8 - S.8.2)
+ * Azure Speech Services Engine
  * Cloud-based speech recognition using Microsoft Azure Cognitive Services
  *
  * Features:

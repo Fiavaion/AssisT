@@ -1,5 +1,5 @@
 /**
- * Speech-to-Text Controller (Sprint 5 + Phase 2.7 Enhancement)
+ * Speech-to-Text Controller
  * Handles voice recognition using Web Speech API
  *
  * Features:
@@ -11,10 +11,10 @@
  * - Voice editing commands (delete, undo, redo, replace)
  * - Voice navigation commands (cursor movement)
  * - Voice formatting commands (bold, italic, etc.)
- * - Custom vocabulary support (Phase 2.7 - S.5)
+ * - Custom vocabulary support
  *
  * @module STTController
- * @version 2.1.0 (Phase 2.7 Enhancement - Custom Vocabulary)
+ * @version 2.1.0 (Custom Vocabulary)
  */
 
 import { CommandParser, CommandType } from './command-parser.js';
@@ -43,10 +43,10 @@ export class STTController {
       voiceCommands: options.voiceCommands !== undefined ? options.voiceCommands : true,
       maxAlternatives: options.maxAlternatives || 1,
       vocabularyEnabled: options.vocabularyEnabled !== undefined ? options.vocabularyEnabled : true,
-      // Auto-punctuation settings (Phase 2.7 - S.3)
+      // Auto-punctuation settings
       autoPunctuation: options.autoPunctuation !== undefined ? options.autoPunctuation : true,
       autoPunctuationMode: options.autoPunctuationMode || 'auto', // 'auto', 'assisted', 'manual'
-      // Confidence feedback settings (Phase 2.7 - S.4)
+      // Confidence feedback settings
       confidenceFeedback:
         options.confidenceFeedback !== undefined ? options.confidenceFeedback : true,
       confidenceThreshold: options.confidenceThreshold || 0.6,
@@ -71,19 +71,19 @@ export class STTController {
       onError: error => this.onError(error),
     });
 
-    // Initialize vocabulary manager for custom word recognition (Phase 2.7 - S.5)
+    // Initialize vocabulary manager for custom word recognition
     this.vocabularyManager = null;
     if (this.settings.vocabularyEnabled) {
       this.initializeVocabulary(options.vocabularyOptions || {});
     }
 
-    // Initialize auto-punctuator (Phase 2.7 - S.3)
+    // Initialize auto-punctuator
     this.autoPunctuator = null;
     if (this.settings.autoPunctuation) {
       this.initializeAutoPunctuation(options.autoPunctuationOptions || {});
     }
 
-    // Initialize confidence feedback (Phase 2.7 - S.4)
+    // Initialize confidence feedback
     this.confidenceFeedback = null;
     if (this.settings.confidenceFeedback) {
       this.initializeConfidenceFeedback(options.confidenceFeedbackOptions || {});
@@ -399,7 +399,7 @@ export class STTController {
       processedText = this.processPunctuationCommands(processedText);
     }
 
-    // Apply auto-punctuation if enabled (Phase 2.7 - S.3)
+    // Apply auto-punctuation if enabled
     if (this.autoPunctuator && this.autoPunctuator.isEnabled()) {
       const currentTime = Date.now();
       const punctResult = this.autoPunctuator.process(processedText, {
@@ -437,7 +437,7 @@ export class STTController {
     // Track last dictation for "delete that" / "replace that" commands
     this.lastDictation = processedText;
 
-    // Track confidence feedback (Phase 2.7 - S.4)
+    // Track confidence feedback
     if (this.confidenceFeedback && this.confidenceFeedback.isEnabled()) {
       const result = this.confidenceFeedback.addResult({
         transcript: processedText,
@@ -904,7 +904,7 @@ export class STTController {
   }
 
   /**
-   * Apply STT profile settings (Phase 2.7 - S.7)
+   * Apply STT profile settings
    * @param {string} profileType - Profile type from STTProfileType enum
    * @param {Object} customizations - Optional customizations
    */

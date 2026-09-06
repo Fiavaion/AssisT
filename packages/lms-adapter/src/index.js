@@ -6,7 +6,7 @@
  * SPA navigation support for browser extensions and web tools.
  *
  * Extraction status (May 2026): scaffolding in place; full extraction
- * from AssisT src/features/lms/ is the NLnet-funded deliverable.
+ * from AssisT src/features/lms/ is still to come.
  * Public API is stable — implementation depth will increase through v1.0.
  *
  * @example

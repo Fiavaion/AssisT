@@ -10,7 +10,7 @@
  * can DO rather than how it looks, it does not belong behind this flag.
  *
  * This is the one sanctioned, temporary parallel-path exception to the zero-debt rule, scheduled for
- * retirement at the Phase 10 cutover (default flipped ON, then the old paths and this toggle deleted)
+ * retirement at the cutover (default flipped ON, then the old paths and this toggle deleted)
  * by December 2026.
  *
  * Stored under `assist_settings.newExperience.enabled`, mirroring the per-feature settings shape.

@@ -165,7 +165,7 @@ The following items are tracked for closure before version 1.0 and will be refle
 3. **SC 3.2.6 Consistent Help:** Add a persistent help affordance (proposed: "?" icon in the popup header and a help link in the advanced-options footer).
 4. **SC 4.1.3 Status Messages:** Add `aria-busy` to dynamic content regions during load and AI-inference states.
 5. **Screen-reader validation:** Complete manual testing with NVDA (Windows), JAWS (Windows), and VoiceOver (macOS). Publish findings.
-6. **Third-party audit:** Commission an independent accessibility review (candidate funding route: Enterprise Ireland Innovation Voucher partnered with an Irish HEI accessibility research centre).
+6. **Third-party audit:** Commission an independent accessibility review, partnered with an Irish HEI accessibility research centre.
 7. **Content-script coverage:** Extend automated Pa11y coverage to content-script–injected UI (mic button, reading guide, focus overlay).
 
 ---

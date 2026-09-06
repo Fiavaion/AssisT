@@ -2692,7 +2692,7 @@ export class PopupController {
         });
       }
 
-      // "Try the new AssisT" opt-in toggle (Phase 4) — gates the new 1.0 experience (default OFF).
+      // "Try the new AssisT" opt-in toggle — gates the new 1.0 experience (default OFF).
       // The controller owns its own state read, persistence and cross-context sync.
       this.newExperienceToggleCleanup = initNewExperienceToggle({
         checkbox: document.getElementById('new-experience-toggle'),
@@ -6963,7 +6963,7 @@ export class PopupController {
       this.saveSettings();
     });
 
-    // Recognition Engine Selection (Phase 2.8 - S.8)
+    // Recognition Engine Selection
     const engineSelect = document.getElementById('stt-engine');
     const engineStatusIndicator = document.getElementById('stt-engine-indicator');
     const engineNameDisplay = document.getElementById('stt-engine-name');
@@ -7112,7 +7112,7 @@ export class PopupController {
       });
     }
 
-    // Confidence Feedback (Phase 2.7 - S.4)
+    // Confidence Feedback
     const confidenceFeedbackCheckbox = document.getElementById('stt-confidence-feedback');
     const confidenceThresholdSlider = document.getElementById('stt-confidence-threshold');
     const confidenceThresholdValue = document.getElementById('stt-confidence-threshold-value');
@@ -7266,7 +7266,7 @@ export class PopupController {
       }
     }
 
-    // Voice Editing Commands (Phase 2.7)
+    // Voice Editing Commands
     const voiceCommandsCheckbox = document.getElementById('stt-voice-commands');
     if (voiceCommandsCheckbox) {
       // Initialize voiceCommands setting if not present
@@ -7313,14 +7313,14 @@ export class PopupController {
       this.saveSettings();
     });
 
-    // Custom Vocabulary (Phase 2.7 - S.5)
+    // Custom Vocabulary
     this.initializeVocabulary();
 
     console.log('[Popup] STT initialized');
   }
 
   /**
-   * Initialize Custom Vocabulary UI (Phase 2.7 - S.5)
+   * Initialize Custom Vocabulary UI
    * Handles vocabulary presets, word management, import/export
    */
   async initializeVocabulary() {
@@ -7902,7 +7902,7 @@ export class PopupController {
   }
 
   /**
-   * Show Voice Commands Modal (Phase 2.7)
+   * Show Voice Commands Modal
    * Displays all available voice editing commands in a modal dialog
    */
   showVoiceCommandsModal() {
@@ -8033,7 +8033,7 @@ export class PopupController {
   }
 
   /**
-   * Update STT statistics display (Phase 2.7 - S.4)
+   * Update STT statistics display
    * @param {Object} stats - Statistics object from content script
    */
   updateSTTStatsDisplay(stats) {

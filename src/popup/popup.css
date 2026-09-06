@@ -523,7 +523,7 @@ body {
 }
 
 /*
- * "Try the new AssisT" opt-in (Phase 4) — discoverable but unobtrusive, in the footer. A thin
+ * "Try the new AssisT" opt-in — discoverable but unobtrusive, in the footer. A thin
  * separator wrapping the standard .toggle-control card pattern used throughout the popup, so it
  * reads as a native part of the extension.
  */
@@ -533,7 +533,7 @@ body {
 }
 
 /*
- * New-experience popup presentation (Phase 4). When the `.new-experience` class is present on the
+ * New-experience popup presentation. When the `.new-experience` class is present on the
  * root, School Tools collapses to three simple per-LMS injection toggles: the dense per-feature
  * sub-option panels are hidden (the enable toggles and adapters are untouched, so injection
  * behaviour is unchanged — only the controls shown). Nested panels hide with their parent.
@@ -545,7 +545,7 @@ body {
 }
 
 /*
- * New-experience visual refresh (Phase 4, Slice 3) — a "calm refresh": same accordion IA, a
+ * New-experience visual refresh — a "calm refresh": same accordion IA, a
  * quieter palette and softer surfaces. Implemented as scoped token overrides so the whole popup
  * restyles through the existing var() usage. Colour tokens are gated with :not(.dark-mode) so dark
  * mode keeps its own palette; structural tokens (radius) apply in both themes. The OFF path (no
