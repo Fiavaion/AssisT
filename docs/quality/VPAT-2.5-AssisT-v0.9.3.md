@@ -1,5 +1,14 @@
 # Voluntary Product Accessibility Template (VPAT®) 2.5 — International Edition
 
+> **Scope — please read before relying on this report.** This report assesses **version 0.9.3**
+> and nothing else. Every claim, evaluation method and remark below describes that build.
+> Version 1.0.0 adds features this report does not cover — among them the mind map, the rebuilt
+> citation manager, Maths Support and an alternative popup layout — and it also changes some of
+> what is described here, including the number of keyboard shortcuts. A separate report for
+> 1.0.0 is scheduled. **Do not read this document as a conformance statement for version 1.0.0.**
+> For the current accessibility position of a build you are evaluating, write to the contact
+> address below.
+
 **Name of Product / Version:** AssisT: Adaptive Augmentative Tool, version 0.9.3
 
 **Product Description:** A Chrome Manifest V3 browser extension that provides accessibility tools for neurodivergent learners inside Canvas, Moodle, and Google Classroom learning-management systems. Features include synchronised text-to-speech, speech-to-text dictation, dyslexia-friendly typography and reading aids, focus / reading modes, OCR, translation, AI-assisted learning (local via Ollama / WebLLM / Chrome Prompt API, or optional cloud providers), sticky notes, annotation highlighting, citations, dictionary lookup, text statistics, and a customisable keyboard-shortcut system (14 shortcuts, platform-aware).
