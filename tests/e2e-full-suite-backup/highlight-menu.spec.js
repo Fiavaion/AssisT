@@ -1,6 +1,5 @@
 /**
  * E2E Tests for Highlight Menu Feature
- * Phase 2 - Feature 2 Implementation
  *
  * Tests the Highlight Menu floating toolbar:
  * 1. Enable/disable Highlight Menu feature

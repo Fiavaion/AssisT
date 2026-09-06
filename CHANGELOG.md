@@ -373,7 +373,7 @@ work that was prepared but never published.
 
 ## [0.1.2] - 2026-04-19
 
-> CWS resubmission following Phase 2 AI overhaul and multi-provider expansion.
+> Chrome Web Store resubmission after the AI overhaul and multi-provider expansion.
 
 ### Added
 
@@ -430,7 +430,7 @@ work that was prepared but never published.
 
 ## [0.1.1] - 2026-02-11
 
-> Phase 2 — 11 new features built on the TTS/STT foundation; first CWS
+> Eleven new features built on the TTS/STT foundation; first Chrome Web Store
 > submission attempt.
 
 ### Added
@@ -539,9 +539,9 @@ work that was prepared but never published.
 
 ## Historical Development Checkpoints
 
-The following internal tags exist in the repository from the Sprint-based
-pre-release development phase (October–November 2025). They are not
-versioned releases but are preserved for history and rollback reference.
+The following internal tags exist in the repository from pre-release development
+(October–November 2025). They are not versioned releases, but are preserved for
+history and rollback reference.
 
 | Tag                                | Description                                   |
 | ---------------------------------- | --------------------------------------------- |
@@ -554,7 +554,7 @@ versioned releases but are preserved for history and rollback reference.
 | `Sprint7-Canvas-Profiles-Complete` | User Profiles system                          |
 | `Sprint8-Testing-Complete`         | Playwright E2E infrastructure                 |
 | `MVP-TTS-Stable-v1.0`              | Stable TTS milestone                          |
-| `Cleanup-Complete-v1.0`            | Pre-Phase 2 cleanup                           |
+| `Cleanup-Complete-v1.0`            | Cleanup before the AI work began              |
 | `v0.1.0-working-baseline`          | Webpack-era baseline                          |
 | `v0.2.0-stable-before-canvas`      | Pre-Canvas integration checkpoint             |
 | `v0.2.1-stable-before-design`      | Pre-UI overhaul checkpoint                    |

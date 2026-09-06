@@ -1,6 +1,5 @@
 /**
  * E2E Tests for Dyslexia-Optimized Reading Mode
- * Sprint 9 - Phase 2 Implementation
  *
  * Tests the Dyslexia Mode UI controls in the popup:
  * 1. Toggle enable/disable

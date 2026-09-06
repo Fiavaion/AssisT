@@ -1,6 +1,5 @@
 /**
  * E2E Tests for Annotations & Sticky Notes Feature
- * Phase 2 - Feature 5 Implementation
  *
  * Tests the complete annotation system:
  * 1. Sticky note creation, customization, and persistence

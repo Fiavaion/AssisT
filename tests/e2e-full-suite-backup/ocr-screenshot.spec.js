@@ -1,6 +1,5 @@
 /**
  * E2E Tests for OCR + Screenshot Tool
- * Phase 2 - Feature 1 Implementation
  *
  * Tests the OCR settings and configuration UI:
  * 1. Enable/disable OCR feature
