@@ -10,77 +10,141 @@ For download links and full release notes see the
 
 ---
 
-## [Unreleased]
+## [1.0.0] - 2026-09-06
+
+First stable release. Everything here has landed since 0.9.3, including the 0.10.0
+work that was prepared but never published.
 
 ### Added
 
-- **Mind Map** — an outline-first planning and revision tool that works with AI switched off.
+- **Mind Map (beta)** — an outline-first planning and revision tool that works with AI
+  switched off.
   - The outline pane is a WAI-ARIA tree with a full keyboard map (arrows, Enter, Tab and
-    Shift+Tab, F2, Delete, Ctrl+Z and Ctrl+Y) and live announcements; the canvas is a second view
-    of the same map with pan, zoom and drag re-parenting, so both edit one model.
-  - Free-standing library of maps with six templates (essay plan, lecture notes, compare and
-    contrast, project plan, reading notes, blank), search, rename, delete and import.
-  - Export to Markdown, OPML, JSON, SVG and PNG; Markdown, OPML and JSON round-trip losslessly.
-  - Reached from the popup (Study group), from the highlight menu ("Add to mind map" sends a
-    phrase from any page into the chosen map) and from a keyboard shortcut (Alt+Shift+M).
-  - "Map this page" turns a page's headings into branches without AI; with a provider set up,
-    the AI panel builds a map from the page or pasted text, suggests sub-points, explains a node
-    into its notes and turns a branch into recall questions.
-  - Read aloud speaks a branch with the student's stored voice and highlights the node being read.
-    Study mode hides children for recall practice and turns misses into flashcards. Nodes can link
-    a citation from the library and keep the source URL and quote they came from.
-
-### Planned
-
-- Whisper offline STT engine
-- Azure Speech cloud STT adapter
-- v1.0.0 stable release
-
----
-
-## [0.10.0] - 2026-07-02
-
-### Added
-
-- **Maths Support** — an opt-in set of numeracy accommodations for dyscalculic
-  and neurodivergent students, off by default:
-  - On-page calculator with a persistent scratchpad — a keyboard-operable
-    floating panel with a safe expression evaluator (no `eval`).
-  - Large-number formatting — groups digits, keeps the value copy-safe, and
-    gives screen readers the spoken words instead of digit-by-digit, with
-    optional place-value colouring. Both tools load only when switched on.
-- **Institutional branding** — institutions can apply a cosmetic skin (name,
-  logo, accent colours, default LMS domain) via an Ed25519-signed key delivered
-  by enterprise policy (`chrome.storage.managed`) or pasted in Advanced
-  Settings. Keys are verified offline against a bundled public key and fail
-  closed; the accent is automatically darkened to keep WCAG 2.2 AA contrast on
-  every surface. The public build is unbranded with no key present.
-- **Configurable local-AI server** — the Local AI panel now accepts a custom
-  Ollama server address (both loopback forms), so a local install works out of
-  the box; a shared server is enabled per institution.
-- **OCR accuracy boost** — an opt-in toggle that runs extra image preprocessing
-  (contrast, binarisation, sharpening, upscale) before recognition for
-  low-quality scans and small text.
+    Shift+Tab, F2, Delete, Ctrl+Z and Ctrl+Y) and live announcements; the canvas is a
+    second view of the same map with pan, zoom and drag re-parenting, so both edit one
+    model.
+  - A File menu for new, open, save, save as, import and export, over a free-standing
+    library of maps with six templates (essay plan, lecture notes, compare and contrast,
+    project plan, reading notes, blank), plus search, rename and delete.
+  - Export to Markdown, OPML, JSON, SVG and PNG; Markdown, OPML and JSON round-trip
+    losslessly.
+  - Reached from the popup's Study group, from the highlight menu — "Add to mind map"
+    sends a phrase from any page into the chosen map — and from Alt+Shift+M.
+  - "Map this page" turns a page's headings into branches without AI. With a provider set
+    up, the AI panel builds a map from the page or from pasted text, suggests sub-points,
+    explains a node into its notes, and turns a branch into recall questions.
+  - Read aloud speaks a branch in the student's stored voice and highlights the node being
+    read. Study mode hides children for recall practice and turns misses into flashcards.
+    A node can link a citation from the library and keep the source URL and quote it came
+    from.
+- **A new popup layout**, opt-in behind "Try the new AssisT" — flat navigation that puts all
+  29 supports on one screen with search, and a light and dark theme. The toggle changes look
+  and layout only: every feature, default and setting behaves identically either way.
+- **The citation manager, rebuilt** into a writing companion:
+  - In-text citations with page and paragraph locators, copied in both a rich-text and a
+    plain-text flavour so they paste correctly into an editor or a plain field.
+  - An on-device checker that compares the citations in an essay against its reference list
+    and names what is missing on either side. No text leaves the machine.
+  - Trash with restore, bulk selection with file, remove, copy and export, and quote,
+    locator and note capture from any page.
+  - Book chapters and theses as first-class types with their own wizard fields, and undated
+    sources dated by each style's own convention instead of by the date they were read.
+  - Zotero BibTeX and RIS import, add by DOI with CrossRef verification and a lock on the
+    fields CrossRef supplied, and CSL-JSON round-trip with duplicate detection.
+  - The chosen style persists between sessions. Four styles ship: Harvard, APA 7, MLA 9 and
+    Chicago 17.
+- **Maths Support** — opt-in numeracy accommodations for dyscalculic and neurodivergent
+  students, off by default: an on-page calculator with a persistent scratchpad
+  (keyboard-operable, with a safe expression evaluator and no `eval`), and large-number
+  formatting that groups digits, keeps the value copy-safe and gives screen readers the
+  spoken words rather than digit-by-digit, with optional place-value colouring. Both load
+  only when switched on.
+- **Institutional branding** — institutions can apply a cosmetic skin (name, logo, accent
+  colours, default LMS domain) via an Ed25519-signed key delivered by enterprise policy
+  (`chrome.storage.managed`) or pasted into Advanced Settings. Keys are verified offline
+  against a bundled public key and fail closed; the accent is darkened automatically to keep
+  WCAG 2.2 AA contrast on every surface. The public build is unbranded with no key present.
+- **Configurable local-AI server** — the Local AI panel accepts a custom Ollama server
+  address, so a local install works out of the box and a shared server can be set per
+  institution.
+- **OCR accuracy boost** — an opt-in toggle that runs extra image preprocessing (contrast,
+  binarisation, sharpening, upscale) before recognition, for low-quality scans and small
+  text.
+- **Higher-fidelity OCR** throughout — layout reconstruction from line geometry, an
+  accessible formatted result view with read-aloud and an AI proofread pass, a progress bar
+  during recognition, page furniture stripped from full-page captures, and adaptive chunking
+  so a long capture can be cleaned by a local model.
+- **Companion previews**, each individually switchable in the popup: a study-tools discovery
+  card, AI output shaped by the learning profile rather than by one or two features, equation
+  read-aloud joined to the synchronised-highlight reading flow, a gentle offer of help when
+  the same passage keeps being reread, Authorship Shield (a private local writing history
+  that can be exported if the work is questioned), flashcards with spaced repetition built
+  from highlights and citations, a reading-level dial for AI summaries, a lecture companion
+  with live captions and structured notes, and a hands-free voice command palette.
+- **A welcome front door** that opens on install, with AI setup and "Discover your tools" as
+  tracks through it.
+- Equations read aloud through the Speech Rule Engine.
+- A "Report a Bug" link in the popup footer.
 
 ### Changed
 
-- Opening the maths calculator now moves focus into the dialog so keyboard
-  input works immediately.
+- Syllable colours is now the default dyslexia reading mode.
+- Saved keyboard shortcut sets pick up new defaults. A key added after a student saved their
+  shortcuts now appears at its default value instead of being invisible and unbound; changed
+  keys keep their value and cleared keys stay off.
+- Citations and the LMS integrations are enabled and surfaced by default.
+- The Local AI panel lists only models that can hold a conversation — embeddings-only models
+  are filtered out — and local failures say what actually went wrong.
+- The maths calculator moves focus into its dialog on open.
+- The build reads `manifest.json` directly, with the version stamped from `package.json`, so
+  the shipped version cannot drift.
 
-### Security
+### Fixed
 
-- The offscreen document rejects any message not originating from the service
-  worker, so page-injected script cannot reach the citation database directly.
-- Removed a dead, unvalidated proxy-fetch handler from the service worker.
-- Institution branding text is stripped of Unicode bidi/zero-width controls to
-  prevent visual spoofing of the rendered name.
-- Speech-to-text no longer logs dictated transcripts to the console.
-- Updated `undici` to resolve two transitive advisories.
+- Popup buttons answer Enter and Space, not the mouse alone, and keyboard focus can no longer
+  strand inside the mind map editor.
+- Screen Colour Overlay is a single blended element rather than a stylesheet forcing opaque
+  backgrounds, so it no longer paints over Google Docs and Sheets; Custom Cursor listens in
+  the capture phase and so survives editors that stop pointer events.
+- Local reasoning models no longer leak their thinking into the answer, and JSON mode works
+  on them.
+- Gemini Nano availability is probed with the message the service worker actually answers, so
+  features that gate on it can use it.
+- The discovery quiz switches on every feature it recommends. Four features were weighted so
+  low that their best possible score fell below the threshold that enables anything.
+- Sampling parameters are sent only to the models that accept them; the newest Anthropic
+  models reject `temperature` outright.
+- LMS integrations and click-to-read re-mount after in-page navigation instead of going quiet.
+- Citation autofill reads real pages the way those pages state themselves, measured against
+  seven page fixtures; videos, social posts and PDFs are recognised.
+- Keyboard focus survives a citation card action, and an undo that cannot restore says so.
+- The reading guide stays above the screen tint, and a malformed overlay colour is rejected.
+- Content-script chunks are no longer preloaded from the page origin.
+- The AI setup wizard is bundled so its imports resolve.
+- Skipping AI setup switches AI off instead of silently selecting cloud.
+- A dictionary outage is told apart from a word that is simply missing.
+- The quiz helper detaches its listeners when it is torn down.
+- The classic OCR result modal is accessible, and the OCR capture UI stays above Reading Mode.
 
 ### Removed
 
-- Retired the out-of-sync manifest generator and its variant config; the build
-  reads `manifest.json` directly with the version stamped from `package.json`.
+- Code nothing could reach: five content-script feature modules, an unreachable annotation
+  reader in citation storage, an unvalidated proxy-fetch handler in the service worker, and
+  popup lookups for a profile surface that no longer exists.
+- The out-of-sync manifest generator and its variant config.
+- Alpha, beta and experimental badges from feature names.
+- The unused feature-selection step in AI setup.
+
+### Security
+
+- The offscreen document rejects any message that did not come from the service worker, so
+  page-injected script cannot reach the citation database directly.
+- Translation API keys are stored encrypted rather than in plain text.
+- A custom local-AI server address is scoped to loopback in the public build.
+- Institution branding text is stripped of Unicode bidi and zero-width controls, to prevent
+  visual spoofing of the rendered name.
+- Speech-to-text no longer logs dictated transcripts to the console.
+- `undici` updated to resolve two transitive advisories.
 
 ---
 
@@ -480,7 +544,8 @@ versioned releases but are preserved for history and rollback reference.
 
 ---
 
-[Unreleased]: https://github.com/fiavaion/AssisT/compare/v0.9.2...HEAD
+[1.0.0]: https://github.com/fiavaion/AssisT/compare/v0.9.3...v1.0.0
+[0.9.3]: https://github.com/fiavaion/AssisT/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/fiavaion/AssisT/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/fiavaion/AssisT/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/fiavaion/AssisT/compare/v0.1.2...v0.9.0
