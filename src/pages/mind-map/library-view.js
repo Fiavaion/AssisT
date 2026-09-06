@@ -12,10 +12,8 @@
  */
 
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
-import { TEMPLATES } from '../../features/mindMap/core/templates.js';
 
-/** Radio group name for the template picker. */
-const TEMPLATE_FIELD = 'assist-mm-template';
+import { mountNewMapDialog } from './new-map-dialog.js';
 
 /** Quiet time before the map count is rewritten, so a search says its answer once. */
 const COUNT_DELAY_MS = 250;
@@ -193,52 +191,17 @@ export function mountLibraryView(host, options = {}) {
   renameForm.append(renameTitle, renameLabel, renameInput, renameError, renameActions);
   renameDialog.appendChild(renameForm);
 
-  const newDialog = doc.createElement('dialog');
-  newDialog.className = 'assist-mm-dialog';
-  newDialog.dataset.dialog = 'new';
-  newDialog.setAttribute('aria-labelledby', 'assist-mm-new-title');
-  const newForm = doc.createElement('form');
-  const newTitle = el('h2', 'assist-mm-dialog__title', 'Start a new map');
-  newTitle.id = 'assist-mm-new-title';
-  const newLabel = el('label', 'assist-mm-field__label', 'What is the map about?');
-  newLabel.htmlFor = 'assist-mm-new-input';
-  const newInput = doc.createElement('input');
-  newInput.type = 'text';
-  newInput.id = 'assist-mm-new-input';
-  newInput.className = 'assist-mm-field__input';
-  newInput.required = true;
-  const newError = el('p', 'assist-mm-dialog__hint');
-
-  const templateGroup = doc.createElement('fieldset');
-  templateGroup.className = 'assist-mm-templates';
-  templateGroup.appendChild(el('legend', 'assist-mm-templates__legend', 'Start from'));
-  TEMPLATES.forEach((template, at) => {
-    const option = el('div', 'assist-mm-templates__option');
-    const radio = doc.createElement('input');
-    radio.type = 'radio';
-    radio.name = TEMPLATE_FIELD;
-    radio.value = template.id;
-    radio.id = `assist-mm-template-${template.id}`;
-    radio.checked = at === 0;
-    const label = el('label', 'assist-mm-templates__label');
-    label.htmlFor = radio.id;
-    label.appendChild(el('span', 'assist-mm-templates__name', template.name));
-    label.appendChild(el('span', 'assist-mm-templates__description', template.description));
-    option.append(radio, label);
-    templateGroup.appendChild(option);
+  // Starting a map is the same dialog here and in the editor's File menu, so it is one module
+  // mounted by whichever view is on screen rather than two copies drifting apart.
+  const newMapDialog = mountNewMapDialog(root, {
+    onCreate: async (templateId, title) => {
+      const id = await createFromTemplate(templateId, title);
+      announce(`Created ${title}.`);
+      onOpen(id);
+    },
   });
 
-  const newActions = el('div', 'assist-mm-dialog__actions');
-  const newCancel = el('button', 'assist-mm-button', 'Cancel');
-  newCancel.type = 'button';
-  newCancel.dataset.action = 'cancel';
-  const newCreate = el('button', 'assist-mm-button assist-mm-button--primary', 'Create map');
-  newCreate.type = 'submit';
-  newActions.append(newCancel, newCreate);
-  newForm.append(newTitle, newLabel, newInput, newError, templateGroup, newActions);
-  newDialog.appendChild(newForm);
-
-  root.append(deleteDialog, renameDialog, newDialog);
+  root.append(deleteDialog, renameDialog);
   host.appendChild(root);
 
   /** What had focus when a dialog opened, so it can be given back. */
@@ -422,15 +385,10 @@ export function mountLibraryView(host, options = {}) {
   });
 
   cleanups.push(
-    attachAccessibleHandler(newButton, 'New map', () => {
-      newError.textContent = '';
-      newInput.value = '';
-      openDialog(newDialog, newInput);
-    }),
+    attachAccessibleHandler(newButton, 'New map', () => newMapDialog.open()),
     attachAccessibleHandler(importButton, 'Import map', () => fileInput.click()),
     attachAccessibleHandler(deleteCancel, 'Keep map', () => closeDialog(deleteDialog)),
     attachAccessibleHandler(renameCancel, 'Cancel rename', () => closeDialog(renameDialog)),
-    attachAccessibleHandler(newCancel, 'Cancel new map', () => closeDialog(newDialog)),
     attachAccessibleHandler(deleteConfirm, 'Delete map', async () => {
       const target = subject;
       closeDialog(deleteDialog);
@@ -466,25 +424,6 @@ export function mountLibraryView(host, options = {}) {
     }
   });
 
-  newForm.addEventListener('submit', async event => {
-    event.preventDefault();
-    const title = newInput.value.trim();
-    if (!title) {
-      newError.textContent = 'Give the map a title so you can find it again.';
-      newInput.focus();
-      return;
-    }
-    const chosen = newForm.querySelector(`input[name="${TEMPLATE_FIELD}"]:checked`);
-    try {
-      const id = await createFromTemplate(chosen.value, title);
-      closeDialog(newDialog);
-      announce(`Created ${title}.`);
-      onOpen(id);
-    } catch (problem) {
-      newError.textContent = problem?.message || 'The map could not be created.';
-    }
-  });
-
   // A capture from a page, or an edit in another tab, writes to the same database this list came
   // from. Without this the library would sit there showing an answer that is already out of date.
   const unsubscribeMaps =
@@ -508,6 +447,7 @@ export function mountLibraryView(host, options = {}) {
         cleanup();
       }
       cardCleanups = [];
+      newMapDialog.destroy();
       root.remove();
     },
   };

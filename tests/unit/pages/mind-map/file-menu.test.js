@@ -1,15 +1,22 @@
 /**
  * @jest-environment jsdom
  *
- * Export menu.
+ * The File menu.
  *
- * The exports are graded on the bytes that leave: the file name, the MIME type and the text the
- * serialiser produced. jsdom has no object URLs, no canvas and no clipboard, so those three are
- * stood up here — everything else, including the whole menu keyboard, is the real thing.
+ * One menu holds everything a map does with files: start one, open one, save, save a copy, bring an
+ * outline in, and send one of five formats out. The exports are graded on the bytes that leave —
+ * the file name, the MIME type and the text the serialiser produced. jsdom has no object URLs, no
+ * canvas and no clipboard, so those three are stood up here; everything else, including the whole
+ * menu keyboard, is the real thing.
+ *
+ * The four map commands are callbacks the page supplies, the way every other module on this page
+ * is handed what it cannot do for itself. What is graded here is that pressing the item calls the
+ * callback and closes the menu — the storage and the dialogs behind them belong to their own specs.
  */
 
 import { toMarkdown } from '../../../../src/features/mindMap/core/serialisers/markdown.js';
-import { mountExportMenu, parseImport, slugify } from '../../../../src/pages/mind-map/export-menu.js';
+import { attachAccessibleHandler } from '../../../../src/utils/event-handlers.js';
+import { mountFileMenu, parseImport, slugify } from '../../../../src/pages/mind-map/file-menu.js';
 import { activate, makeHistory, makeMap, mouse, press } from './pane-fixtures.js';
 
 /** Blobs remember what they were built from, so a test can read the bytes that would be saved. */
@@ -22,11 +29,12 @@ class RecordingBlob extends window.Blob {
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
-describe('export menu', () => {
+describe('file menu', () => {
   let host;
   let history;
   let announce;
   let onImport;
+  let commands;
   let downloads;
   let notify;
   let originalBlob;
@@ -56,11 +64,18 @@ describe('export menu', () => {
     announce = jest.fn();
     notify = jest.fn();
     onImport = jest.fn();
-    menu = mountExportMenu(host, {
+    commands = {
+      onNew: jest.fn(),
+      onOpen: jest.fn(),
+      onSave: jest.fn(),
+      onSaveAs: jest.fn()
+    };
+    menu = mountFileMenu(host, {
       history,
       announce,
       notify,
       onImport,
+      ...commands,
       getSvgElement: () => ({ dataset: { layoutMode: 'map' } })
     });
   });
@@ -73,7 +88,7 @@ describe('export menu', () => {
     global.Blob = originalBlob;
   });
 
-  const button = () => host.querySelector('.mm-export__button');
+  const button = () => host.querySelector('.mm-file__button');
   const panel = () => host.querySelector('[role="menu"]');
   const items = () => [...host.querySelectorAll('[role="menuitem"]')];
   const item = label => items().find(candidate => candidate.textContent === label);
@@ -81,23 +96,51 @@ describe('export menu', () => {
   const savedText = () => lastDownload().blob.parts[0];
 
   describe('the menu itself', () => {
-    it('is a button that owns a menu', () => {
+    it('is a File button that owns a menu', () => {
+      expect(button().textContent).toBe('File');
       expect(button().getAttribute('aria-haspopup')).toBe('menu');
       expect(button().getAttribute('aria-expanded')).toBe('false');
       expect(button().getAttribute('aria-controls')).toBe(panel().id);
       expect(panel().hidden).toBe(true);
     });
 
-    it('offers every export, a copy and an import', () => {
+    it('offers the map commands first, then the ways a map leaves', () => {
       expect(items().map(entry => entry.textContent)).toEqual([
+        'New map…',
+        'Open…',
+        'Save',
+        'Save as…',
+        'Import a file…',
         'Markdown (.md)',
         'OPML (.opml)',
         'JSON (.json)',
         'SVG (.svg)',
         'PNG (.png)',
-        'Copy as Markdown',
-        'Import a file…'
+        'Copy as Markdown'
       ]);
+    });
+
+    // Six exports in a flat list of eleven items is a wall; the group says what the last six are
+    // for. It is named for a screen reader and titled on screen, so neither reading loses it.
+    it('gathers the exports into a named group', () => {
+      const group = panel().querySelector('[role="group"]');
+      expect(group.getAttribute('aria-label')).toBe('Export');
+      expect(group.querySelector('.mm-file__group-label').textContent).toBe('Export');
+      expect([...group.querySelectorAll('[role="menuitem"]')].map(entry => entry.textContent)).toEqual([
+        'Markdown (.md)',
+        'OPML (.opml)',
+        'JSON (.json)',
+        'SVG (.svg)',
+        'PNG (.png)',
+        'Copy as Markdown'
+      ]);
+      // A heading inside a menu is not a menu item, and a screen reader walking the items should
+      // not trip over it; the group's own name carries the word.
+      expect(group.querySelector('.mm-file__group-label').getAttribute('aria-hidden')).toBe('true');
+    });
+
+    it('separates the commands from each other and from the file work', () => {
+      expect(panel().querySelectorAll('[role="separator"]').length).toBe(2);
     });
 
     it('answers the keyboard, not only the pointer (SC 2.1.1)', () => {
@@ -111,8 +154,8 @@ describe('export menu', () => {
     });
 
     it('carries the hooks the browser suite selects it by', () => {
-      expect(button().dataset.testid).toBe('export-button');
-      expect(host.querySelector('input[type="file"]').dataset.testid).toBe('export-file');
+      expect(button().dataset.testid).toBe('file-button');
+      expect(host.querySelector('input[type="file"]').dataset.testid).toBe('file-import');
     });
 
     it('opens onto the first item', () => {
@@ -122,10 +165,14 @@ describe('export menu', () => {
       expect(document.activeElement).toBe(items()[0]);
     });
 
-    it('moves with the arrow keys and wraps at both ends', () => {
+    // The exports sit inside a group element, so the roving focus has to walk the items rather
+    // than the menu's own children: an arrow key that stopped at the group boundary would strand
+    // the keyboard three items short of the PNG export.
+    it('moves with the arrow keys across the group boundary and wraps at both ends', () => {
       press(button());
       const list = items();
-      const key = name => panel().dispatchEvent(new window.KeyboardEvent('keydown', { key: name, bubbles: true }));
+      const key = name =>
+        panel().dispatchEvent(new window.KeyboardEvent('keydown', { key: name, bubbles: true }));
 
       key('ArrowDown');
       expect(document.activeElement).toBe(list[1]);
@@ -136,6 +183,15 @@ describe('export menu', () => {
       expect(document.activeElement).toBe(list[0]);
       key('End');
       expect(document.activeElement).toBe(list[list.length - 1]);
+
+      // Step from the last command into the first export and back out again.
+      key('Home');
+      for (let step = 0; step < 5; step += 1) {
+        key('ArrowDown');
+      }
+      expect(document.activeElement).toBe(item('Markdown (.md)'));
+      key('ArrowUp');
+      expect(document.activeElement).toBe(item('Import a file…'));
     });
 
     it('closes on Escape and hands focus back to the button', () => {
@@ -151,11 +207,74 @@ describe('export menu', () => {
       expect(panel().hidden).toBe(true);
     });
 
+    // Every control on this page is wired through the shared event helper, which stops the press
+    // dead on its way up. A menu listening in the bubble phase hears none of them, so pressing
+    // Help, Undo, a dock tab or an outline row left this menu standing open over the page, with
+    // aria-expanded still saying so.
+    it('closes when a control that stops its own press is used elsewhere', () => {
+      const elsewhere = document.createElement('button');
+      elsewhere.type = 'button';
+      document.body.appendChild(elsewhere);
+      const release = attachAccessibleHandler(elsewhere, 'Elsewhere', () => {});
+
+      press(button());
+      press(elsewhere);
+
+      expect(panel().hidden).toBe(true);
+      expect(button().getAttribute('aria-expanded')).toBe('false');
+
+      release();
+      elsewhere.remove();
+    });
+
+    // Opening always puts the keyboard on the first item, and a hidden element cannot hold it:
+    // Chrome drops it on the body, which is the top of the page with the student's place lost.
+    it('takes the keyboard off an item it is hiding', () => {
+      press(button());
+      expect(document.activeElement).toBe(items()[0]);
+
+      document.body.dispatchEvent(mouse('mousedown'));
+
+      expect(document.activeElement).toBe(button());
+    });
+
+    it('hands the keyboard back to the button before Tab leaves the menu', () => {
+      press(button());
+      panel().dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+
+      expect(panel().hidden).toBe(true);
+      expect(document.activeElement).toBe(button());
+    });
+
     it('stays open long enough for the item that was pressed to run', () => {
       press(button());
       press(item('Markdown (.md)'));
       expect(lastDownload().filename).toBe('essay-plan.md');
       expect(panel().hidden).toBe(true);
+    });
+  });
+
+  describe('the map commands', () => {
+    // Each of these opens a dialog or writes to the database, so the menu closes first: a menu
+    // left open behind a modal is a menu the student comes back to still showing.
+    it.each([
+      ['New map…', 'onNew'],
+      ['Open…', 'onOpen'],
+      ['Save', 'onSave'],
+      ['Save as…', 'onSaveAs']
+    ])('%s calls the page and closes the menu', (label, command) => {
+      activate(button());
+      activate(item(label));
+
+      expect(commands[command]).toHaveBeenCalledTimes(1);
+      expect(panel().hidden).toBe(true);
+    });
+
+    it('leaves the keyboard on the File button, not on an item that has gone', () => {
+      activate(button());
+      activate(item('Save'));
+
+      expect(document.activeElement).toBe(button());
     });
   });
 
@@ -287,7 +406,10 @@ describe('export menu', () => {
   describe('copy', () => {
     it('puts the markdown on the clipboard', async () => {
       const writeText = jest.fn().mockResolvedValue(undefined);
-      Object.defineProperty(window.navigator, 'clipboard', { value: { writeText }, configurable: true });
+      Object.defineProperty(window.navigator, 'clipboard', {
+        value: { writeText },
+        configurable: true
+      });
 
       press(button());
       press(item('Copy as Markdown'));
@@ -299,7 +421,10 @@ describe('export menu', () => {
     });
 
     it('shows a refused clipboard rather than only announcing it', async () => {
-      Object.defineProperty(window.navigator, 'clipboard', { value: undefined, configurable: true });
+      Object.defineProperty(window.navigator, 'clipboard', {
+        value: undefined,
+        configurable: true
+      });
 
       press(button());
       press(item('Copy as Markdown'));
@@ -352,7 +477,7 @@ describe('export menu', () => {
   });
 });
 
-describe('export menu — file names', () => {
+describe('file menu — file names', () => {
   it('slugs a title down to something a file system will take', () => {
     expect(slugify('Essay plan')).toBe('essay-plan');
     expect(slugify('  Photosynthesis: week 3!  ')).toBe('photosynthesis-week-3');
@@ -367,7 +492,7 @@ describe('export menu — file names', () => {
   });
 });
 
-describe('export menu — format sniffing', () => {
+describe('file menu — format sniffing', () => {
   it('trusts the extension first', () => {
     expect(parseImport('notes.json', JSON.stringify(makeMap())).title).toBe('Essay plan');
     expect(parseImport('notes.opml', '<opml version="2.0"><head><title>Plan</title></head><body><outline text="One"/></body></opml>').title).toBe('Plan');

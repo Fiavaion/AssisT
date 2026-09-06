@@ -24,6 +24,8 @@ const SHORTCUT_GROUPS = Object.freeze([
       { key: 'Ctrl+Z', does: 'Undo the last change' },
       { key: 'Ctrl+Y or Ctrl+Shift+Z', does: 'Redo' },
       { key: 'Ctrl+S', does: 'Save now' },
+      { key: 'Ctrl+Shift+S', does: 'Save a copy of this map under a new name' },
+      { key: 'Ctrl+O', does: 'Open another map' },
       { key: 'Ctrl+F', does: 'Search this map' },
       { key: 'Enter in the search box', does: 'Go to the next match' },
       { key: 'Shift+Enter in the search box', does: 'Go to the previous match' },

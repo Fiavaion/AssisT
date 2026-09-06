@@ -97,9 +97,24 @@ jest.mock('../../../../src/pages/mind-map/inspector.js', () => ({
   mountInspector: (host, options) => mockRegistry.mount('inspector', host, options),
 }));
 
-jest.mock('../../../../src/pages/mind-map/export-menu.js', () => ({
-  mountExportMenu: (host, options) => mockRegistry.mount('export', host, options),
+jest.mock('../../../../src/pages/mind-map/file-menu.js', () => ({
+  mountFileMenu: (host, options) => mockRegistry.mount('file', host, options),
   parseImport: () => ({}),
+}));
+
+jest.mock('../../../../src/pages/mind-map/new-map-dialog.js', () => ({
+  mountNewMapDialog: (host, options) =>
+    mockRegistry.mount('newMap', host, options, { open: jest.fn(), close: jest.fn() }),
+}));
+
+jest.mock('../../../../src/pages/mind-map/open-map-dialog.js', () => ({
+  mountOpenMapDialog: (host, options) =>
+    mockRegistry.mount('openMap', host, options, { open: jest.fn(), close: jest.fn() }),
+}));
+
+jest.mock('../../../../src/pages/mind-map/save-as-dialog.js', () => ({
+  mountSaveAsDialog: (host, options) =>
+    mockRegistry.mount('saveAs', host, options, { open: jest.fn(), close: jest.fn() }),
 }));
 
 jest.mock('../../../../src/pages/mind-map/ai-panel.js', () => ({
@@ -795,7 +810,7 @@ describe('the toast', () => {
   it('leaves a message that is not a failure unprefixed and unmarked', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
 
-    mockRegistry.options('export').notify('Copied as Markdown.');
+    mockRegistry.options('file').notify('Copied as Markdown.');
 
     expect(el('assist-mm-toast').textContent).toBe('Copied as Markdown.');
     expect(el('assist-mm-toast').dataset.kind).toBe('info');
@@ -803,10 +818,10 @@ describe('the toast', () => {
 });
 
 describe('what the panes are handed', () => {
-  it('gives the export menu the page toast, so a failed export is seen as well as said', async () => {
+  it('gives the File menu the page toast, so a failed export is seen as well as said', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
 
-    mockRegistry.options('export').notify('the picture could not be made.', 'error');
+    mockRegistry.options('file').notify('the picture could not be made.', 'error');
 
     expect(el('assist-mm-toast').textContent).toBe('Problem: the picture could not be made.');
     expect(el('assist-mm-toast').dataset.kind).toBe('error');
@@ -954,6 +969,255 @@ describe('the stylesheet', () => {
   });
 });
 
+/*
+ * The File menu. The menu itself and the three dialogs have their own specs; what belongs to the
+ * page is the wiring between them — which callback opens which dialog, that a map with unsaved
+ * work is written before the page navigates away from it, and that a save says so out loud.
+ */
+describe('the File menu', () => {
+  const AT = Date.UTC(2026, 8, 5, 9, 14);
+  const spokenTime = () =>
+    `Saved ${new Date(AT).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+
+  /** Put the autosave in a known state, the way a real save would. */
+  const reportSaved = () =>
+    mockRegistry.options('autosave').onStateChange({ status: 'saved', at: AT, message: null });
+
+  const reportFailure = () =>
+    mockRegistry
+      .options('autosave')
+      .onStateChange({ status: 'error', at: null, message: 'the disk is full' });
+
+  it('mounts the menu into the header slot', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    expect(mockRegistry.mounts.file.host).toBe(el('assist-mm-file-host'));
+  });
+
+  it('hands the menu the four map commands, each opening its own dialog', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const menu = mockRegistry.options('file');
+
+    menu.onNew();
+    expect(mockRegistry.handles.newMap.open).toHaveBeenCalled();
+
+    menu.onOpen();
+    expect(mockRegistry.handles.openMap.open).toHaveBeenCalled();
+
+    menu.onSaveAs();
+    expect(mockRegistry.handles.saveAs.open).toHaveBeenCalledWith('Essay plan');
+  });
+
+  it('tells the Open dialog which map is on screen, so it can be marked', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    expect(mockRegistry.options('openMap').currentMapId).toBe('m1');
+  });
+
+  // A student who cannot see the status line pressed Save and heard nothing at all.
+  it('says the save happened, rather than only showing it', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    reportSaved();
+
+    key(document.body, { key: 's', ctrlKey: true });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(mockRegistry.handles.autosave.saveNow).toHaveBeenCalled();
+    expect(spoken).toContain(spokenTime());
+  });
+
+  it('leaves a failed save to its toast rather than saying a time that never happened', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    reportFailure();
+
+    key(document.body, { key: 's', ctrlKey: true });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(spoken).not.toContain('Saved Invalid Date');
+    expect(el('assist-mm-toast').textContent).toBe(
+      'Problem: this map could not be saved — the disk is full'
+    );
+  });
+
+  it('opens the save-as dialog on Ctrl+Shift+S, named after the map on screen', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    editorHistory().apply('setTitle', { title: 'Photosynthesis' });
+
+    const event = pressAndRead(document.body, { key: 'S', ctrlKey: true, shiftKey: true });
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(mockRegistry.handles.saveAs.open).toHaveBeenCalledWith('Photosynthesis');
+    expect(mockRegistry.handles.autosave.saveNow).not.toHaveBeenCalled();
+  });
+
+  it('opens the map list on Ctrl+O', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    const event = pressAndRead(document.body, { key: 'o', ctrlKey: true });
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(mockRegistry.handles.openMap.open).toHaveBeenCalled();
+  });
+
+  /*
+   * The two keys that put a modal on screen are quiet in three places: over a student who is
+   * typing, over a dialog that is already up (a second showModal stacks, and the first still holds
+   * its own Escape), and on the library, where there is no map and no dialog to open — taking the
+   * browser's own Ctrl+O there would swallow it for nothing.
+   */
+  describe('the keys that open a dialog', () => {
+    const OPENERS = [
+      ['Ctrl+O', { key: 'o', ctrlKey: true }, 'openMap'],
+      ['Ctrl+Shift+S', { key: 'S', ctrlKey: true, shiftKey: true }, 'saveAs'],
+    ];
+
+    it.each(OPENERS)('leaves %s to the field a student is typing in', async (_, init, handle) => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+
+      const event = pressAndRead(el('assist-mm-title-input'), init);
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(mockRegistry.handles[handle].open).not.toHaveBeenCalled();
+    });
+
+    it.each(OPENERS)('leaves %s alone while a dialog is already up', async (_, init, handle) => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+      const standing = document.createElement('dialog');
+      standing.setAttribute('open', '');
+      document.body.appendChild(standing);
+
+      const event = pressAndRead(document.body, init);
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(mockRegistry.handles[handle].open).not.toHaveBeenCalled();
+      standing.remove();
+    });
+
+    it.each(OPENERS)('leaves %s to the browser in the library, where no map is open', async (_, init) => {
+      await loadPage();
+
+      const event = pressAndRead(document.body, init);
+
+      expect(event.defaultPrevented).toBe(false);
+    });
+  });
+
+  // Ctrl+S is claimed inside a text box, unlike Ctrl+Z and Ctrl+F: there is nothing a browser does
+  // with it in a field, and a student part way through naming a node is exactly who reaches for it.
+  it('saves from inside the title box as well', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    pressAndRead(el('assist-mm-title-input'), { key: 's', ctrlKey: true });
+    await Promise.resolve();
+
+    expect(mockRegistry.handles.autosave.saveNow).toHaveBeenCalled();
+  });
+
+  describe('leaving a map that has work only in memory', () => {
+    let assign;
+    let realLocation;
+
+    beforeEach(() => {
+      assign = jest.fn();
+      realLocation = window.location;
+      delete window.location;
+      window.location = { search: '?map=m1', reload: jest.fn(), assign, href: '/mindmap.html' };
+    });
+
+    afterEach(() => {
+      delete window.location;
+      window.location = realLocation;
+    });
+
+    /** An autosave with work in memory that a save actually clears. */
+    function withUnsavedWork() {
+      let dirty = true;
+      mockRegistry.handles.autosave.isDirty = () => dirty;
+      mockRegistry.handles.autosave.saveNow = jest.fn(() => {
+        dirty = false;
+      });
+    }
+
+    it('writes the open map before starting a new one, and says it was created', async () => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+      withUnsavedWork();
+
+      await mockRegistry.options('newMap').onCreate('blank', 'Something else');
+
+      expect(mockRegistry.handles.autosave.saveNow).toHaveBeenCalled();
+      expect(spoken).toContain('Created Something else.');
+      expect(assign).toHaveBeenCalledWith(expect.stringContaining('?map='));
+    });
+
+    it('writes the open map before opening another', async () => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+      withUnsavedWork();
+
+      await mockRegistry.options('openMap').onOpen('m2');
+
+      expect(mockRegistry.handles.autosave.saveNow).toHaveBeenCalled();
+      expect(assign).toHaveBeenCalledWith('?map=m2');
+    });
+
+    // A keystroke landing while the write is out is not in that write. The autosave reports no
+    // error — it schedules a follow-up — so a page that only refused on 'error' navigated away
+    // from the branch the student had just typed.
+    it('stays on the map when a change arrived while the write was out', async () => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+      mockRegistry.handles.autosave.isDirty = () => true;
+      mockRegistry.handles.autosave.saveNow = jest.fn();
+
+      await mockRegistry.options('openMap').onOpen('m2');
+
+      expect(mockRegistry.handles.autosave.saveNow).toHaveBeenCalledTimes(2);
+      expect(assign).not.toHaveBeenCalled();
+    });
+
+    // A save that failed and a navigation that went ahead anyway is the branch the student wrote,
+    // gone. The autosave has already said why; the page simply stays where it is.
+    it('stays on the map when the save it needed did not happen', async () => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+      mockRegistry.handles.autosave.isDirty = () => true;
+      mockRegistry.handles.autosave.saveNow = jest.fn(reportFailure);
+
+      await mockRegistry.options('openMap').onOpen('m2');
+
+      expect(assign).not.toHaveBeenCalled();
+    });
+
+    it('tells the save-as dialog why the copy was not made', async () => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+      mockRegistry.handles.autosave.isDirty = () => true;
+      mockRegistry.handles.autosave.saveNow = jest.fn(reportFailure);
+
+      await expect(mockRegistry.options('saveAs').onSaveAs('A copy')).rejects.toThrow(
+        /changes that are not saved/
+      );
+      expect(assign).not.toHaveBeenCalled();
+    });
+
+    it('writes the copy as a map of its own and opens that', async () => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+
+      await mockRegistry.options('saveAs').onSaveAs('Essay plan, second draft');
+
+      const opened = assign.mock.calls[0][0];
+      expect(opened.startsWith('?map=')).toBe(true);
+      expect(opened).not.toBe('?map=m1');
+    });
+
+    it('goes back to the library when the Open dialog asks', async () => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+
+      await mockRegistry.options('openMap').onGoToLibrary();
+
+      expect(assign).toHaveBeenCalledWith('?');
+    });
+  });
+});
+
 describe('teardown', () => {
   it('destroys every pane exactly once when the page goes away', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
@@ -964,7 +1228,10 @@ describe('teardown', () => {
       'outline',
       'canvas',
       'inspector',
-      'export',
+      'file',
+      'newMap',
+      'openMap',
+      'saveAs',
       'ai',
       'read',
       'study',

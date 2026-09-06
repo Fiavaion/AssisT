@@ -381,14 +381,34 @@ test.describe('Mind map editor', () => {
     const page = await openLibrary(context, extensionId);
     await startMap(page, { title: 'Photosynthesis essay', template: 'essay-plan' });
 
+    const fileMenuButton = page.getByTestId('file-button');
+
+    // A menu has to get out of the way of whatever the student presses next. Every control on this
+    // page stops its own press before it reaches the document, so a menu watching for the press in
+    // the bubble phase heard none of them and stood open over the page — and the keyboard, which
+    // opening had put on the first item, went to the body when the menu was hidden under it.
+    await fileMenuButton.click();
+    await expect(fileMenuButton).toHaveAttribute('aria-expanded', 'true');
+    await page.getByRole('button', { name: 'Help' }).click();
+    await expect(fileMenuButton).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('dialog.assist-mm-shortcuts')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog.assist-mm-shortcuts')).toBeHidden();
+    await expect(fileMenuButton).toBeFocused();
+
     // Opened and driven from the keyboard: it is a menu, so ArrowDown opens it onto the first
-    // item and Enter chooses that item. A student who cannot use a pointer has no other way to
-    // get their map out, so this is asserted through the keys rather than through a click — if
-    // the download never arrives, the menu item is answering the pointer only (SC 2.1.1).
-    const exportButton = page.getByTestId('export-button');
-    await exportButton.focus();
+    // item and the arrows walk down to the one wanted. A student who cannot use a pointer has no
+    // other way to get their map out, so this is asserted through the keys rather than through a
+    // click — if the download never arrives, the menu item is answering the pointer only
+    // (SC 2.1.1). The walk crosses into the Export group, which is where a roving focus that
+    // stopped at the group boundary would strand the keyboard.
+    await fileMenuButton.focus();
     await page.keyboard.press('ArrowDown');
-    await expect(exportButton).toHaveAttribute('aria-expanded', 'true');
+    await expect(fileMenuButton).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('menuitem', { name: 'New map…' })).toBeFocused();
+    for (let step = 0; step < 5; step += 1) {
+      await page.keyboard.press('ArrowDown');
+    }
     await expect(page.getByRole('menuitem', { name: 'Markdown (.md)' })).toBeFocused();
 
     const download = page.waitForEvent('download', { timeout: 15000 });
@@ -410,7 +430,7 @@ test.describe('Mind map editor', () => {
       ['# Imported outline', '', '- Roots', '  - Absorb water', '- Leaves', ''].join('\n'),
       'utf8'
     );
-    await page.getByTestId('export-file').setInputFiles(importFile);
+    await page.getByTestId('file-import').setInputFiles(importFile);
 
     await expect(page.locator('#assist-mm-title-input')).toHaveValue('Imported outline', {
       timeout: 15000,
@@ -418,6 +438,53 @@ test.describe('Mind map editor', () => {
     await expect
       .poll(async () => (await outlineOf(page)).map(item => `${item.level}:${item.text}`))
       .toEqual(['1:Imported outline', '2:Roots', '3:Absorb water', '2:Leaves']);
+    await page.close();
+  });
+
+  test('a copy is named and another map is opened, from the keyboard alone', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openLibrary(context, extensionId);
+    await startMap(page, { title: 'Revision plan', template: 'blank' });
+
+    // Ctrl+Shift+S names a copy. The box is prefilled and selected, so the student who wants a
+    // different name types over it and the one who wants this name presses Enter.
+    await page.keyboard.press('Control+Shift+S');
+    const saveAs = page.locator('dialog[data-dialog="save-as"]');
+    await expect(saveAs).toBeVisible({ timeout: 15000 });
+    const copyName = page.locator('#assist-mm-save-as-input');
+    await expect(copyName).toBeFocused();
+    await expect(copyName).toHaveValue('Revision plan copy');
+
+    await page.keyboard.type('Second draft');
+    await page.keyboard.press('Enter');
+
+    // The copy is a map of its own, and it is the one now on screen.
+    await expect(page.locator('#assist-mm-title-input')).toHaveValue('Second draft', {
+      timeout: 15000,
+    });
+
+    // Ctrl+O lists both, and says in words which one is already open.
+    await page.keyboard.press('Control+o');
+    const openDialog = page.locator('dialog[data-dialog="open"]');
+    await expect(openDialog).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('#assist-mm-open-filter')).toBeFocused();
+    await expect(openDialog.locator('.assist-mm-open__map')).toHaveCount(2);
+    await expect(openDialog.locator('.assist-mm-open__map', { hasText: 'Second draft' })).toContainText(
+      'Open now'
+    );
+
+    // Filter down to the original and open it with Tab and Enter.
+    await page.keyboard.type('Revision');
+    await expect(openDialog.locator('.assist-mm-open__map')).toHaveCount(1);
+    await page.keyboard.press('Tab');
+    await expect(openDialog.locator('.assist-mm-open__map')).toBeFocused();
+    await page.keyboard.press('Enter');
+
+    await expect(page.locator('#assist-mm-title-input')).toHaveValue('Revision plan', {
+      timeout: 15000,
+    });
     await page.close();
   });
 });

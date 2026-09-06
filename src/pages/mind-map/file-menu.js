@@ -1,14 +1,18 @@
 /**
- * Export and import: how a map leaves the extension, and how one gets in.
+ * The File menu: everything a map does with files, under one button.
  *
- * ADR 0001 puts it plainly — export is the outline. Markdown, OPML and JSON are the round trips
- * (JSON is the lossless one); SVG and PNG are snapshots. All five are built by the serialisers in
- * `core/`, so a picture on disk and a picture on screen come from the same layout.
+ * Start a map, open another, save, save a copy, bring an outline in, send one out. The four map
+ * commands are callbacks the page supplies — this module owns no database and no dialog — while
+ * import and export are done here, beside the serialisers they mirror.
+ *
+ * ADR 0001 puts the export half plainly: export is the outline. Markdown, OPML and JSON are the
+ * round trips (JSON is the lossless one); SVG and PNG are snapshots. All five are built by the
+ * serialisers in `core/`, so a picture on disk and a picture on screen come from the same layout.
  *
  * The picture is exported on a white ground whatever the editor's theme is: it is going into a
  * document, an assignment or a printer, not back into the editor.
  *
- * @module pages/mind-map/export-menu
+ * @module pages/mind-map/file-menu
  */
 
 import { layoutMap } from '../../features/mindMap/core/layout.js';
@@ -18,7 +22,7 @@ import { fromOPML, toOPML } from '../../features/mindMap/core/serialisers/opml.j
 import { toSVG } from '../../features/mindMap/core/serialisers/svg.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
-import './export-menu.css';
+import './file-menu.css';
 
 /** Matches the padding core/serialisers/svg.js puts around the bounds. */
 const SVG_PADDING = 24;
@@ -123,7 +127,7 @@ const readFile = file =>
   });
 
 /**
- * Mount the export menu.
+ * Mount the File menu.
  *
  * @param {HTMLElement} host - emptied on mount.
  * @param {Object} options
@@ -136,15 +140,23 @@ const readFile = file =>
  *   screen reader: everything that goes wrong is said AND shown.
  * @param {(map: Object) => void} [options.onImport] - handed the parsed map; the page decides
  *   whether that replaces the open map or starts a new one.
+ * @param {() => void} [options.onNew] - start a map. The page owns the dialog and the database;
+ * @param {() => void} [options.onOpen] - open another map;
+ * @param {() => void} [options.onSave] - write this one now;
+ * @param {() => void} [options.onSaveAs] - write a copy of it under a new name.
  * @returns {{destroy: () => void}}
  */
-export function mountExportMenu(host, options = {}) {
+export function mountFileMenu(host, options = {}) {
   const {
     history,
     getSvgElement,
     announce = () => {},
     notify = () => {},
     onImport = () => {},
+    onNew = () => {},
+    onOpen = () => {},
+    onSave = () => {},
+    onSaveAs = () => {},
   } = options;
 
   /** Say it to a screen reader and show it to everyone else. */
@@ -154,34 +166,34 @@ export function mountExportMenu(host, options = {}) {
   };
 
   menuSerial += 1;
-  const menuId = `mm-export-menu-${menuSerial}`;
+  const menuId = `mm-file-menu-${menuSerial}`;
   const cleanups = [];
 
   const root = document.createElement('div');
-  root.className = 'mm-export';
+  root.className = 'mm-file';
 
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'mm-export__button';
-  button.textContent = 'Export';
+  button.className = 'mm-file__button';
+  button.textContent = 'File';
   button.setAttribute('aria-haspopup', 'menu');
   button.setAttribute('aria-expanded', 'false');
   button.setAttribute('aria-controls', menuId);
-  button.dataset.testid = 'export-button';
+  button.dataset.testid = 'file-button';
 
   const menu = document.createElement('div');
-  menu.className = 'mm-export__menu';
+  menu.className = 'mm-file__menu';
   menu.id = menuId;
   menu.setAttribute('role', 'menu');
-  menu.setAttribute('aria-label', 'Export and import');
+  menu.setAttribute('aria-label', 'File');
   menu.hidden = true;
 
   const fileInput = document.createElement('input');
   fileInput.type = 'file';
-  fileInput.className = 'mm-export__file';
+  fileInput.className = 'mm-file__file';
   fileInput.accept = '.md,.markdown,.opml,.json';
   fileInput.setAttribute('aria-label', 'Import a mind map file');
-  fileInput.dataset.testid = 'export-file';
+  fileInput.dataset.testid = 'file-import';
 
   root.append(button, menu, fileInput);
   host.replaceChildren(root);
@@ -252,45 +264,88 @@ export function mountExportMenu(host, options = {}) {
     }
   }
 
+  // What the map does, then what leaves it. The four commands go first because they are what a
+  // student reaches for daily; the six exports are gathered under a heading because six file
+  // formats in a flat list of eleven items is a wall to read past.
   const entries = [
-    { label: 'Markdown (.md)', run: () => saveText(toMarkdown(map()), 'md', 'text/markdown') },
-    { label: 'OPML (.opml)', run: () => saveText(toOPML(map()), 'opml', 'text/x-opml') },
-    { label: 'JSON (.json)', run: () => saveText(toJSON(map()), 'json', 'application/json') },
-    {
-      label: 'SVG (.svg)',
-      run: () => saveText(toSVG(map(), layoutOfView()), 'svg', 'image/svg+xml'),
-    },
-    { label: 'PNG (.png)', run: savePng },
-    { label: 'Copy as Markdown', run: copyMarkdown },
+    { label: 'New map…', run: onNew },
+    { label: 'Open…', run: onOpen },
+    { separator: true },
+    { label: 'Save', run: onSave },
+    { label: 'Save as…', run: onSaveAs },
     { separator: true },
     { label: 'Import a file…', run: () => fileInput.click() },
+    {
+      group: 'Export',
+      entries: [
+        { label: 'Markdown (.md)', run: () => saveText(toMarkdown(map()), 'md', 'text/markdown') },
+        { label: 'OPML (.opml)', run: () => saveText(toOPML(map()), 'opml', 'text/x-opml') },
+        { label: 'JSON (.json)', run: () => saveText(toJSON(map()), 'json', 'application/json') },
+        {
+          label: 'SVG (.svg)',
+          run: () => saveText(toSVG(map(), layoutOfView()), 'svg', 'image/svg+xml'),
+        },
+        { label: 'PNG (.png)', run: savePng },
+        { label: 'Copy as Markdown', run: copyMarkdown },
+      ],
+    },
   ];
 
+  /** Every menu item in document order, which is the order the arrow keys walk. */
   const items = [];
-  for (const entry of entries) {
-    if (entry.separator) {
-      const rule = document.createElement('div');
-      rule.className = 'mm-export__separator';
-      rule.setAttribute('role', 'separator');
-      menu.appendChild(rule);
-      continue;
+
+  /**
+   * @param {HTMLElement} parent - the menu, or a group inside it.
+   * @param {Array<Object>} list
+   */
+  function buildItems(parent, list) {
+    for (const entry of list) {
+      if (entry.separator) {
+        const rule = document.createElement('div');
+        rule.className = 'mm-file__separator';
+        rule.setAttribute('role', 'separator');
+        parent.appendChild(rule);
+        continue;
+      }
+      if (entry.group) {
+        const group = document.createElement('div');
+        group.className = 'mm-file__group';
+        group.setAttribute('role', 'group');
+        group.setAttribute('aria-label', entry.group);
+        // The heading is the same word the group is named by, so it is hidden from the
+        // accessibility tree rather than read twice — and a menu whose children are not all menu
+        // items is a menu a screen reader has to guess its way through.
+        const label = document.createElement('span');
+        label.className = 'mm-file__group-label';
+        label.setAttribute('aria-hidden', 'true');
+        label.textContent = entry.group;
+        group.appendChild(label);
+        parent.appendChild(group);
+        buildItems(group, entry.entries);
+        continue;
+      }
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'mm-file__item';
+      item.setAttribute('role', 'menuitem');
+      // Roving focus: one stop for the whole menu, moved with the arrow keys. The list is flat
+      // even where the markup is not, so an arrow key crosses the group boundary without noticing.
+      item.tabIndex = -1;
+      item.textContent = entry.label;
+      parent.appendChild(item);
+      items.push(item);
+      cleanups.push(
+        attachAccessibleHandler(item, `Mind map file ${entry.label}`, () => {
+          // Closed first: every one of these either opens a modal or hands the browser a file, and
+          // a menu left standing behind either is one the student comes back to still open.
+          close(true);
+          entry.run();
+        })
+      );
     }
-    const item = document.createElement('button');
-    item.type = 'button';
-    item.className = 'mm-export__item';
-    item.setAttribute('role', 'menuitem');
-    // Roving focus: one stop for the whole menu, moved with the arrow keys.
-    item.tabIndex = -1;
-    item.textContent = entry.label;
-    menu.appendChild(item);
-    items.push(item);
-    cleanups.push(
-      attachAccessibleHandler(item, `Mind map export ${entry.label}`, () => {
-        close(true);
-        entry.run();
-      })
-    );
   }
+
+  buildItems(menu, entries);
 
   function open() {
     menu.hidden = false;
@@ -298,19 +353,31 @@ export function mountExportMenu(host, options = {}) {
     items[0].focus();
   }
 
+  /**
+   * Hide the menu.
+   *
+   * `open()` always puts the keyboard on the first item, and a hidden element cannot hold it:
+   * Chrome drops it on `<body>`, which is the top of the page with the student's place lost. So
+   * any close while the menu holds the keyboard hands it back, whatever the caller asked for —
+   * Tab included, which then carries on from the File button to whatever follows it in the header
+   * rather than from nowhere at all.
+   *
+   * @param {boolean} returnFocus - true when the button should take the keyboard even if the menu
+   *   never had it: Escape, the toggle, and the item that was just pressed.
+   */
   function close(returnFocus) {
     if (menu.hidden) {
       return;
     }
-    menu.hidden = true;
-    button.setAttribute('aria-expanded', 'false');
-    if (returnFocus) {
+    if (returnFocus || menu.contains(document.activeElement)) {
       button.focus();
     }
+    menu.hidden = true;
+    button.setAttribute('aria-expanded', 'false');
   }
 
   cleanups.push(
-    attachAccessibleHandler(button, 'Mind map export menu', () => {
+    attachAccessibleHandler(button, 'Mind map file menu', () => {
       if (menu.hidden) {
         open();
       } else {
@@ -357,15 +424,18 @@ export function mountExportMenu(host, options = {}) {
   menu.addEventListener('keydown', onMenuKeydown);
   cleanups.push(() => menu.removeEventListener('keydown', onMenuKeydown));
 
-  // Bubble phase, not capture: an item's own handler stops propagation, so a press inside the menu
-  // never reaches this and the menu cannot close out from under the thing being pressed.
+  // Capture phase, and the containment test is what keeps the menu alive rather than the phase.
+  // Every control on this page is wired through the shared event helper, which stops the press
+  // dead on its way up — so in the bubble phase this heard nothing from Help, Undo, a dock tab, an
+  // outline row or a node on the canvas, and the menu stood open over whatever the student had
+  // just pressed. Capture runs before any of them, and a press inside `root` still closes nothing.
   const onDocumentPress = event => {
     if (!root.contains(event.target)) {
       close(false);
     }
   };
-  document.addEventListener('mousedown', onDocumentPress);
-  cleanups.push(() => document.removeEventListener('mousedown', onDocumentPress));
+  document.addEventListener('mousedown', onDocumentPress, true);
+  cleanups.push(() => document.removeEventListener('mousedown', onDocumentPress, true));
 
   const onFileChosen = async () => {
     const file = fileInput.files && fileInput.files[0];

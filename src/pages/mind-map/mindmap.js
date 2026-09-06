@@ -35,7 +35,10 @@ import { mountOutlinePane } from './outline-pane.js';
 import { mountShortcutsDialog } from './shortcuts-dialog.js';
 import { mountCanvasPane } from './canvas-pane.js';
 import { mountInspector } from './inspector.js';
-import { mountExportMenu, parseImport } from './export-menu.js';
+import { mountFileMenu, parseImport } from './file-menu.js';
+import { mountNewMapDialog } from './new-map-dialog.js';
+import { mountOpenMapDialog } from './open-map-dialog.js';
+import { mountSaveAsDialog } from './save-as-dialog.js';
 
 /** Quiet time after the last change before the map is written. */
 const AUTOSAVE_MS = 600;
@@ -171,6 +174,11 @@ function openMap(id) {
   location.assign(`?map=${encodeURIComponent(id)}`);
 }
 
+/** The library is this page with no map named in the address. */
+function goToLibrary() {
+  location.assign('?');
+}
+
 // ── The library ─────────────────────────────────────────────────────────────
 
 /**
@@ -216,7 +224,7 @@ async function storeImported(map) {
 }
 
 /**
- * Read an outline file into a map and store it. The format sniffing lives in the export menu,
+ * Read an outline file into a map and store it. The format sniffing lives in the File menu,
  * beside the writers it mirrors, so the library and the menu cannot drift on what a file is.
  *
  * @param {File} file
@@ -252,6 +260,79 @@ function openLibrary() {
 // ── The editor ──────────────────────────────────────────────────────────────
 
 /**
+ * @param {number} at - epoch ms
+ * @returns {string} the status line's own words, so the screen and the live region agree.
+ */
+const savedAt = at =>
+  `Saved ${new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+
+/**
+ * Write the map now, and say so.
+ *
+ * Ctrl+S and the File menu's Save both come here. The autosave already puts the outcome in the
+ * status line, but a status line is not read out: a student who cannot see it pressed Save and
+ * heard nothing at all. A failure announces itself through its toast, so only success is said here.
+ *
+ * @returns {Promise<void>}
+ */
+async function saveNow() {
+  await editor.autosave.saveNow();
+  if (editor.saveState.status !== 'error') {
+    announce(savedAt(editor.saveState.at));
+  }
+}
+
+/**
+ * Write anything held only in memory before this page goes somewhere else.
+ *
+ * Every File menu command that leaves this map — New, Open, Save as, Import — comes through here.
+ * `pagehide` flushes the autosave on the way out, but a save that fails there fails silently on a
+ * page already going, so a map that could not be written is one the student keeps looking at.
+ *
+ * @returns {Promise<void>}
+ * @throws {Error} when the map could not be written, so no caller navigates away from it.
+ */
+async function requireSaved() {
+  if (!editor.autosave.isDirty()) {
+    return;
+  }
+  await editor.autosave.saveNow();
+  if (editor.autosave.isDirty()) {
+    // A keystroke that landed while the write was out is not on disk: the autosave folds it into
+    // a follow-up rather than into the write already in flight. One more pass catches up with a
+    // student who has stopped typing; a second still-dirty answer is a refusal, not a third try.
+    await editor.autosave.saveNow();
+  }
+  if (editor.saveState.status === 'error' || editor.autosave.isDirty()) {
+    const reason =
+      editor.saveState.status === 'error'
+        ? editor.saveState.message
+        : 'the last change has not been written yet';
+    throw new Error(
+      `This map has changes that are not saved (${reason}), so it is staying on screen.`
+    );
+  }
+}
+
+/**
+ * Write the open map again as a map of its own.
+ *
+ * A fresh map id and the student's title. The node ids are left as they are: nothing outside a map
+ * refers to them, and renumbering would only make the copy harder to line up against the original.
+ *
+ * @param {string} title
+ * @returns {Promise<string>} the copy's id
+ */
+async function saveCopy(title) {
+  const copy = setTitle(
+    { ...editor.history.current(), id: newId(), createdAt: Date.now() },
+    { title }
+  );
+  const stored = await saveMap(copy);
+  return stored.id;
+}
+
+/**
  * Mount every pane over one history and one selection.
  *
  * This is the seam: a new pane is one import at the top of this file and one entry here.
@@ -261,17 +342,19 @@ function openLibrary() {
  * @param {Object} context.selection
  * @param {() => 'map'|'tree'} context.getLayoutMode
  * @param {boolean} context.reducedMotion
+ * @param {string} context.mapId - the map on screen, marked in the Open dialog's list.
  * @param {Object|null} context.mapSource - the page the map was built from, for AI generation.
  * @param {Object} context.settings - the stored `assist_settings`, read once when the map opened.
  * @returns {Object} every mounted pane by name. The page keeps all of them: the canvas because it
- *   fits the view and hands the export menu its picture, and the rest because a page that mounts
- *   nine things and remembers one cannot take any of them down again.
+ *   fits the view and hands the File menu its picture, and the rest because a page that mounts a
+ *   dozen things and remembers one cannot take any of them down again.
  */
 function mountEditorModules({
   history,
   selection,
   getLayoutMode,
   reducedMotion,
+  mapId,
   mapSource,
   settings,
 }) {
@@ -296,14 +379,74 @@ function mountEditorModules({
     announce,
   });
 
-  const exportMenu = mountExportMenu(el('assist-mm-export-host'), {
+  // The File menu's four map commands are dialogs and a write; the menu owns neither, so they are
+  // mounted here and handed to it as callbacks. Each one that leaves this map saves it first, and
+  // a save that fails keeps the student where they are rather than losing the branch they wrote.
+  const dialogHost = el('assist-mm-dialog-host');
+
+  const newMapDialog = mountNewMapDialog(dialogHost, {
+    onCreate: async (templateId, title) => {
+      await requireSaved();
+      const id = await createFromTemplate(templateId, title);
+      announce(`Created ${title}.`);
+      openMap(id);
+    },
+  });
+
+  const openMapDialog = mountOpenMapDialog(dialogHost, {
+    listMaps,
+    currentMapId: mapId,
+    onOpen: async id => {
+      try {
+        await requireSaved();
+      } catch {
+        // The autosave has already said why, in the status line and in a toast.
+        return;
+      }
+      openMap(id);
+    },
+    onGoToLibrary: async () => {
+      try {
+        await requireSaved();
+      } catch {
+        return;
+      }
+      goToLibrary();
+    },
+  });
+
+  const saveAsDialog = mountSaveAsDialog(dialogHost, {
+    onSaveAs: async title => {
+      await requireSaved();
+      openMap(await saveCopy(title));
+    },
+  });
+
+  const fileMenu = mountFileMenu(el('assist-mm-file-host'), {
     history,
     getSvgElement: () => canvas.getSvgElement(),
     announce,
     // An export that failed is a file that never arrived; saying it in the live region alone would
     // leave everyone else looking at an unchanged screen.
     notify: showToast,
-    onImport: async map => openMap(await storeImported(map)),
+    onImport: async map => {
+      try {
+        await requireSaved();
+      } catch {
+        // The autosave has already said why, in the status line and in a toast.
+        return;
+      }
+      try {
+        openMap(await storeImported(map));
+      } catch (problem) {
+        // A file that parsed and then would not store is a file the student watched disappear.
+        showToast(`that outline could not be stored — ${problem.message}`, 'error');
+      }
+    },
+    onNew: () => newMapDialog.open(),
+    onOpen: () => openMapDialog.open(),
+    onSave: () => saveNow(),
+    onSaveAs: () => saveAsDialog.open(history.current().title),
   });
 
   // The three additive tools. Every one of them is optional: the map is built, edited, saved and
@@ -351,7 +494,18 @@ function mountEditorModules({
     saveFlashcard: saveCard,
   });
 
-  return { outline, canvas, inspector, exportMenu, ai, readAloud, study: tools.study };
+  return {
+    outline,
+    canvas,
+    inspector,
+    fileMenu,
+    newMapDialog,
+    openMapDialog,
+    saveAsDialog,
+    ai,
+    readAloud,
+    study: tools.study,
+  };
 }
 
 /**
@@ -414,14 +568,16 @@ async function openEditor(mapId, { fromPage }) {
       return stored;
     },
     onStateChange: state => {
+      // Kept so Ctrl+S and the File menu can say what happened; the autosave reports its outcome
+      // once, and a caller that read the status line back out of the DOM would be reading a string
+      // written for the eye.
+      editor.saveState = state;
       if (state.status === 'saving') {
         setStatus('Saving…');
         return;
       }
       if (state.status === 'saved') {
-        setStatus(
-          `Saved ${new Date(state.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-        );
+        setStatus(savedAt(state.at));
         // The offer to reload goes when there is nothing left to reload for, and a student may be
         // standing on it: it appeared because another tab changed this map under them.
         rescueFocus(reloadButton, el('assist-mm-main'));
@@ -446,6 +602,7 @@ async function openEditor(mapId, { fromPage }) {
     dock: null,
     separator: null,
     lastSavedAt: map.updatedAt,
+    saveState: { status: 'saved', at: map.updatedAt, message: null },
   };
 
   editor.panes = mountEditorModules({
@@ -453,6 +610,7 @@ async function openEditor(mapId, { fromPage }) {
     selection,
     getLayoutMode: () => layoutMode,
     reducedMotion,
+    mapId,
     mapSource: map.source,
     settings,
   });
@@ -476,9 +634,7 @@ async function openEditor(mapId, { fromPage }) {
     window.history.replaceState({}, '', `?map=${encodeURIComponent(mapId)}`);
   }
 
-  setStatus(
-    `Saved ${new Date(map.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-  );
+  setStatus(savedAt(map.updatedAt));
 
   /** Layout is a preference, so it is stored the moment it changes. */
   layoutSelect.addEventListener('change', async () => {
@@ -680,6 +836,26 @@ function isTextField(target) {
   return Boolean(target?.closest?.('input, textarea, [contenteditable="true"]'));
 }
 
+/**
+ * May a keystroke put a modal on screen right now?
+ *
+ * Three ways it may not. There is no map open, and the library has neither dialog — taking the
+ * key there would swallow the browser's own Ctrl+O for nothing. The student is typing, and a modal
+ * over a half-written node is a modal they did not ask for. Or a dialog is already up, and
+ * `showModal` would stack a second one over it with the first still holding its own Escape.
+ *
+ * Any `<dialog open>` counts: the shortcuts list, the three File menu dialogs, and whatever a
+ * later slice adds. A page that had to be told each new dialog's name would forget one.
+ *
+ * @param {EventTarget} target - what the keystroke was aimed at.
+ * @returns {boolean}
+ */
+function canOpenDialog(target) {
+  // `editor.panes` rather than `editor`: the page-wide keys are bound before a map is read, so
+  // there is a window in which an editor exists and the dialogs it owns do not.
+  return Boolean(editor?.panes) && !isTextField(target) && !document.querySelector('dialog[open]');
+}
+
 function wirePage() {
   attachAccessibleHandler(el('assist-mm-help'), 'Shortcuts', () => shortcuts.open(), {
     enableVisualFeedback: false,
@@ -718,10 +894,29 @@ function wirePage() {
       return;
     }
     if (control && event.key.toLowerCase() === 's') {
+      if (event.shiftKey) {
+        if (!canOpenDialog(event.target)) {
+          return;
+        }
+        event.preventDefault();
+        editor.panes.saveAsDialog.open(editor.history.current().title);
+        return;
+      }
+      // Plain Ctrl+S is claimed in text boxes too, unlike Ctrl+Z and Ctrl+F: there is nothing a
+      // browser does with it in a field, and a student part way through naming a node is exactly
+      // who reaches for it.
       event.preventDefault();
       if (editor) {
-        editor.autosave.saveNow();
+        saveNow();
       }
+      return;
+    }
+    if (control && event.key.toLowerCase() === 'o') {
+      if (!canOpenDialog(event.target)) {
+        return;
+      }
+      event.preventDefault();
+      editor.panes.openMapDialog.open();
       return;
     }
     if (control && event.key.toLowerCase() === 'f') {
