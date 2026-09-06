@@ -14,7 +14,7 @@
  *   BROWSER=firefox          — Firefox MV3 on Gecko, loads from .vite-firefox/
  *                              Uses manifest.firefox.json; webextension-polyfill
  *                              wraps chrome.* → browser.*
- *                              NLnet deliverable: Firefox port (v0.1-firefox)
+ *                              Firefox port (v0.1-firefox)
  */
 
 import { defineConfig } from 'vite';
