@@ -10,6 +10,10 @@ For download links and full release notes see the
 
 ---
 
+## [Unreleased]
+
+---
+
 ## [1.0.0] - 2026-09-06
 
 First stable release. Everything here has landed since 0.9.3, including the 0.10.0
@@ -544,6 +548,7 @@ versioned releases but are preserved for history and rollback reference.
 
 ---
 
+[Unreleased]: https://github.com/fiavaion/AssisT/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/fiavaion/AssisT/compare/v0.9.3...v1.0.0
 [0.9.3]: https://github.com/fiavaion/AssisT/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/fiavaion/AssisT/compare/v0.9.1...v0.9.2
