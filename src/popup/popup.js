@@ -807,16 +807,29 @@ class OrganizeMode {
    * Announce message for screen readers
    */
   announceForScreenReader(message) {
-    let region = document.querySelector('.sr-live-region');
-    if (!region) {
-      region = document.createElement('div');
-      region.className = 'sr-live-region';
-      region.setAttribute('aria-live', 'polite');
-      region.setAttribute('aria-atomic', 'true');
-      document.body.appendChild(region);
-    }
-    region.textContent = message;
+    ensureLiveRegion().textContent = message;
   }
+}
+
+/**
+ * The popup's single polite live region, created empty.
+ *
+ * A screen reader announces a live region when its contents change, so a region that is added to
+ * the page with its message already in it usually says nothing: there was no earlier state for the
+ * change to be measured against. The popup mounts this empty and writes into it later.
+ *
+ * @returns {HTMLElement} The region, created on the first call and reused after that.
+ */
+export function ensureLiveRegion() {
+  let region = document.querySelector('.sr-live-region');
+  if (!region) {
+    region = document.createElement('div');
+    region.className = 'sr-live-region';
+    region.setAttribute('aria-live', 'polite');
+    region.setAttribute('aria-atomic', 'true');
+    document.body.appendChild(region);
+  }
+  return region;
 }
 
 /**
@@ -902,6 +915,10 @@ export class PopupController {
 
   async initialize() {
     console.log('[Popup] Initializing...');
+
+    // Before anything else, and before anything has been announced: an empty region on the page
+    // from the start is the difference between the first announcement being heard and being lost.
+    ensureLiveRegion();
 
     try {
       // Get current tab
@@ -10237,10 +10254,23 @@ export class PopupController {
 
     const dot = document.createElement('span');
     dot.className = 'ai-status-dot';
+    // A live region, and empty until the first check answers. This line carries the sentence
+    // asking for permission to reach Ollama, and a student who cannot see the panel would
+    // otherwise never learn that a permission prompt is waiting on them.
     const statusText = document.createElement('span');
+    statusText.setAttribute('role', 'status');
+    statusText.setAttribute('aria-live', 'polite');
     statusText.style.flex = '1';
     statusText.style.fontSize = '12px';
-    statusText.textContent = 'Checking Ollama…';
+
+    /**
+     * The one place this line is written, so every state reaches the region.
+     * @param {string} text
+     */
+    const setStatus = text => {
+      statusText.textContent = text;
+    };
+
     const checkBtn = document.createElement('button');
     checkBtn.type = 'button';
     checkBtn.className = 'ai-panel-action-btn';
@@ -10293,14 +10323,14 @@ export class PopupController {
     });
 
     const checkOllama = async () => {
-      statusText.textContent = 'Checking…';
+      setStatus('Checking…');
       dot.className = 'ai-status-dot';
       try {
         const r = await chrome.runtime.sendMessage({ action: 'LOCAL_LLM_CHECK' });
         if (r?.success && r?.available) {
           dot.className = 'ai-status-dot online';
           const models = r.models || [];
-          statusText.textContent = `Online — ${models.length} model${models.length !== 1 ? 's' : ''} available`;
+          setStatus(`Online — ${models.length} model${models.length !== 1 ? 's' : ''} available`);
           populateModels(models);
           // Update header badge
           const badge = document.getElementById('llm-status-badge');
@@ -10312,9 +10342,11 @@ export class PopupController {
           dot.className = 'ai-status-dot offline';
           // A missing permission is not a stopped server. Saying "start Ollama" to someone whose
           // Ollama is already running sends them to fix the one thing that is not broken.
-          statusText.textContent = r?.needsPermission
-            ? 'AssisT needs your permission to reach Ollama on this computer — press Check and choose Allow.'
-            : 'Offline — start Ollama to use Local AI';
+          setStatus(
+            r?.needsPermission
+              ? 'AssisT needs your permission to reach Ollama on this computer — press Check and choose Allow.'
+              : 'Offline — start Ollama to use Local AI'
+          );
           populateModels([]);
           const badge = document.getElementById('llm-status-badge');
           if (badge) {
@@ -10324,7 +10356,7 @@ export class PopupController {
         }
       } catch {
         dot.className = 'ai-status-dot offline';
-        statusText.textContent = 'Could not reach Ollama';
+        setStatus('Could not reach Ollama');
         populateModels([]);
       }
     };
