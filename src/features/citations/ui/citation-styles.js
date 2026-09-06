@@ -580,10 +580,8 @@ export const CITATION_CSS = `
   }
 
   /* ── Capture bar (in-page entry points) ────────────────────────────────── */
+  /* Placement comes from the shared corner rail - see src/utils/corner-slots.js. */
   .assist-cite-capture-bar {
-    position: fixed;
-    bottom: 16px;
-    left: 16px;
     display: flex;
     gap: 8px;
     padding: 8px;

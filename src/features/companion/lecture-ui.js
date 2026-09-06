@@ -18,6 +18,7 @@ import {
 } from './companion-ui.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { Z } from '../../utils/z-index.js';
+import { placeInRail, releaseFromRail } from '../../utils/corner-slots.js';
 import { getAIMode, generateWithAI } from '../shared/ai-feature-client.js';
 
 const TOGGLE_ID = 'assist-companion-lecture-toggle';
@@ -367,9 +368,6 @@ function mountToggleButton() {
   btn.id = TOGGLE_ID;
   btn.textContent = '🎙️ lecture';
   btn.setAttribute('aria-label', 'Lecture companion — live captions from your microphone');
-  btn.style.position = 'fixed';
-  btn.style.left = '16px';
-  btn.style.bottom = '16px';
   btn.style.zIndex = String(Z.CONTROLS);
   btn.style.border = '1px solid #4e6f78';
   btn.style.background = '#4e6f78';
@@ -383,6 +381,9 @@ function mountToggleButton() {
   attachAccessibleHandler(btn, 'Lecture companion toggle', toggleCard);
 
   document.body.appendChild(btn);
+  // Position comes from the shared corner rail, so the toggle can never land on top of
+  // another feature's floating control (see src/utils/corner-slots.js).
+  placeInRail(btn, 'lecture-toggle');
 }
 
 /**
@@ -411,6 +412,7 @@ export async function init() {
  */
 export function cleanup() {
   stopRecognition();
+  releaseFromRail('lecture-toggle');
   document.getElementById(TOGGLE_ID)?.remove();
   document.getElementById(CARD_ID)?.remove();
   closeCardFn = null;

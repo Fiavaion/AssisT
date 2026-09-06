@@ -21,6 +21,7 @@ import {
 } from '../companion/companion-ui.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { Z } from '../../utils/z-index.js';
+import { placeInRail, releaseFromRail } from '../../utils/corner-slots.js';
 
 const CARD_ID = 'assist-companion-authorship';
 const INDICATOR_ID = 'assist-authorship-indicator';
@@ -64,10 +65,8 @@ function ensureIndicatorStyles() {
   const style = document.createElement('style');
   style.id = INDICATOR_STYLE_ID;
   style.textContent = `
+    /* Placement comes from the shared corner rail - see src/utils/corner-slots.js. */
     .assist-authorship-indicator {
-      position: fixed;
-      left: 16px;
-      bottom: 16px;
       z-index: ${Z.CONTROLS};
       border: 1px solid #4e6f78;
       background: #ffffff;
@@ -105,10 +104,12 @@ function showIndicator() {
     openCard();
   });
   document.body.appendChild(btn);
+  placeInRail(btn, 'authorship-indicator');
   indicatorBtn = btn;
 }
 
 function hideIndicator() {
+  releaseFromRail('authorship-indicator');
   indicatorBtn?.remove();
   indicatorBtn = null;
 }

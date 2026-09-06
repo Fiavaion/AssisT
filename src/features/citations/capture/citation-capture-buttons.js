@@ -17,6 +17,7 @@
 import { injectCitationStyles } from '../ui/citation-styles.js';
 import { attachAccessibleHandler } from '../../../utils/event-handlers.js';
 import { Z } from '../../../utils/z-index.js';
+import { placeInRail, releaseFromRail } from '../../../utils/corner-slots.js';
 
 /**
  * @param {Object} [options]
@@ -36,6 +37,9 @@ export function createCaptureButtons(options = {}) {
   el.setAttribute('role', 'group');
   el.setAttribute('aria-label', 'Capture a citation');
   el.style.zIndex = String(Z.CONTROLS);
+  // Placement comes from the shared corner rail, so the bar cannot cover - or be covered by -
+  // another feature's floating control (see src/utils/corner-slots.js).
+  placeInRail(el, 'citation-capture-bar');
 
   const citeBtn = document.createElement('button');
   citeBtn.type = 'button';
@@ -85,6 +89,7 @@ export function createCaptureButtons(options = {}) {
   function destroy() {
     citeCleanup();
     voiceCleanup();
+    releaseFromRail('citation-capture-bar');
     el.remove();
   }
 

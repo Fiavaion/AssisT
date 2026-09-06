@@ -9,6 +9,7 @@
  */
 
 import { Z } from '../../utils/z-index.js';
+import { EDGE_INSET, SLOT_GAP } from '../../utils/corner-slots.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 const STYLE_ID = 'assist-companion-styles';
@@ -36,9 +37,9 @@ export function injectCompanionStyles() {
     }
     .assist-companion-card--floating {
       position: fixed;
-      right: 16px;
-      bottom: 16px;
-      width: min(360px, calc(100vw - 32px));
+      right: ${EDGE_INSET}px;
+      bottom: ${EDGE_INSET}px;
+      width: min(360px, calc(100vw - ${EDGE_INSET * 2}px));
       max-height: min(70vh, 560px);
       overflow: auto;
       margin: 0;
@@ -127,13 +128,18 @@ export function injectCompanionStyles() {
 /**
  * Restack every floating companion card so simultaneously-open cards never cover each other
  * (SC 2.4.11 Focus Not Obscured): the first sits at the base offset, each further card above it.
+ *
+ * The cards are a lane rather than fixed slots - there can be any number of them, at any
+ * height - but they use the same inset and gap as every other floating control, and the
+ * bottom-right corner is reserved for them in src/utils/corner-slots.js so nothing else is
+ * placed underneath.
  */
 export function restackFloatingCards() {
   const cards = document.querySelectorAll('.assist-companion-card--floating');
-  let bottom = 16;
+  let bottom = EDGE_INSET;
   for (const card of cards) {
     card.style.bottom = `${bottom}px`;
-    bottom += (card.offsetHeight || 0) + 12;
+    bottom += (card.offsetHeight || 0) + SLOT_GAP;
   }
 }
 

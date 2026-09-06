@@ -23,6 +23,13 @@
  */
 
 import { Z } from '../../utils/z-index.js';
+import {
+  CORNER,
+  EDGE_INSET,
+  placeInRail,
+  railExtent,
+  releaseFromRail,
+} from '../../utils/corner-slots.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { evaluateExpression } from './math-expression.js';
 
@@ -121,10 +128,9 @@ const MATHCALC_CSS = `
   }
 
   /* ── Floating action button ──────────────────────────────────────────── */
+  /* Placement (position, left, bottom) comes from the shared corner rail - see
+     src/utils/corner-slots.js - so the FAB never lands under another feature's control. */
   .assist-mathcalc__fab {
-    position: fixed;
-    left: 20px;
-    bottom: 20px;
     z-index: ${Z.CONTROLS};
     display: inline-flex;
     align-items: center;
@@ -157,13 +163,15 @@ const MATHCALC_CSS = `
   }
 
   /* ── Panel ───────────────────────────────────────────────────────────── */
+  /* Opens above every control on the bottom-left rail; its offset and height cap are set
+     on open, once the rail's height is known. */
   .assist-mathcalc__panel {
     position: fixed;
-    left: 20px;
-    bottom: 76px;
+    left: ${EDGE_INSET}px;
     z-index: ${Z.FLOATING};
     width: 300px;
-    max-width: calc(100vw - 40px);
+    max-width: calc(100vw - ${EDGE_INSET * 2}px);
+    overflow-y: auto;
     padding: 14px;
     background: var(--mc-surface);
     color: var(--mc-text);
@@ -678,6 +686,7 @@ export function mountMathCalculator(opts = {}) {
   root.appendChild(fab);
   root.appendChild(panel);
   container.appendChild(root);
+  placeInRail(fab, 'maths-fab');
 
   // ── Open / close ───────────────────────────────────────────────────────
   function open() {
@@ -685,6 +694,10 @@ export function mountMathCalculator(opts = {}) {
       return;
     }
     panel.hidden = false;
+    // Sit above every control on the rail, and never taller than the space that leaves.
+    const railTop = railExtent(CORNER.BOTTOM_LEFT);
+    panel.style.bottom = `${railTop}px`;
+    panel.style.maxHeight = `calc(100vh - ${railTop + EDGE_INSET}px)`;
     fab.setAttribute('aria-expanded', 'true');
     // Prime roving tabindex without stealing focus onto a keypad key, then move focus to the
     // dialog group so keyboard entry lands on the panel handler.
@@ -723,6 +736,7 @@ export function mountMathCalculator(opts = {}) {
     root,
     handle,
     teardown() {
+      releaseFromRail('maths-fab');
       if (saveTimer) {
         clearTimeout(saveTimer);
         saveTimer = null;

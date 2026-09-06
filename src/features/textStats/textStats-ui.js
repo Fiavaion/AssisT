@@ -18,6 +18,7 @@
 
 import { textStatsEngine } from './textStats.js';
 import { Z } from '../../utils/z-index.js';
+import { placeInRail, releaseFromRail } from '../../utils/corner-slots.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { attachInteractiveHandler } from '../../utils/event-handlers.js';
 import { registerShortcut } from '../../utils/keyboard-shortcuts.js';
@@ -78,10 +79,10 @@ export class TextStatsUI {
       document.body.classList.contains('dark-mode') ||
       document.documentElement.classList.contains('dark-mode');
 
+    // Placement comes from the shared corner rail below - see src/utils/corner-slots.js.
+    // The badge sits top-left because the bottom-right corner is the companion-card lane,
+    // and a card stacked there used to cover the badge outright.
     this.badge.style.cssText = `
-      position: fixed;
-      bottom: 20px;
-      right: 20px;
       background: ${isDarkMode ? '#1e2330' : 'rgba(255, 255, 255, 0.95)'};
       border: 2px solid ${isDarkMode ? '#3a4353' : '#4a90e2'};
       border-radius: 8px;
@@ -91,7 +92,7 @@ export class TextStatsUI {
       color: ${isDarkMode ? '#e4e6eb' : '#333'};
       box-shadow: 0 4px 12px rgba(0, 0, 0, ${isDarkMode ? '0.5' : '0.15'});
       cursor: pointer;
-      z-index: 999998;
+      z-index: ${Z.CONTROLS};
       transition: all 0.3s ease;
       min-width: 200px;
       display: ${this.badgeVisible ? 'block' : 'none'};
@@ -174,6 +175,7 @@ export class TextStatsUI {
     });
 
     document.body.appendChild(this.badge);
+    placeInRail(this.badge, 'text-stats-badge');
   }
 
   /**
@@ -631,6 +633,7 @@ export class TextStatsUI {
    */
   destroy() {
     if (this.badge) {
+      releaseFromRail('text-stats-badge');
       this.badge.remove();
       this.badge = null;
     }

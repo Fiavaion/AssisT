@@ -105,6 +105,11 @@ work that was prepared but never published.
 
 ### Fixed
 
+- Floating on-page controls no longer sit on top of each other. The Maths tools button, the
+  citation capture bar, the lecture companion toggle and the Authorship Shield indicator
+  shared the bottom-left corner, so whichever appeared last swallowed the others' presses;
+  they now stack in one rail, and the text statistics badge has moved clear of the companion
+  cards.
 - Popup buttons answer Enter and Space, not the mouse alone, and keyboard focus can no longer
   strand inside the mind map editor.
 - Screen Colour Overlay is a single blended element rather than a stylesheet forcing opaque
