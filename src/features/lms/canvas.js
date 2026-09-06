@@ -14,6 +14,7 @@
 
 import { showToast } from '../../core/ui/toast.js';
 import { initFeatureSettings } from '../../content/utils/storage-utils.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 /**
  * Global state for Canvas integration
@@ -237,6 +238,8 @@ let quizHelper_questions = [];
 let quizHelper_currentIndex = -1;
 /** Listeners injectUI attached, so cleanup can detach exactly those. */
 let quizHelper_listeners = [];
+/** The read-aloud button injectUI added to each question, with its handler cleanup. */
+let quizHelper_buttons = [];
 const quizHelper_settings = {
   readAnswers: true,
   autoRead: false,
@@ -301,6 +304,49 @@ function quizHelper_injectUI() {
 
     // Add data attribute for tracking
     element.dataset.quizQuestionIndex = index;
+
+    // The dashed border and the pointer cursor were the whole affordance: a colour-only cue
+    // (SC 1.4.1) that a keyboard could not reach at all (SC 2.1.1). A real button carries it
+    // instead — it says in words what it does, it is in the tab order, and it answers Enter and
+    // Space. The question container itself is deliberately NOT given role="button": it holds the
+    // answer radios, and a button role wrapping them would both mislead assistive technology and
+    // swallow the Space press that picks an answer.
+    // A settings change re-runs this over the same question elements, so the button is added only
+    // once — the same stacking bug the listener tracking below exists to stop.
+    const readBtn =
+      element.querySelector('.assist-quiz-read-btn') || document.createElement('button');
+    const isNewButton = !readBtn.isConnected;
+    readBtn.type = 'button';
+    readBtn.className = 'assist-quiz-read-btn';
+    readBtn.textContent = '🔊 Read this question aloud';
+    readBtn.setAttribute('aria-label', `Read question ${question.number} aloud`);
+    readBtn.style.cssText = [
+      'display:inline-flex',
+      'align-items:center',
+      'gap:6px',
+      'margin:0 0 10px',
+      'padding:6px 12px',
+      'font:inherit',
+      'font-size:13px',
+      'line-height:1.4',
+      'color:inherit',
+      'background:transparent',
+      'border:2px solid currentColor',
+      'border-radius:6px',
+      'cursor:pointer',
+    ].join(';');
+    if (isNewButton) {
+      element.insertBefore(readBtn, element.firstChild);
+      quizHelper_buttons.push({
+        button: readBtn,
+        cleanup: attachAccessibleHandler(
+          readBtn,
+          `Quiz question ${question.number}`,
+          () => quizHelper_readQuestion(index),
+          { enableVisualFeedback: false }
+        ),
+      });
+    }
 
     // Add hover effect
     element.style.cursor = 'pointer';
@@ -530,6 +576,11 @@ function quizHelper_cleanup() {
     element.removeEventListener('mouseleave', onLeave);
   });
   quizHelper_listeners = [];
+  quizHelper_buttons.forEach(({ button, cleanup }) => {
+    cleanup();
+    button.remove();
+  });
+  quizHelper_buttons = [];
 
   // Remove visual indicators
   quizHelper_questions.forEach(q => {
