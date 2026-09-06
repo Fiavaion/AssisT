@@ -90,28 +90,3 @@ export function updateCard(card) {
     return { saved: true };
   });
 }
-
-/**
- * Remove a card by id. A missing id is a silent no-op.
- * @param {string} id
- * @returns {Promise<void>}
- */
-export function deleteCard(id) {
-  return serialize(async () => {
-    const cards = await loadCards();
-    const next = cards.filter(c => c.id !== id);
-    if (next.length !== cards.length) {
-      await writeCards(next);
-    }
-  });
-}
-
-/**
- * Overwrite the entire deck. Used for bulk operations (e.g. discarding a generation batch, or
- * writing back a whole review session's worth of updated srs state at once).
- * @param {object[]} cards
- * @returns {Promise<void>}
- */
-export function replaceAll(cards) {
-  return serialize(() => writeCards(Array.isArray(cards) ? cards : []));
-}

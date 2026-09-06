@@ -10,7 +10,7 @@
 
 import { isCompanionEnabled } from './companion-settings.js';
 
-export const READING_LEVEL_KEY = 'companionReadingLevel';
+const READING_LEVEL_KEY = 'companionReadingLevel';
 
 export const READING_LEVELS = [
   { id: 'standard', label: 'Standard', addendum: '' },

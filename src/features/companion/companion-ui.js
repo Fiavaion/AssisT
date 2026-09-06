@@ -233,19 +233,6 @@ export function companionButton(label, handler, opts = {}) {
 }
 
 /**
- * A status chip — word + icon + colour, never colour alone.
- * @param {string} text - e.g. '📅 Deadline change'
- * @param {'calm'|'info'|'attention'} tone
- */
-export function companionChip(text, tone = 'info') {
-  injectCompanionStyles();
-  const chip = document.createElement('span');
-  chip.className = `assist-companion-chip assist-companion-chip--${tone}`;
-  chip.textContent = text;
-  return chip;
-}
-
-/**
  * A polite live region inside a card for status updates.
  * @param {HTMLElement} parent
  * @returns {HTMLElement}
@@ -259,10 +246,9 @@ export function companionStatusRegion(parent) {
   return region;
 }
 
-// ---- Page detection (URL-based first slice; Chrome-gate verifies against live Canvas) ----
+// ---- Page detection ----
 
 const host = () => location.hostname;
-const path = () => location.pathname;
 
 export const isCanvasHost = () =>
   /(\.|^)instructure\.com$/.test(host()) || /(\.|^)canvas\.[^.]+$/.test(host());
@@ -274,21 +260,3 @@ export const isLmsHost = () =>
   /(\.|^)moodlecloud\.com$/.test(host()) ||
   host() === 'classroom.google.com' ||
   host() === 'docs.google.com';
-
-export const isCanvasAssignmentPage = () =>
-  isCanvasHost() && /\/courses\/\d+\/assignments\/\d+/.test(path());
-
-export const isCanvasAnnouncementsPage = () =>
-  isCanvasHost() && /\/courses\/\d+\/announcements\/?$/.test(path());
-
-export const isCanvasDiscussionPage = () =>
-  isCanvasHost() && /\/courses\/\d+\/discussion_topics\/\d+/.test(path());
-
-export const isCanvasQuizTakePage = () => isCanvasHost() && /\/quizzes\/\d+\/take/.test(path());
-
-export const isCanvasGradesPage = () =>
-  isCanvasHost() && (/\/courses\/\d+\/grades/.test(path()) || /\/submissions\/\d+/.test(path()));
-
-export const isCanvasDashboard = () =>
-  isCanvasHost() &&
-  (path() === '/' || /^\/dashboard/.test(path()) || /^\/courses\/?$/.test(path()));

@@ -112,18 +112,3 @@ export async function setCompanionEnabled(key, enabled) {
   const stored = { ...(result[COMPANION_STORAGE_KEY] || {}), [key]: enabled === true };
   await chrome.storage.local.set({ [COMPANION_STORAGE_KEY]: stored });
 }
-
-/**
- * Subscribe to companion toggle changes.
- * @param {(settings: Object<string, boolean>) => void} callback - Receives the merged settings
- * @returns {() => void} unsubscribe
- */
-export function onCompanionChanged(callback) {
-  const listener = (changes, area) => {
-    if (area === 'local' && changes[COMPANION_STORAGE_KEY]) {
-      callback({ ...defaults(), ...(changes[COMPANION_STORAGE_KEY].newValue || {}) });
-    }
-  };
-  chrome.storage.onChanged.addListener(listener);
-  return () => chrome.storage.onChanged.removeListener(listener);
-}

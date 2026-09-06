@@ -9,8 +9,6 @@ import {
   loadCards,
   saveCard,
   updateCard,
-  deleteCard,
-  replaceAll,
 } from '../../../src/features/flashcards/flashcards-store.js';
 
 const NOW = 1700000000000;
@@ -138,42 +136,6 @@ describe('updateCard', () => {
   test('an unknown id is a no-op that reports saved:false', async () => {
     const result = await updateCard(makeCard('ghost'));
     expect(result.saved).toBe(false);
-    await expect(loadCards()).resolves.toEqual([]);
-  });
-});
-
-describe('deleteCard', () => {
-  test('removes a card by id', async () => {
-    await saveCard(makeCard('a'));
-    await saveCard(makeCard('b'));
-
-    await deleteCard('a');
-
-    const all = await loadCards();
-    expect(all.map((c) => c.id)).toEqual(['b']);
-  });
-
-  test('deleting an unknown id does not throw and leaves the deck unchanged', async () => {
-    await saveCard(makeCard('a'));
-    await expect(deleteCard('nope')).resolves.toBeUndefined();
-    await expect(loadCards()).resolves.toHaveLength(1);
-  });
-});
-
-describe('replaceAll', () => {
-  test('overwrites the whole deck', async () => {
-    await saveCard(makeCard('a'));
-    const replacement = [makeCard('x'), makeCard('y')];
-
-    await replaceAll(replacement);
-
-    const all = await loadCards();
-    expect(all.map((c) => c.id)).toEqual(['x', 'y']);
-  });
-
-  test('a non-array argument degrades to an empty deck', async () => {
-    await saveCard(makeCard('a'));
-    await replaceAll(null);
     await expect(loadCards()).resolves.toEqual([]);
   });
 });

@@ -83,7 +83,7 @@ work that was prepared but never published.
   read-aloud joined to the synchronised-highlight reading flow, a gentle offer of help when
   the same passage keeps being reread, Authorship Shield (a private local writing history
   that can be exported if the work is questioned), flashcards with spaced repetition built
-  from highlights and citations, a reading-level dial for AI summaries, a lecture companion
+  from highlights, a reading-level dial for AI summaries, a lecture companion
   with live captions and structured notes, and a hands-free voice command palette.
 - **A welcome front door** that opens on install, with AI setup and "Discover your tools" as
   tracks through it.
