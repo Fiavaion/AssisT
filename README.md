@@ -23,7 +23,7 @@ Built by a Digital Technical Officer and former assistive technology technician 
 - **Text-to-Speech** with word-by-word synchronized highlighting
 - **Speech-to-Text** with 60+ voice commands and neurodivergent profiles
 - **AI Writing Coach** — summarization, simplification, assignment breakdown, Socratic tutor
-- **Dyslexia-Optimized Reading** — Bionic Reading, Syllable Highlighting, Grammar Colors
+- **Dyslexia-Optimized Reading** — Bionic Reading, Syllable Highlighting, Grammar Colours
 - **OCR** — extract text from images and PDFs
 - **Reading Mode** — distraction-free article view
 - **Translation** — 35+ languages, no API key required
