@@ -47,6 +47,15 @@ describe('validateTool', () => {
     expect(validateTool(tool).join(' ')).toContain(field);
   });
 
+  it('accepts a tool marked beta, and one that says nothing about it', () => {
+    expect(validateTool({ ...baseTool(), beta: true })).toEqual([]);
+    expect(validateTool(baseTool())).toEqual([]);
+  });
+
+  it('rejects a beta flag that is not a boolean, so a view can trust it', () => {
+    expect(validateTool({ ...baseTool(), beta: 'yes' }).join(' ')).toContain('beta');
+  });
+
   it('rejects a group outside the five Flat groups', () => {
     expect(validateTool({ ...baseTool(), group: 'Miscellaneous' }).join(' ')).toContain('group');
   });

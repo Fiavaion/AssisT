@@ -43,6 +43,23 @@ it('lists the keys the page actually binds', () => {
   }
 });
 
+it('says what beta means, and where to say something about it', () => {
+  const note = element().querySelector('.assist-mm-shortcuts__beta');
+
+  // Three things a student needs: it works, it will change, and there is somewhere to tell us.
+  expect(note.textContent).toMatch(/beta/i);
+  expect(note.textContent).toMatch(/change/i);
+
+  const link = note.querySelector('a');
+  expect(link.getAttribute('href')).toBe(
+    'https://github.com/Fiavaion/AssisT/issues/new?template=bug_report.md'
+  );
+  // A new tab, said in the link's own name rather than left as a surprise (SC 3.2.5).
+  expect(link.target).toBe('_blank');
+  expect(link.rel).toContain('noopener');
+  expect(link.textContent).toMatch(/new tab/i);
+});
+
 it('is closed until it is asked for', () => {
   expect(element().open).toBe(false);
   expect(dialog.isOpen()).toBe(false);

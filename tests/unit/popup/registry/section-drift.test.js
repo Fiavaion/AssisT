@@ -211,6 +211,37 @@ const SECTION_BOUNDS = SECTIONS.map(sectionBounds).filter(([start]) => start !==
 const STATEFUL_INPUT = /type="(checkbox|range|radio)"/;
 
 /**
+ * A tool the registry marks beta has to say so in BOTH layouts.
+ *
+ * The Flat view reads `beta` off the declaration, so it cannot fall behind. The classic popup is
+ * hand-written markup, and the look-and-layout toggle is a look-and-layout toggle: a student must
+ * not be told a feature is early on one layout and nothing at all on the other.
+ */
+describe('registry — a tool marked beta', () => {
+  const betaTools = DECLARED_SECTIONS.flatMap(section => toolsBySection(section)).filter(
+    tool => tool.beta
+  );
+
+  /** The markup of the toggle label a tool's switch belongs to. */
+  const labelFor = toggleId => {
+    const at = html.indexOf(`<label for="${toggleId}"`);
+    return at === -1 ? '' : html.slice(at, html.indexOf('</label>', at));
+  };
+
+  it('has something to check — the mind map is the one still being built', () => {
+    expect(betaTools.map(tool => tool.id)).toContain('mindmap');
+  });
+
+  it('draws the word beside the feature name in popup.html as well', () => {
+    betaTools.forEach(tool => {
+      const label = labelFor(tool.toggleId);
+      expect(label).toContain('class="beta-badge"');
+      expect(label).toContain('Beta');
+    });
+  });
+});
+
+/**
  * Stateful controls outside every accordion section, admitted as not being supports.
  * An entry earns its place by naming what the control actually is.
  */

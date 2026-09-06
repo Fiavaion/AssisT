@@ -255,6 +255,37 @@
   min-width: 0;
 }
 
+/* The name and anything that qualifies it share a line and wrap together rather than clipping. */
+.assist-flat__nameline {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+/*
+ * "Beta" beside a support's name.
+ *
+ * Quiet enough not to compete with the name, and still a word: the mark reads the same to a
+ * screen reader, in forced-colors, and to a student who cannot separate the chip from the row.
+ * Both colours are the view's own tokens, so the chip follows the popup into dark mode instead of
+ * being a second palette: `--flat-text-quiet` reads at 6.9:1 light and 7.3:1 dark on
+ * `--flat-surface-sunk`. The outline around it is decoration, and the word survives without it.
+ */
+.assist-flat__beta {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--flat-line);
+  border-radius: 999px;
+  background: var(--flat-surface-sunk);
+  color: var(--flat-text-quiet);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .assist-flat__name {
   font-size: 13px;
   font-weight: 600;

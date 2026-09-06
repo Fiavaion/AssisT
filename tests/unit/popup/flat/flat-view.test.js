@@ -361,6 +361,46 @@ describe('rows', () => {
     expect(container.querySelector('#flat-highlight-needs')).not.toBeNull();
   });
 
+  it('says Beta in words on a support that declares it, and nothing on one that does not', () => {
+    const { container } = mount();
+
+    const beta = container.querySelector('[data-tool="mindmap"] .assist-flat__beta');
+    expect(beta.textContent).toBe('Beta');
+    // Beside the name, not inside it: the name is the support's name and nothing else.
+    expect(container.querySelector('[data-tool="mindmap"] .assist-flat__name').textContent).toBe(
+      'Mind Map'
+    );
+    expect(container.querySelector('[data-tool="tts"] .assist-flat__beta')).toBeNull();
+  });
+
+  it('does not let the Beta mark change what the support can do', () => {
+    // Presentation only. The row keeps its switch, its settings and its buttons.
+    const { container } = mount(settingsWith(['mindmap']));
+    const row = container.querySelector('[data-tool="mindmap"]');
+    expect(row.querySelector('input[type="checkbox"]').disabled).toBe(false);
+    expect(container.querySelector('[data-settings-for="mindmap"]')).not.toBeNull();
+  });
+
+  it('marks Beta in a chip the stylesheet can see against both popup themes', () => {
+    // Jest stubs the stylesheet, so the markup alone would pass with an invisible chip.
+    const css = fs
+      .readFileSync(path.join(__dirname, '../../../../src/popup/flat/flat-view.css'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\s+/g, ' ');
+    const rule = selector => {
+      const at = css.indexOf(`${selector} {`);
+      expect(at).toBeGreaterThan(-1);
+      return css.slice(at, css.indexOf('}', at));
+    };
+
+    // Both colours come from the view's own tokens, which each theme redefines.
+    const chip = rule('.assist-flat__beta');
+    expect(chip).toMatch(/color: var\(--flat-text-quiet\)/);
+    expect(chip).toMatch(/border: 1px solid var\(--flat-line\)/);
+    // On the name's line rather than under it.
+    expect(rule('.assist-flat__nameline')).toMatch(/display: flex/);
+  });
+
   it('gives an action-only support its button instead of a switch', () => {
     const { container } = mount();
     const row = container.querySelector('[data-tool="translation"]');

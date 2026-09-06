@@ -312,6 +312,25 @@ body {
   font-size: 1.2em;
 }
 
+/*
+ * The Beta mark beside the brand.
+ *
+ * Page tokens only, so it follows the editor into dark rather than being a second palette:
+ * `--mm-body` on `--mm-sunken` reads at 9.3:1 light and 14:1 dark, well clear of AA, and the
+ * outline is the same edge every other chip on the page uses.
+ */
+.assist-mm-header__beta {
+  padding: 0 8px;
+  border: 1px solid var(--mm-line-strong);
+  border-radius: var(--mm-radius-pill);
+  background: var(--mm-sunken);
+  color: var(--mm-body);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .assist-mm-header__actions {
   display: flex;
   align-items: center;
@@ -895,6 +914,20 @@ body {
 .assist-mm-open__message {
   margin: 10px 0 0;
   color: var(--mm-muted);
+}
+
+.assist-mm-shortcuts__beta {
+  margin: 0 0 4px;
+  color: var(--mm-body);
+}
+
+/*
+ * Links on this page. Underlined as well as coloured, so the link is not carried by colour alone
+ * (SC 1.4.1); `--mm-accent` reads at 6.3:1 light and 8.7:1 dark on the dialog's surface.
+ */
+.assist-mm-link {
+  color: var(--mm-accent);
+  text-decoration: underline;
 }
 
 .assist-mm-shortcuts__group {

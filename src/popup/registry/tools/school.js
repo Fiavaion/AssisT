@@ -59,6 +59,10 @@ export const SCHOOL_TOOLS = [
     description: 'Plan and revise with an outline that is also a map',
     section: 'school',
     group: 'Study',
+    // Newest of the study tools and the one still moving: the views draw the word "Beta" beside
+    // its name so a student knows what they are getting before they put an essay plan in it. It
+    // changes nothing about what the tool does or who may open it.
+    beta: true,
     toggleId: 'mind-map-enabled',
     // popup.js reads `?.enabled !== false` — on unless the student turns it off.
     state: { store: 'settings', path: 'mindMap.enabled', default: true },

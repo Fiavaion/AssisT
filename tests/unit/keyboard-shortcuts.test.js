@@ -13,7 +13,15 @@ import {
   validateShortcut,
   eventToShortcut,
   matchesShortcut,
+  loadShortcuts,
 } from '../../src/utils/keyboard-shortcuts.js';
+
+/** Answer `chrome.storage.local.get` from a stored settings object, callback-style. */
+function storedSettings(settings) {
+  chrome.storage.local.get = jest.fn((key, callback) =>
+    callback(settings === undefined ? {} : { assist_settings: settings })
+  );
+}
 
 describe('Keyboard Shortcuts', () => {
   describe('Configuration', () => {
@@ -324,6 +332,41 @@ describe('Keyboard Shortcuts', () => {
       });
       expect(matchesShortcut(event, 'ctrl+a')).toBe(true);
       expect(matchesShortcut(event, 'CTRL+A')).toBe(true);
+    });
+  });
+
+  describe('loadShortcuts', () => {
+    test('returns the defaults when nothing has been saved', async () => {
+      storedSettings(undefined);
+      await expect(loadShortcuts()).resolves.toEqual(DEFAULT_SHORTCUTS);
+    });
+
+    test('gives a shortcut added after the student saved theirs its default', async () => {
+      // A map saved before the mind map existed: every other key is there, this one is not.
+      const stored = { ...DEFAULT_SHORTCUTS };
+      delete stored.open_mind_map;
+      storedSettings({ keyboardShortcuts: stored });
+
+      const shortcuts = await loadShortcuts();
+
+      expect(shortcuts.open_mind_map).toBe('Alt+Shift+M');
+      expect(Object.keys(shortcuts).sort()).toEqual(Object.keys(DEFAULT_SHORTCUTS).sort());
+    });
+
+    test('keeps a shortcut the student changed', async () => {
+      storedSettings({ keyboardShortcuts: { ...DEFAULT_SHORTCUTS, open_mind_map: 'Alt+Shift+K' } });
+
+      await expect(loadShortcuts()).resolves.toMatchObject({ open_mind_map: 'Alt+Shift+K' });
+    });
+
+    test('keeps a shortcut the student deliberately cleared', async () => {
+      // '' is off, not absent: restoring the default here would put back a key they removed.
+      storedSettings({ keyboardShortcuts: { ...DEFAULT_SHORTCUTS, open_mind_map: '' } });
+
+      const shortcuts = await loadShortcuts();
+
+      expect(shortcuts.open_mind_map).toBe('');
+      expect(shortcuts.ocr_activate).toBe(DEFAULT_SHORTCUTS.ocr_activate);
     });
   });
 

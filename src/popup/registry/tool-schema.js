@@ -217,6 +217,13 @@ export function validateTool(tool) {
     problems.push(`${where}: group must be one of ${GROUPS.join(', ')}`);
   }
 
+  // Presentation, and only that: a view draws the word "Beta" beside a tool that says so, and the
+  // tool works exactly as any other. Nothing here or anywhere else may read it as a gate — a
+  // student is not told a feature is early by having it hidden from them.
+  if (tool.beta !== undefined && typeof tool.beta !== 'boolean') {
+    problems.push(`${where}: beta must be true or false`);
+  }
+
   // Most tools have a switch. A few are purely something you DO — Translate Page is a button and
   // two selects, and nothing in the codebase reads a `translation.enabled`. Those declare
   // `actionOnly: true` and carry no state, rather than being given an invented always-true switch

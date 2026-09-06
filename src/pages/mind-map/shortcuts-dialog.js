@@ -13,6 +13,9 @@
 
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
+/** Where a student says what is missing or broken — the same route as the popup's Report a bug. */
+const REPORT_URL = 'https://github.com/Fiavaion/AssisT/issues/new?template=bug_report.md';
+
 /**
  * Every key the page binds, grouped the way a student would look for them.
  * @type {ReadonlyArray<{name: string, keys: Array<{key: string, does: string}>}>}
@@ -94,6 +97,24 @@ export function mountShortcutsDialog(host) {
   heading.className = 'assist-mm-dialog__title';
   heading.textContent = 'Keyboard shortcuts';
   dialog.appendChild(heading);
+
+  // What the Beta mark in the header actually means. It is here, with the keys, because this is
+  // the one place on the page a student comes to for an explanation, and a mark with no
+  // explanation anywhere is just a word.
+  const beta = doc.createElement('p');
+  beta.className = 'assist-mm-shortcuts__beta';
+  beta.append(
+    'Mind maps are in beta. Everything here works and your maps are saved, but parts of it will ' +
+      'still change, so if something is missing or goes wrong, '
+  );
+  const report = doc.createElement('a');
+  report.className = 'assist-mm-link';
+  report.href = REPORT_URL;
+  report.target = '_blank';
+  report.rel = 'noopener noreferrer';
+  report.textContent = 'tell us about it (opens in a new tab)';
+  beta.append(report, '.');
+  dialog.appendChild(beta);
 
   for (const group of SHORTCUT_GROUPS) {
     const groupHeading = doc.createElement('h3');

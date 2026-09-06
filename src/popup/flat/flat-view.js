@@ -274,7 +274,15 @@ export function createFlatView({
     line.appendChild(el('span', `${CSS}__icon`, tool.icon));
 
     const naming = el('span', `${CSS}__naming`);
-    naming.appendChild(el('span', `${CSS}__name`, tool.name));
+    const nameLine = el('span', `${CSS}__nameline`);
+    nameLine.appendChild(el('span', `${CSS}__name`, tool.name));
+    if (tool.beta) {
+      // The word itself, beside the name — never a colour or an icon on its own, which a student
+      // who cannot see it, or cannot tell the colours apart, would never receive (SC 1.4.1). It
+      // marks the support; it does not gate it, and the switch below behaves as any other.
+      nameLine.appendChild(el('span', `${CSS}__beta`, 'Beta'));
+    }
+    naming.appendChild(nameLine);
     naming.appendChild(el('span', `${CSS}__desc`, tool.description));
     if (!available && tool.dependsOn) {
       // Said in words. A greyed-out switch tells a screen reader nothing, and tells a sighted

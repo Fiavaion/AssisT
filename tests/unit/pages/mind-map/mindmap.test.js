@@ -318,6 +318,26 @@ describe('the toolbar', () => {
   });
 });
 
+describe('the header', () => {
+  it('marks the page Beta in a word, beside the brand', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    const beta = document.querySelector('.assist-mm-header__beta');
+    expect(beta.textContent).toContain('Beta');
+    // Heard as well as seen, and unambiguous about WHAT is beta once the chip is out of sight.
+    expect(beta.querySelector('.assist-mm-visually-hidden').textContent).toMatch(/mind map/i);
+  });
+
+  it("draws the mark from the page's own tokens, in both themes", () => {
+    const css = fs.readFileSync(path.join(PAGE, 'mindmap.css'), 'utf8');
+    const at = css.indexOf('.assist-mm-header__beta {');
+    expect(at).toBeGreaterThan(-1);
+    const rule = css.slice(at, css.indexOf('}', at));
+    expect(rule).toContain('var(--mm-body)');
+    expect(rule).toContain('var(--mm-sunken)');
+  });
+});
+
 /*
  * The banner used to render as a strip of colour with a Dismiss button and no words in it, on every
  * load of the page — `.assist-mm-banner` declared `display: flex`, and an author rule beats the

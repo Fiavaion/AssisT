@@ -412,7 +412,13 @@ export function validateShortcut(shortcut, currentShortcuts = {}, excludeKey = n
 
 /**
  * Loads shortcuts from chrome.storage.local
- * Falls back to default shortcuts if none exist
+ *
+ * The saved map is laid OVER the defaults rather than used in place of them. A student who set
+ * their shortcuts before a feature shipped has a map with no key for it, and returning that map
+ * verbatim meant the new feature had no card in the settings grid and never registered its
+ * handler — the shortcut existed everywhere except where the student is. Merging gives every new
+ * key its default while every key they have touched keeps its value, including one they cleared
+ * to '' on purpose: empty means off, and off is a choice, not an absence.
  *
  * @returns {Promise<Object>} Shortcuts object
  * @example
@@ -423,7 +429,7 @@ export async function loadShortcuts() {
   return new Promise(resolve => {
     chrome.storage.local.get('assist_settings', result => {
       const settings = result.assist_settings || {};
-      const shortcuts = settings.keyboardShortcuts || { ...DEFAULT_SHORTCUTS };
+      const shortcuts = { ...DEFAULT_SHORTCUTS, ...(settings.keyboardShortcuts || {}) };
 
       console.log('[Keyboard Shortcuts] Loaded shortcuts:', shortcuts);
       resolve(shortcuts);
