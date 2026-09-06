@@ -93,11 +93,6 @@ function validateURL(url, options = {}) {
     const blockedHostnames = ['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'];
 
     if (blockedHostnames.includes(hostname)) {
-      // Allow localhost for local Ollama server
-      // URL.port returns string, handle both string and number comparison
-      if (hostname === 'localhost' && (parsed.port === '11434' || parsed.port === 11434)) {
-        return { valid: true }; // Ollama API
-      }
       return { valid: false, error: 'Internal network URLs blocked' };
     }
 
