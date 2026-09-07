@@ -14,7 +14,7 @@ AssisT adds text-to-speech, speech-to-text, and AI-powered writing support direc
 
 It is free, non-commercial, and runs locally by default. No data leaves the browser unless the user opts into a cloud AI provider.
 
-Built by a Digital Technical Officer and former assistive technology technician at NCAD, Dublin.
+Built by Mark Jones, a former assistive technology technician, as an independent project.
 
 ---
 
