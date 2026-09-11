@@ -55,10 +55,12 @@ export const VISUAL_COMFORT_TOOLS = [
         id: 'focus-mode-opacity',
         label: 'Overlay Darkness',
         path: 'focusMode.overlayOpacity',
+        // Stored as a fraction, shown in whole percent; `scale` bridges the two.
         default: 0.7,
         min: 0.1,
         max: 1,
         step: 0.1,
+        scale: 100,
         unit: '%',
       },
     ],
@@ -100,10 +102,13 @@ export const VISUAL_COMFORT_TOOLS = [
         id: 'screen-overlay-opacity',
         label: 'Overlay Intensity',
         path: 'screenOverlay.opacity',
+        // Stored as a fraction, shown in whole percent; `scale` bridges the two. It stops at 90%
+        // so the page beneath the tint is never fully covered.
         default: 0.3,
         min: 0.1,
         max: 0.9,
         step: 0.1,
+        scale: 100,
         unit: '%',
       },
     ],

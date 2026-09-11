@@ -67,10 +67,14 @@ export const READING_TOOLS = [
         id: 'volume-slider',
         label: 'Volume',
         path: 'tts.volume',
+        // Stored as a fraction — the speech engine takes 0 to 1 — and shown in whole percent, as
+        // the accordion popup has always shown it. `scale` is what bridges the two; without it the
+        // readout printed the fraction and glued a percent sign on, so full volume read "1%".
         default: 1.0,
         min: 0,
         max: 1,
         step: 0.1,
+        scale: 100,
         unit: '%',
       },
       {
@@ -125,10 +129,12 @@ export const READING_TOOLS = [
         id: 'highlight-opacity',
         label: 'Highlight opacity',
         path: 'tts.highlightOpacity',
+        // Stored as a CSS alpha (0 to 1), shown in whole percent — see Volume above.
         default: 0.7,
         min: 0.1,
         max: 1,
         step: 0.1,
+        scale: 100,
         unit: '%',
       },
     ],

@@ -157,12 +157,13 @@ export const READING_AIDS_TOOLS = [
         id: 'reading-guide-opacity',
         label: 'Line Opacity',
         path: 'readingGuide.lineOpacity',
-        // Stored and read directly as a fraction (`|| 0.7`); the display multiplies by 100 for
-        // the "%" label, same pattern as Read Aloud's Volume slider — no unit conversion on write.
+        // Stored as a fraction (`|| 0.7`), shown in whole percent — `scale` carries the conversion,
+        // same as Read Aloud's Volume slider.
         default: 0.7,
         min: 0.1,
         max: 1,
         step: 0.1,
+        scale: 100,
         unit: '%',
       },
     ],

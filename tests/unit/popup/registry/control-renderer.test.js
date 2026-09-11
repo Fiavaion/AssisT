@@ -114,6 +114,41 @@ describe('range', () => {
       expect(changes).toEqual([0.2]);
     });
   });
+
+  describe('a fraction shown as a percentage', () => {
+    // Not a fixture: the two controls that shipped reading "1%" and "0.7%" in the Flat popup,
+    // taken from the registry itself so the declaration is what is under test.
+    const controlIn = (toolId, controlId) => {
+      const owner = toolById(toolId);
+      return [owner, owner.controls.find(control => control.id === controlId)];
+    };
+
+    it('shows full volume as 100%, over a slider that travels 0 to 100', () => {
+      const [owner, volume] = controlIn('tts', 'volume-slider');
+      const node = renderControl(owner, volume, { value: 1 });
+      const input = inputIn(node);
+      expect([input.min, input.max, input.step]).toEqual(['0', '100', '10']);
+      expect(node.querySelector('#flat-volume-slider-value').textContent).toBe('100%');
+    });
+
+    it('shows a stored 0.7 opacity as 70%', () => {
+      const [owner, opacity] = controlIn('highlight', 'highlight-opacity');
+      const node = renderControl(owner, opacity, { value: 0.7 });
+      expect(inputIn(node).value).toBe('70');
+      expect(node.querySelector('#flat-highlight-opacity-value').textContent).toBe('70%');
+    });
+
+    it('stores the fraction back when the slider is moved to 70', () => {
+      // The whole point of the scaling: the engine and the accordion popup read 0–1.
+      const [owner, volume] = controlIn('tts', 'volume-slider');
+      const changes = [];
+      const node = renderControl(owner, volume, { value: 1, onChange: v => changes.push(v) });
+      const input = inputIn(node);
+      input.value = '70';
+      input.dispatchEvent(new Event('input'));
+      expect(changes).toEqual([0.7]);
+    });
+  });
 });
 
 describe('select', () => {

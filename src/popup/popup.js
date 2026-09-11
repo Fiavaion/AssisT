@@ -2556,14 +2556,15 @@ export class PopupController {
         this.sendCommandToTab('setPitch', { pitch });
       });
 
-      // Volume slider
+      // Volume slider. It travels in whole percent, the way it reads; the engine and the stored
+      // setting take a 0-1 fraction, so the conversion happens here and nowhere else.
       const volumeSlider = document.getElementById('volume-slider');
       const volumeValue = document.getElementById('volume-value');
-      volumeSlider.value = this.settings?.tts?.volume || 1.0;
-      volumeValue.textContent = `${Math.round(volumeSlider.value * 100)}%`;
+      volumeSlider.value = Math.round((this.settings?.tts?.volume ?? 1.0) * 100);
+      volumeValue.textContent = `${volumeSlider.value}%`;
       volumeSlider.addEventListener('input', e => {
-        const volume = parseFloat(e.target.value);
-        volumeValue.textContent = `${Math.round(volume * 100)}%`;
+        const volume = parseInt(e.target.value, 10) / 100;
+        volumeValue.textContent = `${e.target.value}%`;
         this.settings.tts.volume = volume;
         this.saveSettings();
         this.sendCommandToTab('setVolume', { volume });
@@ -2606,11 +2607,11 @@ export class PopupController {
       // Highlight Opacity
       const highlightOpacity = document.getElementById('highlight-opacity');
       const opacityValue = document.getElementById('opacity-value');
-      highlightOpacity.value = this.settings?.tts?.highlightOpacity || 0.7;
-      opacityValue.textContent = `${Math.round(highlightOpacity.value * 100)}%`;
+      highlightOpacity.value = Math.round((this.settings?.tts?.highlightOpacity || 0.7) * 100);
+      opacityValue.textContent = `${highlightOpacity.value}%`;
       highlightOpacity.addEventListener('input', e => {
-        const opacity = parseFloat(e.target.value);
-        opacityValue.textContent = `${Math.round(opacity * 100)}%`;
+        const opacity = parseInt(e.target.value, 10) / 100;
+        opacityValue.textContent = `${e.target.value}%`;
         this.settings.tts.highlightOpacity = opacity;
         this.saveSettings();
         this.sendCommandToTab('setHighlightOpacity', { opacity });
@@ -5865,14 +5866,14 @@ export class PopupController {
       this.saveSettings();
     });
 
-    // Line Opacity slider (displayed as percentage)
+    // Line Opacity slider: whole percent on screen, a 0-1 fraction in storage.
     const lineOpacitySlider = document.getElementById('reading-guide-opacity');
     const lineOpacityValue = document.getElementById('reading-guide-opacity-value');
-    lineOpacitySlider.value = this.settings.readingGuide.lineOpacity || 0.7;
-    lineOpacityValue.textContent = Math.round(lineOpacitySlider.value * 100) + '%';
+    lineOpacitySlider.value = Math.round((this.settings.readingGuide.lineOpacity || 0.7) * 100);
+    lineOpacityValue.textContent = lineOpacitySlider.value + '%';
     lineOpacitySlider.addEventListener('input', e => {
-      const value = parseFloat(e.target.value);
-      lineOpacityValue.textContent = Math.round(value * 100) + '%';
+      const value = parseInt(e.target.value, 10) / 100;
+      lineOpacityValue.textContent = e.target.value + '%';
       this.settings.readingGuide.lineOpacity = value;
       this.saveSettings();
     });
@@ -6136,13 +6137,14 @@ export class PopupController {
       this.saveSettings();
     });
 
+    // Whole percent on screen, a 0-1 fraction in storage.
     const overlayOpacitySlider = document.getElementById('focus-mode-opacity');
     const overlayOpacityValue = document.getElementById('focus-mode-opacity-value');
-    overlayOpacitySlider.value = this.settings.focusMode.overlayOpacity || 0.7;
-    overlayOpacityValue.textContent = Math.round(overlayOpacitySlider.value * 100) + '%';
+    overlayOpacitySlider.value = Math.round((this.settings.focusMode.overlayOpacity || 0.7) * 100);
+    overlayOpacityValue.textContent = overlayOpacitySlider.value + '%';
     overlayOpacitySlider.addEventListener('input', e => {
-      const value = parseFloat(e.target.value);
-      overlayOpacityValue.textContent = Math.round(value * 100) + '%';
+      const value = parseInt(e.target.value, 10) / 100;
+      overlayOpacityValue.textContent = e.target.value + '%';
       this.settings.focusMode.overlayOpacity = value;
       this.saveSettings();
     });
@@ -6193,13 +6195,14 @@ export class PopupController {
       this.saveSettings();
     });
 
+    // Whole percent on screen, a 0-1 fraction in storage.
     const opacitySlider = document.getElementById('screen-overlay-opacity');
     const opacityValue = document.getElementById('screen-overlay-opacity-value');
-    opacitySlider.value = this.settings.screenOverlay.opacity || 0.3;
-    opacityValue.textContent = Math.round(opacitySlider.value * 100) + '%';
+    opacitySlider.value = Math.round((this.settings.screenOverlay.opacity || 0.3) * 100);
+    opacityValue.textContent = opacitySlider.value + '%';
     opacitySlider.addEventListener('input', e => {
-      const value = parseFloat(e.target.value);
-      opacityValue.textContent = Math.round(value * 100) + '%';
+      const value = parseInt(e.target.value, 10) / 100;
+      opacityValue.textContent = e.target.value + '%';
       this.settings.screenOverlay.opacity = value;
       this.saveSettings();
     });
