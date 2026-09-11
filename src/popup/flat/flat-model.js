@@ -14,6 +14,12 @@
  *      in one tap.
  *   3. A group's jump button only exists while that group has something in it. A jump to an empty
  *      heading is a dead control.
+ *
+ * A support that declares `dependsOn` is NOT a row of its group: it belongs to the support it
+ * depends on, and `childRowsOf` hands it over so the view can draw it inside that support. Which
+ * is why "in use" here means on AND able to act — Highlight While Reading stored as on while Read
+ * Aloud is off is not in use, and counting it would let the filter capture a row whose only way
+ * on screen had just been hidden.
  */
 
 import { GROUPS } from '../registry/tool-schema.js';
@@ -72,6 +78,23 @@ export function createFlatModel(sources = {}) {
     }));
   }
 
+  /**
+   * On, and able to do something about it. A dependent stored as on while its parent is off is
+   * inert, and it is drawn inside the parent, so treating it as in use would have the filter
+   * capture a row it has no way to show.
+   *
+   * @param {FlatRow} row
+   * @returns {boolean}
+   */
+  function inUse(row) {
+    return row.on === true && row.available !== false;
+  }
+
+  /** The rows a view draws at the top level: everything not nested inside another support. */
+  function topLevel(list) {
+    return list.filter(row => !row.tool.dependsOn);
+  }
+
   return {
     /** Whether the filter is on. */
     isFiltering() {
@@ -88,7 +111,7 @@ export function createFlatModel(sources = {}) {
         snapshot === null
           ? new Set(
               rows()
-                .filter(row => row.on)
+                .filter(inUse)
                 .map(row => row.tool.id)
             )
           : null;
@@ -114,25 +137,56 @@ export function createFlatModel(sources = {}) {
      */
     visibleRows() {
       const all = rows();
-      return snapshot === null ? all : all.filter(row => snapshot.has(row.tool.id));
+      if (snapshot === null) {
+        return all;
+      }
+      // A captured row stays put even once it is switched off — rule 1. A captured DEPENDENT is
+      // the exception, and not really an exception: it is drawn inside its parent, so once the
+      // parent goes off there is nowhere for it to be, and counting it would claim a row the
+      // view cannot draw.
+      return all.filter(row => snapshot.has(row.tool.id) && row.available !== false);
     },
 
     /**
-     * The rows of one group, in registry order.
+     * The top-level rows of one group, in registry order. A dependent is not among them — it is
+     * drawn inside the support it depends on, and `childRowsOf` is how the view asks for it.
      * @param {string} group
      * @returns {FlatRow[]}
      */
     rowsInGroup(group) {
-      return this.visibleRows().filter(row => row.tool.group === group);
+      return topLevel(this.visibleRows()).filter(row => row.tool.group === group);
     },
 
     /**
-     * The groups that currently have something to show. A jump button for an empty group would be
-     * a control that does nothing.
+     * The rows that belong inside one support, in registry order.
+     * @param {string} toolId
+     * @returns {FlatRow[]}
+     */
+    childRowsOf(toolId) {
+      return this.visibleRows().filter(row => row.tool.dependsOn === toolId);
+    },
+
+    /**
+     * The names of everything drawn inside one support, whatever its state — so a support that is
+     * off can say in words what switching it on brings with it. Without that, two supports simply
+     * would not be on the screen and nothing would say where they went.
+     * @param {string} toolId
+     * @returns {string[]}
+     */
+    childNamesOf(toolId) {
+      return rows()
+        .filter(row => row.tool.dependsOn === toolId)
+        .map(row => row.tool.name);
+    },
+
+    /**
+     * The groups that currently have something to show. Judged on top-level rows alone: a
+     * dependent reaches the screen through its parent, so it can never be the reason a heading
+     * exists, and a jump button to an empty heading is a control that does nothing.
      * @returns {string[]}
      */
     liveGroups() {
-      const shown = this.visibleRows();
+      const shown = topLevel(this.visibleRows());
       return GROUPS.filter(group => shown.some(row => row.tool.group === group));
     },
 
@@ -146,7 +200,7 @@ export function createFlatModel(sources = {}) {
       const shown = this.visibleRows().length;
       return {
         shown,
-        inUse: all.filter(row => row.on).length,
+        inUse: all.filter(inUse).length,
         total: all.length,
         hidden: all.length - shown,
       };

@@ -8,9 +8,11 @@
  *
  * Two of these — Highlight While Reading and Word by Word — are stored as sub-keys of TTS
  * (`tts.highlightEnabled`, `tts.wordByWordEnabled`) and sit inside the TTS options container in
- * the accordion. They appear here as tools in their own right because a flat list is easier to
- * scan when each support is its own row, and `dependsOn` keeps the relationship true: neither does
- * anything with Read Aloud switched off.
+ * the accordion. They are declared as tools in their own right so that each has its own row, its
+ * own switch and its own settings wherever it is drawn; `dependsOn` says where that is. It is not
+ * a hint that a view may take or leave: neither does anything with Read Aloud switched off, so a
+ * view draws them INSIDE Read Aloud and shows them only while it is on. Listed flat beside it
+ * they read as two supports that can be switched on and then do nothing.
  */
 
 /** @type {Object[]} */

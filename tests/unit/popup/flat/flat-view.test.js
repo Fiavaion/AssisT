@@ -4,9 +4,9 @@
  * Tests for the Flat view's DOM.
  *
  * The model's tests cover what should be shown. These cover how it is presented: that the count is
- * announced rather than only drawn, that the filter says what pressing it will do, that a support
- * which cannot act yet says so in words, and that switching one on reveals its settings under its
- * own row rather than somewhere else.
+ * announced rather than only drawn, that the filter says what pressing it will do, that switching
+ * a support on reveals its settings under its own row rather than somewhere else, and that a
+ * support which lives inside another is drawn inside it and appears and disappears with it.
  */
 
 import fs from 'fs';
@@ -349,16 +349,40 @@ describe('rows', () => {
     expect(changes).toEqual([['tts', true]]);
   });
 
-  it('says in words when a support needs another one first', () => {
-    // Greying the switch out would tell a screen reader nothing and a sighted student nothing
-    // about what to do next.
+  it('keeps a support that lives inside another off the top level', () => {
+    // The complaint this answers: Highlight While Reading listed beside Read Aloud reads as a
+    // support you can switch on on its own, and it is not one.
     const { container } = mount(settingsWith(['highlight']));
-    const row = container.querySelector('[data-tool="highlight"]');
-    expect(row.querySelector('.assist-flat__needs').textContent).toBe('Needs Read Aloud');
-    expect(container.querySelector('#flat-highlight').getAttribute('aria-describedby')).toBe(
-      'flat-highlight-needs'
+    expect(container.querySelector('[data-tool="highlight"]')).toBeNull();
+    expect(container.querySelector('[data-tool="word-by-word"]')).toBeNull();
+    expect(container.querySelector('[data-tool="tts"]')).not.toBeNull();
+  });
+
+  it('says on the parent what switching it on brings with it', () => {
+    // Nesting takes two supports off the screen. Something has to say they exist, in words — an
+    // indent that is not drawn says nothing at all.
+    const { container } = mount(settingsWith([]));
+    const holds = container.querySelector('[data-tool="tts"] .assist-flat__holds');
+    expect(holds.textContent).toBe(
+      'Switch on for Highlight While Reading and Word by Word'
     );
-    expect(container.querySelector('#flat-highlight-needs')).not.toBeNull();
+  });
+
+  it('reads that line out with the switch it belongs to', () => {
+    // A student working through the switches with a screen reader never reads the row's text.
+    // Without this they would tab past Read Aloud and never learn the two supports exist.
+    const { container } = mount(settingsWith([]));
+    expect(container.querySelector('#flat-tts').getAttribute('aria-describedby')).toBe(
+      'flat-tts-holds'
+    );
+    expect(container.querySelector('#flat-tts-holds')).not.toBeNull();
+  });
+
+  it('drops that line once the supports themselves are on screen', () => {
+    const { container } = mount(settingsWith(['tts']));
+    expect(container.querySelector('[data-tool="tts"] .assist-flat__holds')).toBeNull();
+    // And stops pointing at it, rather than naming an id that is no longer in the document.
+    expect(container.querySelector('#flat-tts').hasAttribute('aria-describedby')).toBe(false);
   });
 
   it('says Beta in words on a support that declares it, and nothing on one that does not', () => {
@@ -453,6 +477,147 @@ describe('settings under a row', () => {
     // student two places to change one thing.
     const { container } = mount(settingsWith(['annotations']));
     expect(container.querySelector('#flat-annotations-auto-save')).toBeNull();
+  });
+});
+
+describe('supports nested inside another', () => {
+  /**
+   * Mount over a live settings object, wired the way `mountFlat` wires the real popup: a switch
+   * writes the setting, the model re-reads it, and the view patches that one row. Without the
+   * patch step these tests would prove nothing about what a student actually sees.
+   */
+  function mountLive(settings) {
+    const model = createFlatModel({ settings });
+    const view = createFlatView({
+      model,
+      valueOf: control => control.default,
+      onToggleTool: (tool, on) => {
+        write(settings, tool.id, on);
+        model.update({ settings });
+        view.syncTool(tool.id);
+      },
+    });
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    view.mount(container);
+    return { model, view, container };
+  }
+
+  /** Flip one of Flat's switches the way a student does — including from the keyboard. */
+  const flip = (container, id, on) => {
+    const input = container.querySelector(`#flat-${id}`);
+    input.checked = on;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return input;
+  };
+
+  const nested = container => container.querySelector('[data-nested-under="tts"]');
+
+  it('brings the two nested rows in when Read Aloud is switched on', () => {
+    const { container } = mountLive(settingsWith([]));
+    expect(nested(container)).toBeNull();
+
+    flip(container, 'tts', true);
+
+    const group = nested(container);
+    expect(group).not.toBeNull();
+    expect([...group.querySelectorAll('.assist-flat__row')].map(row => row.dataset.tool)).toEqual([
+      'highlight',
+      'word-by-word',
+    ]);
+  });
+
+  it('gives each nested row its own switch, named and announcing its state', () => {
+    const { container } = mountLive(settingsWith(['tts', 'highlight']));
+    const group = nested(container);
+
+    const highlight = group.querySelector('#flat-highlight');
+    expect(highlight.getAttribute('role')).toBe('switch');
+    expect(highlight.getAttribute('aria-label')).toBe('Highlight While Reading');
+    expect(highlight.getAttribute('aria-checked')).toBe('true');
+    expect(group.querySelector('#flat-word-by-word').getAttribute('aria-checked')).toBe('false');
+    // Nothing is greying them out any more, so nothing has to explain a greyed-out control.
+    expect(highlight.hasAttribute('aria-describedby')).toBe(false);
+  });
+
+  it('announces the group by the support that holds it', () => {
+    const { container } = mountLive(settingsWith(['tts']));
+    const group = nested(container);
+    expect(group.getAttribute('role')).toBe('group');
+    expect(group.getAttribute('aria-label')).toBe('Read Aloud options');
+  });
+
+  it('takes them away again — settings and all — when Read Aloud goes off', () => {
+    const { container } = mountLive(settingsWith(['tts', 'highlight']));
+    expect(container.querySelector('[data-settings-for="highlight"]')).not.toBeNull();
+
+    flip(container, 'tts', false);
+
+    expect(nested(container)).toBeNull();
+    expect(container.querySelector('[data-tool="highlight"]')).toBeNull();
+    expect(container.querySelector('[data-settings-for="highlight"]')).toBeNull();
+    expect(container.querySelector('[data-settings-for="tts"]')).toBeNull();
+  });
+
+  it('leaves the switch the student is touching exactly where it was', () => {
+    // Patching, not redrawing: replacing this row would take their focus with it.
+    const { container } = mountLive(settingsWith(['tts']));
+    const before = container.querySelector('#flat-tts');
+    flip(container, 'tts', false);
+    expect(container.querySelector('#flat-tts')).toBe(before);
+    // And that same switch now says what it is holding back, without having been replaced.
+    expect(container.querySelector('[data-tool="tts"] .assist-flat__holds').textContent).toMatch(
+      /Highlight While Reading/
+    );
+    expect(before.getAttribute('aria-describedby')).toBe('flat-tts-holds');
+  });
+
+  it('shows a nested support its own settings, directly under its own row', () => {
+    const { container } = mountLive(settingsWith(['tts']));
+    flip(container, 'highlight', true);
+
+    const group = nested(container);
+    const children = [...group.children];
+    const at = children.findIndex(node => node.dataset.tool === 'highlight');
+    expect(children[at + 1].dataset.settingsFor).toBe('highlight');
+    expect(container.querySelector('#flat-highlight-color')).not.toBeNull();
+
+    flip(container, 'highlight', false);
+    expect(group.querySelector('[data-settings-for="highlight"]')).toBeNull();
+  });
+
+  it('keeps the tab order: the parent, its controls, then what is nested inside it', () => {
+    const { container } = mountLive(settingsWith(['tts']));
+    const order = [...container.querySelectorAll('#flat-tts, #flat-rate-slider, #flat-highlight')];
+    expect(order.map(node => node.id)).toEqual([
+      'flat-tts',
+      'flat-rate-slider',
+      'flat-highlight',
+    ]);
+  });
+
+  it('draws a nested support once, never also at the top level', () => {
+    const { container } = mountLive(settingsWith(['tts']));
+    expect(container.querySelectorAll('[data-tool="highlight"]')).toHaveLength(1);
+    expect(container.querySelector('[data-tool="highlight"]').closest('[data-nested-under]')).toBe(
+      nested(container)
+    );
+  });
+
+  it('draws the indent as a rule the eye can find in both popup themes', () => {
+    // Jest stubs the stylesheet, so every assertion above would pass with a group that is not
+    // indented at all and reads as two more top-level rows.
+    const css = fs
+      .readFileSync(path.join(__dirname, '../../../../src/popup/flat/flat-view.css'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\s+/g, ' ');
+    const at = css.indexOf('.assist-flat__nested {');
+    expect(at).toBeGreaterThan(-1);
+    const rule = css.slice(at, css.indexOf('}', at));
+    // A token each theme redefines, never a fixed colour that can only suit one of them.
+    expect(rule).toMatch(/border-left: 3px solid var\(--flat-accent\)/);
+    // Windows high-contrast throws the palette away; the tie has to survive it.
+    expect(css).toMatch(/\.assist-flat__nested \{ border-left-color: ButtonBorder/);
   });
 });
 

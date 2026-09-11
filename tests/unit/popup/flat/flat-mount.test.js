@@ -227,22 +227,32 @@ describe('mountFlat', () => {
     expect(container.querySelector('[data-settings-for="tts"]')).not.toBeNull();
   });
 
-  it('updates a support that was waiting on the one just switched', () => {
-    const { container, find } = setup();
+  it('brings a support drawn inside another in with it, wired to the real control', () => {
+    const { controlsRoot, container, find } = setup();
     mountFlat({
       find,
       container,
       getSettings: () => ({ tts: { enabled: false, highlightEnabled: true } }),
     });
-    expect(container.querySelector('#flat-highlight-needs')).not.toBeNull();
+    // Out of sight while Read Aloud is off, and said so on Read Aloud's own row.
+    expect(container.querySelector('#flat-highlight')).toBeNull();
+    expect(
+      container.querySelector('[data-tool="tts"] .assist-flat__holds').textContent
+    ).toMatch(/Highlight While Reading/);
 
-    // Switching Read Aloud on makes Highlight While Reading usable, so its row must stop saying
-    // it is waiting.
     const flatSwitch = container.querySelector('#flat-tts');
     flatSwitch.checked = true;
     flatSwitch.dispatchEvent(new Event('change'));
 
-    expect(container.querySelector('#flat-highlight-needs')).toBeNull();
+    const nested = container.querySelector('[data-nested-under="tts"]');
+    expect(nested.getAttribute('aria-label')).toBe('Read Aloud options');
+    expect(nested.querySelector('#flat-highlight')).not.toBeNull();
+
+    // And it drives the accordion's own checkbox, which is the whole design.
+    const flatHighlight = container.querySelector('#flat-highlight');
+    flatHighlight.checked = false;
+    flatHighlight.dispatchEvent(new Event('change'));
+    expect(controlsRoot.querySelector('#highlight-enabled').checked).toBe(false);
   });
 
   it('gives the container back on destroy, leaving the popup untouched', () => {

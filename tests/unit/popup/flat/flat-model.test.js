@@ -178,3 +178,94 @@ describe('createFlatModel — groups', () => {
     reading.forEach(row => expect(row.tool.group).toBe('Reading'));
   });
 });
+
+describe('createFlatModel — supports that live inside another', () => {
+  /**
+   * Read Aloud and the support drawn inside it, and nothing else, for the tests about what a
+   * group and a count contain. With the whole registry, another Reading support being on out of
+   * the box would answer the question instead of the pair under test.
+   */
+  const READING_PAIR = [toolById('tts'), toolById('highlight')];
+
+  /** Out of the box: Highlight While Reading is stored on and Read Aloud is not. */
+  const HIGHLIGHT_ON_TTS_OFF = { tts: { enabled: false, highlightEnabled: true } };
+
+  it('keeps a dependent out of its group, whatever its parent is doing', () => {
+    const on = createFlatModel({ settings: settingsWith(['tts', 'highlight']) });
+    const off = createFlatModel({ settings: settingsWith([]) });
+    [on, off].forEach(model => {
+      const ids = model.rowsInGroup('Reading').map(row => row.tool.id);
+      expect(ids).toContain('tts');
+      expect(ids).not.toContain('highlight');
+      expect(ids).not.toContain('word-by-word');
+    });
+  });
+
+  it('hands them over as the children of the support they depend on', () => {
+    const model = createFlatModel({ settings: settingsWith(['tts', 'highlight']) });
+    const children = model.childRowsOf('tts');
+    expect(children.map(row => row.tool.id)).toEqual(['highlight', 'word-by-word']);
+    expect(children[0].on).toBe(true);
+    expect(children[1].on).toBe(false);
+    expect(model.childRowsOf('pomodoro')).toEqual([]);
+  });
+
+  it('names them for a parent that is off and therefore hiding them', () => {
+    const model = createFlatModel({ settings: settingsWith([]) });
+    expect(model.childNamesOf('tts')).toEqual(['Highlight While Reading', 'Word by Word']);
+  });
+
+  it('leaves out one the student has hidden in settings', () => {
+    const model = createFlatModel({
+      settings: settingsWith(['tts']),
+      visibility: { show_highlighting: false },
+    });
+    expect(model.childNamesOf('tts')).toEqual(['Word by Word']);
+    expect(model.childRowsOf('tts').map(row => row.tool.id)).toEqual(['word-by-word']);
+  });
+
+  it('still counts them among the supports there are', () => {
+    // Nesting changes where they are drawn, not whether they exist. "All 29 supports" has to stay
+    // the truth about what the student has.
+    const model = createFlatModel({ settings: settingsWith([]) });
+    const ids = model.allRows().map(row => row.tool.id);
+    expect(ids).toContain('highlight');
+    expect(ids).toContain('word-by-word');
+    expect(model.summary()).toBe(`All ${ids.length} supports`);
+  });
+
+  it('does not call one in use while the support holding it is off', () => {
+    // Highlight While Reading is stored on out of the box. With Read Aloud off it does nothing,
+    // and the filter must not capture a row whose only way onto the screen is hidden.
+    const model = createFlatModel({ tools: READING_PAIR, settings: HIGHLIGHT_ON_TTS_OFF });
+    expect(model.counts().inUse).toBe(0);
+    expect(model.filterLabel()).toBe('Show only the 0 supports in use');
+
+    model.toggleFilter();
+    expect(model.visibleRows()).toEqual([]);
+  });
+
+  it('never leaves a dependent captured without the support that draws it', () => {
+    const settings = settingsWith(['tts', 'highlight']);
+    const model = createFlatModel({ settings });
+    model.toggleFilter();
+    expect(model.visibleRows().map(row => row.tool.id)).toContain('highlight');
+
+    // Read Aloud goes off while the filter is holding its snapshot. Its own row stays — rule 1 —
+    // but what was drawn inside it cannot stay behind on its own.
+    settings.tts.enabled = false;
+    model.update({ settings });
+    const ids = model.visibleRows().map(row => row.tool.id);
+    expect(ids).toContain('tts');
+    expect(ids).not.toContain('highlight');
+  });
+
+  it('lights a group heading for a top-level support alone', () => {
+    // A dependent reaches the screen through its parent, so it can never be the reason a heading
+    // and its jump button exist. Only these two tools, so nothing else can light Reading.
+    const model = createFlatModel({ tools: READING_PAIR, settings: HIGHLIGHT_ON_TTS_OFF });
+    expect(model.liveGroups()).toEqual(['Reading']);
+    model.toggleFilter();
+    expect(model.liveGroups()).toEqual([]);
+  });
+});

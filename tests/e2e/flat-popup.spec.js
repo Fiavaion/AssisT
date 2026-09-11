@@ -105,6 +105,31 @@ test.describe('Flat popup', () => {
     await page.close();
   });
 
+  test('the supports inside Read Aloud come and go with it', async ({ context, extensionId }) => {
+    const page = await openFlatPopup(context, extensionId);
+
+    // Off: not on the screen at all, and Read Aloud's own row says what it is holding.
+    await page.locator('#flat-tts').setChecked(false, { force: true });
+    await expect(page.locator('#flat-root [data-nested-under="tts"]')).toHaveCount(0);
+    await expect(
+      page.locator('#flat-root [data-tool="tts"] .assist-flat__holds')
+    ).toContainText('Highlight While Reading');
+
+    await page.locator('#flat-tts').setChecked(true, { force: true });
+
+    // On: inside Read Aloud, in a group announced by its name, each with its own switch.
+    const nested = page.locator('#flat-root [data-nested-under="tts"]');
+    await expect(nested).toHaveAttribute('aria-label', 'Read Aloud options');
+    await expect(nested.locator('.assist-flat__row')).toHaveCount(2);
+    await expect(nested.locator('#flat-highlight')).toHaveAttribute('role', 'switch');
+
+    // And a nested switch drives the accordion's own control, exactly as a top-level one does.
+    await nested.locator('#flat-word-by-word').setChecked(true, { force: true });
+    await expect(page.locator('#word-by-word-enabled')).toBeChecked();
+    await expect(nested.locator('[data-settings-for="word-by-word"]')).toHaveCount(1);
+    await page.close();
+  });
+
   test('the filter collapses the list and one press brings it all back', async ({
     context,
     extensionId,

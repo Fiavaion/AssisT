@@ -15,8 +15,10 @@
  *   - the filter is a toggle button carrying `aria-pressed`, and its name says what pressing it
  *     will do rather than what state it is in;
  *   - group headings are real headings, and the jump strip is a labelled group of buttons;
- *   - a support that cannot act yet — Highlight While Reading with Read Aloud off — says so in
- *     words next to its switch, not by being greyed out.
+ *   - a support that lives inside another — Highlight While Reading inside Read Aloud — is drawn
+ *     inside it, in a `role="group"` named after the parent, so the nesting is announced and not
+ *     merely indented;
+ *   - and a support that is off says in words what it holds, so nothing disappears silently.
  */
 
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
@@ -265,9 +267,74 @@ export function createFlatView({
     return strip;
   }
 
-  /** One support's row: what it is, and its switch. */
+  /**
+   * What a switched-off support is holding out of sight, in words, or null when it holds nothing.
+   *
+   * Nesting Highlight While Reading and Word by Word inside Read Aloud takes them off the screen
+   * whenever Read Aloud is off, and a support a student cannot see is a support they will not
+   * know exists. This line is what that costs — one sentence, on the row that holds them, said in
+   * text rather than by an indent or a colour nobody can hear.
+   *
+   * @param {{tool:Object, on:boolean}} row
+   * @returns {string|null}
+   */
+  function heldNote({ tool, on }) {
+    const held = on ? [] : model.childNamesOf(tool.id);
+    return held.length ? `Switch on for ${held.join(' and ')}` : null;
+  }
+
+  /**
+   * Bring a row's "Switch on for …" line into step with its state, in place.
+   *
+   * In place because the row carries the switch the student has their finger on. Rebuilding the
+   * row to change one sentence would take that switch out of the document underneath them.
+   *
+   * The switch points at the line while there is one, so a student tabbing from switch to switch
+   * hears it. Left to the row's text alone it would only reach someone reading the popup rather
+   * than working through its controls — which is exactly the student who would never find out
+   * that two supports exist.
+   *
+   * @param {{tool:Object, on:boolean}} row
+   * @param {Element} node
+   */
+  function syncHolds(row, node) {
+    const naming = node.querySelector(`.${CSS}__naming`);
+    if (!naming) {
+      return;
+    }
+    // Built by the same helper as every other id Flat draws: a hand-written `flat-` here would be
+    // a second copy of the convention, free to drift from the one the renderer holds.
+    const id = renderedId(`${row.tool.id}-holds`);
+    const existing = naming.querySelector(`.${CSS}__holds`);
+    const input = node.querySelector('input[role="switch"]');
+    const note = heldNote(row);
+
+    if (!note) {
+      if (existing) {
+        existing.remove();
+      }
+      // Never leave the switch pointing at an id that is no longer in the document.
+      if (input) {
+        input.removeAttribute('aria-describedby');
+      }
+      return;
+    }
+
+    if (existing) {
+      existing.textContent = note;
+    } else {
+      const line = el('span', `${CSS}__holds`, note);
+      line.id = id;
+      naming.appendChild(line);
+    }
+    if (input) {
+      input.setAttribute('aria-describedby', id);
+    }
+  }
+
+  /** One support's row: what it is, and its switch. The same row nested or at the top level. */
   function buildRow(row) {
-    const { tool, on, available } = row;
+    const { tool, on } = row;
     const line = el('div', `${CSS}__row`);
     line.dataset.tool = tool.id;
 
@@ -284,21 +351,6 @@ export function createFlatView({
     }
     naming.appendChild(nameLine);
     naming.appendChild(el('span', `${CSS}__desc`, tool.description));
-    if (!available && tool.dependsOn) {
-      // Said in words. A greyed-out switch tells a screen reader nothing, and tells a sighted
-      // student nothing about what to do next.
-      const parent = model.allRows().find(other => other.tool.id === tool.dependsOn);
-      const needs = el(
-        'span',
-        `${CSS}__needs`,
-        `Needs ${parent ? parent.tool.name : tool.dependsOn}`
-      );
-      // The id the switch points at with aria-describedby, so the reason is read with the control.
-      // Built by the same helper as every other id Flat draws: a hand-written `flat-` here would
-      // be a second copy of the convention, free to drift from the one the renderer holds.
-      needs.id = renderedId(`${tool.id}-needs`);
-      naming.appendChild(needs);
-    }
     line.appendChild(naming);
 
     if (tool.actionOnly) {
@@ -311,36 +363,68 @@ export function createFlatView({
           }
         })
       );
-      return line;
+    } else {
+      const box = el('div', `${CSS}__switch`);
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.id = renderedId(tool.id);
+      input.setAttribute('role', 'switch');
+      input.checked = on;
+      input.setAttribute('aria-checked', String(on));
+      input.setAttribute('aria-label', tool.name);
+      // Checkboxes take `change`; the shared mousedown handler calls preventDefault and would stop
+      // the switch flipping at all.
+      input.addEventListener('change', event => {
+        input.setAttribute('aria-checked', String(event.target.checked));
+        if (onToggleTool) {
+          onToggleTool(tool, event.target.checked);
+        }
+      });
+      box.appendChild(input);
+      box.appendChild(el('span', `${CSS}__slider`));
+      line.appendChild(box);
     }
 
-    const box = el('div', `${CSS}__switch`);
-    const input = document.createElement('input');
-    input.type = 'checkbox';
-    input.id = renderedId(tool.id);
-    input.setAttribute('role', 'switch');
-    input.checked = on;
-    input.setAttribute('aria-checked', String(on));
-    input.setAttribute('aria-label', tool.name);
-    if (!available) {
-      input.setAttribute('aria-describedby', renderedId(`${tool.id}-needs`));
-    }
-    // Checkboxes take `change`; the shared mousedown handler calls preventDefault and would stop
-    // the switch flipping at all.
-    input.addEventListener('change', event => {
-      input.setAttribute('aria-checked', String(event.target.checked));
-      if (onToggleTool) {
-        onToggleTool(tool, event.target.checked);
-      }
-    });
-    box.appendChild(input);
-    box.appendChild(el('span', `${CSS}__slider`));
-    line.appendChild(box);
+    // Last, once there is a switch for it to point at. One function draws this line and one keeps
+    // it in step, so a freshly drawn row and a patched one cannot say different things.
+    syncHolds(row, line);
 
     return line;
   }
 
-  /** A switched-on support's settings, indented under its own row. */
+  /**
+   * Draw one support's row into a container, and its settings under it while it is on.
+   *
+   * Top-level rows and nested rows go through this same function, which is the point: a support
+   * inside Read Aloud gets its own switch, its own settings directly beneath it and its own entry
+   * in `rows` exactly as a support at the top level does.
+   *
+   * @param {Object} row - a row from the model
+   * @param {Element} into
+   */
+  function placeRow(row, into) {
+    const node = buildRow(row);
+    rows.set(row.tool.id, node);
+    into.appendChild(node);
+
+    if (!row.on) {
+      return;
+    }
+    const settings = buildSettings(row.tool);
+    if (settings) {
+      settings.dataset.settingsFor = row.tool.id;
+      into.appendChild(settings);
+    }
+  }
+
+  /**
+   * A switched-on support's settings, indented under its own row — and, after them, the supports
+   * that live inside it.
+   *
+   * Putting the dependents in here rather than beside the parent is what makes them appear and
+   * disappear with it: the parent going off removes this one block, and everything it holds goes
+   * with it in one step, with no second rule to keep in sync.
+   */
   function buildSettings(tool) {
     const nodes = renderControls(
       tool,
@@ -359,7 +443,8 @@ export function createFlatView({
     );
 
     const actions = (tool.actions || []).filter(action => (action.surface || 'popup') === 'popup');
-    if (nodes.length === 0 && actions.length === 0) {
+    const children = model.childRowsOf(tool.id);
+    if (nodes.length === 0 && actions.length === 0 && children.length === 0) {
       return null;
     }
 
@@ -381,6 +466,20 @@ export function createFlatView({
       wrap.appendChild(strip);
     }
 
+    if (children.length) {
+      // Last, so the tab order reads: the parent's switch, the parent's own settings, then the
+      // supports inside it, then whatever comes next at the top level.
+      const nested = el('div', `${CSS}__nested`);
+      // Announced as a group named after the support that holds it, so a screen reader hears
+      // "Read Aloud options" on the way in rather than meeting two unexplained switches. The
+      // indent alone says this to the eye and to nothing else.
+      nested.setAttribute('role', 'group');
+      nested.setAttribute('aria-label', `${tool.name} options`);
+      nested.dataset.nestedUnder = tool.id;
+      children.forEach(child => placeRow(child, nested));
+      wrap.appendChild(nested);
+    }
+
     return wrap;
   }
 
@@ -389,8 +488,11 @@ export function createFlatView({
    *
    * Redrawing would replace the very control the student just touched: their finger is on it,
    * their focus is in it, and the scroll position moves under them. So the switch stays exactly
-   * where it is, and only what follows from the change is patched — the settings that appear or
-   * disappear beneath it, and the wording on any support that was waiting for this one.
+   * where it is, and only what follows from the change is patched: the block beneath it appears
+   * or disappears, carrying the support's settings and the supports nested inside it together.
+   *
+   * The row is never rebuilt, only amended: it carries the switch the student is still touching,
+   * and replacing it would drop their focus to the top of the popup.
    *
    * @param {string} toolId
    */
@@ -412,23 +514,17 @@ export function createFlatView({
         node.after(settings);
       }
     } else if (!row.on && existing) {
+      // Everything nested inside goes with the block. Forget those rows first: they are about to
+      // leave the document, and a stale entry here would have a later change patch a detached node.
+      model
+        .allRows()
+        .filter(entry => entry.tool.dependsOn === toolId)
+        .forEach(entry => rows.delete(entry.tool.id));
       existing.remove();
     }
 
-    // A support that was waiting on this one now says something different, and may have gained or
-    // lost its own settings.
-    model
-      .allRows()
-      .filter(entry => entry.tool.dependsOn === toolId)
-      .forEach(entry => {
-        const stale = rows.get(entry.tool.id);
-        if (!stale) {
-          return;
-        }
-        const fresh = buildRow(entry);
-        rows.set(entry.tool.id, fresh);
-        stale.replaceWith(fresh);
-      });
+    // Switched off, the row is now holding supports out of sight and has to say which.
+    syncHolds(row, node);
   }
 
   /** Draw everything. */
@@ -456,18 +552,9 @@ export function createFlatView({
       heading.dataset.group = group;
       scroll.appendChild(heading);
 
-      model.rowsInGroup(group).forEach(row => {
-        const node = buildRow(row);
-        rows.set(row.tool.id, node);
-        scroll.appendChild(node);
-        if (row.on) {
-          const settings = buildSettings(row.tool);
-          if (settings) {
-            settings.dataset.settingsFor = row.tool.id;
-            scroll.appendChild(settings);
-          }
-        }
-      });
+      // Top-level rows only. A support that lives inside another arrives through `placeRow` when
+      // that one's settings block is built, so it is never drawn twice and never drawn alone.
+      model.rowsInGroup(group).forEach(row => placeRow(row, scroll));
     });
 
     root.appendChild(scroll);

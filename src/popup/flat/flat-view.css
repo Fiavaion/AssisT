@@ -299,10 +299,19 @@
   overflow-wrap: anywhere;
 }
 
-.assist-flat__needs {
+/*
+ * "Switch on for Highlight While Reading and Word by Word", on a switched-off support.
+ *
+ * Those two are drawn inside Read Aloud, so while it is off they are not on the screen at all.
+ * This is the only thing that says so, which is why it is a sentence rather than an icon, and why
+ * the switch points at it with `aria-describedby`: `--flat-accent` reads at 7.5:1 light and 9.4:1
+ * dark on `--flat-surface`, and a student who receives no colour at all still gets every word.
+ */
+.assist-flat__holds {
   font-size: 11px;
   font-weight: 600;
   color: var(--flat-accent);
+  overflow-wrap: anywhere;
 }
 
 .assist-flat__empty {
@@ -382,6 +391,33 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/*
+ * The supports that live inside another one, at the foot of its settings block.
+ *
+ * Pulled back out of that block's own 34px indent to 22px, and out to the popup's right edge, so
+ * the rows inside keep the full width and the same padding every other row has — they are rows,
+ * not settings, and a student switching one on should not be able to tell the difference.
+ *
+ * The rule down the left is the visible tie to the parent. It is not the only one: the group
+ * carries `role="group"` and an accessible name taken from the parent ("Read Aloud options"), so
+ * the nesting is announced as well as drawn. Accent rather than `--flat-line` because a 1px hair
+ * line at this indent is easy to miss — it clears 3:1 against `--flat-surface-sunk` in both
+ * themes, and forced-colors below replaces it with a system colour rather than losing it.
+ */
+.assist-flat__nested {
+  display: flex;
+  flex-direction: column;
+  margin: 8px -10px 0 -12px;
+  border-left: 3px solid var(--flat-accent);
+  background: var(--flat-surface);
+}
+
+/* The last nested row sits on the settings block's own bottom border; two would read as a gap. */
+.assist-flat__nested > .assist-flat__row:last-child,
+.assist-flat__nested > .assist-flat__settings:last-child {
+  border-bottom: 0;
 }
 
 /* ── Controls, drawn by control-renderer.js ──────────────────────────────── */
@@ -580,6 +616,11 @@
   .assist-flat__switch input:checked + .assist-flat__slider,
   .assist-reg-switch__box input:checked + .assist-reg-switch__slider {
     border-width: 3px;
+  }
+
+  /* The tie between a support and the supports inside it, kept when the palette is replaced. */
+  .assist-flat__nested {
+    border-left-color: ButtonBorder;
   }
 
   .assist-flat :focus-visible {
