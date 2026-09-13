@@ -13,6 +13,7 @@ import {
   attachQuietHandler,
   attachHandlerBatch,
   attachAccessibleHandler,
+  attachAccessibleDelegatedHandler,
 } from '../../../src/utils/event-handlers.js';
 
 /** Dispatch a real event and report whether default/propagation were blocked. */
@@ -389,5 +390,122 @@ describe('attachAccessibleHandler', () => {
     key(span, 'a');
 
     expect(handler).not.toHaveBeenCalled();
+  });
+});
+
+describe('attachAccessibleDelegatedHandler', () => {
+  let list;
+  let handler;
+
+  beforeEach(() => {
+    document.body.innerHTML = `
+      <div id="list">
+        <div class="card" data-id="c1" tabindex="0">
+          <span class="label">A paper</span>
+          <button class="act" data-action="copy"><span aria-hidden="true">C</span></button>
+        </div>
+      </div>`;
+    list = document.getElementById('list');
+    handler = jest.fn();
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  function key(element, k) {
+    const event = new window.KeyboardEvent('keydown', {
+      key: k,
+      bubbles: true,
+      cancelable: true,
+    });
+    element.dispatchEvent(event);
+    return event;
+  }
+
+  test('activates on click, on Enter and on Space', () => {
+    attachAccessibleDelegatedHandler(list, '.act', 'Action', handler);
+    const button = list.querySelector('.act');
+
+    fire(button, 'click');
+    key(button, 'Enter');
+    key(button, ' ');
+
+    expect(handler).toHaveBeenCalledTimes(3);
+    expect(handler.mock.calls.every(([, target]) => target === button)).toBe(true);
+  });
+
+  test('Enter and Space prevent default, so a native button is not activated twice', () => {
+    attachAccessibleDelegatedHandler(list, '.act', 'Action', handler);
+    const button = list.querySelector('.act');
+
+    expect(key(button, 'Enter').defaultPrevented).toBe(true);
+    expect(key(button, ' ').defaultPrevented).toBe(true);
+  });
+
+  test('activates from a child of the target and stops propagation', () => {
+    attachAccessibleDelegatedHandler(list, '.act', 'Action', handler);
+    const icon = list.querySelector('.act span');
+
+    const { propagated } = fire(icon, 'click');
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler.mock.calls[0][1]).toBe(list.querySelector('.act'));
+    expect(propagated).toBe(false);
+  });
+
+  test('a selector list resolves to the nearest match, not the outer one', () => {
+    attachAccessibleDelegatedHandler(list, '.act, .card', 'List', handler);
+
+    fire(list.querySelector('.act'), 'click');
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler.mock.calls[0][1].className).toBe('act');
+
+    key(list.querySelector('.card'), 'Enter');
+    expect(handler).toHaveBeenCalledTimes(2);
+    expect(handler.mock.calls[1][1].className).toBe('card');
+  });
+
+  test('ignores other keys and events outside the selector', () => {
+    attachAccessibleDelegatedHandler(list, '.act', 'Action', handler);
+
+    key(list.querySelector('.act'), 'a');
+    fire(list.querySelector('.label'), 'click');
+
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  test('cleanup removes both the click and the keydown listener', () => {
+    const cleanup = attachAccessibleDelegatedHandler(list, '.act', 'Action', handler);
+    const button = list.querySelector('.act');
+
+    cleanup();
+    fire(button, 'click');
+    key(button, 'Enter');
+
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  test('works for elements added after attachment', () => {
+    attachAccessibleDelegatedHandler(list, '.act', 'Action', handler);
+    list.innerHTML = '<div class="card"><button class="act">Later</button></div>';
+
+    key(list.querySelector('.act'), 'Enter');
+
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  test('missing container returns a no-op cleanup and does not throw', () => {
+    const cleanup = attachAccessibleDelegatedHandler(null, '.act', 'Action', handler);
+    expect(typeof cleanup).toBe('function');
+    expect(() => cleanup()).not.toThrow();
+  });
+
+  test('handler errors are caught, not thrown at the caller', () => {
+    attachAccessibleDelegatedHandler(list, '.act', 'Action', () => {
+      throw new Error('boom');
+    });
+
+    expect(() => fire(list.querySelector('.act'), 'click')).not.toThrow();
+    expect(console.error).toHaveBeenCalled();
   });
 });

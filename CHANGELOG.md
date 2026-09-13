@@ -12,6 +12,23 @@ For download links and full release notes see the
 
 ## [Unreleased]
 
+### Fixed
+
+- Citation manager Copy and Open buttons now respond to Enter and Space.
+- The AI setup mode chooser can be operated from the keyboard: Enter and Space select a
+  mode, as clicking one always did.
+- Tab now reaches the citation list: exactly one card holds the tab stop, whatever the
+  search or project filter leaves on screen, and the arrow keys move it. Previously no
+  card held it at all, so Tab stopped only on the Copy and Open buttons inside the list.
+  The same fix restores the roving tab stop on the citation panel's view tabs (one stop,
+  arrow keys move it), and restores keyboard focus to the annotation sidebar's saved
+  items and the assignment breakdown's step checkboxes.
+- Text selected on a page is shown as text in the annotation sidebar, so a page that
+  contains markup can no longer place anything of its own in the sidebar or ahead of the
+  page's own tab order.
+- The citation Copy and Open buttons now carry explicit accessible names, so a screen
+  reader announces them by name instead of falling back to the tooltip.
+
 ---
 
 ## [1.0.0] - 2026-09-06

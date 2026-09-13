@@ -18,7 +18,10 @@
 
 import { MESSAGE_TYPES } from '../config/constants.js';
 import { sanitizeHTML } from '../utils/sanitize.js';
-import { attachAccessibleHandler, attachDelegatedHandler } from '../utils/event-handlers.js';
+import {
+  attachAccessibleHandler,
+  attachAccessibleDelegatedHandler,
+} from '../utils/event-handlers.js';
 import { normalizeCitation } from '../features/citations/citation-types.js';
 import { formatReference } from '../features/citations/citation-styles/index.js';
 
@@ -52,6 +55,11 @@ export class CitationManagerPanel {
 
     // Keyboard navigation
     this.focusedIndex = -1;
+
+    // Removes the citation list's delegated handler; the list is re-rendered often and
+    // the container element survives, so the old listener has to go before the new one
+    // is attached or one Copy would fire once per render.
+    this.listCleanup = null;
   }
 
   /**
@@ -110,6 +118,12 @@ export class CitationManagerPanel {
    * Apply search and filter criteria to citations
    */
   applyFilters() {
+    // The focused position indexes the list about to be replaced, so it means nothing
+    // once the filter changes: index 3 of six citations is nothing at all once a search
+    // leaves one. Every render path runs through here, so resetting it here is what keeps
+    // the roving tab stop on a card that exists.
+    this.focusedIndex = -1;
+
     let filtered = [...this.citations];
 
     // Filter by view
@@ -785,13 +799,10 @@ export class CitationManagerPanel {
         this.updateFocusedCard(cards);
         break;
 
-      case 'Enter':
-      case ' ':
-        e.preventDefault();
-        if (this.focusedIndex >= 0 && cards[this.focusedIndex]) {
-          cards[this.focusedIndex].click();
-        }
-        break;
+      // Enter and Space are deliberately absent: the list's own delegated handler
+      // activates whatever is focused — a card, or an action button inside one — so the
+      // keyboard runs the same code the mouse does and reaches the button too. Handling
+      // them here as well would open the card behind a Copy press.
 
       case 'Home':
         e.preventDefault();
@@ -808,12 +819,35 @@ export class CitationManagerPanel {
   }
 
   /**
+   * Index of the one card that sits in the tab order, given how many are rendered.
+   *
+   * Bounded at both ends, because focusedIndex runs off both. It is -1 until an arrow key
+   * moves it and is reset to -1 by applyFilters(), so without the lower bound NO card
+   * would be tabbable at first render or after any filter change, and Tab would skip the
+   * list and stop only on the Copy and Open buttons inside it. The upper bound matters
+   * because the rendered list is capped at 20 and shrinks under a search: a stale index
+   * past the end would leave no card tabbable either. A roving tab stop needs exactly one
+   * entry point, and it has to be a card that exists.
+   *
+   * @param {number} count - Number of cards actually rendered
+   * @returns {number} Index of the tabbable card
+   */
+  tabbableIndex(count) {
+    if (count <= 0) {
+      return -1;
+    }
+    return Math.min(Math.max(this.focusedIndex, 0), count - 1);
+  }
+
+  /**
    * Update focused card visual state
    */
   updateFocusedCard(cards) {
+    const tabbable = this.tabbableIndex(cards.length);
     cards.forEach((card, i) => {
+      // The focus ring follows the real focus; the tab stop follows the entry point.
       card.classList.toggle('focused', i === this.focusedIndex);
-      card.setAttribute('tabindex', i === this.focusedIndex ? '0' : '-1');
+      card.setAttribute('tabindex', i === tabbable ? '0' : '-1');
     });
 
     if (this.focusedIndex >= 0 && cards[this.focusedIndex]) {
@@ -916,16 +950,19 @@ export class CitationManagerPanel {
 
     list.classList.toggle('gallery', this.displayMode === 'gallery');
 
+    this.listCleanup?.();
+    this.listCleanup = null;
+
     if (this.filteredCitations.length === 0) {
       this.renderEmptyState();
       return;
     }
 
+    const visible = this.filteredCitations.slice(0, 20); // Limit for performance
+    const tabbable = this.tabbableIndex(visible.length);
+
     list.innerHTML = sanitizeHTML(
-      this.filteredCitations
-        .slice(0, 20) // Limit for performance
-        .map((citation, index) => this.renderCitationCard(citation, index))
-        .join('')
+      visible.map((citation, index) => this.renderCitationCard(citation, index, tabbable)).join('')
     );
 
     // Handle favicon load errors (CSP-compliant - no inline handlers)
@@ -939,29 +976,40 @@ export class CitationManagerPanel {
       });
     });
 
-    // Attach delegated handlers to cards
-    attachDelegatedHandler(list, '.citation-card', 'Citation Card', (e, card) => {
-      const index = Array.from(list.querySelectorAll('.citation-card')).indexOf(card);
-      if (index >= 0) {
-        this.openCitation(this.filteredCitations[index]);
-      }
-    });
+    // One delegate for the whole list, so mouse, Enter and Space all reach the same code.
+    // The selector list matters: closest() resolves a hit on an action button to the
+    // button rather than to the card around it, so Copy never also opens the citation.
+    this.listCleanup = attachAccessibleDelegatedHandler(
+      list,
+      '.citation-action-btn, .citation-card',
+      'Citation List',
+      (e, target) => {
+        if (target.classList.contains('citation-action-btn')) {
+          const id = target.closest('.citation-card')?.dataset.id;
+          if (id) {
+            this.handleCitationAction(target.dataset.action, id);
+          }
+          return;
+        }
 
-    // Attach delegated handlers to action buttons
-    attachDelegatedHandler(list, '.citation-action-btn', 'Citation Action Button', (e, btn) => {
-      const action = btn.dataset.action;
-      const card = btn.closest('.citation-card');
-      const id = card?.dataset.id;
-      if (id) {
-        this.handleCitationAction(action, id);
+        const index = Array.from(list.querySelectorAll('.citation-card')).indexOf(target);
+        if (index >= 0) {
+          this.openCitation(this.filteredCitations[index]);
+        }
       }
-    });
+    );
   }
 
   /**
    * Render a single citation card
+   *
+   * @param {Object} citation - Citation to render
+   * @param {number} index - Position in the rendered list
+   * @param {number} tabbableIndex - Index of the one card holding the tab stop, resolved
+   *   once against the rendered count rather than per card
+   * @returns {string} Card markup
    */
-  renderCitationCard(citation, index) {
+  renderCitationCard(citation, index, tabbableIndex) {
     const faviconUrl = citation.favicon || this.getFaviconFromUrl(citation.url);
     const authors =
       citation.authors?.length > 0 ? citation.authors.slice(0, 2).join(', ') : 'Unknown author';
@@ -971,7 +1019,7 @@ export class CitationManagerPanel {
       <div class="citation-card"
            data-id="${citation.id}"
            role="listitem"
-           tabindex="${index === this.focusedIndex ? '0' : '-1'}"
+           tabindex="${index === tabbableIndex ? '0' : '-1'}"
            aria-label="${this.escapeHtml(citation.title || 'Untitled citation')}">
         <img class="citation-favicon"
              src="${this.escapeHtml(faviconUrl)}"
@@ -982,10 +1030,16 @@ export class CitationManagerPanel {
           <div class="citation-meta">${this.escapeHtml(authors)}${date ? ' • ' + date : ''}</div>
         </div>
         <div class="citation-actions">
-          <button class="citation-action-btn" data-action="copy" title="Copy citation">
+          <!-- The glyph is aria-hidden, so without an explicit label these buttons have
+               only their title to fall back on. aria-label matches the title word for
+               word: a visible name and an accessible name that disagree is its own
+               failure. -->
+          <button class="citation-action-btn" data-action="copy"
+                  title="Copy citation" aria-label="Copy citation">
             <span aria-hidden="true">📋</span>
           </button>
-          <button class="citation-action-btn" data-action="open" title="Open URL">
+          <button class="citation-action-btn" data-action="open"
+                  title="Open URL" aria-label="Open URL">
             <span aria-hidden="true">🔗</span>
           </button>
         </div>

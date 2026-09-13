@@ -213,47 +213,84 @@ export function attachHandlerBatch(handlers, options = {}) {
 }
 
 /**
- * Creates a delegated event handler for dynamically created elements
+ * Delegated handler for dynamically created elements, operable by keyboard (SC 2.1.1).
+ *
+ * Delegation here listens for `click` plus Enter/Space `keydown` on the container and
+ * resolves the target with closest(). It does NOT use `mousedown` like the single-element
+ * helpers above: a keyboard never produces one. Enter and Space on a native <button> fire
+ * `click`, and a programmatic `.click()` fires `click` too, so a mousedown delegate is
+ * dead to every keyboard-only student — which is exactly how the citation manager's Copy
+ * and Open buttons shipped unreachable.
+ *
+ * The keydown path always calls preventDefault(), which is what stops the browser
+ * synthesising the follow-up click on a native button — the handler runs once per
+ * activation, whether it came from the mouse or the keyboard.
+ *
+ * Pass a selector list (`'.btn, .card'`) when nested targets overlap: closest() returns
+ * the NEAREST match, so a hit on an inner button resolves to the button and not to the
+ * card around it. Two separate delegates on one container would both fire instead.
  *
  * @param {HTMLElement} container - Parent container
- * @param {string} selector - CSS selector for target elements
+ * @param {string} selector - CSS selector (or selector list) for target elements
  * @param {string} label - Debug label
  * @param {Function} handler - Handler function (receives event and matched element)
  * @returns {Function} Cleanup function
  *
  * @example
- * // For dynamically created list items
- * attachDelegatedHandler(
+ * const cleanup = attachAccessibleDelegatedHandler(
  *   list,
- *   '.list-item button',
- *   'List Item Button',
- *   (e, button) => handleItemClick(button)
+ *   '.row-action, .row',
+ *   'Result Row',
+ *   (e, target) => activate(target)
  * );
  */
-export function attachDelegatedHandler(container, selector, label, handler) {
+export function attachAccessibleDelegatedHandler(container, selector, label, handler) {
   if (!container) {
     console.warn(`[EventHandler] Container not found for delegated: ${label}`);
     return () => {};
   }
 
-  const delegatedHandler = e => {
-    const target = e.target.closest(selector);
-    if (target && container.contains(target)) {
-      console.log(`[EventHandler] ${label} delegated to:`, target);
-      e.preventDefault();
-      e.stopPropagation();
+  const activate = (e, target) => {
+    console.log(`[EventHandler] ${label} delegated to:`, target);
+    e.preventDefault();
+    e.stopPropagation();
 
-      try {
-        handler(e, target);
-      } catch (error) {
-        console.error(`[EventHandler] ${label} error:`, error);
-      }
+    try {
+      handler(e, target);
+    } catch (error) {
+      console.error(`[EventHandler] ${label} error:`, error);
     }
   };
 
-  container.addEventListener('mousedown', delegatedHandler);
+  const matchedTarget = e => {
+    const target = e.target?.closest?.(selector);
+    return target && container.contains(target) ? target : null;
+  };
 
-  return () => container.removeEventListener('mousedown', delegatedHandler);
+  const clickHandler = e => {
+    const target = matchedTarget(e);
+    if (target) {
+      activate(e, target);
+    }
+  };
+
+  const keydownHandler = e => {
+    if (e.key !== 'Enter' && e.key !== ' ') {
+      return;
+    }
+    const target = matchedTarget(e);
+    if (target) {
+      activate(e, target);
+    }
+  };
+
+  container.addEventListener('click', clickHandler);
+  container.addEventListener('keydown', keydownHandler);
+
+  return () => {
+    container.removeEventListener('click', clickHandler);
+    container.removeEventListener('keydown', keydownHandler);
+  };
 }
 
 /**
@@ -305,6 +342,6 @@ export default {
   attachInteractiveHandler,
   attachQuietHandler,
   attachHandlerBatch,
-  attachDelegatedHandler,
+  attachAccessibleDelegatedHandler,
   attachAccessibleHandler,
 };

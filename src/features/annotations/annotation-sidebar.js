@@ -981,24 +981,32 @@ function searchAnnotations(query) {
  * @returns {string} HTML with matching text bolded
  */
 function highlightMatches(text, query) {
+  // The result is interpolated straight into markup, so EVERY path has to return escaped
+  // HTML. The text is the student's own selection, lifted off the host page: returning it
+  // raw when there is no query to highlight put page markup back into the sidebar.
   if (!text || !query) {
-    return text;
+    return escapeHtml(text || '');
   }
 
+  // Matches are found in the RAW text and each segment escaped separately. Searching the
+  // escaped text instead would let a query match inside an entity — "amp" against
+  // "Rock &amp; amplifier" splits the ampersand and the student sees "&amp;" as literal
+  // characters in their own note.
   const lowerText = text.toLowerCase();
   const lowerQuery = query.toLowerCase();
-  const index = lowerText.indexOf(lowerQuery);
 
-  if (index === -1) {
-    return text;
+  let out = '';
+  let cursor = 0;
+  let index = lowerText.indexOf(lowerQuery);
+
+  while (index !== -1) {
+    out += escapeHtml(text.slice(cursor, index));
+    out += `<strong>${escapeHtml(text.slice(index, index + query.length))}</strong>`;
+    cursor = index + query.length;
+    index = lowerText.indexOf(lowerQuery, cursor);
   }
 
-  // Escape HTML and highlight the match
-  const escaped = escapeHtml(text);
-  const escapedQuery = escapeHtml(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const highlighted = escaped.replace(new RegExp(`(${escapedQuery})`, 'gi'), '<strong>$1</strong>');
-
-  return highlighted;
+  return out + escapeHtml(text.slice(cursor));
 }
 
 /**
@@ -1009,7 +1017,11 @@ function highlightMatches(text, query) {
 function escapeHtml(text) {
   const div = document.createElement('div');
   div.textContent = text;
-  return div.innerHTML;
+  // Serialising a text node escapes &, < and > but leaves quotes alone, which is fine
+  // inside an element and wrong inside an attribute — a quote in the student's selected
+  // text would close aria-label early and the rest would be parsed as markup. Every
+  // caller here feeds one context or the other, so both are covered in one place.
+  return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 }
 
 /**
@@ -1080,7 +1092,7 @@ function createSearchResultItemHTML(annotation, currentUrl) {
       data-id="${annotation.id}"
       tabindex="0"
       role="button"
-      aria-label="View ${annotation.type}: ${excerpt.substring(0, 50)}"
+      aria-label="View ${annotation.type}: ${escapeHtml(excerpt.substring(0, 50))}"
     >
       <div class="assist-sidebar-item-header">
         <span class="assist-sidebar-item-icon">${icon}</span>
@@ -1193,14 +1205,15 @@ function createAnnotationItemHTML(annotation) {
       data-id="${annotation.id}"
       tabindex="0"
       role="button"
-      aria-label="View ${annotation.type}: ${excerpt}"
+      aria-label="View ${annotation.type}: ${escapeHtml(excerpt)}"
     >
       <div class="assist-sidebar-item-header">
         <span class="assist-sidebar-item-icon">${icon}</span>
         <span class="assist-sidebar-item-type">${annotation.type === 'note' ? 'Sticky Note' : 'Annotation'}</span>
         ${colorDot}
       </div>
-      <div class="assist-sidebar-item-excerpt">${excerpt}</div>
+      <!-- The excerpt is text the student selected on the host page: escaped, never markup. -->
+      <div class="assist-sidebar-item-excerpt">${escapeHtml(excerpt)}</div>
       <div class="assist-sidebar-item-footer">
         <span class="assist-sidebar-item-timestamp">${timestamp}</span>
       </div>

@@ -11,7 +11,10 @@
 
 import { assess } from './system-detector.js';
 import { recommend, getModeInfo, buildSystemPromptFromProfile } from './recommendation-engine.js';
-import { attachAccessibleHandler, attachDelegatedHandler } from '../../utils/event-handlers.js';
+import {
+  attachAccessibleHandler,
+  attachAccessibleDelegatedHandler,
+} from '../../utils/event-handlers.js';
 import {
   filterChatModels,
   pickDefaultChatModel,
@@ -271,10 +274,20 @@ function setScanItem(id, value, status) {
   }
 }
 
+/**
+ * Removes the mode chooser's delegated handler. Configure → Back → Configure re-runs
+ * initRecommend(), which empties the container but not the container itself, so without
+ * this the listener stacks and one press confirms the mode once per visit.
+ */
+let modeChooserCleanup = null;
+
 function initRecommend() {
   if (!state.assessment) {
     return;
   }
+
+  modeChooserCleanup?.();
+  modeChooserCleanup = null;
 
   state.recommendation = recommend(state.assessment);
   state.selectedMode = state.recommendation.recommended;
@@ -320,16 +333,21 @@ function initRecommend() {
   });
 
   // Wire selection via delegated handler (dynamic content)
-  attachDelegatedHandler(container, '.mode-option', 'Mode Selection', (_e, btn) => {
-    container.querySelectorAll('.mode-option').forEach(el => {
-      el.classList.remove('selected');
-      el.setAttribute('aria-checked', 'false');
-    });
-    btn.classList.add('selected');
-    btn.setAttribute('aria-checked', 'true');
-    state.selectedMode = btn.dataset.mode;
-    confirmMode();
-  });
+  modeChooserCleanup = attachAccessibleDelegatedHandler(
+    container,
+    '.mode-option',
+    'Mode Selection',
+    (_e, btn) => {
+      container.querySelectorAll('.mode-option').forEach(el => {
+        el.classList.remove('selected');
+        el.setAttribute('aria-checked', 'false');
+      });
+      btn.classList.add('selected');
+      btn.setAttribute('aria-checked', 'true');
+      state.selectedMode = btn.dataset.mode;
+      confirmMode();
+    }
+  );
 }
 
 function initSetup() {
