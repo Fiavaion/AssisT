@@ -74,8 +74,9 @@ const MAX_ENTRIES = 200;
  * @param {number} [options.limit=200] - entries kept.
  * @param {number} [options.coalesceMs=800] - window in which consecutive setText on one node merge.
  * @returns {{
- *   apply: (op: string|Function, args: Object) => Object,
- *   applyBatch: (steps: Array<{op: string|Function, args: Object}>, options?: {name?: string}) => Object,
+ *   apply: (op: string|Function, args: Object, options?: {mark?: symbol}) => Object,
+ *   applyBatch: (steps: Array<{op: string|Function, args: Object}>,
+ *     options?: {name?: string, mark?: symbol}) => Object,
  *   undo: () => Object, redo: () => Object, current: () => Object,
  *   canUndo: () => boolean, canRedo: () => boolean,
  *   mark: () => symbol, rewindTo: (mark: symbol, options?: {name?: string}) => boolean,
@@ -96,6 +97,24 @@ export function createHistory(map, options = {}) {
     }
   };
 
+  /**
+   * Note that a step is being recorded under a mark. The marked entry remembers that its owner
+   * stamps its steps, which is what lets `rewindTo` tell that owner's steps from anyone else's.
+   *
+   * @param {*} mark - from the caller's options; anything but a symbol is no mark at all.
+   * @returns {symbol|null} what to stamp the new entry with.
+   */
+  const claim = mark => {
+    if (typeof mark !== 'symbol') {
+      return null;
+    }
+    const owner = entries.find(entry => entry.marks && entry.marks.has(mark));
+    if (owner) {
+      owner.marks.set(mark, true);
+    }
+    return mark;
+  };
+
   const resolve = op => {
     if (typeof op === 'function') {
       return op;
@@ -113,9 +132,12 @@ export function createHistory(map, options = {}) {
      *
      * @param {string|Function} op - a name exported by map-ops, or the function itself.
      * @param {Object} args - the operation's argument object.
+     * @param {Object} [options]
+     * @param {symbol} [options.mark] - a mark from `mark()` that this step belongs to: work its
+     *   caller may yet abandon with `rewindTo`.
      * @returns {Object} the map after the operation.
      */
-    apply(op, args) {
+    apply(op, args, options = {}) {
       const run = resolve(op);
       const opName = typeof op === 'string' ? op : op.name;
       const next = run(entries[index].map, args);
@@ -127,6 +149,7 @@ export function createHistory(map, options = {}) {
       }
 
       const at = now();
+      const under = claim(options.mark);
       const previous = entries[index];
       const targetId = args && typeof args.id === 'string' ? args.id : null;
       const coalesces =
@@ -142,9 +165,9 @@ export function createHistory(map, options = {}) {
       entries.length = index + 1;
 
       if (coalesces) {
-        entries[index] = { map: next, opName, targetId, at };
+        entries[index] = { map: next, opName, targetId, at, under };
       } else {
-        entries.push({ map: next, opName, targetId, at });
+        entries.push({ map: next, opName, targetId, at, under });
         index += 1;
         if (entries.length > limit + 1) {
           entries.splice(0, entries.length - (limit + 1));
@@ -170,9 +193,10 @@ export function createHistory(map, options = {}) {
      * @param {Array<{op: string|Function, args: Object}>} steps
      * @param {Object} [options]
      * @param {string} [options.name='batch'] - what subscribers are told changed.
+     * @param {symbol} [options.mark] - as for `apply`.
      * @returns {Object} the map after every step.
      */
-    applyBatch(steps, { name = 'batch' } = {}) {
+    applyBatch(steps, { name = 'batch', mark } = {}) {
       if (!Array.isArray(steps)) {
         throw new MindMapError('BAD_BATCH', 'applyBatch wants a list of steps.');
       }
@@ -190,7 +214,7 @@ export function createHistory(map, options = {}) {
       }
 
       entries.length = index + 1;
-      entries.push({ map: next, opName: name, targetId: null, at: now() });
+      entries.push({ map: next, opName: name, targetId: null, at: now(), under: claim(mark) });
       index += 1;
       if (entries.length > limit + 1) {
         entries.splice(0, entries.length - (limit + 1));
@@ -237,14 +261,21 @@ export function createHistory(map, options = {}) {
     /**
      * Remember where the stack stands now, so work that is later abandoned can be taken back off it.
      *
-     * @returns {symbol} a token for the current entry, good for `rewindTo` and nothing else.
+     * Every call returns a mark of its own, even for the same entry, so two panes that start work
+     * at the same moment cannot rewind each other.
+     *
+     * @returns {symbol} a token for the current entry, good for `rewindTo` and for the `mark`
+     *   option of `apply` and `applyBatch`, and nothing else.
      */
     mark() {
       const entry = entries[index];
-      if (!entry.mark) {
-        entry.mark = Symbol('history mark');
+      if (!entry.marks) {
+        entry.marks = new Map();
       }
-      return entry.mark;
+      const mark = Symbol('history mark');
+      // False until a step is applied under it; see `claim`.
+      entry.marks.set(mark, false);
+      return mark;
     },
 
     /**
@@ -258,14 +289,33 @@ export function createHistory(map, options = {}) {
      * fell off the far end of the stack, coalesced typing wrote over it, or an undo has since gone
      * back past it. The caller then has to do the honest thing instead, which is an ordinary op.
      *
+     * A caller that applies its steps under the mark (`apply(op, args, { mark })`) gets a second
+     * guarantee: the rewind takes back that caller's steps and nobody else's. It is then also
+     * refused, and nothing changes, when
+     *  - any entry after the marked one was not applied under this mark: another pane's op or
+     *    batch, wherever in the run it falls, or another pane's typing that coalesced into one of
+     *    this caller's entries;
+     *  - the student does not stand on the newest entry, which means an undo happened in between
+     *    and a redo is still owed to whoever made it.
+     * A caller that never passes the mark keeps the older behaviour, where everything after the
+     * marked entry goes; that caller has to know for itself that nobody else has written.
+     *
      * @param {symbol} mark - from `mark()`.
      * @param {Object} [options]
      * @param {string} [options.name='rewind'] - what subscribers are told changed.
      * @returns {boolean} true when the stack now ends on the marked entry.
      */
     rewindTo(mark, { name = 'rewind' } = {}) {
-      const at = typeof mark === 'symbol' ? entries.findIndex(entry => entry.mark === mark) : -1;
+      const at =
+        typeof mark === 'symbol'
+          ? entries.findIndex(entry => entry.marks !== undefined && entry.marks.has(mark))
+          : -1;
       if (at === -1 || at > index) {
+        return false;
+      }
+      const stamped = entries[at].marks.get(mark);
+      const allOwn = entries.slice(at + 1).every(entry => entry.under === mark);
+      if (stamped && (index !== entries.length - 1 || !allOwn)) {
         return false;
       }
       // A dropped future changes no map, but it does change what Redo can do, and the toolbar

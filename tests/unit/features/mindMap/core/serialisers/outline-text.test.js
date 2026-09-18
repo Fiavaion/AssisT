@@ -147,6 +147,7 @@ describe('fromOutlineText, pasted by the thousand', () => {
     flat: count =>
       ['Centre', ...Array.from({ length: count - 1 }, (_, at) => `  line ${at}`)].join('\n'),
     nested: levels =>
-      Array.from({ length: levels }, (_, at) => `${' '.repeat(at)}level ${at}`).join('\n')
+      Array.from({ length: levels }, (_, at) => `${' '.repeat(at)}level ${at}`).join('\n'),
+    unnamed: () => ['-', '  *', '  1.', '  - - ', '\u00a0'].join('\n')
   });
 });

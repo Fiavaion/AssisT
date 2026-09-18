@@ -1,8 +1,12 @@
 /**
- * What `toFreeMind` writes has to open in FreeMind, Freeplane, XMind and Coggle, and every one of
- * them reads it with a conformant XML parser that rejects the whole file on one forbidden
- * character. `core/` may not use a DOM, but this suite runs in jsdom, so the output is put through
- * a real parser here rather than judged by the scanner that shares its author's assumptions.
+ * What `toFreeMind`, `toOPML` and `toSVG` write is XML, and whatever opens it (FreeMind,
+ * Freeplane, XMind, Coggle, an outliner, the browser drawing the picture for a PNG) reads it with a
+ * conformant parser that rejects the whole file on one forbidden character. `core/` may not use a
+ * DOM, but this suite runs in jsdom, so the output is put through a real parser here rather than
+ * judged by the scanner that shares its author's assumptions.
+ *
+ * jsdom's parser is more forgiving than a browser's about the characters XML 1.0 forbids, so every
+ * output is also checked against the Char production directly.
  *
  * The maps are generated from a seed, so a failure names the seed and can be replayed.
  */
@@ -17,6 +21,9 @@ import {
   validateMap,
 } from '../../../../../../src/features/mindMap/core/map-model.js';
 import { addChild, addLink, walk } from '../../../../../../src/features/mindMap/core/map-ops.js';
+import { layoutMap } from '../../../../../../src/features/mindMap/core/layout.js';
+import { fromOPML, toOPML } from '../../../../../../src/features/mindMap/core/serialisers/opml.js';
+import { toSVG } from '../../../../../../src/features/mindMap/core/serialisers/svg.js';
 import { idSource, seededRandom } from '../fixtures.js';
 
 const parseError = xml => {
@@ -25,6 +32,46 @@ const parseError = xml => {
     .getElementsByTagName('parsererror');
   return found.length === 0 ? null : found[0].textContent;
 };
+
+/**
+ * XML 1.0's Char production: #x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF].
+ * Iterating a string by code point yields a lone surrogate as itself, so one is caught here too.
+ *
+ * @returns {string[]} the code points the document may not contain, as U+XXXX.
+ */
+const forbiddenIn = xml =>
+  Array.from(xml)
+    .map(character => character.codePointAt(0))
+    .filter(
+      code =>
+        !(
+          code === 0x9 ||
+          code === 0xa ||
+          code === 0xd ||
+          (code >= 0x20 && code <= 0xd7ff) ||
+          (code >= 0xe000 && code <= 0xfffd) ||
+          code >= 0x10000
+        )
+    )
+    .map(code => `U+${code.toString(16).toUpperCase().padStart(4, '0')}`);
+
+/** Every XML document a map can be written as, by the name of what wrote it. */
+const writers = {
+  toFreeMind,
+  toOPML,
+  'toSVG (map)': map => toSVG(map, layoutMap(map, { mode: 'map' })),
+  'toSVG (tree, dark)': map => toSVG(map, layoutMap(map, { mode: 'tree' }), { theme: 'dark' }),
+};
+
+/** @returns {Array} every fault found, each naming its writer; empty when all the output is sound. */
+const faultsIn = map =>
+  Object.entries(writers).flatMap(([name, write]) => {
+    const xml = write(map);
+    return [
+      ...[parseError(xml)].filter(Boolean).map(error => [name, error]),
+      ...forbiddenIn(xml).map(code => [name, code]),
+    ];
+  });
 
 /** Text a student could plausibly paste, and text only an attacker would. */
 const HOSTILE = [
@@ -148,6 +195,13 @@ function hostileMap(seed) {
   return map;
 }
 
+/**
+ * A name that is blank once the file has carried it comes back as the importers' placeholder, and
+ * a blank centre as the name the import was given, which here is the default.
+ */
+const nameCarried = (text, depth) =>
+  carried(text).trim() !== '' ? carried(text) : depth === 0 ? 'Imported map' : '(untitled)';
+
 /** Every field ADR 0003 says survives `.mm`, as the file can carry it. */
 function expected(map) {
   const rows = [];
@@ -156,7 +210,7 @@ function expected(map) {
     position[node.id] = rows.length;
     rows.push({
       depth,
-      text: carried(node.text),
+      text: nameCarried(node.text, depth),
       notes: noteCarried(node.notes),
       // The centre always draws with a colour, so an importer gives it the first when none is set.
       colour: node.colour,
@@ -196,12 +250,29 @@ function actual(map) {
 
 const SEEDS = Array.from({ length: 300 }, (_unused, at) => 7000 + at);
 
-describe('toFreeMind writes XML a conformant parser accepts', () => {
+describe('every XML writer writes what a conformant parser accepts', () => {
   it('for the soft line break a paste from a word processor carries', () => {
     const map = createMap({ id: 'm', title: 'T', rootId: 'r', rootText: 'one\u000btwo' });
     const xml = toFreeMind(map);
     expect(parseError(xml)).toBeNull();
     expect(fromFreeMind(xml, { ids: idSource() }).nodes.n1.text).toBe('onetwo');
+  });
+
+  it('for a map whose title carries that soft line break, which is the picture a PNG is drawn from', () => {
+    const map = createMap({ id: 'm', title: 'Week\u000b4', rootId: 'r', rootText: 'Week\u000b4' });
+    const svg = toSVG(map, layoutMap(map));
+    expect(forbiddenIn(svg)).toEqual([]);
+    expect(svg).toContain('>Week4</title>');
+    expect(svg).toContain('>Week 4</tspan>');
+    expect(faultsIn(map)).toEqual([]);
+  });
+
+  it('and the check itself sees a forbidden character and a lone surrogate', () => {
+    expect(forbiddenIn('a\u000bb\ud83dc\ufffed\u{1f4a1}\te')).toEqual([
+      'U+000B',
+      'U+D83D',
+      'U+FFFE',
+    ]);
   });
 
   it('for every hostile string, in a label, a note and a link', () => {
@@ -216,20 +287,31 @@ describe('toFreeMind writes XML a conformant parser accepts', () => {
           source: { url: `https://example.org/${value}`, quote: value, title: value },
         }),
       });
-      expect([value, parseError(toFreeMind(map))]).toEqual([value, null]);
+      expect([value, faultsIn(map)]).toEqual([value, []]);
     }
   });
 
   it('for three hundred generated maps, which then read back with every surviving field intact', () => {
     for (const seed of SEEDS) {
       const map = hostileMap(seed);
-      const xml = toFreeMind(map);
-      expect([seed, parseError(xml)]).toEqual([seed, null]);
+      expect([seed, faultsIn(map)]).toEqual([seed, []]);
 
-      const back = fromFreeMind(xml, { ids: idSource('r') });
+      const back = fromFreeMind(toFreeMind(map), { ids: idSource('r') });
       expect(validateMap(back)).toEqual([]);
       expect(() => structuredClone(back)).not.toThrow();
       expect([seed, actual(back)]).toEqual([seed, expected(map)]);
+    }
+  });
+
+  it('and no importer hands back a node without a name from any of them', () => {
+    const blank = map => Object.values(map.nodes).filter(node => node.text.trim() === '');
+    for (const seed of SEEDS) {
+      const map = hostileMap(seed);
+      expect([seed, blank(fromFreeMind(toFreeMind(map), { ids: idSource('r') }))]).toEqual([
+        seed,
+        [],
+      ]);
+      expect([seed, blank(fromOPML(toOPML(map), { ids: idSource('r') }))]).toEqual([seed, []]);
     }
   });
 
@@ -243,7 +325,7 @@ describe('toFreeMind writes XML a conformant parser accepts', () => {
       const back = fromFreeMind(xml, { ids: idSource('r') });
       const read = [];
       walk(back, node => read.push(node.text));
-      expect([seed, read]).toEqual([seed, labels]);
+      expect([seed, read]).toEqual([seed, labels.map((label, at) => nameCarried(label, at))]);
     }
   });
 });

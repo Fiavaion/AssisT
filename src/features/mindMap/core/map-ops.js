@@ -10,11 +10,11 @@
  *    throws a MindMapError with a code, rather than quietly repairing itself.
  */
 
-import { MindMapError, createNode } from './map-model.js';
+import { MindMapError, createNode, hasNode, nodeAt } from './map-model.js';
 import { BRANCH_COLOURS } from './palette.js';
 
 const requireNode = (map, id) => {
-  const node = map.nodes[id];
+  const node = nodeAt(map, id);
   if (!node) {
     throw new MindMapError('UNKNOWN_NODE', `No node with id ${String(id)}.`);
   }
@@ -60,6 +60,10 @@ const requireType = (value, ok, what) => {
 /**
  * Depth-first walk in outline order.
  *
+ * A loop over an explicit stack rather than recursion, so a map nested thousands deep is walked
+ * rather than ending in a stack overflow. A child id that names no node is stepped over, and a
+ * node is visited once however often it is listed, so a damaged map cannot make the walk spin.
+ *
  * @param {Object} map
  * @param {(node: Object, depth: number, parent: Object|null) => void} visit
  * @param {Object} [options]
@@ -67,20 +71,24 @@ const requireType = (value, ok, what) => {
  */
 export function walk(map, visit, options = {}) {
   const { includeCollapsed = true } = options;
-  const step = (id, depth, parent) => {
-    const node = map.nodes[id];
-    if (!node) {
-      return;
+  const seen = new Set();
+  const pending = [{ id: map.rootId, depth: 0, parent: null }];
+  while (pending.length > 0) {
+    const { id, depth, parent } = pending.pop();
+    const node = nodeAt(map, id);
+    if (!node || seen.has(id)) {
+      continue;
     }
+    seen.add(id);
     visit(node, depth, parent);
     if (node.collapsed && !includeCollapsed) {
-      return;
+      continue;
     }
-    for (const childId of node.children) {
-      step(childId, depth + 1, node);
+    // Pushed last to first, so the first child is the next one popped.
+    for (let at = node.children.length - 1; at >= 0; at -= 1) {
+      pending.push({ id: node.children[at], depth: depth + 1, parent: node });
     }
-  };
-  step(map.rootId, 0, null);
+  }
 }
 
 /**
@@ -91,15 +99,10 @@ export function walk(map, visit, options = {}) {
  * @returns {string[]}
  */
 export function subtreeIds(map, id) {
-  requireNode(map, id);
+  const top = requireNode(map, id);
   const out = [];
-  const step = current => {
-    out.push(current);
-    for (const childId of map.nodes[current].children) {
-      step(childId);
-    }
-  };
-  step(id);
+  // The walk starts at the root, so the subtree is walked as a map whose root is this node.
+  walk({ ...map, rootId: top.id }, node => out.push(node.id));
   return out;
 }
 
@@ -115,9 +118,9 @@ export function pathTo(map, id) {
   const path = [node.id];
   while (node.parentId) {
     node = requireNode(map, node.parentId);
-    path.unshift(node.id);
+    path.push(node.id);
   }
-  return path;
+  return path.reverse();
 }
 
 /**
@@ -160,7 +163,7 @@ export function addChild(map, { parentId, node, index } = {}) {
   if (!node || typeof node !== 'object') {
     throw new MindMapError('INVALID_VALUE', 'addChild needs a node object.');
   }
-  if (map.nodes[node.id]) {
+  if (hasNode(map, node.id)) {
     throw new MindMapError('DUPLICATE_ID', `The map already holds a node with id ${node.id}.`);
   }
   const child = createNode({ ...node, parentId });
@@ -196,12 +199,10 @@ export function removeNode(map, { id } = {}) {
   const node = requireNode(map, id);
   refuseRoot(map, id, 'be removed');
   const doomed = new Set(subtreeIds(map, id));
-  const nodes = {};
-  for (const [nodeId, value] of Object.entries(map.nodes)) {
-    if (!doomed.has(nodeId)) {
-      nodes[nodeId] = value;
-    }
-  }
+  // Built from entries, never by assignment: assigning under `__proto__` files nothing.
+  const nodes = Object.fromEntries(
+    Object.entries(map.nodes).filter(([nodeId]) => !doomed.has(nodeId))
+  );
   const parent = nodes[node.parentId];
   nodes[node.parentId] = { ...parent, children: parent.children.filter(childId => childId !== id) };
   return {

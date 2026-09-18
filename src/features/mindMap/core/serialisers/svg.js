@@ -4,7 +4,9 @@
  *
  * The file is self-contained: no stylesheet, no font file, no script, nothing to fetch. It is built
  * as a string rather than through the DOM because core carries no DOM (ADR 0001), which also means
- * every value that reaches the markup has to be escaped here by hand.
+ * every value that reaches the markup is escaped by hand, with the escape every XML writer shares:
+ * it leaves out the characters XML 1.0 forbids, and a browser refuses to draw, and so to rasterise,
+ * a picture that holds one.
  *
  * Named by `<title>` and pointed at by `aria-labelledby`, so an embedded map announces itself. The
  * node groups are `role="presentation"`: the accessible content of a mind map is its outline, and
@@ -12,7 +14,8 @@
  */
 
 import { wrapText } from '../layout.js';
-import { colourOf } from '../palette.js';
+import { colourResolver } from '../palette.js';
+import { escapeXml } from './xml-scan.js';
 
 /** Matches the layout's box geometry. */
 const CORNER_RADIUS = 8;
@@ -26,13 +29,6 @@ const THEMES = {
 };
 
 const TITLE_ID = 'mindmap-title';
-
-const escapeXml = value =>
-  String(value)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 
 /**
  * Render a laid-out map as one SVG document.
@@ -58,13 +54,15 @@ export function toSVG(map, layout, options = {}) {
     `<rect x="${minX}" y="${minY}" width="${width}" height="${height}" fill="${theme.background}"/>`,
   ];
 
+  const colourOf = colourResolver(map);
+
   for (const edge of layout.edges) {
-    const stroke = colourOf(map, edge.to).fill;
+    const stroke = colourOf(edge.to).fill;
     parts.push(`<path d="${edge.path}" fill="none" stroke="${stroke}" stroke-width="2"/>`);
   }
 
   for (const node of layout.nodes) {
-    const colour = colourOf(map, node.id);
+    const colour = colourOf(node.id);
     const lines = wrapText(map.nodes[node.id].text, 28);
     // First baseline sits so the block of lines is centred in the box.
     const firstBaseline = node.y + node.h / 2 - ((lines.length - 1) * LINE_HEIGHT) / 2 + 5;

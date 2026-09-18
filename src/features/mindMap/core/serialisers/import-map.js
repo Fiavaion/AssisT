@@ -1,5 +1,6 @@
 /**
- * What every importer shares: the caps, the id source, and the one way a file becomes a map.
+ * What every importer shares: the caps, the id source, the name an unnamed node is given, and the
+ * one way a file becomes a map.
  *
  * An importer reads its format into plain records through `startImport`, and the map is assembled
  * once at the end. Inserting node by node through `map-ops` copies the whole `nodes` object on
@@ -8,8 +9,8 @@
  *
  * The caps are enforced as records are added, so a generated file is refused on its five thousand
  * and first node rather than after it has been read. The depth cap also protects everything
- * downstream: the outline walk in `map-ops` recurses, and a map nested thousands deep would save
- * and then never export.
+ * downstream: an outline a thousand levels deep is a file no other tool opens and a canvas nobody
+ * can read, and the exporters indent no further than this cap for the same reason.
  */
 
 import { MindMapError, createMap, createNode, validateMap } from '../map-model.js';
@@ -22,7 +23,22 @@ import { MindMapError, createMap, createNode, validateMap } from '../map-model.j
 const MAX_NODES = 5000;
 
 /** How many levels an import will read. Nothing a person wrote by hand comes near a hundred. */
-const MAX_DEPTH = 100;
+export const MAX_DEPTH = 100;
+
+/**
+ * What a node with no name is called. Other tools allow an empty topic and the editor does not: a
+ * row with no text is a treeitem with no accessible name, which a screen reader announces as
+ * nothing at all. The wording is the one the inspector and the AI panel already show for it.
+ */
+const UNNAMED = '(untitled)';
+
+/**
+ * @param {string} text - a node's text as a file gave it.
+ * @param {string} [instead] - a better name than the placeholder, when the caller has one.
+ * @returns {string} the text, or a readable name when the text is blank.
+ */
+export const namedOr = (text, instead = '') =>
+  text.trim() !== '' ? text : instead.trim() !== '' ? instead : UNNAMED;
 
 /** 5000 as a student reads it, without reaching for a locale. */
 const grouped = value => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -30,6 +46,15 @@ const grouped = value => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 /** A cap from the options may tighten the limit, for a caller with less room, and never loosen it. */
 const capOf = (wanted, ceiling) =>
   Number.isInteger(wanted) && wanted > 0 ? Math.min(wanted, ceiling) : ceiling;
+
+/**
+ * @param {{maxNodes?: number, maxDepth?: number}} [options]
+ * @returns {{maxNodes: number, maxDepth: number}} the caps this import runs under.
+ */
+export const importCaps = (options = {}) => ({
+  maxNodes: capOf(options.maxNodes, MAX_NODES),
+  maxDepth: capOf(options.maxDepth, MAX_DEPTH),
+});
 
 /**
  * @param {number} limit
@@ -70,8 +95,7 @@ function defaultIds() {
  */
 export function startImport(options = {}) {
   const ids = typeof options.ids === 'function' ? options.ids : defaultIds();
-  const maxNodes = capOf(options.maxNodes, MAX_NODES);
-  const maxDepth = capOf(options.maxDepth, MAX_DEPTH);
+  const { maxNodes, maxDepth } = importCaps(options);
   const records = [];
 
   /**
@@ -110,7 +134,9 @@ export function startImport(options = {}) {
   };
 
   /**
-   * Assemble the records into a map, once, and check it as any untrusted map is checked.
+   * Assemble the records into a map, once, and check it as any untrusted map is checked. A
+   * record with no name gets one here, so the rule holds for every format: the centre takes the
+   * map's title, and any other node the placeholder.
    *
    * @param {Object} spec
    * @param {string} spec.id - the map id.
@@ -123,12 +149,12 @@ export function startImport(options = {}) {
    * @throws {MindMapError} INVALID_MAP, with a `problems` array, if the records do not make a tree.
    */
   const finish = ({ id, title, root, links = [], source = null }) => {
-    const base = createMap({ id, title, rootId: root.id, rootText: root.text, source });
+    const base = createMap({ id, title, rootId: root.id, source });
     const nodes = {};
     for (const record of records) {
       nodes[record.id] = createNode({
         id: record.id,
-        text: record.text,
+        text: namedOr(String(record.text), record === root ? String(title) : ''),
         notes: record.notes,
         children: record.children.map(child => child.id),
         parentId: record.parent ? record.parent.id : null,

@@ -357,6 +357,133 @@ describe('createHistory', () => {
     });
   });
 
+  describe('rewindTo, when the steps were applied under the mark', () => {
+    const child = id => ({ parentId: 'n1', node: { id, text: '' } });
+
+    /** Everything a refusal must leave alone. */
+    const stateOf = history => {
+      const state = { map: history.current(), undo: 0, redo: 0 };
+      while (history.canUndo()) {
+        history.undo();
+        state.undo += 1;
+      }
+      for (let at = 0; at < state.undo; at += 1) {
+        history.redo();
+      }
+      while (history.canRedo()) {
+        history.redo();
+        state.redo += 1;
+      }
+      for (let at = 0; at < state.redo; at += 1) {
+        history.undo();
+      }
+      return state;
+    };
+
+    it('rewinds steps that are all its own: an op, a batch and coalesced typing', () => {
+      const time = clock();
+      const history = createHistory(sampleMap(), { now: time.now });
+      const before = history.current();
+      const mark = history.mark();
+      history.apply('addChild', child('a'), { mark });
+      history.applyBatch([{ op: 'setDone', args: { id: 'a', done: true } }], { name: 'tick', mark });
+      history.apply('setText', { id: 'a', text: 'O' }, { mark });
+      history.apply('setText', { id: 'a', text: 'On' }, { mark });
+
+      expect(history.rewindTo(mark)).toBe(true);
+      expect(history.current()).toBe(before);
+      expect(history.canUndo()).toBe(false);
+      expect(history.canRedo()).toBe(false);
+    });
+
+    it('refuses, and loses nothing, when somebody else applied a step in between', () => {
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      const mark = history.mark();
+      history.apply('addChild', child('a'), { mark });
+      history.apply('setColour', { id: 'n2', colour: 3 });
+      const listener = jest.fn();
+      history.subscribe(listener);
+      const before = stateOf(history);
+      listener.mockClear();
+
+      expect(history.rewindTo(mark)).toBe(false);
+      expect(listener).not.toHaveBeenCalled();
+      expect(stateOf(history)).toEqual(before);
+      expect(history.current().nodes.n2.colour).toBe(3);
+      expect(before.undo).toBe(2);
+    });
+
+    it('refuses when the step in between was a batch, or came before its own', () => {
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      const mark = history.mark();
+      history.applyBatch([{ op: 'setColour', args: { id: 'n2', colour: 3 } }]);
+      history.apply('addChild', child('a'), { mark });
+      expect(history.rewindTo(mark)).toBe(false);
+      expect(history.current().nodes.n2.colour).toBe(3);
+      expect(history.current().nodes.a).toBeDefined();
+    });
+
+    it('refuses, and keeps the redo, when somebody else undid in between', () => {
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      const mark = history.mark();
+      history.apply('addChild', child('a'), { mark });
+      history.undo();
+      const before = stateOf(history);
+
+      expect(history.rewindTo(mark)).toBe(false);
+      expect(stateOf(history)).toEqual(before);
+      expect(before.redo).toBe(1);
+      expect(history.redo().nodes.a).toBeDefined();
+    });
+
+    it('refuses when somebody else typed into the same node and the typing coalesced', () => {
+      const time = clock();
+      const history = createHistory(sampleMap(), { now: time.now });
+      const mark = history.mark();
+      history.apply('addChild', child('a'), { mark });
+      history.apply('setText', { id: 'a', text: 'mine' }, { mark });
+      history.apply('setText', { id: 'a', text: 'theirs' });
+
+      expect(history.rewindTo(mark)).toBe(false);
+      expect(history.current().nodes.a.text).toBe('theirs');
+    });
+
+    it('gives each caller a mark of its own, so one cannot rewind the other', () => {
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      const outline = history.mark();
+      expect(history.mark()).not.toBe(outline);
+      history.apply('addChild', child('a'), { mark: outline });
+      const canvas = history.mark();
+      history.apply('addChild', child('b'), { mark: canvas });
+
+      expect(history.rewindTo(outline)).toBe(false);
+      expect(history.current().nodes.b).toBeDefined();
+      expect(history.rewindTo(canvas)).toBe(true);
+      expect(history.current().nodes.a).toBeDefined();
+      expect(history.current().nodes.b).toBeUndefined();
+      expect(history.rewindTo(outline)).toBe(true);
+      expect(history.current().nodes.a).toBeUndefined();
+    });
+
+    it('still rewinds steps applied without the mark, for a caller that has not adopted it', () => {
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      const before = history.current();
+      const mark = history.mark();
+      history.apply('toggleCollapsed', { id: 'n2' });
+      history.apply('addChild', child('a'));
+
+      expect(history.rewindTo(mark)).toBe(true);
+      expect(history.current()).toBe(before);
+    });
+
+    it('ignores a mark option that is not a mark', () => {
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      const mark = history.mark();
+      history.apply('addChild', child('a'), { mark: 'not a symbol' });
+      expect(history.rewindTo(mark)).toBe(true);
+    });
+  });
+
   it('lets a failing op through without disturbing the stack', () => {
     const map = sampleMap();
     const history = createHistory(map, { now: () => 0 });

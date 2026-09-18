@@ -29,17 +29,18 @@
 import { MindMapError } from '../map-model.js';
 import { walk } from '../map-ops.js';
 import { BRANCH_COLOURS, nearestBranchColour } from '../palette.js';
-import { startImport } from './import-map.js';
+import { MAX_DEPTH, startImport } from './import-map.js';
 import { escapeXml, safeLink, scanXml } from './xml-scan.js';
 
 /** FreeMind's built-in icon for a completed task; ours is the `done` tick rather than a symbol. */
 const DONE_ICON = 'button_ok';
 
 /**
- * Symbols with a FreeMind equivalent, in both directions. The left column is the quick-pick set the
- * inspector offers; the right is FreeMind's built-in icon name. A symbol with no honest equivalent
- * is dropped on export and an icon outside this table is ignored on import, which is what keeps the
- * pairing reversible: no symbol ever turns into a different symbol on the way back.
+ * Symbols with a FreeMind equivalent, in both directions. The left column is eight of the twelve
+ * symbols the inspector offers as quick picks, the ones FreeMind has a built-in icon for; the right
+ * is that icon's name. A symbol with no honest equivalent is dropped on export and an icon outside
+ * this table is ignored on import, which is what keeps the pairing reversible: no symbol ever turns
+ * into a different symbol on the way back.
  */
 const SYMBOL_ICONS = Object.freeze([
   ['⭐', 'bookmark'],
@@ -54,6 +55,15 @@ const SYMBOL_ICONS = Object.freeze([
 
 const ICON_FOR_SYMBOL = new Map(SYMBOL_ICONS);
 const SYMBOL_FOR_ICON = new Map(SYMBOL_ICONS.map(([symbol, icon]) => [icon, symbol]));
+
+/**
+ * Freeplane names a node it created, and the student never renamed, with a key into its own
+ * translations rather than with text. The key it writes for a new node is given the words its
+ * interface shows for it; any other key says nothing a student would recognise, so that node is
+ * unnamed. The centre is not looked up here: an unnamed centre takes the file's name. A `Map`,
+ * because the key comes from the file.
+ */
+const LOCALISED_TEXT = new Map([['new_node', 'New node']]);
 
 /** XHTML elements that end a line of a note. Anything else is inline and keeps the line going. */
 const BLOCK_ELEMENTS = new Set([
@@ -73,6 +83,12 @@ const BLOCK_ELEMENTS = new Set([
 
 /** Elements whose content is code, not prose, and so never becomes note text. */
 const INERT_ELEMENTS = new Set(['script', 'style']);
+
+/**
+ * Indentation is for a person reading the file and carries no structure, so it stops growing at the
+ * depth an import reads to; without that a very deep map is mostly spaces, by the hundred megabyte.
+ */
+const padFor = depth => '  '.repeat(Math.min(depth, MAX_DEPTH) + 1);
 
 /** The note as it is written to a file: the node's own notes, then what `.mm` has nowhere else. */
 function noteLines(node) {
@@ -119,13 +135,13 @@ export function toFreeMind(map) {
   const open = [];
   const closeTo = depth => {
     while (open.length > depth) {
-      lines.push(`${'  '.repeat(open.pop() + 1)}</node>`);
+      lines.push(`${padFor(open.pop())}</node>`);
     }
   };
 
   walk(map, (node, depth, parent) => {
     closeTo(depth);
-    const pad = '  '.repeat(depth + 1);
+    const pad = padFor(depth);
     const attributes = [`ID="${fileIds.get(node.id)}"`, `TEXT="${escapeXml(node.text)}"`];
 
     // FreeMind hangs the first level of a map either side of the centre; anything deeper follows
@@ -274,7 +290,7 @@ export function fromFreeMind(xmlText, options = {}) {
 
   const byFileId = new Map();
   const arrows = [];
-  const roots = [];
+  let root = null;
   const stack = [];
   let sawMap = false;
   let depth = 0;
@@ -285,7 +301,10 @@ export function fromFreeMind(xmlText, options = {}) {
   const current = () => stack[stack.length - 1];
 
   const openNode = attributes => {
-    const parent = current() || null;
+    // FreeMind allows one node under <map>; a file with more has been hand-edited or concatenated,
+    // and hanging the extras under the first loses nothing. Adopting them as they open, rather
+    // than once the file has been read, is what holds their subtrees to the depth cap.
+    const parent = current() || root;
     const record = build.add(parent, {
       text: typeof attributes.text === 'string' ? attributes.text : '',
       collapsed: attributes.folded === 'true',
@@ -297,11 +316,16 @@ export function fromFreeMind(xmlText, options = {}) {
       details: '',
       localised: typeof attributes.localized_text === 'string' ? attributes.localized_text : '',
     });
-    if (!parent) {
-      roots.push(record);
+    if (!root) {
+      root = record;
     }
     if (typeof attributes.id === 'string' && !byFileId.has(attributes.id)) {
       byFileId.set(attributes.id, record);
+    }
+    // Freeplane writes a link to another node of the same map as `LINK="#ID_123"`, which is a
+    // cross-link by another name. It is resolved with the arrowlinks, once every ID is known.
+    if (typeof attributes.link === 'string' && attributes.link.startsWith('#')) {
+      arrows.push({ from: record, destination: attributes.link.slice(1) });
     }
     stack.push(record);
   };
@@ -356,6 +380,9 @@ export function fromFreeMind(xmlText, options = {}) {
         // Freeplane's details are a second, shorter note shown under the node. AssisT has one
         // notes field, so they follow the note rather than being lost.
         record.notes = [record.notes, record.details].filter(part => part !== '').join('\n\n');
+        if (record.text.trim() === '' && record !== root) {
+          record.text = LOCALISED_TEXT.get(record.localised) || '';
+        }
       }
       depth -= 1;
     },
@@ -364,27 +391,15 @@ export function fromFreeMind(xmlText, options = {}) {
         rich.text(value);
       }
     },
+    // Rich content is XHTML from an HTML editor, which writes `&eacute;` where XML would not.
+    xhtml: () => rich !== null,
   });
 
   if (!sawMap) {
     throw badFreeMind('This file has no <map> element, so it is not a FreeMind mind map.');
   }
-  if (roots.length === 0) {
+  if (!root) {
     throw badFreeMind('This file holds no node, so there is no map in it to open.');
-  }
-
-  // FreeMind allows one node under <map>; a file with more has been hand-edited or concatenated,
-  // and hanging the extras under the first loses nothing.
-  const root = roots[0];
-  for (const extra of roots.slice(1)) {
-    extra.parent = root;
-    root.children.push(extra);
-  }
-
-  // Freeplane names a new map's centre with a key into its own translations, not with text. A
-  // student who never renamed it would otherwise import a map with nothing in the middle.
-  if (root.text.trim() === '' && root.localised !== '') {
-    root.text = fallbackTitle;
   }
 
   const links = [];

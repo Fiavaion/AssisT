@@ -31,6 +31,14 @@ describe('fromOPML, by the thousand', () => {
       `<opml><body><outline text="Centre">${'<outline text="n"/>'.repeat(count - 1)}</outline></body></opml>`,
     nested: levels =>
       `<opml><body>${'<outline text="d">'.repeat(levels)}${'</outline>'.repeat(levels)}</body></opml>`,
+    unnamed: () => '<opml><body><outline><outline/><outline text="  "/></outline></body></opml>',
+  });
+
+  it('names an outline that has no text', () => {
+    const map = read(
+      '<opml><head><title>T</title></head><body><outline text="C"><outline/></outline></body></opml>'
+    );
+    expect(map.nodes[map.nodes[map.rootId].children[0]].text).toBe('(untitled)');
   });
 
   it('counts the root it makes from the title against the cap', () => {

@@ -82,24 +82,47 @@ export function nearestBranchColour(hex) {
 }
 
 /**
- * The colour index a node draws with: its own when it has one, otherwise the nearest ancestor's,
- * which is what makes a whole branch share a colour after one edit at its head.
+ * The colours of one map's nodes, for a caller that wants many of them.
  *
- * @param {Object} map
- * @param {string} nodeId
- * @returns {number} an index into BRANCH_COLOURS; 0 when the node is unknown or nothing sets one.
+ * A node draws with its own colour when it has one and otherwise with the nearest ancestor's, which
+ * is what makes a whole branch share a colour after one edit at its head. Every answer is kept,
+ * along with the answer for each ancestor passed on the way to it, so colouring every node of a map
+ * costs one step per node rather than one climb to the root per node. An unknown node, and a map
+ * where nothing sets a colour, get the first.
+ *
+ * @param {Object} map - the resolver is for this map object and no later version of it.
+ * @returns {(nodeId: string) => {name: string, fill: string, ink: string}}
  */
-function resolveColourIndex(map, nodeId) {
-  let node = map.nodes[nodeId];
-  const seen = new Set();
-  while (node && !seen.has(node.id)) {
-    if (Number.isInteger(node.colour) && node.colour >= 0 && node.colour < BRANCH_COLOURS.length) {
-      return node.colour;
+export function colourResolver(map) {
+  // Own keys only: `map-model.js` imports this module, so its `nodeAt` cannot be imported here.
+  const own = id => (typeof id === 'string' && Object.hasOwn(map.nodes, id) ? map.nodes[id] : null);
+  const known = new Map();
+
+  return nodeId => {
+    const climbed = new Set();
+    let index = 0;
+    let node = own(nodeId);
+    while (node && !climbed.has(node.id)) {
+      if (known.has(node.id)) {
+        index = known.get(node.id);
+        break;
+      }
+      if (
+        Number.isInteger(node.colour) &&
+        node.colour >= 0 &&
+        node.colour < BRANCH_COLOURS.length
+      ) {
+        index = node.colour;
+        break;
+      }
+      climbed.add(node.id);
+      node = own(node.parentId);
     }
-    seen.add(node.id);
-    node = node.parentId ? map.nodes[node.parentId] : null;
-  }
-  return 0;
+    for (const id of climbed) {
+      known.set(id, index);
+    }
+    return BRANCH_COLOURS[index];
+  };
 }
 
 /**
@@ -108,5 +131,5 @@ function resolveColourIndex(map, nodeId) {
  * @returns {{name: string, fill: string, ink: string}} the pair the node draws with.
  */
 export function colourOf(map, nodeId) {
-  return BRANCH_COLOURS[resolveColourIndex(map, nodeId)];
+  return colourResolver(map)(nodeId);
 }

@@ -268,7 +268,15 @@ describe('fromMarkdown, by the thousand', () => {
         '\n'
       ),
     nested: levels =>
-      Array.from({ length: levels }, (_, at) => `${' '.repeat(at)}- level ${at}`).join('\n')
+      Array.from({ length: levels }, (_, at) => `${' '.repeat(at)}- level ${at}`).join('\n'),
+    unnamed: () =>
+      ['- [ ]', '  - [x]', '  -', '  - [ ] ', '  - [src](https://example.org/a)'].join('\n')
+  });
+
+  it('names a bullet that is only a checkbox, and keeps its tick', () => {
+    const map = fromMarkdown('# T\n\n- Centre\n  - [x]\n', { ids: idSource() });
+    const [child] = map.nodes[map.rootId].children.map(id => map.nodes[id]);
+    expect(child).toMatchObject({ text: '(untitled)', done: true });
   });
 
   it('keeps a src link only when it is safe to follow', () => {

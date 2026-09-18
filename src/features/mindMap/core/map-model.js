@@ -37,6 +37,41 @@ export class MindMapError extends Error {
 
 const isObject = value => typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** A control character has no place in an id: it cannot be seen, typed or safely logged. */
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
+
+/**
+ * Whether a value can be the id of a node.
+ *
+ * `map.nodes` is an object keyed by id, and ids arrive from files. A name every object inherits
+ * (`constructor`, `toString`, `__proto__`, ...) would answer a lookup before any node had been
+ * filed under it, and assigning to `__proto__` files nothing at all, so those names are not ids.
+ * Everything the editor mints (a UUID, `<map>-root`, `imported-7`) passes.
+ *
+ * @param {*} id
+ * @returns {boolean} true for a non-empty string with no control character that is not the name
+ *   of an `Object.prototype` member.
+ */
+export const isSafeId = id =>
+  typeof id === 'string' && id !== '' && !CONTROL_CHARACTER.test(id) && !(id in Object.prototype);
+
+/**
+ * Whether the map holds a node under this id, asked of the map's own keys and never of what an
+ * object inherits. Every existence test in `core/` goes through here or through `nodeAt`.
+ *
+ * @param {Object} map
+ * @param {*} id
+ * @returns {boolean}
+ */
+export const hasNode = (map, id) => typeof id === 'string' && Object.hasOwn(map.nodes, id);
+
+/**
+ * @param {Object} map
+ * @param {*} id
+ * @returns {Object|null} the node filed under this id, or null when there is none.
+ */
+export const nodeAt = (map, id) => (hasNode(map, id) ? map.nodes[id] : null);
+
 const isColourIndex = value =>
   Number.isInteger(value) && value >= 0 && value < BRANCH_COLOURS.length;
 
@@ -70,7 +105,7 @@ const FIELD_RULES = Object.freeze([
  * @param {string|null} [spec.citationId] - id in the citation library.
  * @param {boolean} [spec.done] - task tick, used by project-plan maps.
  * @returns {Object} a new node.
- * @throws {MindMapError} INVALID_ID when the id is missing or not a string.
+ * @throws {MindMapError} INVALID_ID when the id is not one `isSafeId` accepts.
  */
 export function createNode(spec = {}) {
   const {
@@ -87,8 +122,11 @@ export function createNode(spec = {}) {
     done = false,
   } = spec;
 
-  if (typeof id !== 'string' || id === '') {
-    throw new MindMapError('INVALID_ID', 'A node needs a non-empty string id.');
+  if (!isSafeId(id)) {
+    throw new MindMapError(
+      'INVALID_ID',
+      'A node needs an id that is a non-empty string, free of control characters, and not a name every object inherits.'
+    );
   }
 
   return {
@@ -183,6 +221,9 @@ export function validateMap(map) {
       add('NOT_A_NODE', `The entry for ${id} is not a node object.`, id);
       continue;
     }
+    if (!isSafeId(id)) {
+      add('BAD_ID', `${JSON.stringify(id)} cannot be the id of a node.`, id);
+    }
     if (node.id !== id) {
       add('ID_MISMATCH', `Node ${id} is filed under a different id (${String(node.id)}).`, id);
     }
@@ -194,7 +235,7 @@ export function validateMap(map) {
         add('BAD_FIELD', `Node ${id} has a ${field} that is not ${wanted}.`, id);
       }
     }
-    if (node.parentId !== null && node.parentId !== undefined && !map.nodes[node.parentId]) {
+    if (node.parentId !== null && node.parentId !== undefined && !hasNode(map, node.parentId)) {
       add(
         'MISSING_PARENT',
         `Node ${id} names a parent (${String(node.parentId)}) that does not exist.`,
@@ -204,7 +245,7 @@ export function validateMap(map) {
   }
 
   const rootId = map.rootId;
-  const root = map.nodes[rootId];
+  const root = nodeAt(map, rootId);
   if (!root) {
     add('BAD_ROOT', `The map root ${String(rootId)} names no node.`);
   } else if (root.parentId !== null && root.parentId !== undefined) {
@@ -219,7 +260,7 @@ export function validateMap(map) {
       continue;
     }
     for (const childId of node.children) {
-      if (!map.nodes[childId]) {
+      if (!hasNode(map, childId)) {
         add(
           'MISSING_CHILD',
           `Node ${id} lists a child (${String(childId)}) that does not exist.`,
@@ -260,7 +301,7 @@ export function validateMap(map) {
       }
       const childId = children[frame.next];
       frame.next += 1;
-      if (!map.nodes[childId]) {
+      if (!hasNode(map, childId)) {
         continue;
       }
       if (onPath.has(childId)) {
@@ -283,7 +324,7 @@ export function validateMap(map) {
 
   if (Array.isArray(map.links)) {
     for (const link of map.links) {
-      if (!isObject(link) || !map.nodes[link.from] || !map.nodes[link.to]) {
+      if (!isObject(link) || !hasNode(map, link.from) || !hasNode(map, link.to)) {
         add(
           'UNKNOWN_LINK_ENDPOINT',
           `Cross-link ${String(link && link.id)} points at a node that does not exist.`

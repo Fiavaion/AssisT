@@ -7,6 +7,9 @@
  * taken from the options behaves the same way. The five thousand node case carries a loose time
  * budget, because the defect it guards against was an import that copied the whole map for every
  * node it added, and that is a hundred times slower rather than a little.
+ *
+ * The same suite holds the other rule every importer shares: whatever the file called its nodes,
+ * none of them arrives without a name, because a row with no text has no accessible name.
  */
 
 import {
@@ -36,8 +39,28 @@ const refusal = run => {
  * @param {(document: *, options?: Object) => Object} spec.read - returns the imported map.
  * @param {(count: number) => *} spec.flat - a document of `count` nodes, all but one under the root.
  * @param {(levels: number) => *} spec.nested - a document of `levels` nodes, each inside the last.
+ * @param {() => *} spec.unnamed - a document whose nodes have no names, in every way the format
+ *   has of writing one.
+ * @param {string} [spec.farTooDeep='TOO_DEEP'] - the refusal for six thousand levels. A format
+ *   whose nodes are counted before they are nested meets the node cap first.
  */
-export function describeImportCaps({ read, flat, nested }) {
+export function describeImportCaps({ read, flat, nested, unnamed, farTooDeep = 'TOO_DEEP' }) {
+  const blankNodes = map => Object.values(map.nodes).filter(node => node.text.trim() === '');
+
+  describe('names', () => {
+    it('never returns a node with a blank name, however the file left it unnamed', () => {
+      const map = read(unnamed());
+      expect(validateMap(map)).toEqual([]);
+      expect(blankNodes(map)).toEqual([]);
+      expect(map.title.trim()).not.toBe('');
+    });
+
+    it('nor from the largest and the deepest file it will open', () => {
+      expect(blankNodes(read(flat(5000)))).toEqual([]);
+      expect(blankNodes(read(nested(100)))).toEqual([]);
+    });
+  });
+
   describe('import caps', () => {
     it('opens exactly five thousand nodes, inside two seconds, as a map that still exports', () => {
       const document = flat(5000);
@@ -76,7 +99,7 @@ export function describeImportCaps({ read, flat, nested }) {
     });
 
     it('refuses six thousand levels without running out of stack', () => {
-      expect(refusal(() => read(nested(6000))).code).toBe('TOO_DEEP');
+      expect(refusal(() => read(nested(6000))).code).toBe(farTooDeep);
     });
 
     it('takes a lower cap from its options, and never a higher one', () => {

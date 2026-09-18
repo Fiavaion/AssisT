@@ -4,7 +4,6 @@
  */
 
 import {
-  decodeXml,
   escapeXml,
   safeLink,
   scanXml,
@@ -19,6 +18,17 @@ const events = xml => {
     text: value => seen.push(['text', value]),
   });
   return seen;
+};
+
+/** A value as the scanner decodes it, which has to be the same in text and in an attribute. */
+const decoded = value => {
+  const seen = events(`<a t="${value}">${value}</a>`);
+  const text = seen
+    .filter(event => event[0] === 'text')
+    .map(event => event[1])
+    .join('');
+  expect(seen[0][2].t).toBe(text);
+  return text;
 };
 
 const codeOf = run => {
@@ -112,21 +122,21 @@ describe('scanXml', () => {
   });
 });
 
-describe('decodeXml', () => {
+describe('decoding, as scanXml hands text and attribute values over', () => {
   it('decodes the five predefined entities, nbsp and numeric references', () => {
-    expect(decodeXml('&amp;&lt;&gt;&quot;&apos;&nbsp;&#65;&#x42;&#X43;&#x1F4A1;')).toBe(
+    expect(decoded('&amp;&lt;&gt;&quot;&apos;&nbsp;&#65;&#x42;&#X43;&#x1F4A1;')).toBe(
       '&<>"\'\u00a0ABC\u{1f4a1}'
     );
   });
 
   it('leaves an entity it does not define as it was written', () => {
-    expect(decodeXml('&sigma; &lol9; &#zz; &#12a; & alone')).toBe(
+    expect(decoded('&sigma; &lol9; &#zz; &#12a; & alone')).toBe(
       '&sigma; &lol9; &#zz; &#12a; & alone'
     );
   });
 
   it('keeps tab, line feed and carriage return references', () => {
-    expect(decodeXml('a&#9;b&#10;c&#13;d')).toBe('a\tb\nc\rd');
+    expect(decoded('a&#9;b&#10;c&#13;d')).toBe('a\tb\nc\rd');
   });
 
   it.each([
@@ -142,11 +152,11 @@ describe('decodeXml', () => {
     ['an absurd digit string', `&#${'9'.repeat(400)};`],
     ['an absurd hex string', `&#x${'F'.repeat(400)};`],
   ])('drops %s rather than admitting it', (_label, reference) => {
-    expect(decodeXml(`a${reference}b`)).toBe('ab');
+    expect(decoded(`a${reference}b`)).toBe('ab');
   });
 
   it('drops a raw control character and a lone surrogate that arrived unescaped', () => {
-    expect(decodeXml('a\u000bb\u0000c\ud800d\udc00e\u{1f4a1}f')).toBe('abcde\u{1f4a1}f');
+    expect(decoded('a\u000bb\u0000c\ud800d\udc00e\u{1f4a1}f')).toBe('abcde\u{1f4a1}f');
   });
 });
 
@@ -165,9 +175,9 @@ describe('escapeXml', () => {
     expect(parses(`<a t="${escaped}">${escaped}</a>`)).toBe(true);
   });
 
-  it('round trips through decodeXml for everything XML can carry', () => {
+  it('round trips through the scanner for everything XML can carry', () => {
     const value = 'Fish & <chips> "best" \'n\' \t\n\r \u00a0 \u{1f4a1} ]]> &amp; &#0;';
-    expect(decodeXml(escapeXml(value))).toBe(value);
+    expect(decoded(escapeXml(value))).toBe(value);
   });
 });
 

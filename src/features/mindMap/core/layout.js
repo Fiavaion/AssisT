@@ -10,7 +10,7 @@
  */
 
 import { MindMapError } from './map-model.js';
-import { visibleOrder } from './map-ops.js';
+import { walk } from './map-ops.js';
 
 /** Characters per line before text wraps. */
 const WRAP_AT = 28;
@@ -96,8 +96,28 @@ function sizeOf(text) {
   return { w, h: BASE_HEIGHT + LINE_HEIGHT * (lines - 1) };
 }
 
-/** Visible children of a node — none at all once it is collapsed. */
-const childrenOf = (map, node) => (node.collapsed ? [] : node.children.filter(id => map.nodes[id]));
+/**
+ * The visible tree: each visible node's id against the ids of its visible children, in outline
+ * order. Taken from `walk`, so the layout crosses exactly the nodes the outline shows: a collapsed
+ * node has no children here, and an id that names no node is not in it.
+ *
+ * @param {Object} map
+ * @returns {Map<string, string[]>}
+ */
+function visibleTree(map) {
+  const kidsOf = new Map();
+  walk(
+    map,
+    (node, _depth, parent) => {
+      kidsOf.set(node.id, []);
+      if (parent) {
+        kidsOf.get(parent.id).push(node.id);
+      }
+    },
+    { includeCollapsed: false }
+  );
+  return kidsOf;
+}
 
 /**
  * Place one subtree into a column per depth, stacked downwards from `top`.
@@ -107,46 +127,65 @@ const childrenOf = (map, node) => (node.collapsed ? [] : node.children.filter(id
  * plus the gap, so boxes in different columns cannot collide either. That pair of invariants is the
  * whole no-overlap guarantee.
  *
+ * A parent is placed after its children, which recursion would do for free; the explicit stack of
+ * frames does the same without a call per level, so depth cannot overflow the stack.
+ *
  * @returns {number} the height the subtree reserved.
  */
-function placeSubtree(map, id, depth, top, columnX, boxes) {
-  const node = map.nodes[id];
-  const { w, h } = sizeOf(node.text);
-  const kids = childrenOf(map, node);
+function placeSubtree(map, kidsOf, id, depth, top, columnX, boxes) {
+  const frameFor = (nodeId, nodeDepth, nodeTop) => ({
+    id: nodeId,
+    depth: nodeDepth,
+    top: nodeTop,
+    kids: kidsOf.get(nodeId),
+    next: 0,
+    cursor: nodeTop,
+  });
+  const frames = [frameFor(id, depth, top)];
+  let reserved = 0;
 
-  if (kids.length === 0) {
-    boxes.set(id, { id, x: columnX(depth), y: top, w, h, depth });
-    return h;
+  while (frames.length > 0) {
+    const frame = frames[frames.length - 1];
+    if (frame.next < frame.kids.length) {
+      frames.push(frameFor(frame.kids[frame.next], frame.depth + 1, frame.cursor));
+      frame.next += 1;
+      continue;
+    }
+
+    const { w, h } = sizeOf(map.nodes[frame.id].text);
+    let y = frame.top;
+    let height = h;
+    if (frame.kids.length > 0) {
+      const childrenHeight = frame.cursor - V_GAP - frame.top;
+      const first = boxes.get(frame.kids[0]);
+      const last = boxes.get(frame.kids[frame.kids.length - 1]);
+      const centre = (first.y + first.h / 2 + (last.y + last.h / 2)) / 2;
+      height = Math.max(childrenHeight, h);
+      // Centre the parent on its children, but never let it stray outside the band its subtree owns.
+      y = Math.min(Math.max(centre - h / 2, frame.top), frame.top + height - h);
+    }
+    boxes.set(frame.id, { id: frame.id, x: columnX(frame.depth), y, w, h, depth: frame.depth });
+
+    frames.pop();
+    if (frames.length > 0) {
+      frames[frames.length - 1].cursor += height + V_GAP;
+    } else {
+      reserved = height;
+    }
   }
-
-  let cursor = top;
-  for (const childId of kids) {
-    cursor += placeSubtree(map, childId, depth + 1, cursor, columnX, boxes) + V_GAP;
-  }
-  const childrenHeight = cursor - V_GAP - top;
-  const first = boxes.get(kids[0]);
-  const last = boxes.get(kids[kids.length - 1]);
-  const centre = (first.y + first.h / 2 + (last.y + last.h / 2)) / 2;
-  const height = Math.max(childrenHeight, h);
-  // Centre the parent on its children, but never let it stray outside the band its subtree owns.
-  const y = Math.min(Math.max(centre - h / 2, top), top + height - h);
-
-  boxes.set(id, { id, x: columnX(depth), y, w, h, depth });
-  return height;
+  return reserved;
 }
 
 /** Widest box at each depth among the given ids and their visible descendants. */
-function columnWidths(map, rootIds, startDepth) {
+function columnWidths(map, kidsOf, rootIds, startDepth) {
   const widths = [];
-  const measure = (id, depth) => {
-    const node = map.nodes[id];
-    widths[depth] = Math.max(widths[depth] || 0, sizeOf(node.text).w);
-    for (const childId of childrenOf(map, node)) {
-      measure(childId, depth + 1);
+  const pending = rootIds.map(id => ({ id, depth: startDepth }));
+  while (pending.length > 0) {
+    const { id, depth } = pending.pop();
+    widths[depth] = Math.max(widths[depth] || 0, sizeOf(map.nodes[id].text).w);
+    for (const childId of kidsOf.get(id)) {
+      pending.push({ id: childId, depth: depth + 1 });
     }
-  };
-  for (const id of rootIds) {
-    measure(id, startDepth);
   }
   return widths;
 }
@@ -163,10 +202,10 @@ function columnsFrom(widths, startDepth, startX) {
 }
 
 /** Stack a list of subtrees vertically, returning the boxes and the height used. */
-function stack(map, ids, startDepth, columnX, boxes) {
+function stack(map, kidsOf, ids, startDepth, columnX, boxes) {
   let cursor = 0;
   for (const id of ids) {
-    cursor += placeSubtree(map, id, startDepth, cursor, columnX, boxes) + V_GAP;
+    cursor += placeSubtree(map, kidsOf, id, startDepth, cursor, columnX, boxes) + V_GAP;
   }
   return ids.length === 0 ? 0 : cursor - V_GAP;
 }
@@ -178,10 +217,10 @@ const shiftBoxes = (boxes, dy) => {
 };
 
 /** Left-to-right tiers: depth is the column, the root is the only node in column 0. */
-function layoutTree(map) {
+function layoutTree(map, kidsOf) {
   const boxes = new Map();
-  const columnX = columnsFrom(columnWidths(map, [map.rootId], 0), 0, 0);
-  placeSubtree(map, map.rootId, 0, 0, columnX, boxes);
+  const columnX = columnsFrom(columnWidths(map, kidsOf, [map.rootId], 0), 0, 0);
+  placeSubtree(map, kidsOf, map.rootId, 0, 0, columnX, boxes);
   for (const box of boxes.values()) {
     box.side = box.depth === 0 ? 'root' : 'right';
   }
@@ -194,20 +233,19 @@ function layoutTree(map) {
  * The left half is laid out exactly like the right and then mirrored about the root's centre line,
  * which keeps one placement routine for both sides and makes the two halves symmetrical.
  */
-function layoutRadial(map) {
-  const root = map.nodes[map.rootId];
-  const rootSize = sizeOf(root.text);
-  const branches = childrenOf(map, root);
+function layoutRadial(map, kidsOf) {
+  const rootSize = sizeOf(map.nodes[map.rootId].text);
+  const branches = kidsOf.get(map.rootId);
   const rightIds = branches.filter((_id, at) => at % 2 === 0);
   const leftIds = branches.filter((_id, at) => at % 2 === 1);
 
   const rightBoxes = new Map();
-  const rightX = columnsFrom(columnWidths(map, rightIds, 1), 1, rootSize.w + H_GAP);
-  const rightHeight = stack(map, rightIds, 1, rightX, rightBoxes);
+  const rightX = columnsFrom(columnWidths(map, kidsOf, rightIds, 1), 1, rootSize.w + H_GAP);
+  const rightHeight = stack(map, kidsOf, rightIds, 1, rightX, rightBoxes);
 
   const leftBoxes = new Map();
-  const leftX = columnsFrom(columnWidths(map, leftIds, 1), 1, rootSize.w + H_GAP);
-  const leftHeight = stack(map, leftIds, 1, leftX, leftBoxes);
+  const leftX = columnsFrom(columnWidths(map, kidsOf, leftIds, 1), 1, rootSize.w + H_GAP);
+  const leftHeight = stack(map, kidsOf, leftIds, 1, leftX, leftBoxes);
   for (const box of leftBoxes.values()) {
     box.x = rootSize.w - box.x - box.w;
   }
@@ -275,9 +313,9 @@ export function layoutMap(map, options = {}) {
     );
   }
 
-  const boxes = mode === 'tree' ? layoutTree(map) : layoutRadial(map);
-  const order = visibleOrder(map);
-  const nodes = order.map(id => {
+  const kidsOf = visibleTree(map);
+  const boxes = mode === 'tree' ? layoutTree(map, kidsOf) : layoutRadial(map, kidsOf);
+  const nodes = Array.from(kidsOf.keys(), id => {
     const box = boxes.get(id);
     return {
       id,
@@ -290,11 +328,11 @@ export function layoutMap(map, options = {}) {
     };
   });
 
-  // visibleOrder and the placement walk cross the same nodes, so every visible child has a box.
+  // Placement and this loop read the same visible tree, so every visible child has a box.
   const placed = new Map(nodes.map(node => [node.id, node]));
   const edges = [];
   for (const node of nodes) {
-    for (const childId of childrenOf(map, map.nodes[node.id])) {
+    for (const childId of kidsOf.get(node.id)) {
       edges.push({ from: node.id, to: childId, path: edgePath(node, placed.get(childId)) });
     }
   }

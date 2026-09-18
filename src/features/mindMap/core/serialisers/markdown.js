@@ -11,6 +11,11 @@
  * write as `- [ ]` so the list reads as one set of tasks rather than a tick loose among bullets;
  * branches with nothing ticked in them stay plain bullets.
  *
+ * Indentation stops at the depth an import reads to. A map nested deeper than that writes its
+ * deepest levels as siblings at the last one: a file indented further could not be opened again
+ * here, and indentation that grows with every level turns a very deep map into hundreds of
+ * megabytes of spaces.
+ *
  * Reading is deliberately more forgiving than writing, because the file may have come from
  * somewhere else: tabs or any number of spaces per level, `-`, `*` or `+` bullets, Windows line
  * endings, an inconsistent indent step, prose between the bullets, and no heading at all.
@@ -21,7 +26,7 @@
  */
 
 import { walk } from '../map-ops.js';
-import { startImport } from './import-map.js';
+import { MAX_DEPTH, startImport } from './import-map.js';
 import { safeLink } from './xml-scan.js';
 
 const INDENT = '  ';
@@ -55,7 +60,7 @@ export function toMarkdown(map) {
   });
 
   walk(map, (node, depth) => {
-    const pad = INDENT.repeat(depth);
+    const pad = INDENT.repeat(Math.min(depth, MAX_DEPTH - 1));
     const source = node.source && node.source.url ? ` [src](${node.source.url})` : '';
     // A bullet is one line. Text that somehow arrived with a newline in it would otherwise write a
     // second, unindented line that reads back as prose between the bullets — the node's words gone.

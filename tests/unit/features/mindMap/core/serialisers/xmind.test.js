@@ -219,7 +219,7 @@ describe('fromXMind — current content.json', () => {
     const result = read({ contentJson: json, contentXml: '' }, { title: 'Imported map' });
     expect(result.sheetTitle).toBe('Imported map');
     expect(result.map.title).toBe('Imported map');
-    expect(result.map.nodes[result.map.rootId].text).toBe('');
+    expect(result.map.nodes[result.map.rootId].text).toBe('Imported map');
   });
 
   it('adds no Floating topics node when the sheet has none', () => {
@@ -394,6 +394,26 @@ describe('fromXMind — content.json, by the thousand', () => {
         },
       ]),
     nested: nestedJson,
+    unnamed: () =>
+      JSON.stringify([
+        {
+          rootTopic: {
+            id: 'r',
+            children: {
+              attached: [{ id: 'a' }, { id: 'b', title: '  ' }, { id: 'c', title: null }],
+            },
+          },
+        },
+      ]),
+  });
+
+  it('names a topic that has no title', () => {
+    const { map } = read({
+      contentJson: JSON.stringify([
+        { title: 'S', rootTopic: { title: 'Root', children: { attached: [{ id: 'a' }] } } },
+      ]),
+    });
+    expect(map.nodes[map.nodes[map.rootId].children[0]].text).toBe('(untitled)');
   });
 
   it('counts floating topics, and the node that holds them, against the cap', () => {
@@ -448,6 +468,8 @@ describe('fromXMind — content.xml, by the thousand', () => {
       `<xmap-content><sheet><topic><title>Root</title><children><topics type="attached">${'<topic><title>n</title></topic>'.repeat(count - 1)}</topics></children></topic></sheet></xmap-content>`,
     nested: levels =>
       `<xmap-content><sheet>${'<topic><title>d</title><children><topics type="attached">'.repeat(levels - 1)}<topic><title>deepest</title></topic>${'</topics></children></topic>'.repeat(levels - 1)}</sheet></xmap-content>`,
+    unnamed: () =>
+      '<xmap-content><sheet><topic><children><topics type="attached"><topic/><topic><title> </title></topic></topics></children></topic></sheet></xmap-content>',
   });
 });
 

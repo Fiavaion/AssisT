@@ -16,8 +16,14 @@
 
 import { MindMapError } from '../map-model.js';
 import { walk } from '../map-ops.js';
-import { startImport } from './import-map.js';
+import { MAX_DEPTH, startImport } from './import-map.js';
 import { escapeXml, safeLink, scanXml } from './xml-scan.js';
+
+/**
+ * Indentation is for a person reading the file and carries no structure, so it stops growing at the
+ * depth an import reads to; without that a very deep map is mostly spaces, by the hundred megabyte.
+ */
+const padFor = depth => '  '.repeat(Math.min(depth, MAX_DEPTH) + 2);
 
 /**
  * Write a map as OPML 2.0.
@@ -41,10 +47,9 @@ export function toOPML(map) {
   walk(map, (node, depth) => {
     // Close every outline deeper than or level with this one before opening it.
     while (open.length > depth) {
-      const closing = open.pop();
-      lines.push(`${'  '.repeat(closing + 2)}</outline>`);
+      lines.push(`${padFor(open.pop())}</outline>`);
     }
-    const pad = '  '.repeat(depth + 2);
+    const pad = padFor(depth);
     const attributes = [`text="${escapeXml(node.text)}"`];
     if (node.notes) {
       attributes.push(`_note="${escapeXml(node.notes)}"`);
@@ -60,8 +65,7 @@ export function toOPML(map) {
     }
   });
   while (open.length > 0) {
-    const closing = open.pop();
-    lines.push(`${'  '.repeat(closing + 2)}</outline>`);
+    lines.push(`${padFor(open.pop())}</outline>`);
   }
 
   lines.push('  </body>', '</opml>');

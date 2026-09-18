@@ -536,7 +536,47 @@ describe('fromFreeMind refuses what it cannot safely read', () => {
   describeImportCaps({
     read: (xml, options = {}) => fromFreeMind(xml, { ids: idSource(), ...options }),
     flat: count => `<map><node TEXT="R">${'<node TEXT="n"/>'.repeat(count - 1)}</node></map>`,
-    nested: levels => `<map>${'<node TEXT="d">'.repeat(levels)}${'</node>'.repeat(levels)}</map>`
+    nested: levels => `<map>${'<node TEXT="d">'.repeat(levels)}${'</node>'.repeat(levels)}</map>`,
+    unnamed: () =>
+      '<map><node><node/><node LOCALIZED_TEXT="new_node"/><node TEXT="  "/>' +
+      '<node><richcontent TYPE="NODE"><html><body><p> </p></body></html></richcontent></node>' +
+      '</node></map>'
+  });
+
+  it('names an unnamed node: the Freeplane key in words, anything else with the placeholder', () => {
+    const map = fromFreeMind(
+      '<map><node TEXT="Centre"><node/><node LOCALIZED_TEXT="new_node"/>' +
+        '<node LOCALIZED_TEXT="constructor"/><node LOCALIZED_TEXT="new_node" TEXT="Mine"/></node></map>',
+      { ids: idSource() }
+    );
+    expect(map.nodes.n1.children.map(id => map.nodes[id].text)).toEqual([
+      '(untitled)',
+      'New node',
+      '(untitled)',
+      'Mine'
+    ]);
+  });
+
+  it('gives a centre with no name at all the name of the file', () => {
+    const map = fromFreeMind('<map><node/></map>', { ids: idSource(), title: 'Lecture 4' });
+    expect(map.nodes[map.rootId].text).toBe('Lecture 4');
+    expect(map.title).toBe('Lecture 4');
+  });
+
+  it('counts the depth of a second root from where it lands, not from where it was written', () => {
+    const chain = levels => `${'<node TEXT="d">'.repeat(levels)}${'</node>'.repeat(levels)}`;
+    // Two chains of a hundred: the second hangs under the first root, which makes it 101 deep.
+    expect(codeOf(() => fromFreeMind(`<map>${chain(100)}${chain(100)}</map>`, { ids: idSource() }))).toBe(
+      'TOO_DEEP'
+    );
+    const map = fromFreeMind(`<map>${chain(100)}${chain(99)}</map>`, { ids: idSource() });
+    expect(Object.keys(map.nodes)).toHaveLength(199);
+    let deepest = 0;
+    walk(map, (_node, depth) => {
+      deepest = Math.max(deepest, depth);
+    });
+    expect(deepest).toBe(99);
+    expect(map.nodes[map.rootId].children).toHaveLength(2);
   });
 
   it('stops reading a hundred thousand node file at the cap', () => {
@@ -632,5 +672,49 @@ describe('freemind round trip', () => {
     const quoted = nodeNamed(roundTrip(map), 'Quoted');
     expect(quoted.notes).toBe('my gloss\n\u201cthe words\u201d\nSource: The paper');
     expect(quoted.source).toEqual({ url: 'https://example.org/a', quote: '', title: '' });
+  });
+});
+
+describe('fromFreeMind reads a link to another node as a cross-link', () => {
+  const read = xml => fromFreeMind(xml, { ids: idSource() });
+  const FILE =
+    '<map><node ID="ID_1" TEXT="Centre">' +
+    '<node ID="ID_2" TEXT="Cause" LINK="#ID_3"/>' +
+    '<node ID="ID_3" TEXT="Effect"/>' +
+    '<node ID="ID_4" TEXT="Gone" LINK="#ID_404"/>' +
+    '<node ID="ID_5" TEXT="Self" LINK="#ID_5"/>' +
+    '<node ID="ID_6" TEXT="File" LINK="other.mm"/>' +
+    '<node ID="ID_7" TEXT="Anchor" LINK="other.mm#ID_3"/>' +
+    '<node ID="ID_8" TEXT="Forward" LINK="#ID_9"><node ID="ID_9" TEXT="Later"/></node>' +
+    '</node></map>';
+
+  it('links the two nodes when the target is in the file, whichever comes first', () => {
+    const map = read(FILE);
+    const named = text => Object.values(map.nodes).find(node => node.text === text).id;
+    expect(map.links.map(link => [link.from, link.to])).toEqual([
+      [named('Cause'), named('Effect')],
+      [named('Forward'), named('Later')],
+    ]);
+    expect(validateMap(map)).toEqual([]);
+  });
+
+  it('keeps none of them as a web link, and drops a target that is missing, itself, or a file', () => {
+    const map = read(FILE);
+    expect(Object.values(map.nodes).filter(node => node.source !== null)).toEqual([]);
+    expect(map.links).toHaveLength(2);
+  });
+
+  it('does not double a link the file also draws as an arrow', () => {
+    const map = read(
+      '<map><node ID="a" TEXT="C"><node ID="b" TEXT="One" LINK="#c">' +
+        '<arrowlink DESTINATION="c"/></node><node ID="c" TEXT="Two"/></node></map>'
+    );
+    expect(map.links).toHaveLength(1);
+  });
+
+  it('is still written as an arrowlink, never as a LINK', () => {
+    const xml = toFreeMind(read(FILE));
+    expect(xml).not.toMatch(/LINK="#/);
+    expect(xml.match(/<arrowlink /g)).toHaveLength(2);
   });
 });
