@@ -14,6 +14,11 @@
  *      in one tap.
  *   3. A group's jump button only exists while that group has something in it. A jump to an empty
  *      heading is a dead control.
+ *   4. The SEARCH is live — the exact opposite of rule 1, and for the same reason. A student
+ *      pressing the filter has their finger on a row and must not have it moved; a student typing
+ *      is looking at the field, not the list, and expects the list to narrow as they go. Nothing
+ *      they are touching is in the list, so there is nothing to protect. It narrows whatever is
+ *      currently shown, so it composes with the filter rather than replacing it.
  *
  * A support that declares `dependsOn` is NOT a row of its group: it belongs to the support it
  * depends on, and `childRowsOf` hands it over so the view can draw it inside that support. Which
@@ -25,6 +30,7 @@
 import { GROUPS } from '../registry/tool-schema.js';
 import { TOOLS } from '../registry/tool-registry.js';
 import { readToolStates } from '../registry/tool-state.js';
+import { searchTools } from './flat-search.js';
 
 /**
  * @typedef {Object} FlatRow
@@ -48,6 +54,8 @@ export function createFlatModel(sources = {}) {
   // null means "showing everything". A Set means "filtering", and holds the ids captured when the
   // filter was pressed — not a live query.
   let snapshot = null;
+  // What the student has typed in the search field. Live, unlike the snapshot above — rule 4.
+  let queryText = '';
 
   /**
    * Every tool the student has not hidden, in registry order.
@@ -95,10 +103,71 @@ export function createFlatModel(sources = {}) {
     return list.filter(row => !row.tool.dependsOn);
   }
 
+  /** Whether there is a query narrowing the list. */
+  function searching() {
+    return queryText.trim() !== '';
+  }
+
+  /**
+   * Narrow a list of rows to the ones the query is asking for.
+   *
+   * Nesting makes this run BOTH WAYS, and the direction that is easy to forget is the second one:
+   *
+   *   - a matching DEPENDENT brings its parent, because Highlight While Reading is drawn inside Read
+   *     Aloud and returning the child alone would leave the view nowhere to put it;
+   *   - a matching PARENT brings what it holds, because the nested group is built from `childRowsOf`
+   *     alone — so "read aloud" matching only the parent took two supports out of the popup with
+   *     nothing on screen saying where they had gone.
+   *
+   * Expansion follows the query's own hits, never the rows added by it: a parent pulled in by one of
+   * its children must not then pull in the other, or "karaoke" would answer with Word by Word too.
+   *
+   * And what comes back is only what a view can draw. A dependent whose parent is off is inert and
+   * is drawn nowhere, so counting it would have the line say "2 supports match" over one row — the
+   * same mistake the filter guards against in `visibleRows`. The parent still surfaces, and its own
+   * row says in words what switching it on brings back.
+   *
+   * @param {FlatRow[]} shown - what would be visible without a query
+   * @returns {FlatRow[]}
+   */
+  function matching(shown) {
+    const hits = new Set(
+      searchTools(
+        queryText,
+        shown.map(row => row.tool)
+      ).map(hit => hit.id)
+    );
+
+    const found = new Set(hits);
+    shown.forEach(row => {
+      if (hits.has(row.tool.id) && row.tool.dependsOn) {
+        found.add(row.tool.dependsOn);
+      }
+      if (row.tool.dependsOn && hits.has(row.tool.dependsOn)) {
+        found.add(row.tool.id);
+      }
+    });
+
+    return shown.filter(row => found.has(row.tool.id) && row.available !== false);
+  }
+
   return {
     /** Whether the filter is on. */
     isFiltering() {
       return snapshot !== null;
+    },
+
+    /** What the student has typed, so a redraw can put it back in the field. */
+    query() {
+      return queryText;
+    },
+
+    /**
+     * Take what the student has typed. Applied at once, not on a press — rule 4.
+     * @param {string} next
+     */
+    setQuery(next) {
+      queryText = typeof next === 'string' ? next : '';
     },
 
     /**
@@ -132,19 +201,26 @@ export function createFlatModel(sources = {}) {
     allRows: rows,
 
     /**
-     * The rows to draw: everything, or — while filtering — only what the snapshot captured.
+     * The rows to draw: everything, or — while filtering — only what the snapshot captured, and
+     * then, while there is a query, only the ones it matches.
+     *
+     * The two narrow in that order so they compose: the filter answers "what am I using?" and the
+     * search answers "which of those is it?". A search that ignored the filter would quietly undo
+     * a press the student made a moment ago.
+     *
      * @returns {FlatRow[]}
      */
     visibleRows() {
       const all = rows();
-      if (snapshot === null) {
-        return all;
-      }
       // A captured row stays put even once it is switched off — rule 1. A captured DEPENDENT is
       // the exception, and not really an exception: it is drawn inside its parent, so once the
       // parent goes off there is nowhere for it to be, and counting it would claim a row the
       // view cannot draw.
-      return all.filter(row => snapshot.has(row.tool.id) && row.available !== false);
+      const shown =
+        snapshot === null
+          ? all
+          : all.filter(row => snapshot.has(row.tool.id) && row.available !== false);
+      return searching() ? matching(shown) : shown;
     },
 
     /**
@@ -209,12 +285,23 @@ export function createFlatModel(sources = {}) {
     /**
      * The line that is always shown. It must state how much is hidden, because hiding what is off
      * also hides the way to switch anything on.
+     *
+     * A query takes over the line. It is the narrowing the student made most recently and the one
+     * they are watching, and the count is how the result of a keystroke reaches a screen reader —
+     * the field points at this line, so what it says is what gets announced.
+     *
      * @returns {string}
      */
     summary() {
       const { shown, total, hidden } = this.counts();
       if (total === 0) {
         return 'No supports to show';
+      }
+      if (searching()) {
+        if (shown === 0) {
+          return 'Nothing matches';
+        }
+        return shown === 1 ? '1 support matches' : `${shown} supports match`;
       }
       if (snapshot === null) {
         return `All ${total} supports`;
@@ -248,6 +335,11 @@ export function createFlatModel(sources = {}) {
         `All ${total} supports`,
         `Showing ${total} in use — ${total} hidden`,
         `Nothing in use — all ${total} hidden`,
+        // The search rewrites the same line on every keystroke, so its wordings are reserved here
+        // too. Without them the bar would resize as the student typed.
+        `${total} supports match`,
+        '1 support matches',
+        'Nothing matches',
       ];
     },
 
@@ -264,11 +356,18 @@ export function createFlatModel(sources = {}) {
     },
 
     /**
-     * What to say when the filter is on and nothing is in use. An empty list with no explanation
-     * reads as a broken popup.
+     * What to say when the list is empty. An empty list with no explanation reads as a broken popup.
+     *
+     * A query that found nothing gets a different sentence, and it teaches rather than apologises:
+     * the search is for describing a problem, so the examples show that being done. "Dyslexia Mode"
+     * as an example would undo the whole point of the field.
+     *
      * @returns {string}
      */
     emptyMessage() {
+      if (searching()) {
+        return 'Nothing matches that. Try describing what you want to do — “read to me”, or “can’t focus”.';
+      }
       return 'Nothing is switched on yet. Choose “Show all” to see everything you can turn on.';
     },
   };

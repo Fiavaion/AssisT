@@ -10,6 +10,13 @@
  *
  * It is deliberately only a schema and a validator. The data lives per section (see `tools/`), and
  * rendering lives elsewhere: a registry that knew how to draw itself would be the monolith again.
+ *
+ * ABOUT `keywords`. Every tool carries a plain space-separated string of them, and it is the whole
+ * semantic layer of the Flat view's search (`popup/flat/flat-search.js`) — there is no model and no
+ * AI behind it, so a support is only findable by the words written there. They are therefore written
+ * in the language a student uses about a PROBLEM, not about a product: "the words move", "too
+ * bright", "lose my place", "cant type". Multi-word phrases are fine; the search tokenises them.
+ * Left unvalidated on purpose — a missing keyword is a discoverability gap, not a broken tool.
  */
 
 /** The five groups the Flat view arranges tools into. Sections stay as they are in popup.html. */
@@ -19,7 +26,7 @@ export const GROUPS = ['Reading', 'Writing', 'Seeing', 'Focus', 'Study'];
  * The `section` of a tool that belongs to no accordion section.
  *
  * `section` is the shipped accordion identity — the `data-section` block in popup.html that
- * `ui_visibility` and the current popup are built around — and for twenty-seven tools that is the
+ * `ui_visibility` and the current popup are built around — and for every tool but one that is the
  * whole story. It is not the whole of popup.html: Show Text Stats is drawn above `<main>`, in the
  * popup's own chrome, inside no `data-section` at all. Saying so is the honest declaration, and it
  * keeps the two axes doing one job each — `section` says WHERE in popup.html a tool is drawn,
@@ -27,7 +34,7 @@ export const GROUPS = ['Reading', 'Writing', 'Seeing', 'Focus', 'Study'];
  *
  * There is no `data-section="unsectioned"` block and there must never be one: this value means the
  * absence of a section, not another one. It is deliberately excluded from `SECTIONS`, so the
- * per-section drift checks and `isComplete()` behave for the other twenty-seven exactly as before.
+ * per-section drift checks and `isComplete()` behave for every sectioned tool exactly as before.
  */
 export const UNSECTIONED = 'unsectioned';
 

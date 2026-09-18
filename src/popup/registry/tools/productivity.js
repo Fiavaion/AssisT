@@ -23,7 +23,10 @@ export const PRODUCTIVITY_TOOLS = [
     // setupSimplify() reads `|| false` — off unless the student turns it on.
     state: { store: 'settings', path: 'simplify.enabled', default: false },
     visibilityKey: 'show_simplify',
-    keywords: 'declutter ads sidebars distraction clean focus ui',
+    // Not "focus": Focus Mode is the support a student typing that word is after.
+    keywords:
+      'declutter ads adverts sidebars distraction clean ui ' +
+      'too busy too much clutter hide the rubbish simpler page',
     controls: [
       {
         type: 'select',
@@ -60,7 +63,10 @@ export const PRODUCTIVITY_TOOLS = [
     // setupPomodoro() reads `|| false` — off unless the student turns it on.
     state: { store: 'settings', path: 'pomodoro.enabled', default: false },
     visibilityKey: 'show_pomodoro',
-    keywords: 'timer work break interval study session focus',
+    // Not "focus" — Focus Mode owns that word, here as in the other two places it had drifted to.
+    keywords:
+      'timer work break breaks interval study session ' +
+      'procrastinate cant get started keep going time management take a rest',
     controls: [
       {
         type: 'range',

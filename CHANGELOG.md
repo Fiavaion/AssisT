@@ -12,6 +12,15 @@ For download links and full release notes see the
 
 ## [Unreleased]
 
+### Added
+
+- Search the Flat popup by what you want to do, not by what a feature is called. Typing
+  "read to me", "I keep losing my place" or "too bright" narrows the list of supports. Matching
+  is on-device and needs no AI or network: it reads each support's name, description, group and
+  keywords, tolerates a misspelling, and a match on a support that lives inside another shows the
+  one that holds it. The field searches on a pause in the typing so a screen reader is told the
+  result once, and the count is announced whenever the supports on screen change.
+
 ## [1.0.0] - 2026-09-13
 
 First stable release. Everything here has landed since 0.9.3, including the 0.10.0

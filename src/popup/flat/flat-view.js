@@ -10,8 +10,16 @@
  * controls. Nothing here reads or writes storage — the caller supplies the values and receives the
  * changes, so this file stays testable and the popup keeps owning persistence.
  *
+ * THE BAR IS BUILT ONCE. Everything below it is redrawn as often as it needs to be, but the bar is
+ * amended in place, because it holds the search field: a student typing into a field that is torn
+ * out and rebuilt between keystrokes loses focus, loses the caret and loses the next letter. Making
+ * that structural beats remembering it — `syncBar` brings the bar's wording into line, `renderList`
+ * redraws the list, and nothing redraws both.
+ *
  * Accessibility rules held here rather than left to CSS:
- *   - the count lives in a live region, so a filter press is announced, not just seen;
+ *   - the count lives in a live region, so a filter press is announced, not just seen — and the
+ *     search field points at that same line, so a keystroke's result is announced through the one
+ *     region that already exists rather than a second one competing with it;
  *   - the filter is a toggle button carrying `aria-pressed`, and its name says what pressing it
  *     will do rather than what state it is in;
  *   - group headings are real headings, and the jump strip is a labelled group of buttons;
@@ -30,6 +38,18 @@ import { renderControls, renderAction, renderedId } from '../registry/control-re
 
 /** Class prefix for everything this view builds. */
 const CSS = 'assist-flat';
+
+/**
+ * How long the field waits, in milliseconds, before it searches what has been typed.
+ *
+ * A query is only a query once the student has stopped typing. Searching every keystroke looked
+ * free and was not: a match needs EVERY word of the query, so a half-typed last word matches
+ * nothing, and "i lose my place" passed through "nothing matches" three times on its way to an
+ * answer. The list flickered, and the count line is a live region, so a screen reader was read
+ * fifteen counts for fifteen letters, most of them wrong and the true one last. Waiting for a
+ * pause in the typing says each thing once.
+ */
+const SEARCH_DEBOUNCE_MS = 250;
 
 /**
  * Both wordings the filter button ever shows. It carries both at once — see `buildBar` — so the
@@ -80,14 +100,26 @@ export function createFlatView({
 } = {}) {
   let root = null;
   let scroll = null;
+  /** The bar and the pieces of it that change wording. Built once — see the file header. */
+  let bar = null;
+  let countNode = null;
+  /** What the count line last announced, as sentence and drawn ids — see `syncBar`. */
+  let announced = null;
+  let filterNode = null;
+  let themeGroup = null;
+  let searchInput = null;
+  let clearButton = null;
+  /** The pending debounced search, if the student is still typing. */
+  let searchTimer = null;
+  let jump = null;
   /** toolId -> the row element currently on screen, so one change can be patched in place. */
   const rows = new Map();
 
   /**
-   * The bar carrying the theme choice, the filter, and the count.
+   * The bar: the search field, then the theme choice and the filter, then the count.
    *
-   * Pressing the filter rewrites two pieces of text at once — the count ("All 27 supports" becomes
-   * "Showing 4 in use — 23 hidden") and the button's own label. Sized to whatever they currently
+   * Pressing the filter rewrites two pieces of text at once — the count ("All 29 supports" becomes
+   * "Showing 4 in use — 25 hidden") and the button's own label. Sized to whatever they currently
    * say, both boxes changed width on the press, the row re-laid itself out sideways, and the
    * longer count wrapped onto a second line and pushed the list down. The student sees the bar
    * jump under the finger that just pressed it.
@@ -103,74 +135,254 @@ export function createFlatView({
    * the bar grows downward instead of squeezing anything.
    */
   function buildBar() {
-    const bar = el('div', `${CSS}__bar`);
+    const box = el('div', `${CSS}__bar`);
+
+    // First, because it is the first thing a student reaches by tab and the one control in the bar
+    // that answers "what do I need?" rather than "what am I already using?".
+    box.appendChild(buildSearch());
 
     const controls = el('div', `${CSS}__bar-controls`);
     if (theme) {
-      controls.appendChild(buildThemeControl());
+      themeGroup = buildThemeControl();
+      controls.appendChild(themeGroup);
     }
-    controls.appendChild(buildFilter());
-    bar.appendChild(controls);
+    filterNode = buildFilter();
+    controls.appendChild(filterNode);
+    box.appendChild(controls);
 
     const countBox = el('div', `${CSS}__countbox`);
-    const count = el('p', `${CSS}__count`, model.summary());
-    // Announced, not merely visible: pressing the filter changes what is on screen, and a student
-    // using a screen reader has to hear how much just disappeared. Only this node is announced —
-    // the space-holders below sit outside it and are hidden from the accessibility tree.
-    count.setAttribute('role', 'status');
-    count.setAttribute('aria-live', 'polite');
-    countBox.appendChild(count);
+    countNode = el('p', `${CSS}__count`);
+    countNode.id = renderedId('count');
+    // Announced, not merely visible: pressing the filter or typing in the search changes what is on
+    // screen, and a student using a screen reader has to hear how much just disappeared. Only this
+    // node is announced — the space-holders below sit outside it and are hidden from the tree.
+    countNode.setAttribute('role', 'status');
+    countNode.setAttribute('aria-live', 'polite');
+    countBox.appendChild(countNode);
+    box.appendChild(countBox);
 
-    model.summaryVariants().forEach(wording => {
+    return box;
+  }
+
+  /**
+   * Hold space for every wording the count can take, so changing which one shows cannot resize the
+   * bar — and keep holding the right set: the total changes if the student hides a support in
+   * Advanced Options while the popup is open.
+   *
+   * Rewritten only when the wordings actually differ, so a keystroke does not churn the bar's
+   * children for nothing.
+   */
+  function syncSizers() {
+    const box = countNode.parentNode;
+    const variants = model.summaryVariants();
+    const sizers = [...box.querySelectorAll(`.${CSS}__count-sizer`)];
+    if (
+      sizers.length === variants.length &&
+      sizers.every((node, at) => node.textContent === variants[at])
+    ) {
+      return;
+    }
+
+    sizers.forEach(node => node.remove());
+    variants.forEach(wording => {
       const sizer = el('span', `${CSS}__count-sizer`, wording);
       sizer.setAttribute('aria-hidden', 'true');
-      countBox.appendChild(sizer);
+      box.appendChild(sizer);
     });
-    bar.appendChild(countBox);
+  }
 
-    return bar;
+  /**
+   * The search field: finding a support by the problem rather than by its name.
+   *
+   * A student who needs help rarely knows what the help is called. "Read Aloud", "Dyslexia Mode" and
+   * "Reading Guide" are answers to questions phrased as "read this to me", "the words move" and "I
+   * keep losing my place", and `flat-search.js` is what bridges the two, on the device, with no model
+   * and no request.
+   *
+   * The field binds `input` directly rather than going through the shared handler: that helper
+   * listens for mousedown and calls preventDefault, which on a text field would stop it taking focus
+   * at all. The clear button beside it IS a button, and goes through the handler as every other does.
+   */
+  function buildSearch() {
+    const wrap = el('div', `${CSS}__search`);
+    wrap.setAttribute('role', 'search');
+
+    const id = renderedId('search');
+    // A real label, hidden from the eye only. The placeholder says the same words, but a placeholder
+    // is not a name: it disappears the moment the student types, and it is not reliably announced.
+    const label = el('label', 'sr-only', 'Search supports');
+    label.setAttribute('for', id);
+    wrap.appendChild(label);
+
+    searchInput = document.createElement('input');
+    searchInput.type = 'search';
+    searchInput.id = id;
+    searchInput.className = `${CSS}__search-input`;
+    // The example is the instruction. "Search supports" alone invites a product name, which is the
+    // one thing the student does not have.
+    searchInput.placeholder = 'Search supports — try “read to me”';
+    // Nothing typed here is worth remembering, and an autofill list would cover the very list the
+    // field is narrowing in a 340px popup.
+    searchInput.setAttribute('autocomplete', 'off');
+    searchInput.setAttribute('aria-describedby', renderedId('count'));
+    searchInput.value = model.query();
+
+    searchInput.addEventListener('input', () => {
+      // The clear button belongs to the field, not to the results: it has to appear with the first
+      // letter. Nothing else here is cheap or quiet enough to run per keystroke.
+      clearButton.hidden = searchInput.value === '';
+      cancelPendingSearch();
+      searchTimer = setTimeout(applyQuery, SEARCH_DEBOUNCE_MS);
+    });
+
+    searchInput.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || searchInput.value === '') {
+        // Escape closes the Chrome popup. With nothing to clear, the press belongs to the popup, and
+        // swallowing it would leave the student in a window they cannot dismiss.
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      clearSearch();
+    });
+
+    wrap.appendChild(searchInput);
+
+    clearButton = el('button', `${CSS}__search-clear`, '×');
+    clearButton.type = 'button';
+    // The glyph is decoration; this is the whole accessible name. A screen reader reading "×" says
+    // "times", which tells a student nothing.
+    clearButton.setAttribute('aria-label', 'Clear search');
+    attachAccessibleHandler(clearButton, 'Flat search clear', clearSearch, {
+      enableVisualFeedback: false,
+    });
+    wrap.appendChild(clearButton);
+
+    return wrap;
+  }
+
+  /** Drop a search the student has typed past, so it cannot land after a later one. */
+  function cancelPendingSearch() {
+    if (searchTimer !== null) {
+      clearTimeout(searchTimer);
+      searchTimer = null;
+    }
+  }
+
+  /** Search what is in the field now. The one place a typed query reaches the model. */
+  function applyQuery() {
+    searchTimer = null;
+    if (!root) {
+      return;
+    }
+    model.setQuery(searchInput.value);
+    syncBar();
+    renderList();
+  }
+
+  /** Empty the field, put the list back, and leave the student in the field ready to try again. */
+  function clearSearch() {
+    // Clearing is not typing: it is a deliberate press, and a search still waiting to run would
+    // otherwise fire a moment later and narrow the list the student just asked to see in full.
+    cancelPendingSearch();
+    searchInput.value = '';
+    model.setQuery('');
+    syncBar();
+    renderList();
+    searchInput.focus();
   }
 
   /** The filter button, carrying both of its wordings so that pressing it cannot resize it. */
   function buildFilter() {
     const filter = el('button', `${CSS}__filter`);
     filter.type = 'button';
-    filter.setAttribute('aria-pressed', String(model.isFiltering()));
-    // The name says what pressing it will do, not what state it is in — and it is the button's
-    // whole accessible name, so the wording inside is presentation.
-    filter.setAttribute('aria-label', model.filterLabel());
 
-    const shown = model.isFiltering() ? 'Show all' : 'In use only';
     const stack = el('span', `${CSS}__filter-stack`);
-    FILTER_WORDINGS.forEach(wording => {
-      const text = el('span', `${CSS}__filter-text`, wording);
-      if (wording !== shown) {
-        text.classList.add(`${CSS}__filter-text--sizer`);
-        text.setAttribute('aria-hidden', 'true');
-      }
-      stack.appendChild(text);
-    });
+    // Both wordings, always; which of them shows is `syncBar`'s business, so the state lives in one
+    // place rather than being decided once here and again on every press.
+    FILTER_WORDINGS.forEach(wording =>
+      stack.appendChild(el('span', `${CSS}__filter-text`, wording))
+    );
     filter.appendChild(stack);
 
-    // No hover scaling: the press rebuilds this button, and a replacement that arrives un-hovered
-    // would snap back to full size under a pointer that has not moved — the bar changing size on
-    // the press, which is the thing this whole arrangement exists to stop.
+    // No hover scaling: an 11px pill that grows under the pointer nudges the row it sits in, which
+    // is the thing this whole arrangement exists to stop.
     attachAccessibleHandler(
       filter,
       'Flat filter',
       () => {
         model.toggleFilter();
-        render();
+        syncBar();
+        renderList();
         // Keep the student where they were: the filter is where they just pressed.
-        const moved = root.querySelector(`.${CSS}__filter`);
-        if (moved) {
-          moved.focus();
-        }
+        filter.focus();
       },
       { enableVisualFeedback: false }
     );
 
     return filter;
+  }
+
+  /**
+   * Bring the bar's wording into line with the model, in place.
+   *
+   * In place because the bar holds the search field. Every sentence here has its space already
+   * reserved by the space-holders beside it, so none of this can change the bar's size.
+   */
+  function syncBar() {
+    // Announce when the RESULT changed, not when the sentence did. Two things are true at once here.
+    // Assigning textContent replaces the text node even when the string is identical, and a live
+    // region speaks a mutation rather than a difference, so writing unconditionally re-read a count
+    // that had not moved on every switch press. But the sentence under a query is only a number:
+    // "too bright" and "karaoke" both answer "1 support matches" while showing different supports,
+    // and guarding on the sentence alone left that student in silence. So the guard remembers what
+    // was drawn beside what was said.
+    const summary = model.summary();
+    const drawn = model
+      .visibleRows()
+      .map(row => row.tool.id)
+      .join(',');
+    if (announced !== `${summary}|${drawn}`) {
+      announced = `${summary}|${drawn}`;
+      countNode.textContent = summary;
+    }
+    syncSizers();
+    clearButton.hidden = searchInput.value === '';
+
+    // The name says what pressing it will do, not what state it is in — and it is the button's whole
+    // accessible name, so the wording inside is presentation.
+    filterNode.setAttribute('aria-pressed', String(model.isFiltering()));
+    filterNode.setAttribute('aria-label', model.filterLabel());
+    const shown = model.isFiltering() ? 'Show all' : 'In use only';
+    filterNode.querySelectorAll(`.${CSS}__filter-text`).forEach(text => {
+      const visible = text.textContent === shown;
+      text.classList.toggle(`${CSS}__filter-text--sizer`, !visible);
+      if (visible) {
+        text.removeAttribute('aria-hidden');
+      } else {
+        text.setAttribute('aria-hidden', 'true');
+      }
+    });
+
+    if (themeGroup) {
+      markTheme();
+    }
+  }
+
+  /**
+   * Mark the chosen theme option and move the radiogroup's single tab stop to it.
+   *
+   * Takes the value rather than always asking `theme.current()`, so a press marks what the student
+   * just chose without depending on `theme.set` having finished storing it.
+   *
+   * @param {string} [chosen]
+   */
+  function markTheme(chosen = theme.current()) {
+    themeGroup.querySelectorAll('[data-theme-choice]').forEach(button => {
+      const on = button.dataset.themeChoice === chosen;
+      button.setAttribute('aria-checked', String(on));
+      button.tabIndex = on ? 0 : -1;
+    });
   }
 
   /**
@@ -193,14 +405,11 @@ export function createFlatView({
     /** Adopt one option: tell the popup, move the marking, and move the single tab stop with it. */
     function choose(value) {
       theme.set(value);
-      group.querySelectorAll('[data-theme-choice]').forEach(button => {
-        const on = button.dataset.themeChoice === value;
-        button.setAttribute('aria-checked', String(on));
-        button.tabIndex = on ? 0 : -1;
-        if (on) {
-          button.focus();
-        }
-      });
+      markTheme(value);
+      const chosen = group.querySelector(`[data-theme-choice="${value}"]`);
+      if (chosen) {
+        chosen.focus();
+      }
     }
 
     theme.choices.forEach(choice => {
@@ -208,9 +417,8 @@ export function createFlatView({
       button.type = 'button';
       button.setAttribute('role', 'radio');
       button.dataset.themeChoice = choice.value;
-      const chosen = theme.current() === choice.value;
-      button.setAttribute('aria-checked', String(chosen));
-      button.tabIndex = chosen ? 0 : -1;
+      // Which one is checked, and which one carries the tab stop, is `markTheme`'s business — one
+      // function for it, so a freshly drawn group and a pressed one cannot disagree.
 
       // Accessible, not merely interactive: the shared handler listens for mousedown alone, which
       // would leave this reachable by pointer only. No hover scaling — these are 11px pills sitting
@@ -525,20 +733,39 @@ export function createFlatView({
 
     // Switched off, the row is now holding supports out of sight and has to say which.
     syncHolds(row, node);
+
+    // The count can have changed: under a query, the rows a support holds inside it only become
+    // drawable once it is switched on, and the count line is the field's own description as well as
+    // the only live region. Leaving it behind would announce a number the list contradicts.
+    syncBar();
   }
 
-  /** Draw everything. */
-  function render() {
+  /**
+   * Draw the jump strip and the list, leaving the bar exactly as it is.
+   *
+   * This is what a keystroke in the search field runs. Rebuilding the bar instead would take the
+   * input the student is typing into out of the document, dropping focus to the body and the caret
+   * with it — so the two halves of the view are drawn by two functions, and this one never touches
+   * the other's.
+   */
+  function renderList() {
     if (!root) {
       return;
     }
     rows.clear();
-    root.textContent = '';
-    root.appendChild(buildBar());
+    if (jump) {
+      jump.remove();
+      jump = null;
+    }
+    if (scroll) {
+      scroll.remove();
+      scroll = null;
+    }
 
     const groups = model.liveGroups();
     if (groups.length) {
-      root.appendChild(buildJumpStrip(groups));
+      jump = buildJumpStrip(groups);
+      root.appendChild(jump);
     }
 
     scroll = el('div', `${CSS}__scroll`);
@@ -560,6 +787,19 @@ export function createFlatView({
     root.appendChild(scroll);
   }
 
+  /** Draw everything: the bar if it is not there yet, its wording, then the list. */
+  function render() {
+    if (!root) {
+      return;
+    }
+    if (!bar) {
+      bar = buildBar();
+      root.appendChild(bar);
+    }
+    syncBar();
+    renderList();
+  }
+
   return {
     /** Patch one support's row after it has been switched, leaving the rest of the view alone. */
     syncTool,
@@ -570,19 +810,39 @@ export function createFlatView({
      */
     mount(container) {
       root = container;
+      root.textContent = '';
       root.classList.add(`${CSS}`);
+      // A fresh bar means a fresh, empty count line: nothing has been announced into it yet.
+      announced = null;
+      bar = null;
+      jump = null;
+      scroll = null;
       render();
     },
 
-    /** Redraw from the model's current state. */
+    /**
+     * Redraw from the model's current state, after a setting changed somewhere else.
+     *
+     * The bar survives it, so a student part-way through typing keeps their field, their text and
+     * their caret while the list beneath updates.
+     */
     refresh: render,
 
     /** Give the container back. */
     destroy() {
       if (root) {
+        cancelPendingSearch();
         root.textContent = '';
         root.classList.remove(`${CSS}`);
         root = null;
+        bar = null;
+        countNode = null;
+        announced = null;
+        filterNode = null;
+        themeGroup = null;
+        searchInput = null;
+        clearButton = null;
+        jump = null;
         scroll = null;
       }
     },

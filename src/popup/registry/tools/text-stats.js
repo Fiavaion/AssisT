@@ -3,8 +3,8 @@
  *
  * The one tool the popup draws outside every accordion section. Its switch sits in the
  * `.text-stats-bar` between the header and `<main>` (popup.html), so it is in no `data-section`
- * block, which is why the registry and its drift test both went twenty-seven tools without
- * noticing it existed. It carries `section: UNSECTIONED` to say that plainly rather than being
+ * block, which is why the registry and its drift test both went a whole release without noticing
+ * it existed. It carries `section: UNSECTIONED` to say that plainly rather than being
  * filed under a section it is not in.
  *
  * Transcribed from popup.html and popup.js, like every other file here: the ids are the elements
@@ -56,7 +56,9 @@ export const TEXT_STATS_TOOLS = [
     // `ui_overlay` is its own namespace — there is no `ui_visibility.show_*` key for this tool, so
     // nothing can hide its row.
     visibilityKey: null,
-    keywords: 'word count characters sentences reading time length badge statistics',
+    keywords:
+      'word count characters sentences reading time length badge statistics ' +
+      'how long is this how long will it take word limit essay length too long to read',
     controls: [
       // Both are built by popup.js when the Advanced Options modal opens, under "UI Overlay
       // Visibility", and split what the bar's switch sets together.

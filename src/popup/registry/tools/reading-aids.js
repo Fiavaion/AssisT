@@ -26,7 +26,10 @@ export const READING_AIDS_TOOLS = [
     // popup.js reads `|| false` — off unless the student has turned it on.
     state: { store: 'settings', path: 'textCustomization.enabled', default: false },
     visibilityKey: 'show_text_customization',
-    keywords: 'font spacing letter word line paragraph legible lexend dyslexia',
+    keywords:
+      'font typeface spacing letter word line paragraph legible lexend dyslexia ' +
+      'cramped squashed crowded letters too close together words too close ' +
+      'bigger text more space between the lines easier to read',
     controls: [
       {
         type: 'switch',
@@ -123,7 +126,11 @@ export const READING_AIDS_TOOLS = [
     // popup.js reads `|| false` — off unless the student has turned it on.
     state: { store: 'settings', path: 'readingGuide.enabled', default: false },
     visibilityKey: 'show_reading_guide',
-    keywords: 'line focus track mouse cursor guide ruler colour',
+    // Not "focus": this draws a ruler line, and a student typing "focus" means Focus Mode.
+    keywords:
+      'line track mouse cursor guide ruler colour ' +
+      'lose my place losing my place lost the line skip lines jump a line ' +
+      'keep my place underline the line i am reading',
     controls: [
       {
         type: 'select',
@@ -181,7 +188,9 @@ export const READING_AIDS_TOOLS = [
     // popup.js reads `|| false` — off unless the student has turned it on.
     state: { store: 'settings', path: 'readingProgress.enabled', default: false },
     visibilityKey: 'show_reading_progress',
-    keywords: 'progress bar scroll percent page position tracker',
+    keywords:
+      'progress bar scroll percent page position tracker ' +
+      'how far have i read how much is left nearly finished',
     controls: [
       {
         type: 'select',

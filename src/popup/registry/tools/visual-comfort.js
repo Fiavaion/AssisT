@@ -26,7 +26,9 @@ export const VISUAL_COMFORT_TOOLS = [
     // popup.js reads `|| false` — off until the student turns it on.
     state: { store: 'settings', path: 'focusMode.enabled', default: false },
     visibilityKey: 'show_focus_mode',
-    keywords: 'spotlight window overlay dark attention crop',
+    keywords:
+      'spotlight window overlay dark attention crop ' +
+      'cant focus concentrate distracted too much on the screen at once one line at a time',
     controls: [
       {
         type: 'range',
@@ -78,7 +80,9 @@ export const VISUAL_COMFORT_TOOLS = [
     // popup.js reads `|| false` — off until the student turns it on.
     state: { store: 'settings', path: 'screenOverlay.enabled', default: false },
     visibilityKey: 'show_screen_overlay',
-    keywords: 'tint colour filter irlen overlay eye strain sepia',
+    keywords:
+      'tint colour filter irlen overlay eye strain sepia ' +
+      'too bright glare eyes hurt tired eyes white background hurts dim the page warmer colour',
     controls: [
       {
         type: 'select',
@@ -126,7 +130,9 @@ export const VISUAL_COMFORT_TOOLS = [
     // popup.js reads `|| false` — off until the student turns it on.
     state: { store: 'settings', path: 'reducedMotion.enabled', default: false },
     visibilityKey: 'show_reduced_motion',
-    keywords: 'animation motion sensory vestibular still calm',
+    keywords:
+      'animation motion sensory vestibular still calm ' +
+      'moving things make me dizzy sick flashing spinning travel sickness stop the movement',
     controls: [
       {
         type: 'switch',
@@ -151,7 +157,9 @@ export const VISUAL_COMFORT_TOOLS = [
     // popup.js reads `|| false` — off until the student turns it on.
     state: { store: 'settings', path: 'mediaControl.enabled', default: false },
     visibilityKey: 'show_media_control',
-    keywords: 'autoplay video audio sound mute distraction',
+    keywords:
+      'autoplay video videos audio sound mute distraction ' +
+      'videos start playing by themselves stop the noise unexpected sound',
     controls: [],
     actions: [],
   },

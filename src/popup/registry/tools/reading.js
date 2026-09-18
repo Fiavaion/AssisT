@@ -27,7 +27,10 @@ export const READING_TOOLS = [
     toggleId: 'tts-enabled',
     state: { store: 'settings', path: 'tts.enabled', default: false },
     visibilityKey: null,
-    keywords: 'speech voice tts audio listen read aloud',
+    keywords:
+      'speech voice tts audio listen read aloud ' +
+      'read to me read it out loud hear it spoken narrate say the words for me ' +
+      'talking whole page eyes tired of reading',
     controls: [
       {
         type: 'select',
@@ -105,7 +108,10 @@ export const READING_TOOLS = [
     state: { store: 'settings', path: 'tts.highlightEnabled', default: true },
     visibilityKey: 'show_highlighting',
     dependsOn: 'tts',
-    keywords: 'follow track karaoke place highlight colour',
+    keywords:
+      'follow track karaoke place highlight colour ' +
+      'highlight the words as they are read see the word being spoken follow along ' +
+      'keep my place while listening',
     controls: [
       {
         type: 'select',
@@ -152,7 +158,9 @@ export const READING_TOOLS = [
     state: { store: 'settings', path: 'tts.wordByWordEnabled', default: false },
     visibilityKey: null,
     dependsOn: 'tts',
-    keywords: 'rsvp pace single word place sync',
+    keywords:
+      'rsvp pace single word place sync ' +
+      'one word at a time slow it down too many words at once',
     controls: [
       {
         type: 'radio',
@@ -197,7 +205,9 @@ export const READING_TOOLS = [
     toggleId: 'reading-mode-enabled',
     state: { store: 'settings', path: 'readingMode.enabled', default: false },
     visibilityKey: null,
-    keywords: 'declutter article clean simplify busy distraction',
+    keywords:
+      'declutter article clean simplify busy distraction ' +
+      'strip the page back just the article plain text easier to read',
     controls: [],
     actions: [{ id: 'btn-toggle-reading-mode', label: 'Toggle Reading Mode', visibilityKey: null }],
   },
@@ -212,7 +222,12 @@ export const READING_TOOLS = [
     toggleId: 'dyslexia-mode-enabled',
     state: { store: 'settings', path: 'dyslexiaMode.enabled', default: false },
     visibilityKey: 'show_dyslexia_mode',
-    keywords: 'dyslexic syllable bionic grammar font letters colour',
+    // No "font" here. Dyslexia Mode colours syllables and parts of speech; it does not change the
+    // typeface, and a student typing "font" wants Text Customization, which does.
+    keywords:
+      'dyslexic dyslexia syllable bionic grammar letters colour ' +
+      'the words move around and jump swim blur letters flip swap ' +
+      'hard to read reading is hard',
     controls: [
       // The variant is stored as three parallel booleans, not one value, so each option declares
       // the sub-keys it writes. Syllable is the default; bionic is listed last deliberately —
@@ -258,7 +273,9 @@ export const READING_TOOLS = [
     // popup.js reads `!== false` — OCR is on unless the student turns it off.
     state: { store: 'settings', path: 'ocr.enabled', default: true },
     visibilityKey: 'show_ocr',
-    keywords: 'image picture scan photo pdf handout text recognise',
+    keywords:
+      'image picture scan photo screenshot pdf handout slides whiteboard text recognise ' +
+      'text in a picture read a photo words in an image',
     controls: [
       {
         type: 'switch',
@@ -340,7 +357,9 @@ export const READING_TOOLS = [
     toggleId: 'maths-enabled',
     state: { store: 'settings', path: 'maths.enabled', default: false },
     visibilityKey: null,
-    keywords: 'equation number calculator dyscalculia sums place value',
+    keywords:
+      'equation equations number numbers calculator dyscalculia sums place value ' +
+      'adding times tables fractions percentages work out the answer',
     controls: [
       {
         type: 'switch',

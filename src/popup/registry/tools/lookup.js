@@ -37,7 +37,10 @@ export const LOOKUP_TOOLS = [
     // cannot use, so it is declared action-only and the view must not draw it a switch.
     actionOnly: true,
     visibilityKey: null, // no `toggleSection('translation-section', …)` call exists in popup.js
-    keywords: 'translate language foreign page multilingual esl deepl azure mymemory',
+    keywords:
+      'translate language foreign page multilingual esl deepl azure mymemory ' +
+      'understand another language english is not my first language ' +
+      'what does this mean in my own words',
     controls: [
       {
         type: 'select',
@@ -107,7 +110,9 @@ export const LOOKUP_TOOLS = [
     // popup.js:1835 — `this.settings.highlightMenu.enabled !== false`.
     state: { store: 'settings', path: 'highlightMenu.enabled', default: true },
     visibilityKey: 'show_highlight_menu',
-    keywords: 'select text toolbar quick actions popup menu shortcuts',
+    keywords:
+      'select text toolbar quick actions popup menu shortcuts ' +
+      'buttons when i select a word do something with the words i picked',
     controls: [
       {
         type: 'switch',

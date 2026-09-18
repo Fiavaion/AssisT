@@ -28,7 +28,9 @@ export const SCHOOL_TOOLS = [
     // popup.js reads `?.enabled !== false` — on unless the student turns it off.
     state: { store: 'settings', path: 'citation.enabled', default: true },
     visibilityKey: 'show_citations',
-    keywords: 'cite reference bibliography apa mla chicago harvard doi source library projects',
+    keywords:
+      'cite reference references referencing bibliography apa mla chicago harvard doi ' +
+      'source sources library projects plagiarism where i got it quote page numbers works cited',
     controls: [
       {
         type: 'switch',
@@ -67,7 +69,9 @@ export const SCHOOL_TOOLS = [
     // popup.js reads `?.enabled !== false` — on unless the student turns it off.
     state: { store: 'settings', path: 'mindMap.enabled', default: true },
     visibilityKey: 'show_mind_map',
-    keywords: 'mind map outline plan essay brainstorm revise notes tree branch structure',
+    keywords:
+      'mind map outline plan essay brainstorm ideas revise notes tree branch structure ' +
+      'thoughts in order where to start stuck for ideas',
     controls: [
       {
         type: 'select',
@@ -117,7 +121,9 @@ export const SCHOOL_TOOLS = [
     // popup.js reads `canvasIntegration.enabled !== false` — on unless the student turns it off.
     state: { store: 'settings', path: 'canvasIntegration.enabled', default: true },
     visibilityKey: 'show_canvas_integration',
-    keywords: 'canvas lms assignment quiz keyboard college university coursework',
+    keywords:
+      'canvas lms instructure assignment quiz keyboard college university coursework ' +
+      'read my assignment quiz questions',
     controls: [
       {
         type: 'switch',
@@ -211,7 +217,9 @@ export const SCHOOL_TOOLS = [
     // popup.js reads `moodleIntegration.enabled !== false` — on unless the student turns it off.
     state: { store: 'settings', path: 'moodleIntegration.enabled', default: true },
     visibilityKey: 'show_moodle_integration',
-    keywords: 'moodle lms assignment forum page reader college university coursework',
+    keywords:
+      'moodle lms assignment forum page reader college university coursework ' +
+      'read the discussion posts',
     controls: [
       {
         type: 'switch',
@@ -263,7 +271,9 @@ export const SCHOOL_TOOLS = [
     // popup.js reads `googleClassroomIntegration.enabled !== false` — on unless turned off.
     state: { store: 'settings', path: 'googleClassroomIntegration.enabled', default: true },
     visibilityKey: 'show_google_classroom_integration',
-    keywords: 'google classroom assignment stream classwork college university coursework',
+    keywords:
+      'google classroom assignment stream classwork college university coursework ' +
+      'read my classwork and stream posts',
     controls: [
       {
         type: 'switch',

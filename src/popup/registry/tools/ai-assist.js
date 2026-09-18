@@ -30,7 +30,9 @@ export const AI_ASSIST_TOOLS = [
     // onChanged). There is no checkbox for this tool — see the file header.
     state: { store: 'local', path: 'aiMode', default: 'off', offValue: 'off' },
     visibilityKey: null,
-    keywords: 'artificial intelligence chatgpt claude ollama gemini webllm assistant',
+    keywords:
+      'artificial intelligence chatgpt claude ollama gemini webllm assistant ' +
+      'explain this to me in simpler words summarise coursework',
     // The four mode chips (`#ai-mode-chips input[type="radio"]`, name="ai-quick-mode") select this
     // tool's own state and write it via `chrome.storage.local.set({ aiMode: newMode, ... })` on
     // `change` (popup.js ~9913-9930). They are NOT declared as `radio` controls: unlike every other

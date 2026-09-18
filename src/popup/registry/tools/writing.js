@@ -21,7 +21,9 @@ export const WRITING_TOOLS = [
     // popup.js reads `this.settings.stt.enabled || false`.
     state: { store: 'settings', path: 'stt.enabled', default: false },
     visibilityKey: 'show_stt',
-    keywords: 'voice dictation talk type speak microphone dictate',
+    keywords:
+      'voice dictation talk type speak microphone dictate ' +
+      'write for me say it instead of typing spelling is hard typing hurts my hands',
     controls: [
       {
         type: 'switch',
@@ -221,7 +223,9 @@ export const WRITING_TOOLS = [
     // popup.js reads `this.settings.annotations.enabled || false`.
     state: { store: 'settings', path: 'annotations.enabled', default: false },
     visibilityKey: 'show_annotations',
-    keywords: 'notes sticky annotate comment margin',
+    keywords:
+      'notes sticky annotate comment margin ' +
+      'jot down remember write it down note to self mark the page scribble',
     // These six are drawn by popup.js when the Advanced Options modal opens, not by popup.html —
     // see `surface`. They are declared because they are real settings a student can change; a view
     // that knew only about popup.html would show Annotations switched on with nothing under it.

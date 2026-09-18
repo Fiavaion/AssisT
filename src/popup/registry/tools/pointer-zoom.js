@@ -25,7 +25,9 @@ export const POINTER_ZOOM_TOOLS = [
     // popup.js reads `|| false` — off unless the student turns it on.
     state: { store: 'settings', path: 'customCursor.enabled', default: false },
     visibilityKey: null,
-    keywords: 'cursor pointer mouse visibility large contrast',
+    keywords:
+      'cursor pointer mouse visibility large contrast ' +
+      'cant see the pointer lost the mouse where is my cursor arrow too small',
     controls: [
       {
         type: 'range',
@@ -82,7 +84,9 @@ export const POINTER_ZOOM_TOOLS = [
     // popup.js reads `|| false` — off unless the student turns it on.
     state: { store: 'settings', path: 'magnifyingLens.enabled', default: false },
     visibilityKey: null,
-    keywords: 'magnify zoom lens loupe enlarge cursor',
+    keywords:
+      'magnify zoom lens loupe enlarge cursor ' +
+      'make things bigger on screen text too small closer look low vision',
     controls: [
       {
         type: 'range',
