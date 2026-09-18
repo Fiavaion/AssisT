@@ -6,6 +6,11 @@
  * a bullet for its notes, and a trailing ` [src](url)` for where the node came from. A lone
  * `[src](url)` line under the heading records where the whole map started.
  *
+ * A node that is ticked off writes as a task list item, `- [x] text`, which is what GitHub, Obsidian
+ * and every outliner that understands Markdown will show as a checked box. Its unticked siblings
+ * write as `- [ ]` so the list reads as one set of tasks rather than a tick loose among bullets;
+ * branches with nothing ticked in them stay plain bullets.
+ *
  * Reading is deliberately more forgiving than writing, because the file may have come from
  * somewhere else: tabs or any number of spaces per level, `-`, `*` or `+` bullets, Windows line
  * endings, an inconsistent indent step, prose between the bullets, and no heading at all.
@@ -18,6 +23,9 @@ const INDENT = '  ';
 
 /** A tab is one step of indentation, whatever the file's space convention is. */
 const indentWidth = whitespace => whitespace.replace(/\t/g, '    ').length;
+
+/** Text a reader would take for a checkbox, and which therefore needs one of its own to survive. */
+const LOOKS_LIKE_A_TASK = /^\[[ xX]\]/;
 
 /**
  * Write a map as a markdown outline.
@@ -32,13 +40,26 @@ export function toMarkdown(map) {
   }
   lines.push('');
 
+  // A tick only means something against the other things on the same list, so one done node puts a
+  // box on all of its siblings.
+  const ticked = new Set();
+  walk(map, node => {
+    if (node.done && node.parentId) {
+      ticked.add(node.parentId);
+    }
+  });
+
   walk(map, (node, depth) => {
     const pad = INDENT.repeat(depth);
     const source = node.source && node.source.url ? ` [src](${node.source.url})` : '';
     // A bullet is one line. Text that somehow arrived with a newline in it would otherwise write a
     // second, unindented line that reads back as prose between the bullets — the node's words gone.
     const text = node.text.replace(/\s+/g, ' ').trim();
-    lines.push(`${pad}- ${text}${source}`.trimEnd());
+    const box =
+      node.done || ticked.has(node.parentId) || LOOKS_LIKE_A_TASK.test(text)
+        ? `[${node.done ? 'x' : ' '}] `
+        : '';
+    lines.push(`${pad}- ${box}${text}${source}`.trimEnd());
     if (node.notes) {
       for (const noteLine of node.notes.split('\n')) {
         lines.push(`${pad}${INDENT}> ${noteLine}`.trimEnd());
@@ -72,12 +93,17 @@ function readRows(text) {
       if (stack.length === 0 || width > stack[stack.length - 1]) {
         stack.push(width);
       }
-      const withSource = bullet[2].match(/^(.*?)\s*\[src\]\(([^)]*)\)$/);
+      // A leading checkbox is the tick, not the words; anything after it is the node's own text,
+      // including a second checkbox a student actually typed.
+      const task = bullet[2].match(/^\[([ xX])\][ \t]*(.*)$/);
+      const body = task ? task[2] : bullet[2];
+      const withSource = body.match(/^(.*?)\s*\[src\]\(([^)]*)\)$/);
       rows.push({
         depth: stack.length - 1,
-        text: withSource ? withSource[1] : bullet[2].trim(),
+        text: withSource ? withSource[1] : body.trim(),
         notes: [],
         url: withSource ? withSource[2] : null,
+        done: Boolean(task) && task[1] !== ' ',
       });
       continue;
     }
@@ -141,6 +167,7 @@ export function fromMarkdown(text, options = {}) {
           ...root,
           notes: rows[0].notes.join('\n'),
           source: rows[0].url ? { url: rows[0].url, quote: '', title: '' } : null,
+          done: rows[0].done,
         },
       },
     };
@@ -159,6 +186,7 @@ export function fromMarkdown(text, options = {}) {
         text: row.text,
         notes: row.notes.join('\n'),
         source: row.url ? { url: row.url, quote: '', title: '' } : null,
+        done: row.done,
       }),
     });
     parents[depth] = nodeId;

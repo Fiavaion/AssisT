@@ -1,6 +1,6 @@
 import { fromMarkdown, toMarkdown } from '../../../../../../src/features/mindMap/core/serialisers/markdown.js';
 import { validateMap } from '../../../../../../src/features/mindMap/core/map-model.js';
-import { walk } from '../../../../../../src/features/mindMap/core/map-ops.js';
+import { setDone, walk } from '../../../../../../src/features/mindMap/core/map-ops.js';
 import { buildMap, idSource, randomMap, sampleMap } from '../fixtures.js';
 
 /** The shape a lossless markdown round-trip must preserve: text, notes, structure, source URL. */
@@ -157,5 +157,80 @@ describe('markdown round trip', () => {
     const map = randomMap(21, { nodes: 12 });
     const once = toMarkdown(roundTrip(map));
     expect(toMarkdown(roundTrip(fromMarkdown(once, { ids: idSource('s') })))).toBe(once);
+  });
+});
+
+describe('markdown task lists', () => {
+  const done = (map, text) =>
+    setDone(map, { id: Object.keys(map.nodes).find(id => map.nodes[id].text === text), done: true });
+
+  const doneRows = map => {
+    const out = [];
+    walk(map, node => out.push([node.text, node.done]));
+    return out;
+  };
+
+  it('writes a done node as a ticked task list item', () => {
+    const map = done(buildMap({ text: 'Root', children: [{ text: 'Write it' }] }), 'Write it');
+    expect(toMarkdown(map)).toContain('  - [x] Write it\n');
+  });
+
+  it('writes the undone siblings of a done node as empty boxes, so the list is consistent', () => {
+    const map = done(
+      buildMap({ text: 'Root', children: [{ text: 'One' }, { text: 'Two' }, { text: 'Three' }] }),
+      'Two'
+    );
+    const text = toMarkdown(map);
+    expect(text).toContain('  - [ ] One\n');
+    expect(text).toContain('  - [x] Two\n');
+    expect(text).toContain('  - [ ] Three\n');
+    expect(text).toContain('- Root\n');
+  });
+
+  it('leaves a subtree with no done node as plain bullets', () => {
+    expect(toMarkdown(sampleMap())).not.toContain('[ ]');
+  });
+
+  it('does not put a box on a cousin of a done node', () => {
+    const map = done(
+      buildMap({
+        text: 'Root',
+        children: [
+          { text: 'Alpha', children: [{ text: 'Ticked' }] },
+          { text: 'Beta', children: [{ text: 'Untouched' }] }
+        ]
+      }),
+      'Ticked'
+    );
+    expect(toMarkdown(map)).toContain('    - Untouched\n');
+  });
+
+  it('reads a tick, an upper case tick and an empty box back', () => {
+    const map = fromMarkdown('# T\n\n- Root\n  - [x] one\n  - [X] two\n  - [ ] three\n', {
+      ids: idSource()
+    });
+    expect(doneRows(map)).toEqual([
+      ['Root', false],
+      ['one', true],
+      ['two', true],
+      ['three', false]
+    ]);
+  });
+
+  it('keeps a node whose text is literally a checkbox out of the ticks', () => {
+    const map = buildMap({ text: 'Root', children: [{ text: '[x] not a task' }] });
+    const back = fromMarkdown(toMarkdown(map), { ids: idSource('r') });
+    expect(doneRows(back)).toEqual([
+      ['Root', false],
+      ['[x] not a task', false]
+    ]);
+  });
+
+  it('round trips the done tick', () => {
+    const map = done(
+      buildMap({ text: 'Root', children: [{ text: 'One' }, { text: 'Two' }] }),
+      'One'
+    );
+    expect(doneRows(roundTrip(map))).toEqual(doneRows(map));
   });
 });

@@ -44,10 +44,13 @@ describe('mind map core', () => {
       'map-model.js',
       'map-ops.js',
       'palette.js',
+      'serialisers/freemind.js',
       'serialisers/json.js',
       'serialisers/markdown.js',
       'serialisers/opml.js',
+      'serialisers/outline-text.js',
       'serialisers/svg.js',
+      'serialisers/xmind.js',
       'templates.js'
     ]);
   });
