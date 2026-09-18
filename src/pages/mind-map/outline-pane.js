@@ -69,9 +69,11 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
   let focusedId = history.current().rootId;
 
   /**
-   * `{ id, original, caret, created, from }` while a node's text is being typed, otherwise null.
-   * `created` marks a node this edit brought into being, and `from` is the row the student was on
-   * when they asked for it — where they go back to if they change their mind.
+   * `{ id, original, caret, created, from, mark }` while a node's text is being typed, otherwise
+   * null. `created` marks a node this edit brought into being, `from` is the row the student was on
+   * when they asked for it — where they go back to if they change their mind — and `mark` is the
+   * history as it stood before the node existed, for as long as nothing but this edit has been
+   * written on top of it.
    */
   let editing = null;
 
@@ -80,6 +82,9 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
 
   /** True while this pane is writing text, so its own history change does not restart the input. */
   let suppressRender = false;
+
+  /** True while this pane moves the node under edit, so the move is not taken for another pane's. */
+  let ownStep = false;
 
   /** Row handlers, torn down and rebuilt with the rows they belong to. */
   let rowCleanups = [];
@@ -242,7 +247,9 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     // An edit survives a rebuild, but only while the row it belongs to is still on screen. The
     // node can go two ways: deleted, or hidden because an ancestor collapsed over it (from the
     // canvas, the inspector or an undo). Either way there is no row left to put the input in.
+    let orphaned = null;
     if (editing && !visibleOrder(map).includes(editing.id)) {
+      orphaned = editing;
       editing = null;
     }
     if (!map.nodes[focusedId] || !visibleOrder(map).includes(focusedId)) {
@@ -269,6 +276,31 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       rowFor(focusedId)?.focus();
     }
     rendering = false;
+
+    if (orphaned) {
+      settleOrphaned(orphaned);
+    }
+  }
+
+  /**
+   * An edit whose row was taken away never reached `leaveEdit`, so the rule that exit enforces is
+   * enforced here: a node hidden under a collapsed branch with no name is one the student will
+   * meet again as a blank box. Nothing can be rewound — somebody else's step is what hid the row —
+   * so a blank new node goes as an ordinary removal.
+   *
+   * @param {Object} edit - the `editing` record of the edit that lost its row.
+   */
+  function settleOrphaned(edit) {
+    if (!isBlank(edit.id)) {
+      return;
+    }
+    if (edit.created) {
+      history.apply('removeNode', { id: edit.id });
+      announce('New node discarded');
+    } else if (edit.original.trim() !== '') {
+      history.apply('setText', { id: edit.id, text: edit.original });
+      announce(`A node needs a name. Kept '${edit.original}'.`);
+    }
   }
 
   /** Update the tab stop and the selected flag without rebuilding the tree. */
@@ -320,67 +352,76 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     render();
   }
 
-  /** @returns {boolean} true when the edit is on a node it created that still has no name. */
-  function isUnnamedNew() {
-    if (!editing || !editing.created) {
-      return false;
-    }
-    const node = history.current().nodes[editing.id];
+  /** @param {string} id @returns {boolean} true when the node is on the map and has no name. */
+  function isBlank(id) {
+    const node = history.current().nodes[id];
     return Boolean(node) && node.text.trim() === '';
   }
 
   /**
    * Throw away a node this edit created, along with the step that created it.
    *
-   * Stepping back through the history rather than applying `removeNode` is the point: a removal
-   * would be an undo step of its own, and the first Ctrl+Z after it would put the empty node the
-   * student had just discarded straight back on the map. Everything between the creation and now
-   * is this node's own typing, so walking back to before it costs nothing else.
+   * Rewinding the history rather than applying `removeNode` is the point: a removal would be an
+   * undo step of its own, and the first Ctrl+Z after it would put the empty node the student had
+   * just discarded straight back on the map — and walking back with `undo` would leave it one
+   * Ctrl+Y away instead. The rewind forgets the creation and the typing on top of it altogether.
+   *
+   * That is only honest while the creation is still on the stack with nothing but this node's own
+   * typing above it. Once it is not — the stack is finite, and another pane may have written to
+   * the map meanwhile — the node goes the ordinary way, as a removal the student can undo.
+   *
+   * @param {string} message - what to say; each way out of the editor has its own reason.
    */
-  function discardNew() {
-    const { id, from } = editing;
+  function discardNew(message) {
+    const { id, from, mark } = editing;
     editing = null;
-    const map = history.current();
-    focusedId = map.nodes[from] ? from : map.rootId;
 
     suppressRender = true;
     try {
-      while (history.current().nodes[id] && history.canUndo()) {
-        history.undo();
+      if (!mark || !history.rewindTo(mark, { name: 'discardNew' })) {
+        history.apply('removeNode', { id });
       }
     } finally {
       suppressRender = false;
     }
 
+    const map = history.current();
+    focusedId = map.nodes[from] ? from : map.rootId;
     render();
     selectFocused(focusedId);
-    announce('New node discarded');
+    announce(message);
   }
 
   /**
-   * Leave the edit for something else on the page: a press on another row, or the keyboard going
-   * anywhere at all. What was typed is kept — except on a node this edit created and the student
-   * never named, which has no reason to stay on the map.
+   * Leave the edit, by whatever route. What was typed is kept — unless it is nothing. A node this
+   * edit created and the student never named has no reason to stay on the map, and a node that
+   * had a name gets it back. Every way out of the editor comes through here, so there is no key
+   * that leaves a blank node behind.
+   *
+   * @param {string} [discarded] - what to say if a new node is thrown away.
+   * @returns {boolean} true when what was typed was kept.
    */
-  function leaveEdit() {
-    if (isUnnamedNew()) {
-      discardNew();
-      return;
+  function leaveEdit(discarded = 'New node discarded') {
+    if (isBlank(editing.id)) {
+      if (editing.created) {
+        discardNew(discarded);
+        return false;
+      }
+      // A node that was nameless before this edit (an imported one can be) has nothing to go back
+      // to, and is no worse for having been opened.
+      if (editing.original.trim() !== '') {
+        const { original } = editing;
+        revertEdit();
+        announce(`A node needs a name. Kept '${original}'.`);
+        return false;
+      }
     }
     commitEdit();
+    return true;
   }
 
-  /** Finish the edit, putting the text back as it was. */
-  function cancelEdit() {
-    if (!editing) {
-      return;
-    }
-    // A node this edit made has nothing to go back to: putting its text back as it was leaves the
-    // empty node the student pressed Escape to be rid of.
-    if (editing.created) {
-      discardNew();
-      return;
-    }
+  /** Close the editor with the node's text as it was when the edit began. */
+  function revertEdit() {
     const { id, original } = editing;
     editing = null;
     focusedId = id;
@@ -389,6 +430,24 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       applyText(id, original);
     }
     render();
+  }
+
+  /** Escape: put the text back as it was, where there is a "was" to go back to. */
+  function cancelEdit() {
+    if (!editing) {
+      return;
+    }
+    // A node this edit made has no earlier text: putting back the empty string would leave the
+    // blank node Escape was pressed to be rid of, and deleting a node the student has just named
+    // would be worse. So it goes if it is still blank, and stays, as typed, if it is not.
+    if (editing.created) {
+      const { id } = editing;
+      if (leaveEdit()) {
+        announce(`Kept '${history.current().nodes[id].text}'. Press Delete to remove it.`);
+      }
+      return;
+    }
+    revertEdit();
   }
 
   /**
@@ -437,15 +496,18 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
 
   /** @param {string} id */
   function newSibling(id) {
-    const map = history.current();
+    // The centre has no siblings (ADR 0001: one root), so Enter on it adds inside it — and
+    // `newChild` is what opens a shut branch first, so that the new node has a row to be named in.
+    if (id === history.current().rootId) {
+      newChild(id);
+      return;
+    }
+    const mark = history.mark();
     const id_ = makeId();
     focusedId = id_;
-    editing = { id: id_, original: '', caret: 0, created: true, from: id };
-    if (id === map.rootId) {
-      history.apply('addChild', { parentId: id, node: { id: id_, text: '' } });
-    } else {
-      history.apply('addSibling', { siblingId: id, node: { id: id_, text: '' } });
-    }
+    editing = { id: id_, original: '', caret: 0, created: true, from: id, mark: null };
+    history.apply('addSibling', { siblingId: id, node: { id: id_, text: '' } });
+    editing.mark = mark;
     selectFocused(id_);
     announce('New node. Type to name it.');
   }
@@ -453,13 +515,16 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
   /** @param {string} id */
   function newChild(id) {
     const map = history.current();
+    // Taken before the branch is opened: a discarded child leaves its parent shut, as it was found.
+    const mark = history.mark();
     if (map.nodes[id].collapsed) {
       history.apply('toggleCollapsed', { id });
     }
     const id_ = makeId();
     focusedId = id_;
-    editing = { id: id_, original: '', caret: 0, created: true, from: id };
+    editing = { id: id_, original: '', caret: 0, created: true, from: id, mark: null };
     history.apply('addChild', { parentId: id, node: { id: id_, text: '' } });
+    editing.mark = mark;
     selectFocused(id_);
     announce(`New node inside '${map.nodes[id].text}'. Type to name it.`);
   }
@@ -495,16 +560,27 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       return;
     }
     const node = before.nodes[id];
-    const after = history.apply(outwards ? 'outdent' : 'indent', { id });
+    // Tab works inside the editor too, where the node may not have a name to be called by yet.
+    const blankName = editing && editing.created ? 'the new node' : 'this node';
+    const name = node.text.trim() === '' ? blankName : `'${node.text}'`;
+    // Indenting under a shut branch would take the row out of sight — and the editor with it, if
+    // the node is being written — so the branch opens with the move, as one step.
+    const siblings = before.nodes[node.parentId].children;
+    const above = before.nodes[siblings[siblings.indexOf(id) - 1]];
+    const steps = [{ op: outwards ? 'outdent' : 'indent', args: { id } }];
+    if (!outwards && above && above.collapsed) {
+      steps.push({ op: 'toggleCollapsed', args: { id: above.id } });
+    }
+    const after = history.applyBatch(steps, { name: steps[0].op });
     if (after === before) {
-      announce(
-        outwards
-          ? `'${node.text}' is already at the top level.`
-          : `'${node.text}' is the first node here, so there is nothing to move it under.`
-      );
+      const reason = outwards
+        ? 'is already at the top level.'
+        : 'is the first node here, so there is nothing to move it under.';
+      // A sentence starts with a capital, whatever it starts with.
+      announce(`${name.charAt(0).toUpperCase()}${name.slice(1)} ${reason}`);
       return;
     }
-    announce(`Moved '${node.text}' under '${after.nodes[after.nodes[id].parentId].text}'`);
+    announce(`Moved ${name} under '${after.nodes[after.nodes[id].parentId].text}'`);
   }
 
   /** @param {string} id @param {number} delta */
@@ -556,8 +632,10 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     if (event.key === 'Enter') {
       event.preventDefault();
       const id = editing.id;
-      commitEdit();
-      if (!event.ctrlKey && !event.metaKey) {
+      // A blank node is not followed by another: a held Enter would otherwise fill the map, and
+      // every export of it, with empty boxes.
+      const kept = leaveEdit('New node discarded. Type a name before adding another node.');
+      if (kept && !event.ctrlKey && !event.metaKey) {
         newSibling(id);
       }
       return;
@@ -568,10 +646,15 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       return;
     }
     if (event.key === 'Tab') {
+      // Enter, Tab, then type: the node moves and the student carries on writing it. The rebuild
+      // the move causes carries the input, its text and its caret across, as any rebuild does.
       event.preventDefault();
-      const id = editing.id;
-      commitEdit();
-      reparent(id, event.shiftKey);
+      ownStep = true;
+      try {
+        reparent(editing.id, event.shiftKey);
+      } finally {
+        ownStep = false;
+      }
     }
   }
 
@@ -728,9 +811,15 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
   tree.addEventListener('focusout', onFocusOut);
 
   const unsubscribeHistory = history.subscribe(() => {
-    if (!suppressRender) {
-      render();
+    if (suppressRender) {
+      return;
     }
+    // Somebody else's step now sits on top of the node being named, so rewinding to before the
+    // node would take their work with it. This pane moving the node itself is part of the edit.
+    if (editing && !ownStep) {
+      editing.mark = null;
+    }
+    render();
   });
 
   const unsubscribeSelection = selection.subscribe((id, meta) => {

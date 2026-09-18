@@ -640,8 +640,12 @@ async function openEditor(mapId, { fromPage }) {
   /** Layout is a preference, so it is stored the moment it changes. */
   layoutSelect.addEventListener('change', async () => {
     layoutMode = layoutSelect.value === 'tree' ? 'tree' : 'map';
-    await applySettingWrites([{ path: 'mindMap.layout', value: layoutMode }]);
+    // The picture first, and before the write is awaited: the student is looking at the map, and
+    // a preference that could not be stored is no reason to leave it as it was. The mode is not
+    // part of the map, so no history change tells the canvas: it has to be asked.
+    editor.panes.canvas.redraw();
     editor.panes.canvas.fitToView();
+    await applySettingWrites([{ path: 'mindMap.layout', value: layoutMode }]);
     announce(
       layoutMode === 'tree' ? 'Layout: tree, left to right' : 'Layout: map, branches both ways'
     );
@@ -692,7 +696,7 @@ function toolbarReasons() {
  * `aria-disabled` rather than `disabled`: a disabled button is out of the tab order, so a student
  * driving the toolbar from the keyboard never reaches the control that is refusing them and is
  * never told why. Every reason is written into the span the button describes itself by, which is
- * also where `runToolbarCommand` reads it back from — one sentence, in one place.
+ * also where `wireToolbarCommand` reads it back from — one sentence, in one place.
  */
 function refreshToolbar() {
   for (const [id, reason] of Object.entries(toolbarReasons())) {
@@ -704,6 +708,9 @@ function refreshToolbar() {
 /**
  * Wire one toolbar command. A press it cannot answer says why and does nothing else.
  *
+ * The span the button is described by is visually hidden, so it tells a screen reader why and tells
+ * a student looking at the button nothing. The refusal is a toast for that reason: seen, and said.
+ *
  * @param {string} id - the button's element id.
  * @param {string} label - for the shared handler's logging.
  * @param {() => void} run
@@ -712,7 +719,7 @@ function wireToolbarCommand(id, label, run) {
   attachAccessibleHandler(el(id), label, () => {
     const reason = el(`${id}-why`).textContent;
     if (reason) {
-      announce(reason);
+      showToast(reason);
       return;
     }
     run();
@@ -952,8 +959,8 @@ function wirePage() {
       event.preventDefault();
       if (!editor) {
         // The library has nothing to write. Taking the key and then doing nothing looks exactly
-        // like a save that failed, so it says what it did instead.
-        announce('Your maps save themselves. There is nothing to save here.');
+        // like a save that failed, so it says what it did instead — on screen as well as aloud.
+        showToast('Your maps save themselves. There is nothing to save here.');
         return;
       }
       saveNow();
@@ -1059,9 +1066,11 @@ function wireEditor() {
  * arrow keys to move along it. Without it a student had eleven stops to Tab past before reaching
  * the map, and the promise the role makes to a screen reader was not kept.
  *
- * The layout select is one of those stops. Arrow keys move off it rather than changing its value,
- * which is the toolbar's contract and how every toolbar with a chooser in it behaves; the two
- * layouts are still chosen with Enter, Alt+Down, or by typing the first letter of the option.
+ * The layout select is one of those stops, and the one control here with a use of its own for the
+ * arrow keys: on a closed select Left and Right change the value just as Up and Down do. A key the
+ * contained control consumes is not the toolbar's to take (APG), so all four arrows are the
+ * select's while it has focus. It is reached with the arrow keys of the controls either side of
+ * it, and left with Home, End or Tab.
  *
  * @returns {{destroy: () => void}}
  */
@@ -1069,22 +1078,28 @@ function wireToolbar() {
   const toolbar = editorHost.querySelector('[role="toolbar"]');
   const CONTROLS = 'button, select';
 
-  /** The controls on the strip as it stands: read aloud mounts its own into a slot here. */
+  /** Every control on the strip as it stands: read aloud mounts its own into a slot here. */
+  const everyControl = () => [...toolbar.querySelectorAll(CONTROLS)];
+
   // A control nobody can focus must not hold the strip's only tab stop: read aloud's Stop button
   // is `disabled` while nothing is being read, and the arrow keys would stop dead on it. The
   // toolbar's own commands say `aria-disabled` instead, precisely so they stay reachable.
   const controls = () =>
-    [...toolbar.querySelectorAll(CONTROLS)].filter(
-      control => !control.disabled && !control.closest('[hidden]')
-    );
+    everyControl().filter(control => !control.disabled && !control.closest('[hidden]'));
 
   /** The control the strip offers Tab, so it can be restated when the strip changes under it. */
   let stop = null;
 
-  /** @param {HTMLElement} next - the one control the strip offers Tab. */
+  /**
+   * Every control but one is taken out of the tab order — the ones that cannot be focused now
+   * included. A disabled button left at the browser's own 0 comes back as a second way into the
+   * strip the moment it is enabled, before anything here has had a chance to notice.
+   *
+   * @param {HTMLElement} next - the one control the strip offers Tab.
+   */
   function setStop(next) {
     stop = next || null;
-    for (const control of controls()) {
+    for (const control of everyControl()) {
       control.tabIndex = control === stop ? 0 : -1;
     }
   }
@@ -1094,13 +1109,12 @@ function wireToolbar() {
    *
    * Read aloud's Stop button disables itself the moment the voice finishes, and the toolbar's own
    * commands come and go with the panels. A tab stop left on a control nobody can focus is a
-   * toolbar Tab walks straight past — a strip of commands with no way in at all (SC 2.1.1).
+   * toolbar Tab walks straight past — a strip of commands with no way in at all (SC 2.1.1). A
+   * control that has only just arrived is restated too: it arrives at the browser's 0.
    */
   const restate = () => {
     const all = controls();
-    if (all.length > 0 && !all.includes(stop)) {
-      setStop(all[0]);
-    }
+    setStop(all.includes(stop) ? stop : all[0]);
   };
   // `tabindex` is not watched, so setStop cannot set this off again.
   const watcher = new MutationObserver(restate);
@@ -1131,7 +1145,8 @@ function wireToolbar() {
       End: () => all[all.length - 1],
     };
     const step = steps[event.key];
-    if (!step) {
+    const consumedByControl = event.target.matches('select') && event.key.startsWith('Arrow');
+    if (!step || consumedByControl) {
       return;
     }
     event.preventDefault();
@@ -1163,7 +1178,9 @@ function wireToolbar() {
  * cover the canvas or its zoom cluster: they are columns of the grid, not panels floating over it.
  *
  * Below 900px they are sheets over the canvas instead, one at a time, because two columns and a
- * canvas do not fit in 320px and the canvas must keep the viewport.
+ * canvas do not fit in 320px and the canvas must keep the viewport. A sheet does not resize the
+ * canvas, so the canvas cannot see it arrive: `sync` tells it what is covered, and the canvas moves
+ * the node the student was working on out from under it.
  *
  * @returns {{
  *   showTab: (name: string, options?: Object) => void,
@@ -1243,6 +1260,10 @@ function wireDock() {
     if (outlineRegion.hidden) {
       rescueFocus(outlineRegion, outlineToggle);
     }
+    // Read after the sheet is shown, so the box is the one it has now. As a column it covers
+    // nothing: the canvas is narrower instead, and watches its own size for that.
+    const sheet = !narrow.matches ? null : dockOpen ? dock : outlineOpen ? outlineRegion : null;
+    editor.panes.canvas.setCovered(sheet ? sheet.getBoundingClientRect() : null);
   }
 
   /**
@@ -1382,13 +1403,16 @@ function wireDock() {
   dock.addEventListener('keydown', onDockKeydown);
   cleanups.push(() => dock.removeEventListener('keydown', onDockKeydown));
 
-  /** Coming down to sheet width with both docks open would bury the canvas under both of them. */
+  /**
+   * Coming down to sheet width with both docks open would bury the canvas under both of them. In
+   * either direction a dock has just changed between a column and a sheet, which `sync` restates.
+   */
   const onNarrowChange = () => {
     if (narrow.matches && outlineOpen && dockOpen) {
       cancelAiIfLeaving(current, false);
       dockOpen = false;
-      sync();
     }
+    sync();
   };
   if (typeof narrow.addEventListener === 'function') {
     narrow.addEventListener('change', onNarrowChange);
@@ -1396,7 +1420,6 @@ function wireDock() {
   }
 
   onNarrowChange();
-  sync();
 
   return {
     showTab,

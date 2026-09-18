@@ -3,10 +3,15 @@
  *
  * ADR 0001 makes this a *rendering* of the model, not a second state. Every gesture here ends in a
  * `history.apply(...)` that the outline pane sees on the same subscription, and the picture is
- * rebuilt from `layoutMap` after a change — there are no node positions to keep in step, because
- * the layout is a pure function of the tree. The one exception is a rename that leaves the node's
- * measured box the same size: nothing can have moved, so only that label is rewritten, and the
- * group a drag is holding survives the keystroke (see `patchLabel`).
+ * brought up to date from `layoutMap` after a change — there are no node positions to keep in step,
+ * because the layout is a pure function of the tree.
+ *
+ * Up to date, not rebuilt. What is on screen for a node — its group, its connector, its collapse
+ * button — is kept for as long as the node is on screen, and moved to wherever the new layout puts
+ * it (see `render`). Typing a name in the outline is a change per keystroke, and most keystrokes
+ * change the size of a box and so the position of everything round it; answering each with a new
+ * picture meant re-creating every element and re-binding every handler several times a second.
+ * There is one path, so there is no second picture for it to disagree with.
  *
  * Two decisions are worth stating, because both look like extra work until you try the alternative:
  *
@@ -30,6 +35,8 @@ import { nodeCount, subtreeIds } from '../../features/mindMap/core/map-ops.js';
 import { colourOf } from '../../features/mindMap/core/palette.js';
 import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/event-handlers.js';
 
+import { centreOn, fitInto, isClearOf, uncoveredRegion } from './view-geometry.js';
+
 import './canvas-pane.css';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -46,6 +53,9 @@ const FIT_PADDING = 32;
 
 /** How close a node may sit to the edge before "follow the selection" pans to it. */
 const EDGE_MARGIN = 24;
+
+/** The narrowest strip beside a sheet worth moving a node into: room for a box and its margins. */
+const MIN_FREE = 120;
 
 /** WCAG 2.2 SC 2.5.8: a pointer target is never smaller than 24 by 24 CSS pixels. The collapse
  *  toggles sit on top of a picture that scales, so their size has a floor the zoom cannot cross. */
@@ -82,17 +92,13 @@ function svgEl(name, attributes = {}) {
 /**
  * The topmost laid-out node whose box contains a point, in layout coordinates.
  *
- * Exported because it is the whole of the drop decision that can be graded without a browser:
- * jsdom has no SVG geometry, so the pointer half of a drag is verified by reading, and this half
- * is verified by tests.
- *
  * @param {Array<{id: string, x: number, y: number, w: number, h: number}>} nodes - laid-out boxes.
  * @param {number} x
  * @param {number} y
  * @param {string} [excludeId] - the node being dragged, which can never be its own drop target.
  * @returns {string|null} the node id under the point, or null.
  */
-export function nodeAtPoint(nodes, x, y, excludeId) {
+function nodeAtPoint(nodes, x, y, excludeId) {
   // Later boxes are painted over earlier ones, so the last match is the one the student sees.
   for (let at = nodes.length - 1; at >= 0; at -= 1) {
     const node = nodes[at];
@@ -114,15 +120,14 @@ export function nodeAtPoint(nodes, x, y, excludeId) {
  *
  * A drop onto a shut branch is two operations — move it, then open the branch so the student can
  * see where it went — but it is ONE thing the student did with one gesture, so it has to cost one
- * Ctrl+Z. `applyBatch` records the pair as a single entry; this function is the pair itself, kept
- * separate because jsdom has no SVG geometry and so the drag can only be graded by its decisions.
+ * Ctrl+Z. `applyBatch` records the pair as a single entry; this function is the pair itself.
  *
  * @param {Object} map
  * @param {string} id - the node being dragged.
  * @param {string} targetId - the node it was dropped on; `canDropOn` has already allowed it.
  * @returns {Array<{op: string, args: Object}>} steps for `history.applyBatch`.
  */
-export function dropSteps(map, id, targetId) {
+function dropSteps(map, id, targetId) {
   const target = map.nodes[targetId];
   const steps = [
     { op: 'moveNode', args: { id, newParentId: targetId, index: target.children.length } },
@@ -146,7 +151,7 @@ export function dropSteps(map, id, targetId) {
  * @param {string|null} targetId
  * @returns {boolean}
  */
-export function canDropOn(map, id, targetId) {
+function canDropOn(map, id, targetId) {
   if (!targetId || targetId === id || !map.nodes[id] || !map.nodes[targetId]) {
     return false;
   }
@@ -167,6 +172,8 @@ const hiddenPhrase = count => (count === 1 ? '1 hidden node' : `${count} hidden 
  * @param {() => ('map'|'tree')} [options.getLayoutMode]
  * @param {boolean} [options.reducedMotion] - defaults to the operating system preference.
  * @returns {{destroy: () => void, fitToView: () => void, zoomTo: (id: string) => void,
+ *   redraw: () => void,
+ *   setCovered: (rect: {left: number, top: number, width: number, height: number}|null) => void,
  *   getSvgElement: () => SVGSVGElement}}
  */
 export function mountCanvasPane(host, options = {}) {
@@ -231,15 +238,20 @@ export function mountCanvasPane(host, options = {}) {
   root.append(svg, overlay, zoomCluster);
   host.replaceChildren(root);
 
-  /** Cleanups for handlers on elements this render created; cleared before the next render. */
-  let nodeCleanups = [];
   /** Overlay children and the layout box each one tracks, so a zoom can reposition them. */
   let overlayItems = [];
-  /** The `<g>` for each laid-out node, so drag and selection can restyle without a re-render. */
-  let nodeElements = new Map();
+  /**
+   * What is on screen for each laid-out node, by node id: `{ group, cleanups, drawnFrom, toggle }`.
+   * An entry lives exactly as long as its node is in the layout; `render` moves it, never remakes
+   * it. `toggle` is `{ item, cleanup }` while the node has children to collapse, otherwise null.
+   */
+  const nodeEntries = new Map();
+  /** The connector into each node, by that node's id, and the parts of each cross-link by its id. */
+  let edgeElements = new Map();
+  let linkElements = new Map();
   let layout = null;
-  /** The map the picture on screen was drawn from, so a rename can be told from everything else. */
-  let drawn = null;
+  /** The sheet lying over part of the view, in this pane's own coordinates; null when none is. */
+  let covered = null;
   let transform = zoomIdentity;
   let motionTimer = 0;
   let resizeTimer = 0;
@@ -305,6 +317,24 @@ export function mountCanvasPane(host, options = {}) {
   }
 
   /**
+   * Put a parent's children into the given order, moving only the ones that are out of place and
+   * dropping whatever is not on the list.
+   *
+   * Only the ones out of place, because moving an element takes it out of the document for an
+   * instant, and a button that leaves the document loses the keyboard focus it was holding.
+   */
+  function arrange(parent, elements) {
+    elements.forEach((element, at) => {
+      if (parent.children[at] !== element) {
+        parent.insertBefore(element, parent.children[at] || null);
+      }
+    });
+    while (parent.children.length > elements.length) {
+      parent.lastElementChild.remove();
+    }
+  }
+
+  /**
    * Move the view. Programmatic moves ease over 150 ms unless the student asked for less motion;
    * an interactive pan never gets the class, so it tracks the pointer exactly.
    */
@@ -323,6 +353,9 @@ export function mountCanvasPane(host, options = {}) {
 
   const boxOf = id => (layout ? layout.nodes.find(node => node.id === id) : undefined);
 
+  /** The part of the view a student can actually see: all of it, unless a sheet lies over some. */
+  const freeRegion = () => uncoveredRegion({ w: viewWidth(), h: viewHeight() }, covered, MIN_FREE);
+
   /**
    * Put a node in the middle of the view at the current scale.
    *
@@ -338,15 +371,8 @@ export function mountCanvasPane(host, options = {}) {
       return;
     }
     const k = transform.k;
-    applyTransform(
-      zoomIdentity
-        .translate(
-          viewWidth() / 2 - k * (box.x + box.w / 2),
-          viewHeight() / 2 - k * (box.y + box.h / 2)
-        )
-        .scale(k),
-      animate
-    );
+    const move = centreOn(freeRegion(), { x: box.x + box.w / 2, y: box.y + box.h / 2 }, k);
+    applyTransform(zoomIdentity.translate(move.x, move.y).scale(k), animate);
   }
 
   /** Pan only when the node is not already comfortably on screen — an arrow key should not lurch. */
@@ -355,16 +381,13 @@ export function mountCanvasPane(host, options = {}) {
     if (!box) {
       return;
     }
-    const left = transform.applyX(box.x);
-    const top = transform.applyY(box.y);
-    const right = transform.applyX(box.x + box.w);
-    const bottom = transform.applyY(box.y + box.h);
-    const onScreen =
-      left >= EDGE_MARGIN &&
-      top >= EDGE_MARGIN &&
-      right <= viewWidth() - EDGE_MARGIN &&
-      bottom <= viewHeight() - EDGE_MARGIN;
-    if (!onScreen) {
+    const onScreen = {
+      left: transform.applyX(box.x),
+      top: transform.applyY(box.y),
+      right: transform.applyX(box.x + box.w),
+      bottom: transform.applyY(box.y + box.h),
+    };
+    if (!isClearOf(onScreen, freeRegion(), EDGE_MARGIN)) {
       zoomTo(id, animate);
     }
   }
@@ -377,20 +400,44 @@ export function mountCanvasPane(host, options = {}) {
     if (!layout || layout.nodes.length === 0) {
       return;
     }
-    const { bounds } = layout;
-    const width = bounds.maxX - bounds.minX + FIT_PADDING * 2;
-    const height = bounds.maxY - bounds.minY + FIT_PADDING * 2;
-    // Never magnify past life size: a two-node map blown up to 3x is disorienting, not helpful.
-    const k = clamp(Math.min(viewWidth() / width, viewHeight() / height, 1), MIN_SCALE, MAX_SCALE);
-    applyTransform(
-      zoomIdentity
-        .translate(
-          viewWidth() / 2 - (k * (bounds.minX + bounds.maxX)) / 2,
-          viewHeight() / 2 - (k * (bounds.minY + bounds.maxY)) / 2
-        )
-        .scale(k),
-      animate
-    );
+    const fit = fitInto(freeRegion(), layout.bounds, {
+      padding: FIT_PADDING,
+      minScale: MIN_SCALE,
+      maxScale: MAX_SCALE,
+    });
+    applyTransform(zoomIdentity.translate(fit.x, fit.y).scale(fit.k), animate);
+  }
+
+  /** Keep the selection in view, or the whole map when nothing is selected. */
+  function keepInView(animate) {
+    const id = selection.get();
+    if (id && boxOf(id)) {
+      ensureVisible(id, animate);
+      return;
+    }
+    fitToView(animate);
+  }
+
+  /**
+   * Hear that a sheet has opened over part of the view, or closed again.
+   *
+   * Below 900px the docks are laid over the canvas rather than beside it, so the host never changes
+   * size and the resize watcher below never fires: the node the student was working on is simply
+   * under the sheet. Opening one moves it clear; closing one moves nothing, because everything
+   * that was in view still is.
+   *
+   * @param {{left: number, top: number, width: number, height: number}|null} rect - the sheet's
+   *   `getBoundingClientRect()`, or null when no sheet is open.
+   */
+  function setCovered(rect) {
+    if (!rect) {
+      covered = null;
+      return;
+    }
+    const own = root.getBoundingClientRect();
+    covered = { x: rect.left - own.left, y: rect.top - own.top, w: rect.width, h: rect.height };
+    // Eased, and `applyTransform` drops the easing for a student who asked for less motion.
+    keepInView(true);
   }
 
   function zoomByStep(factor) {
@@ -444,9 +491,16 @@ export function mountCanvasPane(host, options = {}) {
       }
       const text = input.value;
       closeEditor();
-      if (commit) {
-        history.apply('setText', { id, text });
+      if (!commit) {
+        return;
       }
+      // A node with no name is a blank box here and an empty line in every export, so an emptied
+      // field commits nothing: the same rule the outline's editor keeps on every way out of it.
+      if (text.trim() === '' && node.text.trim() !== '') {
+        announce(`A node needs a name. Kept '${node.text}'.`);
+        return;
+      }
+      history.apply('setText', { id, text });
     };
 
     // An input binds its own events: the shared helper's preventDefault on mousedown would stop the
@@ -511,9 +565,9 @@ export function mountCanvasPane(host, options = {}) {
   let dragging = null;
 
   function markTarget(id, valid) {
-    for (const [nodeId, element] of nodeElements) {
-      element.classList.toggle('mm-node--dropTarget', valid && nodeId === id);
-      element.classList.toggle('mm-node--invalidTarget', !valid && nodeId === id);
+    for (const [nodeId, { group }] of nodeEntries) {
+      group.classList.toggle('mm-node--dropTarget', valid && nodeId === id);
+      group.classList.toggle('mm-node--invalidTarget', !valid && nodeId === id);
     }
   }
 
@@ -554,10 +608,13 @@ export function mountCanvasPane(host, options = {}) {
       dragging = null;
       this.classList.remove('mm-node--dragging');
       // A press that never moved is a click, and the selection handler has already dealt with it.
-      // Rebuilding the picture for it would only throw away the element that was just pressed.
       if (!drop || !drop.moved) {
         return;
       }
+      // The group outlives the drag, so what the drag did to it is undone here. Positions are the
+      // layout's to decide: without the offset the node is back where the layout put it.
+      this.removeAttribute('transform');
+      markTarget(null, false);
       if (drop.targetId && drop.valid) {
         // The map changed, so the history subscription redraws.
         applyDrop(drop.id, drop.targetId);
@@ -566,8 +623,6 @@ export function mountCanvasPane(host, options = {}) {
       if (drop.targetId) {
         announce(`Cannot move ${textOf(drop.id)} into its own branch`);
       }
-      // A drop that landed nowhere snaps back, because positions are the layout's to decide.
-      render();
     });
 
   /** The dashed ring that marks a selection with a shape as well as a heavier stroke. */
@@ -582,15 +637,14 @@ export function mountCanvasPane(host, options = {}) {
     });
 
   /**
-   * Restyle for a new selection without rebuilding the picture.
+   * Show the selection: a class for the heavier stroke and a ring for the shape.
    *
-   * This must not re-render: a click both selects a node and starts a d3-drag gesture on it, and a
-   * rebuild between those two would hand the drag an element that is no longer in the document —
-   * the node would then refuse to move.
+   * The only owner of the ring. A selection change calls this and nothing else, and `render`
+   * finishes with it, because redrawing the inside of a group takes the ring out with the rest.
    */
   function applySelection() {
     const selectedId = selection.get();
-    for (const [id, group] of nodeElements) {
+    for (const [id, { group }] of nodeEntries) {
       const isSelected = id === selectedId;
       group.classList.toggle('mm-node--selected', isSelected);
       const ring = group.querySelector('rect.mm-node__ring');
@@ -604,9 +658,6 @@ export function mountCanvasPane(host, options = {}) {
 
   /**
    * Write a node's text into its `<text>` element, wrapped to the box the layout measured.
-   *
-   * One writer for both paths: a full render and a rename that only touches the label have to
-   * produce the same lines in the same places, or the picture would depend on how it got there.
    *
    * @param {SVGTextElement} element
    * @param {Object} node
@@ -635,70 +686,13 @@ export function mountCanvasPane(host, options = {}) {
     node.collapsed ? `Expand ${node.text}, ${hiddenPhrase(hidden)}` : `Collapse ${node.text}`;
 
   /**
-   * Rewrite the label of the one node a rename touched, leaving the rest of the picture alone.
+   * Draw the inside of a node's group: box, wrapped text, source and done glyphs, collapse badge.
    *
-   * Typing in the outline is a `setText` per keystroke. Answering each one with a full rebuild
-   * throws away the group a drag is holding and the inline editor a student may be typing into,
-   * for a picture that is identical apart from a few characters. The layout is a pure function of
-   * the text, so if the box this node is measured into has not changed, nothing else has moved.
-   *
-   * @param {Object} map - the map as it now stands.
-   * @returns {boolean} false when the caller must render the whole picture instead.
+   * The group itself is not touched — it carries the handlers and may be the thing a drag is
+   * holding — and neither is the selection ring, which `applySelection` owns.
    */
-  function patchLabel(map) {
-    if (!layout || !drawn) {
-      return false;
-    }
-    const changed = layout.nodes.filter(
-      box => map.nodes[box.id]?.text !== drawn.nodes[box.id]?.text
-    );
-    if (changed.length !== 1) {
-      return false;
-    }
-    const [was] = changed;
-    const node = map.nodes[was.id];
-    const group = nodeElements.get(was.id);
-    if (!node || !group) {
-      return false;
-    }
-
-    const next = layoutMap(map, { mode: getLayoutMode() === 'tree' ? 'tree' : 'map' });
-    const box = next.nodes.find(candidate => candidate.id === was.id);
-    // A wider or taller box moves every node around it, and only a re-render can show that.
-    if (!box || box.w !== was.w || box.h !== was.h) {
-      return false;
-    }
-
-    drawLabel(group.querySelector('text.mm-node__text'), node, box);
-    // Scanned rather than selected: node ids arrive from imported files as well as from crypto,
-    // so they cannot be pasted into a selector, and there is one toggle per parent node.
-    for (const toggle of overlay.querySelectorAll('.mm-canvas__toggle')) {
-      if (toggle.dataset.toggleFor === was.id) {
-        toggle.setAttribute('aria-label', toggleName(node, subtreeIds(map, was.id).length - 1));
-      }
-    }
-    layout = next;
-    drawn = map;
-    return true;
-  }
-
-  /** Draw one node: box, wrapped text, symbol prefix, source and done glyphs, collapse badge. */
-  function renderNode(map, box, selectedId) {
-    const node = map.nodes[box.id];
-    const colour = colourOf(map, box.id);
-    const group = svgEl('g', { class: 'mm-node' });
-    group.dataset.nodeId = box.id;
-
-    if (box.id === map.rootId) {
-      group.classList.add('mm-node--root');
-    }
-
-    if (box.id === selectedId) {
-      group.classList.add('mm-node--selected');
-      group.appendChild(selectionRing(box));
-    }
-
-    group.appendChild(
+  function drawGroup(group, node, box, colour, hidden) {
+    const parts = [
       svgEl('rect', {
         class: 'mm-node__box',
         x: box.x,
@@ -707,8 +701,8 @@ export function mountCanvasPane(host, options = {}) {
         height: box.h,
         rx: CORNER_RADIUS,
         fill: colour.fill,
-      })
-    );
+      }),
+    ];
 
     const text = svgEl('text', {
       class: 'mm-node__text',
@@ -716,7 +710,7 @@ export function mountCanvasPane(host, options = {}) {
       'text-anchor': 'middle',
     });
     drawLabel(text, node, box);
-    group.appendChild(text);
+    parts.push(text);
 
     if (node.source && node.source.url) {
       const glyph = svgEl('text', {
@@ -727,7 +721,7 @@ export function mountCanvasPane(host, options = {}) {
         'text-anchor': 'end',
       });
       glyph.textContent = '\u{1F517}';
-      group.appendChild(glyph);
+      parts.push(glyph);
     }
 
     if (node.done) {
@@ -738,16 +732,13 @@ export function mountCanvasPane(host, options = {}) {
         fill: colour.ink,
       });
       tick.textContent = '✓';
-      group.appendChild(tick);
+      parts.push(tick);
     }
 
     if (node.children.length > 0) {
-      const hidden = subtreeIds(map, box.id).length - 1;
       const badgeX = box.x + box.w;
       const badgeY = box.y + box.h / 2;
-      group.appendChild(
-        svgEl('circle', { class: 'mm-node__badge', cx: badgeX, cy: badgeY, r: 11 })
-      );
+      parts.push(svgEl('circle', { class: 'mm-node__badge', cx: badgeX, cy: badgeY, r: 11 }));
       const badgeText = svgEl('text', {
         class: 'mm-node__badgeText',
         x: badgeX,
@@ -755,40 +746,57 @@ export function mountCanvasPane(host, options = {}) {
         'text-anchor': 'middle',
       });
       badgeText.textContent = node.collapsed ? String(hidden) : '−';
-      group.appendChild(badgeText);
-
-      const toggle = document.createElement('button');
-      toggle.type = 'button';
-      toggle.className = 'mm-canvas__toggle';
-      toggle.dataset.toggleFor = box.id;
-      toggle.textContent = node.collapsed ? '+' : '−';
-      toggle.setAttribute('aria-label', toggleName(node, hidden));
-      toggle.setAttribute('aria-expanded', node.collapsed ? 'false' : 'true');
-      nodeCleanups.push(
-        attachAccessibleHandler(
-          toggle,
-          `Mind map collapse ${box.id}`,
-          () => toggleCollapse(box.id),
-          {
-            enableVisualFeedback: false,
-          }
-        )
-      );
-      addOverlay(toggle, badgeX - 11, badgeY - 11, 22, 22);
+      parts.push(badgeText);
     }
 
-    // Selection is bound before the drag behaviour on purpose: d3-drag stops immediate propagation
-    // once it takes a mousedown, so a handler registered after it would never run. This is the
-    // pointer half only: an SVG `<g>` cannot take focus, so the keyboard reaches these nodes
-    // through the outline tree, which is the canonical editor (ADR 0001).
-    nodeCleanups.push(
-      attachInteractiveHandler(
-        group,
-        `Mind map node ${box.id}`,
-        () => selection.set(box.id, { source: 'canvas' }),
-        { enableVisualFeedback: false }
-      )
-    );
+    group.replaceChildren(...parts);
+  }
+
+  /**
+   * Keep a parent's collapse button in step with its node, making it when the node gains its first
+   * child and taking it away with the last.
+   *
+   * A real `<button>` in the overlay, and the same one for as long as the node has children: a
+   * keyboard student who presses it is still on it after the branch has shut.
+   */
+  function syncToggle(entry, node, box, hidden) {
+    if (node.children.length === 0) {
+      if (entry.toggle) {
+        entry.toggle.cleanup();
+        entry.toggle.item.element.remove();
+        entry.toggle = null;
+      }
+      return;
+    }
+
+    if (!entry.toggle) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'mm-canvas__toggle';
+      button.dataset.toggleFor = box.id;
+      entry.toggle = {
+        item: { element: button, x: 0, y: 0, w: 22, h: 22 },
+        cleanup: attachAccessibleHandler(
+          button,
+          `Mind map collapse ${box.id}`,
+          () => toggleCollapse(box.id),
+          { enableVisualFeedback: false }
+        ),
+      };
+    }
+
+    const { item } = entry.toggle;
+    item.element.textContent = node.collapsed ? '+' : '−';
+    item.element.setAttribute('aria-label', toggleName(node, hidden));
+    item.element.setAttribute('aria-expanded', node.collapsed ? 'false' : 'true');
+    item.x = box.x + box.w - 11;
+    item.y = box.y + box.h / 2 - 11;
+  }
+
+  /** Make what a node needs for as long as it is on screen: its group and the handlers on it. */
+  function createEntry(id) {
+    const group = svgEl('g', { class: 'mm-node' });
+    group.dataset.nodeId = id;
 
     // dblclick has no equivalent in the shared helper, and the race the helper guards against —
     // a document mousedown listener hiding the element first — cannot apply to a node the student
@@ -796,18 +804,108 @@ export function mountCanvasPane(host, options = {}) {
     const onDoubleClick = event => {
       event.preventDefault();
       event.stopPropagation();
-      openEditor(box.id);
+      openEditor(id);
     };
-    group.addEventListener('dblclick', onDoubleClick);
-    nodeCleanups.push(() => group.removeEventListener('dblclick', onDoubleClick));
 
+    const cleanups = [
+      // Selection is bound before the drag behaviour on purpose: d3-drag stops immediate
+      // propagation once it takes a mousedown, so a handler registered after it would never run.
+      // This is the pointer half only: an SVG `<g>` cannot take focus, so the keyboard reaches
+      // these nodes through the outline tree, which is the canonical editor (ADR 0001).
+      attachInteractiveHandler(
+        group,
+        `Mind map node ${id}`,
+        () => selection.set(id, { source: 'canvas' }),
+        { enableVisualFeedback: false }
+      ),
+      () => group.removeEventListener('dblclick', onDoubleClick),
+      () => select(group).on('.drag', null),
+    ];
+    group.addEventListener('dblclick', onDoubleClick);
     select(group).call(dragBehaviour);
 
-    nodesGroup.appendChild(group);
-    nodeElements.set(box.id, group);
+    const entry = { group, cleanups, drawnFrom: null, toggle: null };
+    nodeEntries.set(id, entry);
+    return entry;
   }
 
-  function renderLinks(map, placed) {
+  function removeEntry(id) {
+    const entry = nodeEntries.get(id);
+    for (const cleanup of entry.cleanups) {
+      cleanup();
+    }
+    if (entry.toggle) {
+      entry.toggle.cleanup();
+    }
+    nodeEntries.delete(id);
+  }
+
+  /**
+   * Bring the nodes on screen up to date with the layout: drop the ones that have gone, make the
+   * ones that are new, and redraw only those whose node, box, colour or hidden count has changed.
+   * Ops share structure, so a node nobody touched is the same object it was last time.
+   */
+  function syncNodes(map) {
+    const laidOut = new Set(layout.nodes.map(box => box.id));
+    for (const id of [...nodeEntries.keys()]) {
+      if (!laidOut.has(id)) {
+        removeEntry(id);
+      }
+    }
+
+    overlayItems = [];
+    for (const box of layout.nodes) {
+      const node = map.nodes[box.id];
+      const entry = nodeEntries.get(box.id) || createEntry(box.id);
+      const colour = colourOf(map, box.id);
+      // Counted for parents only: it is what their badge and their button say.
+      const hidden = node.children.length > 0 ? subtreeIds(map, box.id).length - 1 : 0;
+      const drawnFrom = { node, x: box.x, y: box.y, w: box.w, h: box.h, colour, hidden };
+      const stale =
+        !entry.drawnFrom ||
+        Object.keys(drawnFrom).some(key => entry.drawnFrom[key] !== drawnFrom[key]);
+
+      if (stale) {
+        entry.group.classList.toggle('mm-node--root', box.id === map.rootId);
+        drawGroup(entry.group, node, box, colour, hidden);
+        syncToggle(entry, node, box, hidden);
+        entry.drawnFrom = drawnFrom;
+      }
+      if (entry.toggle) {
+        overlayItems.push(entry.toggle.item);
+      }
+    }
+
+    // Layout order is paint order, which is what decides the node a drop lands on; the overlay's
+    // order is the order Tab meets the collapse buttons in.
+    arrange(
+      nodesGroup,
+      layout.nodes.map(box => nodeEntries.get(box.id).group)
+    );
+    arrange(
+      overlay,
+      overlayItems.map(item => item.element)
+    );
+    positionOverlay();
+    applySelection();
+  }
+
+  function syncEdges(map) {
+    const next = new Map();
+    for (const edge of layout.edges) {
+      const path = edgeElements.get(edge.to) || svgEl('path', { class: 'mm-canvas__edge' });
+      path.setAttribute('d', edge.path);
+      path.setAttribute('stroke', colourOf(map, edge.to).fill);
+      next.set(edge.to, path);
+    }
+    edgeElements = next;
+    arrange(edgesGroup, [...next.values()]);
+  }
+
+  function syncLinks(map) {
+    const placed = new Map(layout.nodes.map(node => [node.id, node]));
+    const next = new Map();
+    const order = [];
     for (const link of map.links) {
       const from = placed.get(link.from);
       const to = placed.get(link.to);
@@ -822,26 +920,32 @@ export function mountCanvasPane(host, options = {}) {
       const midX = (fromX + toX) / 2;
       // Bowing the path clear of the straight line keeps it readable when it crosses the tree.
       const midY = (fromY + toY) / 2 - 40;
-      linksGroup.appendChild(
-        svgEl('path', {
-          class: 'mm-link',
-          d: `M ${fromX} ${fromY} Q ${midX} ${midY} ${toX} ${toY}`,
-          'marker-end': `url(#${arrowId})`,
-        })
-      );
+
+      const parts = linkElements.get(link.id) || {
+        path: svgEl('path', { class: 'mm-link', 'marker-end': `url(#${arrowId})` }),
+        label: svgEl('text', { class: 'mm-link__label', 'text-anchor': 'middle' }),
+      };
+      parts.path.setAttribute('d', `M ${fromX} ${fromY} Q ${midX} ${midY} ${toX} ${toY}`);
+      order.push(parts.path);
       if (link.label) {
-        const label = svgEl('text', {
-          class: 'mm-link__label',
-          x: midX,
-          y: midY + 10,
-          'text-anchor': 'middle',
-        });
-        label.textContent = link.label;
-        linksGroup.appendChild(label);
+        parts.label.setAttribute('x', String(midX));
+        parts.label.setAttribute('y', String(midY + 10));
+        parts.label.textContent = link.label;
+        order.push(parts.label);
       }
+      next.set(link.id, parts);
     }
+    linkElements = next;
+    arrange(linksGroup, order);
   }
 
+  /**
+   * Bring the picture up to date with the map.
+   *
+   * Every element is keyed by the node (or link) it draws, kept while that node is laid out, and
+   * moved rather than remade. A pane that has just been mounted has nothing to keep, so the first
+   * render and every later one are the same code: there is no second picture to fall out of step.
+   */
   function render() {
     if (destroyed) {
       return;
@@ -849,19 +953,10 @@ export function mountCanvasPane(host, options = {}) {
     const map = history.current();
     const mode = getLayoutMode() === 'tree' ? 'tree' : 'map';
     layout = layoutMap(map, { mode });
-    drawn = map;
 
+    // The inline editor sits over a box that may be about to move. It is taken down without a
+    // commit: the map changed under it, and what it holds was typed against the map as it was.
     closeEditor();
-    for (const cleanup of nodeCleanups) {
-      cleanup();
-    }
-    nodeCleanups = [];
-    nodeElements = new Map();
-    overlayItems = [];
-    edgesGroup.replaceChildren();
-    linksGroup.replaceChildren();
-    nodesGroup.replaceChildren();
-    overlay.replaceChildren();
 
     // The export menu reads these to render a picture of the layout the student is looking at.
     svg.dataset.layoutMode = mode;
@@ -870,23 +965,9 @@ export function mountCanvasPane(host, options = {}) {
       `Map canvas, ${nodeCount(map)} nodes; the outline pane is the keyboard editor`
     );
 
-    for (const edge of layout.edges) {
-      edgesGroup.appendChild(
-        svgEl('path', {
-          class: 'mm-canvas__edge',
-          d: edge.path,
-          stroke: colourOf(map, edge.to).fill,
-        })
-      );
-    }
-
-    const placed = new Map(layout.nodes.map(node => [node.id, node]));
-    renderLinks(map, placed);
-
-    const selectedId = selection.get();
-    for (const box of layout.nodes) {
-      renderNode(map, box, selectedId);
-    }
+    syncEdges(map);
+    syncLinks(map);
+    syncNodes(map);
   }
 
   /**
@@ -933,12 +1014,7 @@ export function mountCanvasPane(host, options = {}) {
     return attachAccessibleHandler(button, `Mind map ${name}`, run);
   });
 
-  const unsubscribeHistory = history.subscribe((map, opName) => {
-    if (opName === 'setText' && patchLabel(map)) {
-      return;
-    }
-    render();
-  });
+  const unsubscribeHistory = history.subscribe(render);
   const unsubscribeSelection = selection.subscribe((id, meta) => {
     applySelection();
     // A click on the canvas is already in view; only a selection made elsewhere needs a pan.
@@ -958,16 +1034,10 @@ export function mountCanvasPane(host, options = {}) {
   const onHostResize = () => {
     window.clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(() => {
-      if (destroyed) {
-        return;
-      }
-      const id = selection.get();
-      if (id && boxOf(id)) {
+      if (!destroyed) {
         // Not an easing: a size change is not a move the student asked for.
-        ensureVisible(id, false);
-        return;
+        keepInView(false);
       }
-      fitToView(false);
     }, RESIZE_SETTLE_MS);
   };
 
@@ -993,15 +1063,23 @@ export function mountCanvasPane(host, options = {}) {
       }
       unsubscribeHistory();
       unsubscribeSelection();
-      for (const cleanup of [...nodeCleanups, ...zoomCleanups]) {
+      for (const id of [...nodeEntries.keys()]) {
+        removeEntry(id);
+      }
+      for (const cleanup of zoomCleanups) {
         cleanup();
       }
-      nodeCleanups = [];
       select(svg).on('.zoom', null);
       root.remove();
     },
     fitToView,
     zoomTo,
+    /**
+     * Bring the picture up to date with something the history does not carry. The layout mode is
+     * a preference, not part of the map, so changing it is a change no subscription reports.
+     */
+    redraw: render,
+    setCovered,
     getSvgElement() {
       return svg;
     },

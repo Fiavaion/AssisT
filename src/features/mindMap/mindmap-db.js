@@ -35,8 +35,10 @@ let channel;
 function openMindMapDb() {
   if (!db) {
     db = new Dexie(DB_NAME);
-    // The whole map object is the record; `sourceUrl` is a denormalised copy of source.url so the
-    // library can find the maps that started from a page without reading every map.
+    // The whole map object is the record. `sourceUrl` is a denormalised copy of source.url, which
+    // `listMaps` hands to the library in each summary. Nothing queries the index on it yet, and
+    // `listMaps` reads every record; the index stays because taking it out is a schema version for
+    // every database already written, which is not a change to make for tidiness.
     db.version(1).stores({ maps: 'id, title, updatedAt, sourceUrl' });
   }
   return db;

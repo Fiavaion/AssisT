@@ -78,6 +78,7 @@ const MAX_ENTRIES = 200;
  *   applyBatch: (steps: Array<{op: string|Function, args: Object}>, options?: {name?: string}) => Object,
  *   undo: () => Object, redo: () => Object, current: () => Object,
  *   canUndo: () => boolean, canRedo: () => boolean,
+ *   mark: () => symbol, rewindTo: (mark: symbol, options?: {name?: string}) => boolean,
  *   subscribe: (listener: (map: Object, opName: string) => void) => () => void
  * }}
  */
@@ -231,6 +232,51 @@ export function createHistory(map, options = {}) {
     /** @returns {boolean} */
     canRedo() {
       return index < entries.length - 1;
+    },
+
+    /**
+     * Remember where the stack stands now, so work that is later abandoned can be taken back off it.
+     *
+     * @returns {symbol} a token for the current entry, good for `rewindTo` and nothing else.
+     */
+    mark() {
+      const entry = entries[index];
+      if (!entry.mark) {
+        entry.mark = Symbol('history mark');
+      }
+      return entry.mark;
+    },
+
+    /**
+     * Go back to a marked entry and forget everything after it.
+     *
+     * For an edit the student abandoned — a new node they never named. `undo` would leave the
+     * abandoned work one Ctrl+Y away, and an op that reverses it would leave it one Ctrl+Z away;
+     * this leaves the stack as though the work had never been started.
+     *
+     * The mark is refused, and nothing changes, when its entry is no longer behind the student: it
+     * fell off the far end of the stack, coalesced typing wrote over it, or an undo has since gone
+     * back past it. The caller then has to do the honest thing instead, which is an ordinary op.
+     *
+     * @param {symbol} mark - from `mark()`.
+     * @param {Object} [options]
+     * @param {string} [options.name='rewind'] - what subscribers are told changed.
+     * @returns {boolean} true when the stack now ends on the marked entry.
+     */
+    rewindTo(mark, { name = 'rewind' } = {}) {
+      const at = typeof mark === 'symbol' ? entries.findIndex(entry => entry.mark === mark) : -1;
+      if (at === -1 || at > index) {
+        return false;
+      }
+      // A dropped future changes no map, but it does change what Redo can do, and the toolbar
+      // learns that the same way it learns everything else.
+      const changed = at !== index || entries.length > at + 1;
+      entries.length = at + 1;
+      index = at;
+      if (changed) {
+        announce(name);
+      }
+      return true;
     },
 
     /**

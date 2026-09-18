@@ -3,22 +3,18 @@
  *
  * Canvas pane.
  *
- * jsdom has no SVG geometry — no `getScreenCTM`, no `getBBox` — so the pointer half of a drag
- * cannot be simulated honestly here. What is tested is everything the drag *decides*: which node a
- * point lands on, and whether that drop is allowed. The gesture itself is a dozen lines of d3-drag
- * wiring, verified by reading.
+ * jsdom has no SVG geometry — no `getScreenCTM`, no `getBBox` — so d3 reads a pointer's position
+ * straight from `clientX`/`clientY`. With the view's own transform out of the sum, a client
+ * coordinate IS a layout coordinate here, and a drag can be played through the mounted pane:
+ * mousedown on the node, mousemove and mouseup on the window, which is where d3-drag listens.
+ * What that cannot show is the conversion from a zoomed screen to the layout, which is d3's own.
  *
  * Everything else — the picture, the selection round trip, the collapse toggles, the inline editor
  * and the announcements — is the pane's contract with the outline pane, and is asserted here.
  */
 
 import { toggleCollapsed } from '../../../../src/features/mindMap/core/map-ops.js';
-import {
-  canDropOn,
-  dropSteps,
-  mountCanvasPane,
-  nodeAtPoint,
-} from '../../../../src/pages/mind-map/canvas-pane.js';
+import { mountCanvasPane } from '../../../../src/pages/mind-map/canvas-pane.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -270,13 +266,15 @@ describe('canvas pane — collapsing', () => {
 describe('canvas pane — inline editor', () => {
   let host;
   let history;
+  let announce;
   let pane;
 
   beforeEach(() => {
     host = document.createElement('div');
     document.body.appendChild(host);
     history = makeHistory();
-    pane = mountCanvasPane(host, { history, selection: createSelectionStub(), announce: jest.fn() });
+    announce = jest.fn();
+    pane = mountCanvasPane(host, { history, selection: createSelectionStub(), announce });
   });
 
   afterEach(() => {
@@ -310,6 +308,44 @@ describe('canvas pane — inline editor', () => {
     input.value = 'Bibliography';
     input.dispatchEvent(new window.FocusEvent('blur'));
     expect(history.current().nodes.src.text).toBe('Bibliography');
+  });
+
+  // A node with no name is a blank box here and an empty line in every export. The outline's
+  // editor refuses one on every way out, and this is the other editor there is.
+  describe('a name that was emptied', () => {
+    const leave = {
+      Enter: input =>
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
+      blur: input => input.dispatchEvent(new window.FocusEvent('blur')),
+    };
+
+    for (const [how, exit] of Object.entries(leave)) {
+      for (const typed of ['', '   ']) {
+        it(`is not committed on ${how} (${JSON.stringify(typed)}): the node keeps the name it had`, () => {
+          const before = history.current();
+          const input = openOn('src');
+          input.value = typed;
+
+          exit(input);
+
+          expect(history.current()).toBe(before);
+          expect(host.querySelector('input.mm-canvas__editor')).toBeNull();
+          expect(nodeGroup(host, 'src').querySelector('text.mm-node__text').textContent).toBe(
+            'Sources'
+          );
+          expect(announce).toHaveBeenLastCalledWith("A node needs a name. Kept 'Sources'.");
+        });
+      }
+    }
+
+    it('says nothing of the kind when a real name is committed', () => {
+      const input = openOn('src');
+      input.value = 'Reading list';
+
+      leave.Enter(input);
+
+      expect(announce).not.toHaveBeenCalledWith(expect.stringContaining('needs a name'));
+    });
   });
 
   it('abandons the edit on Escape, leaving no undo step behind', () => {
@@ -483,55 +519,195 @@ describe('canvas pane — following a selection made elsewhere', () => {
 });
 
 /**
- * Typing is not a rebuild.
+ * The picture is updated, not rebuilt.
  *
  * Every keystroke in the outline is a `setText` on the shared history, and the canvas used to
- * answer each one by throwing the whole picture away and drawing it again: a node group a drag is
- * holding, the inline editor a student is typing into, and the collapse toggles all go with it.
- * The layout is arithmetic on the text, so when the box the text is measured into has not changed,
- * nothing has moved and only the label needs rewriting.
+ * answer each one by throwing the whole picture away and drawing it again. A first attempt patched
+ * the label only while the node's box stayed the same size — which, for a box sized from the
+ * length of its text, is almost never: 18 of the 25 keystrokes in the name below rebuilt
+ * everything. So the invariant is stated on an ordinary name, and on every kind of change: what is
+ * on screen for a node belongs to that node for as long as the node is on screen.
  */
-describe('canvas pane — a node renamed in the outline', () => {
+describe('canvas pane — the picture is updated, not rebuilt', () => {
+  const NAME = 'Reading list for term two';
+
   let host;
   let history;
   let pane;
+  let others;
+
+  const mountOn = (element, over) =>
+    mountCanvasPane(element, {
+      history: over,
+      selection: createSelectionStub(),
+      announce: jest.fn(),
+      reducedMotion: true,
+    });
 
   beforeEach(() => {
     host = document.createElement('div');
     document.body.appendChild(host);
     history = makeHistory();
-    pane = mountCanvasPane(host, {
-      history,
-      selection: createSelectionStub(),
-      announce: jest.fn(),
-    });
+    pane = mountOn(host, history);
+    others = [];
   });
 
   afterEach(() => {
     pane.destroy();
     host.remove();
+    for (const other of others) {
+      other.pane.destroy();
+      other.host.remove();
+    }
   });
 
   /** @returns {Map<string, Element>} the `<g>` drawn for every node, by node id. */
   const groups = () => new Map(nodeIds(host).map(id => [id, nodeGroup(host, id)]));
 
-  it('leaves every other node group exactly where it was', () => {
-    const before = groups();
-
-    // 'Sources' and 'Notes' measure into the same box, so the layout cannot have moved.
-    history.apply('setText', { id: 'src', text: 'Notes' });
-
-    const after = groups();
-    expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
-    for (const [id, group] of before) {
-      expect(after.get(id)).toBe(group);
+  /** Type a name the way the outline does: one `setText` per character. */
+  function typeName(id, afterEach = () => {}) {
+    let text = '';
+    for (const character of NAME) {
+      text += character;
+      history.apply('setText', { id, text });
+      afterEach(text);
     }
+  }
+
+  /**
+   * Everything the student can see or press, as markup. The arrowhead's id is per pane by design,
+   * so it is the one thing taken out before two panes are compared.
+   */
+  const picture = element =>
+    [
+      element.querySelector('.mm-canvas__viewport').outerHTML,
+      element.querySelector('.mm-canvas__overlay').innerHTML,
+    ]
+      .join('\n')
+      .replace(/mm-link-arrow-\d+/g, 'mm-link-arrow');
+
+  /** What a pane mounted now, on the map as it stands, would draw. */
+  function freshPicture() {
+    const freshHost = document.createElement('div');
+    document.body.appendChild(freshHost);
+    const fresh = mountOn(freshHost, makeHistory(history.current()));
+    others.push({ host: freshHost, pane: fresh });
+    return picture(freshHost);
+  }
+
+  it('is typed into with a name long enough to change the size of its box', () => {
+    const widths = new Set();
+    typeName('src', () =>
+      widths.add(nodeGroup(host, 'src').querySelector('rect.mm-node__box').getAttribute('width'))
+    );
+
+    // Otherwise the rest of this block would be proving something about a name pinned at the
+    // layout's minimum width, which is how the defect got past its first test.
+    expect(widths.size).toBeGreaterThan(5);
   });
 
-  it('rewrites the label of the node that changed', () => {
-    history.apply('setText', { id: 'src', text: 'Notes' });
+  it('keeps every node group across every keystroke of an ordinary name', () => {
+    const before = groups();
 
-    expect(nodeGroup(host, 'src').querySelector('text.mm-node__text').textContent).toBe('Notes');
+    typeName('src', text => {
+      for (const [id, group] of before) {
+        expect({ text, id, same: nodeGroup(host, id) === group }).toEqual({ text, id, same: true });
+      }
+    });
+  });
+
+  it('keeps the connectors and the collapse buttons as well', () => {
+    const edges = [...host.querySelectorAll('.mm-canvas__edge')];
+    const toggles = [...host.querySelectorAll('.mm-canvas__toggle')];
+
+    typeName('src');
+
+    expect([...host.querySelectorAll('.mm-canvas__edge')]).toEqual(edges);
+    expect([...host.querySelectorAll('.mm-canvas__toggle')]).toEqual(toggles);
+    edges.forEach((edge, at) => expect(host.querySelectorAll('.mm-canvas__edge')[at]).toBe(edge));
+    toggles.forEach((toggle, at) =>
+      expect(host.querySelectorAll('.mm-canvas__toggle')[at]).toBe(toggle)
+    );
+  });
+
+  it('binds nothing again: a drag on a node is the one it was given when it was drawn', () => {
+    const bound = [];
+    const original = window.EventTarget.prototype.addEventListener;
+    window.EventTarget.prototype.addEventListener = function spy(type, ...rest) {
+      if (this.classList && this.classList.contains('mm-node')) {
+        bound.push(`${type} on ${this.dataset.nodeId}`);
+      }
+      return original.call(this, type, ...rest);
+    };
+
+    try {
+      typeName('src');
+    } finally {
+      window.EventTarget.prototype.addEventListener = original;
+    }
+
+    expect(bound).toEqual([]);
+  });
+
+  it('ends on the picture a fresh render of the same map would draw', () => {
+    typeName('src');
+    pane.fitToView();
+
+    expect(picture(host)).toBe(freshPicture());
+  });
+
+  it('moves the nodes the longer name pushed aside', () => {
+    const x = id => nodeGroup(host, id).querySelector('rect.mm-node__box').getAttribute('x');
+    history.apply('addChild', { parentId: 'src', node: { id: 'book', text: 'A book' } });
+    const was = x('book');
+
+    typeName('src');
+
+    // 'book' hangs off the node being renamed, so a wider parent has to have moved it.
+    expect(x('book')).not.toBe(was);
+  });
+
+  it('draws what a fresh render would after every kind of change, not only a rename', () => {
+    const changes = [
+      () => history.apply('addChild', { parentId: 'src', node: { id: 'book', text: 'A book' } }),
+      () => history.apply('setDone', { id: 'book', done: true }),
+      () => history.apply('setSymbol', { id: 'arg', symbol: '📚' }),
+      () => history.apply('setColour', { id: 'arg', colour: 3 }),
+      () => history.apply('addLink', { from: 'ev', to: 'book', label: 'supports' }),
+      () => history.apply('moveNode', { id: 'ev', newParentId: 'src', index: 0 }),
+      () => history.apply('moveUp', { id: 'src' }),
+      () => history.apply('toggleCollapsed', { id: 'src' }),
+      () => history.apply('toggleCollapsed', { id: 'src' }),
+      () => history.apply('setText', { id: 'ev', text: 'Evidence, at some length, from the archive' }),
+      () => history.apply('removeLink', { id: 'ev->book' }),
+      () => history.apply('removeNode', { id: 'book' }),
+      () => history.apply('removeNode', { id: 'counter' }),
+      () => history.undo(),
+      () => history.undo(),
+    ];
+
+    changes.forEach((change, at) => {
+      change();
+      pane.fitToView();
+      expect({ at, picture: picture(host) }).toEqual({ at, picture: freshPicture() });
+    });
+  });
+
+  it('takes a node off the picture with its connector and its button', () => {
+    history.apply('removeNode', { id: 'arg' });
+
+    expect(nodeIds(host).sort()).toEqual([ROOT_ID, 'src'].sort());
+    expect(host.querySelectorAll('.mm-canvas__edge')).toHaveLength(1);
+    expect(host.querySelector('.mm-canvas__toggle[data-toggle-for="arg"]')).toBeNull();
+  });
+
+  it('draws a node put back by undo', () => {
+    history.apply('removeNode', { id: 'src' });
+    expect(nodeGroup(host, 'src')).toBeNull();
+
+    history.undo();
+
+    expect(nodeGroup(host, 'src')).not.toBeNull();
   });
 
   it('keeps the collapse button naming the branch it opens', () => {
@@ -541,23 +717,15 @@ describe('canvas pane — a node renamed in the outline', () => {
     expect(toggle.getAttribute('aria-label')).toBe('Collapse Claim');
   });
 
-  it('lays the picture out again once the new text needs a wider box', () => {
-    const box = () => nodeGroup(host, 'src').querySelector('rect.mm-node__box');
-    const was = box().getAttribute('width');
+  // The button a keyboard student has just pressed used to be thrown away by the render its own
+  // press caused, and focus went to the top of the page with it.
+  it('leaves the keyboard on the collapse button that was pressed', () => {
+    const toggle = host.querySelector('.mm-canvas__toggle[data-toggle-for="arg"]');
 
-    history.apply('setText', { id: 'src', text: 'Everything worth reading this term' });
+    activate(toggle);
 
-    expect(box().getAttribute('width')).not.toBe(was);
-    expect(nodeGroup(host, 'src').textContent).toContain('Everything worth reading');
-  });
-
-  it('draws a node put back by undo, rather than patching a label onto nothing', () => {
-    history.apply('removeNode', { id: 'src' });
-    expect(nodeGroup(host, 'src')).toBeNull();
-
-    history.undo();
-
-    expect(nodeGroup(host, 'src')).not.toBeNull();
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
   });
 });
 
@@ -665,53 +833,233 @@ describe('canvas pane — when its host changes size', () => {
   });
 });
 
-describe('canvas pane — drop decisions', () => {
-  const layoutNodes = [
-    { id: 'a', x: 0, y: 0, w: 100, h: 40 },
-    { id: 'b', x: 150, y: 0, w: 100, h: 40 }
-  ];
+/**
+ * Below 900px the docks are sheets laid OVER the canvas. The host does not change size, so nothing
+ * above fires, and the node the student is working on is simply under the sheet. The page tells
+ * the pane what is covered; the arithmetic is graded on its own in view-geometry.test.js.
+ */
+describe('canvas pane — when a sheet covers part of it', () => {
+  let host;
+  let history;
+  let selection;
+  let pane;
 
-  it('finds the node under a point and ignores the one being dragged', () => {
-    expect(nodeAtPoint(layoutNodes, 50, 20)).toBe('a');
-    expect(nodeAtPoint(layoutNodes, 200, 20)).toBe('b');
-    expect(nodeAtPoint(layoutNodes, 50, 20, 'a')).toBeNull();
-    expect(nodeAtPoint(layoutNodes, 120, 20)).toBeNull();
+  const viewport = () => pane.getSvgElement().querySelector('.mm-canvas__viewport');
+  const transform = () => viewport().getAttribute('transform');
+
+  const mountPane = (options = {}) => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory();
+    selection = createSelectionStub();
+    pane = mountCanvasPane(host, { history, selection, announce: jest.fn(), ...options });
+  };
+
+  afterEach(() => {
+    pane.destroy();
+    host.remove();
   });
 
-  it('refuses a drop into the dragged node’s own subtree', () => {
-    const map = makeMap();
-    expect(canDropOn(map, 'arg', 'src')).toBe(true);
-    expect(canDropOn(map, 'arg', 'ev')).toBe(false);
-    expect(canDropOn(map, 'arg', 'arg')).toBe(false);
-    expect(canDropOn(map, 'arg', null)).toBe(false);
+  /** A sheet over the right 360px of the 900x600 view, as the details dock is. */
+  const RIGHT_SHEET = { left: 540, top: 0, width: 360, height: 600 };
+  const LEFT_SHEET = { left: 0, top: 0, width: 360, height: 600 };
+
+  it('moves the selected node out from under the sheet, into the middle of what is left', () => {
+    mountPane();
+    selection.set('ev', { source: 'canvas' });
+    expect(centreOnScreen(host, pane, 'ev').x).toBeGreaterThan(540);
+
+    pane.setCovered(RIGHT_SHEET);
+
+    expect(centreOnScreen(host, pane, 'ev').x).toBeCloseTo(270, 3);
+    expect(centreOnScreen(host, pane, 'ev').y).toBeCloseTo(300, 3);
   });
 
-  it('allows a drop onto a collapsed node, which the drop then expands', () => {
-    const map = toggleCollapsed(makeMap(), { id: 'src' });
-    expect(canDropOn(map, 'arg', 'src')).toBe(true);
+  it('leaves the view alone when the selected node is already clear of the sheet', () => {
+    mountPane();
+    selection.set('ev', { source: 'canvas' });
+    const before = transform();
+
+    pane.setCovered(LEFT_SHEET);
+
+    expect(transform()).toBe(before);
   });
 
-  it('moves a node onto an open target in one step', () => {
-    expect(dropSteps(makeMap(), 'ev', 'src')).toEqual([
-      { op: 'moveNode', args: { id: 'ev', newParentId: 'src', index: 0 } },
-    ]);
+  it('fits the map into what is left when nothing is selected', () => {
+    mountPane();
+
+    pane.setCovered(LEFT_SHEET);
+
+    for (const id of nodeIds(host)) {
+      expect(centreOnScreen(host, pane, id).x).toBeGreaterThan(360);
+    }
   });
 
-  it('moves and expands together, so one Ctrl+Z puts the whole drag back', () => {
-    const map = toggleCollapsed(makeMap(), { id: 'src' });
+  it('keeps later moves clear of the sheet for as long as it is open', () => {
+    mountPane();
+    pane.setCovered(RIGHT_SHEET);
 
-    const steps = dropSteps(map, 'ev', 'src');
+    pane.zoomTo('src');
 
-    expect(steps).toEqual([
-      { op: 'moveNode', args: { id: 'ev', newParentId: 'src', index: 0 } },
-      { op: 'toggleCollapsed', args: { id: 'src' } },
-    ]);
+    expect(centreOnScreen(host, pane, 'src').x).toBeCloseTo(270, 3);
+  });
 
-    // The pair is one undo entry, which is the point of running them as a batch.
-    const history = makeHistory(map);
-    history.applyBatch(steps, { name: 'moveNode' });
+  it('does not move anything when the sheet closes', () => {
+    mountPane();
+    // Nothing selected, so the open sheet squeezed the whole map to one side: the case in which a
+    // pane that re-fitted on close would visibly move.
+    pane.setCovered(LEFT_SHEET);
+    const before = transform();
+
+    pane.setCovered(null);
+
+    expect(transform()).toBe(before);
+  });
+
+  it('has the whole view to work in again once the sheet has closed', () => {
+    mountPane();
+    pane.setCovered(RIGHT_SHEET);
+    pane.setCovered(null);
+
+    pane.zoomTo('ev');
+
+    expect(centreOnScreen(host, pane, 'ev').x).toBeCloseTo(VIEW_CENTRE.x, 3);
+  });
+
+  it('eases the move, unless the student asked for less motion', () => {
+    mountPane({ reducedMotion: false });
+    selection.set('ev', { source: 'canvas' });
+    pane.setCovered(RIGHT_SHEET);
+    expect(viewport().classList.contains('mm-canvas__viewport--moving')).toBe(true);
+    pane.destroy();
+    host.remove();
+
+    mountPane({ reducedMotion: true });
+    selection.set('ev', { source: 'canvas' });
+    pane.setCovered(RIGHT_SHEET);
+    expect(viewport().classList.contains('mm-canvas__viewport--moving')).toBe(false);
+    expect(centreOnScreen(host, pane, 'ev').x).toBeCloseTo(270, 3);
+  });
+});
+
+/**
+ * A drag, played through the mounted pane: which node the pointer is over, whether the drop is
+ * allowed, and what it does to the map. These were three exported helpers tested on their own, with
+ * no caller outside this file; the gesture is the public surface, so the gesture is what is graded.
+ */
+describe('canvas pane — dragging a node onto another', () => {
+  let host;
+  let history;
+  let announce;
+  let pane;
+
+  const mountWith = map => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory(map);
+    announce = jest.fn();
+    pane = mountCanvasPane(host, { history, selection: createSelectionStub(), announce });
+  };
+
+  afterEach(() => {
+    pane.destroy();
+    host.remove();
+  });
+
+  /** The middle of a node's box; in jsdom a client coordinate is a layout coordinate. */
+  const middleOf = id => {
+    const box = nodeGroup(host, id).querySelector('rect.mm-node__box');
+    return {
+      clientX: Number(box.getAttribute('x')) + Number(box.getAttribute('width')) / 2,
+      clientY: Number(box.getAttribute('y')) + Number(box.getAttribute('height')) / 2,
+    };
+  };
+
+  function dragTo(id, point, { release = true } = {}) {
+    nodeGroup(host, id).dispatchEvent(mouse('mousedown', middleOf(id)));
+    window.dispatchEvent(mouse('mousemove', point));
+    if (release) {
+      window.dispatchEvent(mouse('mouseup', point));
+    }
+  }
+
+  it('moves the node under the one it was dropped on, last among its children, in one step', () => {
+    mountWith(makeMap());
+    history.apply('addChild', { parentId: 'src', node: { id: 'book', text: 'A book' } });
+
+    dragTo('ev', middleOf('src'));
+
+    expect(history.current().nodes.src.children).toEqual(['book', 'ev']);
+    expect(announce).toHaveBeenLastCalledWith('Moved Evidence into Sources');
+    history.undo();
+    expect(history.current().nodes.ev.parentId).toBe('arg');
+  });
+
+  it('marks the node under the pointer as the target while the drag is over it', () => {
+    mountWith(makeMap());
+
+    dragTo('ev', middleOf('src'), { release: false });
+
+    expect(nodeGroup(host, 'src').classList.contains('mm-node--dropTarget')).toBe(true);
+    window.dispatchEvent(mouse('mouseup', middleOf('src')));
+    expect(host.querySelector('.mm-node--dropTarget')).toBeNull();
+  });
+
+  it('never offers the dragged node to itself', () => {
+    mountWith(makeMap());
+    const before = history.current();
+
+    // A few pixels: still over its own box, which is the topmost thing under the pointer.
+    const { clientX, clientY } = middleOf('ev');
+    const nearby = { clientX: clientX + 4, clientY: clientY + 4 };
+    dragTo('ev', nearby, { release: false });
+    expect(host.querySelector('.mm-node--invalidTarget')).toBeNull();
+    expect(host.querySelector('.mm-node--dropTarget')).toBeNull();
+    window.dispatchEvent(mouse('mouseup', nearby));
+
+    expect(history.current()).toBe(before);
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it('refuses a drop into the dragged node’s own branch, and says why', () => {
+    mountWith(makeMap());
+    const before = history.current();
+
+    dragTo('arg', middleOf('ev'), { release: false });
+    expect(nodeGroup(host, 'ev').classList.contains('mm-node--invalidTarget')).toBe(true);
+    window.dispatchEvent(mouse('mouseup', middleOf('ev')));
+
+    expect(history.current()).toBe(before);
+    expect(announce).toHaveBeenLastCalledWith('Cannot move Argument into its own branch');
+    expect(host.querySelector('.mm-node--invalidTarget')).toBeNull();
+  });
+
+  it('puts a node dropped on nothing back where the layout had it', () => {
+    mountWith(makeMap());
+    const before = history.current();
+    const group = nodeGroup(host, 'ev');
+
+    dragTo('ev', { clientX: 5000, clientY: 5000 });
+
+    expect(history.current()).toBe(before);
+    expect(nodeGroup(host, 'ev')).toBe(group);
+    expect(group.hasAttribute('transform')).toBe(false);
+    expect(group.classList.contains('mm-node--dragging')).toBe(false);
+  });
+
+  it('opens a shut branch it is dropped into, so one Ctrl+Z puts the whole drag back', () => {
+    const map = toggleCollapsed(
+      // A branch has to have something in it to be shut.
+      makeHistory().apply('addChild', { parentId: 'src', node: { id: 'book', text: 'A book' } }),
+      { id: 'src' }
+    );
+    mountWith(map);
+
+    dragTo('ev', middleOf('src'));
+
     expect(history.current().nodes.ev.parentId).toBe('src');
     expect(history.current().nodes.src.collapsed).toBe(false);
+    expect(announce).toHaveBeenLastCalledWith('Moved Evidence into Sources and expanded it');
 
     history.undo();
     expect(history.current().nodes.ev.parentId).toBe('arg');

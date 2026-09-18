@@ -25,22 +25,19 @@ import './study-mode.css';
 let studySerial = 0;
 
 /** A node with no text is still a node the student put there, and still has to be nameable. */
-const labelFor = node => (node && node.text.trim() !== '' ? node.text.trim() : 'this node');
+const labelFor = node => (node.text.trim() !== '' ? node.text.trim() : 'this node');
 
 /**
  * The recall questions a branch produces: every node with children, in outline order.
  *
- * @param {Object} map
- * @param {string} fromId - the node to walk from.
+ * @param {Object} map - a validated map, so every id it names is a node it holds.
+ * @param {string} fromId - the node to walk from; the caller has checked it is on the map.
  * @returns {Array<{nodeId: string, question: string, answer: string}>}
  */
 function studyQueue(map, fromId) {
   const items = [];
   const visit = id => {
     const node = map.nodes[id];
-    if (!node) {
-      return;
-    }
     if (node.children.length > 0) {
       items.push({
         nodeId: id,

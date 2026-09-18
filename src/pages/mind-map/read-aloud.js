@@ -70,17 +70,14 @@ function loadVoices(synth) {
 /**
  * The sentences for a branch, in outline order.
  *
- * @param {Object} map
- * @param {string} rootId - the node to start from.
+ * @param {Object} map - a validated map, so every id it names is a node it holds.
+ * @param {string} rootId - the node to start from; the caller has checked it is on the map.
  * @returns {Array<{id: string, text: string}>}
  */
 function readingPlan(map, rootId) {
   const plan = [];
   const visit = id => {
     const node = map.nodes[id];
-    if (!node) {
-      return;
-    }
     const label = node.text.trim() || 'Untitled node';
     const children = node.children.map(
       childId => map.nodes[childId].text.trim() || 'Untitled node'

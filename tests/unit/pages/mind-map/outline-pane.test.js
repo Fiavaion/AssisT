@@ -38,10 +38,10 @@ let announce;
 let pane;
 let made;
 
-function mount(map = sampleMap()) {
+function mount(map = sampleMap(), historyOptions = {}) {
   host = document.createElement('div');
   document.body.appendChild(host);
-  history = createHistory(map);
+  history = createHistory(map, historyOptions);
   selection = createSelection();
   announce = jest.fn();
   made = 0;
@@ -285,6 +285,21 @@ describe('structural editing', () => {
     expect(item('new-1').getAttribute('aria-level')).toBe('2');
   });
 
+  // Found by the run-of-keys test below: the new node was made inside a shut centre, so it had no
+  // row, the editor never opened, and a blank node was left where nobody could see it.
+  it('opens a shut centre for the node Enter adds to it', () => {
+    mount();
+    item('root').focus();
+    press('ArrowLeft');
+    expect(item('root').getAttribute('aria-expanded')).toBe('false');
+
+    press('Enter');
+
+    expect(item('root').getAttribute('aria-expanded')).toBe('true');
+    expect(editor().closest('[role="treeitem"]').dataset.id).toBe('new-1');
+    expect(document.activeElement).toBe(editor());
+  });
+
   it('indents on Tab and says where the node went', () => {
     mount();
     focusRow('arg');
@@ -525,6 +540,138 @@ describe('a node the student never named', () => {
     expect(document.activeElement).toBe(item('arg'));
   });
 
+  /** Type into the open editor the way a student does: the whole value, then one input event. */
+  const type = text => {
+    editor().value = text;
+    editor().dispatchEvent(new Event('input', { bubbles: true }));
+  };
+
+  const emptyNodes = () =>
+    Object.values(history.current().nodes).filter(node => node.text.trim() === '');
+
+  it('leaves the map exactly as it was before the node was asked for', () => {
+    mount();
+    const before = history.current();
+    item('intro').focus();
+    press('Enter');
+    type('Ope');
+    type('');
+
+    press('Escape');
+
+    expect(history.current()).toBe(before);
+  });
+
+  it('cannot be brought back by redo', () => {
+    mount();
+    item('intro').focus();
+    press('Enter');
+
+    press('Escape');
+
+    expect(history.canRedo()).toBe(false);
+    history.redo();
+    expect(history.current().nodes['new-1']).toBeUndefined();
+  });
+
+  it('is kept on Escape once it has a name, with the name, and says so', () => {
+    mount();
+    item('intro').focus();
+    press('Enter');
+    type('Opening');
+
+    press('Escape');
+
+    expect(editor()).toBeNull();
+    expect(history.current().nodes['new-1'].text).toBe('Opening');
+    expect(labelOf('new-1')).toBe('Opening');
+    expect(announce).not.toHaveBeenCalledWith('New node discarded');
+    expect(announce).toHaveBeenLastCalledWith(expect.stringContaining("Kept 'Opening'"));
+    expect(document.activeElement).toBe(item('new-1'));
+  });
+
+  it('is removed by an ordinary step when its creation has left the undo stack', () => {
+    let time = 0;
+    mount(sampleMap(), { limit: 3, now: () => (time += 5000) });
+    item('intro').focus();
+    press('Enter');
+    for (const text of ['O', 'Op', 'Ope', 'Open', '']) {
+      type(text);
+    }
+
+    press('Escape');
+
+    expect(history.current().nodes['new-1']).toBeUndefined();
+    expect(rows()).not.toContain('new-1');
+    expect(announce).toHaveBeenLastCalledWith('New node discarded');
+  });
+
+  it("takes nobody else's work with it when another pane changed the map meanwhile", () => {
+    mount();
+    item('intro').focus();
+    press('Enter');
+    history.apply('setText', { id: 'conc', text: 'Closing' });
+
+    press('Escape');
+
+    expect(history.current().nodes['new-1']).toBeUndefined();
+    expect(history.current().nodes.conc.text).toBe('Closing');
+    expect(announce).toHaveBeenLastCalledWith('New node discarded');
+  });
+
+  it('is discarded by Enter rather than followed by a second empty node', () => {
+    mount();
+    const before = history.current();
+    item('intro').focus();
+    press('Enter');
+
+    press('Enter');
+
+    expect(history.current()).toBe(before);
+    expect(made).toBe(1);
+    expect(editor()).toBeNull();
+    expect(document.activeElement).toBe(item('intro'));
+    expect(announce).toHaveBeenLastCalledWith(expect.stringMatching(/discarded.*Type a name/));
+  });
+
+  it('cannot be minted by holding Enter down', () => {
+    mount();
+    item('intro').focus();
+
+    for (let at = 0; at < 10; at += 1) {
+      press('Enter');
+    }
+    expect(emptyNodes()).toEqual([]);
+
+    // An eleventh press leaves the one node the student is being asked to name, and no more.
+    press('Enter');
+    expect(emptyNodes()).toHaveLength(1);
+    expect(editor()).not.toBeNull();
+  });
+
+  it('is discarded by Ctrl+Enter as well', () => {
+    mount();
+    item('intro').focus();
+    press('Enter');
+
+    press('Enter', { ctrlKey: true });
+
+    expect(emptyNodes()).toEqual([]);
+  });
+
+  it('still leads on to the next node once it has a name', () => {
+    mount();
+    item('intro').focus();
+    press('Enter');
+    type('Opening');
+
+    press('Enter');
+
+    expect(history.current().nodes['new-1'].text).toBe('Opening');
+    expect(editor()).not.toBeNull();
+    expect(rows()).toContain('new-2');
+  });
+
   it('leaves an existing node its own text when it is emptied and escaped', () => {
     mount();
     item('intro').focus();
@@ -538,6 +685,279 @@ describe('a node the student never named', () => {
     expect(history.current().nodes.intro.text).toBe('Introduction');
     expect(announce).not.toHaveBeenCalledWith('New node discarded');
   });
+});
+
+/**
+ * Enter, Tab, then type is how an outliner is driven: make the node, put it where it belongs, name
+ * it. So Tab inside the editor moves the node and leaves the student typing. Nothing blank is left
+ * behind by that, because nothing has been left: the node is still under edit, and every real way
+ * out of the editor still goes through the one exit that discards a blank.
+ */
+describe('Tab while a node is being written', () => {
+  const type = text => {
+    editor().value = text;
+    editor().dispatchEvent(new Event('input', { bubbles: true }));
+  };
+
+  it('indents a new, still blank node and leaves the student typing in it', () => {
+    mount();
+    item('conc').focus();
+    press('Enter');
+
+    const event = pressAndRead('Tab');
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(history.current().nodes['new-1'].parentId).toBe('conc');
+    expect(editor()).not.toBeNull();
+    expect(document.activeElement).toBe(editor());
+    expect(editor().closest('[role="treeitem"]').dataset.id).toBe('new-1');
+    expect(announce).toHaveBeenLastCalledWith("Moved the new node under 'Conclusion'");
+  });
+
+  it('keeps what was typed, and the caret where it was', () => {
+    mount();
+    item('conc').focus();
+    press('Enter');
+    type('Closing');
+    editor().setSelectionRange(3, 3);
+
+    press('Tab');
+
+    expect(history.current().nodes['new-1'].parentId).toBe('conc');
+    expect(editor().value).toBe('Closing');
+    expect(editor().selectionStart).toBe(3);
+    expect(document.activeElement).toBe(editor());
+  });
+
+  it('outdents on Shift+Tab, on a node that already existed as well', () => {
+    mount();
+    item('point').focus();
+    press('F2');
+    type('Poi');
+
+    press('Tab', { shiftKey: true });
+
+    expect(history.current().nodes.point.parentId).toBe('root');
+    expect(editor().value).toBe('Poi');
+    expect(document.activeElement).toBe(editor());
+  });
+
+  it('says why when the node cannot go there, and stays in the edit', () => {
+    mount();
+    const before = history.current();
+    item('intro').focus();
+    press('F2');
+
+    press('Tab');
+    expect(announce).toHaveBeenLastCalledWith(
+      "'Introduction' is the first node here, so there is nothing to move it under."
+    );
+    press('Tab', { shiftKey: true });
+    expect(announce).toHaveBeenLastCalledWith("'Introduction' is already at the top level.");
+
+    expect(history.current()).toBe(before);
+    expect(document.activeElement).toBe(editor());
+  });
+
+  // Indenting under a shut branch would take the row, and the editor with it, out of sight.
+  it('opens the branch the node is indented into, as one step with the move', () => {
+    mount();
+    item('arg').focus();
+    press('ArrowLeft');
+    press('Enter');
+    type('Aside');
+    const before = history.current();
+
+    press('Tab');
+
+    expect(history.current().nodes['new-1'].parentId).toBe('arg');
+    expect(history.current().nodes.arg.collapsed).toBe(false);
+    expect(document.activeElement).toBe(editor());
+    expect(editor().value).toBe('Aside');
+
+    history.undo();
+    expect(history.current()).toBe(before);
+  });
+
+  it('takes the indent with it when the blank node is then discarded', () => {
+    mount();
+    const before = history.current();
+    item('conc').focus();
+    press('Enter');
+    press('Tab');
+    type('Clo');
+    type('');
+
+    press('Escape');
+
+    // Exactly the map there was before the node was asked for: no node, no trace of the move.
+    expect(history.current()).toBe(before);
+    expect(history.canRedo()).toBe(false);
+    expect(announce).toHaveBeenLastCalledWith('New node discarded');
+    expect(document.activeElement).toBe(item('conc'));
+  });
+
+  it('undoes back past the whole of it, to what was there before the node was asked for', () => {
+    mount();
+    history.apply('setText', { id: 'intro', text: 'Opening' });
+    const before = history.current();
+    item('conc').focus();
+    press('Enter');
+    press('Tab');
+
+    press('Escape');
+    expect(history.current()).toBe(before);
+
+    history.undo();
+    expect(history.current().nodes.intro.text).toBe('Introduction');
+    expect(history.current().nodes['new-1']).toBeUndefined();
+  });
+});
+
+/**
+ * A node with no name is a blank box on the canvas and an empty line in every export. A new one is
+ * discarded; one that already had a name gets it back, and the student is told.
+ */
+describe('a node that already had a name', () => {
+  const type = text => {
+    editor().value = text;
+    editor().dispatchEvent(new Event('input', { bubbles: true }));
+  };
+
+  const KEPT = "A node needs a name. Kept 'Introduction'.";
+
+  const exits = {
+    Enter: () => press('Enter'),
+    'Ctrl+Enter': () => press('Enter', { ctrlKey: true }),
+    blur: () => editor().dispatchEvent(new FocusEvent('blur')),
+    'a press on another row': () => focusRow('conc'),
+  };
+
+  for (const [name, leave] of Object.entries(exits)) {
+    it(`gets it back when it is emptied and left by ${name}`, () => {
+      mount();
+      item('intro').focus();
+      press('F2');
+      type('   ');
+
+      leave();
+
+      expect(history.current().nodes.intro.text).toBe('Introduction');
+      expect(labelOf('intro')).toBe('Introduction');
+      expect(announce).toHaveBeenCalledWith(KEPT);
+    });
+  }
+
+  it('is not followed by a new node when Enter found nothing to commit', () => {
+    mount();
+    item('intro').focus();
+    press('F2');
+    type('');
+
+    press('Enter');
+
+    expect(made).toBe(0);
+    expect(editor()).toBeNull();
+    expect(announce).toHaveBeenLastCalledWith(KEPT);
+    expect(document.activeElement).toBe(item('intro'));
+  });
+
+  it('gets it back when the row is taken away from under the edit', () => {
+    mount();
+    item('point').focus();
+    press('F2');
+    type('');
+
+    // The canvas's collapse button does not take focus from the field it is pressed from.
+    history.apply('toggleCollapsed', { id: 'arg' });
+
+    expect(editor()).toBeNull();
+    expect(history.current().nodes.point.text).toBe('Point');
+    expect(announce).toHaveBeenLastCalledWith("A node needs a name. Kept 'Point'.");
+  });
+
+  it('takes a blank new node away when its row is taken from under the edit', () => {
+    mount();
+    item('point').focus();
+    press('Enter');
+
+    history.apply('toggleCollapsed', { id: 'arg' });
+
+    expect(history.current().nodes['new-1']).toBeUndefined();
+    expect(announce).toHaveBeenLastCalledWith('New node discarded');
+  });
+});
+
+/**
+ * The invariant behind all of the above, stated once and then attacked: whatever a student types,
+ * in whatever order, a node with no name exists only while it is the node being written.
+ */
+describe('no run of keys leaves a nameless node', () => {
+  const type = text => {
+    editor().value = text;
+    editor().dispatchEvent(new Event('input', { bubbles: true }));
+  };
+
+  /** A small seeded generator, so a failure names a run that can be played again. */
+  const seeded = seed => () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+
+  const moves = [
+    () => press('Enter'),
+    () => press('Enter', { shiftKey: true }),
+    () => press('Enter', { ctrlKey: true }),
+    () => press('Tab'),
+    () => press('Tab', { shiftKey: true }),
+    () => press('Escape'),
+    () => press('F2'),
+    () => press('ArrowDown'),
+    () => press('ArrowUp'),
+    () => press('ArrowLeft'),
+    () => press('ArrowRight'),
+    () => press('Delete'),
+    () => press('x'),
+    () => editor() && type('Named'),
+    () => editor() && type(''),
+    () => editor() && type('   '),
+    () => editor() && editor().dispatchEvent(new FocusEvent('blur')),
+  ];
+
+  const nameless = () =>
+    Object.values(history.current().nodes)
+      .filter(node => node.text.trim() === '')
+      .map(node => node.id);
+
+  const underEdit = () =>
+    editor() ? [editor().closest('[role="treeitem"]').dataset.id] : [];
+
+  for (const seed of [1, 2, 3, 4, 5]) {
+    it(`holds through 300 keys (run ${seed})`, () => {
+      mount();
+      item('intro').focus();
+      const next = seeded(seed);
+      const played = [];
+
+      for (let at = 0; at < 300; at += 1) {
+        // Escape parks focus on the hint, outside the tree; a student comes back in with a press.
+        if (!host.querySelector('[role="tree"]').contains(document.activeElement)) {
+          host.querySelector('[role="treeitem"][tabindex="0"]').focus();
+        }
+        const move = Math.floor(next() * moves.length);
+        played.push(move);
+        moves[move]();
+
+        const stray = nameless().filter(id => !underEdit().includes(id));
+        expect({ played: played.join(','), stray }).toEqual({ played: played.join(','), stray: [] });
+      }
+
+      if (editor()) {
+        editor().dispatchEvent(new FocusEvent('blur'));
+      }
+      expect(nameless()).toEqual([]);
+    });
+  }
 });
 
 describe('an edit that goes out of view', () => {

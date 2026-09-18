@@ -56,8 +56,43 @@ const {
 } = require('../../../../src/features/mindMap/mindmap-db.js');
 const { createAutosave } = require('../../../../src/pages/mind-map/autosave.js');
 
-/** Let the timers and promises a save depends on run to the end. */
-const settle = (ms = 60) => new Promise(resolve => setTimeout(resolve, ms));
+/**
+ * Wait on the autosave's own word that a write landed, never on the clock.
+ *
+ * A fixed sleep is a bet that the debounce, the Dexie transaction and fake-indexeddb's timer queue
+ * all finish inside it, and on a loaded machine the bet loses. `onStateChange` is how the page
+ * learns a save landed, so it is how the tests learn it too.
+ *
+ * @returns {{onStateChange: Function, saved: () => Promise<void>}} `saved()` resolves at the next
+ *   'saved' state, or at once if one has arrived since the last call.
+ */
+function watchSaves() {
+  let landed = 0;
+  let taken = 0;
+  let waiting = null;
+  return {
+    onStateChange(state) {
+      if (state.status !== 'saved') {
+        return;
+      }
+      landed += 1;
+      if (waiting) {
+        taken += 1;
+        waiting();
+        waiting = null;
+      }
+    },
+    saved() {
+      if (landed > taken) {
+        taken += 1;
+        return Promise.resolve();
+      }
+      return new Promise(resolve => {
+        waiting = resolve;
+      });
+    }
+  };
+}
 
 afterEach(async () => {
   for (const summary of await listMaps()) {
@@ -125,6 +160,18 @@ describe('the debounce', () => {
     autosave.destroy();
   });
 
+  it('cancels the pending write when a save is asked for outright, rather than writing twice', async () => {
+    const save = jest.fn().mockResolvedValue({});
+    const autosave = createAutosave({ save, delay: 600 });
+
+    autosave.markDirty();
+    await autosave.saveNow();
+    jest.advanceTimersByTime(5000);
+
+    expect(save).toHaveBeenCalledTimes(1);
+    autosave.destroy();
+  });
+
   it('forgets a pending save once destroyed', () => {
     const save = jest.fn().mockResolvedValue({});
     const autosave = createAutosave({ save, delay: 600 });
@@ -147,19 +194,17 @@ describe('against the real store', () => {
 
     expect((await getMap('m1')).updatedAt).toBe(77);
     expect(autosave.isDirty()).toBe(false);
-
-    // The pending debounce must have been cancelled, not merely overtaken.
-    await settle(700);
-    expect((await getMap('m1')).updatedAt).toBe(77);
     autosave.destroy();
   });
 
   it('writes the latest snapshot when a change lands while a save is in flight', async () => {
     let current = createMap({ id: 'm1', title: 'Essay plan' });
     let clock = 1;
+    const saves = watchSaves();
     const autosave = createAutosave({
       save: () => saveMap(current, { now: () => clock }),
-      delay: 20
+      delay: 20,
+      onStateChange: saves.onStateChange
     });
 
     const first = autosave.saveNow();
@@ -167,7 +212,8 @@ describe('against the real store', () => {
     clock = 2;
     autosave.markDirty();
     await first;
-    await settle();
+    // The first write ends 'dirty', not 'saved': the only 'saved' there is belongs to the follow-up.
+    await saves.saved();
 
     const stored = await getMap('m1');
     expect(stored.nodes[stored.rootId].text).toBe('Second draft');
@@ -177,10 +223,15 @@ describe('against the real store', () => {
 
   it('leaves nothing dirty once the follow-up write lands', async () => {
     const map = createMap({ id: 'm1', title: 'Essay plan' });
-    const autosave = createAutosave({ save: () => saveMap(map, { now: () => 5 }), delay: 20 });
+    const saves = watchSaves();
+    const autosave = createAutosave({
+      save: () => saveMap(map, { now: () => 5 }),
+      delay: 20,
+      onStateChange: saves.onStateChange
+    });
 
     autosave.markDirty();
-    await settle();
+    await saves.saved();
 
     expect(autosave.isDirty()).toBe(false);
     expect((await getMap('m1')).updatedAt).toBe(5);

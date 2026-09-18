@@ -30,7 +30,10 @@ const mockRegistry = {
   mapListeners: [],
   /** What is holding the student's attention; the page reads these to hold Alt+R back. */
   open: { study: false, shortcuts: false },
+  /** Mount the real canvas pane instead of its stub, for the tests that are about the picture. */
+  realCanvas: false,
   reset() {
+    this.realCanvas = false;
     this.mounts = {};
     this.handles = {};
     this.maps = {};
@@ -85,12 +88,22 @@ jest.mock('../../../../src/pages/mind-map/outline-pane.js', () => ({
 }));
 
 jest.mock('../../../../src/pages/mind-map/canvas-pane.js', () => ({
-  mountCanvasPane: (host, options) =>
-    mockRegistry.mount('canvas', host, options, {
+  mountCanvasPane: (host, options) => {
+    if (mockRegistry.realCanvas) {
+      const real = jest.requireActual('../../../../src/pages/mind-map/canvas-pane.js');
+      const handle = real.mountCanvasPane(host, options);
+      mockRegistry.mounts.canvas = { host, options };
+      mockRegistry.handles.canvas = handle;
+      return handle;
+    }
+    return mockRegistry.mount('canvas', host, options, {
       fitToView: jest.fn(),
       zoomTo: jest.fn(),
+      redraw: jest.fn(),
+      setCovered: jest.fn(),
       getSvgElement: () => null,
-    }),
+    });
+  },
 }));
 
 jest.mock('../../../../src/pages/mind-map/inspector.js', () => ({
@@ -126,8 +139,27 @@ jest.mock('../../../../src/pages/mind-map/ai-panel.js', () => ({
     }),
 }));
 
+// Read aloud is the one pane that puts controls of its own into the toolbar, so its stub mounts
+// them in the shape and state the real module does: a toggle, and a Stop that starts out
+// `disabled`. A stub that added nothing hid a toolbar with two tab stops.
 jest.mock('../../../../src/pages/mind-map/read-aloud.js', () => ({
-  mountReadAloud: (host, options) => mockRegistry.mount('read', host, options),
+  mountReadAloud: (host, options) => {
+    const doc = host.ownerDocument;
+    const root = doc.createElement('div');
+    root.className = 'mm-read';
+    const toggle = doc.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'mm-read__toggle';
+    toggle.textContent = 'Read aloud';
+    const stop = doc.createElement('button');
+    stop.type = 'button';
+    stop.className = 'mm-read__stop';
+    stop.textContent = 'Stop';
+    stop.disabled = true;
+    root.append(toggle, stop);
+    host.appendChild(root);
+    return mockRegistry.mount('read', host, options);
+  },
 }));
 
 jest.mock('../../../../src/pages/mind-map/study-mode.js', () => ({
@@ -350,6 +382,20 @@ describe('toolbar buttons that cannot act', () => {
     expect(history.canUndo()).toBe(false);
   });
 
+  // The reason lives in a visually hidden span and a live region, which is everything a screen
+  // reader needs and nothing at all for a student who is looking at the button.
+  it('shows the reason as well as saying it, and says it once', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    activate(el('assist-mm-delete'));
+
+    expect(el('assist-mm-toast').hidden).toBe(false);
+    expect(el('assist-mm-toast').textContent).toBe('The centre of the map cannot be deleted.');
+    expect(spoken.filter(text => text === 'The centre of the map cannot be deleted.')).toHaveLength(
+      1
+    );
+  });
+
   it('takes the reason away as soon as the button can act', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
     const selection = mockRegistry.options('outline').selection;
@@ -385,10 +431,116 @@ describe('the toolbar as one control', () => {
   const strip = () => document.querySelector('.assist-mm-toolbar');
   const items = () => [...strip().querySelectorAll('button, select')];
 
+  /** The controls Tab would actually stop on: what the student meets, not what the markup says. */
+  const tabStops = () =>
+    items().filter(item => item.tabIndex === 0 && !item.disabled && !item.closest('[hidden]'));
+
   it('holds exactly one tab stop', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
 
     expect(items().filter(item => item.tabIndex === 0)).toEqual([items()[0]]);
+  });
+
+  // Read aloud's Stop button is `disabled` until a reading starts. A disabled button that was
+  // never given `tabindex="-1"` wakes up with the browser's own 0, and the strip has two ways in.
+  it('still holds one tab stop when a control that started out disabled wakes up', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const stop = strip().querySelector('.mm-read__stop');
+    expect(stop.disabled).toBe(true);
+
+    stop.disabled = false;
+
+    // No waiting: there is no moment at which the strip may offer Tab two stops.
+    expect(tabStops()).toEqual([items()[0]]);
+  });
+
+  it('holds one tab stop through every enable, disable, hide and show', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const stop = strip().querySelector('.mm-read__stop');
+    const changes = [
+      () => (stop.disabled = false),
+      () => stop.focus(),
+      () => (stop.disabled = true),
+      () => (stop.disabled = false),
+      () => (el('assist-mm-ai').hidden = true),
+      () => el('assist-mm-study').focus(),
+      () => (el('assist-mm-study').hidden = true),
+      () => (el('assist-mm-ai').hidden = false),
+      () => (el('assist-mm-study').hidden = false),
+      () => (el('assist-mm-read-host').hidden = true),
+      () => (el('assist-mm-read-host').hidden = false),
+    ];
+
+    for (const change of changes) {
+      change();
+      await Promise.resolve();
+      expect(tabStops()).toHaveLength(1);
+    }
+  });
+
+  it('gives a control that arrives later no tab stop of its own', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const late = document.createElement('button');
+    late.type = 'button';
+
+    el('assist-mm-read-host').appendChild(late);
+    await Promise.resolve();
+
+    expect(tabStops()).toEqual([items()[0]]);
+  });
+
+  /*
+   * A select consumes Left and Right itself (they change its value on Windows), and the APG is
+   * plain that a key the contained control uses is not the toolbar's to take. So the arrows are
+   * the select's while it has focus, and the ways out are the ones that are nobody else's.
+   */
+  describe('the layout chooser inside it', () => {
+    const chooser = () => el('assist-mm-layout');
+
+    it('keeps Left and Right for itself', async () => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+      chooser().focus();
+
+      for (const name of ['ArrowLeft', 'ArrowRight']) {
+        const event = pressAndRead(chooser(), { key: name });
+        expect(event.defaultPrevented).toBe(false);
+        expect(document.activeElement).toBe(chooser());
+      }
+    });
+
+    it('is reached by the arrow keys of the controls either side of it', async () => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+      const at = items().indexOf(chooser());
+
+      items()[at - 1].focus();
+      key(document.activeElement, { key: 'ArrowRight' });
+      expect(document.activeElement).toBe(chooser());
+
+      items()[at + 1].focus();
+      key(document.activeElement, { key: 'ArrowLeft' });
+      expect(document.activeElement).toBe(chooser());
+    });
+
+    it('is left with Home and End, so it is never a trap', async () => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+      const all = items().filter(item => !item.disabled);
+
+      chooser().focus();
+      const end = pressAndRead(chooser(), { key: 'End' });
+      expect(end.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(all[all.length - 1]);
+
+      chooser().focus();
+      key(chooser(), { key: 'Home' });
+      expect(document.activeElement).toBe(all[0]);
+    });
+
+    it('leaves Tab to the browser', async () => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+      chooser().focus();
+
+      expect(pressAndRead(chooser(), { key: 'Tab' }).defaultPrevented).toBe(false);
+    });
   });
 
   it('moves along the strip with the arrow keys, carrying the tab stop with it', async () => {
@@ -731,6 +883,162 @@ describe('the right dock', () => {
 
     expect(visiblePanels()).toEqual(['study']);
     expect(mockRegistry.handles.study.startWithQuestions).toHaveBeenCalledWith(questions);
+  });
+});
+
+/*
+ * The layout is a preference the student changes while looking at the map, so the map has to
+ * change while they are looking at it. The chooser used to ask the canvas only to re-fit — to the
+ * layout it already had — and the picture stayed as it was until the next edit redrew it.
+ */
+describe('the layout chooser and the picture', () => {
+  const boxes = () =>
+    new Map(
+      [...el('assist-mm-canvas-host').querySelectorAll('.mm-node')].map(group => {
+        const box = group.querySelector('rect.mm-node__box');
+        return [group.dataset.nodeId, `${box.getAttribute('x')},${box.getAttribute('y')}`];
+      })
+    );
+  const groups = () => [...el('assist-mm-canvas-host').querySelectorAll('.mm-node')];
+
+  function choose(value) {
+    const chooser = el('assist-mm-layout');
+    chooser.value = value;
+    chooser.dispatchEvent(new window.Event('change', { bubbles: true }));
+  }
+
+  it('lays the map out again the moment the layout is changed', async () => {
+    mockRegistry.realCanvas = true;
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const asMap = boxes();
+    const drawn = groups();
+    expect(asMap.size).toBe(5);
+
+    choose('tree');
+
+    // No waiting: not for the stored preference, and not for the next edit.
+    const asTree = boxes();
+    expect([...asTree.keys()]).toEqual(expect.arrayContaining([...asMap.keys()]));
+    expect([...asTree].filter(([id, at]) => asMap.get(id) !== at).length).toBeGreaterThan(0);
+    expect(el('assist-mm-canvas-host').querySelector('svg').dataset.layoutMode).toBe('tree');
+    // The same picture, rearranged: nothing is thrown away to do it.
+    expect(groups()).toHaveLength(drawn.length);
+    for (const group of drawn) {
+      expect(group.isConnected).toBe(true);
+    }
+
+    choose('map');
+    expect(boxes()).toEqual(asMap);
+  });
+
+  it('redraws before it fits, so the fit is to the layout that was chosen', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const { redraw, fitToView } = mockRegistry.handles.canvas;
+
+    choose('tree');
+
+    expect(redraw).toHaveBeenCalledTimes(1);
+    expect(fitToView).toHaveBeenCalledTimes(1);
+    expect(redraw.mock.invocationCallOrder[0]).toBeLessThan(fitToView.mock.invocationCallOrder[0]);
+  });
+});
+
+/*
+ * Below 900px a dock is a sheet laid OVER the canvas. The canvas does not change size, so nothing
+ * it watches tells it that the node the student was working on is now under a panel: the page has
+ * to say what is covered, and say so again when it is not.
+ */
+describe('the docks as sheets over the canvas', () => {
+  let narrowNow;
+  let mediaListeners;
+  let realMatchMedia;
+
+  beforeEach(() => {
+    narrowNow = true;
+    mediaListeners = [];
+    realMatchMedia = window.matchMedia;
+    window.matchMedia = query => ({
+      get matches() {
+        return query.includes('max-width: 899px') && narrowNow;
+      },
+      addEventListener: (type, listener) => mediaListeners.push(listener),
+      removeEventListener() {},
+    });
+  });
+
+  afterEach(() => {
+    window.matchMedia = realMatchMedia;
+  });
+
+  const covered = () => mockRegistry.handles.canvas.setCovered;
+  const lastCovered = () => covered().mock.calls[covered().mock.calls.length - 1][0];
+
+  /** jsdom lays nothing out, so each sheet is told what its box is. */
+  function giveBoxes() {
+    const dockBox = { left: 540, top: 0, width: 360, height: 600 };
+    const outlineBox = { left: 0, top: 0, width: 360, height: 600 };
+    el('assist-mm-dock').getBoundingClientRect = () => dockBox;
+    el('assist-mm-outline-region').getBoundingClientRect = () => outlineBox;
+    return { dockBox, outlineBox };
+  }
+
+  it('tells the canvas where the details sheet is when it opens', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const { dockBox } = giveBoxes();
+
+    // Both docks cannot be sheets at once, so the page opened with the details dock shut.
+    activate(el('assist-mm-dock-toggle'));
+
+    expect(el('assist-mm-dock').hidden).toBe(false);
+    expect(lastCovered()).toBe(dockBox);
+  });
+
+  it('tells it where the outline sheet is instead, when that is the one open', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const { outlineBox } = giveBoxes();
+
+    activate(el('assist-mm-dock-toggle'));
+    activate(el('assist-mm-outline-toggle'));
+
+    expect(el('assist-mm-outline-region').hidden).toBe(false);
+    expect(lastCovered()).toBe(outlineBox);
+  });
+
+  it('tells it nothing is covered once the last sheet shuts', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    giveBoxes();
+
+    activate(el('assist-mm-outline-toggle'));
+
+    expect(el('assist-mm-outline-region').hidden).toBe(true);
+    expect(el('assist-mm-dock').hidden).toBe(true);
+    expect(lastCovered()).toBeNull();
+  });
+
+  it('tells it nothing is covered when the window widens and the sheet becomes a column', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    giveBoxes();
+    activate(el('assist-mm-dock-toggle'));
+    expect(lastCovered()).not.toBeNull();
+
+    narrowNow = false;
+    mediaListeners.forEach(listener => listener());
+
+    expect(lastCovered()).toBeNull();
+  });
+
+  it('never calls a column a covering: at full width the canvas is resized, not covered', async () => {
+    narrowNow = false;
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    giveBoxes();
+
+    activate(el('assist-mm-ai'));
+    activate(el('assist-mm-outline-toggle'));
+
+    expect(covered().mock.calls.length).toBeGreaterThan(0);
+    for (const [rect] of covered().mock.calls) {
+      expect(rect).toBeNull();
+    }
   });
 });
 
@@ -1258,7 +1566,11 @@ describe('the File menu', () => {
 
     pressAndRead(document.body, { key: 's', ctrlKey: true });
 
-    expect(spoken).toContain('Your maps save themselves. There is nothing to save here.');
+    const sentence = 'Your maps save themselves. There is nothing to save here.';
+    expect(spoken.filter(text => text === sentence)).toHaveLength(1);
+    // Seen as well as said: a sighted student pressing Ctrl+S is watching the screen for an answer.
+    expect(el('assist-mm-toast').hidden).toBe(false);
+    expect(el('assist-mm-toast').textContent).toBe(sentence);
   });
 
   // Ctrl+S is claimed inside a text box, unlike Ctrl+Z and Ctrl+F: there is nothing a browser does

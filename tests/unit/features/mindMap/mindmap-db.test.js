@@ -89,10 +89,33 @@ describe('saveMap / getMap', () => {
       now: clockAt(1)
     });
 
-    // The library lists a map by where it came from without reading every map.
+    // `listMaps` reads every record and hands the copy on, so the library can show where a map
+    // came from without unpacking `source`.
     expect((await listMaps())[0].sourceUrl).toBe('https://example.test/a');
 
     expect(await getMap('m1')).not.toHaveProperty('sourceUrl');
+  });
+
+  // Nothing in the extension queries by source page yet, but the index is part of the schema every
+  // student's database already has, and taking it out is a version bump rather than a tidy-up. So
+  // it is held to working. The database is opened here the way a second connection would open it:
+  // by name, with no schema of its own, reading the one the module under test declared.
+  it('keeps source.url findable through the index the schema declares', async () => {
+    await saveMap(makeMap({ source: { url: 'https://example.test/a', title: 'A' } }), {
+      now: clockAt(1)
+    });
+    await saveMap(makeMap({ id: 'm2' }), { now: clockAt(2) });
+
+    const Dexie = require('dexie').default;
+    const stored = await new Dexie('AssistMindMaps').open();
+    try {
+      const maps = stored.table('maps');
+      expect(maps.schema.indexes.map(index => index.name)).toContain('sourceUrl');
+      const found = await maps.where('sourceUrl').equals('https://example.test/a').toArray();
+      expect(found.map(row => row.id)).toEqual(['m1']);
+    } finally {
+      stored.close();
+    }
   });
 
   it('returns null for a map that was never stored', async () => {

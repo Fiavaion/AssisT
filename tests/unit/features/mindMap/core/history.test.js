@@ -249,6 +249,114 @@ describe('createHistory', () => {
     });
   });
 
+  /*
+   * An edit that is abandoned (a new node the student never named) has to leave the stack as
+   * though it had never been started: walking back with `undo` leaves the abandoned work one
+   * Ctrl+Y away, and a removal on top of it leaves it one Ctrl+Z away.
+   */
+  describe('mark and rewindTo', () => {
+    it('goes back to the marked entry and forgets everything after it', () => {
+      const time = clock();
+      const history = createHistory(sampleMap(), { now: time.now });
+      history.apply('setText', { id: 'n3', text: 'Kept' });
+      const kept = history.current();
+      const mark = history.mark();
+      time.advance(2000);
+      history.apply('addChild', { parentId: 'n1', node: { id: 'new', text: '' } });
+      history.apply('setText', { id: 'new', text: 'x' });
+
+      expect(history.rewindTo(mark)).toBe(true);
+
+      expect(history.current()).toBe(kept);
+      expect(history.canRedo()).toBe(false);
+      expect(history.redo()).toBe(kept);
+      expect(history.undo().nodes.n3.text).not.toBe('Kept');
+    });
+
+    it('tells subscribers once, under the name it was given', () => {
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      const mark = history.mark();
+      history.apply('addChild', { parentId: 'n1', node: { id: 'a', text: '' } });
+      history.apply('addChild', { parentId: 'n1', node: { id: 'b', text: '' } });
+      const seen = [];
+      history.subscribe((map, opName) => seen.push([map, opName]));
+
+      history.rewindTo(mark, { name: 'discard' });
+
+      expect(seen).toEqual([[history.current(), 'discard']]);
+    });
+
+    it('drops a redo future even when the marked entry is the current one', () => {
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      const mark = history.mark();
+      history.apply('addChild', { parentId: 'n1', node: { id: 'a', text: '' } });
+      history.undo();
+      const listener = jest.fn();
+      history.subscribe(listener);
+
+      expect(history.rewindTo(mark)).toBe(true);
+      expect(history.canRedo()).toBe(false);
+      // Redo has just stopped being possible, and whatever shows that has to hear about it.
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    it('says nothing when there was nothing to rewind', () => {
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      const listener = jest.fn();
+      history.subscribe(listener);
+
+      expect(history.rewindTo(history.mark())).toBe(true);
+      expect(listener).not.toHaveBeenCalled();
+    });
+
+    it('refuses, and changes nothing, once the marked entry has fallen off the stack', () => {
+      const time = clock();
+      const history = createHistory(sampleMap(), { now: time.now, limit: 3 });
+      const mark = history.mark();
+      for (let at = 0; at < 5; at += 1) {
+        time.advance(2000);
+        history.apply('setText', { id: 'n3', text: `Edit ${at}` });
+      }
+      const before = history.current();
+      const listener = jest.fn();
+      history.subscribe(listener);
+
+      expect(history.rewindTo(mark)).toBe(false);
+
+      expect(history.current()).toBe(before);
+      expect(listener).not.toHaveBeenCalled();
+      expect(history.undo().nodes.n3.text).toBe('Edit 3');
+    });
+
+    it('refuses a mark that coalesced typing has since written over', () => {
+      const time = clock();
+      const history = createHistory(sampleMap(), { now: time.now });
+      history.apply('setText', { id: 'n3', text: 'O' });
+      const mark = history.mark();
+      time.advance(100);
+      history.apply('setText', { id: 'n3', text: 'On' });
+
+      expect(history.rewindTo(mark)).toBe(false);
+      expect(history.current().nodes.n3.text).toBe('On');
+    });
+
+    it('refuses a mark that is ahead of where the student now stands', () => {
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      history.apply('addChild', { parentId: 'n1', node: { id: 'a', text: '' } });
+      const mark = history.mark();
+      history.undo();
+
+      expect(history.rewindTo(mark)).toBe(false);
+      expect(history.canRedo()).toBe(true);
+    });
+
+    it('refuses something that was never a mark', () => {
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      expect(history.rewindTo(undefined)).toBe(false);
+      expect(history.rewindTo({})).toBe(false);
+    });
+  });
+
   it('lets a failing op through without disturbing the stack', () => {
     const map = sampleMap();
     const history = createHistory(map, { now: () => 0 });

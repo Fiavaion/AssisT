@@ -382,6 +382,26 @@ describe('ai panel', () => {
       expect(tree).toEqual([{ text: 'Kept', children: [] }]);
     });
 
+    it('strips the control characters that would break an ARIA label or a Markdown export', async () => {
+      const raw = [
+        'Two',
+        String.fromCharCode(0),
+        String.fromCharCode(9),
+        'lines' + String.fromCharCode(10) + 'here  ',
+      ].join('');
+
+      const tree = await buildFrom({ children: [{ text: raw }] });
+
+      expect(tree).toEqual([{ text: 'Two lines here', children: [] }]);
+    });
+
+    it('caps a single node at 120 characters', async () => {
+      const tree = await buildFrom({ children: [{ text: 'x'.repeat(500) }] });
+
+      expect(tree).toHaveLength(1);
+      expect(tree[0].text).toHaveLength(120);
+    });
+
     it('stops at three levels, however deep the reply nests', async () => {
       const tree = await buildFrom({
         children: [
