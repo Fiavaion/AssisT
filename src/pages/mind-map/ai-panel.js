@@ -107,7 +107,7 @@ function objectFrom(reply) {
  * @param {*} raw - the reply's `children` array.
  * @returns {Array<{text: string, children: Array}>}
  */
-export function normaliseTree(raw) {
+function normaliseTree(raw) {
   let budget = MAX_NODES;
 
   const take = (children, depth) => {
@@ -720,9 +720,24 @@ export function mountAiPanel(host, options = {}) {
     );
 
   cleanups.push(
-    attachAccessibleHandler(setup, 'Mind map AI setup', () =>
-      chrome.runtime.sendMessage({ action: 'OPEN_AI_SETUP' })
-    ),
+    attachAccessibleHandler(setup, 'Mind map AI setup', () => {
+      // The service worker may be restarting, or gone with an extension that was reloaded under
+      // this page: `sendMessage` then rejects, or throws outright when there is no extension
+      // context left at all. Either way the wizard did not open, and a button that appears to do
+      // nothing is the worst answer available. Said in the panel and in the page's live region,
+      // because the panel's own line is behind whichever tab the student is looking at.
+      const failed = () => {
+        const message =
+          'AI setup could not be opened. Open the AssisT popup and set AI up from there.';
+        status.textContent = message;
+        announce(message);
+      };
+      try {
+        Promise.resolve(chrome.runtime.sendMessage({ action: 'OPEN_AI_SETUP' })).catch(failed);
+      } catch {
+        failed();
+      }
+    }),
     attachAccessibleHandler(cancel, 'Mind map AI cancel', () => {
       ticket += 1;
       // `setBusy` puts focus back on the action this request was started from.

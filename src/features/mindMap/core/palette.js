@@ -38,7 +38,7 @@ export const BRANCH_COLOURS = Object.freeze([
  * @param {string} nodeId
  * @returns {number} an index into BRANCH_COLOURS; 0 when the node is unknown or nothing sets one.
  */
-export function resolveColourIndex(map, nodeId) {
+function resolveColourIndex(map, nodeId) {
   let node = map.nodes[nodeId];
   const seen = new Set();
   while (node && !seen.has(node.id)) {

@@ -48,14 +48,21 @@ global.BroadcastChannel = TestBroadcastChannel;
 
 const { createMap } = require('../../../../src/features/mindMap/core/map-model.js');
 const { setText } = require('../../../../src/features/mindMap/core/map-ops.js');
-const { getMap, openMindMapDb, saveMap } = require('../../../../src/features/mindMap/mindmap-db.js');
+const {
+  deleteMap,
+  getMap,
+  listMaps,
+  saveMap
+} = require('../../../../src/features/mindMap/mindmap-db.js');
 const { createAutosave } = require('../../../../src/pages/mind-map/autosave.js');
 
 /** Let the timers and promises a save depends on run to the end. */
 const settle = (ms = 60) => new Promise(resolve => setTimeout(resolve, ms));
 
 afterEach(async () => {
-  await openMindMapDb().maps.clear();
+  for (const summary of await listMaps()) {
+    await deleteMap(summary.id);
+  }
 });
 
 describe('the debounce', () => {

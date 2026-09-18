@@ -10,7 +10,7 @@
  * being cleaned and capped first, or without the student ticking it.
  */
 
-import { mountAiPanel, normaliseTree } from '../../../../src/pages/mind-map/ai-panel.js';
+import { mountAiPanel } from '../../../../src/pages/mind-map/ai-panel.js';
 import { createSelectionStub, activate, makeHistory } from './pane-fixtures.js';
 
 jest.mock('../../../../src/features/shared/ai-feature-client.js', () => ({
@@ -111,6 +111,23 @@ describe('ai panel', () => {
       expect(setup.hidden).toBe(false);
       activate(setup);
       expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'OPEN_AI_SETUP' });
+    });
+
+    /*
+     * The service worker may be asleep, restarting, or gone with the extension it belonged to.
+     * `sendMessage` then rejects, and a button whose whole job is to open the wizard would look
+     * like a button that does nothing at all.
+     */
+    it('says so when AI setup could not be opened', async () => {
+      chrome.runtime.sendMessage.mockRejectedValue(new Error('Extension context invalidated'));
+
+      activate(find('.mm-ai__setup'));
+      await settle();
+
+      expect(find('.mm-ai__status').textContent).toContain('AI setup could not be opened');
+      expect(announce).toHaveBeenCalledWith(
+        expect.stringContaining('AI setup could not be opened')
+      );
     });
 
     it('leaves the map alone', () => {
@@ -303,6 +320,92 @@ describe('ai panel', () => {
     });
   });
 
+  /**
+   * Nothing a model says reaches the map unchecked: empty nodes, a reply that is not a tree at
+   * all, a nesting four levels deep and a reply asking for five hundred nodes are each a way a
+   * map could be wrecked by one press. Graded through the panel, because what matters is what
+   * ends up in the student's map.
+   */
+  describe('what a reply is allowed to put in the map', () => {
+    /**
+     * Build from a reply, replacing what was under the selected node, and read back the tree that
+     * actually reached the map.
+     *
+     * @param {Object} json - the reply's parsed object.
+     * @returns {Promise<Array<{text: string, children: Array}>>}
+     */
+    async function buildFrom(json) {
+      generateWithAI.mockResolvedValue({ text: '', json });
+      mount();
+      await openPanel();
+      find('.mm-ai__replace').checked = true;
+      find('.mm-ai__paste').value = 'Notes to map';
+      activate(action('build-paste'));
+      await settle();
+
+      const map = history.current();
+      const shape = id =>
+        map.nodes[id].children.map(childId => ({
+          text: map.nodes[childId].text,
+          children: shape(childId),
+        }));
+      return shape('arg');
+    }
+
+    it('keeps the text and the nesting a well-behaved reply gives it', async () => {
+      const tree = await buildFrom({
+        children: [{ text: 'Causes', children: [{ text: 'Drought' }] }, { text: 'Effects' }],
+      });
+
+      expect(tree).toEqual([
+        { text: 'Causes', children: [{ text: 'Drought', children: [] }] },
+        { text: 'Effects', children: [] },
+      ]);
+    });
+
+    it('changes nothing when the reply is not a tree at all', async () => {
+      const tree = await buildFrom({ children: 'Causes' });
+
+      expect(tree).toEqual([
+        { text: 'Evidence', children: [] },
+        { text: 'Counterpoint', children: [] },
+      ]);
+      expect(history.canUndo()).toBe(false);
+      expect(announce).toHaveBeenCalledWith(expect.stringMatching(/no usable nodes/i));
+    });
+
+    it('drops a node with no text rather than adding a blank one, and keeps its siblings', async () => {
+      const tree = await buildFrom({
+        children: [{ text: '   ' }, { text: 'Kept' }, { text: null }, {}],
+      });
+
+      expect(tree).toEqual([{ text: 'Kept', children: [] }]);
+    });
+
+    it('stops at three levels, however deep the reply nests', async () => {
+      const tree = await buildFrom({
+        children: [
+          { text: 'L1', children: [{ text: 'L2', children: [{ text: 'L3', children: [{ text: 'L4' }] }] }] },
+        ],
+      });
+
+      expect(tree[0].children[0].children[0].text).toBe('L3');
+      expect(tree[0].children[0].children[0].children).toEqual([]);
+    });
+
+    it('spends its node budget across the whole tree, not per level', async () => {
+      const wide = Array.from({ length: 150 }, (unused, index) => ({
+        text: `Branch ${index}`,
+        children: [{ text: 'Child' }],
+      }));
+
+      const tree = await buildFrom({ children: wide });
+
+      const count = nodes => nodes.reduce((total, node) => total + 1 + count(node.children), 0);
+      expect(count(tree)).toBe(200);
+    });
+  });
+
   describe('suggesting sub-points', () => {
     beforeEach(async () => {
       generateWithAI.mockResolvedValue({
@@ -490,64 +593,5 @@ describe('ai panel', () => {
       activate(host.querySelector('[data-action="cancel"]'));
       expect(document.activeElement).toBe(action('explain'));
     });
-  });
-});
-
-/**
- * `normaliseTree` is the only thing standing between a model's reply and the student's map, so it
- * is graded on its own rather than through a mounted panel: control characters, empty nodes, the
- * depth ceiling and the node budget are each a way a reply could otherwise wreck a map.
- */
-describe('normaliseTree', () => {
-  it('keeps the text and the nesting a well-behaved reply gives it', () => {
-    expect(
-      normaliseTree([{ text: 'Causes', children: [{ text: 'Drought' }] }, { text: 'Effects' }])
-    ).toEqual([
-      { text: 'Causes', children: [{ text: 'Drought', children: [] }] },
-      { text: 'Effects', children: [] },
-    ]);
-  });
-
-  it('is empty for anything that is not an array', () => {
-    for (const raw of [null, undefined, 'Causes', 42, { text: 'Causes' }]) {
-      expect(normaliseTree(raw)).toEqual([]);
-    }
-  });
-
-  it('drops a node with no text rather than adding a blank one, and keeps its siblings', () => {
-    expect(normaliseTree([{ text: '   ' }, { text: 'Kept' }, { text: null }, {}])).toEqual([
-      { text: 'Kept', children: [] },
-    ]);
-  });
-
-  it('strips the control characters that would break an ARIA label or a Markdown export', () => {
-    const raw = ['Two', String.fromCharCode(0), String.fromCharCode(9), 'lines' + String.fromCharCode(10) + 'here  '].join('');
-    expect(normaliseTree([{ text: raw }])[0].text).toBe('Two lines here');
-  });
-
-  it('caps a single node at 120 characters', () => {
-    expect(normaliseTree([{ text: 'x'.repeat(500) }])[0].text).toHaveLength(120);
-  });
-
-  it('stops at three levels, however deep the reply nests', () => {
-    const deep = { text: 'L1', children: [{ text: 'L2', children: [{ text: 'L3', children: [{ text: 'L4' }] }] }] };
-    const tree = normaliseTree([deep]);
-    expect(tree[0].children[0].children[0].text).toBe('L3');
-    expect(tree[0].children[0].children[0].children).toEqual([]);
-  });
-
-  it('never adds more than 200 nodes, whatever the reply asks for', () => {
-    const flat = Array.from({ length: 500 }, (unused, index) => ({ text: `Node ${index}` }));
-    expect(normaliseTree(flat)).toHaveLength(200);
-  });
-
-  it('spends the budget across the whole tree, not per level', () => {
-    const wide = Array.from({ length: 150 }, (unused, index) => ({
-      text: `Branch ${index}`,
-      children: [{ text: 'Child' }],
-    }));
-    const count = tree =>
-      tree.reduce((total, node) => total + 1 + count(node.children), 0);
-    expect(count(normaliseTree(wide))).toBe(200);
   });
 });

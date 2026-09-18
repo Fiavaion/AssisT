@@ -13,6 +13,7 @@
 
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
+import { createDialogShell } from './dialog-shell.js';
 import { mountNewMapDialog } from './new-map-dialog.js';
 
 /** Quiet time before the map count is rewritten, so a search says its answer once. */
@@ -145,12 +146,9 @@ export function mountLibraryView(host, options = {}) {
   root.append(bar, count, error, list, empty);
 
   // ── Dialogs ───────────────────────────────────────────────────────────────
-  const deleteDialog = doc.createElement('dialog');
-  deleteDialog.className = 'assist-mm-dialog';
-  deleteDialog.dataset.dialog = 'delete';
-  deleteDialog.setAttribute('aria-labelledby', 'assist-mm-delete-title');
-  const deleteTitle = el('h2', 'assist-mm-dialog__title', 'Delete this map?');
-  deleteTitle.id = 'assist-mm-delete-title';
+  // Both are built on the page's dialog shell, which restores focus from the element's own `close`
+  // event: Escape is the exit a student is most likely to take and the one no button can catch.
+  const deleteShell = createDialogShell(root, { name: 'delete', title: 'Delete this map?' });
   const deleteBody = el('p', 'assist-mm-dialog__body');
   const deleteActions = el('div', 'assist-mm-dialog__actions');
   const deleteCancel = el('button', 'assist-mm-button', 'Keep it');
@@ -164,23 +162,22 @@ export function mountLibraryView(host, options = {}) {
   deleteConfirm.type = 'button';
   deleteConfirm.dataset.action = 'confirm-delete';
   deleteActions.append(deleteCancel, deleteConfirm);
-  deleteDialog.append(deleteTitle, deleteBody, deleteActions);
+  deleteShell.element.append(deleteBody, deleteActions);
 
-  const renameDialog = doc.createElement('dialog');
-  renameDialog.className = 'assist-mm-dialog';
-  renameDialog.dataset.dialog = 'rename';
-  renameDialog.setAttribute('aria-labelledby', 'assist-mm-rename-title');
+  const renameShell = createDialogShell(root, { name: 'rename', title: 'Rename this map' });
   const renameForm = doc.createElement('form');
-  const renameTitle = el('h2', 'assist-mm-dialog__title', 'Rename this map');
-  renameTitle.id = 'assist-mm-rename-title';
   const renameLabel = el('label', 'assist-mm-field__label', 'Title');
   renameLabel.htmlFor = 'assist-mm-rename-input';
   const renameInput = doc.createElement('input');
   renameInput.type = 'text';
   renameInput.id = 'assist-mm-rename-input';
   renameInput.className = 'assist-mm-field__input';
-  renameInput.required = true;
+  // No `required`: the handler owns the refusal, so an empty box and a box holding two spaces are
+  // answered in the same words, in a hint the box points at rather than in a browser bubble.
   const renameError = el('p', 'assist-mm-dialog__hint');
+  renameError.id = 'assist-mm-rename-hint';
+  renameError.setAttribute('role', 'status');
+  renameInput.setAttribute('aria-describedby', renameError.id);
   const renameActions = el('div', 'assist-mm-dialog__actions');
   const renameCancel = el('button', 'assist-mm-button', 'Cancel');
   renameCancel.type = 'button';
@@ -188,8 +185,8 @@ export function mountLibraryView(host, options = {}) {
   const renameSave = el('button', 'assist-mm-button assist-mm-button--primary', 'Save title');
   renameSave.type = 'submit';
   renameActions.append(renameCancel, renameSave);
-  renameForm.append(renameTitle, renameLabel, renameInput, renameError, renameActions);
-  renameDialog.appendChild(renameForm);
+  renameForm.append(renameLabel, renameInput, renameError, renameActions);
+  renameShell.element.appendChild(renameForm);
 
   // Starting a map is the same dialog here and in the editor's File menu, so it is one module
   // mounted by whichever view is on screen rather than two copies drifting apart.
@@ -201,33 +198,17 @@ export function mountLibraryView(host, options = {}) {
     },
   });
 
-  root.append(deleteDialog, renameDialog);
   host.appendChild(root);
 
-  /** What had focus when a dialog opened, so it can be given back. */
-  let opener = null;
-
-  function openDialog(dialog, focusTarget) {
-    const active = doc.activeElement;
-    opener = active && active !== doc.body ? active : null;
-    dialog.showModal();
-    focusTarget.focus();
-  }
-
-  function closeDialog(dialog) {
-    if (dialog.open) {
-      dialog.close();
-    }
-    if (opener && opener.isConnected) {
-      opener.focus();
-    }
-    opener = null;
-  }
-
-  /** @param {Error} problem @param {string} whileDoing */
+  /**
+   * @param {Error} problem @param {string} whileDoing
+   *
+   * Shown before it is written: a `role="alert"` written while the element is still hidden is out
+   * of the accessibility tree, so the words appear and nothing is ever announced.
+   */
   function showError(problem, whileDoing) {
-    error.textContent = `${whileDoing}: ${problem?.message || 'something went wrong.'}`;
     error.hidden = false;
+    error.textContent = `${whileDoing}: ${problem?.message || 'something went wrong.'}`;
   }
 
   function clearError() {
@@ -299,11 +280,11 @@ export function mountLibraryView(host, options = {}) {
     if (action === 'rename') {
       renameError.textContent = '';
       renameInput.value = summary.title;
-      openDialog(renameDialog, renameInput);
+      renameShell.open(renameInput);
       return;
     }
     deleteBody.textContent = `${summary.title} will be deleted for good. There is no trash for maps, so this cannot be undone.`;
-    openDialog(deleteDialog, deleteCancel);
+    deleteShell.open(deleteCancel);
   }
 
   function renderList() {
@@ -387,11 +368,11 @@ export function mountLibraryView(host, options = {}) {
   cleanups.push(
     attachAccessibleHandler(newButton, 'New map', () => newMapDialog.open()),
     attachAccessibleHandler(importButton, 'Import map', () => fileInput.click()),
-    attachAccessibleHandler(deleteCancel, 'Keep map', () => closeDialog(deleteDialog)),
-    attachAccessibleHandler(renameCancel, 'Cancel rename', () => closeDialog(renameDialog)),
+    attachAccessibleHandler(deleteCancel, 'Keep map', () => deleteShell.close()),
+    attachAccessibleHandler(renameCancel, 'Cancel rename', () => renameShell.close()),
     attachAccessibleHandler(deleteConfirm, 'Delete map', async () => {
       const target = subject;
-      closeDialog(deleteDialog);
+      deleteShell.close();
       if (!target) {
         return;
       }
@@ -405,7 +386,7 @@ export function mountLibraryView(host, options = {}) {
     })
   );
 
-  renameForm.addEventListener('submit', async event => {
+  const onRenameSubmit = async event => {
     event.preventDefault();
     const title = renameInput.value.trim();
     if (!title) {
@@ -416,13 +397,14 @@ export function mountLibraryView(host, options = {}) {
     const target = subject;
     try {
       await renameMap(target.id, title);
-      closeDialog(renameDialog);
+      renameShell.close();
       announce(`Renamed to ${title}.`);
       await refresh();
     } catch (problem) {
       renameError.textContent = problem?.message || 'The title could not be saved.';
     }
-  });
+  };
+  renameForm.addEventListener('submit', onRenameSubmit);
 
   // A capture from a page, or an edit in another tab, writes to the same database this list came
   // from. Without this the library would sit there showing an answer that is already out of date.
@@ -447,7 +429,10 @@ export function mountLibraryView(host, options = {}) {
         cleanup();
       }
       cardCleanups = [];
+      renameForm.removeEventListener('submit', onRenameSubmit);
       newMapDialog.destroy();
+      deleteShell.destroy();
+      renameShell.destroy();
       root.remove();
     },
   };

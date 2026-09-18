@@ -51,7 +51,7 @@ const freshId = () =>
  * @param {string} title
  * @returns {string} never empty.
  */
-export function slugify(title) {
+function slugify(title) {
   const slug = String(title)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')

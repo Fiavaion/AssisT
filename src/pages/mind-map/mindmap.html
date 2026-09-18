@@ -79,12 +79,33 @@
             aria-orientation="vertical"
           ></span>
 
-          <button type="button" class="assist-mm-button" id="assist-mm-undo" disabled>
+          <!--
+            A command that cannot act right now says so with `aria-disabled` and a sentence, not
+            with the `disabled` attribute: `disabled` takes the button out of the tab order, so
+            the student most in need of the explanation never reaches the button refusing them.
+            The sentence is written by `refreshToolbar`, into the span each button describes
+            itself by, and said again if the button is pressed anyway.
+          -->
+          <button
+            type="button"
+            class="assist-mm-button"
+            id="assist-mm-undo"
+            aria-disabled="true"
+            aria-describedby="assist-mm-undo-why"
+          >
             <span class="assist-mm-button__icon" aria-hidden="true">↺</span>Undo
           </button>
-          <button type="button" class="assist-mm-button" id="assist-mm-redo" disabled>
+          <span class="assist-mm-visually-hidden" id="assist-mm-undo-why"></span>
+          <button
+            type="button"
+            class="assist-mm-button"
+            id="assist-mm-redo"
+            aria-disabled="true"
+            aria-describedby="assist-mm-redo-why"
+          >
             <span class="assist-mm-button__icon" aria-hidden="true">↻</span>Redo
           </button>
+          <span class="assist-mm-visually-hidden" id="assist-mm-redo-why"></span>
 
           <span
             class="assist-mm-toolbar__divider"
@@ -92,20 +113,36 @@
             aria-orientation="vertical"
           ></span>
 
-          <button type="button" class="assist-mm-button" id="assist-mm-new-child" disabled>
+          <button
+            type="button"
+            class="assist-mm-button"
+            id="assist-mm-new-child"
+            aria-disabled="true"
+            aria-describedby="assist-mm-new-child-why"
+          >
             <span class="assist-mm-button__icon" aria-hidden="true">＋</span>Child
           </button>
-          <button type="button" class="assist-mm-button" id="assist-mm-new-sibling" disabled>
+          <span class="assist-mm-visually-hidden" id="assist-mm-new-child-why"></span>
+          <button
+            type="button"
+            class="assist-mm-button"
+            id="assist-mm-new-sibling"
+            aria-disabled="true"
+            aria-describedby="assist-mm-new-sibling-why"
+          >
             <span class="assist-mm-button__icon" aria-hidden="true">＋</span>Sibling
           </button>
+          <span class="assist-mm-visually-hidden" id="assist-mm-new-sibling-why"></span>
           <button
             type="button"
             class="assist-mm-button assist-mm-button--danger"
             id="assist-mm-delete"
-            disabled
+            aria-disabled="true"
+            aria-describedby="assist-mm-delete-why"
           >
             Delete
           </button>
+          <span class="assist-mm-visually-hidden" id="assist-mm-delete-why"></span>
 
           <span
             class="assist-mm-toolbar__divider"

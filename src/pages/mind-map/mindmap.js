@@ -601,6 +601,7 @@ async function openEditor(mapId, { fromPage }) {
     panes: null,
     dock: null,
     separator: null,
+    toolbar: null,
     lastSavedAt: map.updatedAt,
     saveState: { status: 'saved', at: map.updatedAt, message: null },
   };
@@ -663,16 +664,59 @@ async function openEditor(mapId, { fromPage }) {
   });
 }
 
-/** Enable only what the map and the selection actually allow. */
-function refreshToolbar() {
+/**
+ * Why each toolbar command cannot act, or '' when it can.
+ *
+ * @returns {Object<string, string>} keyed by button id.
+ */
+function toolbarReasons() {
   const { history, selection } = editor;
   const map = history.current();
   const selected = selection.get();
-  el('assist-mm-undo').disabled = !history.canUndo();
-  el('assist-mm-redo').disabled = !history.canRedo();
-  el('assist-mm-delete').disabled = !selected || selected === map.rootId;
-  el('assist-mm-new-child').disabled = !selected;
-  el('assist-mm-new-sibling').disabled = !selected || selected === map.rootId;
+  const nothingChosen = selected ? '' : 'Select a node first.';
+  const isRoot = selected === map.rootId;
+  return {
+    'assist-mm-undo': history.canUndo() ? '' : 'Nothing to undo yet.',
+    'assist-mm-redo': history.canRedo() ? '' : 'Nothing to redo.',
+    'assist-mm-new-child': nothingChosen,
+    'assist-mm-new-sibling':
+      nothingChosen ||
+      (isRoot ? 'The centre of the map has no siblings, so add a child instead.' : ''),
+    'assist-mm-delete': nothingChosen || (isRoot ? 'The centre of the map cannot be deleted.' : ''),
+  };
+}
+
+/**
+ * Say what each toolbar command can do now.
+ *
+ * `aria-disabled` rather than `disabled`: a disabled button is out of the tab order, so a student
+ * driving the toolbar from the keyboard never reaches the control that is refusing them and is
+ * never told why. Every reason is written into the span the button describes itself by, which is
+ * also where `runToolbarCommand` reads it back from — one sentence, in one place.
+ */
+function refreshToolbar() {
+  for (const [id, reason] of Object.entries(toolbarReasons())) {
+    el(id).setAttribute('aria-disabled', String(reason !== ''));
+    el(`${id}-why`).textContent = reason;
+  }
+}
+
+/**
+ * Wire one toolbar command. A press it cannot answer says why and does nothing else.
+ *
+ * @param {string} id - the button's element id.
+ * @param {string} label - for the shared handler's logging.
+ * @param {() => void} run
+ */
+function wireToolbarCommand(id, label, run) {
+  attachAccessibleHandler(el(id), label, () => {
+    const reason = el(`${id}-why`).textContent;
+    if (reason) {
+      announce(reason);
+      return;
+    }
+    run();
+  });
 }
 
 /** Add a node beside or inside the selected one, and put the student in it. */
@@ -906,9 +950,13 @@ function wirePage() {
       // browser does with it in a field, and a student part way through naming a node is exactly
       // who reaches for it.
       event.preventDefault();
-      if (editor) {
-        saveNow();
+      if (!editor) {
+        // The library has nothing to write. Taking the key and then doing nothing looks exactly
+        // like a save that failed, so it says what it did instead.
+        announce('Your maps save themselves. There is nothing to save here.');
+        return;
       }
+      saveNow();
       return;
     }
     if (control && event.key.toLowerCase() === 'o') {
@@ -948,17 +996,17 @@ function wirePage() {
 
 /** The editor's own keys, bound once a map is open. */
 function wireEditor() {
-  attachAccessibleHandler(el('assist-mm-undo'), 'Undo', () => {
+  wireToolbarCommand('assist-mm-undo', 'Undo', () => {
     editor.history.undo();
     announce('Undone');
   });
-  attachAccessibleHandler(el('assist-mm-redo'), 'Redo', () => {
+  wireToolbarCommand('assist-mm-redo', 'Redo', () => {
     editor.history.redo();
     announce('Redone');
   });
-  attachAccessibleHandler(el('assist-mm-new-child'), 'New child', () => addNode(true));
-  attachAccessibleHandler(el('assist-mm-new-sibling'), 'New sibling', () => addNode(false));
-  attachAccessibleHandler(el('assist-mm-delete'), 'Delete node', deleteSelected);
+  wireToolbarCommand('assist-mm-new-child', 'New child', () => addNode(true));
+  wireToolbarCommand('assist-mm-new-sibling', 'New sibling', () => addNode(false));
+  wireToolbarCommand('assist-mm-delete', 'Delete node', deleteSelected);
   attachAccessibleHandler(reloadButton, 'Reload map', () => location.reload());
 
   findInput.addEventListener('input', () => {
@@ -1001,6 +1049,108 @@ function wireEditor() {
 
   editor.dock = wireDock();
   editor.separator = wireSeparator();
+  editor.toolbar = wireToolbar();
+}
+
+/**
+ * The toolbar as one control (WAI-ARIA APG).
+ *
+ * `role="toolbar"` is a promise about the keyboard: one tab stop for the whole strip, and the
+ * arrow keys to move along it. Without it a student had eleven stops to Tab past before reaching
+ * the map, and the promise the role makes to a screen reader was not kept.
+ *
+ * The layout select is one of those stops. Arrow keys move off it rather than changing its value,
+ * which is the toolbar's contract and how every toolbar with a chooser in it behaves; the two
+ * layouts are still chosen with Enter, Alt+Down, or by typing the first letter of the option.
+ *
+ * @returns {{destroy: () => void}}
+ */
+function wireToolbar() {
+  const toolbar = editorHost.querySelector('[role="toolbar"]');
+  const CONTROLS = 'button, select';
+
+  /** The controls on the strip as it stands: read aloud mounts its own into a slot here. */
+  // A control nobody can focus must not hold the strip's only tab stop: read aloud's Stop button
+  // is `disabled` while nothing is being read, and the arrow keys would stop dead on it. The
+  // toolbar's own commands say `aria-disabled` instead, precisely so they stay reachable.
+  const controls = () =>
+    [...toolbar.querySelectorAll(CONTROLS)].filter(
+      control => !control.disabled && !control.closest('[hidden]')
+    );
+
+  /** The control the strip offers Tab, so it can be restated when the strip changes under it. */
+  let stop = null;
+
+  /** @param {HTMLElement} next - the one control the strip offers Tab. */
+  function setStop(next) {
+    stop = next || null;
+    for (const control of controls()) {
+      control.tabIndex = control === stop ? 0 : -1;
+    }
+  }
+
+  /**
+   * Keep the one tab stop on a control that can take it.
+   *
+   * Read aloud's Stop button disables itself the moment the voice finishes, and the toolbar's own
+   * commands come and go with the panels. A tab stop left on a control nobody can focus is a
+   * toolbar Tab walks straight past — a strip of commands with no way in at all (SC 2.1.1).
+   */
+  const restate = () => {
+    const all = controls();
+    if (all.length > 0 && !all.includes(stop)) {
+      setStop(all[0]);
+    }
+  };
+  // `tabindex` is not watched, so setStop cannot set this off again.
+  const watcher = new MutationObserver(restate);
+  watcher.observe(toolbar, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ['disabled', 'hidden'],
+  });
+
+  const onFocusIn = event => {
+    const control = event.target.closest?.(CONTROLS);
+    if (control && toolbar.contains(control)) {
+      setStop(control);
+    }
+  };
+
+  const onKeyDown = event => {
+    const all = controls();
+    const at = all.indexOf(event.target);
+    if (at === -1) {
+      return;
+    }
+    const steps = {
+      ArrowRight: () => all[(at + 1) % all.length],
+      ArrowLeft: () => all[(at - 1 + all.length) % all.length],
+      Home: () => all[0],
+      End: () => all[all.length - 1],
+    };
+    const step = steps[event.key];
+    if (!step) {
+      return;
+    }
+    event.preventDefault();
+    const next = step();
+    setStop(next);
+    next.focus();
+  };
+
+  toolbar.addEventListener('focusin', onFocusIn);
+  toolbar.addEventListener('keydown', onKeyDown);
+  setStop(controls()[0]);
+
+  return {
+    destroy() {
+      watcher.disconnect();
+      toolbar.removeEventListener('focusin', onFocusIn);
+      toolbar.removeEventListener('keydown', onKeyDown);
+    },
+  };
 }
 
 /**
@@ -1295,7 +1445,15 @@ function teardownEditor() {
   }
   tornDown = true;
   const panes = editor ? Object.values(editor.panes || {}) : [];
-  const handles = [...panes, editor?.autosave, editor?.dock, editor?.separator, library, shortcuts];
+  const handles = [
+    ...panes,
+    editor?.autosave,
+    editor?.dock,
+    editor?.separator,
+    editor?.toolbar,
+    library,
+    shortcuts,
+  ];
   for (const handle of handles) {
     handle?.destroy();
   }

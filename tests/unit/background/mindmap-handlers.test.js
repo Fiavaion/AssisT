@@ -17,11 +17,13 @@ class TestBroadcastChannel {
 
 global.BroadcastChannel = TestBroadcastChannel;
 
+const { handleMindMapMessage } = require('../../../src/background/mindmap-handlers.js');
 const {
-  handleMindMapMessage,
-  outlineFromHeadings
-} = require('../../../src/background/mindmap-handlers.js');
-const { getMap, openMindMapDb, saveMap } = require('../../../src/features/mindMap/mindmap-db.js');
+  deleteMap,
+  getMap,
+  listMaps,
+  saveMap
+} = require('../../../src/features/mindMap/mindmap-db.js');
 const { createMap } = require('../../../src/features/mindMap/core/map-model.js');
 
 const EDITOR_URL = 'chrome-extension://test-id/src/pages/mind-map/mindmap.html';
@@ -62,80 +64,9 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  await openMindMapDb().maps.clear();
-});
-
-describe('outlineFromHeadings', () => {
-  it('makes h1 and h2 branches and nests h3 under the heading above it', () => {
-    expect(
-      outlineFromHeadings(
-        [
-          { level: 1, text: 'Essay' },
-          { level: 2, text: 'Method' },
-          { level: 3, text: 'Sampling' },
-          { level: 3, text: 'Analysis' },
-          { level: 2, text: 'Results' }
-        ],
-        idSource()
-      )
-    ).toEqual([
-      { id: 'id1', text: 'Essay', children: [] },
-      {
-        id: 'id2',
-        text: 'Method',
-        children: [
-          { id: 'id3', text: 'Sampling', children: [] },
-          { id: 'id4', text: 'Analysis', children: [] }
-        ]
-      },
-      { id: 'id5', text: 'Results', children: [] }
-    ]);
-  });
-
-  it('keeps an h3 that has nothing above it as a branch of its own', () => {
-    expect(
-      outlineFromHeadings(
-        [
-          { level: 3, text: 'Orphan' },
-          { level: 3, text: 'Also orphan' }
-        ],
-        idSource()
-      )
-    ).toEqual([
-      { id: 'id1', text: 'Orphan', children: [] },
-      { id: 'id2', text: 'Also orphan', children: [] }
-    ]);
-  });
-
-  it('gives a page with no usable headings one place to write', () => {
-    expect(outlineFromHeadings([], idSource())).toEqual([
-      { id: 'id1', text: 'Notes', children: [] }
-    ]);
-    expect(outlineFromHeadings([{ level: 2, text: '   ' }], idSource())).toEqual([
-      { id: 'id1', text: 'Notes', children: [] }
-    ]);
-    expect(outlineFromHeadings(undefined, idSource())).toEqual([
-      { id: 'id1', text: 'Notes', children: [] }
-    ]);
-  });
-
-  it('trims heading text and stops at 200 nodes', () => {
-    const many = Array.from({ length: 400 }, (_, index) => ({ level: 2, text: `  H${index}  ` }));
-    const outline = outlineFromHeadings(many, idSource());
-
-    expect(outline).toHaveLength(200);
-    expect(outline[0].text).toBe('H0');
-  });
-
-  it('is deterministic', () => {
-    const headings = [
-      { level: 1, text: 'A' },
-      { level: 3, text: 'B' }
-    ];
-    expect(outlineFromHeadings(headings, idSource())).toEqual(
-      outlineFromHeadings(headings, idSource())
-    );
-  });
+  for (const summary of await listMaps()) {
+    await deleteMap(summary.id);
+  }
 });
 
 describe('handleMindMapMessage', () => {
@@ -252,6 +183,91 @@ describe('MINDMAP_ADD_NODE', () => {
 });
 
 describe('MINDMAP_MAP_PAGE', () => {
+  /**
+   * The outline a page's headings became, as nested texts: h1 and h2 are branches of the root, h3
+   * hangs off the heading above it, and a page with no usable headings still gets somewhere to
+   * write. Read back off the stored map, because that is where a student meets it.
+   *
+   * @param {Array<{level: number, text: string}>} headings
+   * @returns {Promise<Array<{text: string, children: Array}>>}
+   */
+  async function outlineOf(headings) {
+    await send({
+      type: 'MINDMAP_MAP_PAGE',
+      url: 'https://example.test/p',
+      title: 'Page',
+      headings
+    });
+    const map = await getMap('id1');
+    const shape = id =>
+      map.nodes[id].children.map(childId => ({
+        text: map.nodes[childId].text,
+        children: shape(childId)
+      }));
+    return shape(map.rootId);
+  }
+
+  it('makes h1 and h2 branches and nests h3 under the heading above it', async () => {
+    expect(
+      await outlineOf([
+        { level: 1, text: 'Essay' },
+        { level: 2, text: 'Method' },
+        { level: 3, text: 'Sampling' },
+        { level: 3, text: 'Analysis' },
+        { level: 2, text: 'Results' }
+      ])
+    ).toEqual([
+      { text: 'Essay', children: [] },
+      {
+        text: 'Method',
+        children: [
+          { text: 'Sampling', children: [] },
+          { text: 'Analysis', children: [] }
+        ]
+      },
+      { text: 'Results', children: [] }
+    ]);
+  });
+
+  it('keeps an h3 that has nothing above it as a branch of its own', async () => {
+    expect(
+      await outlineOf([
+        { level: 3, text: 'Orphan' },
+        { level: 3, text: 'Also orphan' }
+      ])
+    ).toEqual([
+      { text: 'Orphan', children: [] },
+      { text: 'Also orphan', children: [] }
+    ]);
+  });
+
+  it('gives a page with nothing but blank headings one place to write', async () => {
+    expect(await outlineOf([{ level: 2, text: '   ' }])).toEqual([
+      { text: 'Notes', children: [] }
+    ]);
+  });
+
+  it('trims heading text and stops at 200 nodes', async () => {
+    const many = Array.from({ length: 400 }, (unused, index) => ({
+      level: 2,
+      text: `  H${index}  `
+    }));
+
+    const outline = await outlineOf(many);
+
+    expect(outline).toHaveLength(200);
+    expect(outline[0].text).toBe('H0');
+  });
+
+  it('builds the same outline from the same page every time', async () => {
+    const headings = [
+      { level: 1, text: 'A' },
+      { level: 3, text: 'B' }
+    ];
+
+    expect(await outlineOf(headings)).toEqual(await outlineOf(headings));
+  });
+
   it('builds a map from the page headings and opens it', async () => {
     const response = await send({
       type: 'MINDMAP_MAP_PAGE',

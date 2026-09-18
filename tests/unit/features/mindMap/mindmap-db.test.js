@@ -54,12 +54,10 @@ const {
   TARGET_KEY,
   appendNode,
   deleteMap,
-  getInbox,
   getMap,
   getTargetMap,
   listMaps,
   onMapsChanged,
-  openMindMapDb,
   saveMap
 } = require('../../../../src/features/mindMap/mindmap-db.js');
 
@@ -71,8 +69,11 @@ function makeMap({ id = 'm1', title = 'Essay plan', source = null } = {}) {
 /** A fixed clock, so every assertion on updatedAt is exact. */
 const clockAt = value => () => value;
 
+/** Leave the store as the next test expects to find it, through the surface the page uses. */
 afterEach(async () => {
-  await openMindMapDb().maps.clear();
+  for (const summary of await listMaps()) {
+    await deleteMap(summary.id);
+  }
 });
 
 describe('saveMap / getMap', () => {
@@ -88,11 +89,8 @@ describe('saveMap / getMap', () => {
       now: clockAt(1)
     });
 
-    const record = await openMindMapDb().maps.get('m1');
-    expect(record.sourceUrl).toBe('https://example.test/a');
-
-    const found = await openMindMapDb().maps.where('sourceUrl').equals('https://example.test/a').toArray();
-    expect(found.map(row => row.id)).toEqual(['m1']);
+    // The library lists a map by where it came from without reading every map.
+    expect((await listMaps())[0].sourceUrl).toBe('https://example.test/a');
 
     expect(await getMap('m1')).not.toHaveProperty('sourceUrl');
   });
@@ -174,31 +172,43 @@ describe('appendNode', () => {
   });
 });
 
-describe('getInbox', () => {
-  it('creates the inbox on demand', async () => {
-    const inbox = await getInbox({ now: clockAt(5) });
+/**
+ * The inbox is where a capture lands when the student has chosen no map of their own, so it is
+ * asked for through `getTargetMap` — the one thing a capture ever calls.
+ */
+describe('the inbox', () => {
+  beforeEach(() => {
+    chrome.storage.local.get.mockResolvedValue({});
+    chrome.storage.local.set.mockResolvedValue(undefined);
+  });
+
+  it('is created on demand', async () => {
+    const inbox = await getTargetMap({ now: clockAt(5) });
 
     expect(inbox.id).toBe(INBOX_ID);
     expect(inbox.title).toBe('Inbox');
     expect(inbox.updatedAt).toBe(5);
   });
 
-  it('creates it once when two captures ask for it at the same moment', async () => {
-    const [one, two] = await Promise.all([getInbox({ now: clockAt(5) }), getInbox({ now: clockAt(6) })]);
+  it('is created once when two captures ask for it at the same moment', async () => {
+    const [one, two] = await Promise.all([
+      getTargetMap({ now: clockAt(5) }),
+      getTargetMap({ now: clockAt(6) })
+    ]);
 
     expect(one.rootId).toBe(two.rootId);
-    expect(await openMindMapDb().maps.count()).toBe(1);
+    expect(await listMaps()).toHaveLength(1);
   });
 
-  it('returns the stored inbox rather than a fresh one', async () => {
-    const inbox = await getInbox({ now: clockAt(5) });
+  it('comes back as it was stored rather than as a fresh one', async () => {
+    const inbox = await getTargetMap({ now: clockAt(5) });
     const filled = addChild(inbox, {
       parentId: inbox.rootId,
       node: createNode({ id: 'k1', text: 'A quote' })
     });
     await saveMap(filled, { now: clockAt(6) });
 
-    const again = await getInbox({ now: clockAt(7) });
+    const again = await getTargetMap({ now: clockAt(7) });
     expect(Object.keys(again.nodes)).toContain('k1');
     expect(again.updatedAt).toBe(6);
   });

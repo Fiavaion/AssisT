@@ -203,7 +203,7 @@ body {
   cursor: pointer;
 }
 
-.assist-mm-button:hover:not(:disabled),
+.assist-mm-button:hover:not(:disabled):not([aria-disabled='true']),
 .assist-mm-tab:hover,
 .mm-inspector button:hover:not(:disabled),
 .mm-ai button:hover:not(:disabled),
@@ -214,8 +214,13 @@ body {
   background: var(--mm-accent-soft);
 }
 
-/* Disabled is carried by the dashed edge as well as the colour, so it survives SC 1.4.1. */
+/*
+ * Disabled is carried by the dashed edge as well as the colour, so it survives SC 1.4.1. The
+ * toolbar's commands say `aria-disabled` instead of `disabled` — they stay in the tab order so
+ * they can explain themselves — and have to look the same either way.
+ */
 .assist-mm-button:disabled,
+.assist-mm-button[aria-disabled='true'],
 .mm-inspector button:disabled,
 .mm-ai button:disabled,
 .mm-read button:disabled,
@@ -1024,6 +1029,7 @@ body {
   }
 
   .assist-mm-button:disabled,
+  .assist-mm-button[aria-disabled='true'],
   .mm-inspector button:disabled,
   .mm-ai button:disabled,
   .mm-read button:disabled,

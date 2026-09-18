@@ -74,7 +74,7 @@ function loadVoices(synth) {
  * @param {string} rootId - the node to start from.
  * @returns {Array<{id: string, text: string}>}
  */
-export function readingPlan(map, rootId) {
+function readingPlan(map, rootId) {
   const plan = [];
   const visit = id => {
     const node = map.nodes[id];

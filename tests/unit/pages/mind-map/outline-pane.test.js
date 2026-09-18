@@ -439,6 +439,107 @@ describe('inline text editing', () => {
   });
 });
 
+/**
+ * A node the student started and never named.
+ *
+ * Enter creates the node before the first character is typed — that is what puts the editor on
+ * screen — so a student who changes their mind is holding an empty node the map will keep, the
+ * canvas will draw as a blank box, and every export will carry. Escape means "I did not want
+ * this", and the node has to go with the step that made it: a `removeNode` on top would leave
+ * Ctrl+Z pointing straight back at the empty node they had just thrown away.
+ */
+describe('a node the student never named', () => {
+  it('goes away on Escape, saying so and putting the student back where they were', () => {
+    mount();
+    item('intro').focus();
+    press('Enter');
+    expect(rows()).toContain('new-1');
+
+    press('Escape');
+
+    expect(rows()).not.toContain('new-1');
+    expect(history.current().nodes['new-1']).toBeUndefined();
+    expect(announce).toHaveBeenCalledWith('New node discarded');
+    expect(document.activeElement).toBe(item('intro'));
+  });
+
+  it('takes its own creation with it, so undo cannot bring the empty node back', () => {
+    mount();
+    item('intro').focus();
+    press('Enter');
+
+    press('Escape');
+    history.undo();
+
+    expect(history.current().nodes['new-1']).toBeUndefined();
+  });
+
+  it('goes away on Escape after the student typed and cleared it again', () => {
+    mount();
+    item('intro').focus();
+    press('Enter');
+    editor().value = 'Ope';
+    editor().dispatchEvent(new Event('input', { bubbles: true }));
+    editor().value = '';
+    editor().dispatchEvent(new Event('input', { bubbles: true }));
+
+    press('Escape');
+
+    expect(history.current().nodes['new-1']).toBeUndefined();
+    expect(announce).toHaveBeenCalledWith('New node discarded');
+  });
+
+  it('goes away when the student leaves it empty and the editor loses focus', () => {
+    mount();
+    item('intro').focus();
+    press('Enter');
+
+    editor().dispatchEvent(new FocusEvent('blur'));
+
+    expect(rows()).not.toContain('new-1');
+    expect(announce).toHaveBeenCalledWith('New node discarded');
+  });
+
+  it('is kept, with what was typed, when the editor loses focus after a name', () => {
+    mount();
+    item('intro').focus();
+    press('Enter');
+    editor().value = 'Opening';
+    editor().dispatchEvent(new Event('input', { bubbles: true }));
+
+    editor().dispatchEvent(new FocusEvent('blur'));
+
+    expect(rows()).toContain('new-1');
+    expect(labelOf('new-1')).toBe('Opening');
+  });
+
+  it('goes away with the child it was, back to the node it was made inside', () => {
+    mount();
+    item('arg').focus();
+    press('Enter', { shiftKey: true });
+
+    press('Escape');
+
+    expect(history.current().nodes['new-1']).toBeUndefined();
+    expect(history.current().nodes.arg.children).toEqual(['point', 'evidence']);
+    expect(document.activeElement).toBe(item('arg'));
+  });
+
+  it('leaves an existing node its own text when it is emptied and escaped', () => {
+    mount();
+    item('intro').focus();
+    press('F2');
+    editor().value = '';
+    editor().dispatchEvent(new Event('input', { bubbles: true }));
+
+    press('Escape');
+
+    expect(rows()).toContain('intro');
+    expect(history.current().nodes.intro.text).toBe('Introduction');
+    expect(announce).not.toHaveBeenCalledWith('New node discarded');
+  });
+});
+
 describe('an edit that goes out of view', () => {
   it('is dropped when an ancestor collapses over it', () => {
     mount();

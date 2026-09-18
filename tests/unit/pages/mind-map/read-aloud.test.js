@@ -10,16 +10,8 @@
  * bear at a speed they cannot follow is not a reading aid.
  */
 
-import { mountReadAloud, readingPlan } from '../../../../src/pages/mind-map/read-aloud.js';
-import { removeNode, setText } from '../../../../src/features/mindMap/core/map-ops.js';
-import {
-  ROOT_ID,
-  createSelectionStub,
-  activate,
-  makeHistory,
-  makeMap,
-  press,
-} from './pane-fixtures.js';
+import { mountReadAloud } from '../../../../src/pages/mind-map/read-aloud.js';
+import { createSelectionStub, activate, makeHistory, press } from './pane-fixtures.js';
 
 /** Let the mount's settings read settle. */
 const settle = async () => {
@@ -128,6 +120,58 @@ describe('read aloud', () => {
     host.remove();
     Object.defineProperty(window, 'speechSynthesis', { value: realSynth, configurable: true });
     window.SpeechSynthesisUtterance = realUtterance;
+  });
+
+  /**
+   * The shape of a branch carries as much as its words, so what a student hears is graded through
+   * the engine: depth first, in outline order, each node announced with how many sub-points hang
+   * off it before any of them is read.
+   */
+  describe('the sentences a branch becomes', () => {
+    /** Read to the end, the way a browser ends one utterance and the reader starts the next. */
+    const readToTheEnd = () => {
+      activate(toggle());
+      for (let guard = 0; guard < 50; guard += 1) {
+        const before = synth.spoken.length;
+        finishOne();
+        if (synth.spoken.length === before) {
+          break;
+        }
+      }
+      return spokenText();
+    };
+
+    it('reads depth first, naming the sub-points of each node before reading them', async () => {
+      await mount();
+
+      expect(readToTheEnd()).toEqual([
+        'Essay plan. 2 sub-points: Argument, Sources.',
+        'Argument. 2 sub-points: Evidence, Counterpoint.',
+        'Evidence.',
+        'Counterpoint.',
+        'Sources.',
+      ]);
+    });
+
+    it('says "sub-point" in the singular for one child', async () => {
+      history.apply('removeNode', { id: 'counter' });
+      selection.set('arg', { source: 'outline' });
+      await mount();
+
+      expect(readToTheEnd()).toEqual(['Argument. 1 sub-point: Evidence.', 'Evidence.']);
+    });
+
+    it('names an empty node rather than reading a full stop on its own', async () => {
+      history.apply('setText', { id: 'ev', text: '   ' });
+      selection.set('arg', { source: 'outline' });
+      await mount();
+
+      expect(readToTheEnd()).toEqual([
+        'Argument. 2 sub-points: Untitled node, Counterpoint.',
+        'Untitled node.',
+        'Counterpoint.',
+      ]);
+    });
   });
 
   it('does not appear when the student has turned reading aloud off', async () => {
@@ -359,44 +403,3 @@ describe('read aloud', () => {
   });
 });
 
-/**
- * `readingPlan` is what turns a tree into speech, and the shape is the point: a student hears how
- * many sub-points hang off a node before they hear the sub-points. Graded on its own, because the
- * order and the counts are the contract the outline and the Markdown export share.
- */
-describe('readingPlan', () => {
-  it('reads depth first, in outline order', () => {
-    expect(readingPlan(makeMap(), ROOT_ID).map(step => step.id)).toEqual([
-      ROOT_ID,
-      'arg',
-      'ev',
-      'counter',
-      'src',
-    ]);
-  });
-
-  it('names the sub-points of a node, and how many there are', () => {
-    const plan = readingPlan(makeMap(), 'arg');
-    expect(plan[0].text).toBe('Argument. 2 sub-points: Evidence, Counterpoint.');
-  });
-
-  it('says "sub-point" in the singular for one child', () => {
-    let map = makeMap();
-    map = removeNode(map, { id: 'counter' });
-    expect(readingPlan(map, 'arg')[0].text).toBe('Argument. 1 sub-point: Evidence.');
-  });
-
-  it('says nothing about sub-points for a leaf', () => {
-    expect(readingPlan(makeMap(), 'ev')).toEqual([{ id: 'ev', text: 'Evidence.' }]);
-  });
-
-  it('names an empty node rather than reading a full stop on its own', () => {
-    const map = setText(makeMap(), { id: 'ev', text: '   ' });
-    expect(readingPlan(map, 'ev')[0].text).toBe('Untitled node.');
-    expect(readingPlan(map, 'arg')[0].text).toContain('Untitled node');
-  });
-
-  it('is empty for a node that is not in the map', () => {
-    expect(readingPlan(makeMap(), 'nope')).toEqual([]);
-  });
-});

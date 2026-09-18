@@ -16,7 +16,7 @@
 
 import { toMarkdown } from '../../../../src/features/mindMap/core/serialisers/markdown.js';
 import { attachAccessibleHandler } from '../../../../src/utils/event-handlers.js';
-import { mountFileMenu, parseImport, slugify } from '../../../../src/pages/mind-map/file-menu.js';
+import { mountFileMenu, parseImport } from '../../../../src/pages/mind-map/file-menu.js';
 import { activate, makeHistory, makeMap, mouse, press } from './pane-fixtures.js';
 
 /** Blobs remember what they were built from, so a test can read the bytes that would be saved. */
@@ -315,6 +315,21 @@ describe('file menu', () => {
       press(item('Markdown (.md)'));
       expect(lastDownload().filename).toBe('revision-photosynthesis-week-3.md');
     });
+
+    it('has a name of its own for a title a file system could not take', () => {
+      history.apply('setTitle', { title: '***' });
+      press(item('Markdown (.md)'));
+      expect(lastDownload().filename).toBe('mind-map.md');
+    });
+
+    it('never runs a name past sixty characters, or ends one on a hyphen', () => {
+      history.apply('setTitle', { title: 'a '.repeat(80) });
+      press(item('Markdown (.md)'));
+
+      const name = lastDownload().filename.replace(/\.md$/, '');
+      expect(name.length).toBeLessThanOrEqual(60);
+      expect(name.endsWith('-')).toBe(false);
+    });
   });
 
   describe('PNG', () => {
@@ -474,21 +489,6 @@ describe('file menu', () => {
       await chooseFile('broken.json', '{ not json');
       expect(notify).toHaveBeenCalledWith(expect.stringContaining('not valid JSON'), 'error');
     });
-  });
-});
-
-describe('file menu — file names', () => {
-  it('slugs a title down to something a file system will take', () => {
-    expect(slugify('Essay plan')).toBe('essay-plan');
-    expect(slugify('  Photosynthesis: week 3!  ')).toBe('photosynthesis-week-3');
-    expect(slugify('***')).toBe('mind-map');
-    expect(slugify('')).toBe('mind-map');
-  });
-
-  it('never runs past sixty characters or ends on a hyphen', () => {
-    const slug = slugify('a '.repeat(80));
-    expect(slug.length).toBeLessThanOrEqual(60);
-    expect(slug.endsWith('-')).toBe(false);
   });
 });
 

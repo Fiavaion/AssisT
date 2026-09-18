@@ -33,7 +33,7 @@ const MAX_OUTLINE_NODES = 200;
  * @param {() => string} ids - id source
  * @returns {Array<{id: string, text: string, children: Array}>} nested outline entries
  */
-export function outlineFromHeadings(headings, ids) {
+function outlineFromHeadings(headings, ids) {
   const outline = [];
   let branch = null;
   let made = 0;

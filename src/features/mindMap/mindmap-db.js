@@ -26,9 +26,13 @@ let channel;
 
 /**
  * Open (once) the mind map database.
+ *
+ * The connection is this module's own: every read and write in the extension goes through the
+ * functions below, so nothing outside has to know Dexie is here at all.
+ *
  * @returns {Dexie} the shared connection
  */
-export function openMindMapDb() {
+function openMindMapDb() {
   if (!db) {
     db = new Dexie(DB_NAME);
     // The whole map object is the record; `sourceUrl` is a denormalised copy of source.url so the
@@ -175,11 +179,11 @@ export async function deleteMap(id, { now = Date.now } = {}) {
 }
 
 /**
- * The inbox map, created on demand.
+ * The inbox map, created on demand. Reached through `getTargetMap`, which is what a capture asks.
  * @param {{now?: () => number}} [options]
  * @returns {Promise<Object>}
  */
-export async function getInbox({ now = Date.now } = {}) {
+async function getInbox({ now = Date.now } = {}) {
   const connection = openMindMapDb();
   let made = false;
 

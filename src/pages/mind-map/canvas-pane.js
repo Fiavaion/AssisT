@@ -2,9 +2,11 @@
  * Canvas pane: the pointer user's view of the tree the outline edits.
  *
  * ADR 0001 makes this a *rendering* of the model, not a second state. Every gesture here ends in a
- * `history.apply(...)` that the outline pane sees on the same subscription, and the whole picture is
- * rebuilt from `layoutMap` after every change — there are no node positions to keep in step,
- * because the layout is a pure function of the tree.
+ * `history.apply(...)` that the outline pane sees on the same subscription, and the picture is
+ * rebuilt from `layoutMap` after a change — there are no node positions to keep in step, because
+ * the layout is a pure function of the tree. The one exception is a rename that leaves the node's
+ * measured box the same size: nothing can have moved, so only that label is rewritten, and the
+ * group a drag is holding survives the keystroke (see `patchLabel`).
  *
  * Two decisions are worth stating, because both look like extra work until you try the alternative:
  *
@@ -55,6 +57,9 @@ const ZOOM_STEP = 1.3;
 
 /** Matches the transition in canvas-pane.css; the class comes off again just after it ends. */
 const MOTION_MS = 150;
+
+/** Quiet time after the last size change before the view moves; a drag of a divider is a burst. */
+const RESIZE_SETTLE_MS = 120;
 
 /** jsdom and a pane that has not been laid out yet both report a zero-sized host. */
 const FALLBACK_WIDTH = 900;
@@ -233,8 +238,11 @@ export function mountCanvasPane(host, options = {}) {
   /** The `<g>` for each laid-out node, so drag and selection can restyle without a re-render. */
   let nodeElements = new Map();
   let layout = null;
+  /** The map the picture on screen was drawn from, so a rename can be told from everything else. */
+  let drawn = null;
   let transform = zoomIdentity;
   let motionTimer = 0;
+  let resizeTimer = 0;
   let editor = null;
   let destroyed = false;
 
@@ -594,6 +602,86 @@ export function mountCanvasPane(host, options = {}) {
     }
   }
 
+  /**
+   * Write a node's text into its `<text>` element, wrapped to the box the layout measured.
+   *
+   * One writer for both paths: a full render and a rename that only touches the label have to
+   * produce the same lines in the same places, or the picture would depend on how it got there.
+   *
+   * @param {SVGTextElement} element
+   * @param {Object} node
+   * @param {{x: number, y: number, w: number, h: number}} box
+   */
+  function drawLabel(element, node, box) {
+    const lines = wrapText(node.text, WRAP_AT);
+    const centreX = box.x + box.w / 2;
+    element.setAttribute('x', String(centreX));
+    element.setAttribute(
+      'y',
+      String(box.y + box.h / 2 - ((lines.length - 1) * LINE_HEIGHT) / 2 + 5)
+    );
+    element.replaceChildren();
+    lines.forEach((line, at) => {
+      const tspan = svgEl('tspan', { x: centreX, dy: at === 0 ? 0 : LINE_HEIGHT });
+      // The symbol is a prefix on the first line, so it reads as part of the label rather than as
+      // a second thing floating beside it.
+      tspan.textContent = at === 0 && node.symbol ? `${node.symbol} ${line}` : line;
+      element.appendChild(tspan);
+    });
+  }
+
+  /** The collapse button's name, which carries the node's text. */
+  const toggleName = (node, hidden) =>
+    node.collapsed ? `Expand ${node.text}, ${hiddenPhrase(hidden)}` : `Collapse ${node.text}`;
+
+  /**
+   * Rewrite the label of the one node a rename touched, leaving the rest of the picture alone.
+   *
+   * Typing in the outline is a `setText` per keystroke. Answering each one with a full rebuild
+   * throws away the group a drag is holding and the inline editor a student may be typing into,
+   * for a picture that is identical apart from a few characters. The layout is a pure function of
+   * the text, so if the box this node is measured into has not changed, nothing else has moved.
+   *
+   * @param {Object} map - the map as it now stands.
+   * @returns {boolean} false when the caller must render the whole picture instead.
+   */
+  function patchLabel(map) {
+    if (!layout || !drawn) {
+      return false;
+    }
+    const changed = layout.nodes.filter(
+      box => map.nodes[box.id]?.text !== drawn.nodes[box.id]?.text
+    );
+    if (changed.length !== 1) {
+      return false;
+    }
+    const [was] = changed;
+    const node = map.nodes[was.id];
+    const group = nodeElements.get(was.id);
+    if (!node || !group) {
+      return false;
+    }
+
+    const next = layoutMap(map, { mode: getLayoutMode() === 'tree' ? 'tree' : 'map' });
+    const box = next.nodes.find(candidate => candidate.id === was.id);
+    // A wider or taller box moves every node around it, and only a re-render can show that.
+    if (!box || box.w !== was.w || box.h !== was.h) {
+      return false;
+    }
+
+    drawLabel(group.querySelector('text.mm-node__text'), node, box);
+    // Scanned rather than selected: node ids arrive from imported files as well as from crypto,
+    // so they cannot be pasted into a selector, and there is one toggle per parent node.
+    for (const toggle of overlay.querySelectorAll('.mm-canvas__toggle')) {
+      if (toggle.dataset.toggleFor === was.id) {
+        toggle.setAttribute('aria-label', toggleName(node, subtreeIds(map, was.id).length - 1));
+      }
+    }
+    layout = next;
+    drawn = map;
+    return true;
+  }
+
   /** Draw one node: box, wrapped text, symbol prefix, source and done glyphs, collapse badge. */
   function renderNode(map, box, selectedId) {
     const node = map.nodes[box.id];
@@ -622,23 +710,12 @@ export function mountCanvasPane(host, options = {}) {
       })
     );
 
-    const lines = wrapText(node.text, WRAP_AT);
-    const centreX = box.x + box.w / 2;
-    const firstBaseline = box.y + box.h / 2 - ((lines.length - 1) * LINE_HEIGHT) / 2 + 5;
     const text = svgEl('text', {
       class: 'mm-node__text',
-      x: centreX,
-      y: firstBaseline,
       fill: colour.ink,
       'text-anchor': 'middle',
     });
-    lines.forEach((line, at) => {
-      const tspan = svgEl('tspan', { x: centreX, dy: at === 0 ? 0 : LINE_HEIGHT });
-      // The symbol is a prefix on the first line, so it reads as part of the label rather than as
-      // a second thing floating beside it.
-      tspan.textContent = at === 0 && node.symbol ? `${node.symbol} ${line}` : line;
-      text.appendChild(tspan);
-    });
+    drawLabel(text, node, box);
     group.appendChild(text);
 
     if (node.source && node.source.url) {
@@ -685,10 +762,7 @@ export function mountCanvasPane(host, options = {}) {
       toggle.className = 'mm-canvas__toggle';
       toggle.dataset.toggleFor = box.id;
       toggle.textContent = node.collapsed ? '+' : '−';
-      toggle.setAttribute(
-        'aria-label',
-        node.collapsed ? `Expand ${node.text}, ${hiddenPhrase(hidden)}` : `Collapse ${node.text}`
-      );
+      toggle.setAttribute('aria-label', toggleName(node, hidden));
       toggle.setAttribute('aria-expanded', node.collapsed ? 'false' : 'true');
       nodeCleanups.push(
         attachAccessibleHandler(
@@ -775,6 +849,7 @@ export function mountCanvasPane(host, options = {}) {
     const map = history.current();
     const mode = getLayoutMode() === 'tree' ? 'tree' : 'map';
     layout = layoutMap(map, { mode });
+    drawn = map;
 
     closeEditor();
     for (const cleanup of nodeCleanups) {
@@ -858,7 +933,12 @@ export function mountCanvasPane(host, options = {}) {
     return attachAccessibleHandler(button, `Mind map ${name}`, run);
   });
 
-  const unsubscribeHistory = history.subscribe(() => render());
+  const unsubscribeHistory = history.subscribe((map, opName) => {
+    if (opName === 'setText' && patchLabel(map)) {
+      return;
+    }
+    render();
+  });
   const unsubscribeSelection = selection.subscribe((id, meta) => {
     applySelection();
     // A click on the canvas is already in view; only a selection made elsewhere needs a pan.
@@ -866,6 +946,38 @@ export function mountCanvasPane(host, options = {}) {
       ensureVisible(id, true);
     }
   });
+
+  /**
+   * Keep the view honest when the canvas changes size.
+   *
+   * Opening a dock takes a column off this pane, and nothing was watching for it: the map stayed
+   * fitted to a view it no longer had, and the node the student was working on could end up
+   * behind the panel that had just opened. A drag of the outline divider is a burst of these, so
+   * the move waits for the resizing to stop.
+   */
+  const onHostResize = () => {
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(() => {
+      if (destroyed) {
+        return;
+      }
+      const id = selection.get();
+      if (id && boxOf(id)) {
+        // Not an easing: a size change is not a move the student asked for.
+        ensureVisible(id, false);
+        return;
+      }
+      fitToView(false);
+    }, RESIZE_SETTLE_MS);
+  };
+
+  // jsdom has no ResizeObserver, and neither has a very old browser; the pane simply does not
+  // re-fit there, exactly as it did not before.
+  const resizeObserver =
+    typeof ResizeObserver === 'function' ? new ResizeObserver(onHostResize) : null;
+  if (resizeObserver) {
+    resizeObserver.observe(host);
+  }
 
   render();
   fitToView(false);
@@ -875,6 +987,10 @@ export function mountCanvasPane(host, options = {}) {
     destroy() {
       destroyed = true;
       window.clearTimeout(motionTimer);
+      window.clearTimeout(resizeTimer);
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+      }
       unsubscribeHistory();
       unsubscribeSelection();
       for (const cleanup of [...nodeCleanups, ...zoomCleanups]) {

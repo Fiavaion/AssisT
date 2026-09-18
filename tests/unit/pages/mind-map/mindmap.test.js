@@ -318,6 +318,133 @@ describe('the toolbar', () => {
   });
 });
 
+/**
+ * A control that cannot act now, and does not say why, is a control a student presses twice and
+ * then gives up on. `disabled` takes the button out of the tab order altogether, so the one person
+ * who most needs the explanation — someone tabbing through the toolbar with speech — never even
+ * finds the button that is refusing them.
+ */
+describe('toolbar buttons that cannot act', () => {
+  const toolbarButton = id => el(id);
+  const why = id => el(`${id}-why`).textContent;
+
+  it('stays reachable and says why, rather than going dark', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    const undo = toolbarButton('assist-mm-undo');
+    expect(undo.hasAttribute('disabled')).toBe(false);
+    expect(undo.getAttribute('aria-disabled')).toBe('true');
+    expect(why('assist-mm-undo')).toBe('Nothing to undo yet.');
+    expect(undo.getAttribute('aria-describedby')).toBe('assist-mm-undo-why');
+  });
+
+  it('announces the reason when it is pressed, and does nothing else', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const history = editorHistory();
+
+    activate(el('assist-mm-delete'));
+
+    // The map opens with the centre selected, and the centre is the one node that cannot go.
+    expect(spoken).toContain('The centre of the map cannot be deleted.');
+    expect(Object.keys(history.current().nodes)).toHaveLength(5);
+    expect(history.canUndo()).toBe(false);
+  });
+
+  it('takes the reason away as soon as the button can act', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const selection = mockRegistry.options('outline').selection;
+
+    selection.set('arg', { source: 'outline' });
+
+    const remove = el('assist-mm-delete');
+    expect(remove.getAttribute('aria-disabled')).toBe('false');
+    expect(why('assist-mm-delete')).toBe('');
+
+    activate(remove);
+    expect(editorHistory().current().nodes.arg).toBeUndefined();
+  });
+
+  it('says a node has to be chosen before one can be added beside it', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const selection = mockRegistry.options('outline').selection;
+    selection.set(null, { source: 'program' });
+
+    activate(el('assist-mm-new-child'));
+
+    expect(spoken).toContain('Select a node first.');
+    expect(Object.keys(editorHistory().current().nodes)).toHaveLength(5);
+  });
+});
+
+/**
+ * `role="toolbar"` is a promise about the keyboard: one tab stop for the whole strip, and the
+ * arrow keys to move along it (WAI-ARIA APG). Without it the toolbar is eleven stops a student
+ * must Tab past to reach the map.
+ */
+describe('the toolbar as one control', () => {
+  const strip = () => document.querySelector('.assist-mm-toolbar');
+  const items = () => [...strip().querySelectorAll('button, select')];
+
+  it('holds exactly one tab stop', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    expect(items().filter(item => item.tabIndex === 0)).toEqual([items()[0]]);
+  });
+
+  it('moves along the strip with the arrow keys, carrying the tab stop with it', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const strip0 = items()[0];
+    strip0.focus();
+
+    key(strip0, { key: 'ArrowRight' });
+
+    expect(document.activeElement).toBe(items()[1]);
+    expect(items().filter(item => item.tabIndex === 0)).toEqual([items()[1]]);
+
+    key(document.activeElement, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(items()[0]);
+  });
+
+  it('goes to the ends with Home and End, and round the ends with the arrows', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const all = items();
+    all[0].focus();
+
+    key(document.activeElement, { key: 'End' });
+    expect(document.activeElement).toBe(all[all.length - 1]);
+
+    key(document.activeElement, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(all[0]);
+
+    key(document.activeElement, { key: 'Home' });
+    expect(document.activeElement).toBe(all[0]);
+  });
+
+  // Read aloud puts its own controls in the strip, and its Stop button disables itself when the
+  // voice finishes. A tab stop left on a control nobody can focus is a toolbar Tab walks past.
+  it('never leaves its tab stop on a control that cannot take it', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const last = items()[items().length - 1];
+    last.focus();
+    expect(last.tabIndex).toBe(0);
+
+    last.disabled = true;
+    await Promise.resolve();
+
+    const reachable = items().filter(item => !item.disabled);
+    expect(reachable.filter(item => item.tabIndex === 0)).toEqual([reachable[0]]);
+  });
+
+  it('claims the arrow keys rather than leaving them to the page', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    items()[0].focus();
+
+    const event = pressAndRead(document.activeElement, { key: 'ArrowRight' });
+
+    expect(event.defaultPrevented).toBe(true);
+  });
+});
+
 describe('the header', () => {
   it('marks the page Beta in a word, beside the brand', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
@@ -1122,6 +1249,16 @@ describe('the File menu', () => {
 
       expect(event.defaultPrevented).toBe(false);
     });
+  });
+
+  // A student who has just come back from an editor reaches for Ctrl+S out of habit. The key used
+  // to be claimed and then dropped on the floor here, which looks exactly like a save that failed.
+  it('answers Ctrl+S in the library rather than swallowing it', async () => {
+    await loadPage();
+
+    pressAndRead(document.body, { key: 's', ctrlKey: true });
+
+    expect(spoken).toContain('Your maps save themselves. There is nothing to save here.');
   });
 
   // Ctrl+S is claimed inside a text box, unlike Ctrl+Z and Ctrl+F: there is nothing a browser does

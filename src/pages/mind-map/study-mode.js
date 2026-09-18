@@ -34,7 +34,7 @@ const labelFor = node => (node && node.text.trim() !== '' ? node.text.trim() : '
  * @param {string} fromId - the node to walk from.
  * @returns {Array<{nodeId: string, question: string, answer: string}>}
  */
-export function studyQueue(map, fromId) {
+function studyQueue(map, fromId) {
   const items = [];
   const visit = id => {
     const node = map.nodes[id];

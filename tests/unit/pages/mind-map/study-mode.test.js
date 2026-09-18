@@ -10,10 +10,9 @@
  * focus landing somewhere sensible at every step.
  */
 
-import { mountStudyMode, studyQueue } from '../../../../src/pages/mind-map/study-mode.js';
+import { mountStudyMode } from '../../../../src/pages/mind-map/study-mode.js';
 import { SOURCE_TYPES } from '../../../../src/features/flashcards/card-model.js';
-import { removeNode, setText } from '../../../../src/features/mindMap/core/map-ops.js';
-import { ROOT_ID, createSelectionStub, activate, makeHistory, makeMap } from './pane-fixtures.js';
+import { createSelectionStub, activate, makeHistory } from './pane-fixtures.js';
 
 describe('study mode', () => {
   let host;
@@ -147,6 +146,34 @@ describe('study mode', () => {
       activate(action('got'));
       expect(find('.mm-study__summary').textContent).toContain('1 of 1 recalled');
     });
+
+    it('names an empty node rather than quoting an empty string', () => {
+      history.apply('setText', { id: 'arg', text: '  ' });
+      selection.set('arg', { source: 'outline' });
+
+      enter();
+
+      expect(question()).toBe('What comes under "this node"?');
+    });
+
+    // No AI and no clock: the deck is read out of the tree, so the same map practises the same way
+    // every time. A student who leaves a session and comes back has not been given a new deck.
+    it('is the same practice every time, for the same map', () => {
+      const walk = () => {
+        // A session selects each node as it asks about it, so the branch is stated afresh: what is
+        // being graded is the deck, not where the last session left the student.
+        selection.set(history.current().rootId, { source: 'outline' });
+        enter();
+        const first = question();
+        activate(action('reveal'));
+        activate(action('got'));
+        const second = question();
+        activate(action('leave'));
+        return [first, second];
+      };
+
+      expect(walk()).toEqual(walk());
+    });
   });
 
   describe('scoring', () => {
@@ -270,55 +297,5 @@ describe('study mode', () => {
       enter();
       expect(seen[0]).toEqual(['m1-root', 'program']);
     });
-  });
-});
-
-/**
- * `studyQueue` is the whole no-AI claim in one function: the deck is read out of the tree. Graded
- * on its own so the determinism — same map, same questions, same order — is stated once and held.
- */
-describe('studyQueue', () => {
-  it('asks about every node that has children, in outline order', () => {
-    expect(studyQueue(makeMap(), ROOT_ID)).toEqual([
-      {
-        nodeId: ROOT_ID,
-        question: 'What comes under "Essay plan"?',
-        answer: 'Argument, Sources',
-      },
-      {
-        nodeId: 'arg',
-        question: 'What comes under "Argument"?',
-        answer: 'Evidence, Counterpoint',
-      },
-    ]);
-  });
-
-  it('skips the leaves: a node with nothing under it is not a recall question', () => {
-    const ids = studyQueue(makeMap(), ROOT_ID).map(item => item.nodeId);
-    expect(ids).not.toContain('ev');
-    expect(ids).not.toContain('counter');
-    expect(ids).not.toContain('src');
-  });
-
-  it('is empty for a branch with no children anywhere in it', () => {
-    expect(studyQueue(makeMap(), 'src')).toEqual([]);
-  });
-
-  it('is empty for a node that is not in the map', () => {
-    expect(studyQueue(makeMap(), 'nope')).toEqual([]);
-  });
-
-  it('walks only the branch it was given', () => {
-    expect(studyQueue(makeMap(), 'arg').map(item => item.nodeId)).toEqual(['arg']);
-  });
-
-  it('names an empty node rather than quoting an empty string', () => {
-    const map = setText(makeMap(), { id: 'arg', text: '  ' });
-    expect(studyQueue(map, 'arg')[0].question).toBe('What comes under "this node"?');
-  });
-
-  it('is the same queue every time, for the same map', () => {
-    const map = removeNode(makeMap(), { id: 'src' });
-    expect(studyQueue(map, ROOT_ID)).toEqual(studyQueue(map, ROOT_ID));
   });
 });

@@ -68,7 +68,11 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
   /** The row that holds the tree's single tab stop. */
   let focusedId = history.current().rootId;
 
-  /** `{ id, original, caret }` while a node's text is being typed, otherwise null. */
+  /**
+   * `{ id, original, caret, created, from }` while a node's text is being typed, otherwise null.
+   * `created` marks a node this edit brought into being, and `from` is the row the student was on
+   * when they asked for it — where they go back to if they change their mind.
+   */
   let editing = null;
 
   /** True while render() is rebuilding, so a blur caused by the rebuild is not a commit. */
@@ -159,7 +163,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
           'Outline row',
           () => {
             if (editing) {
-              commitEdit();
+              leaveEdit();
             }
             if (id === focusedId && tree.contains(doc.activeElement)) {
               startEdit(id);
@@ -316,9 +320,65 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     render();
   }
 
+  /** @returns {boolean} true when the edit is on a node it created that still has no name. */
+  function isUnnamedNew() {
+    if (!editing || !editing.created) {
+      return false;
+    }
+    const node = history.current().nodes[editing.id];
+    return Boolean(node) && node.text.trim() === '';
+  }
+
+  /**
+   * Throw away a node this edit created, along with the step that created it.
+   *
+   * Stepping back through the history rather than applying `removeNode` is the point: a removal
+   * would be an undo step of its own, and the first Ctrl+Z after it would put the empty node the
+   * student had just discarded straight back on the map. Everything between the creation and now
+   * is this node's own typing, so walking back to before it costs nothing else.
+   */
+  function discardNew() {
+    const { id, from } = editing;
+    editing = null;
+    const map = history.current();
+    focusedId = map.nodes[from] ? from : map.rootId;
+
+    suppressRender = true;
+    try {
+      while (history.current().nodes[id] && history.canUndo()) {
+        history.undo();
+      }
+    } finally {
+      suppressRender = false;
+    }
+
+    render();
+    selectFocused(focusedId);
+    announce('New node discarded');
+  }
+
+  /**
+   * Leave the edit for something else on the page: a press on another row, or the keyboard going
+   * anywhere at all. What was typed is kept — except on a node this edit created and the student
+   * never named, which has no reason to stay on the map.
+   */
+  function leaveEdit() {
+    if (isUnnamedNew()) {
+      discardNew();
+      return;
+    }
+    commitEdit();
+  }
+
   /** Finish the edit, putting the text back as it was. */
   function cancelEdit() {
     if (!editing) {
+      return;
+    }
+    // A node this edit made has nothing to go back to: putting its text back as it was leaves the
+    // empty node the student pressed Escape to be rid of.
+    if (editing.created) {
+      discardNew();
       return;
     }
     const { id, original } = editing;
@@ -380,7 +440,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     const map = history.current();
     const id_ = makeId();
     focusedId = id_;
-    editing = { id: id_, original: '', caret: 0 };
+    editing = { id: id_, original: '', caret: 0, created: true, from: id };
     if (id === map.rootId) {
       history.apply('addChild', { parentId: id, node: { id: id_, text: '' } });
     } else {
@@ -398,7 +458,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     }
     const id_ = makeId();
     focusedId = id_;
-    editing = { id: id_, original: '', caret: 0 };
+    editing = { id: id_, original: '', caret: 0, created: true, from: id };
     history.apply('addChild', { parentId: id, node: { id: id_, text: '' } });
     selectFocused(id_);
     announce(`New node inside '${map.nodes[id].text}'. Type to name it.`);
@@ -519,7 +579,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     if (rendering || !editing) {
       return;
     }
-    commitEdit();
+    leaveEdit();
   }
 
   function onTreeKeyDown(event) {

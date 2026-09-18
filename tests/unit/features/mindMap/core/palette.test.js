@@ -1,4 +1,4 @@
-import { BRANCH_COLOURS, colourOf, resolveColourIndex } from '../../../../../src/features/mindMap/core/palette.js';
+import { BRANCH_COLOURS, colourOf } from '../../../../../src/features/mindMap/core/palette.js';
 import { setColour } from '../../../../../src/features/mindMap/core/map-ops.js';
 import { sampleMap } from './fixtures.js';
 
@@ -70,31 +70,30 @@ describe('BRANCH_COLOURS', () => {
   });
 });
 
-describe('resolveColourIndex', () => {
-  it('gives the root colour 0 by default', () => {
+/**
+ * `colourOf` is the whole of the surface: the outline swatch, the canvas fill and the SVG export
+ * all ask it, and none of them can see the index behind it.
+ */
+describe('colourOf', () => {
+  it('gives the root the first colour by default', () => {
     const map = sampleMap();
-    expect(resolveColourIndex(map, map.rootId)).toBe(0);
+    expect(colourOf(map, map.rootId)).toBe(BRANCH_COLOURS[0]);
   });
 
   it('inherits from the nearest coloured ancestor', () => {
     const map = setColour(sampleMap(), { id: 'n2', colour: 3 });
-    expect(resolveColourIndex(map, 'n2')).toBe(3);
-    expect(resolveColourIndex(map, 'n3')).toBe(3);
-    expect(resolveColourIndex(map, 'n5')).toBe(0);
+    expect(colourOf(map, 'n2')).toBe(BRANCH_COLOURS[3]);
+    expect(colourOf(map, 'n3')).toBe(BRANCH_COLOURS[3]);
+    expect(colourOf(map, 'n5')).toBe(BRANCH_COLOURS[0]);
   });
 
   it('prefers a colour set on the node over an inherited one', () => {
     let map = setColour(sampleMap(), { id: 'n2', colour: 3 });
     map = setColour(map, { id: 'n3', colour: 6 });
-    expect(resolveColourIndex(map, 'n3')).toBe(6);
+    expect(colourOf(map, 'n3')).toBe(BRANCH_COLOURS[6]);
   });
 
-  it('falls back to 0 for a node it cannot find', () => {
-    expect(resolveColourIndex(sampleMap(), 'ghost')).toBe(0);
-  });
-
-  it('colourOf returns the pair the index names', () => {
-    const map = setColour(sampleMap(), { id: 'n2', colour: 3 });
-    expect(colourOf(map, 'n3')).toBe(BRANCH_COLOURS[3]);
+  it('falls back to the first colour for a node it cannot find', () => {
+    expect(colourOf(sampleMap(), 'ghost')).toBe(BRANCH_COLOURS[0]);
   });
 });

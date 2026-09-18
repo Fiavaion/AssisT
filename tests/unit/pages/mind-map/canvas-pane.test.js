@@ -38,6 +38,22 @@ const zoomButton = (host, label) =>
 const nodeGroup = (host, id) => host.querySelector(`.mm-node[data-node-id="${id}"]`);
 const nodeIds = host => [...host.querySelectorAll('.mm-node')].map(g => g.dataset.nodeId);
 
+/** Where a node's box sits in the view, once the pan and the zoom have been applied. */
+function centreOnScreen(host, pane, id) {
+  const box = nodeGroup(host, id).querySelector('rect.mm-node__box');
+  const x = Number(box.getAttribute('x')) + Number(box.getAttribute('width')) / 2;
+  const y = Number(box.getAttribute('y')) + Number(box.getAttribute('height')) / 2;
+  const transform = pane
+    .getSvgElement()
+    .querySelector('.mm-canvas__viewport')
+    .getAttribute('transform');
+  const [, tx, ty, k] = transform.match(/translate\(([-\d.]+),([-\d.]+)\) scale\(([-\d.]+)\)/);
+  return { x: Number(tx) + Number(k) * x, y: Number(ty) + Number(k) * y };
+}
+
+/** The pane is 900x600 in jsdom (the fallback the module uses when nothing has been laid out). */
+const VIEW_CENTRE = { x: 450, y: 300 };
+
 describe('canvas pane — the picture', () => {
   let host;
   let history;
@@ -425,21 +441,7 @@ describe('canvas pane — following a selection made elsewhere', () => {
   });
 
   const button = label => zoomButton(host, label);
-
-  /** Where a node's box sits in the view, once the pan and the zoom have been applied. */
-  function centreOnScreen(id) {
-    const box = nodeGroup(host, id).querySelector('rect.mm-node__box');
-    const x = Number(box.getAttribute('x')) + Number(box.getAttribute('width')) / 2;
-    const y = Number(box.getAttribute('y')) + Number(box.getAttribute('height')) / 2;
-    const transform = pane.getSvgElement().querySelector('.mm-canvas__viewport').getAttribute('transform');
-    const [, tx, ty, k] = transform.match(
-      /translate\(([-\d.]+),([-\d.]+)\) scale\(([-\d.]+)\)/
-    );
-    return { x: Number(tx) + Number(k) * x, y: Number(ty) + Number(k) * y };
-  }
-
-  // The pane is 900x600 in jsdom (the fallback the module uses when nothing has been laid out).
-  const VIEW_CENTRE = { x: 450, y: 300 };
+  const centre = id => centreOnScreen(host, pane, id);
 
   it('pans an off-screen node into the middle when the outline selects it', () => {
     // Zoomed to 3x, a node on the far side of the root is well outside the view.
@@ -447,12 +449,12 @@ describe('canvas pane — following a selection made elsewhere', () => {
       press(button('Zoom in'));
     }
     selection.set(ROOT_ID, { source: 'outline' });
-    expect(centreOnScreen('src').x).toBeLessThan(0 + 24);
+    expect(centre('src').x).toBeLessThan(0 + 24);
 
     selection.set('src', { source: 'outline' });
 
-    expect(centreOnScreen('src').x).toBeCloseTo(VIEW_CENTRE.x, 3);
-    expect(centreOnScreen('src').y).toBeCloseTo(VIEW_CENTRE.y, 3);
+    expect(centre('src').x).toBeCloseTo(VIEW_CENTRE.x, 3);
+    expect(centre('src').y).toBeCloseTo(VIEW_CENTRE.y, 3);
   });
 
   it('makes the same move when the page asks for it by hand', () => {
@@ -463,8 +465,8 @@ describe('canvas pane — following a selection made elsewhere', () => {
 
     pane.zoomTo('src');
 
-    expect(centreOnScreen('src').x).toBeCloseTo(VIEW_CENTRE.x, 3);
-    expect(centreOnScreen('src').y).toBeCloseTo(VIEW_CENTRE.y, 3);
+    expect(centre('src').x).toBeCloseTo(VIEW_CENTRE.x, 3);
+    expect(centre('src').y).toBeCloseTo(VIEW_CENTRE.y, 3);
   });
 
   it('leaves the view alone when the click was on the canvas itself', () => {
@@ -477,6 +479,189 @@ describe('canvas pane — following a selection made elsewhere', () => {
     selection.set('src', { source: 'canvas' });
 
     expect(pane.getSvgElement().querySelector('.mm-canvas__viewport').getAttribute('transform')).toBe(before);
+  });
+});
+
+/**
+ * Typing is not a rebuild.
+ *
+ * Every keystroke in the outline is a `setText` on the shared history, and the canvas used to
+ * answer each one by throwing the whole picture away and drawing it again: a node group a drag is
+ * holding, the inline editor a student is typing into, and the collapse toggles all go with it.
+ * The layout is arithmetic on the text, so when the box the text is measured into has not changed,
+ * nothing has moved and only the label needs rewriting.
+ */
+describe('canvas pane — a node renamed in the outline', () => {
+  let host;
+  let history;
+  let pane;
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory();
+    pane = mountCanvasPane(host, {
+      history,
+      selection: createSelectionStub(),
+      announce: jest.fn(),
+    });
+  });
+
+  afterEach(() => {
+    pane.destroy();
+    host.remove();
+  });
+
+  /** @returns {Map<string, Element>} the `<g>` drawn for every node, by node id. */
+  const groups = () => new Map(nodeIds(host).map(id => [id, nodeGroup(host, id)]));
+
+  it('leaves every other node group exactly where it was', () => {
+    const before = groups();
+
+    // 'Sources' and 'Notes' measure into the same box, so the layout cannot have moved.
+    history.apply('setText', { id: 'src', text: 'Notes' });
+
+    const after = groups();
+    expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+    for (const [id, group] of before) {
+      expect(after.get(id)).toBe(group);
+    }
+  });
+
+  it('rewrites the label of the node that changed', () => {
+    history.apply('setText', { id: 'src', text: 'Notes' });
+
+    expect(nodeGroup(host, 'src').querySelector('text.mm-node__text').textContent).toBe('Notes');
+  });
+
+  it('keeps the collapse button naming the branch it opens', () => {
+    history.apply('setText', { id: 'arg', text: 'Claim' });
+
+    const toggle = host.querySelector('.mm-canvas__toggle[data-toggle-for="arg"]');
+    expect(toggle.getAttribute('aria-label')).toBe('Collapse Claim');
+  });
+
+  it('lays the picture out again once the new text needs a wider box', () => {
+    const box = () => nodeGroup(host, 'src').querySelector('rect.mm-node__box');
+    const was = box().getAttribute('width');
+
+    history.apply('setText', { id: 'src', text: 'Everything worth reading this term' });
+
+    expect(box().getAttribute('width')).not.toBe(was);
+    expect(nodeGroup(host, 'src').textContent).toContain('Everything worth reading');
+  });
+
+  it('draws a node put back by undo, rather than patching a label onto nothing', () => {
+    history.apply('removeNode', { id: 'src' });
+    expect(nodeGroup(host, 'src')).toBeNull();
+
+    history.undo();
+
+    expect(nodeGroup(host, 'src')).not.toBeNull();
+  });
+});
+
+/**
+ * A dock or a sheet opening takes width off the canvas, and nothing was watching for it: the node
+ * the student had selected could end up behind the panel that had just opened, with the map still
+ * fitted to a view it no longer has.
+ */
+describe('canvas pane — when its host changes size', () => {
+  let host;
+  let history;
+  let selection;
+  let pane;
+  let observers;
+
+  const transform = () =>
+    pane.getSvgElement().querySelector('.mm-canvas__viewport').getAttribute('transform');
+
+  /** Report a size change the way the browser does. */
+  function resize() {
+    for (const observer of observers) {
+      observer.callback([], observer);
+    }
+  }
+
+  beforeEach(() => {
+    observers = [];
+    global.ResizeObserver = class {
+      constructor(callback) {
+        this.callback = callback;
+        this.targets = [];
+        this.disconnected = false;
+        observers.push(this);
+      }
+      observe(target) {
+        this.targets.push(target);
+      }
+      disconnect() {
+        this.disconnected = true;
+      }
+    };
+    jest.useFakeTimers();
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory();
+    selection = createSelectionStub();
+    pane = mountCanvasPane(host, { history, selection, announce: jest.fn() });
+  });
+
+  afterEach(() => {
+    pane.destroy();
+    host.remove();
+    jest.useRealTimers();
+    delete global.ResizeObserver;
+  });
+
+  it('watches the host, and lets go of it on destroy', () => {
+    expect(observers).toHaveLength(1);
+    expect(observers[0].targets).toEqual([host]);
+
+    pane.destroy();
+
+    expect(observers[0].disconnected).toBe(true);
+  });
+
+  it('waits for the resizing to stop before it moves anything', () => {
+    history.apply('addChild', {
+      parentId: 'src',
+      node: { id: 'wide', text: 'A branch that pushes the map wider than it was' },
+    });
+    const before = transform();
+
+    resize();
+    expect(transform()).toBe(before);
+
+    jest.advanceTimersByTime(500);
+    expect(transform()).not.toBe(before);
+  });
+
+  it('brings the selected node back into view', () => {
+    for (let step = 0; step < 5; step += 1) {
+      press(zoomButton(host, 'Zoom in'));
+    }
+    // Chosen on the canvas, so the pane did not pan to it: this is a node the student is working
+    // on that a dock has just covered.
+    selection.set('src', { source: 'canvas' });
+    expect(centreOnScreen(host, pane, 'src').x).toBeLessThan(24);
+
+    resize();
+    jest.advanceTimersByTime(500);
+
+    expect(centreOnScreen(host, pane, 'src').x).toBeCloseTo(VIEW_CENTRE.x, 3);
+    expect(centreOnScreen(host, pane, 'src').y).toBeCloseTo(VIEW_CENTRE.y, 3);
+  });
+
+  it('fits the whole map when nothing is selected', () => {
+    for (let step = 0; step < 5; step += 1) {
+      press(zoomButton(host, 'Zoom in'));
+    }
+
+    resize();
+    jest.advanceTimersByTime(500);
+
+    expect(transform()).toContain('scale(1)');
   });
 });
 

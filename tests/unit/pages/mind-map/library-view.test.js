@@ -317,6 +317,94 @@ describe('rename', () => {
   });
 });
 
+/**
+ * The two dialogs the library owns.
+ *
+ * They had a focus restore of their own, wired to the buttons that close them — so the one exit
+ * the student did not press, Escape, dropped the keyboard on `<body>` and lost their place in the
+ * list. Every other dialog on this page is built on `dialog-shell.js`, whose restore hangs off the
+ * element's own `close` event and therefore covers Escape too.
+ */
+describe('the library dialogs', () => {
+  it('gives the keyboard back to the card button when Escape closes the rename dialog', async () => {
+    await mount();
+    const opener = card('essay').querySelector('[data-action="rename"]');
+
+    pressEnter(opener);
+    // What Escape does in a browser: the element closes itself and fires `close`.
+    dialogNamed('rename').close();
+
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('gives the keyboard back to the card button when Escape closes the delete dialog', async () => {
+    await mount();
+    const opener = card('essay').querySelector('[data-action="delete"]');
+
+    pressEnter(opener);
+    dialogNamed('delete').close();
+
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('says why an empty title was refused, in a hint the box itself points at', async () => {
+    await mount();
+
+    activate(card('essay').querySelector('[data-action="rename"]'));
+    const form = dialogNamed('rename').querySelector('form');
+    const input = form.querySelector('input');
+    input.value = '   ';
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flush();
+
+    const hint = dialogNamed('rename').querySelector('.assist-mm-dialog__hint');
+    expect(hint.getAttribute('role')).toBe('status');
+    expect(hint.textContent).toBe('A map needs a title.');
+    expect(input.getAttribute('aria-describedby')).toBe(hint.id);
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('carries the map name into the dialog it is about, whichever one is asked for', async () => {
+    await mount();
+
+    activate(card('lecture').querySelector('[data-action="rename"]'));
+    expect(dialogNamed('rename').querySelector('input').value).toBe('Lecture notes');
+
+    dialogNamed('rename').close();
+    activate(card('lecture').querySelector('[data-action="delete"]'));
+    expect(dialogNamed('delete').textContent).toContain('Lecture notes');
+  });
+});
+
+/**
+ * A `role="alert"` is spoken when it appears or changes. Written while the element is still
+ * `hidden`, it is not in the accessibility tree at all: the words arrive, nothing is announced,
+ * and the failure reaches only the students who can see the page.
+ */
+describe('the error line', () => {
+  it('is shown before it is written, so the alert is actually made', async () => {
+    await mount({ deleteMap: jest.fn().mockRejectedValue(new Error('The database is closed')) });
+    const error = host.querySelector('.assist-mm-library__error');
+    const seen = [];
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        seen.push(record.type === 'attributes' ? `attribute:${record.attributeName}` : 'words');
+      }
+    });
+    observer.observe(error, { attributes: true, childList: true, characterData: true });
+
+    activate(card('essay').querySelector('[data-action="delete"]'));
+    activate(dialogNamed('delete').querySelector('[data-action="confirm-delete"]'));
+    await flush();
+    observer.disconnect();
+
+    expect(seen[0]).toBe('attribute:hidden');
+    expect(seen).toContain('words');
+    expect(error.hidden).toBe(false);
+    expect(error.textContent).toContain('The database is closed');
+  });
+});
+
 describe('new map', () => {
   it('offers every template with what it is for', async () => {
     await mount();
