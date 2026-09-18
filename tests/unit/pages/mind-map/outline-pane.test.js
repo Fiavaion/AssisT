@@ -1075,6 +1075,20 @@ describe('selection', () => {
     expect(document.activeElement).toBe(outside);
   });
 
+  // A selection can carry an id that came out of a file or another module, and every object answers
+  // to `constructor`: a truthiness test on `map.nodes[id]` would move the focus onto nothing.
+  it('ignores a selection that names something which is not a node', () => {
+    mount();
+    item('arg').focus();
+
+    selection.set('constructor', { source: 'canvas' });
+
+    expect(rows()).toEqual(['root', 'intro', 'arg', 'point', 'evidence', 'conc']);
+    expect(document.activeElement).toBe(item('arg'));
+    expect(host.querySelectorAll('[role="treeitem"][aria-selected="true"]')).toHaveLength(0);
+    expect(host.querySelectorAll('[role="treeitem"][tabindex="0"]')).toHaveLength(1);
+  });
+
   it('follows a selection made elsewhere when the outline already had focus', () => {
     mount();
     item('root').focus();

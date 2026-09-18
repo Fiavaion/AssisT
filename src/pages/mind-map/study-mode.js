@@ -342,7 +342,10 @@ export function mountStudyMode(host, options = {}) {
   cleanups.push(
     attachAccessibleHandler(enter, 'Mind map study mode', () => {
       const map = history.current();
-      const from = selection.get() && map.nodes[selection.get()] ? selection.get() : map.rootId;
+      // `Object.hasOwn`: the selection can hold an id that came from a file or another module, and
+      // `nodes.constructor` would answer as a node and be practised as one.
+      const chosen = selection.get();
+      const from = chosen && Object.hasOwn(map.nodes, chosen) ? chosen : map.rootId;
       begin(studyQueue(map, from));
     }),
     attachAccessibleHandler(leave, 'Mind map leave study mode', () => exit(true))

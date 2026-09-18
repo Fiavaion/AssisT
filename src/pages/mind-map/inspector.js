@@ -259,10 +259,27 @@ export function mountInspector(host, options = {}) {
   // ---- writing -----------------------------------------------------------
 
   const selected = () => selection.get();
-  const nodeOf = id => history.current().nodes[id];
 
+  /**
+   * The selected node, or null.
+   *
+   * `Object.hasOwn` rather than a truthiness test, here and everywhere else this pane reaches into
+   * `nodes`: a selection can be restored from storage or arrive from another module with an id that
+   * came out of an imported file, and `nodes.constructor` would answer any of them with a function.
+   *
+   * @param {string|null} id
+   * @returns {Object|null}
+   */
+  const nodeOf = id => {
+    const { nodes } = history.current();
+    return Object.hasOwn(nodes, id) ? nodes[id] : null;
+  };
+
+  // A node with no name is a blank box on the canvas, a blank row in the outline and an empty line
+  // in every export, so an emptied field writes nothing at all — the rule the outline's editor and
+  // the canvas's inline editor both keep. The name comes back on the way out of the field, below.
   const writeText = debounce(WRITE_DEBOUNCE_MS, (id, value) => {
-    if (nodeOf(id)) {
+    if (value.trim() !== '' && nodeOf(id)) {
       history.apply('setText', { id, text: value });
     }
   });
@@ -301,6 +318,41 @@ export function mountInspector(host, options = {}) {
   onInput(text, writeText);
   onInput(notes, writeNotes);
   onInput(symbol, writeSymbol);
+
+  /**
+   * Put the node's name back when the student leaves the Text field empty.
+   *
+   * Nothing was written while it was empty, so the map is untouched; what has to be repaired is the
+   * field, which otherwise sits there blank and disagreeing with the canvas beside it. Said in the
+   * same words the canvas's inline editor uses, because it is the same rule.
+   */
+  const keepName = () => {
+    const id = selected();
+    const node = id ? nodeOf(id) : null;
+    if (!node || text.value.trim() !== '') {
+      return;
+    }
+    writeText.cancel();
+    text.value = node.text;
+    // A node the outline has just made and not yet named has no name to keep.
+    if (node.text.trim() !== '') {
+      announce(`A node needs a name. Kept '${node.text}'.`);
+    }
+  };
+
+  const onTextKeydown = event => {
+    if (event.key === 'Enter' && text.value.trim() === '') {
+      // A newline is not a name, and this is the one keystroke that means "I am done here".
+      event.preventDefault();
+      keepName();
+    }
+  };
+  text.addEventListener('blur', keepName);
+  text.addEventListener('keydown', onTextKeydown);
+  cleanups.push(() => {
+    text.removeEventListener('blur', keepName);
+    text.removeEventListener('keydown', onTextKeydown);
+  });
 
   const onSourceInput = () => {
     const id = selected();
@@ -505,7 +557,8 @@ export function mountInspector(host, options = {}) {
       const item = document.createElement('li');
       item.className = 'mm-inspector__link';
       const description = document.createElement('span');
-      const target = labelFor(map.nodes[link.to]);
+      // A cross-link's other end is written in the file an import came from.
+      const target = labelFor(Object.hasOwn(map.nodes, link.to) ? map.nodes[link.to] : null);
       description.textContent = link.label ? `${target} — ${link.label}` : target;
       const remove = document.createElement('button');
       remove.type = 'button';
@@ -589,7 +642,7 @@ export function mountInspector(host, options = {}) {
   function render() {
     const map = history.current();
     const id = selected();
-    const node = id ? map.nodes[id] : null;
+    const node = nodeOf(id);
     // A new node means the fields must show it whatever happens to have focus.
     const force = id !== renderedId;
     renderedId = id;

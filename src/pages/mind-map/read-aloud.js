@@ -232,7 +232,10 @@ export function mountReadAloud(host, options = {}) {
 
   function start() {
     const map = history.current();
-    const from = selection.get() && map.nodes[selection.get()] ? selection.get() : map.rootId;
+    // `Object.hasOwn`: a selection can hold an id that came from a file or another module, and
+    // `nodes.constructor` would answer as a node and then be read aloud as one.
+    const chosen = selection.get();
+    const from = chosen && Object.hasOwn(map.nodes, chosen) ? chosen : map.rootId;
     plan = readingPlan(map, from);
     at = 0;
     if (plan.length === 0) {

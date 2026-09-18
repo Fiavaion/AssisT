@@ -61,6 +61,16 @@
   letter-spacing: 0.06em;
 }
 
+/* What an export costs, under the item it belongs to. Read to a screen reader as that item's
+   description (aria-describedby), so the words are not a second thing to walk past in the menu. */
+.mm-file__hint {
+  max-width: 34ch;
+  padding: 0 10px 6px;
+  color: var(--mm-muted, #4a5560);
+  font-size: 0.8em;
+  line-height: 1.35;
+}
+
 .mm-file__separator {
   height: 1px;
   margin: 4px 2px;

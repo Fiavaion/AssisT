@@ -438,7 +438,21 @@ export function mountAiPanel(host, options = {}) {
 
   // ---- the four actions --------------------------------------------------
 
-  const selectedId = () => selection.get() || history.current().rootId;
+  /**
+   * The node every action here works on.
+   *
+   * `Object.hasOwn`, not a truthiness test: a selection can hold an id that came out of an imported
+   * file or from another module, and every object answers to `constructor` — which would be read as
+   * a node, sent to a model as one, and written to as one. Nothing here is worth that, and the
+   * centre is the honest fallback the panel already used for an empty selection.
+   *
+   * @returns {string} an id the map holds.
+   */
+  const selectedId = () => {
+    const map = history.current();
+    const chosen = selection.get();
+    return chosen && Object.hasOwn(map.nodes, chosen) ? chosen : map.rootId;
+  };
 
   /** Handlers belonging to whatever the result area is showing; dropped when it is replaced. */
   const resultCleanups = [];

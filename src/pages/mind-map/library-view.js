@@ -14,6 +14,7 @@
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 import { createDialogShell } from './dialog-shell.js';
+import { IMPORT_ACCEPT } from './file-menu.js';
 import { mountNewMapDialog } from './new-map-dialog.js';
 
 /** Quiet time before the map count is rewritten, so a search says its answer once. */
@@ -123,7 +124,8 @@ export function mountLibraryView(host, options = {}) {
   const fileInput = doc.createElement('input');
   fileInput.type = 'file';
   fileInput.className = 'assist-mm-library__file';
-  fileInput.accept = '.md,.markdown,.opml,.json';
+  // The same list the editor's Import offers: one place decides what a mind map file is.
+  fileInput.accept = IMPORT_ACCEPT;
   fileInput.hidden = true;
   fileInput.dataset.testid = 'library-import-file';
 

@@ -348,6 +348,123 @@ describe('canvas pane — inline editor', () => {
     });
   });
 
+  /**
+   * A re-render arrives from outside the editor all the time: an AI generation landing, a change
+   * from another tab, an autosave round trip, undo from the toolbar. Every one of them used to take
+   * the input away with whatever the student had typed in it, silently. The outline pane carries
+   * its value and caret across the same event, and so does this.
+   */
+  describe('a re-render while the editor is open', () => {
+    /** Where the overlay has put the input, and where the node's box now is on screen. */
+    const placed = input => ({ left: parseFloat(input.style.left), top: parseFloat(input.style.top) });
+    const boxOnScreen = id => {
+      const box = nodeGroup(host, id).querySelector('rect.mm-node__box');
+      const transform = pane
+        .getSvgElement()
+        .querySelector('.mm-canvas__viewport')
+        .getAttribute('transform');
+      const [, tx, ty, k] = transform.match(/translate\(([-\d.]+),([-\d.]+)\) scale\(([-\d.]+)\)/);
+      return {
+        left: Number(tx) + Number(k) * Number(box.getAttribute('x')),
+        top: Number(ty) + Number(k) * Number(box.getAttribute('y')),
+      };
+    };
+
+    it('keeps the typed name, the caret and the keyboard, and follows the node', () => {
+      const input = openOn('src');
+      input.value = 'Reading list';
+      input.setSelectionRange(7, 7);
+      const before = placed(input);
+
+      // Somebody else's change: a branch arrives beside the node being named, which moves it.
+      history.apply('addChild', { parentId: ROOT_ID, node: { id: 'x1', text: 'Extra evidence' } });
+
+      const after = host.querySelector('input.mm-canvas__editor');
+      // The same element, so a composition in progress is never interrupted (IME safety).
+      expect(after).toBe(input);
+      expect(after.isConnected).toBe(true);
+      expect(document.activeElement).toBe(after);
+      expect(after.value).toBe('Reading list');
+      expect(after.selectionStart).toBe(7);
+      expect(after.selectionEnd).toBe(7);
+
+      // Moved to where the node is now, not left over the box it used to sit on.
+      expect(placed(after)).not.toEqual(before);
+      expect(placed(after).left).toBeCloseTo(boxOnScreen('src').left, 3);
+      expect(placed(after).top).toBeCloseTo(boxOnScreen('src').top, 3);
+
+      // And it still commits to the node it was opened on.
+      after.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      expect(history.current().nodes.src.text).toBe('Reading list');
+    });
+
+    it('survives an undo and a redo of a step it had nothing to do with', () => {
+      history.apply('setText', { id: 'arg', text: 'Argument one' });
+      const input = openOn('src');
+      input.value = 'Half typed';
+      input.setSelectionRange(4, 9);
+
+      history.undo();
+      expect(host.querySelector('input.mm-canvas__editor')).toBe(input);
+      expect(input.value).toBe('Half typed');
+
+      history.redo();
+      const after = host.querySelector('input.mm-canvas__editor');
+      expect(after).toBe(input);
+      expect(after.value).toBe('Half typed');
+      expect(after.selectionStart).toBe(4);
+      expect(after.selectionEnd).toBe(9);
+      expect(document.activeElement).toBe(after);
+    });
+
+    // A branch going takes its collapse button with it, which puts the input out of order among
+    // the overlay's children — and an element moved inside its parent leaves the document for an
+    // instant, dropping the keyboard and the caret with it.
+    it('holds the keyboard and the caret when a branch beside it is removed', () => {
+      const input = openOn('src');
+      input.value = 'Reading list';
+      input.setSelectionRange(2, 5);
+
+      history.apply('removeNode', { id: 'arg' });
+
+      const after = host.querySelector('input.mm-canvas__editor');
+      expect(after).toBe(input);
+      expect(document.activeElement).toBe(after);
+      expect(after.value).toBe('Reading list');
+      expect(after.selectionStart).toBe(2);
+      expect(after.selectionEnd).toBe(5);
+      expect(host.querySelectorAll('.mm-canvas__toggle')).toHaveLength(1);
+    });
+
+    it('says so, once, when the node being named is taken away', () => {
+      const input = openOn('src');
+      input.value = 'Reading list';
+
+      history.apply('removeNode', { id: 'src' });
+
+      expect(host.querySelector('input.mm-canvas__editor')).toBeNull();
+      expect(announce).toHaveBeenLastCalledWith('The node you were naming was removed.');
+      expect(
+        announce.mock.calls.filter(call => call[0] === 'The node you were naming was removed.')
+      ).toHaveLength(1);
+      // Nothing was committed anywhere: the node is gone and the typed name went with it.
+      expect(Object.values(history.current().nodes).map(node => node.text)).not.toContain(
+        'Reading list'
+      );
+    });
+
+    it('says so when the node being named goes behind a collapse', () => {
+      const input = openOn('ev');
+      input.value = 'Half typed';
+
+      history.apply('toggleCollapsed', { id: 'arg' });
+
+      expect(host.querySelector('input.mm-canvas__editor')).toBeNull();
+      expect(announce).toHaveBeenLastCalledWith('The node you were naming is hidden now.');
+      expect(history.current().nodes.ev.text).toBe('Evidence');
+    });
+  });
+
   it('abandons the edit on Escape, leaving no undo step behind', () => {
     const input = openOn('src');
     input.value = 'Discarded';

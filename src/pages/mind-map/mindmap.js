@@ -35,7 +35,7 @@ import { mountOutlinePane } from './outline-pane.js';
 import { mountShortcutsDialog } from './shortcuts-dialog.js';
 import { mountCanvasPane } from './canvas-pane.js';
 import { mountInspector } from './inspector.js';
-import { mountFileMenu, parseImport } from './file-menu.js';
+import { mountFileMenu, readImport } from './file-menu.js';
 import { mountNewMapDialog } from './new-map-dialog.js';
 import { mountOpenMapDialog } from './open-map-dialog.js';
 import { mountSaveAsDialog } from './save-as-dialog.js';
@@ -224,14 +224,16 @@ async function storeImported(map) {
 }
 
 /**
- * Read an outline file into a map and store it. The format sniffing lives in the File menu,
- * beside the writers it mirrors, so the library and the menu cannot drift on what a file is.
+ * Read a file into a map and store it. The reading lives in the File menu, beside the writers it
+ * mirrors, so the library and the menu cannot drift on what a file is — every format the editor's
+ * Import accepts, `.mm` and `.xmind` included, arrives here the same way.
  *
  * @param {File} file
  * @returns {Promise<string>} the imported map's id
  */
 async function importMap(file) {
-  return storeImported(parseImport(file.name, await file.text()));
+  const { map } = await readImport(file);
+  return storeImported(map);
 }
 
 function openLibrary() {
@@ -745,7 +747,9 @@ function deleteSelected() {
   const { history, selection } = editor;
   const map = history.current();
   const selected = selection.get();
-  const node = map.nodes[selected];
+  // `Object.hasOwn`: the selection starts on the rootId of a map that came off disk or out of a
+  // file, so the id is only ever as trustworthy as that file.
+  const node = Object.hasOwn(map.nodes, selected) ? map.nodes[selected] : null;
   if (!node || selected === map.rootId) {
     return;
   }

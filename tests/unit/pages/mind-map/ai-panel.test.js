@@ -11,7 +11,7 @@
  */
 
 import { mountAiPanel } from '../../../../src/pages/mind-map/ai-panel.js';
-import { createSelectionStub, activate, makeHistory } from './pane-fixtures.js';
+import { ROOT_ID, createSelectionStub, activate, makeHistory } from './pane-fixtures.js';
 
 jest.mock('../../../../src/features/shared/ai-feature-client.js', () => ({
   getAIMode: jest.fn(),
@@ -476,6 +476,20 @@ describe('ai panel', () => {
       await settle();
       expect(find('.mm-ai__preview').textContent).toContain('the claim your essay defends');
       expect(history.canUndo()).toBe(false);
+    });
+
+    // The selection can name a node that has gone, or an id that came out of an imported file.
+    // Every object answers to `constructor`, so an id tested for truthiness would be sent to the
+    // model as a node and then written to as one.
+    it('falls back to the centre when the selected id is not a node on the map', async () => {
+      selection.set('constructor', { source: 'program' });
+
+      activate(action('explain'));
+      await settle();
+      activate(host.querySelector('[data-action="confirm-explain"]'));
+
+      expect(generateWithAI.mock.calls[0][0]).toContain('Essay plan');
+      expect(history.current().nodes[ROOT_ID].notes).toContain('the claim your essay defends');
     });
 
     it('appends to the notes already there rather than replacing them', async () => {

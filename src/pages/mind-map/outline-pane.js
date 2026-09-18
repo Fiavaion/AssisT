@@ -252,7 +252,9 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       orphaned = editing;
       editing = null;
     }
-    if (!map.nodes[focusedId] || !visibleOrder(map).includes(focusedId)) {
+    // `Object.hasOwn`: the focused id may have come from a selection restored from storage or from
+    // an imported map, and `nodes.constructor` is a function rather than a missing node.
+    if (!Object.hasOwn(map.nodes, focusedId) || !visibleOrder(map).includes(focusedId)) {
       focusedId = map.rootId;
     }
 
@@ -386,7 +388,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     }
 
     const map = history.current();
-    focusedId = map.nodes[from] ? from : map.rootId;
+    focusedId = Object.hasOwn(map.nodes, from) ? from : map.rootId;
     render();
     selectFocused(focusedId);
     announce(message);
@@ -827,7 +829,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       return;
     }
     const map = history.current();
-    if (id && map.nodes[id] && visibleOrder(map).includes(id)) {
+    if (id && Object.hasOwn(map.nodes, id) && visibleOrder(map).includes(id)) {
       const hadFocus = tree.contains(doc.activeElement);
       focusedId = id;
       refreshFlags();

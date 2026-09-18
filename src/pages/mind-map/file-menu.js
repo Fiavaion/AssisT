@@ -5,9 +5,16 @@
  * commands are callbacks the page supplies — this module owns no database and no dialog — while
  * import and export are done here, beside the serialisers they mirror.
  *
- * ADR 0001 puts the export half plainly: export is the outline. Markdown, OPML and JSON are the
- * round trips (JSON is the lossless one); SVG and PNG are snapshots. All five are built by the
- * serialisers in `core/`, so a picture on disk and a picture on screen come from the same layout.
+ * ADR 0001 puts the export half plainly: export is the outline. Markdown, OPML, FreeMind and JSON
+ * are the round trips (JSON is the lossless one); SVG and PNG are snapshots. All of them are built
+ * by the serialisers in `core/`, so a picture on disk and a picture on screen come from the same
+ * layout.
+ *
+ * ADR 0003 adds the other half of that: a student arrives with maps from Coggle, MindMeister, XMind
+ * or Freeplane and leaves for a tutor who uses one of them. `.mm` is the interchange format both
+ * ways, `.xmind` comes in only, and a plain indented outline is read because it is what a student
+ * pastes. The reading is `core/`'s and the zip is `utils/zip-reader.js`'s; what lives here is the
+ * choosing, the announcing and the refusing.
  *
  * The picture is exported on a white ground whatever the editor's theme is: it is going into a
  * document, an assignment or a printer, not back into the editor.
@@ -16,11 +23,17 @@
  */
 
 import { layoutMap } from '../../features/mindMap/core/layout.js';
+import { MindMapError } from '../../features/mindMap/core/map-model.js';
+import { nodeCount } from '../../features/mindMap/core/map-ops.js';
+import { fromFreeMind, toFreeMind } from '../../features/mindMap/core/serialisers/freemind.js';
 import { fromJSON, toJSON } from '../../features/mindMap/core/serialisers/json.js';
 import { fromMarkdown, toMarkdown } from '../../features/mindMap/core/serialisers/markdown.js';
 import { fromOPML, toOPML } from '../../features/mindMap/core/serialisers/opml.js';
+import { fromOutlineText } from '../../features/mindMap/core/serialisers/outline-text.js';
+import { fromXMind } from '../../features/mindMap/core/serialisers/xmind.js';
 import { toSVG } from '../../features/mindMap/core/serialisers/svg.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { ZipError, readZip } from '../../utils/zip-reader.js';
 
 import './file-menu.css';
 
@@ -81,50 +94,241 @@ const loadImage = source =>
     image.src = source;
   });
 
+/** Every extension the import accepts, for the file input and for the library's copy of it. */
+export const IMPORT_ACCEPT = '.mm,.xmind,.md,.markdown,.opml,.xml,.json,.txt';
+
+/** Said when a second file is picked while one is still being read, from the menu or the input. */
+const STILL_OPENING =
+  'AssisT is still opening a file, so wait for that to finish before picking another.';
+
+/** A map is text, and 5,000 nodes of it is small. Anything this big is not a map a student made. */
+const MAX_IMPORT_MB = 25;
+const MAX_IMPORT_BYTES = MAX_IMPORT_MB * 1024 * 1024;
+
 /**
- * Read a file into a map, sniffing the format by extension and then by content.
+ * What a file's name says it holds. A `Map`, because the key comes off a file the student picked:
+ * an object literal would answer a file called `notes.constructor` with a function.
  *
- * Exported so the sniffing rules can be graded directly: the file a student picks may have come
- * from any outliner, and the extension is a hint rather than a promise.
+ * @type {ReadonlyMap<string, string>}
+ */
+const EXTENSION_FORMATS = new Map([
+  ['json', 'json'],
+  ['md', 'markdown'],
+  ['markdown', 'markdown'],
+  ['opml', 'opml'],
+  ['xml', 'opml'],
+  ['mm', 'freemind'],
+  ['xmind', 'xmind'],
+  ['txt', 'outline'],
+]);
+
+/** The words the announcement uses for each format. @type {ReadonlyMap<string, string>} */
+const FORMAT_NAMES = new Map([
+  ['json', 'an AssisT file'],
+  ['markdown', 'Markdown'],
+  ['opml', 'OPML'],
+  ['freemind', 'FreeMind'],
+  ['xmind', 'XMind'],
+  ['outline', 'a text outline'],
+]);
+
+/** @param {string} filename @returns {string|null} the format the name claims, if it claims one. */
+function extensionFormat(filename) {
+  const match = /\.([^.]+)$/.exec(String(filename).toLowerCase());
+  return (match && EXTENSION_FORMATS.get(match[1])) || null;
+}
+
+/**
+ * What the first bytes of a file say it is, which is worth more than what it is called.
+ *
+ * @param {string} text
+ * @returns {string|null} null when the text identifies nothing, so the name decides.
+ */
+function sniffFormat(text) {
+  const start = String(text).trimStart();
+  // Every zip starts with the local header signature, and those two letters survive a UTF-8 decode.
+  if (start.startsWith('PK')) {
+    return 'xmind';
+  }
+  const head = start.slice(0, 2048);
+  if (/<map[\s>]/i.test(head)) {
+    return 'freemind';
+  }
+  if (/<opml[\s>]/i.test(head)) {
+    return 'opml';
+  }
+  if (start.startsWith('{')) {
+    return 'json';
+  }
+  if (/^ {0,3}#{1,6}\s|^\s*[-*+]\s|^\s*\d+[.)]\s/m.test(start)) {
+    return 'markdown';
+  }
+  return null;
+}
+
+/**
+ * Choose the format: the extension first, the bytes when the extension is missing or wrong.
+ *
+ * They disagree only when the name is wrong — a Coggle outline saved as `.md`, a `.mm` renamed
+ * `.xml`, an OPML file emailed as `.txt` — and then the bytes are right. A plain text outline is
+ * the fallback because it reads anything: worst case a student gets one node per line.
  *
  * @param {string} filename
  * @param {string} text
- * @returns {Object} a valid map.
- * @throws {MindMapError} from whichever parser was chosen.
+ * @returns {string}
  */
-export function parseImport(filename, text) {
-  const name = String(filename || '');
-  const lower = name.toLowerCase();
-  const title = name.replace(/\.[^.]+$/, '').trim() || 'Imported map';
-  const options = { title, ids: freshId };
-
-  if (lower.endsWith('.json')) {
-    return fromJSON(text);
+function formatOf(filename, text) {
+  const byContent = sniffFormat(text);
+  const byName = extensionFormat(filename);
+  if (byContent && byContent !== byName) {
+    return byContent;
   }
-  if (lower.endsWith('.opml')) {
-    return fromOPML(text, options);
-  }
-  if (lower.endsWith('.md') || lower.endsWith('.markdown')) {
-    return fromMarkdown(text, options);
-  }
-
-  const start = String(text).trimStart();
-  if (start.startsWith('{')) {
-    return fromJSON(text);
-  }
-  if (/<opml[\s>]/i.test(start)) {
-    return fromOPML(text, options);
-  }
-  return fromMarkdown(text, options);
+  return byName || 'outline';
 }
 
-const readFile = file =>
+/**
+ * @param {string} format
+ * @param {string} text
+ * @param {Object} options - `{title, ids}`, as every importer in `core/` takes them.
+ * @returns {Object} a valid map.
+ * @throws {MindMapError}
+ */
+function parseText(format, text, options) {
+  switch (format) {
+    case 'json':
+      return fromJSON(text);
+    case 'opml':
+      return fromOPML(text, options);
+    case 'freemind':
+      return fromFreeMind(text, options);
+    case 'markdown':
+      return fromMarkdown(text, options);
+    default:
+      return fromOutlineText(text, options);
+  }
+}
+
+/**
+ * @param {File} file
+ * @param {'text'|'bytes'} as
+ * @returns {Promise<string|ArrayBuffer>}
+ */
+const readFile = (file, as) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
+    reader.onload = () => resolve(as === 'bytes' ? reader.result : String(reader.result));
     reader.onerror = () => reject(reader.error || new Error('The file could not be read.'));
-    reader.readAsText(file);
+    if (as === 'bytes') {
+      reader.readAsArrayBuffer(file);
+    } else {
+      reader.readAsText(file);
+    }
   });
+
+/**
+ * Unpack an `.xmind` archive and read its first sheet.
+ *
+ * Only the two content entries are ever unpacked. An XMind file carries the images and attachments
+ * of every sheet, none of which is imported (ADR 0003), and unpacking them would spend a student's
+ * time and memory on bytes that go straight in the bin.
+ *
+ * @param {File} file
+ * @param {string} title
+ * @param {Function} [decompressionStream]
+ * @returns {Promise<{format: string, map: Object, sheetCount: number, sheetTitle: string}>}
+ * @throws {ZipError|MindMapError}
+ */
+async function readXMind(file, title, decompressionStream) {
+  const archive = await readZip(await readFile(file, 'bytes'), {
+    include: name => name === 'content.json' || name === 'content.xml',
+    decompressionStream,
+  });
+  const { map, sheetCount, sheetTitle } = fromXMind(
+    { contentJson: archive.text('content.json'), contentXml: archive.text('content.xml') },
+    { title, ids: freshId }
+  );
+  return { format: 'xmind', map, sheetCount, sheetTitle };
+}
+
+/**
+ * Read a file a student picked into a map.
+ *
+ * The one front door for both the File menu and the library, so the two cannot drift on what a file
+ * is. Nothing here writes anything: the caller decides what to do with the map that comes out.
+ *
+ * @param {File} file
+ * @param {Object} [options]
+ * @param {Function} [options.decompressionStream] - the inflater, defaulting to the platform's.
+ *   Threaded through for the suite, which runs in jsdom where there is no `DecompressionStream`.
+ * @returns {Promise<{format: string, map: Object, sheetCount: number, sheetTitle: string}>} the
+ *   map, the format it was read as, and — for XMind, whose files hold several sheets and give up
+ *   only the first — how many there were and which one came in. One sheet for every other format.
+ * @throws {MindMapError} FILE_TOO_LARGE before the file is read, or whatever the chosen importer
+ *   refuses the contents with; {@link ZipError} from an archive that cannot be trusted.
+ */
+export async function readImport(file, { decompressionStream } = {}) {
+  const name = String(file.name || '');
+  const title = name.replace(/\.[^.]+$/, '').trim() || 'Imported map';
+
+  if (typeof file.size === 'number' && file.size > MAX_IMPORT_BYTES) {
+    throw new MindMapError(
+      'FILE_TOO_LARGE',
+      `${name || 'That file'} is larger than ${MAX_IMPORT_MB} MB, so AssisT did not open it.`
+    );
+  }
+
+  // A zip is bytes and everything else is text, so the archive has to be spotted before the read:
+  // by name first, and then by the two letters every zip opens with, which a UTF-8 decode keeps.
+  if (extensionFormat(name) === 'xmind') {
+    return readXMind(file, title, decompressionStream);
+  }
+  const text = await readFile(file, 'text');
+  if (sniffFormat(text) === 'xmind') {
+    return readXMind(file, title, decompressionStream);
+  }
+
+  const format = formatOf(name, text);
+  return {
+    format,
+    map: parseText(format, text, { title, ids: freshId }),
+    sheetCount: 1,
+    sheetTitle: '',
+  };
+}
+
+/**
+ * What an import did, in the words a student would use: the map's name, where it came from, and how
+ * much of it there is. An XMind file holding several sheets says which one arrived, because the
+ * others are not in the map and nothing else on screen would say so.
+ *
+ * @param {{format: string, map: Object, sheetCount: number, sheetTitle: string}} outcome
+ * @returns {string}
+ */
+function openedSentence({ format, map, sheetCount, sheetTitle }) {
+  const count = nodeCount(map);
+  const opened = `Opened '${map.title}' from ${FORMAT_NAMES.get(format)}: ${count} node${
+    count === 1 ? '' : 's'
+  }.`;
+  return sheetCount > 1
+    ? `${opened} Opened the first of ${sheetCount} sheets, '${sheetTitle}'.`
+    : opened;
+}
+
+/**
+ * The sentence to show for a failed import.
+ *
+ * Every refusal the serialisers and the zip reader raise is already one sentence written for a
+ * student, so it is shown as it is. Anything else — a disk that would not read, a browser without a
+ * FileReader — is not, and a stack trace or the word "undefined" in a live region is worse than no
+ * detail at all.
+ *
+ * @param {unknown} error
+ * @returns {string}
+ */
+const refusalSentence = error =>
+  error instanceof MindMapError || error instanceof ZipError
+    ? error.message
+    : 'That file could not be opened.';
 
 /**
  * Mount the File menu.
@@ -140,6 +344,8 @@ const readFile = file =>
  *   screen reader: everything that goes wrong is said AND shown.
  * @param {(map: Object) => void} [options.onImport] - handed the parsed map; the page decides
  *   whether that replaces the open map or starts a new one.
+ * @param {Function} [options.decompressionStream] - the inflater an `.xmind` archive is unpacked
+ *   with, defaulting to the platform's `DecompressionStream`; threaded through for the suite.
  * @param {() => void} [options.onNew] - start a map. The page owns the dialog and the database;
  * @param {() => void} [options.onOpen] - open another map;
  * @param {() => void} [options.onSave] - write this one now;
@@ -157,12 +363,19 @@ export function mountFileMenu(host, options = {}) {
     onOpen = () => {},
     onSave = () => {},
     onSaveAs = () => {},
+    decompressionStream,
   } = options;
 
   /** Say it to a screen reader and show it to everyone else. */
   const reportFailure = text => {
     announce(text);
     notify(text, 'error');
+  };
+
+  /** Progress, said and shown the same way: a file that takes a second must not look like nothing. */
+  const reportProgress = text => {
+    announce(text);
+    notify(text, 'info');
   };
 
   menuSerial += 1;
@@ -191,7 +404,7 @@ export function mountFileMenu(host, options = {}) {
   const fileInput = document.createElement('input');
   fileInput.type = 'file';
   fileInput.className = 'mm-file__file';
-  fileInput.accept = '.md,.markdown,.opml,.json';
+  fileInput.accept = IMPORT_ACCEPT;
   fileInput.setAttribute('aria-label', 'Import a mind map file');
   fileInput.dataset.testid = 'file-import';
 
@@ -264,9 +477,50 @@ export function mountFileMenu(host, options = {}) {
     }
   }
 
+  /** Set while a file is being read, so a second pick cannot race the first. */
+  let importing = false;
+
+  /** The item that opens the picker, so it can say why it cannot act while a file is coming in. */
+  let importItem = null;
+
+  const setImporting = busy => {
+    importing = busy;
+    if (busy) {
+      root.setAttribute('aria-busy', 'true');
+      importItem.setAttribute('aria-disabled', 'true');
+    } else {
+      root.removeAttribute('aria-busy');
+      importItem.removeAttribute('aria-disabled');
+    }
+  };
+
+  /**
+   * Refuse, and give the keyboard back to the File button.
+   *
+   * The button is where the import was started from: the menu closes before the picker opens, so by
+   * the time anything can be refused the item that was pressed is no longer on screen, and a hidden
+   * element cannot hold focus.
+   *
+   * @param {string} text
+   */
+  const refuse = text => {
+    reportFailure(text);
+    if (button.isConnected) {
+      button.focus();
+    }
+  };
+
+  const pickFile = () => {
+    if (importing) {
+      refuse(STILL_OPENING);
+      return;
+    }
+    fileInput.click();
+  };
+
   // What the map does, then what leaves it. The four commands go first because they are what a
-  // student reaches for daily; the six exports are gathered under a heading because six file
-  // formats in a flat list of eleven items is a wall to read past.
+  // student reaches for daily; the seven exports are gathered under a heading because seven file
+  // formats in a flat list of twelve items is a wall to read past.
   const entries = [
     { label: 'New map…', run: onNew },
     { label: 'Open…', run: onOpen },
@@ -274,12 +528,22 @@ export function mountFileMenu(host, options = {}) {
     { label: 'Save', run: onSave },
     { label: 'Save as…', run: onSaveAs },
     { separator: true },
-    { label: 'Import a file…', run: () => fileInput.click() },
+    { label: 'Import a file…', key: 'import', run: pickFile },
     {
       group: 'Export',
       entries: [
         { label: 'Markdown (.md)', run: () => saveText(toMarkdown(map()), 'md', 'text/markdown') },
         { label: 'OPML (.opml)', run: () => saveText(toOPML(map()), 'opml', 'text/x-opml') },
+        {
+          label: 'FreeMind (.mm)',
+          // What a map loses on the way out has to be said before it leaves, not discovered in the
+          // other tool: the quote and source a student captured while reading are the work.
+          description:
+            'Opens in XMind, Coggle, MindMeister and Freeplane. Colour, symbols, ticks and' +
+            ' cross-links travel; a captured quote and its source become part of the note, and a' +
+            ' citation link is left behind.',
+          run: () => saveText(toFreeMind(map()), 'mm', 'application/x-freemind'),
+        },
         { label: 'JSON (.json)', run: () => saveText(toJSON(map()), 'json', 'application/json') },
         {
           label: 'SVG (.svg)',
@@ -334,6 +598,21 @@ export function mountFileMenu(host, options = {}) {
       item.textContent = entry.label;
       parent.appendChild(item);
       items.push(item);
+      if (entry.key === 'import') {
+        importItem = item;
+      }
+      if (entry.description) {
+        const hint = document.createElement('span');
+        hint.className = 'mm-file__hint';
+        hint.id = `${menuId}-hint-${items.length}`;
+        // Hidden from the tree and read as the item's description instead: a screen reader walking
+        // a menu should meet menu items, not loose runs of text between them, and a node that a
+        // `aria-describedby` points straight at is used whether it is hidden or not.
+        hint.setAttribute('aria-hidden', 'true');
+        hint.textContent = entry.description;
+        item.setAttribute('aria-describedby', hint.id);
+        parent.appendChild(hint);
+      }
       cleanups.push(
         attachAccessibleHandler(item, `Mind map file ${entry.label}`, () => {
           // Closed first: every one of these either opens a modal or hands the browser a file, and
@@ -437,20 +716,36 @@ export function mountFileMenu(host, options = {}) {
   document.addEventListener('mousedown', onDocumentPress, true);
   cleanups.push(() => document.removeEventListener('mousedown', onDocumentPress, true));
 
+  /**
+   * Read the file the student picked.
+   *
+   * Reading one is work: a `.mm` file of a few thousand nodes is a few hundred milliseconds of
+   * scanning, and an `.xmind` file has an inflate on top of that. So the wait is said as well as
+   * shown, a second file picked mid-read is refused rather than raced, and the attempt always ends
+   * with exactly one outcome — the map, or the sentence saying why not.
+   */
   const onFileChosen = async () => {
     const file = fileInput.files && fileInput.files[0];
+    // Clearing lets the student pick the same file again after fixing it.
+    fileInput.value = '';
     if (!file) {
       return;
     }
+    if (importing) {
+      refuse(STILL_OPENING);
+      return;
+    }
+
+    setImporting(true);
+    reportProgress(`Opening ${file.name}…`);
     try {
-      const imported = parseImport(file.name, await readFile(file));
-      announce(`Imported ${imported.title}`);
-      onImport(imported);
+      const outcome = await readImport(file, { decompressionStream });
+      announce(openedSentence(outcome));
+      onImport(outcome.map);
     } catch (error) {
-      reportFailure(error.message);
+      refuse(refusalSentence(error));
     } finally {
-      // Clearing lets the student pick the same file again after fixing it.
-      fileInput.value = '';
+      setImporting(false);
     }
   };
   fileInput.addEventListener('change', onFileChosen);

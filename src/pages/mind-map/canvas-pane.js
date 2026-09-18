@@ -309,11 +309,14 @@ export function mountCanvasPane(host, options = {}) {
     }
   }
 
+  /** @returns {{element: HTMLElement, x: number, y: number, w: number, h: number}} the item, so a
+   *   control that outlives a re-render can be moved to the box its node ended up in. */
   function addOverlay(element, x, y, w, h) {
     const item = { element, x, y, w, h };
     overlayItems.push(item);
     overlay.appendChild(element);
     placeOverlay(item);
+    return item;
   }
 
   /**
@@ -494,10 +497,13 @@ export function mountCanvasPane(host, options = {}) {
       if (!commit) {
         return;
       }
+      // Read again rather than closed over: the editor outlives a re-render, so the node may have
+      // been renamed elsewhere while this field was open.
+      const current = history.current().nodes[id];
       // A node with no name is a blank box here and an empty line in every export, so an emptied
       // field commits nothing: the same rule the outline's editor keeps on every way out of it.
-      if (text.trim() === '' && node.text.trim() !== '') {
-        announce(`A node needs a name. Kept '${node.text}'.`);
+      if (text.trim() === '' && current.text.trim() !== '') {
+        announce(`A node needs a name. Kept '${current.text}'.`);
         return;
       }
       history.apply('setText', { id, text });
@@ -520,10 +526,10 @@ export function mountCanvasPane(host, options = {}) {
     });
     input.addEventListener('blur', () => finish(true));
 
-    addOverlay(input, box.x, box.y, box.w, box.h);
     editor = {
       id,
       input,
+      item: addOverlay(input, box.x, box.y, box.w, box.h),
       settle: () => {
         settled = true;
       },
@@ -882,10 +888,37 @@ export function mountCanvasPane(host, options = {}) {
       nodesGroup,
       layout.nodes.map(box => nodeEntries.get(box.id).group)
     );
+
+    // The inline editor stays open across a re-render, over the box its node has moved to. It goes
+    // last, where `addOverlay` put it, so the collapse buttons keep the order Tab meets them in and
+    // the input is the child least often out of place. `render` has already closed it if its node
+    // no longer has a box, so there is one here.
+    if (editor) {
+      const box = boxOf(editor.id);
+      Object.assign(editor.item, { x: box.x, y: box.y, w: box.w, h: box.h });
+      overlayItems.push(editor.item);
+    }
+
+    // A collapse button appearing or going takes the input out of order, and an element moved
+    // inside its parent leaves the document for an instant and drops the keyboard with the caret.
+    // The student is mid-word: put both back exactly where they were.
+    const typing =
+      editor && document.activeElement === editor.input
+        ? {
+            start: editor.input.selectionStart,
+            end: editor.input.selectionEnd,
+            direction: editor.input.selectionDirection,
+          }
+        : null;
     arrange(
       overlay,
       overlayItems.map(item => item.element)
     );
+    if (typing && document.activeElement !== editor.input) {
+      editor.input.focus();
+      editor.input.setSelectionRange(typing.start, typing.end, typing.direction);
+    }
+
     positionOverlay();
     applySelection();
   }
@@ -954,9 +987,20 @@ export function mountCanvasPane(host, options = {}) {
     const mode = getLayoutMode() === 'tree' ? 'tree' : 'map';
     layout = layoutMap(map, { mode });
 
-    // The inline editor sits over a box that may be about to move. It is taken down without a
-    // commit: the map changed under it, and what it holds was typed against the map as it was.
-    closeEditor();
+    // The inline editor sits over a box that is about to move, and it stays open across the move:
+    // the same input element, the typed name, the caret and the keyboard all kept, and `syncNodes`
+    // puts it over the node's new box. A re-render is somebody else's change arriving — an AI
+    // generation, another tab, an autosave, an undo — and taking the field away took the half-typed
+    // name with it without a word. Composition is safe for the same reason: the element is never
+    // rebuilt. The two things that cannot be kept are a node that has gone and a node that has just
+    // gone behind a collapse, because neither has a box to sit on.
+    if (editor && !Object.hasOwn(map.nodes, editor.id)) {
+      closeEditor();
+      announce('The node you were naming was removed.');
+    } else if (editor && !boxOf(editor.id)) {
+      closeEditor();
+      announce('The node you were naming is hidden now.');
+    }
 
     // The export menu reads these to render a picture of the layout the student is looking at.
     svg.dataset.layoutMode = mode;

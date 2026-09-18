@@ -14,7 +14,7 @@ jest.mock('../../../../src/features/citations/citation-rpc.js', () => ({
 
 import { mountInspector } from '../../../../src/pages/mind-map/inspector.js';
 import { CitationStorageRPC } from '../../../../src/features/citations/citation-rpc.js';
-import { activate, createSelectionStub, makeHistory } from './pane-fixtures.js';
+import { activate, createSelectionStub, makeHistory, makeMap } from './pane-fixtures.js';
 
 /** Two citations shaped the way the library stores them. */
 const LIBRARY = [
@@ -124,6 +124,87 @@ describe('inspector', () => {
       // The write comes back round as a history change; the caret must survive it.
       expect(document.activeElement).toBe(field);
       expect(field.value).toBe('Half a sen');
+    });
+
+    /**
+     * A blank name is a blank box on the canvas, a blank row in the outline and an empty line in
+     * every export. Both other editors refuse one on every way out; this field wrote one silently.
+     */
+    describe('a name that was emptied', () => {
+      const leave = {
+        blur: field => field.dispatchEvent(new window.FocusEvent('blur')),
+        Enter: field =>
+          field.dispatchEvent(
+            new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+          ),
+      };
+
+      it('is never written, however long the student leaves the field empty', () => {
+        const before = history.current();
+        typeInto(labelled('Text'), '');
+        settle();
+        expect(history.current()).toBe(before);
+        expect(history.current().nodes.arg.text).toBe('Argument');
+      });
+
+      it('is never written when it is only spaces', () => {
+        typeInto(labelled('Text'), '   ');
+        settle();
+        expect(history.current().nodes.arg.text).toBe('Argument');
+      });
+
+      for (const [how, exit] of Object.entries(leave)) {
+        for (const typed of ['', '   ']) {
+          it(`puts the name back on ${how} (${JSON.stringify(typed)}) and says so`, () => {
+            const field = labelled('Text');
+            field.focus();
+            typeInto(field, typed);
+
+            exit(field);
+
+            expect(field.value).toBe('Argument');
+            expect(history.current().nodes.arg.text).toBe('Argument');
+            expect(announce).toHaveBeenLastCalledWith("A node needs a name. Kept 'Argument'.");
+          });
+        }
+      }
+
+      it('says nothing of the kind when a real name is typed', () => {
+        const field = labelled('Text');
+        typeInto(field, 'Main argument');
+        settle();
+        leave.blur(field);
+
+        expect(history.current().nodes.arg.text).toBe('Main argument');
+        expect(announce).not.toHaveBeenCalledWith(expect.stringContaining('needs a name'));
+      });
+
+      // A node the outline has just made and not yet named has nothing to keep, and "Kept ''" is
+      // not a sentence to read out.
+      it('has nothing to say about a node with no name yet', () => {
+        history.apply('addChild', { parentId: 'arg', node: { id: 'fresh', text: '' } });
+        selection.set('fresh', { source: 'outline' });
+        const field = labelled('Text');
+        field.focus();
+        typeInto(field, '');
+
+        leave.blur(field);
+
+        expect(field.value).toBe('');
+        expect(announce).not.toHaveBeenCalledWith(expect.stringContaining('needs a name'));
+      });
+
+      it('leaves Enter alone once there is a name in the field', () => {
+        const field = labelled('Text');
+        typeInto(field, 'Two');
+        const event = new window.KeyboardEvent('keydown', {
+          key: 'Enter',
+          bubbles: true,
+          cancelable: true,
+        });
+        field.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+      });
     });
 
     it('still writes a pending edit to the node it was typed into', () => {
@@ -375,6 +456,42 @@ describe('inspector', () => {
     });
   });
 
+  // Ids reach this pane from a selection restored with a stored map and from the links of an
+  // imported one. Every object answers to `constructor`, so a lookup that tested for truthiness
+  // would hand this pane a function and then read `.text` off it.
+  describe('an id that is not a node on the map', () => {
+    it('leaves the panel in its empty state rather than showing a function', () => {
+      selection.set('constructor', { source: 'program' });
+
+      expect(control('fieldset.mm-inspector__fields').disabled).toBe(true);
+      expect(control('.mm-inspector__empty').hidden).toBe(false);
+      expect(labelled('Text').value).toBe('');
+    });
+
+    it('writes nothing when the selected id is not a node', () => {
+      const before = history.current();
+      selection.set('constructor', { source: 'program' });
+      typeInto(labelled('Text'), 'Typed into nothing');
+      settle();
+
+      expect(history.current()).toBe(before);
+    });
+
+    it('names a cross-link whose other end is not here as untitled', () => {
+      const linked = {
+        ...makeMap(),
+        links: [{ id: 'l1', from: 'arg', to: 'constructor', label: 'see also' }],
+      };
+      inspector.destroy();
+      host.replaceChildren();
+      history = makeHistory(linked);
+      inspector = mountInspector(host, { history, selection, announce });
+      selection.set('arg', { source: 'outline' });
+
+      expect(control('.mm-inspector__link span').textContent).toBe('(untitled) — see also');
+    });
+  });
+
   describe('lifecycle', () => {
     it('drops its subscriptions and its markup on destroy', () => {
       selection.set('arg', { source: 'outline' });
@@ -383,4 +500,90 @@ describe('inspector', () => {
       expect(() => history.apply('setText', { id: 'arg', text: 'After' })).not.toThrow();
     });
   });
+});
+
+/**
+ * The invariant behind all of the above, stated once and then attacked, as the outline pane's own
+ * 300-key run states it for the tree: whatever a student types in the Details panel, in whatever
+ * order, no node in the map is ever left without a name.
+ */
+describe('no run of keys in the inspector leaves a nameless node', () => {
+  /** A small seeded generator, so a failure names a run that can be played again. */
+  const seeded = seed => () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+
+  let host;
+  let history;
+  let selection;
+  let inspector;
+
+  const field = labelText =>
+    [...host.querySelectorAll('label')]
+      .filter(label => label.textContent === labelText)
+      .map(label => host.querySelector(`#${label.htmlFor}`))[0];
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory();
+    selection = createSelectionStub();
+    CitationStorageRPC.getAll.mockResolvedValue([]);
+    inspector = mountInspector(host, { history, selection, announce: () => {} });
+    selection.set('arg', { source: 'outline' });
+  });
+
+  afterEach(() => {
+    inspector.destroy();
+    host.remove();
+    jest.useRealTimers();
+  });
+
+  const nameless = () =>
+    Object.values(history.current().nodes)
+      .filter(node => node.text.trim() === '')
+      .map(node => node.id);
+
+  for (const seed of [1, 2, 3, 4, 5]) {
+    it(`holds through 300 keys (run ${seed})`, () => {
+      const text = () => field('Text');
+      const moves = [
+        () => typeInto(text(), ''),
+        () => typeInto(text(), '   '),
+        () => typeInto(text(), 'Named'),
+        () => typeInto(text(), ' Trailing '),
+        () => typeInto(text(), 'x'),
+        () => text().focus(),
+        () => text().dispatchEvent(new window.FocusEvent('blur')),
+        () =>
+          text().dispatchEvent(
+            new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+          ),
+        () => selection.set('arg', { source: 'outline' }),
+        () => selection.set('src', { source: 'canvas' }),
+        () => selection.set('ev', { source: 'outline' }),
+        () => selection.set(null, { source: 'program' }),
+        () => jest.advanceTimersByTime(250),
+        () => history.undo(),
+        () => history.redo(),
+      ];
+
+      const next = seeded(seed);
+      const played = [];
+      for (let at = 0; at < 300; at += 1) {
+        const move = Math.floor(next() * moves.length);
+        played.push(move);
+        moves[move]();
+        expect({ played: played.join(','), stray: nameless() }).toEqual({
+          played: played.join(','),
+          stray: [],
+        });
+      }
+
+      jest.advanceTimersByTime(250);
+      expect(nameless()).toEqual([]);
+    });
+  }
 });

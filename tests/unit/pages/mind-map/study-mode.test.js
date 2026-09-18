@@ -59,6 +59,14 @@ describe('study mode', () => {
       expect(find('.mm-study__intro').hidden).toBe(true);
     });
 
+    it('starts at the centre when the selection names something that is not a node', () => {
+      selection.set('constructor', { source: 'program' });
+
+      enter();
+
+      expect(question()).toBe('What comes under "Essay plan"?');
+    });
+
     it('says whether a session is running, so the page can hold Alt+R back while one is', () => {
       expect(study.isActive()).toBe(false);
       enter();

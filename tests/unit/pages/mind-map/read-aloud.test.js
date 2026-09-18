@@ -174,6 +174,16 @@ describe('read aloud', () => {
     });
   });
 
+  // A selection can hold an id that came out of a file or another module. Every object answers to
+  // `constructor`, so a truthiness test on `map.nodes[id]` would hand a function to the reader.
+  it('reads the whole map when the selection names something that is not a node', async () => {
+    selection.set('constructor', { source: 'program' });
+    await mount();
+    activate(toggle());
+
+    expect(spokenText()[0]).toBe('Essay plan. 2 sub-points: Argument, Sources.');
+  });
+
   it('does not appear when the student has turned reading aloud off', async () => {
     await mount({ tts: {}, mindMap: { readAloud: false } });
     expect(find('.mm-read')).toBe(null);

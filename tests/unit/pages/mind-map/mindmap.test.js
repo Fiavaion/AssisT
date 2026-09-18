@@ -32,6 +32,13 @@ const mockRegistry = {
   open: { study: false, shortcuts: false },
   /** Mount the real canvas pane instead of its stub, for the tests that are about the picture. */
   realCanvas: false,
+  /** Stood in per test by the ones about importing; the default answers with a one-node map. */
+  readImport: async () => ({
+    format: 'markdown',
+    map: makeMap(),
+    sheetCount: 1,
+    sheetTitle: '',
+  }),
   reset() {
     this.realCanvas = false;
     this.mounts = {};
@@ -112,7 +119,10 @@ jest.mock('../../../../src/pages/mind-map/inspector.js', () => ({
 
 jest.mock('../../../../src/pages/mind-map/file-menu.js', () => ({
   mountFileMenu: (host, options) => mockRegistry.mount('file', host, options),
-  parseImport: () => ({}),
+  IMPORT_ACCEPT: '.mm,.xmind,.md,.markdown,.opml,.xml,.json,.txt',
+  // The File menu owns the reading of a file (ADR 0003); what is graded here is that the library
+  // goes through it rather than through a second copy of the sniffing.
+  readImport: (...args) => mockRegistry.readImport(...args),
 }));
 
 jest.mock('../../../../src/pages/mind-map/new-map-dialog.js', () => ({
@@ -408,6 +418,22 @@ describe('toolbar buttons that cannot act', () => {
 
     activate(remove);
     expect(editorHistory().current().nodes.arg).toBeUndefined();
+  });
+
+  // The selection starts on the rootId of a map that came off disk, so an id here is only as
+  // trustworthy as that file. Every object answers to `constructor`, and a truthiness test on
+  // `map.nodes[id]` would take that for a node and ask the model layer to delete it.
+  it('does nothing when the selection names something that is not a node', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const selection = mockRegistry.options('outline').selection;
+    selection.set('constructor', { source: 'program' });
+
+    activate(el('assist-mm-delete'));
+
+    expect(Object.keys(editorHistory().current().nodes)).toHaveLength(5);
+    expect(editorHistory().canUndo()).toBe(false);
+    // Nor is the selection moved to the parent of a function.
+    expect(selection.get()).toBe('constructor');
   });
 
   it('says a node has to be chosen before one can be added beside it', async () => {
@@ -1316,6 +1342,42 @@ describe('what the panes are handed', () => {
     // The AI tab never blocked it: it is a region with the Stop button beside it in the toolbar.
     activate(el('assist-mm-ai'));
     expect(isBlocked()).toBe(false);
+  });
+
+  describe('a file arriving through the library', () => {
+    it('is read by the File menu and stored as a map of its own', async () => {
+      const file = new window.File(['# Plan'], 'plan.md');
+      mockRegistry.readImport = jest.fn(async () => ({
+        format: 'markdown',
+        map: makeMap(),
+        sheetCount: 1,
+        sheetTitle: '',
+      }));
+      await loadPage();
+
+      const id = await mockRegistry.options('library').importMap(file);
+
+      expect(mockRegistry.readImport).toHaveBeenCalledWith(file);
+      expect(id).toBe(makeMap().id);
+    });
+
+    // A JSON export carries the id of the map it came from, so importing one without this would
+    // quietly write over that map.
+    it('never lands on top of a map that is already here', async () => {
+      const existing = makeMap();
+      mockRegistry.readImport = async () => ({
+        format: 'json',
+        map: existing,
+        sheetCount: 1,
+        sheetTitle: '',
+      });
+      await loadPage({ map: existing });
+
+      const id = await mockRegistry.options('library').importMap(new window.File(['{}'], 'a.json'));
+
+      expect(id).not.toBe(existing.id);
+      expect(mockRegistry.maps[existing.id]).toBe(existing);
+    });
   });
 
   it('gives the library the map change feed, so another tab shows up without a reload', async () => {

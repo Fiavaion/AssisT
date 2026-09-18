@@ -20,6 +20,21 @@ For download links and full release notes see the
   keywords, tolerates a misspelling, and a match on a support that lives inside another shows the
   one that holds it. The field searches on a pause in the typing so a screen reader is told the
   result once, and the count is announced whenever the supports on screen change.
+- Mind maps move between AssisT and the tools other people use. Open a map made in XMind,
+  Coggle, MindMeister, Freeplane or FreeMind, or a plain indented outline saved as text, and
+  send one out as a FreeMind `.mm` file that all of those open. Colour, symbols, ticks, notes,
+  links and cross-links travel; a captured quote and its source become part of the note. Files
+  are read on your own machine, nothing is uploaded, and a file you open always becomes a new
+  map rather than writing over one you already have.
+- Writing in a mind map is steadier. A node can no longer be left with no name, Tab keeps you
+  typing as it indents, the canvas no longer redraws itself on every keystroke, a toolbar
+  button that cannot act says why instead of going dark, and the node you are working on stays
+  in view when a panel opens over it.
+
+### Fixed
+
+- Choosing a different mind map layout redraws the canvas straight away instead of waiting for
+  the next edit.
 
 ## [1.0.0] - 2026-09-13
 

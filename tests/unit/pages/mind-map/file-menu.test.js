@@ -3,10 +3,11 @@
  *
  * The File menu.
  *
- * One menu holds everything a map does with files: start one, open one, save, save a copy, bring an
- * outline in, and send one of five formats out. The exports are graded on the bytes that leave —
- * the file name, the MIME type and the text the serialiser produced. jsdom has no object URLs, no
- * canvas and no clipboard, so those three are stood up here; everything else, including the whole
+ * One menu holds everything a map does with files: start one, open one, save, save a copy, bring a
+ * file in from another tool, and send one of seven formats out. The exports are graded on the bytes
+ * that leave — the file name, the MIME type and the text the serialiser produced — and the imports
+ * on what a real File dropped on the real input turns into. jsdom has no object URLs, no canvas, no
+ * clipboard and no inflater, so those four are stood up here; everything else, including the whole
  * menu keyboard, is the real thing.
  *
  * The four map commands are callbacks the page supplies, the way every other module on this page
@@ -14,10 +15,79 @@
  * callback and closes the menu — the storage and the dialogs behind them belong to their own specs.
  */
 
+import { DecompressionStream as NodeDecompressionStream } from 'node:stream/web';
+
+import {
+  fromFreeMind,
+  toFreeMind
+} from '../../../../src/features/mindMap/core/serialisers/freemind.js';
 import { toMarkdown } from '../../../../src/features/mindMap/core/serialisers/markdown.js';
 import { attachAccessibleHandler } from '../../../../src/utils/event-handlers.js';
-import { mountFileMenu, parseImport } from '../../../../src/pages/mind-map/file-menu.js';
+import { IMPORT_ACCEPT, mountFileMenu, readImport } from '../../../../src/pages/mind-map/file-menu.js';
+import { buildZip } from '../../utils/zip-fixtures.js';
 import { activate, makeHistory, makeMap, mouse, press } from './pane-fixtures.js';
+
+/** jsdom hides the platform inflater, so every zip read here goes through Node's. */
+const inflater = NodeDecompressionStream;
+
+/** A FreeMind file with a note, a colour, a tick and a cross-link, as Freeplane would write one. */
+const FREEMIND = [
+  '<map version="1.0.1">',
+  '  <node ID="n1" TEXT="Biology">',
+  '    <node ID="n2" TEXT="Cells" BACKGROUND_COLOR="#e8f0d8">',
+  '      <richcontent TYPE="NOTE"><html><body><p>Membrane first.</p></body></html></richcontent>',
+  '      <arrowlink DESTINATION="n3"/>',
+  '    </node>',
+  '    <node ID="n3" TEXT="Enzymes"><icon BUILTIN="button_ok"/></node>',
+  '  </node>',
+  '</map>',
+  ''
+].join('\n');
+
+/** An indented outline, which is what Coggle hands over as text. */
+const OUTLINE_TEXT = ['Revision', '\tCells', '\t\tMembrane', '\tEnzymes', ''].join('\n');
+
+/**
+ * An `.xmind` archive built byte by byte, deflated the way XMind writes one.
+ *
+ * The attachment carries a deliberately wrong checksum: it must never be unpacked, and a reader
+ * that unpacked everything would refuse this whole file over a picture nothing reads.
+ *
+ * @param {string} name - the file name the student's disk gives it.
+ * @param {Array<Object>} sheets - the `content.json` payload.
+ * @returns {File}
+ */
+const xmindFile = (name, sheets) =>
+  new window.File(
+    [
+      buildZip([
+        { name: 'content.json', data: JSON.stringify(sheets), method: 8 },
+        { name: 'attachments/diagram.png', data: 'not really a picture', method: 8, crc: 1 }
+      ])
+    ],
+    name,
+    { type: 'application/octet-stream' }
+  );
+
+const ONE_SHEET = [
+  {
+    id: 's1',
+    rootTopic: {
+      id: 'r',
+      title: 'Biology',
+      children: { attached: [{ id: 'c1', title: 'Cells' }, { id: 'c2', title: 'Enzymes' }] }
+    }
+  }
+];
+
+const THREE_SHEETS = [
+  { id: 's1', title: 'Cells', rootTopic: { id: 'r', title: 'Biology' } },
+  { id: 's2', title: 'Enzymes', rootTopic: { id: 'r2', title: 'Enzymes' } },
+  { id: 's3', title: 'Genetics', rootTopic: { id: 'r3', title: 'Genetics' } }
+];
+
+const BUSY_REFUSAL =
+  'AssisT is still opening a file, so wait for that to finish before picking another.';
 
 /** Blobs remember what they were built from, so a test can read the bytes that would be saved. */
 class RecordingBlob extends window.Blob {
@@ -76,6 +146,7 @@ describe('file menu', () => {
       notify,
       onImport,
       ...commands,
+      decompressionStream: inflater,
       getSvgElement: () => ({ dataset: { layoutMode: 'map' } })
     });
   });
@@ -113,6 +184,7 @@ describe('file menu', () => {
         'Import a file…',
         'Markdown (.md)',
         'OPML (.opml)',
+        'FreeMind (.mm)',
         'JSON (.json)',
         'SVG (.svg)',
         'PNG (.png)',
@@ -120,8 +192,8 @@ describe('file menu', () => {
       ]);
     });
 
-    // Six exports in a flat list of eleven items is a wall; the group says what the last six are
-    // for. It is named for a screen reader and titled on screen, so neither reading loses it.
+    // Seven exports in a flat list of twelve items is a wall; the group says what the last seven
+    // are for. It is named for a screen reader and titled on screen, so neither reading loses it.
     it('gathers the exports into a named group', () => {
       const group = panel().querySelector('[role="group"]');
       expect(group.getAttribute('aria-label')).toBe('Export');
@@ -129,6 +201,7 @@ describe('file menu', () => {
       expect([...group.querySelectorAll('[role="menuitem"]')].map(entry => entry.textContent)).toEqual([
         'Markdown (.md)',
         'OPML (.opml)',
+        'FreeMind (.mm)',
         'JSON (.json)',
         'SVG (.svg)',
         'PNG (.png)',
@@ -302,6 +375,42 @@ describe('file menu', () => {
       expect(JSON.parse(savedText())).toEqual(history.current());
     });
 
+    // The interchange format (ADR 0003): what a student hands to a tutor who uses anything else.
+    it('saves a FreeMind file that reads back as the same map', () => {
+      press(item('FreeMind (.mm)'));
+      expect(lastDownload().filename).toBe('essay-plan.mm');
+      expect(lastDownload().blob.type).toBe('application/x-freemind;charset=utf-8');
+      expect(savedText()).toBe(toFreeMind(makeMap()));
+
+      let serial = 0;
+      const returned = fromFreeMind(savedText(), {
+        title: 'essay-plan',
+        ids: () => `back-${(serial += 1)}`
+      });
+      const shape = map =>
+        Object.values(map.nodes)
+          .map(node => [node.text, node.notes, node.done, node.collapsed, node.symbol].join('|'))
+          .sort();
+      expect(shape(returned)).toEqual(shape(makeMap()));
+      expect(announce).toHaveBeenCalledWith('Downloaded essay-plan.mm');
+    });
+
+    // A student sending a map out has to be told what will not be in it before they send it, and a
+    // tooltip is not an answer: it is unreachable from the keyboard and unread by a screen reader.
+    it('says where a FreeMind file opens and what does not travel', () => {
+      const entry = item('FreeMind (.mm)');
+      const hint = document.getElementById(entry.getAttribute('aria-describedby'));
+      expect(hint.textContent).toBe(
+        'Opens in XMind, Coggle, MindMeister and Freeplane. Colour, symbols, ticks and cross-links' +
+          ' travel; a captured quote and its source become part of the note, and a citation link is' +
+          ' left behind.'
+      );
+      // The words reach a screen reader as the item's description; a stray run of text inside a
+      // menu would otherwise be one more thing to walk past.
+      expect(hint.getAttribute('aria-hidden')).toBe('true');
+      expect(hint.closest('[role="menuitem"]')).toBeNull();
+    });
+
     it('saves an SVG picture of the whole map, not of the viewport', () => {
       press(item('SVG (.svg)'));
       expect(lastDownload().filename).toBe('essay-plan.svg');
@@ -453,19 +562,39 @@ describe('file menu', () => {
   });
 
   describe('import', () => {
-    const chooseFile = async (name, text) => {
-      const input = host.querySelector('input[type="file"]');
-      const file = new window.File([text], name, { type: 'text/plain' });
-      Object.defineProperty(input, 'files', { value: [file], configurable: true });
-      input.dispatchEvent(new window.Event('change', { bubbles: true }));
-      await flush();
-      await flush();
+    const input = () => host.querySelector('input[type="file"]');
+
+    /** Enough turns of the loop for a file read and a zip inflate to finish. */
+    const settle = async () => {
+      for (let turn = 0; turn < 12; turn += 1) {
+        await flush();
+      }
     };
 
+    /** Put a file on the input the way the picker does, without settling it. */
+    const offer = file => {
+      Object.defineProperty(input(), 'files', { value: [file], configurable: true });
+      input().dispatchEvent(new window.Event('change', { bubbles: true }));
+    };
+
+    const pick = async file => {
+      offer(file);
+      await settle();
+    };
+
+    const chooseFile = (name, text) =>
+      pick(new window.File([text], name, { type: 'text/plain' }));
+
+    /** How many times the student was told exactly this, on screen and in the live region. */
+    const said = text => announce.mock.calls.filter(call => call[0] === text).length;
+
+    const importItem = () => item('Import a file…');
+    const nodeTexts = map => Object.values(map.nodes).map(node => node.text);
+
     it('offers a file input restricted to the formats it can read', () => {
-      const input = host.querySelector('input[type="file"]');
-      expect(input.accept).toBe('.md,.markdown,.opml,.json');
-      expect(input.getAttribute('aria-label')).toBe('Import a mind map file');
+      expect(input().accept).toBe('.mm,.xmind,.md,.markdown,.opml,.xml,.json,.txt');
+      expect(input().accept).toBe(IMPORT_ACCEPT);
+      expect(input().getAttribute('aria-label')).toBe('Import a mind map file');
     });
 
     it('reads a markdown outline and hands the map back', async () => {
@@ -473,39 +602,194 @@ describe('file menu', () => {
       expect(onImport).toHaveBeenCalledTimes(1);
       const imported = onImport.mock.calls[0][0];
       expect(imported.title).toBe('Lecture notes');
-      expect(Object.values(imported.nodes).map(node => node.text)).toEqual(
-        expect.arrayContaining(['Cells', 'Membrane'])
+      expect(nodeTexts(imported)).toEqual(expect.arrayContaining(['Cells', 'Membrane']));
+      // The heading names the map and the one top-level bullet is its centre, so the file that
+      // reads as three lines is two nodes; the sentence counts what arrived, not what was typed.
+      expect(announce).toHaveBeenLastCalledWith("Opened 'Lecture notes' from Markdown: 2 nodes.");
+    });
+
+    it('reads a FreeMind file, with its notes, tick and cross-link', async () => {
+      await chooseFile('biology.mm', FREEMIND);
+      const imported = onImport.mock.calls[0][0];
+      expect(imported.title).toBe('Biology');
+      expect(nodeTexts(imported)).toEqual(expect.arrayContaining(['Cells', 'Enzymes']));
+      expect(Object.values(imported.nodes).some(node => node.done)).toBe(true);
+      expect(imported.links.length).toBe(1);
+      expect(announce).toHaveBeenLastCalledWith("Opened 'Biology' from FreeMind: 3 nodes.");
+    });
+
+    it('reads an indented text outline', async () => {
+      await chooseFile('revision.txt', OUTLINE_TEXT);
+      const imported = onImport.mock.calls[0][0];
+      expect(nodeTexts(imported)).toEqual(['Revision', 'Cells', 'Membrane', 'Enzymes']);
+      expect(announce).toHaveBeenLastCalledWith(
+        "Opened 'Revision' from a text outline: 4 nodes."
       );
-      expect(announce).toHaveBeenCalledWith('Imported Lecture notes');
     });
 
-    it('announces a damaged file instead of throwing', async () => {
-      await chooseFile('broken.json', '{ not json');
+    it('unpacks an XMind file and leaves its attachments alone', async () => {
+      await pick(xmindFile('Biology.xmind', ONE_SHEET));
+      const imported = onImport.mock.calls[0][0];
+      expect(nodeTexts(imported)).toEqual(['Biology', 'Cells', 'Enzymes']);
+      expect(announce).toHaveBeenLastCalledWith("Opened 'Biology' from XMind: 3 nodes.");
+    });
+
+    it('says which sheet came in when an XMind file holds several', async () => {
+      await pick(xmindFile('Biology.xmind', THREE_SHEETS));
+      expect(onImport).toHaveBeenCalledTimes(1);
+      expect(announce).toHaveBeenLastCalledWith(
+        "Opened 'Cells' from XMind: 1 node. Opened the first of 3 sheets, 'Cells'."
+      );
+    });
+
+    it('reads the bytes when the extension is wrong', async () => {
+      await chooseFile('notes.txt', FREEMIND);
+      expect(announce).toHaveBeenLastCalledWith("Opened 'Biology' from FreeMind: 3 nodes.");
+
+      announce.mockClear();
+      await pick(new window.File([FREEMIND], 'notes.xml', { type: 'text/xml' }));
+      expect(announce).toHaveBeenLastCalledWith("Opened 'Biology' from FreeMind: 3 nodes.");
+
+      announce.mockClear();
+      await pick(xmindFile('lecture.txt', ONE_SHEET));
+      expect(announce).toHaveBeenLastCalledWith("Opened 'Biology' from XMind: 3 nodes.");
+    });
+
+    it('refuses a file too large to open before reading a byte of it', async () => {
+      const file = new window.File(['# Plan\n'], 'huge.md', { type: 'text/markdown' });
+      Object.defineProperty(file, 'size', { value: 26 * 1024 * 1024, configurable: true });
+      const reader = jest.spyOn(window.FileReader.prototype, 'readAsText');
+
+      await pick(file);
+
+      expect(reader).not.toHaveBeenCalled();
       expect(onImport).not.toHaveBeenCalled();
-      expect(announce).toHaveBeenCalledWith(expect.stringContaining('not valid JSON'));
+      expect(announce).toHaveBeenLastCalledWith(
+        'huge.md is larger than 25 MB, so AssisT did not open it.'
+      );
+      expect(notify).toHaveBeenCalledWith(
+        'huge.md is larger than 25 MB, so AssisT did not open it.',
+        'error'
+      );
+      reader.mockRestore();
     });
 
-    it('puts a damaged file on screen too, not only in the live region', async () => {
+    it('shows a refused archive in the reader’s own words, once', async () => {
+      await pick(new window.File(['not a zip at all'], 'broken.xmind'));
+
+      expect(onImport).not.toHaveBeenCalled();
+      const sentence = notify.mock.calls[notify.mock.calls.length - 1][0];
+      expect(sentence).toMatch(/zip/);
+      expect(sentence).toMatch(/^[A-Z].*\.$/s);
+      expect(said(sentence)).toBe(1);
+    });
+
+    it('shows a damaged mind map file in its own words, once', async () => {
       await chooseFile('broken.json', '{ not json');
-      expect(notify).toHaveBeenCalledWith(expect.stringContaining('not valid JSON'), 'error');
+
+      expect(onImport).not.toHaveBeenCalled();
+      const sentence = notify.mock.calls[notify.mock.calls.length - 1][0];
+      expect(sentence).toContain('not valid JSON');
+      expect(said(sentence)).toBe(1);
+      expect(notify).toHaveBeenCalledWith(sentence, 'error');
+    });
+
+    it('has a sentence of its own for a failure it does not recognise', async () => {
+      // Not a Blob, so the reader throws something neither serialiser wrote. A stack trace or the
+      // word "undefined" in the live region is the failure this guards against.
+      await pick({ name: 'notes.md', size: 12 });
+
+      expect(onImport).not.toHaveBeenCalled();
+      expect(announce).toHaveBeenLastCalledWith('That file could not be opened.');
+      expect(notify).toHaveBeenCalledWith('That file could not be opened.', 'error');
+    });
+
+    it('says a file is being opened, and stops saying it when the file is in', async () => {
+      offer(xmindFile('Biology.xmind', ONE_SHEET));
+
+      expect(announce).toHaveBeenCalledWith('Opening Biology.xmind…');
+      expect(notify).toHaveBeenCalledWith('Opening Biology.xmind…', 'info');
+      expect(host.querySelector('.mm-file').getAttribute('aria-busy')).toBe('true');
+      expect(importItem().getAttribute('aria-disabled')).toBe('true');
+
+      await settle();
+
+      expect(host.querySelector('.mm-file').hasAttribute('aria-busy')).toBe(false);
+      expect(importItem().hasAttribute('aria-disabled')).toBe(false);
+      expect(announce).toHaveBeenLastCalledWith("Opened 'Biology' from XMind: 3 nodes.");
+    });
+
+    it('refuses a second file while one is still opening, rather than racing it', async () => {
+      offer(xmindFile('Biology.xmind', ONE_SHEET));
+      offer(new window.File([OUTLINE_TEXT], 'revision.txt'));
+      await settle();
+
+      expect(onImport).toHaveBeenCalledTimes(1);
+      expect(said(BUSY_REFUSAL)).toBe(1);
+      expect(announce).toHaveBeenLastCalledWith("Opened 'Biology' from XMind: 3 nodes.");
+    });
+
+    it('says why the Import item cannot act while a file is opening', async () => {
+      offer(xmindFile('Biology.xmind', ONE_SHEET));
+
+      press(button());
+      press(importItem());
+
+      expect(announce).toHaveBeenCalledWith(BUSY_REFUSAL);
+      expect(notify).toHaveBeenCalledWith(BUSY_REFUSAL, 'error');
+      await settle();
+      expect(onImport).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives the keyboard back to the File button when a file is refused', async () => {
+      const elsewhere = document.createElement('button');
+      document.body.appendChild(elsewhere);
+      elsewhere.focus();
+
+      await chooseFile('broken.json', '{ not json');
+
+      expect(document.activeElement).toBe(button());
+      elsewhere.remove();
     });
   });
 });
 
-describe('file menu — format sniffing', () => {
-  it('trusts the extension first', () => {
-    expect(parseImport('notes.json', JSON.stringify(makeMap())).title).toBe('Essay plan');
-    expect(parseImport('notes.opml', '<opml version="2.0"><head><title>Plan</title></head><body><outline text="One"/></body></opml>').title).toBe('Plan');
-    expect(parseImport('notes.md', '# Plan\n\n- One\n').title).toBe('Plan');
+describe('file menu — reading a file on its own', () => {
+  const read = (name, text, options) =>
+    readImport(new window.File([text], name), { decompressionStream: inflater, ...options });
+
+  it('trusts the extension first', async () => {
+    expect((await read('notes.json', JSON.stringify(makeMap()))).map.title).toBe('Essay plan');
+    expect(
+      (
+        await read(
+          'notes.opml',
+          '<opml version="2.0"><head><title>Plan</title></head><body><outline text="One"/></body></opml>'
+        )
+      ).map.title
+    ).toBe('Plan');
+    expect((await read('notes.md', '# Plan\n\n- One\n')).map.title).toBe('Plan');
   });
 
-  it('falls back to reading the content when the extension says nothing', () => {
-    expect(parseImport('notes', JSON.stringify(makeMap())).title).toBe('Essay plan');
-    expect(parseImport('notes.txt', '<opml version="2.0"><body><outline text="One"/></body></opml>').nodes).toBeDefined();
-    expect(parseImport('notes.txt', '# Plan\n\n- One\n').title).toBe('Plan');
+  it('falls back to reading the content when the extension says nothing', async () => {
+    expect((await read('notes', JSON.stringify(makeMap()))).map.title).toBe('Essay plan');
+    expect(
+      (await read('notes.txt', '<opml version="2.0"><body><outline text="One"/></body></opml>')).map
+        .nodes
+    ).toBeDefined();
+    expect((await read('notes.txt', '# Plan\n\n- One\n')).map.title).toBe('Plan');
   });
 
-  it('names an untitled outline after its file', () => {
-    expect(parseImport('week-three.md', '- One\n- Two\n').title).toBe('week-three');
+  it('names an untitled outline after its file', async () => {
+    expect((await read('week-three.md', '- One\n- Two\n')).map.title).toBe('week-three');
+  });
+
+  it('names the format it chose, so the page can say where the map came from', async () => {
+    expect((await read('notes.mm', FREEMIND)).format).toBe('freemind');
+    expect((await read('notes.txt', OUTLINE_TEXT)).format).toBe('outline');
+    expect(
+      (await readImport(xmindFile('Biology.xmind', ONE_SHEET), { decompressionStream: inflater }))
+        .format
+    ).toBe('xmind');
   });
 });

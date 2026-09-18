@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { test, expect } from './extension-fixture.js';
+import { buildZip } from '../unit/utils/zip-fixtures.js';
 
 const EDITOR = id => `chrome-extension://${id}/src/pages/mind-map/mindmap.html`;
 const POPUP = id => `chrome-extension://${id}/src/popup/popup.html`;
@@ -438,6 +439,119 @@ test.describe('Mind map editor', () => {
     await expect
       .poll(async () => (await outlineOf(page)).map(item => `${item.level}:${item.text}`))
       .toEqual(['1:Imported outline', '2:Roots', '3:Absorb water', '2:Leaves']);
+    await page.close();
+  });
+
+  /**
+   * The interchange path (ADR 0003). A student arrives with maps from Coggle, MindMeister, XMind or
+   * Freeplane and leaves for a tutor who uses one of them, and `.mm` is the format all of them read.
+   * Only a real Chrome can prove the file input takes the file and the download leaves the browser.
+   */
+  test('a map goes out as FreeMind and a FreeMind file comes back in', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openLibrary(context, extensionId);
+    await startMap(page, { title: 'Cell biology', template: 'essay-plan' });
+
+    const importFile = path.join(SCRATCH, 'freeplane-export.mm');
+    await writeFile(
+      importFile,
+      [
+        '<map version="1.0.1">',
+        '  <node ID="n1" TEXT="Photosynthesis">',
+        '    <node ID="n2" TEXT="Light reactions">',
+        '      <richcontent TYPE="NOTE"><html><body><p>Thylakoid membrane.</p></body></html>',
+        '      </richcontent>',
+        '    </node>',
+        '    <node ID="n3" TEXT="Calvin cycle"><icon BUILTIN="button_ok"/></node>',
+        '  </node>',
+        '</map>',
+        '',
+      ].join('\n'),
+      'utf8'
+    );
+    await page.getByTestId('file-import').setInputFiles(importFile);
+
+    // A file always arrives as a new map, never over the one that was open.
+    await expect(page.locator('#assist-mm-title-input')).toHaveValue('Photosynthesis', {
+      timeout: 15000,
+    });
+    await expect
+      .poll(async () => (await outlineOf(page)).map(item => `${item.level}:${item.text}`))
+      .toEqual(['1:Photosynthesis', '2:Light reactions', '2:Calvin cycle']);
+    await expectOneTabStop(page);
+
+    // And out again, from the keyboard: the menu, the Export group, the FreeMind item.
+    const fileMenuButton = page.getByTestId('file-button');
+    await fileMenuButton.focus();
+    await page.keyboard.press('ArrowDown');
+    const freeMind = page.getByRole('menuitem', { name: 'FreeMind (.mm)' });
+    for (let step = 0; step < 20; step += 1) {
+      if (await freeMind.evaluate(item => item === document.activeElement)) {
+        break;
+      }
+      await page.keyboard.press('ArrowDown');
+    }
+    await expect(freeMind).toBeFocused();
+    // What does not travel is said before the file leaves, as the item's own description.
+    const described = await freeMind.getAttribute('aria-describedby');
+    await expect(page.locator(`#${described}`)).toContainText('a citation link is left behind');
+
+    const download = page.waitForEvent('download', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    const saved = path.join(SCRATCH, 'photosynthesis.mm');
+    await (await download).saveAs(saved);
+
+    const written = await readFile(saved, 'utf8');
+    // The declaration names the encoding; the map element is the version FreeMind 1.0.1 opens.
+    expect(written.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
+    expect(written).toContain('<map version="1.0.1">');
+    expect(written).toContain('TEXT="Light reactions"');
+    expect(written).toContain('Thylakoid membrane.');
+    // The done tick travels as the icon FreeMind and Freeplane both draw.
+    expect(written).toContain('BUILTIN="button_ok"');
+    await page.close();
+  });
+
+  test('an XMind file comes back as a map', async ({ context, extensionId }) => {
+    const page = await openLibrary(context, extensionId);
+
+    // A real archive: deflated entries, correct checksums, and an attachment that is never unpacked.
+    const archive = buildZip([
+      {
+        name: 'content.json',
+        method: 8,
+        data: JSON.stringify([
+          {
+            id: 's1',
+            title: 'Cells',
+            rootTopic: {
+              id: 'r',
+              title: 'Biology',
+              children: {
+                attached: [
+                  { id: 'c1', title: 'Membrane' },
+                  { id: 'c2', title: 'Nucleus', markers: [{ markerId: 'task-done' }] },
+                ],
+              },
+            },
+          },
+          { id: 's2', title: 'Genetics', rootTopic: { id: 'r2', title: 'Genetics' } },
+        ]),
+      },
+      { name: 'attachments/diagram.png', method: 8, data: 'x'.repeat(2048) },
+    ]);
+    const importFile = path.join(SCRATCH, 'Biology.xmind');
+    await writeFile(importFile, Buffer.from(archive));
+
+    await page.getByTestId('library-import-file').setInputFiles(importFile);
+
+    await expect(page.locator('#assist-mm-title-input')).toHaveValue('Cells', { timeout: 15000 });
+    await expect
+      .poll(async () => (await outlineOf(page)).map(item => `${item.level}:${item.text}`))
+      .toEqual(['1:Biology', '2:Membrane', '2:Nucleus']);
+    await expectOneTabStop(page);
     await page.close();
   });
 
