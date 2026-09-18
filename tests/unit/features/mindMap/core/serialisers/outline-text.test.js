@@ -2,6 +2,7 @@ import { fromOutlineText } from '../../../../../../src/features/mindMap/core/ser
 import { validateMap } from '../../../../../../src/features/mindMap/core/map-model.js';
 import { walk } from '../../../../../../src/features/mindMap/core/map-ops.js';
 import { idSource } from '../fixtures.js';
+import { describeImportCaps } from './import-caps.js';
 
 /** Depth and text, in outline order — all a plain text outline can carry. */
 function rows(map) {
@@ -136,5 +137,16 @@ describe('fromOutlineText', () => {
 
   it('keeps an explicit id over the generated one', () => {
     expect(read('Centre\n', { id: 'fixed' }).id).toBe('fixed');
+  });
+});
+
+
+describe('fromOutlineText, pasted by the thousand', () => {
+  describeImportCaps({
+    read,
+    flat: count =>
+      ['Centre', ...Array.from({ length: count - 1 }, (_, at) => `  line ${at}`)].join('\n'),
+    nested: levels =>
+      Array.from({ length: levels }, (_, at) => `${' '.repeat(at)}level ${at}`).join('\n')
   });
 });

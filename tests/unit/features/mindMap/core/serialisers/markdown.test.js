@@ -2,6 +2,7 @@ import { fromMarkdown, toMarkdown } from '../../../../../../src/features/mindMap
 import { validateMap } from '../../../../../../src/features/mindMap/core/map-model.js';
 import { setDone, walk } from '../../../../../../src/features/mindMap/core/map-ops.js';
 import { buildMap, idSource, randomMap, sampleMap } from '../fixtures.js';
+import { describeImportCaps } from './import-caps.js';
 
 /** The shape a lossless markdown round-trip must preserve: text, notes, structure, source URL. */
 function outline(map) {
@@ -232,5 +233,68 @@ describe('markdown task lists', () => {
       'One'
     );
     expect(doneRows(roundTrip(map))).toEqual(doneRows(map));
+  });
+
+  describe('a node whose own words begin with a checkbox', () => {
+    const texts = ['[x] bought', '[ ] not bought', '[X] shouted', '[x]', '[ ]tight', '[y] no box'];
+    const literal = () => buildMap({ text: 'Root', children: texts.map(text => ({ text })) });
+
+    it('round trips exactly when nothing is ticked', () => {
+      expect(doneRows(roundTrip(literal()))).toEqual(doneRows(literal()));
+    });
+
+    it('round trips exactly beside a ticked sibling, and when it is itself ticked', () => {
+      const map = done(done(literal(), '[ ] not bought'), '[x]');
+      expect(doneRows(roundTrip(map))).toEqual(doneRows(map));
+    });
+
+    it('round trips exactly on the centre', () => {
+      const map = buildMap({ text: '[x] the centre', children: [{ text: 'One' }] });
+      expect(doneRows(roundTrip(map))).toEqual(doneRows(map));
+    });
+
+    it('is written behind a box of its own, which is what protects it', () => {
+      const map = buildMap({ text: 'Root', children: [{ text: '[x] bought' }] });
+      expect(toMarkdown(map)).toContain('  - [ ] [x] bought');
+    });
+  });
+});
+
+describe('fromMarkdown, by the thousand', () => {
+  describeImportCaps({
+    read: (text, options = {}) => fromMarkdown(text, { ids: idSource(), ...options }),
+    flat: count =>
+      ['# T', '', '- Centre', ...Array.from({ length: count - 1 }, (_, at) => `  - n${at}`)].join(
+        '\n'
+      ),
+    nested: levels =>
+      Array.from({ length: levels }, (_, at) => `${' '.repeat(at)}- level ${at}`).join('\n')
+  });
+
+  it('keeps a src link only when it is safe to follow', () => {
+    const map = fromMarkdown(
+      [
+        '# T',
+        '[src](javascript:location=name)',
+        '',
+        '- Root',
+        '  - ok [src](https://example.org/a)',
+        '  - bad [src](JavaScript:location=name)',
+        '  - data [src](data:text/html,x)'
+      ].join('\n'),
+      { ids: idSource() }
+    );
+    const sourceOf = text => Object.values(map.nodes).find(node => node.text === text).source;
+    expect(map.source).toBeNull();
+    expect(sourceOf('ok')).toEqual({ url: 'https://example.org/a', quote: '', title: '' });
+    expect(sourceOf('bad')).toBeNull();
+    expect(sourceOf('data')).toBeNull();
+  });
+
+  it('counts the root it makes from the title against the cap', () => {
+    const several = Array.from({ length: 5000 }, (_, at) => `- n${at}`).join('\n');
+    expect(() => fromMarkdown(several, { ids: idSource() })).toThrow(
+      expect.objectContaining({ code: 'TOO_MANY_NODES' })
+    );
   });
 });

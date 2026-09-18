@@ -5,12 +5,7 @@
  */
 
 import { DecompressionStream as NodeDecompressionStream } from 'node:stream/web';
-import {
-  MAX_DEPTH,
-  MAX_NODES,
-  MARKER_SYMBOLS,
-  fromXMind,
-} from '../../../../../../src/features/mindMap/core/serialisers/xmind.js';
+import { fromXMind } from '../../../../../../src/features/mindMap/core/serialisers/xmind.js';
 import {
   MindMapError,
   validateMap,
@@ -19,6 +14,7 @@ import { walk } from '../../../../../../src/features/mindMap/core/map-ops.js';
 import { readZip } from '../../../../../../src/utils/zip-reader.js';
 import { buildZip } from '../../../../utils/zip-fixtures.js';
 import { idSource } from '../fixtures.js';
+import { describeImportCaps } from './import-caps.js';
 import { CURRENT_CONTENT_JSON, LEGACY_CONTENT_XML } from './xmind-fixtures.js';
 
 const read = (parts, options = {}) => fromXMind(parts, { ids: idSource('x'), ...options });
@@ -55,7 +51,7 @@ const EXPECTED_OUTLINE = [
   row(0, 'Climate policy essay'),
   row(1, 'Introduction', {
     notes: 'Open with the 2026 target.',
-    symbol: MARKER_SYMBOLS['priority-1'],
+    symbol: '\u2757',
   }),
   row(2, 'Hook', { url: 'https://example.org/hook' }),
   row(2, 'Thesis'),
@@ -155,7 +151,7 @@ describe('fromXMind — current content.json', () => {
       ]);
       return read({ contentJson: json }).map;
     };
-    expect(marked(['flag-red']).nodes.x2.symbol).toBe(MARKER_SYMBOLS['flag-red']);
+    expect(marked(['flag-red']).nodes.x2.symbol).toBe('\u{1f3af}');
     expect(marked(['people-orange']).nodes.x2.symbol).toBeNull();
     expect(marked(['people-orange', 'star-green']).nodes.x2.symbol).toBe('⭐');
     expect(marked(['task-done']).nodes.x2.done).toBe(true);
@@ -171,6 +167,51 @@ describe('fromXMind — current content.json', () => {
       },
     ]);
     expect(read({ contentJson: json }).map.nodes.x2.done).toBe(true);
+  });
+
+  it.each(['constructor', 'toString', 'hasOwnProperty', 'valueOf', '__proto__', 'prototype'])(
+    'reads the marker id %s as no symbol, and the map it makes can be stored',
+    markerId => {
+      const json = JSON.stringify([
+        {
+          id: 's',
+          title: 'S',
+          rootTopic: {
+            id: 'r',
+            title: 'Root',
+            markerRefs: [{ markerId }, { markerId: 'star-red' }],
+          },
+        },
+      ]);
+      const { map } = read({ contentJson: json });
+      expect(map.nodes.x2.symbol).toBe('\u2b50');
+      expect(validateMap(map)).toEqual([]);
+      expect(() => structuredClone(map)).not.toThrow();
+    }
+  );
+
+  it('keeps labels, which are the student’s own words, at the end of the notes', () => {
+    const json = JSON.stringify([
+      {
+        id: 's',
+        title: 'S',
+        rootTopic: {
+          id: 'r',
+          title: 'Root',
+          labels: ['exam', ' week 4 ', '', 7, null],
+          children: {
+            attached: [
+              { id: 'a', title: 'One', labels: ['todo'], notes: { plain: { content: 'a note' } } },
+              { id: 'b', title: 'Two', labels: 'not a list' },
+            ],
+          },
+        },
+      },
+    ]);
+    const { map } = read({ contentJson: json });
+    expect(map.nodes[map.rootId].notes).toBe('Labels: exam, week 4');
+    expect(textOf(map, 'One').notes).toBe('a note\n\nLabels: todo');
+    expect(textOf(map, 'Two').notes).toBe('');
   });
 
   it('names an untitled sheet and an untitled topic without leaving undefined in the map', () => {
@@ -220,15 +261,57 @@ describe('fromXMind — legacy content.xml', () => {
     expect(map.nodes[map.rootId].text).toBe('Bold claim here');
   });
 
-  it('expands no entity it was not born knowing', () => {
+  it('refuses a file that declares its own entities, before reading a topic', () => {
     const xml = `<?xml version="1.0"?>
       <!DOCTYPE xmap-content [
         <!ENTITY lol "lol">
         <!ENTITY lol2 "&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;">
       ]>
       <xmap-content><sheet><topic><title>&lol2;</title></topic></sheet></xmap-content>`;
+    expect(codeOf(() => read({ contentXml: xml }))).toBe('UNSAFE_XML');
+  });
+
+  it('does not read an entity value as document content when it holds an angle bracket', () => {
+    const xml =
+      '<!DOCTYPE xmap-content [<!ENTITY x "a > <sheet><topic><title>smuggled</title></topic></sheet>">]>' +
+      '<xmap-content><sheet><topic><title>real</title></topic></sheet></xmap-content>';
+    expect(codeOf(() => read({ contentXml: xml }))).toBe('UNSAFE_XML');
+  });
+
+  it('leaves an entity nobody declared as the letters it was written with', () => {
+    const xml =
+      '<xmap-content><sheet><topic><title>&lol2; &amp; co</title></topic></sheet></xmap-content>';
+    expect(read({ contentXml: xml }).map.nodes.x2.text).toBe('&lol2; & co');
+  });
+
+  it('refuses content.xml that is cut short rather than importing the half that arrived', () => {
+    const xml = '<xmap-content><sheet><topic><title>Root</title><children><topics>';
+    expect(codeOf(() => read({ contentXml: xml }))).toBe('BAD_XML');
+  });
+
+  it('reads element names that carry a namespace prefix', () => {
+    const xml =
+      '<xm:xmap-content xmlns:xm="urn:xmind:xmap:xmlns:content:2.0" xmlns:xlink="http://www.w3.org/1999/xlink">' +
+      '<xm:sheet><xm:topic id="r"><xm:title>Root</xm:title><xm:children><xm:topics type="attached">' +
+      '<xm:topic id="a" xlink:href="https://example.org/a"><xm:title>One</xm:title>' +
+      '<xm:notes><xm:plain>a note</xm:plain></xm:notes></xm:topic>' +
+      '</xm:topics></xm:children></xm:topic><xm:title>Sheet</xm:title></xm:sheet></xm:xmap-content>';
+    const result = read({ contentXml: xml });
+    expect(result.sheetTitle).toBe('Sheet');
+    expect(outline(result.map)).toEqual([
+      row(0, 'Root'),
+      row(1, 'One', { notes: 'a note', url: 'https://example.org/a' }),
+    ]);
+  });
+
+  it('keeps labels, which are the student’s own words, at the end of the notes', () => {
+    const xml =
+      '<xmap-content><sheet><topic><title>Root</title><labels><label>exam</label><label>week 4</label></labels>' +
+      '<children><topics type="attached"><topic><title>One</title><notes><plain>a note</plain></notes>' +
+      '<labels><label>todo</label></labels></topic></topics></children></topic></sheet></xmap-content>';
     const { map } = read({ contentXml: xml });
-    expect(map.nodes[map.rootId].text).toBe('&lol2;');
+    expect(map.nodes[map.rootId].notes).toBe('Labels: exam, week 4');
+    expect(textOf(map, 'One').notes).toBe('a note\n\nLabels: todo');
   });
 
   it('decodes the five XML entities and numeric escapes', () => {
@@ -280,53 +363,91 @@ describe('fromXMind — refusals', () => {
     expect(codeOf(() => read({ contentXml: '<xmap-content></xmap-content>' }))).toBe('BAD_XMIND');
   });
 
-  it('refuses more topics than a map can open, with a sentence naming the cap', () => {
-    const branch = index => ({
-      id: `b${index}`,
-      title: `Branch ${index}`,
-      children: {
-        attached: Array.from({ length: 60 }, (_unused, leaf) => ({
-          id: `t${index}-${leaf}`,
-          title: `Topic ${index}.${leaf}`,
-        })),
-      },
-    });
-    const attached = Array.from({ length: 100 }, (_unused, index) => branch(index));
-    const json = JSON.stringify([
-      { id: 's', title: 'S', rootTopic: { id: 'r', title: 'Root', children: { attached } } },
-    ]);
-    let error = null;
-    try {
-      read({ contentJson: json });
-    } catch (thrown) {
-      error = thrown;
-    }
-    expect(error.code).toBe('TOO_MANY_NODES');
-    expect(error.message).toContain('5,000');
-  });
-
-  it('refuses topics nested deeper than the cap without running out of stack', () => {
-    let deepest = { id: 'deep', title: 'deep' };
-    for (let level = 0; level < MAX_DEPTH + 50; level += 1) {
-      deepest = { id: `n${level}`, title: `n${level}`, children: { attached: [deepest] } };
-    }
-    const json = JSON.stringify([{ id: 's', title: 'S', rootTopic: deepest }]);
-    expect(codeOf(() => read({ contentJson: json }))).toBe('TOO_DEEP');
-  });
-
-  it('refuses XML nested past any sane depth without running out of stack', () => {
+  it('refuses XML nested past any sane depth without reading to the end of it', () => {
     const xml = `<xmap-content><sheet>${'<topic><children><topics>'.repeat(600)}<topic><title>deep</title></topic>`;
     expect(codeOf(() => read({ contentXml: xml }))).toBe('TOO_DEEP');
   });
+});
 
-  it('accepts a map that sits exactly on the depth cap', () => {
-    let deepest = { id: 'deep', title: 'deep' };
-    for (let level = 0; level < MAX_DEPTH - 1; level += 1) {
-      deepest = { id: `n${level}`, title: `n${level}`, children: { attached: [deepest] } };
-    }
-    const json = JSON.stringify([{ id: 's', title: 'S', rootTopic: deepest }]);
-    const { map } = read({ contentJson: json });
-    expect(validateMap(map)).toEqual([]);
+/** `{"title": …, "children": {"attached": [ … ]}}`, nested by hand because stringify recurses. */
+const nestedJson = levels =>
+  `[{"id":"s","title":"S","rootTopic":${'{"title":"d","children":{"attached":['.repeat(levels - 1)}{"title":"deepest"}${']}}'.repeat(levels - 1)}}]`;
+
+describe('fromXMind — content.json, by the thousand', () => {
+  describeImportCaps({
+    read: (contentJson, options) => read({ contentJson }, options).map,
+    flat: count =>
+      JSON.stringify([
+        {
+          id: 's',
+          title: 'S',
+          rootTopic: {
+            id: 'r',
+            title: 'Root',
+            children: {
+              attached: Array.from({ length: count - 1 }, (_unused, at) => ({
+                id: `t${at}`,
+                title: `Topic ${at}`,
+              })),
+            },
+          },
+        },
+      ]),
+    nested: nestedJson,
+  });
+
+  it('counts floating topics, and the node that holds them, against the cap', () => {
+    const topics = length => Array.from({ length }, (_unused, at) => ({ title: `t${at}` }));
+    const sheet = (attached, detached) =>
+      JSON.stringify([
+        {
+          title: 'S',
+          rootTopic: {
+            title: 'Root',
+            children: { attached: topics(attached), detached: topics(detached) },
+          },
+        },
+      ]);
+    expect(Object.keys(read({ contentJson: sheet(4000, 998) }).map.nodes)).toHaveLength(5000);
+    expect(codeOf(() => read({ contentJson: sheet(4000, 999) }))).toBe('TOO_MANY_NODES');
+  });
+
+  it('refuses two hundred thousand floating topics with the sentence, not a stack error', () => {
+    const detached = `[${'{"title":"t"},'.repeat(199999)}{"title":"t"}]`;
+    const json = `[{"title":"S","rootTopic":{"title":"Root","children":{"detached":${detached}}}}]`;
+    expect(codeOf(() => read({ contentJson: json }))).toBe('TOO_MANY_NODES');
+  });
+
+  it('keeps a floating topic that hangs from another floating topic', () => {
+    const json = JSON.stringify([
+      {
+        title: 'S',
+        rootTopic: {
+          title: 'Root',
+          children: {
+            detached: [{ title: 'Loose', children: { detached: [{ title: 'Looser' }] } }],
+          },
+        },
+      },
+    ]);
+    expect(
+      outline(read({ contentJson: json }).map).map(entry => [entry.depth, entry.text])
+    ).toEqual([
+      [0, 'Root'],
+      [1, 'Floating topics'],
+      [2, 'Loose'],
+      [2, 'Looser'],
+    ]);
+  });
+});
+
+describe('fromXMind — content.xml, by the thousand', () => {
+  describeImportCaps({
+    read: (contentXml, options) => read({ contentXml }, options).map,
+    flat: count =>
+      `<xmap-content><sheet><topic><title>Root</title><children><topics type="attached">${'<topic><title>n</title></topic>'.repeat(count - 1)}</topics></children></topic></sheet></xmap-content>`,
+    nested: levels =>
+      `<xmap-content><sheet>${'<topic><title>d</title><children><topics type="attached">'.repeat(levels - 1)}<topic><title>deepest</title></topic>${'</topics></children></topic>'.repeat(levels - 1)}</sheet></xmap-content>`,
   });
 });
 
@@ -357,19 +478,5 @@ describe('fromXMind — from a real archive', () => {
     expect(result.sheetCount).toBe(2);
     expect(result.sheetTitle).toBe('Essay plan');
     expect(outline(result.map)).toEqual(EXPECTED_OUTLINE);
-  });
-});
-
-describe('fromXMind — the caps and the marker table', () => {
-  it('names the caps the plan promised', () => {
-    expect(MAX_NODES).toBe(5000);
-    expect(MAX_DEPTH).toBe(100);
-  });
-
-  it('maps every marker it claims to, and nothing to an empty symbol', () => {
-    for (const [markerId, symbol] of Object.entries(MARKER_SYMBOLS)) {
-      expect(typeof markerId).toBe('string');
-      expect(symbol.length).toBeGreaterThan(0);
-    }
   });
 });

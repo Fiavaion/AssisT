@@ -1,4 +1,8 @@
-import { BRANCH_COLOURS, colourOf } from '../../../../../src/features/mindMap/core/palette.js';
+import {
+  BRANCH_COLOURS,
+  colourOf,
+  nearestBranchColour
+} from '../../../../../src/features/mindMap/core/palette.js';
 import { setColour } from '../../../../../src/features/mindMap/core/map-ops.js';
 import { sampleMap } from './fixtures.js';
 
@@ -95,5 +99,34 @@ describe('colourOf', () => {
 
   it('falls back to the first colour for a node it cannot find', () => {
     expect(colourOf(sampleMap(), 'ghost')).toBe(BRANCH_COLOURS[0]);
+  });
+});
+
+describe('nearestBranchColour', () => {
+  it('finds every palette fill exactly, in any case and any hex length', () => {
+    BRANCH_COLOURS.forEach((colour, index) => {
+      expect(nearestBranchColour(colour.fill)).toBe(index);
+      expect(nearestBranchColour(colour.fill.toUpperCase())).toBe(index);
+      expect(nearestBranchColour(`  ${colour.fill}80 `)).toBe(index);
+    });
+    expect(nearestBranchColour('#06c')).toBe(0);
+  });
+
+  it('snaps a foreign colour to the nearest fill', () => {
+    expect(nearestBranchColour('#0a66cc')).toBe(0);
+    expect(nearestBranchColour('#0a7d0c')).toBe(3);
+    expect(nearestBranchColour('#ff0000')).toBe(6);
+  });
+
+  it('leaves a colour with no hue to inherit, because grey names no branch', () => {
+    for (const grey of ['#000000', '#ffffff', '#9a9a9a', '#333', '#808890']) {
+      expect(nearestBranchColour(grey)).toBeNull();
+    }
+  });
+
+  it('reads anything that is not a hex colour as nothing', () => {
+    for (const value of ['', 'red', '#12', '#12345', '#gggggg', 'constructor', null, undefined, 7, {}]) {
+      expect(nearestBranchColour(value)).toBeNull();
+    }
   });
 });

@@ -173,6 +173,55 @@ describe('validateMap', () => {
     expect(codesOf(broken)).toContain('UNKNOWN_LINK_ENDPOINT');
   });
 
+  describe('node fields, because every importer ends here', () => {
+    const withField = (field, value) => {
+      const map = sampleMap();
+      return { ...map, nodes: { ...map.nodes, n2: { ...map.nodes.n2, [field]: value } } };
+    };
+
+    it.each([
+      ['symbol', () => 'x'],
+      ['symbol', 7],
+      ['symbol', {}],
+      ['colour', 8],
+      ['colour', -1],
+      ['colour', 1.5],
+      ['colour', '3'],
+      ['done', 'yes'],
+      ['collapsed', 1],
+      ['collapsed', null],
+      ['text', 7],
+      ['notes', null]
+    ])('reports a %s of %p', (field, value) => {
+      const problems = validateMap(withField(field, value));
+      expect(problems.map(problem => problem.code)).toEqual(['BAD_FIELD']);
+      expect(problems[0].id).toBe('n2');
+      expect(problems[0].message).toContain(field);
+    });
+
+    it.each([
+      ['symbol', null],
+      ['symbol', '⭐'],
+      ['colour', null],
+      ['colour', 0],
+      ['colour', 7],
+      ['done', true],
+      ['collapsed', true],
+      // A map stored before a field existed has no such key, and must still save.
+      ['symbol', undefined],
+      ['colour', undefined],
+      ['done', undefined]
+    ])('accepts a %s of %p', (field, value) => {
+      expect(validateMap(withField(field, value))).toEqual([]);
+    });
+
+    it('refuses the function a prototype lookup hands an importer, before the store tries to clone it', () => {
+      const map = withField('symbol', {}.constructor);
+      expect(() => structuredClone(map)).toThrow();
+      expect(codesOf(map)).toContain('BAD_FIELD');
+    });
+  });
+
   it('gives every problem a readable message', () => {
     const problems = validateMap({ ...sampleMap(), rootId: 'ghost' });
     expect(problems.length).toBeGreaterThan(0);

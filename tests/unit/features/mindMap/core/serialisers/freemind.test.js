@@ -14,6 +14,7 @@ import {
 } from '../../../../../../src/features/mindMap/core/map-ops.js';
 import { BRANCH_COLOURS } from '../../../../../../src/features/mindMap/core/palette.js';
 import { buildMap, idSource, randomMap, sampleMap } from '../fixtures.js';
+import { describeImportCaps } from './import-caps.js';
 
 const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
 
@@ -226,11 +227,103 @@ describe('fromFreeMind', () => {
     expect(validateMap(map)).toEqual([]);
   });
 
-  it('reads NODE richcontent as the label and NOTE richcontent as notes', () => {
+  it('reads NODE richcontent as the label, and NOTE then DETAILS richcontent as notes', () => {
     const map = fromFreeMind(fixture('freeplane-1.9.mm'), { ids: idSource() });
     const method = nodeNamed(map, 'Method & design');
     expect(method).toBeDefined();
-    expect(method.notes).toBe('Interviews come first.\nThe survey follows in week four.');
+    expect(method.notes).toBe(
+      'Interviews come first.\nThe survey follows in week four.\n\nTwelve participants, two rounds.'
+    );
+  });
+
+  it('keeps Freeplane details when a node has no note, and the note first whatever the file order', () => {
+    const details =
+      '<richcontent TYPE="DETAILS"><html><body><p>the detail</p></body></html></richcontent>';
+    const note = '<richcontent TYPE="NOTE"><html><body><p>the note</p></body></html></richcontent>';
+    const map = fromFreeMind(
+      `<map><node TEXT="R"><node TEXT="only">${details}</node>` +
+        `<node TEXT="both">${details}${note}</node></node></map>`,
+      { ids: idSource() }
+    );
+    expect(nodeNamed(map, 'only').notes).toBe('the detail');
+    expect(nodeNamed(map, 'both').notes).toBe('the note\n\nthe detail');
+  });
+
+  it('gives an un-renamed Freeplane centre a readable name instead of an empty one', () => {
+    const map = fromFreeMind(
+      '<map version="freeplane 1.9.13"><node LOCALIZED_TEXT="new_mindmap" ID="a">' +
+        '<node TEXT="One"/></node></map>',
+      { title: 'week 4', ids: idSource() }
+    );
+    expect(map.nodes[map.rootId].text).toBe('week 4');
+    expect(map.title).toBe('week 4');
+  });
+
+  it('prefers the text a centre does have over its LOCALIZED_TEXT key', () => {
+    const map = fromFreeMind(
+      '<map><node LOCALIZED_TEXT="new_mindmap" TEXT="Photosynthesis"/></map>',
+      { title: 'week 4', ids: idSource() }
+    );
+    expect(map.nodes[map.rootId].text).toBe('Photosynthesis');
+  });
+
+  describe('what sits inside a hook or any other container is not the node’s own', () => {
+    const styled = inner =>
+      '<map><node TEXT="R" ID="a"><hook NAME="MapStyle"><map_styles>' +
+      `<stylenode LOCALIZED_TEXT="styles.important">${inner}</stylenode>` +
+      '</map_styles></hook><node TEXT="One" ID="b"/></node></map>';
+
+    it('ignores a style’s icon, so the centre gains no symbol', () => {
+      const map = fromFreeMind(styled('<icon BUILTIN="yes"/>'), { ids: idSource() });
+      expect(map.nodes[map.rootId].symbol).toBeNull();
+    });
+
+    it('ignores a style’s button_ok, so the centre is not ticked off', () => {
+      const map = fromFreeMind(styled('<icon BUILTIN="button_ok"/>'), { ids: idSource() });
+      expect(map.nodes[map.rootId].done).toBe(false);
+    });
+
+    it('ignores a style’s arrowlink, so no cross-link appears from nowhere', () => {
+      const map = fromFreeMind(styled('<arrowlink DESTINATION="b"/>'), { ids: idSource() });
+      expect(map.links).toEqual([]);
+    });
+
+    it('ignores a style’s richcontent, so the centre keeps its own text and notes', () => {
+      const rich = type =>
+        `<richcontent TYPE="${type}"><html><body><p>from the style</p></body></html></richcontent>`;
+      const map = fromFreeMind(styled(rich('NODE') + rich('NOTE') + rich('DETAILS')), {
+        ids: idSource()
+      });
+      expect(map.nodes[map.rootId]).toMatchObject({ text: 'R', notes: '' });
+    });
+
+    it('ignores a node element inside a container it does not know', () => {
+      const map = fromFreeMind(
+        '<map><node TEXT="R"><future_thing><node TEXT="ghost"><icon BUILTIN="yes"/></node>' +
+          '<icon BUILTIN="help"/></future_thing><node TEXT="One"/></node></map>',
+        { ids: idSource() }
+      );
+      expect(Object.values(map.nodes).map(node => node.text)).toEqual(['R', 'One']);
+      expect(map.nodes[map.rootId].symbol).toBeNull();
+    });
+
+    it('still reads what is a direct child of the node, after the container closes', () => {
+      const map = fromFreeMind(
+        '<map><node TEXT="R" ID="a"><hook NAME="MapStyle"><map_styles><stylenode>' +
+          '<icon BUILTIN="yes"/></stylenode></map_styles></hook><icon BUILTIN="help"/>' +
+          '<node TEXT="One" ID="b"><arrowlink DESTINATION="a"/></node></node></map>',
+        { ids: idSource() }
+      );
+      expect(map.nodes[map.rootId].symbol).toBe('❓');
+      expect(map.links).toHaveLength(1);
+    });
+
+    it('reads the structurally faithful Freeplane file without taking anything from its styles', () => {
+      const map = fromFreeMind(fixture('freeplane-1.9.mm'), { ids: idSource() });
+      expect(nodeNamed(map, 'Dissertation')).toMatchObject({ symbol: null, done: false, notes: '' });
+      expect(Object.keys(map.nodes)).toHaveLength(6);
+      expect(map.links).toHaveLength(1);
+    });
   });
 
   it('keeps the paragraph breaks of a note and drops the indentation around them', () => {
@@ -440,16 +533,18 @@ describe('fromFreeMind refuses what it cannot safely read', () => {
     expect(messageOf(() => fromFreeMind(bomb, { ids: idSource() }))).toMatch(/entit/i);
   });
 
-  it('caps the number of nodes it will read', () => {
-    const xml = `<map><node TEXT="R">${'<node TEXT="n"/>'.repeat(100000)}</node></map>`;
-    expect(codeOf(() => fromFreeMind(xml, { ids: idSource() }))).toBe('TOO_MANY_NODES');
-    expect(messageOf(() => fromFreeMind(xml, { ids: idSource() }))).toMatch(/5,000 nodes/);
+  describeImportCaps({
+    read: (xml, options = {}) => fromFreeMind(xml, { ids: idSource(), ...options }),
+    flat: count => `<map><node TEXT="R">${'<node TEXT="n"/>'.repeat(count - 1)}</node></map>`,
+    nested: levels => `<map>${'<node TEXT="d">'.repeat(levels)}${'</node>'.repeat(levels)}</map>`
   });
 
-  it('caps how deep it will read, without recursing on the way down', () => {
-    const xml = `<map>${'<node TEXT="d">'.repeat(5000)}${'</node>'.repeat(5000)}</map>`;
-    expect(codeOf(() => fromFreeMind(xml, { ids: idSource() }))).toBe('TOO_DEEP');
-    expect(messageOf(() => fromFreeMind(xml, { ids: idSource() }))).toMatch(/100 levels/);
+  it('stops reading a hundred thousand node file at the cap', () => {
+    const xml = `<map><node TEXT="R">${'<node TEXT="n"/>'.repeat(100000)}</node></map>`;
+    let made = 0;
+    const counting = () => `n${++made}`;
+    expect(codeOf(() => fromFreeMind(xml, { ids: counting }))).toBe('TOO_MANY_NODES');
+    expect(made).toBeLessThanOrEqual(5001);
   });
 
   it('rejects a file that is not XML, and an empty one', () => {
@@ -468,11 +563,21 @@ describe('fromFreeMind refuses what it cannot safely read', () => {
 
   it('rejects a truncated file rather than half-reading it', () => {
     expect(codeOf(() => fromFreeMind('<map><node TEXT="R">', { ids: idSource() }))).toBe(
-      'BAD_FREEMIND'
+      'BAD_XML'
     );
     expect(
       codeOf(() => fromFreeMind('<map><node TEXT="R"></nope></map>', { ids: idSource() }))
-    ).toBe('BAD_FREEMIND');
+    ).toBe('BAD_XML');
+  });
+
+  it('admits no character XML forbids, however the file spelled it', () => {
+    const map = fromFreeMind(
+      '<map><node TEXT="a&#0;b&#1;c&#11;d&#xD800;e\u000bf">' +
+        '<richcontent TYPE="NOTE"><html><body><p>n&#12;o<![CDATA[t\u0001e]]></p></body></html>' +
+        '</richcontent></node></map>',
+      { ids: idSource() }
+    );
+    expect(map.nodes[map.rootId]).toMatchObject({ text: 'abcdef', notes: 'note' });
   });
 
   it('leaves markup inside TEXT as inert text', () => {

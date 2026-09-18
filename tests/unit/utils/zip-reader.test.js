@@ -9,13 +9,7 @@ import {
   ReadableStream,
   WritableStream,
 } from 'node:stream/web';
-import {
-  MAX_ENTRIES,
-  MAX_ENTRY_BYTES,
-  MAX_TOTAL_BYTES,
-  ZipError,
-  readZip,
-} from '../../../src/utils/zip-reader.js';
+import { ZipError, readZip } from '../../../src/utils/zip-reader.js';
 import { buildZip, toArrayBuffer } from './zip-fixtures.js';
 
 /** Every call goes through Node's implementation, because jsdom hides the platform one. */
@@ -127,6 +121,21 @@ describe('readZip — reading', () => {
       })
     );
     expect(archive.text('a.txt')).toBe('x');
+  });
+
+  it('is not fooled by an end-of-directory signature inside the comment', async () => {
+    // 50 4B 05 06, then eighteen zero bytes: a complete, empty end record, sitting in the comment
+    // nearer the end of the file than the real one.
+    const decoy = `PK\u0005\u0006${'\u0000'.repeat(18)}`;
+    for (const comment of [
+      `${decoy}tail`,
+      `before ${decoy} after`,
+      `PK\u0005\u0006${'A'.repeat(40)}`,
+    ]) {
+      const archive = await read(buildZip([{ name: 'a.txt', data: 'x' }], { comment }));
+      expect(archive.names).toEqual(['a.txt']);
+      expect(archive.text('a.txt')).toBe('x');
+    }
   });
 
   it('inflates only the entries the filter includes, but still lists them all', async () => {
@@ -308,10 +317,86 @@ describe('readZip — refusals', () => {
 });
 
 describe('readZip — caps', () => {
-  it('names the defaults the ADR promised', () => {
-    expect(MAX_ENTRY_BYTES).toBe(20 * 1024 * 1024);
-    expect(MAX_TOTAL_BYTES).toBe(50 * 1024 * 1024);
-    expect(MAX_ENTRIES).toBeGreaterThan(0);
+  const MB = 1024 * 1024;
+  // Stored, so the test spends its time on the reader rather than on deflating test data.
+  const zeros = size => ({ data: Buffer.alloc(size) });
+  const SLOW = 30000;
+
+  it(
+    'opens an entry of exactly 20 MB by default, and refuses one byte more',
+    async () => {
+      const archive = await read(buildZip([{ name: 'a.bin', ...zeros(20 * MB) }]));
+      expect(archive.bytes('a.bin')).toHaveLength(20 * MB);
+
+      const error = await refusal(() => read(buildZip([{ name: 'a.bin', ...zeros(20 * MB + 1) }])));
+      expect(error.code).toBe('ENTRY_TOO_LARGE');
+      expect(error.message).toBe(
+        'The entry a.bin unpacks to more than 20 MB, which is more than AssisT will open.'
+      );
+    },
+    SLOW
+  );
+
+  it(
+    'opens 50 MB in total by default, and refuses one byte more',
+    async () => {
+      const parts = last => [
+        { name: 'a.bin', ...zeros(20 * MB) },
+        { name: 'b.bin', ...zeros(20 * MB) },
+        { name: 'c.bin', ...zeros(last) },
+      ];
+      const archive = await read(buildZip(parts(10 * MB)));
+      expect(archive.bytes('c.bin')).toHaveLength(10 * MB);
+
+      const error = await refusal(() => read(buildZip(parts(10 * MB + 1))));
+      expect(error.code).toBe('ARCHIVE_TOO_LARGE');
+      expect(error.message).toBe(
+        'This archive unpacks to more than 50 MB in total, which is more than AssisT will open.'
+      );
+    },
+    SLOW
+  );
+
+  it('lists 1,024 entries by default, and refuses one more', async () => {
+    const entries = length =>
+      Array.from({ length }, (_unused, index) => ({ name: `f${index}`, data: '' }));
+    const archive = await read(buildZip(entries(1024)));
+    expect(archive.names).toHaveLength(1024);
+
+    const error = await refusal(() => read(buildZip(entries(1025))));
+    expect(error.code).toBe('TOO_MANY_ENTRIES');
+    expect(error.message).toBe(
+      'This archive holds 1025 entries, more than the 1024 AssisT will open.'
+    );
+  });
+
+  it('refuses an archive that lists the same name twice, rather than answering with the last', async () => {
+    const error = await refusal(() =>
+      read(
+        buildZip([
+          { name: 'content.json', data: 'first' },
+          { name: 'other.txt', data: 'x' },
+          { name: 'content.json', data: 'second' },
+        ])
+      )
+    );
+    expect(error.code).toBe('DUPLICATE_ENTRY');
+    expect(error.message).toBe(
+      'This archive lists the entry content.json more than once, so AssisT cannot tell which one to read.'
+    );
+  });
+
+  it('refuses a duplicate name even when the filter would have skipped it', async () => {
+    const error = await refusal(() =>
+      read(
+        buildZip([
+          { name: 'a.bin', data: '1' },
+          { name: 'a.bin', data: '2' },
+        ]),
+        { include: name => name === 'content.json' }
+      )
+    );
+    expect(error.code).toBe('DUPLICATE_ENTRY');
   });
 
   it('accepts an entry that sits exactly on the cap', async () => {

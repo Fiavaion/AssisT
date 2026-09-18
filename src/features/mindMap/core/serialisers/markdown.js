@@ -14,10 +14,15 @@
  * Reading is deliberately more forgiving than writing, because the file may have come from
  * somewhere else: tabs or any number of spaces per level, `-`, `*` or `+` bullets, Windows line
  * endings, an inconsistent indent step, prose between the bullets, and no heading at all.
+ *
+ * Forgiving of layout is not trusting of content. The node and depth caps every importer shares
+ * apply, a `[src]` link survives only in a scheme a student can safely follow, and the map is
+ * assembled once rather than grown an insert at a time (see `import-map.js`).
  */
 
-import { createMap, createNode } from '../map-model.js';
-import { addChild, walk } from '../map-ops.js';
+import { walk } from '../map-ops.js';
+import { startImport } from './import-map.js';
+import { safeLink } from './xml-scan.js';
 
 const INDENT = '  ';
 
@@ -138,66 +143,42 @@ function readRows(text) {
  * @param {string} [options.id] - map id; taken from `ids()` when absent.
  * @param {() => string} [options.ids] - fresh id source; the caller owns id generation because core
  *   never calls crypto.
+ * @param {number} [options.maxNodes] - a node cap below the shared 5,000.
+ * @param {number} [options.maxDepth] - a depth cap below the shared 100.
  * @returns {Object} a valid map.
+ * @throws {MindMapError} TOO_MANY_NODES or TOO_DEEP when the file is past the import caps.
  */
 export function fromMarkdown(text, options = {}) {
-  const { title: fallbackTitle = 'Imported map', id, ids = defaultIds() } = options;
+  const { title: fallbackTitle = 'Imported map', id } = options;
+  const build = startImport(options);
   const { title, source, rows } = readRows(text);
   const mapTitle = title || fallbackTitle;
-  const mapId = id || ids();
+  const mapId = id || build.ids();
 
-  const topLevel = rows.filter(row => row.depth === 0);
-  const single = topLevel.length === 1 && rows.length > 0;
-
-  let map = createMap({
-    id: mapId,
-    title: mapTitle,
-    rootId: ids(),
-    rootText: single ? rows[0].text : mapTitle,
-    source: source ? { url: source, title: mapTitle } : null,
+  const fieldsOf = row => ({
+    text: row.text,
+    notes: row.notes.join('\n'),
+    url: safeLink(row.url),
+    done: row.done,
   });
 
-  if (single) {
-    const root = map.nodes[map.rootId];
-    map = {
-      ...map,
-      nodes: {
-        ...map.nodes,
-        [map.rootId]: {
-          ...root,
-          notes: rows[0].notes.join('\n'),
-          source: rows[0].url ? { url: rows[0].url, quote: '', title: '' } : null,
-          done: rows[0].done,
-        },
-      },
-    };
-  }
+  const single = rows.length > 0 && rows.filter(row => row.depth === 0).length === 1;
+  const root = build.add(null, single ? fieldsOf(rows[0]) : { text: mapTitle });
 
-  // parents[depth] is the id a row at that depth attaches to.
-  const parents = [map.rootId];
+  // parents[depth] is the record a row at that depth attaches to.
+  const parents = [root];
   for (const row of rows.slice(single ? 1 : 0)) {
     const depth = single ? row.depth : row.depth + 1;
-    const parentId = parents[depth - 1] || map.rootId;
-    const nodeId = ids();
-    map = addChild(map, {
-      parentId,
-      node: createNode({
-        id: nodeId,
-        text: row.text,
-        notes: row.notes.join('\n'),
-        source: row.url ? { url: row.url, quote: '', title: '' } : null,
-        done: row.done,
-      }),
-    });
-    parents[depth] = nodeId;
+    const record = build.add(parents[depth - 1] || root, fieldsOf(row));
+    parents[depth] = record;
     parents.length = depth + 1;
   }
 
-  return map;
-}
-
-/** Ids for a caller that did not bring its own: unique within this map, and nothing more. */
-function defaultIds() {
-  let seen = 0;
-  return () => `imported-${++seen}`;
+  const sourceUrl = safeLink(source);
+  return build.finish({
+    id: mapId,
+    title: mapTitle,
+    root,
+    source: sourceUrl ? { url: sourceUrl, title: mapTitle } : null,
+  });
 }

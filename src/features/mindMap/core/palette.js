@@ -31,6 +31,57 @@ export const BRANCH_COLOURS = Object.freeze([
 ]);
 
 /**
+ * A colour this close to grey carries no branch meaning (black body text, a grey default border),
+ * so it is left to inherit rather than snapped to whichever palette entry happens to be nearest.
+ */
+const NEUTRAL_CHROMA = 40;
+
+/** `#rgb`, `#rrggbb` or `#rrggbbaa` as three channels; null for anything else. */
+function parseHex(value) {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const digits = value.trim().replace(/^#/, '');
+  if (!/^[0-9a-fA-F]+$/.test(digits)) {
+    return null;
+  }
+  if (digits.length === 3) {
+    return [0, 1, 2].map(at => parseInt(digits[at] + digits[at], 16));
+  }
+  if (digits.length === 6 || digits.length === 8) {
+    return [0, 2, 4].map(at => parseInt(digits.slice(at, at + 2), 16));
+  }
+  return null;
+}
+
+/**
+ * The branch colour a colour from another tool becomes, so an imported map keeps the student's
+ * grouping while every node still meets the contrast this palette was searched for.
+ *
+ * @param {*} hex - `#rgb`, `#rrggbb` or `#rrggbbaa`, as another tool wrote it.
+ * @returns {number|null} an index into BRANCH_COLOURS, or null to inherit from the branch: for a
+ *   grey, and for anything that is not a hex colour.
+ */
+export function nearestBranchColour(hex) {
+  const rgb = parseHex(hex);
+  if (!rgb || Math.max(...rgb) - Math.min(...rgb) < NEUTRAL_CHROMA) {
+    return null;
+  }
+  let nearest = null;
+  let best = Infinity;
+  BRANCH_COLOURS.forEach((colour, index) => {
+    const target = parseHex(colour.fill);
+    const distance =
+      (rgb[0] - target[0]) ** 2 + (rgb[1] - target[1]) ** 2 + (rgb[2] - target[2]) ** 2;
+    if (distance < best) {
+      best = distance;
+      nearest = index;
+    }
+  });
+  return nearest;
+}
+
+/**
  * The colour index a node draws with: its own when it has one, otherwise the nearest ancestor's,
  * which is what makes a whole branch share a colour after one edit at its head.
  *

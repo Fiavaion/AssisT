@@ -11,6 +11,8 @@
  * same input always produces the same output and a test never has to freeze time.
  */
 
+import { BRANCH_COLOURS } from './palette.js';
+
 /** Schema tag written into every map, checked on import. */
 export const MAP_SCHEMA = 'assist-mindmap/1';
 
@@ -34,6 +36,23 @@ export class MindMapError extends Error {
 }
 
 const isObject = value => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isColourIndex = value =>
+  Number.isInteger(value) && value >= 0 && value < BRANCH_COLOURS.length;
+
+/**
+ * What each scalar field of a node may hold. A key that is absent is left alone, so a map stored
+ * before a field existed still saves; a key that is present and wrong is a fault, because the
+ * renderer draws `symbol` as text and the store clones every field it is given.
+ */
+const FIELD_RULES = Object.freeze([
+  ['text', value => typeof value === 'string', 'a string'],
+  ['notes', value => typeof value === 'string', 'a string'],
+  ['symbol', value => value === null || typeof value === 'string', 'a string or null'],
+  ['colour', value => value === null || isColourIndex(value), 'a palette index or null'],
+  ['done', value => typeof value === 'boolean', 'true or false'],
+  ['collapsed', value => typeof value === 'boolean', 'true or false'],
+]);
 
 /**
  * Build a node with every field of the v1 contract present.
@@ -169,6 +188,11 @@ export function validateMap(map) {
     }
     if (!Array.isArray(node.children)) {
       add('NOT_A_NODE', `Node ${id} has no children array.`, id);
+    }
+    for (const [field, allowed, wanted] of FIELD_RULES) {
+      if (node[field] !== undefined && !allowed(node[field])) {
+        add('BAD_FIELD', `Node ${id} has a ${field} that is not ${wanted}.`, id);
+      }
     }
     if (node.parentId !== null && node.parentId !== undefined && !map.nodes[node.parentId]) {
       add(

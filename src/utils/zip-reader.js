@@ -22,18 +22,19 @@
  *    the archive passes its cap.
  *
  * Anything this reader is not certain it understands — Zip64, encryption, several disks, a
- * truncated file, an unknown compression method, a checksum that does not match — is refused with
+ * truncated file, an unknown compression method, a checksum that does not match, the same name
+ * listed twice — is refused with
  * one sentence a student can act on, rather than a partial read or a stack trace.
  */
 
 /** Largest a single entry may inflate to: 20 MB, when the files we want are a few hundred KB. */
-export const MAX_ENTRY_BYTES = 20 * 1024 * 1024;
+const MAX_ENTRY_BYTES = 20 * 1024 * 1024;
 
 /** Largest everything this reader inflates from one archive may come to: 50 MB. */
-export const MAX_TOTAL_BYTES = 50 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 50 * 1024 * 1024;
 
 /** More entries than any hand-made document has; a directory longer than this is not a document. */
-export const MAX_ENTRIES = 1024;
+const MAX_ENTRIES = 1024;
 
 const END_SIGNATURE = 0x06054b50;
 const CENTRAL_SIGNATURE = 0x02014b50;
@@ -120,14 +121,21 @@ function decodeName(bytes, utf8) {
   return out;
 }
 
-/** Find the end-of-central-directory record, which a trailing comment can push away from the end. */
+/**
+ * Find the end-of-central-directory record, which a trailing comment can push away from the end.
+ *
+ * The comment is free text, so the record's four signature bytes can turn up inside it, nearer the
+ * end of the file than the real record. A candidate is believed only when the comment length it
+ * declares runs exactly to the end of the file; one that merely fits is a coincidence in somebody's
+ * comment, and taking it would read a good archive as an empty one.
+ */
 function findEnd(view, length) {
   const earliest = Math.max(0, length - END_SIZE - MAX_COMMENT);
   for (let at = length - END_SIZE; at >= earliest; at -= 1) {
     if (view.getUint32(at, true) !== END_SIGNATURE) {
       continue;
     }
-    if (at + END_SIZE + view.getUint16(at + 20, true) <= length) {
+    if (at + END_SIZE + view.getUint16(at + 20, true) === length) {
       return at;
     }
   }
@@ -173,6 +181,7 @@ function readDirectory(view, bytes, length, end, maxEntries) {
   }
 
   const entries = [];
+  const names = new Set();
   let at = directoryAt;
   for (let index = 0; index < total; index += 1) {
     if (at + CENTRAL_SIZE > length || view.getUint32(at, true) !== CENTRAL_SIGNATURE) {
@@ -201,6 +210,16 @@ function readDirectory(view, bytes, length, end, maxEntries) {
       bytes.subarray(at + CENTRAL_SIZE, at + CENTRAL_SIZE + nameLength),
       (flags & FLAG_UTF8_NAME) !== 0
     );
+
+    // Two entries under one name is how an archive shows one file to a scanner and another to
+    // the reader that takes the last. There is no right answer, so there is no answer.
+    if (names.has(name)) {
+      throw new ZipError(
+        'DUPLICATE_ENTRY',
+        `This archive lists the entry ${name} more than once, so AssisT cannot tell which one to read.`
+      );
+    }
+    names.add(name);
 
     if (flags & FLAG_ENCRYPTED) {
       throw new ZipError(
@@ -342,8 +361,8 @@ async function inflate(compressed, entry, limits) {
  *   every entry in the archive in directory order; `bytes` and `text` answer for the ones that
  *   were unpacked and give null for a directory, a filtered-out entry or a name that is not there.
  * @throws {ZipError} NOT_A_ZIP, BAD_DIRECTORY, TRUNCATED, ZIP64, ENCRYPTED, MULTI_DISK,
- *   UNSUPPORTED_METHOD, CORRUPT_ENTRY, NO_INFLATE, TOO_MANY_ENTRIES, ENTRY_TOO_LARGE or
- *   ARCHIVE_TOO_LARGE — each with one sentence naming what is wrong.
+ *   DUPLICATE_ENTRY, UNSUPPORTED_METHOD, CORRUPT_ENTRY, NO_INFLATE, TOO_MANY_ENTRIES,
+ *   ENTRY_TOO_LARGE or ARCHIVE_TOO_LARGE — each with one sentence naming what is wrong.
  */
 export async function readZip(input, options = {}) {
   const {
