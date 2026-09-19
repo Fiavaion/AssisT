@@ -157,6 +157,21 @@
   stroke-dasharray: 2 3;
 }
 
+/*
+ * Where a dragged node will land between two siblings: a line across the gap with a caret at its
+ * leading end. Shape, not colour: the caret is what says "in here", so the mark reads the same to a
+ * student who cannot tell the stroke from the connectors around it (SC 1.4.1).
+ */
+.mm-canvas__dropLine {
+  fill: none;
+  stroke: var(--mm-focus, #123b45);
+  stroke-width: 3;
+}
+
+.mm-canvas__dropCaret {
+  fill: var(--mm-focus, #123b45);
+}
+
 .mm-node__badge {
   fill: var(--mm-surface, #fbfaf6);
   stroke: var(--mm-strong, #1f2a30);
@@ -221,6 +236,32 @@
   cursor: pointer;
 }
 
+/*
+ * The quick-add handles on the selected node. Unlike the collapse toggle these are not transparent:
+ * there is no badge drawn under them for the eye to find, so they are the visible control as well as
+ * the target. Same 24px floor, stated here as well as in canvas-pane.js so a zoom cannot undercut it.
+ */
+.mm-canvas__handle {
+  display: flex;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--mm-line-strong, #6f7869);
+  border-radius: 50%;
+  background: var(--mm-surface, #fbfaf6);
+  color: var(--mm-strong, #1f2a30);
+  font-family: var(--mm-font, system-ui, sans-serif);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.mm-canvas__handle:hover {
+  background: var(--mm-accent-soft, rgba(67, 98, 107, 0.12));
+}
+
 .mm-canvas__editor {
   box-sizing: border-box;
   padding: 2px 6px;
@@ -259,7 +300,20 @@
 
 @media (forced-colors: active) {
   .mm-node__box,
-  .mm-node__ring {
+  .mm-node__ring,
+  .mm-canvas__dropLine {
     stroke: CanvasText;
+  }
+
+  .mm-canvas__dropCaret {
+    fill: CanvasText;
+  }
+
+  /* A round button on a picture: forced colours would otherwise leave it invisible over the SVG. */
+  .mm-canvas__handle {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    forced-color-adjust: none;
   }
 }

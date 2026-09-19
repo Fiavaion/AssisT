@@ -13,7 +13,7 @@
  * and the announcements — is the pane's contract with the outline pane, and is asserted here.
  */
 
-import { toggleCollapsed } from '../../../../src/features/mindMap/core/map-ops.js';
+import { addChild, toggleCollapsed } from '../../../../src/features/mindMap/core/map-ops.js';
 import { mountCanvasPane } from '../../../../src/pages/mind-map/canvas-pane.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1152,7 +1152,7 @@ describe('canvas pane — dragging a node onto another', () => {
     dragTo('ev', middleOf('src'));
 
     expect(history.current().nodes.src.children).toEqual(['book', 'ev']);
-    expect(announce).toHaveBeenLastCalledWith('Moved Evidence into Sources');
+    expect(announce).toHaveBeenLastCalledWith("Moved 'Evidence' into 'Sources'.");
     history.undo();
     expect(history.current().nodes.ev.parentId).toBe('arg');
   });
@@ -1221,12 +1221,570 @@ describe('canvas pane — dragging a node onto another', () => {
 
     expect(history.current().nodes.ev.parentId).toBe('src');
     expect(history.current().nodes.src.collapsed).toBe(false);
-    expect(announce).toHaveBeenLastCalledWith('Moved Evidence into Sources and expanded it');
+    expect(announce).toHaveBeenLastCalledWith(
+      "Moved 'Evidence' into 'Sources' and expanded it."
+    );
 
     history.undo();
     expect(history.current().nodes.ev.parentId).toBe('arg');
     expect(history.current().nodes.src.collapsed).toBe(true);
     expect(history.canUndo()).toBe(false);
+  });
+});
+
+/**
+ * Reordering by drag.
+ *
+ * Siblings stack downwards in both layouts — `stack` in layout.js walks one cursor down the column,
+ * and the map layout mirrors the left half in x only — so "before" is the top of a target box and
+ * "after" is the bottom on every side of every layout. That is the invariant these tests assert:
+ * the same two edges, whichever mode and whichever side the target happens to be on.
+ */
+describe('canvas pane — dragging a node between two siblings', () => {
+  let host;
+  let history;
+  let announce;
+  let pane;
+
+  /** root → arg(ev, counter) on the right, src(book, paper) on the left. */
+  const orderedMap = () => {
+    let map = addChild(makeMap(), { parentId: 'src', node: { id: 'book', text: 'A book' } });
+    map = addChild(map, { parentId: 'src', node: { id: 'paper', text: 'A paper' } });
+    return map;
+  };
+
+  const mountWith = (map = orderedMap(), options = {}) => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory(map);
+    announce = jest.fn();
+    pane = mountCanvasPane(host, {
+      history,
+      selection: createSelectionStub(),
+      announce,
+      ...options,
+    });
+  };
+
+  afterEach(() => {
+    pane.destroy();
+    host.remove();
+  });
+
+  const boxOf = id => {
+    const rect = nodeGroup(host, id).querySelector('rect.mm-node__box');
+    return {
+      x: Number(rect.getAttribute('x')),
+      y: Number(rect.getAttribute('y')),
+      w: Number(rect.getAttribute('width')),
+      h: Number(rect.getAttribute('height')),
+    };
+  };
+
+  /** A point just inside a target's leading (top) edge, its trailing (bottom) edge, or its middle. */
+  const zoneOf = (id, where) => {
+    const box = boxOf(id);
+    const y =
+      where === 'leading'
+        ? box.y + 1
+        : where === 'trailing'
+          ? box.y + box.h - 1
+          : box.y + box.h / 2;
+    return { clientX: box.x + box.w / 2, clientY: y };
+  };
+
+  function dragTo(id, point, { release = true } = {}) {
+    const box = boxOf(id);
+    nodeGroup(host, id).dispatchEvent(
+      mouse('mousedown', { clientX: box.x + box.w / 2, clientY: box.y + box.h / 2 })
+    );
+    window.dispatchEvent(mouse('mousemove', point));
+    if (release) {
+      window.dispatchEvent(mouse('mouseup', point));
+    }
+  }
+
+  const hint = () => host.querySelector('.mm-canvas__dropHint');
+
+  it('inserts the node before the sibling whose leading edge it was dropped on', () => {
+    mountWith();
+
+    dragTo('ev', zoneOf('paper', 'leading'));
+
+    expect(history.current().nodes.src.children).toEqual(['book', 'ev', 'paper']);
+    expect(announce).toHaveBeenLastCalledWith("Moved 'Evidence' before 'A paper'.");
+  });
+
+  it('inserts it after the sibling whose trailing edge it was dropped on', () => {
+    mountWith();
+
+    dragTo('ev', zoneOf('paper', 'trailing'));
+
+    expect(history.current().nodes.src.children).toEqual(['book', 'paper', 'ev']);
+    expect(announce).toHaveBeenLastCalledWith("Moved 'Evidence' after 'A paper'.");
+  });
+
+  it('reads the same two edges in tree mode, where every branch is on one side', () => {
+    mountWith(orderedMap(), { getLayoutMode: () => 'tree' });
+
+    dragTo('ev', zoneOf('paper', 'leading'));
+    expect(history.current().nodes.src.children).toEqual(['book', 'ev', 'paper']);
+
+    dragTo('ev', zoneOf('book', 'trailing'));
+    expect(history.current().nodes.src.children).toEqual(['book', 'ev', 'paper']);
+  });
+
+  it('still makes a child of a node dropped on in the middle', () => {
+    mountWith();
+
+    dragTo('ev', zoneOf('paper', 'middle'));
+
+    expect(history.current().nodes.paper.children).toEqual(['ev']);
+    expect(announce).toHaveBeenLastCalledWith("Moved 'Evidence' into 'A paper'.");
+  });
+
+  it('reorders in one undo step', () => {
+    mountWith();
+
+    dragTo('ev', zoneOf('paper', 'trailing'));
+    history.undo();
+
+    expect(history.current().nodes.arg.children).toEqual(['ev', 'counter']);
+    expect(history.canUndo()).toBe(false);
+  });
+
+  it('marks the place between the siblings with a line and a caret, not with a colour', () => {
+    mountWith();
+
+    dragTo('ev', zoneOf('paper', 'leading'), { release: false });
+
+    expect(hint().getAttribute('display')).toBeNull();
+    expect(hint().querySelector('path.mm-canvas__dropLine').getAttribute('d')).toMatch(/^M .* L /);
+    // A closed triangle: the caret that says which way the node is going in.
+    expect(hint().querySelector('path.mm-canvas__dropCaret').getAttribute('d')).toMatch(/Z$/);
+    // The box cue means "inside this one", so it must not be showing as well.
+    expect(nodeGroup(host, 'paper').classList.contains('mm-node--dropTarget')).toBe(false);
+
+    window.dispatchEvent(mouse('mouseup', zoneOf('paper', 'leading')));
+    expect(hint().getAttribute('display')).toBe('none');
+  });
+
+  it('keeps the box cue for a drop in the middle, with no line', () => {
+    mountWith();
+
+    dragTo('ev', zoneOf('paper', 'middle'), { release: false });
+
+    expect(nodeGroup(host, 'paper').classList.contains('mm-node--dropTarget')).toBe(true);
+    expect(hint().getAttribute('display')).toBe('none');
+    window.dispatchEvent(mouse('mouseup', zoneOf('paper', 'middle')));
+  });
+
+  it('refuses a place beside a node inside the dragged branch, as it refuses one inside it', () => {
+    mountWith();
+    const before = history.current();
+
+    dragTo('arg', zoneOf('ev', 'leading'), { release: false });
+    expect(nodeGroup(host, 'ev').classList.contains('mm-node--invalidTarget')).toBe(true);
+    expect(hint().getAttribute('display')).toBe('none');
+    window.dispatchEvent(mouse('mouseup', zoneOf('ev', 'leading')));
+
+    expect(history.current()).toBe(before);
+    expect(announce).toHaveBeenLastCalledWith('Cannot move Argument into its own branch');
+  });
+
+  it('offers only "inside" over the centre, which has no siblings', () => {
+    mountWith();
+
+    dragTo('ev', zoneOf(ROOT_ID, 'leading'));
+
+    expect(history.current().nodes[ROOT_ID].children).toEqual(['arg', 'src', 'ev']);
+    expect(announce).toHaveBeenLastCalledWith("Moved 'Evidence' into 'Essay plan'.");
+  });
+
+  it('does nothing, and costs no undo step, when the node is dropped where it already is', () => {
+    mountWith();
+    const before = history.current();
+
+    dragTo('book', zoneOf('paper', 'leading'));
+
+    expect(history.current()).toBe(before);
+    expect(history.canUndo()).toBe(false);
+    expect(announce).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The quick-add handles.
+ *
+ * Creation itself belongs to the outline pane (ADR 0001): the page hands this pane a `createNode`
+ * that goes through the outline's own Enter and Shift+Enter path, so there is one way to make a
+ * node. What is graded here is that the handles are real buttons on the right node, in the right
+ * place, that they call that one path, and that the editor they open keeps the outline's rules.
+ */
+describe('canvas pane — the quick-add handles', () => {
+  let host;
+  let history;
+  let selection;
+  let announce;
+  let createNode;
+  let pane;
+  let serial;
+
+  const mountWith = (map = makeMap(), options = {}) => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory(map);
+    selection = createSelectionStub();
+    announce = jest.fn();
+    serial = 0;
+    // Stands in for outline-pane's `addNode`, to the same contract: a mark before the creation, the
+    // node selected, and the edit record back so whichever editor is open can discard it blank.
+    createNode = jest.fn((id, { asChild } = {}) => {
+      const mark = history.mark();
+      serial += 1;
+      const fresh = `fresh-${serial}`;
+      const args = asChild
+        ? ['addChild', { parentId: id, node: { id: fresh, text: '' } }]
+        : ['addSibling', { siblingId: id, node: { id: fresh, text: '' } }];
+      history.apply(args[0], args[1], { mark });
+      selection.set(fresh, { source: 'outline' });
+      return { id: fresh, original: '', caret: 0, created: true, from: id, mark };
+    });
+    pane = mountCanvasPane(host, {
+      history,
+      selection,
+      announce,
+      createNode,
+      ...options,
+    });
+  };
+
+  afterEach(() => {
+    pane.destroy();
+    host.remove();
+  });
+
+  const handle = kind => host.querySelector(`button[data-add-for="${kind}"]`);
+  const editorInput = () => host.querySelector('input.mm-canvas__editor');
+  const view = () => {
+    const attribute = pane
+      .getSvgElement()
+      .querySelector('.mm-canvas__viewport')
+      .getAttribute('transform');
+    const [, tx, ty, k] = attribute.match(/translate\(([-\d.]+),([-\d.]+)\) scale\(([-\d.]+)\)/);
+    return { tx: Number(tx), ty: Number(ty), k: Number(k) };
+  };
+  const boxOf = id => {
+    const rect = nodeGroup(host, id).querySelector('rect.mm-node__box');
+    return {
+      x: Number(rect.getAttribute('x')),
+      y: Number(rect.getAttribute('y')),
+      w: Number(rect.getAttribute('width')),
+      h: Number(rect.getAttribute('height')),
+    };
+  };
+
+  it('shows two named buttons on the selected node and none on any other', () => {
+    mountWith();
+    expect(handle('child')).toBeNull();
+
+    selection.set('arg', { source: 'canvas' });
+
+    expect(handle('child').tagName).toBe('BUTTON');
+    expect(handle('child').getAttribute('aria-label')).toBe("Add a child to 'Argument'");
+    expect(handle('sibling').getAttribute('aria-label')).toBe("Add a sibling after 'Argument'");
+    expect(host.querySelectorAll('button[data-add-for]')).toHaveLength(2);
+  });
+
+  it('offers no sibling handle on the centre, which has no siblings', () => {
+    mountWith();
+
+    selection.set(ROOT_ID, { source: 'canvas' });
+
+    expect(handle('child')).not.toBeNull();
+    expect(handle('sibling')).toBeNull();
+  });
+
+  it('sits in the gap beside the node, clear of its text and of its collapse button', () => {
+    mountWith();
+    selection.set('arg', { source: 'canvas' });
+    const { tx, k } = view();
+    const box = boxOf('arg');
+    // The badge is a circle of radius 11 centred on the right edge of the box.
+    const badgeRight = tx + k * (box.x + box.w + 11);
+
+    expect(parseFloat(handle('child').style.left)).toBeGreaterThan(badgeRight);
+  });
+
+  it('goes to the outward side of a branch that runs the other way', () => {
+    mountWith();
+    // 'src' is the second first-level branch, so the map layout puts it on the left.
+    selection.set('src', { source: 'canvas' });
+    const { tx, k } = view();
+    const box = boxOf('src');
+    const button = handle('child');
+    const right = parseFloat(button.style.left) + parseFloat(button.style.width);
+
+    expect(right).toBeLessThan(tx + k * box.x);
+  });
+
+  it('keeps a 24 px target however far the map is zoomed out (SC 2.5.8)', () => {
+    mountWith();
+    selection.set('arg', { source: 'canvas' });
+    press(zoomButton(host, 'Zoom out'));
+    press(zoomButton(host, 'Zoom out'));
+    press(zoomButton(host, 'Zoom out'));
+
+    expect(parseFloat(handle('child').style.width)).toBe(24);
+    expect(parseFloat(handle('child').style.height)).toBe(24);
+  });
+
+  it('backs that size with a floor in the stylesheet, so CSS cannot undercut it', () => {
+    const css = fs.readFileSync(
+      path.join(__dirname, '../../../../src/pages/mind-map/canvas-pane.css'),
+      'utf8'
+    );
+    const at = css.indexOf('.mm-canvas__handle {');
+    const rule = css.slice(at, css.indexOf('}', at));
+
+    expect(rule).toContain('min-inline-size: 24px');
+    expect(rule).toContain('min-block-size: 24px');
+  });
+
+  it('follows the node when the picture is redrawn', () => {
+    mountWith();
+    selection.set('counter', { source: 'canvas' });
+    const button = handle('child');
+    const before = button.style.top;
+
+    history.apply('setText', { id: 'ev', text: 'Evidence from the lecture and the seminar notes' });
+
+    // The same button, moved: the overlay is kept up to date, not rebuilt.
+    expect(handle('child')).toBe(button);
+    expect(button.style.top).not.toBe(before);
+  });
+
+  it('comes after the node’s collapse button in the order Tab meets them', () => {
+    mountWith();
+    selection.set('arg', { source: 'canvas' });
+    const order = [...host.querySelectorAll('.mm-canvas__overlay > *')];
+
+    expect(order.indexOf(host.querySelector('button[data-toggle-for="arg"]'))).toBeLessThan(
+      order.indexOf(handle('child'))
+    );
+    expect(order.indexOf(handle('child'))).toBeLessThan(order.indexOf(handle('sibling')));
+  });
+
+  it('does not take the keyboard when the selection moves', () => {
+    mountWith();
+    const svg = pane.getSvgElement();
+    svg.focus?.();
+    selection.set('arg', { source: 'canvas' });
+
+    expect(document.activeElement).not.toBe(handle('child'));
+  });
+
+  it('makes a child through the outline’s path and opens this pane’s editor on it', () => {
+    mountWith();
+    selection.set('arg', { source: 'canvas' });
+
+    press(handle('child'));
+
+    expect(createNode).toHaveBeenCalledWith('arg', { asChild: true });
+    expect(history.current().nodes.arg.children).toEqual(['ev', 'counter', 'fresh-1']);
+    expect(editorInput()).not.toBeNull();
+    expect(document.activeElement).toBe(editorInput());
+  });
+
+  it('answers the keyboard as well as the pointer (SC 2.1.1)', () => {
+    mountWith();
+    selection.set('arg', { source: 'canvas' });
+
+    activate(handle('sibling'));
+
+    expect(createNode).toHaveBeenCalledWith('arg', { asChild: false });
+    expect(history.current().nodes[ROOT_ID].children).toEqual(['arg', 'fresh-1', 'src']);
+    expect(editorInput()).not.toBeNull();
+  });
+
+  it('throws away a node it made that was never named, with the step that made it', () => {
+    mountWith();
+    selection.set('arg', { source: 'canvas' });
+    press(handle('child'));
+
+    editorInput().dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    );
+
+    expect(history.current().nodes.arg.children).toEqual(['ev', 'counter']);
+    expect(history.canUndo()).toBe(false);
+    expect(announce).toHaveBeenCalledWith('New node discarded');
+    // Back where the student pressed, so the pointer and the keyboard leave in the same place.
+    expect(selection.get()).toBe('arg');
+    expect(document.activeElement).toBe(handle('child'));
+  });
+
+  it('throws it away on the way out of an empty field as well', () => {
+    mountWith();
+    selection.set('arg', { source: 'canvas' });
+    press(handle('child'));
+
+    editorInput().dispatchEvent(new window.FocusEvent('blur'));
+
+    expect(history.current().nodes.arg.children).toEqual(['ev', 'counter']);
+    expect(announce).toHaveBeenCalledWith('New node discarded');
+    // A blur is the student going somewhere; the handle does not reach out and take the keyboard.
+    expect(document.activeElement).not.toBe(handle('child'));
+  });
+
+  // Escape leaves the keyboard nowhere, and putting it back on the handle is the whole point. A
+  // student who left the field by pressing something else has already said where they are going.
+  it('does not pull the keyboard back out of whatever the student left the field for', () => {
+    mountWith();
+    selection.set('arg', { source: 'canvas' });
+    press(handle('child'));
+    const elsewhere = zoomButton(host, 'Fit');
+
+    // A real focus change, which is what raises the blur that settles the empty field.
+    elsewhere.focus();
+
+    expect(editorInput()).toBeNull();
+    expect(history.current().nodes.arg.children).toEqual(['ev', 'counter']);
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it('keeps a name and offers another node when Enter commits it', () => {
+    mountWith();
+    selection.set('arg', { source: 'canvas' });
+    press(handle('child'));
+    const input = editorInput();
+    input.value = 'A quotation';
+    input.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    );
+
+    expect(history.current().nodes['fresh-1'].text).toBe('A quotation');
+    expect(createNode).toHaveBeenLastCalledWith('fresh-1', { asChild: false });
+    expect(editorInput()).not.toBeNull();
+    expect(editorInput().value).toBe('');
+  });
+
+  it('finishes and stays put on Ctrl+Enter', () => {
+    mountWith();
+    selection.set('arg', { source: 'canvas' });
+    press(handle('child'));
+    const input = editorInput();
+    input.value = 'A quotation';
+    input.dispatchEvent(
+      new window.KeyboardEvent('keydown', {
+        key: 'Enter',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+
+    expect(history.current().nodes['fresh-1'].text).toBe('A quotation');
+    expect(createNode).toHaveBeenCalledTimes(1);
+    expect(editorInput()).toBeNull();
+  });
+
+  /**
+   * A node counts as on screen only when its handles are too. A box clear of a sheet whose handles
+   * are under it is a node whose only pointer controls the student cannot reach, and nothing else
+   * on the page would move the view for it.
+   */
+  it('counts the handles as part of the node when a sheet comes over the view', () => {
+    mountWith();
+    selection.set('arg', { source: 'canvas' });
+    pane.zoomTo('arg', false);
+
+    const { tx, k } = view();
+    const box = boxOf('arg');
+    const boxRight = tx + k * (box.x + box.w);
+    const button = handle('child');
+    const handleRight = parseFloat(button.style.left) + parseFloat(button.style.width);
+    // A sheet that clears the box by more than the edge margin, and the handles by less than none.
+    const sheetLeft = boxRight + 26;
+    expect(handleRight).toBeGreaterThan(sheetLeft);
+
+    const before = pane
+      .getSvgElement()
+      .querySelector('.mm-canvas__viewport')
+      .getAttribute('transform');
+    pane.setCovered({ left: sheetLeft, top: 0, width: 900 - sheetLeft, height: 600 });
+
+    expect(
+      pane.getSvgElement().querySelector('.mm-canvas__viewport').getAttribute('transform')
+    ).not.toBe(before);
+    const moved = handle('child');
+    expect(parseFloat(moved.style.left) + parseFloat(moved.style.width)).toBeLessThan(sheetLeft);
+  });
+});
+
+/**
+ * A field the pane has to take away, because the node it belongs to has gone or gone behind a fold.
+ *
+ * The words the student typed are dealt with by the inline editor's own rules; what is graded here
+ * is the keyboard, which Chrome drops on `<body>` when the element holding it is removed. The page
+ * hands in a `rescueFocus` that puts it on the nearest thing the student can act on.
+ */
+describe('canvas pane — where the keyboard goes when the editor is taken away', () => {
+  let host;
+  let history;
+  let rescueFocus;
+  let pane;
+
+  const mountWith = (map = makeMap()) => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory(map);
+    rescueFocus = jest.fn();
+    pane = mountCanvasPane(host, {
+      history,
+      selection: createSelectionStub(),
+      announce: jest.fn(),
+      rescueFocus,
+    });
+  };
+
+  afterEach(() => {
+    pane.destroy();
+    host.remove();
+  });
+
+  const openOn = id => {
+    nodeGroup(host, id).dispatchEvent(mouse('dblclick'));
+    return host.querySelector('input.mm-canvas__editor');
+  };
+
+  it('sends it to the parent of a node that was removed', () => {
+    mountWith();
+    openOn('ev');
+
+    history.apply('removeNode', { id: 'ev' });
+
+    expect(rescueFocus).toHaveBeenCalledWith('arg');
+  });
+
+  it('sends it to the branch that folded over the node, not to the top of the page', () => {
+    mountWith();
+    const input = openOn('ev');
+    input.value = 'Evidence in full';
+
+    history.apply('toggleCollapsed', { id: 'arg' });
+
+    expect(rescueFocus).toHaveBeenCalledWith('arg');
+  });
+
+  it('leaves the keyboard where it is while the node still has a box to sit on', () => {
+    mountWith();
+    const input = openOn('ev');
+
+    history.apply('setText', { id: 'src', text: 'Reading list' });
+
+    expect(rescueFocus).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input);
   });
 });
 

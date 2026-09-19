@@ -104,13 +104,15 @@ jest.mock('../../../../src/pages/mind-map/canvas-pane.js', () => ({
       zoomTo: jest.fn(),
       redraw: jest.fn(),
       setCovered: jest.fn(),
+      ensureVisible: jest.fn(),
       getSvgElement: () => null,
     });
   },
 }));
 
 jest.mock('../../../../src/pages/mind-map/inspector.js', () => ({
-  mountInspector: (host, options) => mockRegistry.mount('inspector', host, options),
+  mountInspector: (host, options) =>
+    mockRegistry.mount('inspector', host, options, { focusMoveTo: jest.fn() }),
 }));
 
 jest.mock('../../../../src/pages/mind-map/file-menu.js', () => ({
@@ -1135,6 +1137,28 @@ describe('the keyboard map', () => {
     expect(history.current().nodes.arg.text).toBe('Argument, reworded');
   });
 
+  // The three drags on this page all have a keyboard alternative in the Details panel (SC 2.5.7),
+  // and a control a student cannot find is a control that is not there.
+  it('takes Alt+M to Move to, bringing the Details panel forward for it', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    activate(el('assist-mm-study'));
+    expect(el('assist-mm-panel-study').hidden).toBe(false);
+
+    const event = pressAndRead(document.body, { key: 'm', altKey: true });
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(el('assist-mm-panel-details').hidden).toBe(false);
+    expect(mockRegistry.handles.inspector.focusMoveTo).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves Alt+M alone in the library, which has no node to move', async () => {
+    await loadPage();
+
+    const event = pressAndRead(document.body, { key: 'm', altKey: true });
+
+    expect(event.defaultPrevented).toBe(false);
+  });
+
   it('still undoes the map when the student is not in a text field', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
     const history = editorHistory();
@@ -1358,6 +1382,47 @@ describe('what the panes are handed', () => {
 
     expect(typeof mockRegistry.options('read').isBlocked).toBe('function');
     expect(mockRegistry.options('read').isBlocked()).toBe(false);
+  });
+
+  // ADR 0001: the outline is the editor, so it owns making a node. The canvas's quick-add handles
+  // are a second way to ask, not a second way to do it.
+  it('sends the canvas’s quick-add handles to the outline’s own creation path', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    mockRegistry.handles.outline.addNode = jest.fn(() => ({ id: 'fresh' }));
+
+    const record = mockRegistry.options('canvas').createNode('arg', { asChild: true });
+
+    expect(mockRegistry.handles.outline.addNode).toHaveBeenCalledWith('arg', { asChild: true });
+    expect(record).toEqual({ id: 'fresh' });
+  });
+
+  it('gives the canvas somewhere to send the keyboard when it takes its editor away', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const row = document.createElement('div');
+    row.setAttribute('role', 'treeitem');
+    row.dataset.id = 'arg';
+    row.tabIndex = -1;
+    el('assist-mm-outline-host').appendChild(row);
+
+    mockRegistry.options('canvas').rescueFocus('arg');
+
+    expect(document.activeElement).toBe(row);
+  });
+
+  it('falls back to the map region when the row to rescue to is not on screen', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    mockRegistry.options('canvas').rescueFocus('arg');
+
+    expect(document.activeElement).toBe(el('assist-mm-main'));
+  });
+
+  it('lets the inspector bring a node it has just moved back into view', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    mockRegistry.options('inspector').reveal('arg');
+
+    expect(mockRegistry.handles.canvas.ensureVisible).toHaveBeenCalledWith('arg');
   });
 });
 

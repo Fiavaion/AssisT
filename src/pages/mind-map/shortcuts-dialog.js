@@ -65,6 +65,10 @@ const SHORTCUT_GROUPS = Object.freeze([
       { key: 'Tab', does: 'Indent: move under the node above' },
       { key: 'Shift+Tab', does: 'Outdent: move out one level' },
       { key: 'Alt+Up and Alt+Down', does: 'Move the node up or down among its siblings' },
+      {
+        key: 'Alt+M',
+        does: 'Move the node somewhere else: pick a new parent and a place among its children',
+      },
       { key: 'Delete', does: 'Delete the node and everything under it' },
       { key: 'Space', does: 'Tick the node done, or untick it' },
     ],

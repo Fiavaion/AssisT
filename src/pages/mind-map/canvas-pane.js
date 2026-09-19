@@ -32,10 +32,17 @@ import { zoom, zoomIdentity } from 'd3-zoom';
 
 import { layoutMap, wrapText } from '../../features/mindMap/core/layout.js';
 import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
-import { nodeCount, subtreeIds } from '../../features/mindMap/core/map-ops.js';
+import { nodeCount, pathTo, subtreeIds } from '../../features/mindMap/core/map-ops.js';
 import { colourResolver } from '../../features/mindMap/core/palette.js';
 import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/event-handlers.js';
 
+import {
+  NEW_NODE_DISCARDED,
+  discardCreatedNode,
+  keptNameSentence,
+  movedSentence,
+  siblingIndex,
+} from './node-edits.js';
 import { centreOn, fitInto, isClearOf, uncoveredRegion } from './view-geometry.js';
 
 import './canvas-pane.css';
@@ -62,6 +69,33 @@ const MIN_FREE = 120;
  *  toggles sit on top of a picture that scales, so their size has a floor the zoom cannot cross. */
 const MIN_TARGET = 24;
 
+/**
+ * The drop zones at each end of a target box: the fraction of its height that means "before this
+ * one" or "after this one" rather than "inside it".
+ *
+ * A fraction, with a floor in screen pixels so the zones are still aimable on a map zoomed out, and
+ * a ceiling so there is always a middle left to drop into.
+ */
+const EDGE_FRACTION = 0.3;
+const EDGE_MIN_PX = 10;
+const EDGE_MAX_FRACTION = 0.35;
+
+/** How far off the target box the insertion mark is drawn: half the gap the layout leaves. */
+const HINT_OFFSET = 7;
+
+/** How far past the end of the insertion line the caret reaches, and how tall it is. */
+const CARET_LENGTH = 10;
+const CARET_HALF = 6;
+
+/**
+ * The quick-add handles. Square, stacked, and sitting in the empty column gap beside the node: the
+ * layout leaves 40 units between columns and the collapse badge has a radius of 11 on the box edge,
+ * so 13 past the edge clears the badge and the buttons clear the text by being outside the box.
+ */
+const HANDLE_SIZE = 22;
+const HANDLE_GAP = 4;
+const HANDLE_INSET = 13;
+
 const MIN_SCALE = 0.2;
 const MAX_SCALE = 3;
 const ZOOM_STEP = 1.3;
@@ -75,6 +109,19 @@ const RESIZE_SETTLE_MS = 120;
 /** jsdom and a pane that has not been laid out yet both report a zero-sized host. */
 const FALLBACK_WIDTH = 900;
 const FALLBACK_HEIGHT = 600;
+
+/**
+ * The two quick-add handles, in the order Tab meets them.
+ *
+ * A glyph and a name rather than a word in the button: there is room for a character beside a node
+ * box and none for a label, so the name is what carries the meaning and the glyph is decoration,
+ * repeated in a tooltip for the student looking at it. `+` is add; `↵` is the key that adds the next
+ * node on an outline row, which is the gesture that handle is the pointer's version of.
+ */
+const HANDLE_KINDS = Object.freeze([
+  { kind: 'child', glyph: '+', name: text => `Add a child to '${text}'` },
+  { kind: 'sibling', glyph: '↵', name: text => `Add a sibling after '${text}'` },
+]);
 
 /** Marker ids must be unique per document, and a page may hold more than one canvas. */
 let paneSerial = 0;
@@ -117,19 +164,69 @@ function nodeAtPoint(nodes, x, y, excludeId) {
 }
 
 /**
+ * Which part of a target box the pointer is over: the place before it, the place after it, or
+ * inside it.
+ *
+ * Leading and trailing are the top and the bottom of the box in both layouts and on both sides of
+ * the map. `stack` in layout.js walks one cursor *down* a column to place sibling subtrees, and the
+ * map layout mirrors its left half in x only (`box.x = rootSize.w - box.x - box.w`), leaving every
+ * y where the right half put it. So a sibling's neighbour is always above or below it, never beside
+ * it, and there is one rule rather than one per side.
+ *
+ * @param {{y: number, h: number}} box - the target's laid-out box.
+ * @param {number} y - the pointer, in layout coordinates.
+ * @param {number} scale - the current zoom, so the floor can be stated in screen pixels.
+ * @param {boolean} isRoot - the centre of the map has no siblings, so it has no edges either.
+ * @returns {'before'|'after'|'into'}
+ */
+function dropZone(box, y, scale, isRoot) {
+  if (isRoot) {
+    return 'into';
+  }
+  const edge = Math.min(
+    box.h * EDGE_MAX_FRACTION,
+    Math.max(box.h * EDGE_FRACTION, EDGE_MIN_PX / scale)
+  );
+  if (y < box.y + edge) {
+    return 'before';
+  }
+  if (y > box.y + box.h - edge) {
+    return 'after';
+  }
+  return 'into';
+}
+
+/**
  * What a drop does, as history steps.
  *
  * A drop onto a shut branch is two operations — move it, then open the branch so the student can
  * see where it went — but it is ONE thing the student did with one gesture, so it has to cost one
  * Ctrl+Z. `applyBatch` records the pair as a single entry; this function is the pair itself.
  *
+ * A drop beside the target needs no second step: the target is on screen, so the parent it shares
+ * with the node is open already.
+ *
  * @param {Object} map
  * @param {string} id - the node being dragged.
  * @param {string} targetId - the node it was dropped on; `canDropOn` has already allowed it.
+ * @param {'before'|'after'|'into'} zone - which part of the target it was dropped on.
  * @returns {Array<{op: string, args: Object}>} steps for `history.applyBatch`.
  */
-function dropSteps(map, id, targetId) {
+function dropSteps(map, id, targetId, zone) {
   const target = map.nodes[targetId];
+  if (zone !== 'into') {
+    const parentId = target.parentId;
+    return [
+      {
+        op: 'moveNode',
+        args: {
+          id,
+          newParentId: parentId,
+          index: siblingIndex(map, { id, parentId, siblingId: targetId, after: zone === 'after' }),
+        },
+      },
+    ];
+  }
   const steps = [
     { op: 'moveNode', args: { id, newParentId: targetId, index: target.children.length } },
   ];
@@ -172,8 +269,13 @@ const hiddenPhrase = count => (count === 1 ? '1 hidden node' : `${count} hidden 
  * @param {(text: string) => void} [options.announce] - writes to the page's live region.
  * @param {() => ('map'|'tree')} [options.getLayoutMode]
  * @param {boolean} [options.reducedMotion] - defaults to the operating system preference.
+ * @param {(id: string, options: {asChild: boolean}) => Object|null} [options.createNode] - the
+ *   outline pane's own `addNode`, which the quick-add handles make nodes through: the outline is
+ *   the editor (ADR 0001), so there is one way to make a node and this is not a second one.
+ * @param {(id: string) => void} [options.rescueFocus] - where the keyboard goes when this pane has
+ *   to take the inline editor away: the page puts it on that node's outline row.
  * @returns {{destroy: () => void, fitToView: () => void, zoomTo: (id: string) => void,
- *   redraw: () => void,
+ *   ensureVisible: (id: string) => void, redraw: () => void,
  *   setCovered: (rect: {left: number, top: number, width: number, height: number}|null) => void,
  *   getSvgElement: () => SVGSVGElement}}
  */
@@ -183,6 +285,8 @@ export function mountCanvasPane(host, options = {}) {
     selection,
     announce = () => {},
     getLayoutMode = () => 'map',
+    createNode = () => null,
+    rescueFocus = () => {},
     reducedMotion = Boolean(
       window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
     ),
@@ -230,7 +334,21 @@ export function mountCanvasPane(host, options = {}) {
   const edgesGroup = svgEl('g', { class: 'mm-canvas__edges' });
   const linksGroup = svgEl('g', { class: 'mm-canvas__links' });
   const nodesGroup = svgEl('g', { class: 'mm-canvas__nodes' });
-  viewport.append(edgesGroup, linksGroup, nodesGroup);
+
+  // Where a dragged node will land between two siblings: a line with a caret at its leading end. It
+  // is a shape rather than a colour (SC 1.4.1), it lives inside the viewport so it follows the pan
+  // and the zoom without any arithmetic of its own, and it is painted over the nodes because the
+  // place it marks is the gap between two of them.
+  const hintGroup = svgEl('g', {
+    class: 'mm-canvas__dropHint',
+    display: 'none',
+    'aria-hidden': 'true',
+  });
+  const hintLine = svgEl('path', { class: 'mm-canvas__dropLine' });
+  const hintCaret = svgEl('path', { class: 'mm-canvas__dropCaret' });
+  hintGroup.append(hintLine, hintCaret);
+
+  viewport.append(edgesGroup, linksGroup, nodesGroup, hintGroup);
   svg.appendChild(viewport);
 
   const overlay = document.createElement('div');
@@ -247,6 +365,12 @@ export function mountCanvasPane(host, options = {}) {
    * it. `toggle` is `{ item, cleanup }` while the node has children to collapse, otherwise null.
    */
   const nodeEntries = new Map();
+  /**
+   * The quick-add handles, which belong to one node at a time: `{ id, buttons: Map<kind, entry> }`,
+   * where each entry is `{ item, cleanup }` as the collapse toggles are. Null when nothing that is
+   * on screen is selected.
+   */
+  let handles = null;
   /** The connector into each node, by that node's id, and the parts of each cross-link by its id. */
   let edgeElements = new Map();
   let linkElements = new Map();
@@ -258,6 +382,8 @@ export function mountCanvasPane(host, options = {}) {
   let resizeTimer = 0;
   let editor = null;
   let destroyed = false;
+  /** The node the keyboard goes to once this render has finished taking the editor away. */
+  let pendingRescue = null;
 
   const viewWidth = () => root.clientWidth || FALLBACK_WIDTH;
   const viewHeight = () => root.clientHeight || FALLBACK_HEIGHT;
@@ -286,20 +412,33 @@ export function mountCanvasPane(host, options = {}) {
   select(svg).call(zoomBehaviour).on('dblclick.zoom', null);
 
   /**
-   * Put an overlay control over the layout box it tracks.
+   * Where an overlay control is drawn now, in the pane's own pixels.
    *
    * The control follows the zoom, but only upwards: a map zoomed out to a fifth would otherwise
    * leave the collapse toggles at four pixels across, which is unusable with a finger and a
    * failure of SC 2.5.8. Below the floor the control is grown about its own centre, so it stays
-   * on the badge it belongs to.
+   * on the badge it belongs to. `ensureVisible` reads the same boxes, so a node is only counted as
+   * on screen when its handles are too.
+   *
+   * @returns {{left: number, top: number, width: number, height: number}}
    */
-  function placeOverlay(item) {
+  function drawnBox(item) {
     const drawnWidth = item.w * transform.k;
     const drawnHeight = item.h * transform.k;
     const width = Math.max(drawnWidth, MIN_TARGET);
     const height = Math.max(drawnHeight, MIN_TARGET);
-    item.element.style.left = `${transform.applyX(item.x) - (width - drawnWidth) / 2}px`;
-    item.element.style.top = `${transform.applyY(item.y) - (height - drawnHeight) / 2}px`;
+    return {
+      left: transform.applyX(item.x) - (width - drawnWidth) / 2,
+      top: transform.applyY(item.y) - (height - drawnHeight) / 2,
+      width,
+      height,
+    };
+  }
+
+  function placeOverlay(item) {
+    const { left, top, width, height } = drawnBox(item);
+    item.element.style.left = `${left}px`;
+    item.element.style.top = `${top}px`;
     item.element.style.width = `${width}px`;
     item.element.style.height = `${height}px`;
   }
@@ -379,19 +518,42 @@ export function mountCanvasPane(host, options = {}) {
     applyTransform(zoomIdentity.translate(move.x, move.y).scale(k), animate);
   }
 
+  /**
+   * Everything a node takes up on screen: its box, and the quick-add handles when it is the node
+   * carrying them. A node whose handles are under a sheet is a node whose controls the student
+   * cannot reach, so the handles count as part of it for "is this on screen".
+   *
+   * @param {string} id
+   * @param {{x: number, y: number, w: number, h: number}} box
+   * @returns {{left: number, top: number, right: number, bottom: number}}
+   */
+  function occupiedBy(id, box) {
+    const region = {
+      left: transform.applyX(box.x),
+      top: transform.applyY(box.y),
+      right: transform.applyX(box.x + box.w),
+      bottom: transform.applyY(box.y + box.h),
+    };
+    if (!handles || handles.id !== id) {
+      return region;
+    }
+    for (const { item } of handles.buttons.values()) {
+      const drawn = drawnBox(item);
+      region.left = Math.min(region.left, drawn.left);
+      region.top = Math.min(region.top, drawn.top);
+      region.right = Math.max(region.right, drawn.left + drawn.width);
+      region.bottom = Math.max(region.bottom, drawn.top + drawn.height);
+    }
+    return region;
+  }
+
   /** Pan only when the node is not already comfortably on screen — an arrow key should not lurch. */
   function ensureVisible(id, animate) {
     const box = boxOf(id);
     if (!box) {
       return;
     }
-    const onScreen = {
-      left: transform.applyX(box.x),
-      top: transform.applyY(box.y),
-      right: transform.applyX(box.x + box.w),
-      bottom: transform.applyY(box.y + box.h),
-    };
-    if (!isClearOf(onScreen, freeRegion(), EDGE_MARGIN)) {
+    if (!isClearOf(occupiedBy(id, box), freeRegion(), EDGE_MARGIN)) {
       zoomTo(id, animate);
     }
   }
@@ -470,17 +632,48 @@ export function mountCanvasPane(host, options = {}) {
   }
 
   /**
+   * Throw away a node a quick-add handle made and the student never named.
+   *
+   * The same rule the outline's own editor keeps, through the same function: the creation is
+   * forgotten rather than reversed, so the first Ctrl+Z after it does not put an empty box back.
+   *
+   * @param {{id: string, from: string, mark: symbol, handle: string}} edit
+   * @param {boolean} byKey - true when a key in this field ended the edit. The keyboard is then
+   *   nowhere (the field it was in has gone), so it goes back to the handle that was pressed and the
+   *   pointer and the keyboard leave the student in the same place. A blur is the student saying
+   *   where they are going, and pulling them back out of it would be this pane taking the keyboard
+   *   off them.
+   */
+  function discardNewNode(edit, byKey) {
+    discardCreatedNode(history, edit);
+    announce(NEW_NODE_DISCARDED);
+    const map = history.current();
+    selection.set(hasNode(map, edit.from) ? edit.from : map.rootId, { source: 'canvas' });
+    const handle = byKey && handles ? handles.buttons.get(edit.handle) : null;
+    if (handle) {
+      handle.item.element.focus();
+    }
+  }
+
+  /**
    * Edit a node's text in place. The input is an HTML `<input>` in the overlay rather than an SVG
    * `<foreignObject>`, because focus into a foreignObject is unreliable across browsers and this
    * has to work the first time, every time.
+   *
+   * @param {string} id
+   * @param {{original: string, created: true, from: string, mark: symbol, handle: string}} [edit] -
+   *   the record of a node a quick-add handle has just made. With one, the field keeps the rules
+   *   the outline's editor keeps for a brand-new node: a blank one is discarded on every way out,
+   *   what is typed is written under the creation's mark, and Enter offers another node after it.
    */
-  function openEditor(id) {
+  function openEditor(id, edit = null) {
     closeEditor();
     const box = boxOf(id);
     const node = history.current().nodes[id];
     if (!box || !node) {
       return;
     }
+    const created = Boolean(edit && edit.created);
 
     const input = document.createElement('input');
     input.type = 'text';
@@ -489,15 +682,12 @@ export function mountCanvasPane(host, options = {}) {
     input.setAttribute('aria-label', 'Node text');
 
     let settled = false;
-    const finish = commit => {
+    const finish = (commit, { andAnother = false, byKey = false } = {}) => {
       if (settled) {
         return;
       }
       const text = input.value;
       closeEditor();
-      if (!commit) {
-        return;
-      }
       // Read again rather than closed over: the editor outlives a re-render, so the node may have
       // been renamed elsewhere while this field was open — or taken off the map, and then there is
       // nothing left to write to and `render` has already said so.
@@ -505,13 +695,35 @@ export function mountCanvasPane(host, options = {}) {
       if (!current) {
         return;
       }
-      // A node with no name is a blank box here and an empty line in every export, so an emptied
-      // field commits nothing: the same rule the outline's editor keeps on every way out of it.
-      if (text.trim() === '' && current.text.trim() !== '') {
-        announce(`A node needs a name. Kept '${current.text}'.`);
+      if (!commit) {
+        if (!created) {
+          // Nothing was written while the field was open, so the node already has the name it had.
+          return;
+        }
+        if (current.text.trim() === '') {
+          discardNewNode(edit, byKey);
+          return;
+        }
+        // A node the student has just named is not thrown away by the key that cancels the naming.
+        announce(`Kept '${current.text}'. Press Delete to remove it.`);
         return;
       }
-      history.apply('setText', { id, text });
+      // A node with no name is a blank box here and an empty line in every export, so an emptied
+      // field commits nothing: the same rule the outline's editor keeps on every way out of it.
+      if (text.trim() === '') {
+        if (created) {
+          discardNewNode(edit, byKey);
+        } else if (current.text.trim() !== '') {
+          announce(keptNameSentence(current.text));
+        }
+        return;
+      }
+      // Under the creation's mark, so the naming belongs to the same edit as the creation and a
+      // later change of mind takes both off the stack together.
+      history.apply('setText', { id, text }, created ? { mark: edit.mark } : {});
+      if (created && andAnother) {
+        addFromHandle(id, 'sibling');
+      }
     };
 
     // An input binds its own events: the shared helper's preventDefault on mousedown would stop the
@@ -523,10 +735,13 @@ export function mountCanvasPane(host, options = {}) {
       event.stopPropagation();
       if (event.key === 'Enter') {
         event.preventDefault();
-        finish(true);
+        // Enter finishes and offers the next node, the way it does on an outline row; Ctrl+Enter
+        // finishes and stays. A node opened by double-click is only being renamed, so there is
+        // nothing for Enter to follow it with.
+        finish(true, { andAnother: !event.ctrlKey && !event.metaKey, byKey: true });
       } else if (event.key === 'Escape') {
         event.preventDefault();
-        finish(false);
+        finish(false, { byKey: true });
       }
     });
     input.addEventListener('blur', () => finish(true));
@@ -534,6 +749,9 @@ export function mountCanvasPane(host, options = {}) {
     editor = {
       id,
       input,
+      // Kept up to date by `render`, so that a node taken off the map still has somewhere to send
+      // the keyboard.
+      parentId: node.parentId,
       item: addOverlay(input, box.x, box.y, box.w, box.h),
       settle: () => {
         settled = true;
@@ -560,26 +778,71 @@ export function mountCanvasPane(host, options = {}) {
     return node ? node.text : id;
   };
 
-  function applyDrop(id, targetId) {
-    const target = history.current().nodes[targetId];
-    const opened = target.collapsed;
+  /**
+   * Carry out a drop, as one undo step, and say what it did in the words every move on this page
+   * uses. A drop that puts a node back where it already was changes nothing: `applyBatch` hands
+   * back the same map, no step is recorded, and there is nothing to announce.
+   *
+   * @param {string} id
+   * @param {string} targetId
+   * @param {'before'|'after'|'into'} zone
+   */
+  function applyDrop(id, targetId, zone) {
+    const before = history.current();
+    const target = before.nodes[targetId];
+    const expanded = zone === 'into' && target.collapsed ? target.text : null;
     const text = textOf(id);
-    history.applyBatch(dropSteps(history.current(), id, targetId), { name: 'moveNode' });
-    announce(
-      opened
-        ? `Moved ${text} into ${target.text} and expanded it`
-        : `Moved ${text} into ${target.text}`
-    );
+    const after = history.applyBatch(dropSteps(before, id, targetId, zone), { name: 'moveNode' });
+    if (after === before) {
+      return;
+    }
+    announce(movedSentence({ text, where: zone, targetText: target.text, expanded }));
   }
 
   /** Everything a drag needs to remember between its start and its end. */
   let dragging = null;
 
-  function markTarget(id, valid) {
+  /**
+   * Show where a drop would land.
+   *
+   * The two cues never appear together, because they say different things: the box outline means
+   * "inside this node", and the insertion line means "between these two". Neither is a colour
+   * change alone (SC 1.4.1) — one is a dashed stroke, the other a line with a caret on it.
+   *
+   * @param {string|null} id - the node under the pointer.
+   * @param {boolean} valid - whether a drop on it is allowed.
+   * @param {'before'|'after'|'into'|null} [zone]
+   * @param {Object|null} [box] - the target's laid-out box, for the line's position.
+   */
+  function markTarget(id, valid, zone = null, box = null) {
+    const inside = valid && zone === 'into';
     for (const [nodeId, { group }] of nodeEntries) {
-      group.classList.toggle('mm-node--dropTarget', valid && nodeId === id);
+      group.classList.toggle('mm-node--dropTarget', inside && nodeId === id);
       group.classList.toggle('mm-node--invalidTarget', !valid && nodeId === id);
     }
+    showInsertion(valid && (zone === 'before' || zone === 'after') ? { zone, box } : null);
+  }
+
+  /**
+   * Draw the insertion mark in the gap the node would go into, or take it away.
+   *
+   * @param {{zone: 'before'|'after', box: Object}|null} where
+   */
+  function showInsertion(where) {
+    if (!where) {
+      hintGroup.setAttribute('display', 'none');
+      return;
+    }
+    const { zone, box } = where;
+    const y = zone === 'before' ? box.y - HINT_OFFSET : box.y + box.h + HINT_OFFSET;
+    const from = box.x - 8;
+    const to = box.x + box.w + 8;
+    hintLine.setAttribute('d', `M ${from} ${y} L ${to} ${y}`);
+    hintCaret.setAttribute(
+      'd',
+      `M ${from} ${y - CARET_HALF} L ${from + CARET_LENGTH} ${y} L ${from} ${y + CARET_HALF} Z`
+    );
+    hintGroup.removeAttribute('display');
   }
 
   const dragBehaviour = drag()
@@ -596,6 +859,7 @@ export function mountCanvasPane(host, options = {}) {
         moved: false,
         targetId: null,
         valid: false,
+        zone: null,
       };
       this.classList.add('mm-node--dragging');
     })
@@ -607,12 +871,16 @@ export function mountCanvasPane(host, options = {}) {
         'transform',
         `translate(${event.x - dragging.startX} ${event.y - dragging.startY})`
       );
+      const map = history.current();
       const targetId = nodeAtPoint(layout.nodes, event.x, event.y, dragging.id);
-      const valid = canDropOn(history.current(), dragging.id, targetId);
+      const valid = canDropOn(map, dragging.id, targetId);
+      const box = valid ? boxOf(targetId) : null;
+      const zone = box ? dropZone(box, event.y, transform.k, targetId === map.rootId) : null;
       dragging.moved = true;
       dragging.targetId = targetId;
       dragging.valid = valid;
-      markTarget(targetId, valid);
+      dragging.zone = zone;
+      markTarget(targetId, valid, zone, box);
     })
     .on('end', function onDragEnd() {
       const drop = dragging;
@@ -628,7 +896,7 @@ export function mountCanvasPane(host, options = {}) {
       markTarget(null, false);
       if (drop.targetId && drop.valid) {
         // The map changed, so the history subscription redraws.
-        applyDrop(drop.id, drop.targetId);
+        applyDrop(drop.id, drop.targetId, drop.zone);
         return;
       }
       if (drop.targetId) {
@@ -804,6 +1072,170 @@ export function mountCanvasPane(host, options = {}) {
     item.y = box.y + box.h / 2 - 11;
   }
 
+  /**
+   * Make a node from the handle the student pressed, and open THIS pane's editor on it.
+   *
+   * The node itself is made by the outline pane (ADR 0001: it is the editor), so the mark, the
+   * opening of a shut branch and the announcement are its. Where the name is typed is this pane's
+   * business: the student is looking at the canvas, so the field opens over the box in front of
+   * them, with the same rules the outline's row editor keeps.
+   *
+   * @param {string} id - the node the handle belongs to.
+   * @param {'child'|'sibling'} kind
+   */
+  function addFromHandle(id, kind) {
+    closeEditor();
+    const record = createNode(id, { asChild: kind === 'child' });
+    if (!record) {
+      return;
+    }
+    openEditor(record.id, { ...record, handle: kind });
+  }
+
+  /** Take the handles off, with their handlers. */
+  function releaseHandles() {
+    if (!handles) {
+      return;
+    }
+    for (const { item, cleanup } of handles.buttons.values()) {
+      cleanup();
+      item.element.remove();
+    }
+    handles = null;
+  }
+
+  /**
+   * Put the handles in the empty column gap beside the node, stacked on its middle.
+   *
+   * Beside rather than below: a row of buttons under the box would reach into the vertical band the
+   * next sibling's subtree owns, and cover the top of a node the student was about to press. The gap
+   * between columns holds nothing at all, and children run into it — to the right on a tree and on
+   * the right-hand half of a map, to the left on the other half — so the handles follow the branch.
+   *
+   * @param {{x: number, y: number, w: number, h: number, side: string}} box
+   */
+  function placeHandles(box) {
+    const rows = [...handles.buttons.values()];
+    const x =
+      box.side === 'left' ? box.x - HANDLE_INSET - HANDLE_SIZE : box.x + box.w + HANDLE_INSET;
+    const stackHeight = rows.length * HANDLE_SIZE + (rows.length - 1) * HANDLE_GAP;
+    const top = box.y + box.h / 2 - stackHeight / 2;
+    rows.forEach(({ item }, at) => {
+      item.x = x;
+      item.y = top + at * (HANDLE_SIZE + HANDLE_GAP);
+    });
+  }
+
+  /**
+   * Keep the quick-add handles on the selected node, and nowhere else.
+   *
+   * One node's worth at a time, because every extra pair is two more stops between a student and
+   * their map. The buttons are kept for as long as the same node is selected, so a keyboard student
+   * who presses one is still standing on it afterwards; nothing here moves the focus, because a
+   * selection changing is not the student asking to go anywhere.
+   */
+  function syncHandles() {
+    const map = history.current();
+    const id = selection.get();
+    const box = id ? boxOf(id) : null;
+    const node = box ? map.nodes[id] : null;
+    if (!node) {
+      releaseHandles();
+      return;
+    }
+
+    if (!handles || handles.id !== id) {
+      releaseHandles();
+      handles = { id, buttons: new Map() };
+      for (const spec of HANDLE_KINDS) {
+        // The centre has no siblings (ADR 0001: one root), so that handle has nothing to do there.
+        if (spec.kind === 'sibling' && id === map.rootId) {
+          continue;
+        }
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'mm-canvas__handle';
+        button.dataset.addFor = spec.kind;
+        const mark = document.createElement('span');
+        mark.setAttribute('aria-hidden', 'true');
+        mark.textContent = spec.glyph;
+        button.appendChild(mark);
+        handles.buttons.set(spec.kind, {
+          item: { element: button, x: 0, y: 0, w: HANDLE_SIZE, h: HANDLE_SIZE },
+          cleanup: attachAccessibleHandler(
+            button,
+            `Mind map add ${spec.kind} ${id}`,
+            () => addFromHandle(id, spec.kind),
+            { enableVisualFeedback: false }
+          ),
+        });
+      }
+    }
+
+    // The name carries the node's text, which the student may be renaming while these sit there.
+    for (const spec of HANDLE_KINDS) {
+      const entry = handles.buttons.get(spec.kind);
+      if (entry) {
+        entry.item.element.setAttribute('aria-label', spec.name(node.text));
+        // A glyph says nothing to a student looking at it; the tooltip is what says it in words.
+        entry.item.element.title = spec.name(node.text);
+      }
+    }
+    placeHandles(box);
+  }
+
+  /**
+   * Put the overlay's controls in the order Tab meets them, and each over the box it belongs to.
+   *
+   * Node order is layout order, and a node's own controls go together: its collapse toggle, then its
+   * quick-add handles. The inline editor goes last, where `addOverlay` put it, so the buttons keep
+   * their order and the input is the child least often out of place.
+   */
+  function layOutOverlay() {
+    overlayItems = [];
+    for (const box of layout.nodes) {
+      const entry = nodeEntries.get(box.id);
+      if (entry.toggle) {
+        overlayItems.push(entry.toggle.item);
+      }
+      if (handles && handles.id === box.id) {
+        for (const { item } of handles.buttons.values()) {
+          overlayItems.push(item);
+        }
+      }
+    }
+
+    // The inline editor stays open across a re-render, over the box its node has moved to. `render`
+    // has already closed it if its node no longer has a box, so there is one here.
+    if (editor) {
+      const box = boxOf(editor.id);
+      Object.assign(editor.item, { x: box.x, y: box.y, w: box.w, h: box.h });
+      overlayItems.push(editor.item);
+    }
+
+    // A control appearing or going takes the input out of order, and an element moved inside its
+    // parent leaves the document for an instant and drops the keyboard with the caret. The student
+    // is mid-word: put both back exactly where they were.
+    const typing =
+      editor && document.activeElement === editor.input
+        ? {
+            start: editor.input.selectionStart,
+            end: editor.input.selectionEnd,
+            direction: editor.input.selectionDirection,
+          }
+        : null;
+    arrange(
+      overlay,
+      overlayItems.map(item => item.element)
+    );
+    if (typing && editor && document.activeElement !== editor.input) {
+      editor.input.focus();
+      editor.input.setSelectionRange(typing.start, typing.end, typing.direction);
+    }
+
+    positionOverlay();
+  }
+
   /** Make what a node needs for as long as it is on screen: its group and the handlers on it. */
   function createEntry(id) {
     const group = svgEl('g', { class: 'mm-node' });
@@ -840,6 +1272,29 @@ export function mountCanvasPane(host, options = {}) {
     return entry;
   }
 
+  /** The closest ancestor folded over a node — the thing to press to see the node again. */
+  const nearestFolded = (map, id) =>
+    pathTo(map, id)
+      .slice(0, -1)
+      .reverse()
+      .find(ancestorId => map.nodes[ancestorId].collapsed) || map.rootId;
+
+  /**
+   * Send the keyboard somewhere it can act, once this render has finished.
+   *
+   * Chrome drops the focus on `<body>` when the element holding it is removed, which is the top of
+   * the page with the student's place lost. The page decides where it goes instead — the node's
+   * outline row, or the map region — and it is done after the picture is up to date, so the move
+   * cannot land on a row that is about to be rebuilt.
+   */
+  function flushRescue() {
+    const id = pendingRescue;
+    pendingRescue = null;
+    if (id) {
+      rescueFocus(id);
+    }
+  }
+
   function removeEntry(id) {
     const entry = nodeEntries.get(id);
     for (const cleanup of entry.cleanups) {
@@ -864,7 +1319,6 @@ export function mountCanvasPane(host, options = {}) {
       }
     }
 
-    overlayItems = [];
     for (const box of layout.nodes) {
       const node = map.nodes[box.id];
       const entry = nodeEntries.get(box.id) || createEntry(box.id);
@@ -882,49 +1336,17 @@ export function mountCanvasPane(host, options = {}) {
         syncToggle(entry, node, box, hidden);
         entry.drawnFrom = drawnFrom;
       }
-      if (entry.toggle) {
-        overlayItems.push(entry.toggle.item);
-      }
     }
 
     // Layout order is paint order, which is what decides the node a drop lands on; the overlay's
-    // order is the order Tab meets the collapse buttons in.
+    // order is the order Tab meets its buttons in.
     arrange(
       nodesGroup,
       layout.nodes.map(box => nodeEntries.get(box.id).group)
     );
 
-    // The inline editor stays open across a re-render, over the box its node has moved to. It goes
-    // last, where `addOverlay` put it, so the collapse buttons keep the order Tab meets them in and
-    // the input is the child least often out of place. `render` has already closed it if its node
-    // no longer has a box, so there is one here.
-    if (editor) {
-      const box = boxOf(editor.id);
-      Object.assign(editor.item, { x: box.x, y: box.y, w: box.w, h: box.h });
-      overlayItems.push(editor.item);
-    }
-
-    // A collapse button appearing or going takes the input out of order, and an element moved
-    // inside its parent leaves the document for an instant and drops the keyboard with the caret.
-    // The student is mid-word: put both back exactly where they were.
-    const typing =
-      editor && document.activeElement === editor.input
-        ? {
-            start: editor.input.selectionStart,
-            end: editor.input.selectionEnd,
-            direction: editor.input.selectionDirection,
-          }
-        : null;
-    arrange(
-      overlay,
-      overlayItems.map(item => item.element)
-    );
-    if (typing && editor && document.activeElement !== editor.input) {
-      editor.input.focus();
-      editor.input.setSelectionRange(typing.start, typing.end, typing.direction);
-    }
-
-    positionOverlay();
+    syncHandles();
+    layOutOverlay();
     applySelection();
   }
 
@@ -992,6 +1414,11 @@ export function mountCanvasPane(host, options = {}) {
     const mode = getLayoutMode() === 'tree' ? 'tree' : 'map';
     layout = layoutMap(map, { mode });
 
+    // Read while the node is still there, so that when it goes there is a parent to fall back to.
+    if (editor && hasNode(map, editor.id)) {
+      editor.parentId = map.nodes[editor.id].parentId;
+    }
+
     // The inline editor sits over a box that is about to move, and it stays open across the move:
     // the same input element, the typed name, the caret and the keyboard all kept, and `syncNodes`
     // puts it over the node's new box. A re-render is somebody else's change arriving — an AI
@@ -1000,6 +1427,12 @@ export function mountCanvasPane(host, options = {}) {
     // rebuilt. The two things that cannot be kept are a node that has gone and a node that has just
     // gone behind a collapse, because neither has a box to sit on.
     if (editor && !hasNode(map, editor.id)) {
+      const { input, parentId } = editor;
+      // The field is going, so the keyboard has to go somewhere: the parent the node hung from is
+      // the nearest thing left that the student can act on.
+      if (document.activeElement === input) {
+        pendingRescue = hasNode(map, parentId) ? parentId : map.rootId;
+      }
       closeEditor();
       announce('The node you were naming was removed.');
     } else if (editor && !boxOf(editor.id)) {
@@ -1008,6 +1441,11 @@ export function mountCanvasPane(host, options = {}) {
       // emptied field still commits nothing, which is the rule every editor on this page keeps.
       const { id, input } = editor;
       const typed = input.value;
+      // The branch that swallowed the node is what the student presses to see it again, so that is
+      // where the keyboard goes.
+      if (document.activeElement === input) {
+        pendingRescue = nearestFolded(map, id);
+      }
       closeEditor();
       if (typed.trim() === '') {
         announce('The node you were naming is hidden now.');
@@ -1034,6 +1472,7 @@ export function mountCanvasPane(host, options = {}) {
     syncEdges(colourFor);
     syncLinks(map);
     syncNodes(map, colourFor);
+    flushRescue();
   }
 
   /**
@@ -1081,13 +1520,6 @@ export function mountCanvasPane(host, options = {}) {
   });
 
   const unsubscribeHistory = history.subscribe(render);
-  const unsubscribeSelection = selection.subscribe((id, meta) => {
-    applySelection();
-    // A click on the canvas is already in view; only a selection made elsewhere needs a pan.
-    if (id && (!meta || meta.source !== 'canvas')) {
-      ensureVisible(id, true);
-    }
-  });
 
   /**
    * Keep the view honest when the canvas changes size.
@@ -1119,6 +1551,18 @@ export function mountCanvasPane(host, options = {}) {
   fitToView(false);
   showZoomLevel();
 
+  // Subscribed after the first render, so the handles and the overlay order are always restated
+  // against a layout that exists.
+  const unsubscribeSelection = selection.subscribe((id, meta) => {
+    applySelection();
+    syncHandles();
+    layOutOverlay();
+    // A click on the canvas is already in view; only a selection made elsewhere needs a pan.
+    if (id && (!meta || meta.source !== 'canvas')) {
+      ensureVisible(id, true);
+    }
+  });
+
   return {
     destroy() {
       destroyed = true;
@@ -1129,6 +1573,7 @@ export function mountCanvasPane(host, options = {}) {
       }
       unsubscribeHistory();
       unsubscribeSelection();
+      releaseHandles();
       for (const id of [...nodeEntries.keys()]) {
         removeEntry(id);
       }
@@ -1140,6 +1585,15 @@ export function mountCanvasPane(host, options = {}) {
     },
     fitToView,
     zoomTo,
+
+    /**
+     * Bring a node into view if it is not comfortably on screen already. The page's handle for
+     * "the student has just moved this node from the Details panel, keep it where they can see it".
+     *
+     * @param {string} id
+     */
+    ensureVisible: id => ensureVisible(id, true),
+
     /**
      * Bring the picture up to date with something the history does not carry. The layout mode is
      * a preference, not part of the map, so changing it is a change no subscription reports.

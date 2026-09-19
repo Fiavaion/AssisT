@@ -25,6 +25,8 @@ import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
 import { colourResolver } from '../../features/mindMap/core/palette.js';
 import { subtreeIds, visibleOrder } from '../../features/mindMap/core/map-ops.js';
 
+import { NEW_NODE_DISCARDED, discardCreatedNode, keptNameSentence } from './node-edits.js';
+
 /** @param {number} count @returns {string} "1 child" / "2 children" */
 const childWord = count => (count === 1 ? '1 child' : `${count} children`);
 
@@ -308,10 +310,10 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     }
     if (edit.created) {
       history.apply('removeNode', { id: edit.id });
-      announce('New node discarded');
+      announce(NEW_NODE_DISCARDED);
     } else if (edit.original.trim() !== '') {
       history.apply('setText', { id: edit.id, text: edit.original });
-      announce(`A node needs a name. Kept '${edit.original}'.`);
+      announce(keptNameSentence(edit.original));
     }
   }
 
@@ -394,9 +396,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
 
     suppressRender = true;
     try {
-      if (!history.rewindTo(mark, { name: 'discardNew' })) {
-        history.apply('removeNode', { id });
-      }
+      discardCreatedNode(history, { id, mark });
     } finally {
       suppressRender = false;
     }
@@ -417,7 +417,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
    * @param {string} [discarded] - what to say if a new node is thrown away.
    * @returns {boolean} true when what was typed was kept.
    */
-  function leaveEdit(discarded = 'New node discarded') {
+  function leaveEdit(discarded = NEW_NODE_DISCARDED) {
     if (isBlank(editing.id)) {
       if (editing.created) {
         discardNew(discarded);
@@ -428,7 +428,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       if (editing.original.trim() !== '') {
         const { original } = editing;
         revertEdit();
-        announce(`A node needs a name. Kept '${original}'.`);
+        announce(keptNameSentence(original));
         return false;
       }
     }
@@ -510,25 +510,47 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     }
   }
 
-  /** @param {string} id */
-  function newSibling(id) {
+  /**
+   * The record an edit of a brand-new node runs under, and the one this pane's own editor opens on.
+   *
+   * `own` is false when the node was asked for from somewhere else — the canvas's quick-add
+   * handles — because the student is looking at the canvas and that is where the name is typed.
+   * The record goes back to them either way, so whichever editor is on screen can throw away a
+   * blank node with the step that made it.
+   *
+   * @param {string} id - the new node's id.
+   * @param {string} from - the row the student asked from.
+   * @param {symbol} mark - the history as it stood before the node existed.
+   * @param {boolean} own - whether this pane opens its own editor on it.
+   * @returns {{id: string, original: string, caret: number, created: true, from: string,
+   *   mark: symbol}}
+   */
+  function beginNew(id, from, mark, own) {
+    const record = { id, original: '', caret: 0, created: true, from, mark };
+    focusedId = id;
+    if (own) {
+      editing = record;
+    }
+    return record;
+  }
+
+  /** @param {string} id @param {{own?: boolean}} [options] */
+  function newSibling(id, { own = true } = {}) {
     // The centre has no siblings (ADR 0001: one root), so Enter on it adds inside it — and
     // `newChild` is what opens a shut branch first, so that the new node has a row to be named in.
     if (id === history.current().rootId) {
-      newChild(id);
-      return;
+      return newChild(id, { own });
     }
     const mark = history.mark();
-    const id_ = makeId();
-    focusedId = id_;
-    editing = { id: id_, original: '', caret: 0, created: true, from: id, mark };
-    history.apply('addSibling', { siblingId: id, node: { id: id_, text: '' } }, { mark });
-    selectFocused(id_);
+    const record = beginNew(makeId(), id, mark, own);
+    history.apply('addSibling', { siblingId: id, node: { id: record.id, text: '' } }, { mark });
+    selectFocused(record.id);
     announce('New node. Type to name it.');
+    return record;
   }
 
-  /** @param {string} id */
-  function newChild(id) {
+  /** @param {string} id @param {{own?: boolean}} [options] */
+  function newChild(id, { own = true } = {}) {
     const parent = nodeAt(history.current(), id);
     // Taken before the branch is opened, and carried by both steps: opening the branch is part of
     // the edit, so a discarded child leaves its parent shut, as it was found.
@@ -536,12 +558,11 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     if (parent.collapsed) {
       history.apply('toggleCollapsed', { id }, { mark });
     }
-    const id_ = makeId();
-    focusedId = id_;
-    editing = { id: id_, original: '', caret: 0, created: true, from: id, mark };
-    history.apply('addChild', { parentId: id, node: { id: id_, text: '' } }, { mark });
-    selectFocused(id_);
+    const record = beginNew(makeId(), id, mark, own);
+    history.apply('addChild', { parentId: id, node: { id: record.id, text: '' } }, { mark });
+    selectFocused(record.id);
     announce(`New node inside '${parent.text}'. Type to name it.`);
+    return record;
   }
 
   /** @param {string} id */
@@ -849,6 +870,27 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
   render();
 
   return {
+    /**
+     * Make a node the way Enter and Shift+Enter do, for a control outside this pane.
+     *
+     * The canvas's quick-add handles come through here rather than reaching for the ops
+     * themselves, so there is one way to make a node: the mark is taken before the creation, a shut
+     * branch opens as part of the same edit, and the node is selected. This pane does not open its
+     * own editor for it — the student pressed something on the canvas, so the canvas opens one over
+     * the box they are looking at, on the record that comes back.
+     *
+     * @param {string} id - the node the student asked from.
+     * @param {{asChild?: boolean}} [options] - a child of it, or the next sibling after it.
+     * @returns {{id: string, original: string, caret: number, created: true, from: string,
+     *   mark: symbol}|null} the edit record, or null when `id` names no node on the map.
+     */
+    addNode(id, { asChild = false } = {}) {
+      if (!nodeAt(history.current(), id)) {
+        return null;
+      }
+      return asChild ? newChild(id, { own: false }) : newSibling(id, { own: false });
+    },
+
     /** Remove the pane and every listener it added. */
     destroy() {
       unsubscribeHistory();

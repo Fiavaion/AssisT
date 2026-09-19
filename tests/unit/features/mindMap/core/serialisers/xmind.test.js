@@ -86,10 +86,19 @@ describe('fromXMind — current content.json', () => {
     expect(validateMap(map)).toEqual([]);
   });
 
+  // The count is what the import sentence needs: "the first of 3 sheets". The sheet's own name was
+  // returned beside it and nothing ever read it — the sentence names the map, whose title is that
+  // same name — so the result holds the count and the map, and nothing a caller has to ignore.
+  it('hands back the map and the sheet count, and nothing else', () => {
+    expect(Object.keys(read({ contentJson: CURRENT_CONTENT_JSON })).sort()).toEqual([
+      'map',
+      'sheetCount',
+    ]);
+  });
+
   it('reports how many sheets the file holds and which one was imported', () => {
     const result = read({ contentJson: CURRENT_CONTENT_JSON });
     expect(result.sheetCount).toBe(2);
-    expect(result.sheetTitle).toBe('Essay plan');
     expect(result.map.title).toBe('Essay plan');
     expect(textOf(result.map, 'Reading')).toBeUndefined();
   });
@@ -217,7 +226,6 @@ describe('fromXMind — current content.json', () => {
   it('names an untitled sheet and an untitled topic without leaving undefined in the map', () => {
     const json = JSON.stringify([{ id: 's', rootTopic: { id: 'r', children: {} } }]);
     const result = read({ contentJson: json, contentXml: '' }, { title: 'Imported map' });
-    expect(result.sheetTitle).toBe('Imported map');
     expect(result.map.title).toBe('Imported map');
     expect(result.map.nodes[result.map.rootId].text).toBe('Imported map');
   });
@@ -238,10 +246,10 @@ describe('fromXMind — legacy content.xml', () => {
     expect(validateMap(map)).toEqual([]);
   });
 
-  it('reports the sheet count and the first sheet title, not a topic title', () => {
+  it('reports the sheet count and names the map after the first sheet, not after a topic', () => {
     const result = read({ contentXml: LEGACY_CONTENT_XML });
     expect(result.sheetCount).toBe(2);
-    expect(result.sheetTitle).toBe('Essay plan');
+    expect(result.map.title).toBe('Essay plan');
   });
 
   it('carries the relationship across', () => {
@@ -297,7 +305,7 @@ describe('fromXMind — legacy content.xml', () => {
       '<xm:notes><xm:plain>a note</xm:plain></xm:notes></xm:topic>' +
       '</xm:topics></xm:children></xm:topic><xm:title>Sheet</xm:title></xm:sheet></xm:xmap-content>';
     const result = read({ contentXml: xml });
-    expect(result.sheetTitle).toBe('Sheet');
+    expect(result.map.title).toBe('Sheet');
     expect(outline(result.map)).toEqual([
       row(0, 'Root'),
       row(1, 'One', { notes: 'a note', url: 'https://example.org/a' }),
@@ -332,12 +340,12 @@ describe('fromXMind — choosing a source', () => {
 
   it('falls back to content.xml when content.json will not parse', () => {
     const result = read({ contentJson: '[{"id": ', contentXml: LEGACY_CONTENT_XML });
-    expect(result.sheetTitle).toBe('Essay plan');
+    expect(result.map.title).toBe('Essay plan');
   });
 
   it('falls back to content.xml when content.json holds no sheets', () => {
     const result = read({ contentJson: '[]', contentXml: LEGACY_CONTENT_XML });
-    expect(result.sheetTitle).toBe('Essay plan');
+    expect(result.map.title).toBe('Essay plan');
   });
 });
 
@@ -498,7 +506,7 @@ describe('fromXMind — from a real archive', () => {
     expect(archive.names).toContain('attachments/lecture.bin');
     expect(archive.has('attachments/lecture.bin')).toBe(false);
     expect(result.sheetCount).toBe(2);
-    expect(result.sheetTitle).toBe('Essay plan');
+    expect(result.map.title).toBe('Essay plan');
     expect(outline(result.map)).toEqual(EXPECTED_OUTLINE);
   });
 });

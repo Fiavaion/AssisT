@@ -1118,6 +1118,69 @@ describe('selection', () => {
   });
 });
 
+/**
+ * Node creation asked for from outside this pane.
+ *
+ * The canvas's quick-add handles make nodes through here rather than reaching for the ops
+ * themselves, so a node made with a pointer on the picture and a node made with Enter on a row are
+ * the same node made the same way: one mark before the creation, a shut branch opened as part of it,
+ * and the record that lets whichever editor is on screen throw away a blank one.
+ */
+describe('a node asked for by another pane', () => {
+  it('adds a child, selects it and hands back the record, without opening its own editor', () => {
+    mount();
+
+    const record = pane.addNode('arg', { asChild: true });
+
+    expect(rows()).toContain('new-1');
+    expect(history.current().nodes.arg.children).toEqual(['point', 'evidence', 'new-1']);
+    expect(selection.get()).toBe('new-1');
+    expect(record).toMatchObject({ id: 'new-1', created: true, from: 'arg' });
+    expect(typeof record.mark).toBe('symbol');
+    // The student is looking at the canvas, so the canvas is where the name is typed.
+    expect(editor()).toBeNull();
+    expect(announce).toHaveBeenCalledWith("New node inside 'Argument one'. Type to name it.");
+  });
+
+  it('adds a sibling below the node it was asked from', () => {
+    mount();
+
+    const record = pane.addNode('point', { asChild: false });
+
+    expect(history.current().nodes.arg.children).toEqual(['point', 'new-1', 'evidence']);
+    expect(record.from).toBe('point');
+    expect(announce).toHaveBeenCalledWith('New node. Type to name it.');
+  });
+
+  it('adds inside the centre, which has no siblings', () => {
+    mount();
+
+    pane.addNode('root', { asChild: false });
+
+    expect(history.current().nodes.root.children).toEqual(['intro', 'arg', 'conc', 'new-1']);
+  });
+
+  it('opens a shut branch so the new child is on screen, under the one mark', () => {
+    mount();
+    history.apply('toggleCollapsed', { id: 'arg' });
+
+    const record = pane.addNode('arg', { asChild: true });
+
+    expect(history.current().nodes.arg.collapsed).toBe(false);
+    expect(rows()).toContain('new-1');
+    // The mark covers the opening as well as the creation, so a discard leaves the branch shut.
+    expect(history.rewindTo(record.mark)).toBe(true);
+    expect(history.current().nodes.arg.collapsed).toBe(true);
+  });
+
+  it('answers with nothing when the node it was asked from has gone', () => {
+    mount();
+
+    expect(pane.addNode('constructor', { asChild: true })).toBeNull();
+    expect(rows()).toEqual(['root', 'intro', 'arg', 'point', 'evidence', 'conc']);
+  });
+});
+
 describe('destroy', () => {
   it('empties the host and stops listening to the history', () => {
     mount();

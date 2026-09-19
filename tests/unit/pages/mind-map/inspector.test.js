@@ -14,7 +14,14 @@ jest.mock('../../../../src/features/citations/citation-rpc.js', () => ({
 
 import { mountInspector } from '../../../../src/pages/mind-map/inspector.js';
 import { CitationStorageRPC } from '../../../../src/features/citations/citation-rpc.js';
-import { activate, createSelectionStub, makeHistory, makeMap } from './pane-fixtures.js';
+import {
+  ROOT_ID,
+  activate,
+  createSelectionStub,
+  makeHistory,
+  makeMap,
+  press,
+} from './pane-fixtures.js';
 
 /** Two citations shaped the way the library stores them. */
 const LIBRARY = [
@@ -220,7 +227,7 @@ describe('inspector', () => {
     beforeEach(() => selection.set('arg', { source: 'outline' }));
 
     it('offers Inherit plus every named colour, each with a name beside the swatch', () => {
-      const group = control('fieldset.mm-inspector__group');
+      const group = control('fieldset.mm-inspector__colours-group');
       expect(group.querySelector('legend').textContent).toBe('Branch colour');
       const names = [...group.querySelectorAll('.mm-inspector__colour')].map(l => l.textContent);
       expect(names[0]).toBe('Inherit');
@@ -489,6 +496,227 @@ describe('inspector', () => {
       selection.set('arg', { source: 'outline' });
 
       expect(control('.mm-inspector__link span').textContent).toBe('(untitled) — see also');
+    });
+  });
+
+  /**
+   * "Move to…" is the single-pointer and keyboard alternative to both canvas drags (SC 2.5.7), so
+   * every assertion here is made without a drag: a filter, two selects and a button.
+   */
+  describe('move to', () => {
+    const filter = () => labelled('Find a parent');
+    const parent = () => labelled('New parent');
+    const place = () => labelled('Place it');
+    const moveButton = () => control('.mm-inspector__moveButton');
+    const why = () => control('.mm-inspector__why');
+    const optionValues = select => [...select.options].map(option => option.value);
+    const optionLabels = select => [...select.options].map(option => option.textContent);
+
+    it('lists every node except the selected one and its own subtree', () => {
+      selection.set('arg', { source: 'outline' });
+
+      expect(optionValues(parent())).toEqual([ROOT_ID, 'src']);
+    });
+
+    it('names each candidate by its path, so two nodes called the same can be told apart', () => {
+      selection.set('src', { source: 'outline' });
+
+      expect(optionLabels(parent())).toEqual([
+        'Essay plan',
+        'Argument (under Essay plan)',
+        'Evidence (under Argument, Essay plan)',
+        'Counterpoint (under Argument, Essay plan)',
+      ]);
+    });
+
+    it('narrows the list as the student types, and says how many are left', () => {
+      selection.set('src', { source: 'outline' });
+
+      typeInto(filter(), 'evid');
+
+      expect(optionValues(parent())).toEqual(['ev']);
+      settle();
+      expect(announce).toHaveBeenCalledWith('1 place matches "evid".');
+    });
+
+    it('says so when nothing matches, rather than offering an empty list in silence', () => {
+      selection.set('src', { source: 'outline' });
+
+      typeInto(filter(), 'bibliography');
+      settle();
+
+      expect(optionValues(parent())).toEqual([]);
+      expect(announce).toHaveBeenCalledWith('No place matches "bibliography".');
+    });
+
+    it('starts on the node’s own parent, so the control also reorders siblings', () => {
+      selection.set('ev', { source: 'outline' });
+
+      expect(parent().value).toBe('arg');
+      // Last, because that is where a drag into a node puts it, and the two must agree.
+      expect(place().value).toBe('last');
+      expect(optionValues(place())).toEqual(['first', 'last', 'before:counter', 'after:counter']);
+      expect(optionLabels(place())).toEqual(['First', 'Last', 'Counterpoint', 'Counterpoint']);
+    });
+
+    it('groups the named siblings under Before and After', () => {
+      selection.set('ev', { source: 'outline' });
+      const groups = [...place().querySelectorAll('optgroup')].map(group => group.label);
+
+      expect(groups).toEqual(['Before', 'After']);
+    });
+
+    it('relists the places when a different parent is chosen', () => {
+      selection.set('ev', { source: 'outline' });
+
+      parent().value = ROOT_ID;
+      parent().dispatchEvent(new window.Event('change', { bubbles: true }));
+
+      expect(optionValues(place())).toEqual([
+        'first',
+        'last',
+        'before:arg',
+        'before:src',
+        'after:arg',
+        'after:src',
+      ]);
+    });
+
+    it('moves the node under a new parent in one undo step, and says so', () => {
+      selection.set('ev', { source: 'outline' });
+      parent().value = 'src';
+      parent().dispatchEvent(new window.Event('change', { bubbles: true }));
+      place().value = 'last';
+
+      activate(moveButton());
+
+      expect(history.current().nodes.src.children).toEqual(['ev']);
+      expect(history.current().nodes.arg.children).toEqual(['counter']);
+      expect(announce).toHaveBeenCalledWith("Moved 'Evidence' into 'Sources'.");
+      history.undo();
+      expect(history.current().nodes.arg.children).toEqual(['ev', 'counter']);
+      expect(history.canUndo()).toBe(false);
+    });
+
+    it('puts it before a named sibling', () => {
+      selection.set('counter', { source: 'outline' });
+      place().value = 'before:ev';
+
+      activate(moveButton());
+
+      expect(history.current().nodes.arg.children).toEqual(['counter', 'ev']);
+      expect(announce).toHaveBeenCalledWith("Moved 'Counterpoint' before 'Evidence'.");
+    });
+
+    it('puts it after a named sibling', () => {
+      selection.set('ev', { source: 'outline' });
+      place().value = 'after:counter';
+
+      activate(moveButton());
+
+      expect(history.current().nodes.arg.children).toEqual(['counter', 'ev']);
+      expect(announce).toHaveBeenCalledWith("Moved 'Evidence' after 'Counterpoint'.");
+    });
+
+    it('puts it first among its new siblings', () => {
+      selection.set('ev', { source: 'outline' });
+      parent().value = ROOT_ID;
+      parent().dispatchEvent(new window.Event('change', { bubbles: true }));
+      place().value = 'first';
+
+      activate(moveButton());
+
+      expect(history.current().nodes[ROOT_ID].children).toEqual(['ev', 'arg', 'src']);
+    });
+
+    it('opens a shut branch it moves a node into, as one step', () => {
+      history.apply('toggleCollapsed', { id: 'src' });
+      selection.set('ev', { source: 'outline' });
+      parent().value = 'src';
+      parent().dispatchEvent(new window.Event('change', { bubbles: true }));
+      place().value = 'last';
+
+      activate(moveButton());
+
+      expect(history.current().nodes.src.collapsed).toBe(false);
+      expect(announce).toHaveBeenCalledWith("Moved 'Evidence' into 'Sources' and expanded it.");
+      history.undo();
+      expect(history.current().nodes.src.collapsed).toBe(true);
+      expect(history.current().nodes.arg.children).toEqual(['ev', 'counter']);
+    });
+
+    it('keeps the node selected, brings it into view and puts the keyboard on the button', () => {
+      const reveal = jest.fn();
+      inspector.destroy();
+      host.replaceChildren();
+      inspector = mountInspector(host, { history, selection, announce, reveal });
+      selection.set('ev', { source: 'outline' });
+      place().value = 'after:counter';
+
+      press(moveButton());
+
+      expect(selection.get()).toBe('ev');
+      expect(reveal).toHaveBeenCalledWith('ev');
+      expect(document.activeElement).toBe(moveButton());
+    });
+
+    it('says the node is already there rather than cutting a step that changes nothing', () => {
+      selection.set('ev', { source: 'outline' });
+      place().value = 'first';
+      const before = history.current();
+
+      activate(moveButton());
+
+      expect(history.current()).toBe(before);
+      expect(announce).toHaveBeenCalledWith("'Evidence' is already there.");
+    });
+
+    it('refuses the centre in words, and stays reachable so the words can be read', () => {
+      selection.set(ROOT_ID, { source: 'outline' });
+
+      expect(moveButton().getAttribute('aria-disabled')).toBe('true');
+      expect(moveButton().hasAttribute('disabled')).toBe(false);
+      expect(moveButton().getAttribute('aria-describedby')).toBe(why().id);
+      expect(why().textContent).toBe(
+        'The centre of the map cannot be moved. Move one of its branches instead.'
+      );
+    });
+
+    it('does nothing but say why when the refusing button is pressed', () => {
+      selection.set(ROOT_ID, { source: 'outline' });
+      const before = history.current();
+
+      activate(moveButton());
+
+      expect(history.current()).toBe(before);
+      expect(announce).toHaveBeenCalledWith(
+        'The centre of the map cannot be moved. Move one of its branches instead.'
+      );
+    });
+
+    it('has nothing to say about a node that can move', () => {
+      selection.set('ev', { source: 'outline' });
+
+      expect(moveButton().getAttribute('aria-disabled')).toBe('false');
+      expect(why().textContent).toBe('');
+    });
+
+    it('is where Alt+M sends the keyboard', () => {
+      selection.set('ev', { source: 'outline' });
+
+      inspector.focusMoveTo();
+
+      expect(document.activeElement).toBe(filter());
+    });
+
+    it('says why it cannot act when Alt+M arrives on the centre', () => {
+      selection.set(ROOT_ID, { source: 'outline' });
+
+      inspector.focusMoveTo();
+
+      expect(announce).toHaveBeenCalledWith(
+        'The centre of the map cannot be moved. Move one of its branches instead.'
+      );
     });
   });
 

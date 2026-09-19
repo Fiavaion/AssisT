@@ -106,6 +106,35 @@
   border-radius: 4px;
 }
 
+/*
+ * "Move to…": the way to move a node without a drag. Its controls are the page's ordinary labelled
+ * fields, stacked, because every one of them has a label long enough to wrap at the dock's width
+ * and at any text-spacing preference (SC 1.4.12).
+ */
+.mm-inspector__move {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/*
+ * Why a control cannot act, in words. Visible as well as announced: the toolbar hides its reasons in
+ * a described span and says them in a toast, and there is no toast in this panel to say them with.
+ * Empty when the node can be moved, so it takes no room at all.
+ */
+.mm-inspector__why:empty {
+  display: none;
+}
+
+.mm-inspector__why {
+  margin: 0;
+  color: var(--mm-muted, #5b655c);
+}
+
+.mm-inspector__moveButton {
+  align-self: flex-start;
+}
+
 .mm-inspector__symbolRow,
 .mm-inspector__linkForm {
   display: flex;

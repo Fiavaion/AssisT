@@ -661,6 +661,209 @@ test.describe('Mind map editor', () => {
   });
 });
 
+/*
+ * Pointer parity (SC 2.5.7). A drag reorders siblings and re-parents; everything it does has a
+ * single-pointer and a keyboard route in the Details panel, and the selected node carries two
+ * buttons for building on without a drag at all. Only a real browser can play a mouse drag, so the
+ * drag is asserted here and its two alternatives are asserted beside it, from the keyboard alone.
+ */
+test.describe('Mind map pointer parity', () => {
+  /**
+   * Build a three-branch map from the keyboard, the way the outline test does, and hand back the
+   * node ids in outline order.
+   *
+   * @param {import('@playwright/test').Page} page
+   * @param {string[]} names
+   * @returns {Promise<string[]>}
+   */
+  async function buildBranches(page, names) {
+    const items = page.locator('[role="tree"] [role="treeitem"]');
+    await items.first().focus();
+    for (const name of names) {
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('outline-row-edit')).toBeFocused();
+      await page.keyboard.type(name);
+      await page.keyboard.press('Control+Enter');
+    }
+    await expect(items).toHaveCount(names.length + 1);
+    return items.evaluateAll(list => list.map(item => item.dataset.id));
+  }
+
+  const outlineText = page => outlineOf(page).then(items => items.map(item => item.text));
+  const outlineLevels = page => outlineOf(page).then(items => items.map(item => item.level));
+
+  test('a real mouse drag onto a node’s top edge reorders the siblings', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openLibrary(context, extensionId);
+    await startMap(page, { title: 'Reorder check', template: 'blank' });
+    const ids = await buildBranches(page, ['First', 'Second', 'Third']);
+    const live = page.locator('#assist-mm-live');
+
+    const node = id => page.locator(`g.mm-node[data-node-id="${id}"] rect.mm-node__box`);
+    const third = await node(ids[3]).boundingBox();
+    const first = await node(ids[1]).boundingBox();
+
+    // From the middle of Third to a few pixels inside the top edge of First: the "before" zone.
+    await page.mouse.move(third.x + third.width / 2, third.y + third.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(first.x + first.width / 2, first.y + 3, { steps: 8 });
+    // The insertion mark is a line with a caret on it, not a colour change (SC 1.4.1).
+    await expect(page.locator('g.mm-canvas__dropHint')).toBeVisible();
+    await expect(page.locator('path.mm-canvas__dropCaret')).toHaveCount(1);
+    await page.mouse.up();
+
+    await expect
+      .poll(() => outlineText(page))
+      .toEqual(['Reorder check', 'Third', 'First', 'Second']);
+    await expect(live).toContainText("Moved 'Third' before 'First'.");
+    await expect(page.locator('g.mm-canvas__dropHint')).toBeHidden();
+    await expectOneTabStop(page);
+
+    // One undo step for the whole gesture.
+    await page.keyboard.press('Control+z');
+    await expect
+      .poll(() => outlineText(page))
+      .toEqual(['Reorder check', 'First', 'Second', 'Third']);
+    await page.close();
+  });
+
+  test('a drag onto the middle of a node still makes a child of it', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openLibrary(context, extensionId);
+    await startMap(page, { title: 'Reparent check', template: 'blank' });
+    const ids = await buildBranches(page, ['First', 'Second']);
+
+    const node = id => page.locator(`g.mm-node[data-node-id="${id}"] rect.mm-node__box`);
+    const second = await node(ids[2]).boundingBox();
+    const first = await node(ids[1]).boundingBox();
+
+    await page.mouse.move(second.x + second.width / 2, second.y + second.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2, { steps: 8 });
+    await expect(page.locator(`g.mm-node[data-node-id="${ids[1]}"]`)).toHaveClass(
+      /mm-node--dropTarget/
+    );
+    await page.mouse.up();
+
+    await expect.poll(() => outlineLevels(page)).toEqual([1, 2, 3]);
+    await expect(page.locator('#assist-mm-live')).toContainText("Moved 'Second' into 'First'.");
+    await page.close();
+  });
+
+  test('Move to… re-parents a node from the keyboard alone', async ({ context, extensionId }) => {
+    const page = await openLibrary(context, extensionId);
+    await startMap(page, { title: 'Move check', template: 'blank' });
+    await buildBranches(page, ['Reading', 'Writing']);
+
+    // Alt+M is the way in, from wherever the student is standing.
+    await page.locator('[role="tree"] [role="treeitem"]').nth(2).focus();
+    await page.keyboard.press('Alt+m');
+    const find = page.getByLabel('Find a parent');
+    await expect(find).toBeFocused();
+
+    // Search for the parent by name, choose it, choose where it sits, and move.
+    await page.keyboard.type('Read');
+    const parent = page.getByLabel('New parent');
+    await expect.poll(() => parent.locator('option').count()).toBe(1);
+    // Each candidate carries its path, so two nodes with one name can be told apart.
+    const candidate = parent.locator('option').first();
+    await expect(candidate).toHaveText('Reading (under Move check)');
+    await parent.selectOption(await candidate.getAttribute('value'));
+    await page.getByLabel('Place it').selectOption('last');
+    const move = page.getByRole('button', { name: 'Move', exact: true });
+    await move.focus();
+    await page.keyboard.press('Enter');
+
+    await expect.poll(() => outlineText(page)).toEqual(['Move check', 'Reading', 'Writing']);
+    await expect.poll(() => outlineLevels(page)).toEqual([1, 2, 3]);
+    await expect(page.locator('#assist-mm-live')).toContainText("Moved 'Writing' into 'Reading'.");
+    await expect(move).toBeFocused();
+    await expectOneTabStop(page);
+    await page.close();
+  });
+
+  test('Move to… says why the centre cannot move, without going dark', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openLibrary(context, extensionId);
+    await startMap(page, { title: 'Centre check', template: 'blank' });
+
+    await page.locator('[role="tree"] [role="treeitem"]').first().focus();
+    const move = page.getByRole('button', { name: 'Move', exact: true });
+    await expect(move).toHaveAttribute('aria-disabled', 'true');
+    await expect(move).not.toHaveAttribute('disabled', '');
+    // Reachable, because a control that has something to explain has to be reachable to explain it.
+    await move.focus();
+    await expect(move).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#assist-mm-live')).toContainText(
+      'The centre of the map cannot be moved.'
+    );
+    await page.close();
+  });
+
+  test('the quick-add handles build the map from the canvas, by click and by key', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openLibrary(context, extensionId);
+    await startMap(page, { title: 'Handle check', template: 'blank' });
+    const items = page.locator('[role="tree"] [role="treeitem"]');
+    const editing = page.locator('input.mm-canvas__editor');
+
+    // Nothing but the centre yet, so there is a child handle and no sibling handle.
+    await items.first().focus();
+    const child = page.getByRole('button', { name: "Add a child to 'Handle check'" });
+    await expect(child).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Add a sibling after/ })).toHaveCount(0);
+
+    // A pointer press opens the editor on the canvas, where the student is looking.
+    await child.click();
+    await expect(editing).toBeFocused();
+    await page.keyboard.type('Method');
+    await page.keyboard.press('Control+Enter');
+    await expect(items).toHaveCount(2);
+    await expect.poll(() => outlineText(page)).toEqual(['Handle check', 'Method']);
+    await expectOneTabStop(page);
+
+    // And the keyboard reaches the same buttons (SC 2.1.1). The new node is selected, so the
+    // sibling handle is now on it.
+    const sibling = page.getByRole('button', { name: "Add a sibling after 'Method'" });
+    await sibling.focus();
+    await page.keyboard.press('Enter');
+    await expect(editing).toBeFocused();
+    await page.keyboard.type('Results');
+    await page.keyboard.press('Control+Enter');
+    await expect.poll(() => outlineText(page)).toEqual(['Handle check', 'Method', 'Results']);
+
+    // A node the student never named goes, and the keyboard comes back to the handle they pressed.
+    const again = page.getByRole('button', { name: "Add a child to 'Results'" });
+    await again.focus();
+    await page.keyboard.press('Enter');
+    await expect(editing).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#assist-mm-live')).toContainText('New node discarded');
+    await expect.poll(() => outlineText(page)).toEqual(['Handle check', 'Method', 'Results']);
+    await expect(page.getByRole('button', { name: "Add a child to 'Results'" })).toBeFocused();
+    await expectOneTabStop(page);
+
+    // Both handles clear the 24px floor at any zoom (SC 2.5.8).
+    await page.locator('#assist-mm-fit').click();
+    for (let out = 0; out < 3; out += 1) {
+      await page.getByRole('button', { name: 'Zoom out' }).click();
+    }
+    const size = await page.getByRole('button', { name: "Add a child to 'Results'" }).boundingBox();
+    expect(size.width).toBeGreaterThanOrEqual(24);
+    expect(size.height).toBeGreaterThanOrEqual(24);
+    await page.close();
+  });
+});
+
 test.describe('Mind map entry points', () => {
   test('the popup opens the map library in its own tab', async ({ context, extensionId }) => {
     const page = await openFlatPopup(context, extensionId);

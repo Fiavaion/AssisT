@@ -438,9 +438,10 @@ function buildSheet(sheet, build, { title, id }) {
  * @param {() => string} [options.ids] - fresh id source; core never calls crypto.
  * @param {number} [options.maxNodes] - a node cap below the shared 5,000.
  * @param {number} [options.maxDepth] - a depth cap below the shared 100.
- * @returns {{map: Object, sheetCount: number, sheetTitle: string}} the map built from the first
- *   sheet, how many sheets the file held, and that sheet's name — so the import can say "imported
- *   the first of 3 sheets" rather than silently dropping the rest.
+ * @returns {{map: Object, sheetCount: number}} the map built from the first sheet and how many
+ *   sheets the file held, so the import can say "imported the first of 3 sheets" rather than
+ *   silently dropping the rest. The sheet's own name is the map's title, so it is not repeated
+ *   here.
  * @throws {MindMapError} BAD_XMIND when there is nothing to import, BAD_JSON when the only part is
  *   unparseable JSON, BAD_XML or UNSAFE_XML when the legacy part is malformed or declares its own
  *   entities, TOO_MANY_NODES or TOO_DEEP when the file is past the caps, INVALID_MAP (with a
@@ -480,5 +481,5 @@ export function fromXMind(parts = {}, options = {}) {
   }
 
   const map = buildSheet(sheet, build, { title, id });
-  return { map, sheetCount: sheet.sheetCount, sheetTitle: sheet.sheetTitle || map.title };
+  return { map, sheetCount: sheet.sheetCount };
 }

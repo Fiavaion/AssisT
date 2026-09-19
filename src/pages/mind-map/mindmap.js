@@ -402,12 +402,26 @@ function mountEditorModules({
     announce,
     getLayoutMode,
     reducedMotion,
+    // The outline is the editor (ADR 0001), so it owns making a node. The canvas's quick-add handles
+    // are a second way to ASK, not a second way to do it.
+    createNode: (id, addOptions) => outline.addNode(id, addOptions),
+    // A field the canvas has to take away cannot keep the keyboard: Chrome drops it on `<body>`,
+    // which is the top of the page with the student's place lost. The node's outline row is the
+    // nearest thing they can act on; the map region is where Tab carries on from if that row is not
+    // on screen.
+    rescueFocus: id => {
+      if (!focusOutlineRow(id)) {
+        el('assist-mm-main').focus();
+      }
+    },
   });
 
   const inspector = mountInspector(el('assist-mm-inspector-host'), {
     history,
     selection,
     announce,
+    // A node moved from the Details panel usually lands somewhere the student cannot see from here.
+    reveal: id => canvas.ensureVisible(id),
   });
 
   // The File menu's four map commands are dialogs and a write; the menu owns neither, so they are
@@ -872,14 +886,17 @@ function gotoMatch(step) {
  * Ctrl+F again comes back to the box, where Enter carries on to the match after this one.
  *
  * @param {string} id
+ * @returns {boolean} true when there was a row to put it on. A node inside a folded branch has no
+ *   row, and the caller then has somewhere else to send the keyboard.
  */
 function focusOutlineRow(id) {
   for (const row of el('assist-mm-outline-host').querySelectorAll('[role="treeitem"]')) {
     if (row.dataset.id === id) {
       row.focus();
-      return;
+      return true;
     }
   }
+  return false;
 }
 
 // ── Page-wide wiring ────────────────────────────────────────────────────────
@@ -1006,6 +1023,18 @@ function wirePage() {
         return;
       }
       libraryHost.querySelector('.assist-mm-library__search')?.focus();
+      return;
+    }
+    if (event.altKey && !control && event.key.toLowerCase() === 'm') {
+      // Every drag on this page has a keyboard alternative in the Details panel (SC 2.5.7), and one
+      // a student cannot find is one that is not there. The library has no node to move.
+      if (!editor?.panes) {
+        return;
+      }
+      event.preventDefault();
+      // "Move to…" lives in the Details panel, which may be behind another tab or a shut dock.
+      editor.dock?.showTab('details');
+      editor.panes.inspector.focusMoveTo();
       return;
     }
     if (control && event.key === '/') {

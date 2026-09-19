@@ -30,6 +30,13 @@ For download links and full release notes see the
   file picked before the first has finished is turned down rather than raced, and once the map is
   on screen one sentence says what came in — including, for an XMind file of several sheets,
   which sheet was opened and that the others were not imported.
+- Rearranging a mind map takes fewer moves. Drag a node onto the top or bottom edge of another to
+  drop it above or below that one instead of inside it, with a line showing where it will land.
+  "Move to…" in the Details panel does the same without any dragging at all: search for the node you
+  want it under, say whether it goes first, last or beside a branch you name, and press Move — Alt+M
+  takes you straight there. And the node you have selected on the canvas now carries two small
+  buttons for adding a child or the next node along, so you can keep building without leaving the
+  picture.
 - Writing in a mind map is steadier. A node can no longer be left with no name, Tab keeps you
   typing as it indents, the canvas no longer redraws itself on every keystroke, a toolbar
   button that cannot act says why instead of going dark, and the node you are working on stays
