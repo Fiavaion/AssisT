@@ -253,8 +253,11 @@
   background: var(--mm-surface, #fbfaf6);
   color: var(--mm-strong, #1f2a30);
   font-family: var(--mm-font, system-ui, sans-serif);
-  font-size: 13px;
+  /* Two characters in a 24px circle: the plus and the arrow that says which way the new node goes. */
+  font-size: 11px;
+  letter-spacing: -0.5px;
   line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
 }
 

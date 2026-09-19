@@ -13,7 +13,12 @@
  * and the announcements — is the pane's contract with the outline pane, and is asserted here.
  */
 
-import { addChild, toggleCollapsed } from '../../../../src/features/mindMap/core/map-ops.js';
+import { createMap } from '../../../../src/features/mindMap/core/map-model.js';
+import {
+  addChild,
+  removeNode,
+  toggleCollapsed,
+} from '../../../../src/features/mindMap/core/map-ops.js';
 import { mountCanvasPane } from '../../../../src/pages/mind-map/canvas-pane.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1192,7 +1197,7 @@ describe('canvas pane — dragging a node onto another', () => {
     window.dispatchEvent(mouse('mouseup', middleOf('ev')));
 
     expect(history.current()).toBe(before);
-    expect(announce).toHaveBeenLastCalledWith('Cannot move Argument into its own branch');
+    expect(announce).toHaveBeenLastCalledWith("'Argument' cannot move into its own branch.");
     expect(host.querySelector('.mm-node--invalidTarget')).toBeNull();
   });
 
@@ -1389,7 +1394,7 @@ describe('canvas pane — dragging a node between two siblings', () => {
     window.dispatchEvent(mouse('mouseup', zoneOf('ev', 'leading')));
 
     expect(history.current()).toBe(before);
-    expect(announce).toHaveBeenLastCalledWith('Cannot move Argument into its own branch');
+    expect(announce).toHaveBeenLastCalledWith("'Argument' cannot move into its own branch.");
   });
 
   it('offers only "inside" over the centre, which has no siblings', () => {
@@ -1496,6 +1501,23 @@ describe('canvas pane — the quick-add handles', () => {
     expect(host.querySelectorAll('button[data-add-for]')).toHaveLength(2);
   });
 
+  /**
+   * A `title` beside an `aria-label` is read twice by a screen reader (the label names the button,
+   * the title describes it). The words stay in the name; the glyph is what a sighted student reads,
+   * so it has to say which way the new node goes on its own.
+   */
+  it('carries no title, and says in its glyph which way the new node goes', () => {
+    mountWith();
+    selection.set('arg', { source: 'canvas' });
+
+    for (const kind of ['child', 'sibling']) {
+      expect(handle(kind).hasAttribute('title')).toBe(false);
+      expect(handle(kind).querySelector('span').getAttribute('aria-hidden')).toBe('true');
+    }
+    expect(handle('child').textContent).toBe('+\u21b3');
+    expect(handle('sibling').textContent).toBe('+\u2193');
+  });
+
   it('offers no sibling handle on the centre, which has no siblings', () => {
     mountWith();
 
@@ -1505,15 +1527,13 @@ describe('canvas pane — the quick-add handles', () => {
     expect(handle('sibling')).toBeNull();
   });
 
-  it('sits in the gap beside the node, clear of its text and of its collapse button', () => {
+  it('sits outside the node box, on the side its branch runs to', () => {
     mountWith();
     selection.set('arg', { source: 'canvas' });
     const { tx, k } = view();
     const box = boxOf('arg');
-    // The badge is a circle of radius 11 centred on the right edge of the box.
-    const badgeRight = tx + k * (box.x + box.w + 11);
 
-    expect(parseFloat(handle('child').style.left)).toBeGreaterThan(badgeRight);
+    expect(parseFloat(handle('child').style.left)).toBeGreaterThanOrEqual(tx + k * (box.x + box.w));
   });
 
   it('goes to the outward side of a branch that runs the other way', () => {
@@ -1525,7 +1545,7 @@ describe('canvas pane — the quick-add handles', () => {
     const button = handle('child');
     const right = parseFloat(button.style.left) + parseFloat(button.style.width);
 
-    expect(right).toBeLessThan(tx + k * box.x);
+    expect(right).toBeLessThanOrEqual(tx + k * box.x);
   });
 
   it('keeps a 24 px target however far the map is zoomed out (SC 2.5.8)', () => {
@@ -1669,6 +1689,46 @@ describe('canvas pane — the quick-add handles', () => {
     expect(editorInput().value).toBe('');
   });
 
+  it('keeps the name the student typed when Escape cancels the naming', () => {
+    mountWith();
+    selection.set('arg', { source: 'canvas' });
+    press(handle('child'));
+    const input = editorInput();
+    input.value = 'A quotation';
+
+    input.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    );
+
+    // Escape cancels the naming, not the node. The field writes nothing until it commits, so the
+    // name has to be written on the way out.
+    expect(history.current().nodes['fresh-1'].text).toBe('A quotation');
+    expect(announce).toHaveBeenLastCalledWith("Kept 'A quotation'. Press Delete to remove it.");
+  });
+
+  it('makes and names a node in one undo step, never leaving a blank one behind', () => {
+    mountWith();
+    selection.set('arg', { source: 'canvas' });
+    press(handle('child'));
+    const input = editorInput();
+    input.value = 'A quotation';
+    input.dispatchEvent(
+      new window.KeyboardEvent('keydown', {
+        key: 'Enter',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+
+    history.undo();
+
+    expect(history.current().nodes['fresh-1']).toBeUndefined();
+    expect(history.canUndo()).toBe(false);
+    history.redo();
+    expect(history.current().nodes['fresh-1'].text).toBe('A quotation');
+  });
+
   it('finishes and stays put on Ctrl+Enter', () => {
     mountWith();
     selection.set('arg', { source: 'canvas' });
@@ -1729,6 +1789,427 @@ describe('canvas pane — the quick-add handles', () => {
  * is the keyboard, which Chrome drops on `<body>` when the element holding it is removed. The page
  * hands in a `rescueFocus` that puts it on the nearest thing the student can act on.
  */
+/**
+ * The handles are 24 screen pixels whatever the zoom (SC 2.5.8), and they are placed in screen
+ * pixels for the same reason: a position worked out in the picture's own units and then inflated to
+ * the floor lands somewhere else, and where it landed on an ordinary map was on top of the collapse
+ * badge. The badge is an existing control, so a handle over it is a regression, not a cosmetic
+ * fault: the student aims at "collapse" and makes a node.
+ *
+ * Where there is no room — and on a map zoomed out to fit there often is none — the handles are not
+ * drawn at all. They are an affordance, not a state: Enter, Shift+Enter, the toolbar and Move to…
+ * all still make nodes, so nothing is lost and nothing is announced.
+ */
+describe('canvas pane — the handles never sit on anything else', () => {
+  let host;
+  let history;
+  let selection;
+  let pane;
+
+  /** Root, six branches, three children each, two grandchildren each: 61 nodes. */
+  function crowdedMap() {
+    let map = makeMap();
+    for (const id of ['arg', 'src']) {
+      map = removeNode(map, { id });
+    }
+    for (let branch = 0; branch < 6; branch += 1) {
+      const top = `b${branch}`;
+      map = addChild(map, { parentId: ROOT_ID, node: { id: top, text: `Branch ${branch}` } });
+      for (let child = 0; child < 3; child += 1) {
+        const mid = `${top}c${child}`;
+        map = addChild(map, { parentId: top, node: { id: mid, text: `Point ${branch}.${child}` } });
+        for (let leaf = 0; leaf < 2; leaf += 1) {
+          map = addChild(map, {
+            parentId: mid,
+            node: { id: `${mid}l${leaf}`, text: `Note ${branch}.${child}.${leaf}` },
+          });
+        }
+      }
+    }
+    return map;
+  }
+
+  const mountWith = mode => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory(crowdedMap());
+    selection = createSelectionStub();
+    pane = mountCanvasPane(host, {
+      history,
+      selection,
+      announce: jest.fn(),
+      createNode: () => null,
+      getLayoutMode: () => mode,
+    });
+  };
+
+  afterEach(() => {
+    pane.destroy();
+    host.remove();
+  });
+
+  const view = () => {
+    const attribute = pane
+      .getSvgElement()
+      .querySelector('.mm-canvas__viewport')
+      .getAttribute('transform');
+    const [, tx, ty, k] = attribute.match(/translate\(([-\d.]+),([-\d.]+)\) scale\(([-\d.]+)\)/);
+    return { tx: Number(tx), ty: Number(ty), k: Number(k) };
+  };
+
+  /** Every node box as the student sees it, in the pane's own pixels. */
+  const nodeRects = () => {
+    const { tx, ty, k } = view();
+    return [...host.querySelectorAll('rect.mm-node__box')].map(rect => ({
+      left: tx + k * Number(rect.getAttribute('x')),
+      top: ty + k * Number(rect.getAttribute('y')),
+      width: k * Number(rect.getAttribute('width')),
+      height: k * Number(rect.getAttribute('height')),
+    }));
+  };
+
+  /** Every overlay control's drawn box, read back from the inline style that placed it. */
+  const overlayRects = selector =>
+    [...host.querySelectorAll(selector)]
+      .filter(element => !element.hidden)
+      .map(element => ({
+        element,
+        left: parseFloat(element.style.left),
+        top: parseFloat(element.style.top),
+        width: parseFloat(element.style.width),
+        height: parseFloat(element.style.height),
+      }));
+
+  const overlaps = (a, b) =>
+    a.left < b.left + b.width &&
+    b.left < a.left + a.width &&
+    a.top < b.top + b.height &&
+    b.top < a.top + a.height;
+
+  /** Every zoom the student can reach from Fit by pressing Zoom out, Fit included. */
+  const zoomSteps = 6;
+
+  for (const mode of ['map', 'tree']) {
+    it(`never covers a node, a collapse button or the other handle (${mode} layout)`, () => {
+      mountWith(mode);
+      const ids = [...host.querySelectorAll('.mm-node')].map(group => group.dataset.nodeId);
+      let shownSomewhere = 0;
+
+      for (let step = 0; step < zoomSteps; step += 1) {
+        if (step > 0) {
+          press(zoomButton(host, 'Zoom out'));
+        }
+        const scale = view().k;
+        for (const id of ids) {
+          selection.set(id, { source: 'canvas' });
+          const handles = overlayRects('button[data-add-for]');
+          const toggles = overlayRects('button.mm-canvas__toggle');
+          const boxes = nodeRects();
+          shownSomewhere += handles.length;
+
+          for (const handle of handles) {
+            // SC 2.5.8, at every zoom, not only at the one the map opened on.
+            expect({ id, scale, w: handle.width, h: handle.height }).toEqual({
+              id,
+              scale,
+              w: 24,
+              h: 24,
+            });
+            for (const other of handles) {
+              if (other.element !== handle.element) {
+                expect({ id, scale, hit: overlaps(handle, other) }).toEqual({
+                  id,
+                  scale,
+                  hit: false,
+                });
+              }
+            }
+            for (const toggle of toggles) {
+              expect({ id, scale, hit: overlaps(handle, toggle) }).toEqual({
+                id,
+                scale,
+                hit: false,
+              });
+            }
+            for (const box of boxes) {
+              expect({ id, scale, hit: overlaps(handle, box) }).toEqual({ id, scale, hit: false });
+            }
+          }
+        }
+      }
+
+      // And the rule is not simply "never show them": a crowded map still has room somewhere.
+      expect(shownSomewhere).toBeGreaterThan(0);
+    });
+  }
+
+  it('takes the handles it cannot place out of the keyboard order as well as off the screen', () => {
+    mountWith('map');
+    // Zoomed all the way out, a sixty-node map has no room beside anything.
+    for (let step = 0; step < 6; step += 1) {
+      press(zoomButton(host, 'Zoom out'));
+    }
+    selection.set('b0c0', { source: 'canvas' });
+
+    const buttons = [...host.querySelectorAll('button[data-add-for]')];
+    expect(buttons).toHaveLength(2);
+    expect(buttons.map(button => button.hidden)).toEqual([true, true]);
+  });
+
+  it('shows them again as soon as the student zooms in far enough to use them', () => {
+    mountWith('map');
+    for (let step = 0; step < 6; step += 1) {
+      press(zoomButton(host, 'Zoom out'));
+    }
+    selection.set('b0c0', { source: 'canvas' });
+    expect(host.querySelector('button[data-add-for]').hidden).toBe(true);
+
+    for (let step = 0; step < 8; step += 1) {
+      press(zoomButton(host, 'Zoom in'));
+    }
+
+    expect(host.querySelector('button[data-add-for]').hidden).toBe(false);
+  });
+});
+
+/**
+ * How much of a target box means "before", "after" and "inside".
+ *
+ * The bands are measured on screen, because that is where the student aims. A rule written in the
+ * picture's own units gives bands of two and a half pixels on a map zoomed out to fit, which is not
+ * a target anybody can hit. Where the box is too short on screen for three usable bands the middle
+ * one goes rather than shrinking: reordering siblings is the thing a pointer cannot otherwise do at
+ * all, while "make a child" is still one press away in the outline, in the toolbar, in Move to… and
+ * at any closer zoom.
+ */
+describe('canvas pane — the drop bands, measured on screen', () => {
+  let host;
+  let history;
+  let pane;
+
+  /** The centre, a one-line node, a three-line node, and a leaf to drag at them. */
+  function bandMap() {
+    let map = createMap({ id: 'm2', title: 'Bands', rootId: 'root', rootText: 'Bands' });
+    map = addChild(map, { parentId: 'root', node: { id: 'short', text: 'Short' } });
+    map = addChild(map, {
+      parentId: 'root',
+      node: {
+        id: 'tall',
+        text: 'A heading long enough to wrap onto three separate lines in the measured box',
+      },
+    });
+    map = addChild(map, { parentId: 'root', node: { id: 'spare', text: 'Spare' } });
+    return map;
+  }
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory(bandMap());
+    pane = mountCanvasPane(host, {
+      history,
+      selection: createSelectionStub(),
+      announce: jest.fn(),
+      createNode: () => null,
+    });
+  });
+
+  afterEach(() => {
+    pane.destroy();
+    host.remove();
+  });
+
+  const scale = () => {
+    const attribute = pane
+      .getSvgElement()
+      .querySelector('.mm-canvas__viewport')
+      .getAttribute('transform');
+    return Number(attribute.match(/scale\(([-\d.]+)\)/)[1]);
+  };
+
+  const boxOf = id => {
+    const rect = nodeGroup(host, id).querySelector('rect.mm-node__box');
+    return {
+      x: Number(rect.getAttribute('x')),
+      y: Number(rect.getAttribute('y')),
+      w: Number(rect.getAttribute('width')),
+      h: Number(rect.getAttribute('height')),
+    };
+  };
+
+  /**
+   * What the picture says a drop at this many screen pixels down the target box would do. The drag
+   * is abandoned rather than released, so probing the whole height changes nothing.
+   */
+  function zoneAt(targetId, downScreen) {
+    const target = boxOf(targetId);
+    const from = boxOf('spare');
+    nodeGroup(host, 'spare').dispatchEvent(
+      mouse('mousedown', { clientX: from.x + from.w / 2, clientY: from.y + from.h / 2 })
+    );
+    window.dispatchEvent(
+      mouse('mousemove', {
+        clientX: target.x + target.w / 2,
+        clientY: target.y + downScreen / scale(),
+      })
+    );
+
+    let zone = null;
+    if (nodeGroup(host, targetId).classList.contains('mm-node--dropTarget')) {
+      zone = 'into';
+    } else {
+      const hint = host.querySelector('.mm-canvas__dropHint');
+      if (hint.getAttribute('display') !== 'none') {
+        const y = Number(hint.querySelector('.mm-canvas__dropLine').getAttribute('d').split(' ')[2]);
+        zone = y < target.y ? 'before' : 'after';
+      }
+    }
+    document.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    );
+    return zone;
+  }
+
+  /** The bands down a target box, in screen pixels, as names and widths. */
+  function bandsOf(targetId) {
+    const height = boxOf(targetId).h * scale();
+    const runs = [];
+    for (let down = 0.5; down < height; down += 1) {
+      const zone = zoneAt(targetId, down);
+      const last = runs[runs.length - 1];
+      if (last && last.zone === zone) {
+        last.width += 1;
+      } else {
+        runs.push({ zone, width: 1 });
+      }
+    }
+    return { height, runs };
+  }
+
+  for (const id of ['short', 'tall']) {
+    it(`gives every band a target worth aiming at, at every zoom (${id} box)`, () => {
+      for (let step = 0; step < 6; step += 1) {
+        if (step > 0) {
+          press(zoomButton(host, 'Zoom out'));
+        }
+        const { height, runs } = bandsOf(id);
+        const names = runs.map(run => run.zone);
+        const where = `${id} at ${Math.round(height)}px`;
+
+        expect({ where, names }).toEqual({
+          where,
+          names: height >= 24 ? ['before', 'into', 'after'] : ['before', 'after'],
+        });
+        if (names.length === 3) {
+          for (const run of runs) {
+            // Sampled at one pixel, so a band with an eight pixel floor measures at least seven.
+            expect({ where, zone: run.zone, wide: run.width >= 7 }).toEqual({
+              where,
+              zone: run.zone,
+              wide: true,
+            });
+          }
+        } else {
+          // Too short for three: the box is split down the middle, so each half is as big as it can be.
+          expect({ where, even: Math.abs(runs[0].width - runs[1].width) <= 1 }).toEqual({
+            where,
+            even: true,
+          });
+        }
+      }
+    });
+  }
+
+  it('offers the centre no bands at all, because it has no siblings', () => {
+    const height = boxOf('root').h * scale();
+    for (let down = 0.5; down < height; down += 1) {
+      expect(zoneAt('root', down)).toBe('into');
+    }
+  });
+});
+
+/**
+ * A drag the student never finished.
+ *
+ * d3-drag ends on a mouseup it may never see: the window can lose focus, a touch can be taken over
+ * by the browser's own scroll, and Escape is what a student presses when they have changed their
+ * mind. Every one of those used to leave the insertion mark, or the box outline, painted on the map
+ * until the next drag.
+ */
+describe('canvas pane — a drag that is abandoned', () => {
+  let host;
+  let history;
+  let announce;
+  let pane;
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory();
+    announce = jest.fn();
+    pane = mountCanvasPane(host, {
+      history,
+      selection: createSelectionStub(),
+      announce,
+      createNode: () => null,
+    });
+  });
+
+  afterEach(() => {
+    pane.destroy();
+    host.remove();
+  });
+
+  const boxOf = id => {
+    const rect = nodeGroup(host, id).querySelector('rect.mm-node__box');
+    return {
+      clientX: Number(rect.getAttribute('x')) + Number(rect.getAttribute('width')) / 2,
+      clientY: Number(rect.getAttribute('y')) + Number(rect.getAttribute('height')) / 2,
+    };
+  };
+
+  const startDragOnto = target => {
+    nodeGroup(host, 'ev').dispatchEvent(mouse('mousedown', boxOf('ev')));
+    window.dispatchEvent(mouse('mousemove', boxOf(target)));
+  };
+
+  const cues = () => ({
+    box: Boolean(host.querySelector('.mm-node--dropTarget, .mm-node--invalidTarget')),
+    line: host.querySelector('.mm-canvas__dropHint').getAttribute('display') !== 'none',
+    dragging: Boolean(host.querySelector('.mm-node--dragging')),
+    moved: nodeGroup(host, 'ev').hasAttribute('transform'),
+  });
+
+  const abandonments = {
+    Escape: () =>
+      document.dispatchEvent(
+        new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      ),
+    'the window losing focus': () => window.dispatchEvent(new window.Event('blur')),
+    'a cancelled pointer': () =>
+      pane.getSvgElement().dispatchEvent(new window.Event('pointercancel', { bubbles: true })),
+  };
+
+  for (const [how, abandon] of Object.entries(abandonments)) {
+    it(`takes every cue off the map on ${how}, and changes nothing`, () => {
+      const before = history.current();
+      startDragOnto('src');
+      expect(cues().box).toBe(true);
+
+      abandon();
+
+      expect(cues()).toEqual({ box: false, line: false, dragging: false, moved: false });
+      expect(history.current()).toBe(before);
+      expect(announce).not.toHaveBeenCalled();
+
+      // And the release that follows it is not a drop: the drag is over.
+      window.dispatchEvent(mouse('mouseup', boxOf('src')));
+      expect(history.current()).toBe(before);
+      expect(announce).not.toHaveBeenCalled();
+    });
+  }
+});
+
 describe('canvas pane — where the keyboard goes when the editor is taken away', () => {
   let host;
   let history;

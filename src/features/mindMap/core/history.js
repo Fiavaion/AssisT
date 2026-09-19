@@ -80,6 +80,7 @@ const MAX_ENTRIES = 200;
  *   undo: () => Object, redo: () => Object, current: () => Object,
  *   canUndo: () => boolean, canRedo: () => boolean,
  *   mark: () => symbol, rewindTo: (mark: symbol, options?: {name?: string}) => boolean,
+ *   squashSince: (mark: symbol, options?: {name?: string}) => boolean,
  *   subscribe: (listener: (map: Object, opName: string) => void) => () => void
  * }}
  */
@@ -334,6 +335,52 @@ export function createHistory(map, options = {}) {
       if (changed) {
         announce(name);
       }
+      return true;
+    },
+
+    /**
+     * Fold every step made under a mark into one entry, named for what the student did.
+     *
+     * Making a node and naming it is two operations and one thing the student did. Left as two
+     * entries, the first Ctrl+Z after naming a new node takes the name off and leaves an empty box
+     * on the map \u2014 the very thing every editor on this page refuses to write. This is how "add a
+     * node" costs one press back and one press forward.
+     *
+     * Refused, changing nothing, in exactly the cases `rewindTo` refuses: the marked entry is no
+     * longer behind the student, an entry after it belongs to somebody else, or a redo is still
+     * owed to whoever made it. Folding another pane's step into this caller's entry would put their
+     * work behind a name that is not theirs and take it away with one press of the student's undo.
+     *
+     * No map changes, and the stack ends where it began, so subscribers are told nothing: there is
+     * nothing to redraw and nothing to save.
+     *
+     * @param {symbol} mark - from `mark()`.
+     * @param {Object} [options]
+     * @param {string} [options.name='batch'] - the name the folded entry carries.
+     * @returns {boolean} true when the steps were folded.
+     */
+    squashSince(mark, { name = 'batch' } = {}) {
+      const at =
+        typeof mark === 'symbol'
+          ? entries.findIndex(entry => entry.marks !== undefined && entry.marks.has(mark))
+          : -1;
+      // Nothing behind the student to fold to, nothing on top of it to fold, or a redo still owed.
+      if (at === -1 || at >= index || index !== entries.length - 1) {
+        return false;
+      }
+      const folded = entries.slice(at + 1);
+      if (folded.some(entry => entry.under !== mark)) {
+        return false;
+      }
+      entries.length = at + 1;
+      entries.push({
+        map: folded[folded.length - 1].map,
+        opName: name,
+        targetId: null,
+        at: now(),
+        under: mark,
+      });
+      index = at + 1;
       return true;
     },
 

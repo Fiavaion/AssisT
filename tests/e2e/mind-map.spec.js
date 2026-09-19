@@ -75,6 +75,8 @@ function outlineOf(page) {
  *
  * @param {import('@playwright/test').Page} page
  */
+const outlineText = page => outlineOf(page).then(items => items.map(item => item.text));
+
 async function expectOneTabStop(page) {
   await expect
     .poll(async () => (await outlineOf(page)).filter(item => item.tabStop).length)
@@ -689,7 +691,6 @@ test.describe('Mind map pointer parity', () => {
     return items.evaluateAll(list => list.map(item => item.dataset.id));
   }
 
-  const outlineText = page => outlineOf(page).then(items => items.map(item => item.text));
   const outlineLevels = page => outlineOf(page).then(items => items.map(item => item.level));
 
   test('a real mouse drag onto a node’s top edge reorders the siblings', async ({
@@ -768,9 +769,11 @@ test.describe('Mind map pointer parity', () => {
     // Search for the parent by name, choose it, choose where it sits, and move.
     await page.keyboard.type('Read');
     const parent = page.getByLabel('New parent');
-    await expect.poll(() => parent.locator('option').count()).toBe(1);
+    // The list opens on a placeholder, so nothing is chosen for the student; after it, the one match.
+    const candidates = parent.locator('option:not([value=""])');
+    await expect.poll(() => candidates.count()).toBe(1);
     // Each candidate carries its path, so two nodes with one name can be told apart.
-    const candidate = parent.locator('option').first();
+    const candidate = candidates.first();
     await expect(candidate).toHaveText('Reading (under Move check)');
     await parent.selectOption(await candidate.getAttribute('value'));
     await page.getByLabel('Place it').selectOption('last');
@@ -804,6 +807,98 @@ test.describe('Mind map pointer parity', () => {
     await expect(page.locator('#assist-mm-live')).toContainText(
       'The centre of the map cannot be moved.'
     );
+    await page.close();
+  });
+
+  test('Escape after typing a name keeps the node the handle made', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openLibrary(context, extensionId);
+    await startMap(page, { title: 'Escape check', template: 'blank' });
+    const editing = page.locator('input.mm-canvas__editor');
+
+    await page.locator('[role="tree"] [role="treeitem"]').first().focus();
+    await page.getByRole('button', { name: "Add a child to 'Escape check'" }).click();
+    await expect(editing).toBeFocused();
+    await page.keyboard.type('Half a thought');
+
+    // Escape cancels the naming, not the node: the words are the student's.
+    await page.keyboard.press('Escape');
+
+    await expect.poll(() => outlineText(page)).toEqual(['Escape check', 'Half a thought']);
+    await expect(page.locator('#assist-mm-live')).toContainText(
+      "Kept 'Half a thought'. Press Delete to remove it."
+    );
+    await page.close();
+  });
+
+  /*
+   * The handles sit beside the selected node, and the collapse badge sits on its edge. Worked out in
+   * the picture's own units and then grown to the 24 pixel floor, they landed on top of that badge at
+   * the zoom an ordinary map opens on: the student aimed at "collapse" and made a node instead.
+   */
+  test('a click on a node’s collapse badge at Fit collapses it and makes nothing', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openLibrary(context, extensionId);
+    await startMap(page, { title: 'Badge check', template: 'blank' });
+
+    // Forty nodes, so the map opens zoomed out the way a real one does.
+    const items = page.locator('[role="tree"] [role="treeitem"]');
+    await items.first().focus();
+    for (let branch = 0; branch < 8; branch += 1) {
+      await page.keyboard.press('Home');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type(`Branch ${branch}`);
+      await page.keyboard.press('Control+Enter');
+      for (let child = 0; child < 4; child += 1) {
+        await page.keyboard.press('Shift+Enter');
+        await page.keyboard.type(`Point ${branch}.${child}`);
+        await page.keyboard.press('Control+Enter');
+        await page.keyboard.press('ArrowUp');
+      }
+    }
+    const before = await items.count();
+    await page.locator('#assist-mm-fit').click();
+
+    // The first branch is selected, so it is the node carrying the handles.
+    const branchId = await items.nth(1).getAttribute('data-id');
+    await items.nth(1).focus();
+    const badge = page.locator(`button[data-toggle-for="${branchId}"]`);
+    await expect(badge).toHaveAttribute('aria-expanded', 'true');
+
+    await badge.click();
+
+    await expect(badge).toHaveAttribute('aria-expanded', 'false');
+    // Nothing was created: the press reached the control it was aimed at.
+    await expect
+      .poll(async () => page.evaluate(() => document.querySelectorAll('[role="treeitem"]').length))
+      .toBeLessThan(before);
+    await expect(page.locator('#assist-mm-live')).not.toContainText('Type to name it');
+    await page.close();
+  });
+
+  test('Alt+M does nothing while the student is naming a node on the canvas', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openLibrary(context, extensionId);
+    await startMap(page, { title: 'Guard check', template: 'blank' });
+    const editing = page.locator('input.mm-canvas__editor');
+
+    await page.locator('[role="tree"] [role="treeitem"]').first().focus();
+    await page.getByRole('button', { name: "Add a child to 'Guard check'" }).click();
+    await expect(editing).toBeFocused();
+    await page.keyboard.type('Still typing');
+
+    await page.keyboard.press('Alt+m');
+
+    // The field keeps the keyboard, and the half-typed name with it.
+    await expect(editing).toBeFocused();
+    await expect(editing).toHaveValue('Still typing');
+    await expect(page.getByLabel('Find a parent')).not.toBeFocused();
     await page.close();
   });
 
@@ -860,6 +955,36 @@ test.describe('Mind map pointer parity', () => {
     const size = await page.getByRole('button', { name: "Add a child to 'Results'" }).boundingBox();
     expect(size.width).toBeGreaterThanOrEqual(24);
     expect(size.height).toBeGreaterThanOrEqual(24);
+    await page.close();
+  });
+});
+
+test.describe('Mind map one way to make a node', () => {
+  /*
+   * ADR 0001: the outline is the editor, so it owns making a node. The toolbar used to apply the ops
+   * itself with the literal text "New node" and then tell the student to go and press F2 — a third
+   * way to make one, keeping none of the rules the other two keep.
+   */
+  test('the toolbar makes a node and puts the student straight into naming it', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openLibrary(context, extensionId);
+    await startMap(page, { title: 'Toolbar check', template: 'blank' });
+    const editing = page.getByTestId('outline-row-edit');
+
+    await page.locator('[role="tree"] [role="treeitem"]').first().focus();
+    await page.locator('#assist-mm-new-child').click();
+
+    await expect(editing).toBeFocused();
+    await page.keyboard.type('From the toolbar');
+    await page.keyboard.press('Control+Enter');
+    await expect.poll(() => outlineText(page)).toEqual(['Toolbar check', 'From the toolbar']);
+    await expectOneTabStop(page);
+
+    // One press back, because making a node and naming it is one thing the student did.
+    await page.keyboard.press('Control+z');
+    await expect(page.locator('[role="tree"] [role="treeitem"]')).toHaveCount(1);
     await page.close();
   });
 });

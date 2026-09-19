@@ -27,6 +27,24 @@ export const NEW_NODE_DISCARDED = 'New node discarded';
 export const keptNameSentence = text => `A node needs a name. Kept '${text}'.`;
 
 /**
+ * What every editor says when the student cancels the naming of a node they have just made and
+ * already given a name to. The node stays \u2014 they changed their mind about the naming, not about
+ * the node \u2014 so the sentence says how to be rid of it after all.
+ *
+ * @param {string} text - the name that was kept.
+ * @returns {string}
+ */
+export const keptNewNodeSentence = text => `Kept '${text}'. Press Delete to remove it.`;
+
+/**
+ * What every move refuses with when the student aims a node at its own branch.
+ *
+ * @param {string} text - the node that cannot go there.
+ * @returns {string}
+ */
+export const cannotMoveIntoOwnBranchSentence = text => `'${text}' cannot move into its own branch.`;
+
+/**
  * Throw away a node this edit created, along with the step that created it.
  *
  * Rewinding the history rather than applying `removeNode` is the point: a removal would be an undo

@@ -71,6 +71,18 @@ function press(key, init = {}) {
 
 const editor = () => host.querySelector('.assist-mm-row__edit');
 
+/** Every node on the map with no name, which is what the editors here must never leave behind. */
+const nameless = () =>
+  Object.values(history.current().nodes)
+    .filter(node => node.text.trim() === '')
+    .map(node => node.id);
+
+/** Type into the open editor, one value at a time, the way the input event arrives. */
+const type = text => {
+  editor().value = text;
+  editor().dispatchEvent(new Event('input', { bubbles: true }));
+};
+
 /**
  * Reach a row the way a student does with a pointer.
  *
@@ -911,12 +923,93 @@ describe('a node that already had a name', () => {
  * The invariant behind all of the above, stated once and then attacked: whatever a student types,
  * in whatever order, a node with no name exists only while it is the node being written.
  */
-describe('no run of keys leaves a nameless node', () => {
-  const type = text => {
-    editor().value = text;
-    editor().dispatchEvent(new Event('input', { bubbles: true }));
-  };
+/**
+ * What one Ctrl+Z does after an edit.
+ *
+ * The outline writes as the student types, so every keystroke used to be its own step: one press back
+ * after naming a brand-new node took the name off and left an empty box, and one press back after
+ * renaming an old one landed on whatever half-typed or emptied state the keystrokes passed through.
+ * An empty box is the one thing every editor on this page refuses to write, so it must not be
+ * something undo can write either. Each edit now runs under a mark and is folded into one step when
+ * it is committed.
+ */
+describe('one press back after an edit', () => {
+  it('takes a brand-new node away whole, rather than leaving it nameless', () => {
+    mount();
+    focusRow('intro');
+    press('Enter');
+    type('First branch');
+    press('Enter', { ctrlKey: true });
+    expect(labelOf('new-1')).toBe('First branch');
 
+    history.undo();
+
+    expect(rows()).not.toContain('new-1');
+    expect(nameless()).toEqual([]);
+    expect(history.canUndo()).toBe(false);
+  });
+
+  it('brings it back named, in one press forward', () => {
+    mount();
+    focusRow('intro');
+    press('Enter');
+    type('First branch');
+    press('Enter', { ctrlKey: true });
+    history.undo();
+
+    history.redo();
+
+    expect(labelOf('new-1')).toBe('First branch');
+    expect(history.canRedo()).toBe(false);
+  });
+
+  it('costs one step however many keystrokes the name took', () => {
+    // A clock that moves, so the keystrokes are separate steps rather than one coalesced one: what
+    // folds them is the edit's mark, not the eight hundred millisecond coalescing window.
+    let time = 0;
+    mount(sampleMap(), { now: () => (time += 5000) });
+    focusRow('intro');
+    press('F2');
+    type('I');
+    type('In');
+    type('Intr');
+    type('Introduction, rewritten');
+    press('Enter', { ctrlKey: true });
+
+    history.undo();
+
+    expect(labelOf('intro')).toBe('Introduction');
+    expect(history.canUndo()).toBe(false);
+  });
+
+  it('never lands on the moment a name was emptied', () => {
+    mount();
+    focusRow('intro');
+    press('F2');
+    type('');
+    editor().dispatchEvent(new FocusEvent('blur'));
+    expect(labelOf('intro')).toBe('Introduction');
+
+    // The text never really changed, so there is nothing about it on the stack to step back onto.
+    expect(history.canUndo()).toBe(false);
+    expect(nameless()).toEqual([]);
+  });
+
+  it('puts the old name back the ordinary way when the rewind would take somebody else’s work', () => {
+    mount();
+    focusRow('intro');
+    press('F2');
+    type('');
+    // Another pane writes while the field is empty: the rewind is refused rather than taking it.
+    history.apply('setText', { id: 'conc', text: 'In conclusion' });
+    editor().dispatchEvent(new FocusEvent('blur'));
+
+    expect(labelOf('intro')).toBe('Introduction');
+    expect(history.current().nodes.conc.text).toBe('In conclusion');
+  });
+});
+
+describe('no run of keys leaves a nameless node', () => {
   /** A small seeded generator, so a failure names a run that can be played again. */
   const seeded = seed => () => {
     seed = (seed * 1664525 + 1013904223) % 4294967296;
@@ -942,11 +1035,6 @@ describe('no run of keys leaves a nameless node', () => {
     () => editor() && type('   '),
     () => editor() && editor().dispatchEvent(new FocusEvent('blur')),
   ];
-
-  const nameless = () =>
-    Object.values(history.current().nodes)
-      .filter(node => node.text.trim() === '')
-      .map(node => node.id);
 
   const underEdit = () =>
     editor() ? [editor().closest('[role="treeitem"]').dataset.id] : [];

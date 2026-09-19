@@ -25,7 +25,12 @@ import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
 import { colourResolver } from '../../features/mindMap/core/palette.js';
 import { subtreeIds, visibleOrder } from '../../features/mindMap/core/map-ops.js';
 
-import { NEW_NODE_DISCARDED, discardCreatedNode, keptNameSentence } from './node-edits.js';
+import {
+  NEW_NODE_DISCARDED,
+  discardCreatedNode,
+  keptNameSentence,
+  keptNewNodeSentence,
+} from './node-edits.js';
 
 /** @param {number} count @returns {string} "1 child" / "2 children" */
 const childWord = count => (count === 1 ? '1 child' : `${count} children`);
@@ -331,10 +336,11 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
    * @param {string} id @param {string} text
    */
   function applyText(id, text) {
-    // Typing into a node this edit created is part of the edit, so it carries the edit's mark:
-    // `discardNew` takes the creation and the typing on top of it off the stack together, and the
-    // history refuses that the moment anybody else has written in between.
-    const mark = editing && editing.created ? editing.mark : undefined;
+    // Every keystroke of an edit carries that edit's mark, whether the node is new or is being
+    // renamed. It is what lets the whole edit be taken back off the stack as one thing: the creation
+    // and the typing on top of it for a new node, the keystrokes that emptied a name for an old one.
+    // The history refuses either the moment anybody else has written in between.
+    const mark = editing ? editing.mark : undefined;
     suppressRender = true;
     try {
       history.apply('setText', { id, text }, { mark });
@@ -350,7 +356,8 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       return;
     }
     focusedId = id;
-    editing = { id, original: node.text, caret: null };
+    // Taken before the first keystroke, so the whole edit is one thing on the stack.
+    editing = { id, original: node.text, caret: null, mark: history.mark() };
     if (seed !== undefined) {
       editing.caret = seed.length;
       applyText(id, seed);
@@ -361,12 +368,26 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
   /**
    * Finish the edit, keeping what was typed. The text is already in the history — it was applied
    * as the student typed — so this only takes the input away and puts the row back.
+   *
+   * What it does do is fold the edit's steps into one. Making a node and naming it is two operations
+   * and one thing the student did; so is typing a new name over an old one, however many keystrokes
+   * it took. Left unfolded, the first Ctrl+Z after naming a new node took the name off and left an
+   * empty box, and the first Ctrl+Z after renaming an old one landed on whatever half-typed or
+   * emptied state the keystrokes had passed through — which is the one thing every editor on this
+   * page refuses to write.
    */
   function commitEdit() {
     if (!editing) {
       return;
     }
+    const edit = editing;
     editing = null;
+    suppressRender = true;
+    try {
+      history.squashSince(edit.mark, { name: edit.created ? 'addNode' : 'setText' });
+    } finally {
+      suppressRender = false;
+    }
     render();
   }
 
@@ -436,14 +457,27 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     return true;
   }
 
-  /** Close the editor with the node's text as it was when the edit began. */
+  /**
+   * Close the editor with the node's text as it was when the edit began.
+   *
+   * Forgetting the keystrokes rather than writing the old name back over them: the text never really
+   * changed, so the stack should not remember that it did. Writing it back left the emptied state one
+   * Ctrl+Z away, which is a blank node the student would meet again without having asked for one. The
+   * rewind is refused once anybody else has written in between, and then the old name goes back the
+   * ordinary way — a step the student can undo, which is honest because it is the only way left.
+   */
   function revertEdit() {
-    const { id, original } = editing;
+    const { id, original, mark } = editing;
     editing = null;
     focusedId = id;
     const node = nodeAt(history.current(), id);
     if (node && node.text !== original) {
-      applyText(id, original);
+      suppressRender = true;
+      const rewound = history.rewindTo(mark, { name: 'setText' });
+      suppressRender = false;
+      if (!rewound) {
+        applyText(id, original);
+      }
     }
     render();
   }
@@ -459,7 +493,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     if (editing.created) {
       const { id } = editing;
       if (leaveEdit()) {
-        announce(`Kept '${history.current().nodes[id].text}'. Press Delete to remove it.`);
+        announce(keptNewNodeSentence(history.current().nodes[id].text));
       }
       return;
     }
@@ -880,15 +914,28 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
      * the box they are looking at, on the record that comes back.
      *
      * @param {string} id - the node the student asked from.
-     * @param {{asChild?: boolean}} [options] - a child of it, or the next sibling after it.
+     * @param {Object} [options]
+     * @param {boolean} [options.asChild] - a child of it, or the next sibling after it.
+     * @param {boolean} [options.openEditor] - true to open THIS pane's editor on the new row, which
+     *   is what the toolbar wants: it is not on the canvas, and the outline is the editor. The
+     *   canvas's own handles leave it false and open their own field over the box the student is
+     *   looking at.
      * @returns {{id: string, original: string, caret: number, created: true, from: string,
      *   mark: symbol}|null} the edit record, or null when `id` names no node on the map.
      */
-    addNode(id, { asChild = false } = {}) {
+    addNode(id, { asChild = false, openEditor = false } = {}) {
       if (!nodeAt(history.current(), id)) {
         return null;
       }
-      return asChild ? newChild(id, { own: false }) : newSibling(id, { own: false });
+      const record = asChild
+        ? newChild(id, { own: openEditor })
+        : newSibling(id, { own: openEditor });
+      if (openEditor) {
+        // `newChild` and `newSibling` set the record up; the rebuild is what puts the input on screen
+        // and the keyboard in it.
+        render();
+      }
+      return record;
     },
 
     /** Remove the pane and every listener it added. */

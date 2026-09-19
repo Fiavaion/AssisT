@@ -171,6 +171,24 @@ function rescueFocus(container, fallback) {
   }
 }
 
+/**
+ * Ask an element to take the keyboard, and say whether it did.
+ *
+ * Asked rather than assumed: Chrome refuses focus into a hidden subtree, so a `focus()` on a row in
+ * a shut dock leaves the keyboard exactly where it was — which, when the element it was on has just
+ * been removed, is `<body>`.
+ *
+ * @param {HTMLElement|null} element
+ * @returns {boolean}
+ */
+function takeFocus(element) {
+  if (!element) {
+    return false;
+  }
+  element.focus();
+  return document.activeElement === element;
+}
+
 /** @param {string} id - the map to open, by reloading the page at its URL. */
 function openMap(id) {
   location.assign(`?map=${encodeURIComponent(id)}`);
@@ -410,8 +428,18 @@ function mountEditorModules({
     // nearest thing they can act on; the map region is where Tab carries on from if that row is not
     // on screen.
     rescueFocus: id => {
-      if (!focusOutlineRow(id)) {
-        el('assist-mm-main').focus();
+      // The first of these that will take it. Each can refuse: the node's own outline row when the
+      // outline dock is shut, the toolbar's roving stop before the strip has stated one. The map
+      // region is last because it is never hidden, so the keyboard is never left on `<body>`.
+      const places = [
+        () => focusOutlineRow(id),
+        () => takeFocus(editorHost.querySelector('[role="toolbar"] [tabindex="0"]')),
+        () => takeFocus(el('assist-mm-main')),
+      ];
+      for (const place of places) {
+        if (place()) {
+          return;
+        }
       }
     },
   });
@@ -758,19 +786,23 @@ function wireToolbarCommand(id, label, run) {
   });
 }
 
-/** Add a node beside or inside the selected one, and put the student in it. */
+/**
+ * Add a node beside or inside the selected one, and put the student in it.
+ *
+ * Through the outline pane, which is the editor (ADR 0001) and owns making a node: the mark before
+ * the creation, a shut branch opened as part of the same edit, the blank one discarded if the student
+ * changes their mind, and the naming folded into the creation so one Ctrl+Z undoes the lot. This
+ * button used to apply the ops itself with the literal text 'New node' and then tell the student to
+ * go and press F2 — a third way to make a node, keeping none of those rules.
+ *
+ * The editor opens on the outline row rather than on the canvas, because that is where this button
+ * sent them before and the toolbar is not on the canvas; the row has to be on screen to be typed in.
+ *
+ * @param {boolean} asChild
+ */
 function addNode(asChild) {
-  const { history, selection } = editor;
-  const map = history.current();
-  const selected = selection.get();
-  const id = newId();
-  if (asChild || selected === map.rootId) {
-    history.apply('addChild', { parentId: selected, node: { id, text: 'New node' } });
-  } else {
-    history.apply('addSibling', { siblingId: selected, node: { id, text: 'New node' } });
-  }
-  selection.set(id, { source: 'program' });
-  announce('New node added. Press F2 in the outline to name it.');
+  editor.dock?.showOutline();
+  editor.panes.outline.addNode(editor.selection.get(), { asChild, openEditor: true });
 }
 
 function deleteSelected() {
@@ -892,8 +924,7 @@ function gotoMatch(step) {
 function focusOutlineRow(id) {
   for (const row of el('assist-mm-outline-host').querySelectorAll('[role="treeitem"]')) {
     if (row.dataset.id === id) {
-      row.focus();
-      return true;
+      return takeFocus(row);
     }
   }
   return false;
@@ -1027,14 +1058,22 @@ function wirePage() {
     }
     if (event.altKey && !control && event.key.toLowerCase() === 'm') {
       // Every drag on this page has a keyboard alternative in the Details panel (SC 2.5.7), and one
-      // a student cannot find is one that is not there. The library has no node to move.
-      if (!editor?.panes) {
+      // a student cannot find is one that is not there. The same guard the dialog keys use: not in
+      // the library, which has no node to move; not in a text box, where taking the key would pull
+      // the student out of a half-written node and commit or discard it; and not under a modal,
+      // where it would change a tab behind something the student cannot see past.
+      if (!canOpenDialog(event.target)) {
         return;
       }
       event.preventDefault();
       // "Move to…" lives in the Details panel, which may be behind another tab or a shut dock.
       editor.dock?.showTab('details');
-      editor.panes.inspector.focusMoveTo();
+      // A key that does nothing and says nothing is indistinguishable from a broken one. The reason
+      // is said once, on screen and aloud together, because the panel it is in may be new to them.
+      const reason = editor.panes.inspector.focusMoveTo();
+      if (reason) {
+        showToast(reason);
+      }
       return;
     }
     if (control && event.key === '/') {

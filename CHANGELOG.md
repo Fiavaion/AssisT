@@ -31,13 +31,18 @@ For download links and full release notes see the
   on screen one sentence says what came in — including, for an XMind file of several sheets,
   which sheet was opened and that the others were not imported.
 - Rearranging a mind map takes fewer moves. Drag a node onto the top or bottom edge of another to
-  drop it above or below that one instead of inside it, with a line showing where it will land.
-  "Move to…" in the Details panel does the same without any dragging at all: search for the node you
-  want it under, say whether it goes first, last or beside a branch you name, and press Move — Alt+M
-  takes you straight there. And the node you have selected on the canvas now carries two small
-  buttons for adding a child or the next node along, so you can keep building without leaving the
-  picture.
-- Writing in a mind map is steadier. A node can no longer be left with no name, Tab keeps you
+  drop it above or below that one instead of inside it, with a line showing where it will land, and
+  press Escape if you change your mind part way through. "Move to…" in the Details panel does the
+  same without any dragging at all: search for the node you want it under, say whether it goes first,
+  last or beside a branch you name, and press Move — Alt+M takes you straight there. And the node you
+  have selected on the canvas carries two small buttons for adding a child or the next node along, so
+  you can keep building without leaving the picture; they step aside when the map is zoomed out too
+  far for them to fit, and everything they do is still on the keyboard.
+- Adding a node and naming it is one step to undo, and so is renaming one however long the name
+  took to type. One press of Ctrl+Z after naming a new node used to take the name off and leave an
+  empty box behind.
+- Writing in a mind map is steadier. A node can no longer be left with no name — not by leaving the
+  field, and not by undoing your own typing. Tab keeps you
   typing as it indents, the canvas no longer redraws itself on every keystroke, a toolbar
   button that cannot act says why instead of going dark, and the node you are working on stays
   in view when a panel opens over it.

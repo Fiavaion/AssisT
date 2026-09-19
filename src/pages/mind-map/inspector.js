@@ -17,12 +17,17 @@
 
 import { CitationStorageRPC } from '../../features/citations/citation-rpc.js';
 import { formatInText } from '../../features/citations/citation-styles/index.js';
-import { nodeAt } from '../../features/mindMap/core/map-model.js';
+import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
 import { pathTo, subtreeIds, walk } from '../../features/mindMap/core/map-ops.js';
 import { BRANCH_COLOURS } from '../../features/mindMap/core/palette.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
-import { keptNameSentence, movedSentence, siblingIndex } from './node-edits.js';
+import {
+  cannotMoveIntoOwnBranchSentence,
+  keptNameSentence,
+  movedSentence,
+  siblingIndex,
+} from './node-edits.js';
 
 import './inspector.css';
 
@@ -169,7 +174,6 @@ export function mountInspector(host, options = {}) {
     field(`${uid}-move-place`, 'Place it', movePlace),
     moveButton
   );
-  fields.appendChild(moveGroup);
 
   // ---- colour ------------------------------------------------------------
   const colourGroup = document.createElement('fieldset');
@@ -291,7 +295,9 @@ export function mountInspector(host, options = {}) {
   );
   fields.append(linksTitle, linkList, linkForm);
 
-  form.append(title, empty, fields);
+  // Outside `fields`, which is `disabled` while nothing is selected: a control that has a reason to
+  // give has to stay reachable to give it, and "Select a node first" is one of its reasons.
+  form.append(title, empty, fields, moveGroup);
   host.replaceChildren(form);
 
   // ---- writing -----------------------------------------------------------
@@ -474,6 +480,7 @@ export function mountInspector(host, options = {}) {
       const from = selected();
       const to = linkTarget.value;
       if (!from || !to) {
+        // The placeholder is not a node; there is nothing to link to yet.
         return;
       }
       try {
@@ -543,10 +550,60 @@ export function mountInspector(host, options = {}) {
     return out;
   }
 
+  /** What the two pickers offer before the student has reached into the control that holds them. */
+  const MOVE_PLACEHOLDER = 'Choose a parent';
+  const LINK_PLACEHOLDER = 'Choose a node';
+
+  /** The map and node the cross-link picker was last built from; null when it holds nothing. */
+  let linkBuiltFrom = null;
+
+  /**
+   * True once the student has reached into the control with a pointer or the keyboard.
+   *
+   * Nothing is built before that. A path for every node in the map, on every history change, is
+   * work a write in this panel's own Text field used to wait 184 milliseconds for on a two thousand
+   * node map — and writes land every 200 milliseconds while anybody is typing, here or in the
+   * outline. The Details tab being away is covered by the same flag: a control nobody can see is a
+   * control nobody has focused.
+   */
+  let moveOpen = false;
+
+  /** The map, node and filter term the pickers were last built from; null when they hold nothing. */
+  let moveBuiltFrom = null;
+
+  /** How many candidates the parent picker is offering, so the count is not read back out of it. */
+  let moveShown = 0;
+
+  /**
+   * A choice the map took away under the student's hand: `{parentId}` for a parent that is no longer
+   * a candidate, `{parentId: null}` for a named sibling that is no longer a sibling.
+   *
+   * Substituting something valid and moving the node there is the worst of the answers — the student
+   * chose one place and the node would go to another without a word. So the choice is dropped, this
+   * is remembered, and Move says what happened.
+   */
+  let moveStale = null;
+
+  const placeOption = (value, label) => {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    return option;
+  };
+
+  /** Put the pickers back to their unbuilt state, which costs one option and no walk of the map. */
+  function showMovePlaceholder() {
+    moveBuiltFrom = null;
+    moveShown = 0;
+    moveParent.replaceChildren(placeOption('', MOVE_PLACEHOLDER));
+    movePlace.replaceChildren(placeOption('first', 'First'), placeOption('last', 'Last'));
+    movePlace.value = 'last';
+  }
+
   /** Say how many places are left after the filter, once the typing has settled. */
   const sayMoveMatches = debounce(WRITE_DEBOUNCE_MS, () => {
     const term = moveFilter.value.trim();
-    const total = moveParent.options.length;
+    const total = moveShown;
     const places = total === 1 ? 'place' : 'places';
     if (term === '') {
       announce(`${total} ${places} to move it to.`);
@@ -565,31 +622,34 @@ export function mountInspector(host, options = {}) {
    * The node's own parent is what the list starts on, so the control is also how a student reorders
    * a node among the siblings it already has — the other thing a drag does.
    */
-  function renderMoveParents(map, id, force) {
+  function renderMoveParents(map, id, term, mapChanged) {
     const candidates = moveCandidates(map, id);
-    const term = moveFilter.value.trim().toLowerCase();
     const shown =
       term === '' ? candidates : candidates.filter(one => one.label.toLowerCase().includes(term));
-    const signature = JSON.stringify(shown);
-    if (!force && signature === moveParent.dataset.signature) {
-      return;
-    }
-    moveParent.dataset.signature = signature;
+    moveShown = shown.length;
 
     const previous = moveParent.value;
-    moveParent.replaceChildren();
-    for (const candidate of shown) {
-      const option = document.createElement('option');
-      option.value = candidate.id;
-      option.textContent = candidate.label;
-      moveParent.appendChild(option);
-    }
+    // The placeholder stays on the list, so there is always somewhere for the value to be when the
+    // student's choice is not among the candidates any more.
+    moveParent.replaceChildren(
+      placeOption('', MOVE_PLACEHOLDER),
+      ...shown.map(one => placeOption(one.id, one.label))
+    );
     const own = nodeAt(map, id).parentId;
     if (shown.some(one => one.id === previous)) {
       moveParent.value = previous;
-    } else if (shown.some(one => one.id === own)) {
-      moveParent.value = own;
+      return;
     }
+    if (previous !== '') {
+      // Their choice has gone. If the map is what took it, Move has something to say about that;
+      // if the filter is what hid it, they are still typing and can see the list for themselves.
+      if (mapChanged) {
+        moveStale = { parentId: previous };
+      }
+      moveParent.value = '';
+      return;
+    }
+    moveParent.value = shown.some(one => one.id === own) ? own : '';
   }
 
   /**
@@ -599,26 +659,12 @@ export function mountInspector(host, options = {}) {
    * `optgroup`s so that "Counterpoint" appearing twice reads as the two sides of one sibling rather
    * than as a list with a duplicate in it.
    */
-  function renderMovePlaces(map, id, force) {
+  function renderMovePlaces(map, id, mapChanged) {
     const parent = nodeAt(map, moveParent.value);
     const children = parent ? parent.children.filter(childId => childId !== id) : [];
-    const signature = JSON.stringify([moveParent.value, children]);
-    if (!force && signature === movePlace.dataset.signature) {
-      return;
-    }
-    movePlace.dataset.signature = signature;
 
     const previous = movePlace.value;
-    movePlace.replaceChildren();
-    for (const [value, label] of [
-      ['first', 'First'],
-      ['last', 'Last'],
-    ]) {
-      const option = document.createElement('option');
-      option.value = value;
-      option.textContent = label;
-      movePlace.appendChild(option);
-    }
+    movePlace.replaceChildren(placeOption('first', 'First'), placeOption('last', 'Last'));
     for (const side of ['before', 'after']) {
       if (children.length === 0) {
         continue;
@@ -626,15 +672,72 @@ export function mountInspector(host, options = {}) {
       const group = document.createElement('optgroup');
       group.label = side === 'before' ? 'Before' : 'After';
       for (const childId of children) {
-        const option = document.createElement('option');
-        option.value = `${side}:${childId}`;
-        option.textContent = labelFor(nodeAt(map, childId));
-        group.appendChild(option);
+        group.appendChild(placeOption(`${side}:${childId}`, labelFor(nodeAt(map, childId))));
       }
       movePlace.appendChild(group);
     }
     const values = [...movePlace.options].map(option => option.value);
-    movePlace.value = values.includes(previous) ? previous : 'last';
+    if (values.includes(previous)) {
+      movePlace.value = previous;
+      return;
+    }
+    // A named sibling that is no longer one: the same rule as a parent that has gone.
+    if (mapChanged && previous.includes(':')) {
+      moveStale = { parentId: null };
+    }
+    movePlace.value = 'last';
+  }
+
+  /**
+   * Build the pickers, unless they already show what they should.
+   *
+   * Keyed on three cheap identities: the map object the ops handed back (they share structure, so a
+   * map nobody changed is the same object), the selected id, and the filter term. Nothing else can
+   * change what the lists hold, so nothing else needs asking.
+   *
+   * @param {boolean} [force] - rebuild even when those three are unchanged.
+   */
+  function ensureMoveLists(force = false) {
+    const map = history.current();
+    const id = selected();
+    if (!nodeOf(id)) {
+      return;
+    }
+    const term = moveFilter.value.trim().toLowerCase();
+    if (
+      !force &&
+      moveBuiltFrom &&
+      moveBuiltFrom.map === map &&
+      moveBuiltFrom.id === id &&
+      moveBuiltFrom.term === term
+    ) {
+      return;
+    }
+    const mapChanged = Boolean(moveBuiltFrom) && moveBuiltFrom.map !== map;
+    moveBuiltFrom = { map, id, term };
+    renderMoveParents(map, id, term, mapChanged);
+    renderMovePlaces(map, id, mapChanged);
+  }
+
+  /**
+   * What to say about a choice the map took away, and forget it.
+   *
+   * `moveNode` answers a parent that has become part of the node's own branch with a thrown CYCLE,
+   * which the shared handler catches and logs: the button did nothing and said nothing. Said here it
+   * is one sentence, in the same words the drag refuses with, and the lists are there to choose from
+   * again.
+   *
+   * @param {Object} map
+   * @param {string} id - the node being moved.
+   * @returns {string} the sentence.
+   */
+  function takeStaleReason(map, id) {
+    const { parentId } = moveStale;
+    moveStale = null;
+    if (parentId && hasNode(map, parentId) && subtreeIds(map, id).includes(parentId)) {
+      return cannotMoveIntoOwnBranchSentence(labelFor(nodeOf(id)));
+    }
+    return 'That place is no longer available. Choose again.';
   }
 
   /** Move the selected node where the two pickers say, as one undo step. */
@@ -646,13 +749,18 @@ export function mountInspector(host, options = {}) {
       announce(reason);
       return;
     }
-    const parent = nodeAt(map, moveParent.value);
-    if (!parent) {
+    if (moveStale) {
+      ensureMoveLists(true);
+      announce(takeStaleReason(map, id));
+      return;
+    }
+    if (moveParent.value === '') {
       announce('Choose a new parent first.');
       return;
     }
-    const parentId = parent.id;
     const [side, siblingId] = movePlace.value.split(':');
+    const parent = nodeAt(map, moveParent.value);
+    const parentId = parent.id;
     const index =
       side === 'first'
         ? 0
@@ -687,14 +795,43 @@ export function mountInspector(host, options = {}) {
     moveButton.focus();
   }
 
-  const onMoveFilter = () => {
+  /** True once the student has reached into the cross-link form; nothing is built before that. */
+  let linkOpen = false;
+
+  const onLinkReach = () => {
+    linkOpen = true;
     const id = selected();
-    const map = history.current();
-    if (!nodeAt(map, id)) {
-      return;
+    if (nodeOf(id)) {
+      renderTargets(history.current(), id);
     }
-    renderMoveParents(map, id, true);
-    renderMovePlaces(map, id, true);
+  };
+  linkForm.addEventListener('focusin', onLinkReach);
+  linkForm.addEventListener('pointerdown', onLinkReach);
+  cleanups.push(() => {
+    linkForm.removeEventListener('focusin', onLinkReach);
+    linkForm.removeEventListener('pointerdown', onLinkReach);
+  });
+
+  /**
+   * The student has reached into the control, so the lists are worth building.
+   *
+   * `focusin` covers the keyboard and `pointerdown` covers the pointer — a press on a `select`
+   * arrives before the browser opens its list, so the options are there by the time it does.
+   */
+  const onMoveReach = () => {
+    moveOpen = true;
+    ensureMoveLists();
+  };
+  moveGroup.addEventListener('focusin', onMoveReach);
+  moveGroup.addEventListener('pointerdown', onMoveReach);
+  cleanups.push(() => {
+    moveGroup.removeEventListener('focusin', onMoveReach);
+    moveGroup.removeEventListener('pointerdown', onMoveReach);
+  });
+
+  const onMoveFilter = () => {
+    moveOpen = true;
+    ensureMoveLists(true);
     sayMoveMatches();
   };
   moveFilter.addEventListener('input', onMoveFilter);
@@ -703,10 +840,12 @@ export function mountInspector(host, options = {}) {
   // A select binds `change` directly: the shared helper's preventDefault on mousedown would cancel
   // the native picker.
   const onMoveParentChange = () => {
+    // A choice of their own replaces whatever the map took away.
+    moveStale = null;
     const id = selected();
     const map = history.current();
     if (nodeAt(map, id)) {
-      renderMovePlaces(map, id, true);
+      renderMovePlaces(map, id, false);
     }
   };
   moveParent.addEventListener('change', onMoveParentChange);
@@ -837,7 +976,20 @@ export function mountInspector(host, options = {}) {
     }
   }
 
+  /**
+   * Fill the cross-link picker, unless it already shows what it should.
+   *
+   * Built when the student reaches into the form and not before, and keyed on the same two cheap
+   * identities the "Move to…" pickers use — for the same reason. A label per node on every history
+   * change, with a JSON string of the whole list to compare against, is work a keystroke in the Text
+   * field a few pixels above used to wait for.
+   */
   function renderTargets(map, id) {
+    if (linkBuiltFrom && linkBuiltFrom.map === map && linkBuiltFrom.id === id) {
+      return;
+    }
+    linkBuiltFrom = { map, id };
+
     // Outline order, collapsed nodes included: a link may point anywhere in the map, and a list in
     // the order the student reads the outline is the one they can find a node in.
     const candidates = [];
@@ -851,20 +1003,11 @@ export function mountInspector(host, options = {}) {
       }
     });
 
-    const signature = JSON.stringify(candidates);
-    if (signature === linkTarget.dataset.signature) {
-      return;
-    }
-    linkTarget.dataset.signature = signature;
-
     const previous = linkTarget.value;
-    linkTarget.replaceChildren();
-    for (const candidate of candidates) {
-      const option = document.createElement('option');
-      option.value = candidate.id;
-      option.textContent = candidate.label;
-      linkTarget.appendChild(option);
-    }
+    linkTarget.replaceChildren(
+      placeOption('', LINK_PLACEHOLDER),
+      ...candidates.map(candidate => placeOption(candidate.id, candidate.label))
+    );
     if (candidates.some(candidate => candidate.id === previous)) {
       linkTarget.value = previous;
     }
@@ -918,10 +1061,7 @@ export function mountInspector(host, options = {}) {
     moveButton.setAttribute('aria-disabled', String(reason !== ''));
 
     if (!node) {
-      moveParent.replaceChildren();
-      movePlace.replaceChildren();
-      delete moveParent.dataset.signature;
-      delete movePlace.dataset.signature;
+      showMovePlaceholder();
       setValue(text, '', true);
       setValue(notes, '', true);
       setValue(symbol, '', true);
@@ -964,37 +1104,60 @@ export function mountInspector(host, options = {}) {
     if (force || !linkList.contains(document.activeElement)) {
       renderLinks(map, id);
     }
-    if (document.activeElement !== linkTarget) {
+    if (linkOpen) {
       renderTargets(map, id);
     }
 
-    // Rebuilding a picker under the student's hand would throw away a half-chosen place, and the
-    // filter box is theirs to hold; a new node means the lists must show it whatever has focus.
-    if (force || (document.activeElement !== moveFilter && document.activeElement !== moveParent)) {
-      renderMoveParents(map, id, force);
-    }
-    if (force || document.activeElement !== movePlace) {
-      renderMovePlaces(map, id, force);
+    // Only while the student is in it. The chosen parent, the filter text and the focus all survive
+    // the rebuild: the elements are kept and their values restated, so a map that changed under an
+    // open control shows the change without taking the student's place in it away.
+    if (moveOpen) {
+      ensureMoveLists();
     }
   }
 
+  /**
+   * Forget the filter and the pickers.
+   *
+   * A term typed for one node leaves "New parent" showing a match that has nothing to do with the
+   * next one, and one press of Enter on Move would send it somewhere the student never chose. The
+   * control stays open only while it still holds the keyboard.
+   */
+  function resetMove() {
+    moveFilter.value = '';
+    moveStale = null;
+    linkOpen = false;
+    linkBuiltFrom = null;
+    linkTarget.replaceChildren(placeOption('', LINK_PLACEHOLDER));
+    showMovePlaceholder();
+    moveOpen = moveGroup.contains(document.activeElement);
+  }
+
+  showMovePlaceholder();
+  linkTarget.replaceChildren(placeOption('', LINK_PLACEHOLDER));
+
   const unsubscribeHistory = history.subscribe(() => render());
-  const unsubscribeSelection = selection.subscribe(() => render());
+  const unsubscribeSelection = selection.subscribe(() => {
+    resetMove();
+    render();
+  });
   render();
   loadCitations();
 
   return {
     /**
-     * Put the keyboard on "Move to…", for the page's Alt+M. A node that cannot be moved says why on
-     * the way, so a student who pressed the key hears the reason rather than meeting a dead list.
+     * Put the keyboard on "Move to…", for the page's Alt+M.
+     *
+     * @returns {string} why the control cannot act, or '' when it can. The page says it once, as a
+     *   toast: a student who pressed a key and got nothing has no way to tell a refusal from a bug,
+     *   and saying it here as well would say it twice.
      */
     focusMoveTo() {
-      const reason = moveReason(history.current(), selected());
-      if (reason !== '') {
-        announce(reason);
-      }
+      moveOpen = true;
+      ensureMoveLists();
       moveFilter.focus();
       moveFilter.select();
+      return moveReason(history.current(), selected());
     },
 
     destroy() {

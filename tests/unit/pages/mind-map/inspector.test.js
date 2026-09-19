@@ -12,6 +12,7 @@ jest.mock('../../../../src/features/citations/citation-rpc.js', () => ({
   CitationStorageRPC: { getAll: jest.fn() },
 }));
 
+import * as mapOps from '../../../../src/features/mindMap/core/map-ops.js';
 import { mountInspector } from '../../../../src/pages/mind-map/inspector.js';
 import { CitationStorageRPC } from '../../../../src/features/citations/citation-rpc.js';
 import {
@@ -351,6 +352,7 @@ describe('inspector', () => {
     beforeEach(() => selection.set('ev', { source: 'outline' }));
 
     it('offers every other node, telling same-named branches apart by their parent', () => {
+      labelled('Add link to').dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
       const select = labelled('Add link to');
       const values = [...select.options].map(option => option.value);
       expect(values).not.toContain('ev');
@@ -360,6 +362,7 @@ describe('inspector', () => {
     });
 
     it('adds a labelled link and announces it', () => {
+      labelled('Add link to').dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
       labelled('Add link to').value = 'src';
       typeInto(labelled('Link label'), 'supports');
       const add = [...host.querySelectorAll('button')].find(b => b.textContent === 'Add');
@@ -373,6 +376,7 @@ describe('inspector', () => {
 
     it('reports a repeated link instead of throwing', () => {
       history.apply('addLink', { from: 'ev', to: 'src', label: '' });
+      labelled('Add link to').dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
       labelled('Add link to').value = 'src';
       const add = [...host.querySelectorAll('button')].find(b => b.textContent === 'Add');
       expect(() => activate(add)).not.toThrow();
@@ -507,21 +511,32 @@ describe('inspector', () => {
     const filter = () => labelled('Find a parent');
     const parent = () => labelled('New parent');
     const place = () => labelled('Place it');
+    const group = () => control('fieldset.mm-inspector__move');
     const moveButton = () => control('.mm-inspector__moveButton');
     const why = () => control('.mm-inspector__why');
     const optionValues = select => [...select.options].map(option => option.value);
     const optionLabels = select => [...select.options].map(option => option.textContent);
 
+    /**
+     * Reach into the control the way a student does, with the keyboard or with a pointer. Nothing is
+     * built before this: a map of two thousand nodes cannot afford a list per keystroke.
+     */
+    const open = () =>
+      group().dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }));
+
     it('lists every node except the selected one and its own subtree', () => {
       selection.set('arg', { source: 'outline' });
+      open();
 
-      expect(optionValues(parent())).toEqual([ROOT_ID, 'src']);
+      expect(optionValues(parent())).toEqual(['', ROOT_ID, 'src']);
     });
 
     it('names each candidate by its path, so two nodes called the same can be told apart', () => {
       selection.set('src', { source: 'outline' });
+      open();
 
       expect(optionLabels(parent())).toEqual([
+        'Choose a parent',
         'Essay plan',
         'Argument (under Essay plan)',
         'Evidence (under Argument, Essay plan)',
@@ -534,7 +549,7 @@ describe('inspector', () => {
 
       typeInto(filter(), 'evid');
 
-      expect(optionValues(parent())).toEqual(['ev']);
+      expect(optionValues(parent())).toEqual(['', 'ev']);
       settle();
       expect(announce).toHaveBeenCalledWith('1 place matches "evid".');
     });
@@ -545,12 +560,13 @@ describe('inspector', () => {
       typeInto(filter(), 'bibliography');
       settle();
 
-      expect(optionValues(parent())).toEqual([]);
+      expect(optionValues(parent())).toEqual(['']);
       expect(announce).toHaveBeenCalledWith('No place matches "bibliography".');
     });
 
     it('starts on the node’s own parent, so the control also reorders siblings', () => {
       selection.set('ev', { source: 'outline' });
+      open();
 
       expect(parent().value).toBe('arg');
       // Last, because that is where a drag into a node puts it, and the two must agree.
@@ -561,6 +577,7 @@ describe('inspector', () => {
 
     it('groups the named siblings under Before and After', () => {
       selection.set('ev', { source: 'outline' });
+      open();
       const groups = [...place().querySelectorAll('optgroup')].map(group => group.label);
 
       expect(groups).toEqual(['Before', 'After']);
@@ -568,6 +585,7 @@ describe('inspector', () => {
 
     it('relists the places when a different parent is chosen', () => {
       selection.set('ev', { source: 'outline' });
+      open();
 
       parent().value = ROOT_ID;
       parent().dispatchEvent(new window.Event('change', { bubbles: true }));
@@ -584,6 +602,7 @@ describe('inspector', () => {
 
     it('moves the node under a new parent in one undo step, and says so', () => {
       selection.set('ev', { source: 'outline' });
+      open();
       parent().value = 'src';
       parent().dispatchEvent(new window.Event('change', { bubbles: true }));
       place().value = 'last';
@@ -600,6 +619,7 @@ describe('inspector', () => {
 
     it('puts it before a named sibling', () => {
       selection.set('counter', { source: 'outline' });
+      open();
       place().value = 'before:ev';
 
       activate(moveButton());
@@ -610,6 +630,7 @@ describe('inspector', () => {
 
     it('puts it after a named sibling', () => {
       selection.set('ev', { source: 'outline' });
+      open();
       place().value = 'after:counter';
 
       activate(moveButton());
@@ -620,6 +641,7 @@ describe('inspector', () => {
 
     it('puts it first among its new siblings', () => {
       selection.set('ev', { source: 'outline' });
+      open();
       parent().value = ROOT_ID;
       parent().dispatchEvent(new window.Event('change', { bubbles: true }));
       place().value = 'first';
@@ -632,6 +654,7 @@ describe('inspector', () => {
     it('opens a shut branch it moves a node into, as one step', () => {
       history.apply('toggleCollapsed', { id: 'src' });
       selection.set('ev', { source: 'outline' });
+      open();
       parent().value = 'src';
       parent().dispatchEvent(new window.Event('change', { bubbles: true }));
       place().value = 'last';
@@ -651,6 +674,7 @@ describe('inspector', () => {
       host.replaceChildren();
       inspector = mountInspector(host, { history, selection, announce, reveal });
       selection.set('ev', { source: 'outline' });
+      open();
       place().value = 'after:counter';
 
       press(moveButton());
@@ -662,6 +686,7 @@ describe('inspector', () => {
 
     it('says the node is already there rather than cutting a step that changes nothing', () => {
       selection.set('ev', { source: 'outline' });
+      open();
       place().value = 'first';
       const before = history.current();
 
@@ -701,6 +726,185 @@ describe('inspector', () => {
       expect(why().textContent).toBe('');
     });
 
+    /**
+     * Building the list of places means a path for every node in the map. Done on every history
+     * change — and a write lands every 200 milliseconds while a student types, from this panel and
+     * from the outline — that was 184 milliseconds a keystroke on a two thousand node map. The list
+     * is worth building when the student reaches for it and at no other time.
+     */
+    describe('the list of places is built when it is wanted', () => {
+      it('leaves the cross-link picker unbuilt until the student reaches into that form too', () => {
+      selection.set('ev', { source: 'outline' });
+      const link = labelled('Add link to');
+      expect([...link.options].map(option => option.textContent)).toEqual(['Choose a node']);
+      const paths = jest.spyOn(mapOps, 'walk');
+
+      history.apply('setText', { id: 'src', text: 'Reading list' });
+
+      expect(paths).not.toHaveBeenCalled();
+      link.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+      expect([...link.options].map(option => option.value)).toEqual([
+        '',
+        ROOT_ID,
+        'arg',
+        'counter',
+        'src',
+      ]);
+      paths.mockRestore();
+    });
+
+    it('offers a placeholder until the student reaches into the control', () => {
+        selection.set('ev', { source: 'outline' });
+
+        expect(optionLabels(parent())).toEqual(['Choose a parent']);
+        expect(optionValues(place())).toEqual(['first', 'last']);
+      });
+
+      it('does no work per node while the control is closed', () => {
+        selection.set('ev', { source: 'outline' });
+        const paths = jest.spyOn(mapOps, 'pathTo');
+
+        history.apply('setText', { id: 'src', text: 'Reading list' });
+        history.apply('setText', { id: 'arg', text: 'The argument' });
+
+        expect(paths).not.toHaveBeenCalled();
+        expect(optionLabels(parent())).toEqual(['Choose a parent']);
+        paths.mockRestore();
+      });
+
+      it('builds the lists once the control has focus', () => {
+        selection.set('ev', { source: 'outline' });
+
+        open();
+
+        expect(optionValues(parent())).toEqual(['', ROOT_ID, 'arg', 'counter', 'src']);
+      });
+
+      it('builds them for a pointer before the picker opens', () => {
+        selection.set('ev', { source: 'outline' });
+
+        parent().dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+
+        expect(optionValues(parent())).toEqual(['', ROOT_ID, 'arg', 'counter', 'src']);
+      });
+
+      it('rebuilds them once, not once per node, when the map changes under an open control', () => {
+        selection.set('ev', { source: 'outline' });
+        open();
+        const paths = jest.spyOn(mapOps, 'pathTo');
+
+        history.apply('setText', { id: 'src', text: 'Reading list' });
+
+        expect(paths).toHaveBeenCalled();
+        expect(optionLabels(parent())).toContain('Reading list (under Essay plan)');
+        paths.mockRestore();
+      });
+
+      it('builds nothing twice for a history change that changed no map', () => {
+        selection.set('ev', { source: 'outline' });
+        open();
+        const paths = jest.spyOn(mapOps, 'pathTo');
+
+        // The same text again: the op returns the same map, so nothing about the lists has moved.
+        history.apply('setText', { id: 'src', text: 'Sources' });
+        history.apply('setText', { id: 'src', text: 'Sources' });
+
+        expect(paths).not.toHaveBeenCalled();
+        paths.mockRestore();
+      });
+    });
+
+    /**
+     * The map can change under an open control — another tab, an undo, a generation — and the place
+     * the student chose may not be there any more. Pressing Move used to throw a CYCLE out of the
+     * ops and into the shared handler, which logged it: the button did nothing and said nothing.
+     */
+    describe('a place that is no longer there', () => {
+      it('says so, and offers the list again, when the chosen parent has gone', () => {
+        selection.set('ev', { source: 'outline' });
+        open();
+        parent().value = 'src';
+        parent().dispatchEvent(new window.Event('change', { bubbles: true }));
+        history.apply('removeNode', { id: 'src' });
+        const before = history.current();
+
+        activate(moveButton());
+
+        expect(history.current()).toBe(before);
+        expect(announce).toHaveBeenLastCalledWith(
+          'That place is no longer available. Choose again.'
+        );
+        expect(optionValues(parent())).not.toContain('src');
+      });
+
+      it('says so when the sibling it was going beside has gone', () => {
+        selection.set('ev', { source: 'outline' });
+        open();
+        place().value = 'before:counter';
+        history.apply('removeNode', { id: 'counter' });
+        const before = history.current();
+
+        activate(moveButton());
+
+        expect(history.current()).toBe(before);
+        expect(announce).toHaveBeenLastCalledWith(
+          'That place is no longer available. Choose again.'
+        );
+      });
+
+      it('refuses a parent that has become part of the node’s own branch, in the drag’s words', () => {
+        selection.set('arg', { source: 'outline' });
+        open();
+        parent().value = 'src';
+        parent().dispatchEvent(new window.Event('change', { bubbles: true }));
+        // Another pane moves Sources under Argument, so Argument can no longer go under Sources.
+        history.apply('moveNode', { id: 'src', newParentId: 'arg' });
+        const before = history.current();
+
+        activate(moveButton());
+
+        expect(history.current()).toBe(before);
+        expect(announce).toHaveBeenLastCalledWith(
+          "'Argument' cannot move into its own branch."
+        );
+      });
+
+      it('keeps the focus, the filter and a parent that is still there when the map changes', () => {
+        selection.set('ev', { source: 'outline' });
+        open();
+        typeInto(filter(), 'sour');
+        parent().value = 'src';
+        parent().dispatchEvent(new window.Event('change', { bubbles: true }));
+        parent().focus();
+
+        history.apply('setText', { id: 'arg', text: 'The argument in full' });
+
+        expect(document.activeElement).toBe(parent());
+        expect(filter().value).toBe('sour');
+        expect(parent().value).toBe('src');
+      });
+    });
+
+    it('forgets the filter and the pickers when the selection moves', () => {
+      selection.set('ev', { source: 'outline' });
+      open();
+      typeInto(filter(), 'sour');
+      expect(optionValues(parent())).toEqual(['', 'src']);
+
+      selection.set('counter', { source: 'outline' });
+
+      expect(filter().value).toBe('');
+      expect(optionLabels(parent())).toEqual(['Choose a parent']);
+    });
+
+    it('stays out of the fieldset that goes dead when nothing is selected', () => {
+      expect(control('fieldset.mm-inspector__fields').disabled).toBe(true);
+      expect(group().closest('fieldset.mm-inspector__fields')).toBeNull();
+      expect(moveButton().disabled).toBe(false);
+      expect(moveButton().getAttribute('aria-disabled')).toBe('true');
+      expect(why().textContent).toBe('Select a node first.');
+    });
+
     it('is where Alt+M sends the keyboard', () => {
       selection.set('ev', { source: 'outline' });
 
@@ -709,14 +913,20 @@ describe('inspector', () => {
       expect(document.activeElement).toBe(filter());
     });
 
-    it('says why it cannot act when Alt+M arrives on the centre', () => {
+    it('hands the page the reason when Alt+M arrives somewhere it cannot act', () => {
       selection.set(ROOT_ID, { source: 'outline' });
 
-      inspector.focusMoveTo();
-
-      expect(announce).toHaveBeenCalledWith(
+      // The page shows it once, as a toast; saying it here as well would say it twice.
+      expect(inspector.focusMoveTo()).toBe(
         'The centre of the map cannot be moved. Move one of its branches instead.'
       );
+      expect(announce).not.toHaveBeenCalledWith(expect.stringContaining('cannot be moved'));
+    });
+
+    it('hands back nothing when the node can be moved', () => {
+      selection.set('ev', { source: 'outline' });
+
+      expect(inspector.focusMoveTo()).toBe('');
     });
   });
 

@@ -38,8 +38,10 @@ import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/e
 
 import {
   NEW_NODE_DISCARDED,
+  cannotMoveIntoOwnBranchSentence,
   discardCreatedNode,
   keptNameSentence,
+  keptNewNodeSentence,
   movedSentence,
   siblingIndex,
 } from './node-edits.js';
@@ -70,15 +72,20 @@ const MIN_FREE = 120;
 const MIN_TARGET = 24;
 
 /**
- * The drop zones at each end of a target box: the fraction of its height that means "before this
- * one" or "after this one" rather than "inside it".
+ * The drop zones at each end of a target box: how much of its height means "before this one" or
+ * "after this one" rather than "inside it".
  *
- * A fraction, with a floor in screen pixels so the zones are still aimable on a map zoomed out, and
- * a ceiling so there is always a middle left to drop into.
+ * Measured on screen, because that is where the student aims. The first version of this was written
+ * in the picture's own units with a screen-pixel floor that a ceiling always beat, so on a map
+ * zoomed out to fit the bands were two and a half pixels of a seven pixel box — three outcomes
+ * nobody could choose between. A band narrower than `BAND_MIN_PX` is not a target, so where the box
+ * is too short on screen to hold three of them the middle one goes and the box means before or after
+ * by halves. That is the choice that keeps what the pointer cannot otherwise do at all: reordering
+ * siblings. Making a child is still one press away — Shift+Enter on an outline row, the toolbar,
+ * "Move to…", or the same drag at any closer zoom.
  */
 const EDGE_FRACTION = 0.3;
-const EDGE_MIN_PX = 10;
-const EDGE_MAX_FRACTION = 0.35;
+const BAND_MIN_PX = 8;
 
 /** How far off the target box the insertion mark is drawn: half the gap the layout leaves. */
 const HINT_OFFSET = 7;
@@ -88,13 +95,17 @@ const CARET_LENGTH = 10;
 const CARET_HALF = 6;
 
 /**
- * The quick-add handles. Square, stacked, and sitting in the empty column gap beside the node: the
- * layout leaves 40 units between columns and the collapse badge has a radius of 11 on the box edge,
- * so 13 past the edge clears the badge and the buttons clear the text by being outside the box.
+ * The quick-add handles are placed in screen pixels, and they are always exactly `MIN_TARGET` across.
+ *
+ * Not in the picture's units: a position worked out there and then inflated to the 24 pixel floor
+ * lands somewhere else, and where it landed on an ordinary map was on top of the collapse badge —
+ * so the student aimed at "collapse" and made a node instead. A handle that takes a press from an
+ * existing control is a regression, whatever it adds.
+ *
+ * `HANDLE_GAP_PX` is the clear space the handles keep from the node, from its collapse button and
+ * from each other.
  */
-const HANDLE_SIZE = 22;
-const HANDLE_GAP = 4;
-const HANDLE_INSET = 13;
+const HANDLE_GAP_PX = 6;
 
 const MIN_SCALE = 0.2;
 const MAX_SCALE = 3;
@@ -113,14 +124,15 @@ const FALLBACK_HEIGHT = 600;
 /**
  * The two quick-add handles, in the order Tab meets them.
  *
- * A glyph and a name rather than a word in the button: there is room for a character beside a node
- * box and none for a label, so the name is what carries the meaning and the glyph is decoration,
- * repeated in a tooltip for the student looking at it. `+` is add; `↵` is the key that adds the next
- * node on an outline row, which is the gesture that handle is the pointer's version of.
+ * A glyph and a name rather than a word in the button: there is room for two characters beside a
+ * node box and none for a label. The name is what a screen reader reads; the glyph is what a sighted
+ * student reads, so it says which way the new node goes rather than only that there is one — a plus
+ * with an elbow into the branch for a child, a plus with an arrow down the list for a sibling. There
+ * is deliberately no `title`: a tooltip beside a label is read out twice.
  */
 const HANDLE_KINDS = Object.freeze([
-  { kind: 'child', glyph: '+', name: text => `Add a child to '${text}'` },
-  { kind: 'sibling', glyph: '↵', name: text => `Add a sibling after '${text}'` },
+  { kind: 'child', glyph: '+↳', name: text => `Add a child to '${text}'` },
+  { kind: 'sibling', glyph: '+↓', name: text => `Add a sibling after '${text}'` },
 ]);
 
 /** Marker ids must be unique per document, and a page may hold more than one canvas. */
@@ -175,7 +187,7 @@ function nodeAtPoint(nodes, x, y, excludeId) {
  *
  * @param {{y: number, h: number}} box - the target's laid-out box.
  * @param {number} y - the pointer, in layout coordinates.
- * @param {number} scale - the current zoom, so the floor can be stated in screen pixels.
+ * @param {number} scale - the current zoom, which is what turns the box into what the student sees.
  * @param {boolean} isRoot - the centre of the map has no siblings, so it has no edges either.
  * @returns {'before'|'after'|'into'}
  */
@@ -183,14 +195,17 @@ function dropZone(box, y, scale, isRoot) {
   if (isRoot) {
     return 'into';
   }
-  const edge = Math.min(
-    box.h * EDGE_MAX_FRACTION,
-    Math.max(box.h * EDGE_FRACTION, EDGE_MIN_PX / scale)
-  );
-  if (y < box.y + edge) {
+  const height = box.h * scale;
+  const down = (y - box.y) * scale;
+  // Too short on screen for three bands worth aiming at: before or after, by halves.
+  if (height < 3 * BAND_MIN_PX) {
+    return down < height / 2 ? 'before' : 'after';
+  }
+  const edge = Math.min(Math.max(height * EDGE_FRACTION, BAND_MIN_PX), (height - BAND_MIN_PX) / 2);
+  if (down < edge) {
     return 'before';
   }
-  if (y > box.y + box.h - edge) {
+  if (down > height - edge) {
     return 'after';
   }
   return 'into';
@@ -435,15 +450,36 @@ export function mountCanvasPane(host, options = {}) {
     };
   }
 
+  /**
+   * Where an overlay control ends up: over the layout box it tracks, or at the screen position it
+   * was given. The quick-add handles are the second kind — see `placeHandles`.
+   *
+   * @param {Object} item
+   * @returns {{left: number, top: number, width: number, height: number}}
+   */
+  const shownBox = item => item.screen || drawnBox(item);
+
   function placeOverlay(item) {
-    const { left, top, width, height } = drawnBox(item);
+    const { left, top, width, height } = shownBox(item);
     item.element.style.left = `${left}px`;
     item.element.style.top = `${top}px`;
     item.element.style.width = `${width}px`;
     item.element.style.height = `${height}px`;
   }
 
+  /** Two rectangles in the pane's own pixels, overlapping by any amount at all. */
+  const overlaps = (a, b) =>
+    a.left < b.left + b.width &&
+    b.left < a.left + a.width &&
+    a.top < b.top + b.height &&
+    b.top < a.top + a.height;
+
   function positionOverlay() {
+    // The handles are placed in screen pixels, so a pan or a zoom is a new position for them rather
+    // than the same position seen from further away.
+    if (handles) {
+      placeHandles();
+    }
     for (const item of overlayItems) {
       placeOverlay(item);
     }
@@ -538,7 +574,11 @@ export function mountCanvasPane(host, options = {}) {
       return region;
     }
     for (const { item } of handles.buttons.values()) {
-      const drawn = drawnBox(item);
+      // A handle there was no room for is not drawn, so it is not part of the node either.
+      if (item.element.hidden) {
+        continue;
+      }
+      const drawn = shownBox(item);
       region.left = Math.min(region.left, drawn.left);
       region.top = Math.min(region.top, drawn.top);
       region.right = Math.max(region.right, drawn.left + drawn.width);
@@ -632,6 +672,23 @@ export function mountCanvasPane(host, options = {}) {
   }
 
   /**
+   * Write the first name of a node a handle made, as part of the step that made it.
+   *
+   * Under the creation's mark, and then folded into it: making a node and naming it is two
+   * operations and one thing the student did, so it has to cost one Ctrl+Z. Left as two, the first
+   * undo after naming took the name off and left an empty box — which is the one thing every editor
+   * on this page refuses to write.
+   *
+   * @param {string} id
+   * @param {string} text
+   * @param {{mark: symbol}} edit
+   */
+  function commitNewName(id, text, edit) {
+    history.apply('setText', { id, text }, { mark: edit.mark });
+    history.squashSince(edit.mark, { name: 'addNode' });
+  }
+
+  /**
    * Throw away a node a quick-add handle made and the student never named.
    *
    * The same rule the outline's own editor keeps, through the same function: the creation is
@@ -700,12 +757,15 @@ export function mountCanvasPane(host, options = {}) {
           // Nothing was written while the field was open, so the node already has the name it had.
           return;
         }
-        if (current.text.trim() === '') {
+        if (text.trim() === '') {
           discardNewNode(edit, byKey);
           return;
         }
-        // A node the student has just named is not thrown away by the key that cancels the naming.
-        announce(`Kept '${current.text}'. Press Delete to remove it.`);
+        // Escape cancels the naming, not the node. This field writes nothing to the map until it
+        // commits — unlike the outline's, which writes as the student types — so the name they typed
+        // has to be written on the way out or it goes with the keystroke that kept the node.
+        commitNewName(id, text, edit);
+        announce(keptNewNodeSentence(text));
         return;
       }
       // A node with no name is a blank box here and an empty line in every export, so an emptied
@@ -718,9 +778,11 @@ export function mountCanvasPane(host, options = {}) {
         }
         return;
       }
-      // Under the creation's mark, so the naming belongs to the same edit as the creation and a
-      // later change of mind takes both off the stack together.
-      history.apply('setText', { id, text }, created ? { mark: edit.mark } : {});
+      if (created) {
+        commitNewName(id, text, edit);
+      } else {
+        history.apply('setText', { id, text });
+      }
       if (created && andAnother) {
         addFromHandle(id, 'sibling');
       }
@@ -884,10 +946,15 @@ export function mountCanvasPane(host, options = {}) {
     })
     .on('end', function onDragEnd() {
       const drop = dragging;
+      // An abandoned drag already put this group back and took the cues off; d3 still delivers the
+      // release, and there is nothing left for it to do.
+      if (!drop) {
+        return;
+      }
       dragging = null;
       this.classList.remove('mm-node--dragging');
       // A press that never moved is a click, and the selection handler has already dealt with it.
-      if (!drop || !drop.moved) {
+      if (!drop.moved) {
         return;
       }
       // The group outlives the drag, so what the drag did to it is undone here. Positions are the
@@ -900,9 +967,44 @@ export function mountCanvasPane(host, options = {}) {
         return;
       }
       if (drop.targetId) {
-        announce(`Cannot move ${textOf(drop.id)} into its own branch`);
+        announce(cannotMoveIntoOwnBranchSentence(textOf(drop.id)));
       }
     });
+
+  /**
+   * Give up on a drag the student never finished.
+   *
+   * d3-drag ends on a release it may never be given: the window can lose focus mid-gesture, and a
+   * touch can be taken over by the browser's own scrolling. Escape is the third way, and the one a
+   * student reaches for when they have changed their mind. All three used to leave the insertion mark
+   * or the box outline painted on the map until the next drag started. Nothing is moved and nothing
+   * is said: the student asked for no change, so no change is a change worth announcing.
+   *
+   * @returns {boolean} true when there was a drag to abandon.
+   */
+  function abandonDrag() {
+    if (!dragging) {
+      return false;
+    }
+    const entry = nodeEntries.get(dragging.id);
+    dragging = null;
+    markTarget(null, false);
+    if (entry) {
+      // Positions are the layout's to decide: without the offset the node is back where it belongs.
+      entry.group.removeAttribute('transform');
+      entry.group.classList.remove('mm-node--dragging');
+    }
+    return true;
+  }
+
+  const onAbandonKey = event => {
+    if (event.key === 'Escape' && abandonDrag()) {
+      event.preventDefault();
+    }
+  };
+  document.addEventListener('keydown', onAbandonKey);
+  window.addEventListener('blur', abandonDrag);
+  svg.addEventListener('pointercancel', abandonDrag);
 
   /** The dashed ring that marks a selection with a shape as well as a heavier stroke. */
   const selectionRing = box =>
@@ -1105,25 +1207,91 @@ export function mountCanvasPane(host, options = {}) {
   }
 
   /**
-   * Put the handles in the empty column gap beside the node, stacked on its middle.
+   * Whether the handles have room where they have been put.
    *
-   * Beside rather than below: a row of buttons under the box would reach into the vertical band the
-   * next sibling's subtree owns, and cover the top of a node the student was about to press. The gap
-   * between columns holds nothing at all, and children run into it — to the right on a tree and on
-   * the right-hand half of a map, to the left on the other half — so the handles follow the branch.
+   * Tested against what is on screen rather than against a zoom threshold, because the space beside
+   * a node is not a function of the zoom alone: a leaf has an empty column beside it and a parent has
+   * its first child there, and the bands its neighbours took fall differently in each layout. So a
+   * map zoomed out to fit can have room beside one node and none beside the next.
    *
-   * @param {{x: number, y: number, w: number, h: number, side: string}} box
+   * A handle over another node's box takes the press that would have selected it; a handle over a
+   * collapse button takes the press that would have opened the branch. Losing an existing control to
+   * a new affordance is never a trade worth making, so where either would happen the handles are not
+   * drawn.
+   *
+   * @param {Array<{left: number, top: number, width: number, height: number}>} rects
+   * @returns {boolean}
    */
-  function placeHandles(box) {
+  function handlesFit(rects) {
+    for (const rect of rects) {
+      for (const box of layout.nodes) {
+        const drawn = {
+          left: transform.applyX(box.x),
+          top: transform.applyY(box.y),
+          width: box.w * transform.k,
+          height: box.h * transform.k,
+        };
+        if (overlaps(rect, drawn)) {
+          return false;
+        }
+      }
+      for (const entry of nodeEntries.values()) {
+        if (entry.toggle && overlaps(rect, drawnBox(entry.toggle.item))) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Put the handles beside the node, outside it, in screen pixels.
+   *
+   * Beside rather than below, because a row of buttons under the box would reach into the vertical
+   * band the next sibling's subtree owns. Outward, because that is where the branch runs and where
+   * the layout leaves its 40 unit gap between columns — to the right on a tree and on the right-hand
+   * half of a map, to the left on the other half.
+   *
+   * Clear of the collapse button *vertically* rather than horizontally: the button is 24 pixels
+   * whatever the zoom does to the badge drawn under it, and stepping around it sideways would push
+   * the handles a further twelve pixels into a gap that is only forty units wide to begin with. Going
+   * over and under it costs nothing, because the space above and below a node in its own column holds
+   * nothing at all — the columns either side are what the handles have to stay out of.
+   */
+  function placeHandles() {
+    const box = boxOf(handles.id);
+    if (!box) {
+      return;
+    }
     const rows = [...handles.buttons.values()];
-    const x =
-      box.side === 'left' ? box.x - HANDLE_INSET - HANDLE_SIZE : box.x + box.w + HANDLE_INSET;
-    const stackHeight = rows.length * HANDLE_SIZE + (rows.length - 1) * HANDLE_GAP;
-    const top = box.y + box.h / 2 - stackHeight / 2;
+    const outward =
+      box.side === 'left'
+        ? transform.applyX(box.x) - HANDLE_GAP_PX - MIN_TARGET
+        : transform.applyX(box.x + box.w) + HANDLE_GAP_PX;
+    // The badge sits on the box's right edge with a radius of 11, whichever side the branch runs to,
+    // so on a left-hand branch it is behind the node and the handles never meet it.
+    const badge = drawnBox({ x: box.x + box.w - 11, y: box.y + box.h / 2 - 11, w: 22, h: 22 });
+    const overBadge = outward < badge.left + badge.width && badge.left < outward + MIN_TARGET;
+    const stack = rows.length * MIN_TARGET + (rows.length - 1) * HANDLE_GAP_PX;
+    const centred = transform.applyY(box.y + box.h / 2) - stack / 2;
+
     rows.forEach(({ item }, at) => {
-      item.x = x;
-      item.y = top + at * (HANDLE_SIZE + HANDLE_GAP);
+      // Over the button and then under it, in the order Tab meets them; or simply stacked on the
+      // node's middle where the button is on the other side of the box.
+      const top = !overBadge
+        ? centred + at * (MIN_TARGET + HANDLE_GAP_PX)
+        : at === 0
+          ? badge.top - HANDLE_GAP_PX - MIN_TARGET
+          : badge.top + badge.height + HANDLE_GAP_PX + (at - 1) * (MIN_TARGET + HANDLE_GAP_PX);
+      item.screen = { left: outward, top, width: MIN_TARGET, height: MIN_TARGET };
     });
+
+    const fits = handlesFit(rows.map(({ item }) => item.screen));
+    for (const { item } of rows) {
+      // An affordance, not a state: nothing is announced, and every keyboard way to make a node is
+      // untouched.
+      item.element.hidden = !fits;
+    }
   }
 
   /**
@@ -1161,7 +1329,8 @@ export function mountCanvasPane(host, options = {}) {
         mark.textContent = spec.glyph;
         button.appendChild(mark);
         handles.buttons.set(spec.kind, {
-          item: { element: button, x: 0, y: 0, w: HANDLE_SIZE, h: HANDLE_SIZE },
+          // Placed in screen pixels by `placeHandles`, so it carries no layout box of its own.
+          item: { element: button, screen: null },
           cleanup: attachAccessibleHandler(
             button,
             `Mind map add ${spec.kind} ${id}`,
@@ -1177,11 +1346,9 @@ export function mountCanvasPane(host, options = {}) {
       const entry = handles.buttons.get(spec.kind);
       if (entry) {
         entry.item.element.setAttribute('aria-label', spec.name(node.text));
-        // A glyph says nothing to a student looking at it; the tooltip is what says it in words.
-        entry.item.element.title = spec.name(node.text);
       }
     }
-    placeHandles(box);
+    placeHandles();
   }
 
   /**
@@ -1580,6 +1747,9 @@ export function mountCanvasPane(host, options = {}) {
       for (const cleanup of zoomCleanups) {
         cleanup();
       }
+      document.removeEventListener('keydown', onAbandonKey);
+      window.removeEventListener('blur', abandonDrag);
+      svg.removeEventListener('pointercancel', abandonDrag);
       select(svg).on('.zoom', null);
       root.remove();
     },

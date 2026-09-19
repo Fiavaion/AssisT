@@ -345,6 +345,43 @@ describe('the toolbar', () => {
     expect(el('assist-mm-editor').querySelector('.assist-mm-toolbar #assist-mm-fit')).toBe(null);
   });
 
+  /**
+   * ADR 0001: the outline is the editor, so it owns making a node. The toolbar used to apply the ops
+   * itself, with the literal text 'New node' and a sentence telling the student to go and press F2 —
+   * a third way to make a node, with none of the rules the other two keep.
+   */
+  it('makes a node through the outline, which is the editor', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    mockRegistry.handles.outline.addNode = jest.fn(() => ({ id: 'fresh' }));
+    mockRegistry.options('outline').selection.set('arg', { source: 'outline' });
+
+    activate(el('assist-mm-new-child'));
+
+    expect(mockRegistry.handles.outline.addNode).toHaveBeenCalledWith('arg', {
+      asChild: true,
+      openEditor: true,
+    });
+    // Nothing is applied here, so there is no second node and no second way of naming one.
+    expect(Object.keys(editorHistory().current().nodes)).toHaveLength(5);
+  });
+
+  it('makes a sibling the same way, and brings the outline out to type in', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    mockRegistry.handles.outline.addNode = jest.fn(() => ({ id: 'fresh' }));
+    mockRegistry.options('outline').selection.set('arg', { source: 'outline' });
+    activate(el('assist-mm-outline-toggle'));
+    expect(el('assist-mm-outline-region').hidden).toBe(true);
+
+    activate(el('assist-mm-new-sibling'));
+
+    expect(mockRegistry.handles.outline.addNode).toHaveBeenCalledWith('arg', {
+      asChild: false,
+      openEditor: true,
+    });
+    // The row the student is about to type in has to be on screen to be typed in.
+    expect(el('assist-mm-outline-region').hidden).toBe(false);
+  });
+
   it('opens Help from the keyboard', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
 
@@ -1151,6 +1188,58 @@ describe('the keyboard map', () => {
     expect(mockRegistry.handles.inspector.focusMoveTo).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves Alt+M to every text field on the page', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const inspectorNote = document.createElement('textarea');
+    el('assist-mm-inspector-host').appendChild(inspectorNote);
+    const canvasEditor = document.createElement('input');
+    canvasEditor.type = 'text';
+    el('assist-mm-canvas-host').appendChild(canvasEditor);
+
+    for (const field of [
+      el('assist-mm-title-input'),
+      el('assist-mm-find'),
+      inspectorNote,
+      canvasEditor,
+    ]) {
+      field.focus();
+      expect(pressAndRead(field, { key: 'm', altKey: true }).defaultPrevented).toBe(false);
+    }
+    expect(mockRegistry.handles.inspector.focusMoveTo).not.toHaveBeenCalled();
+  });
+
+  it('leaves Alt+M alone while a dialog is open over the page', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('open', '');
+    document.body.appendChild(dialog);
+
+    const event = pressAndRead(document.body, { key: 'm', altKey: true });
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(mockRegistry.handles.inspector.focusMoveTo).not.toHaveBeenCalled();
+    dialog.remove();
+  });
+
+  it('says why Alt+M cannot act, on screen as well as aloud', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    mockRegistry.handles.inspector.focusMoveTo = jest.fn(() => 'Select a node first.');
+
+    pressAndRead(document.body, { key: 'm', altKey: true });
+
+    expect(el('assist-mm-toast').textContent).toBe('Select a node first.');
+    expect(spoken).toContain('Select a node first.');
+  });
+
+  it('says nothing when Alt+M lands somewhere it can act', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    mockRegistry.handles.inspector.focusMoveTo = jest.fn(() => '');
+
+    pressAndRead(document.body, { key: 'm', altKey: true });
+
+    expect(el('assist-mm-toast').hidden).toBe(true);
+  });
+
   it('leaves Alt+M alone in the library, which has no node to move', async () => {
     await loadPage();
 
@@ -1409,12 +1498,35 @@ describe('what the panes are handed', () => {
     expect(document.activeElement).toBe(row);
   });
 
-  it('falls back to the map region when the row to rescue to is not on screen', async () => {
+  it('falls back to the map region when nothing else will take the keyboard', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
+    // No row for this node, and a strip that has not stated its tab stop yet.
+    for (const control of el('assist-mm-editor').querySelectorAll('[role="toolbar"] [tabindex="0"]')) {
+      control.tabIndex = -1;
+    }
 
     mockRegistry.options('canvas').rescueFocus('arg');
 
     expect(document.activeElement).toBe(el('assist-mm-main'));
+  });
+
+  it('goes on to the toolbar when the outline row cannot take the keyboard', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const row = document.createElement('div');
+    row.setAttribute('role', 'treeitem');
+    row.dataset.id = 'arg';
+    row.tabIndex = -1;
+    // Chrome refuses focus into a hidden subtree, and the outline dock may be shut. jsdom allows it,
+    // so the refusal is what is being stood in for here.
+    row.focus = () => {};
+    el('assist-mm-outline-host').appendChild(row);
+
+    mockRegistry.options('canvas').rescueFocus('arg');
+
+    expect(document.activeElement).not.toBe(document.body);
+    expect(el('assist-mm-editor').querySelector('[role="toolbar"]').contains(document.activeElement)).toBe(
+      true
+    );
   });
 
   it('lets the inspector bring a node it has just moved back into view', async () => {

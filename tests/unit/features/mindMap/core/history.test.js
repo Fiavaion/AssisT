@@ -507,6 +507,142 @@ describe('createHistory', () => {
     });
   });
 
+  /**
+   * Making a node and naming it is two ops and one thing the student did.
+   *
+   * Left as two entries, the first Ctrl+Z after naming a new node takes the name off and leaves an
+   * empty box on the map \u2014 the very thing every editor on the page refuses to write. Folding the
+   * steps made under one mark into a single entry is what makes "add a node" cost one press back.
+   */
+  describe('squashSince', () => {
+    const child = id => ({ parentId: 'n1', node: { id, text: '' } });
+
+    it('folds every step made under the mark into one entry', () => {
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      const before = history.current();
+      const mark = history.mark();
+      history.apply('addChild', child('fresh'), { mark });
+      history.apply('setText', { id: 'fresh', text: 'Method' }, { mark });
+
+      expect(history.squashSince(mark, { name: 'addNode' })).toBe(true);
+
+      const named = history.current();
+      expect(named.nodes.fresh.text).toBe('Method');
+      history.undo();
+      expect(history.current()).toBe(before);
+      expect(history.canUndo()).toBe(false);
+    });
+
+    it('brings the named node back in one redo', () => {
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      const mark = history.mark();
+      history.apply('addChild', child('fresh'), { mark });
+      history.apply('setText', { id: 'fresh', text: 'Method' }, { mark });
+      history.squashSince(mark, { name: 'addNode' });
+      history.undo();
+
+      history.redo();
+
+      expect(history.current().nodes.fresh.text).toBe('Method');
+      expect(history.canRedo()).toBe(false);
+    });
+
+    it('refuses when somebody else has written in between, and loses none of their work', () => {
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      const mark = history.mark();
+      history.apply('addChild', child('fresh'), { mark });
+      history.apply('setText', { id: 'n3', text: 'Another pane' });
+      history.apply('setText', { id: 'fresh', text: 'Method' }, { mark });
+
+      expect(history.squashSince(mark, { name: 'addNode' })).toBe(false);
+
+      // Three entries still, so the other pane's step is its own to undo and to redo.
+      history.undo();
+      expect(history.current().nodes.fresh.text).toBe('');
+      history.undo();
+      expect(history.current().nodes.n3.text).not.toBe('Another pane');
+      expect(history.current().nodes.fresh.text).toBe('');
+      history.undo();
+      expect(history.current().nodes.fresh).toBeUndefined();
+      expect(history.canUndo()).toBe(false);
+      history.redo();
+      history.redo();
+      expect(history.current().nodes.n3.text).toBe('Another pane');
+    });
+
+    it('refuses when a redo is still owed, so nobody loses a step forward', () => {
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      const mark = history.mark();
+      history.apply('addChild', child('fresh'), { mark });
+      history.apply('setText', { id: 'fresh', text: 'Method' }, { mark });
+      history.undo();
+
+      expect(history.squashSince(mark, { name: 'addNode' })).toBe(false);
+      expect(history.canRedo()).toBe(true);
+    });
+
+    it('refuses a mark whose entry has fallen off the end of a full stack', () => {
+      const time = clock();
+      const history = createHistory(sampleMap(), { now: time.now, limit: 4 });
+      const mark = history.mark();
+      history.apply('addChild', child('fresh'), { mark });
+      for (let at = 0; at < 6; at += 1) {
+        history.apply('setText', { id: 'n3', text: `Step ${at}` });
+        time.advance(5000);
+      }
+
+      expect(history.squashSince(mark, { name: 'addNode' })).toBe(false);
+    });
+
+    it('leaves a full stack inside its limit and still walking backwards', () => {
+      // A clock that moves, so consecutive renames are six entries rather than one coalesced one.
+      const time = clock();
+      const history = createHistory(sampleMap(), { now: time.now, limit: 4 });
+      for (let at = 0; at < 6; at += 1) {
+        history.apply('setText', { id: 'n3', text: `Step ${at}` });
+        time.advance(5000);
+      }
+      const mark = history.mark();
+      history.apply('addChild', child('fresh'), { mark });
+      history.apply('setText', { id: 'fresh', text: 'Method' }, { mark });
+
+      expect(history.squashSince(mark, { name: 'addNode' })).toBe(true);
+
+      let steps = 0;
+      while (history.canUndo()) {
+        history.undo();
+        steps += 1;
+      }
+      // Four entries were kept for a limit of four, and the fold turned the last two into one.
+      expect(steps).toBe(3);
+      expect(steps).toBeLessThanOrEqual(4);
+      expect(history.current().nodes.fresh).toBeUndefined();
+    });
+
+    it('changes no map, so it tells nobody there is anything to redraw', () => {
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      const mark = history.mark();
+      history.apply('addChild', child('fresh'), { mark });
+      history.apply('setText', { id: 'fresh', text: 'Method' }, { mark });
+      const named = history.current();
+      const heard = jest.fn();
+      history.subscribe(heard);
+
+      history.squashSince(mark, { name: 'addNode' });
+
+      expect(history.current()).toBe(named);
+      expect(heard).not.toHaveBeenCalled();
+    });
+
+    it('does nothing, and says so, when the mark carries no steps of its own', () => {
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      const mark = history.mark();
+
+      expect(history.squashSince(mark, { name: 'addNode' })).toBe(false);
+      expect(history.canUndo()).toBe(false);
+    });
+  });
+
   it('lets a failing op through without disturbing the stack', () => {
     const map = sampleMap();
     const history = createHistory(map, { now: () => 0 });

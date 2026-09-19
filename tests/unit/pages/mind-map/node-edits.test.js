@@ -12,8 +12,10 @@
 import { addChild } from '../../../../src/features/mindMap/core/map-ops.js';
 import {
   NEW_NODE_DISCARDED,
+  cannotMoveIntoOwnBranchSentence,
   discardCreatedNode,
   keptNameSentence,
+  keptNewNodeSentence,
   movedSentence,
   siblingIndex,
 } from '../../../../src/pages/mind-map/node-edits.js';
@@ -27,6 +29,18 @@ describe('the sentences every editor says', () => {
 
   it('says the same thing about a discarded new node wherever it was being typed', () => {
     expect(NEW_NODE_DISCARDED).toBe('New node discarded');
+  });
+});
+
+describe('the sentences every editor says, continued', () => {
+  it('says what a cancelled naming kept, and how to be rid of the node after all', () => {
+    expect(keptNewNodeSentence('Method')).toBe("Kept 'Method'. Press Delete to remove it.");
+  });
+
+  it('refuses a move into the node\u2019s own branch in the same voice as the moves', () => {
+    expect(cannotMoveIntoOwnBranchSentence('Argument')).toBe(
+      "'Argument' cannot move into its own branch."
+    );
   });
 });
 
