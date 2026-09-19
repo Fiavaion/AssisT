@@ -161,14 +161,16 @@ describe('read aloud', () => {
       expect(readToTheEnd()).toEqual(['Argument. 1 sub-point: Evidence.', 'Evidence.']);
     });
 
+    // Spoken, not shown: on screen a nameless node reads `(untitled)`, which a voice either
+    // swallows or says as two brackets.
     it('names an empty node rather than reading a full stop on its own', async () => {
       history.apply('setText', { id: 'ev', text: '   ' });
       selection.set('arg', { source: 'outline' });
       await mount();
 
       expect(readToTheEnd()).toEqual([
-        'Argument. 2 sub-points: Untitled node, Counterpoint.',
-        'Untitled node.',
+        'Argument. 2 sub-points: untitled node, Counterpoint.',
+        'untitled node.',
         'Counterpoint.',
       ]);
     });

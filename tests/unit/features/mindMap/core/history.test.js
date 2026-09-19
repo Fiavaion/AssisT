@@ -451,18 +451,41 @@ describe('createHistory', () => {
     it('gives each caller a mark of its own, so one cannot rewind the other', () => {
       const history = createHistory(sampleMap(), { now: () => 0 });
       const outline = history.mark();
-      expect(history.mark()).not.toBe(outline);
-      history.apply('addChild', child('a'), { mark: outline });
       const canvas = history.mark();
-      history.apply('addChild', child('b'), { mark: canvas });
+      expect(canvas).not.toBe(outline);
+
+      history.apply('addChild', child('a'), { mark: outline });
+
+      // Both marks were taken at the same entry, so the canvas's mark sits behind work that is
+      // not its own. A caller that has stamped nothing may still only rewind over nothing.
+      expect(history.rewindTo(canvas)).toBe(false);
+      expect(history.current().nodes.a).toBeDefined();
+
+      const second = history.mark();
+      history.apply('addChild', child('b'), { mark: second });
 
       expect(history.rewindTo(outline)).toBe(false);
       expect(history.current().nodes.b).toBeDefined();
-      expect(history.rewindTo(canvas)).toBe(true);
+      expect(history.rewindTo(second)).toBe(true);
       expect(history.current().nodes.a).toBeDefined();
       expect(history.current().nodes.b).toBeUndefined();
       expect(history.rewindTo(outline)).toBe(true);
       expect(history.current().nodes.a).toBeUndefined();
+    });
+
+    it('refuses an unstamped mark once anybody has applied a step under one', () => {
+      const history = createHistory(sampleMap(), { now: () => 0 });
+      const canvas = history.mark();
+      const outline = history.mark();
+      const before = history.current();
+      history.apply('addChild', child('a'), { mark: outline });
+      history.apply('toggleCollapsed', { id: 'n2' });
+
+      // The canvas never stamped a step of its own, so the old rule let it rewind everything —
+      // including the node the outline was part way through naming, unrecoverably.
+      expect(history.rewindTo(canvas)).toBe(false);
+      expect(history.current().nodes.a).toBeDefined();
+      expect(history.current()).not.toBe(before);
     });
 
     it('still rewinds steps applied without the mark, for a caller that has not adopted it', () => {

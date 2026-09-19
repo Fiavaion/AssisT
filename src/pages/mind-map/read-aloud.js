@@ -20,6 +20,7 @@
  * @module pages/mind-map/read-aloud
  */
 
+import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 import './read-aloud.css';
@@ -68,6 +69,15 @@ function loadVoices(synth) {
 }
 
 /**
+ * What a node with no name is called in speech.
+ *
+ * Everywhere a node with no name is SHOWN — the inspector, the AI panel — it reads `(untitled)`,
+ * which is right on screen and wrong in a voice: brackets are either silent or spoken as the word.
+ * These sentences are only ever handed to `speak`, so they say what a listener would say.
+ */
+const UNNAMED = 'untitled node';
+
+/**
  * The sentences for a branch, in outline order.
  *
  * @param {Object} map - a validated map, so every id it names is a node it holds.
@@ -77,11 +87,9 @@ function loadVoices(synth) {
 function readingPlan(map, rootId) {
   const plan = [];
   const visit = id => {
-    const node = map.nodes[id];
-    const label = node.text.trim() || 'Untitled node';
-    const children = node.children.map(
-      childId => map.nodes[childId].text.trim() || 'Untitled node'
-    );
+    const node = nodeAt(map, id);
+    const label = node.text.trim() || UNNAMED;
+    const children = node.children.map(childId => nodeAt(map, childId).text.trim() || UNNAMED);
     const summary =
       children.length === 0
         ? ''
@@ -232,10 +240,10 @@ export function mountReadAloud(host, options = {}) {
 
   function start() {
     const map = history.current();
-    // `Object.hasOwn`: a selection can hold an id that came from a file or another module, and
+    // `hasNode`: a selection can hold an id that came from a file or another module, and
     // `nodes.constructor` would answer as a node and then be read aloud as one.
     const chosen = selection.get();
-    const from = chosen && Object.hasOwn(map.nodes, chosen) ? chosen : map.rootId;
+    const from = hasNode(map, chosen) ? chosen : map.rootId;
     plan = readingPlan(map, from);
     at = 0;
     if (plan.length === 0) {

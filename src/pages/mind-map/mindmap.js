@@ -15,6 +15,7 @@ import { loadAndApplyTheme } from '../../popup/theme.js';
 import { saveCard } from '../../features/flashcards/flashcards-store.js';
 
 import { createHistory } from '../../features/mindMap/core/history.js';
+import { MindMapError } from '../../features/mindMap/core/map-model.js';
 import { pathTo, setTitle, walk } from '../../features/mindMap/core/map-ops.js';
 import { templateById } from '../../features/mindMap/core/templates.js';
 import {
@@ -35,7 +36,8 @@ import { mountOutlinePane } from './outline-pane.js';
 import { mountShortcutsDialog } from './shortcuts-dialog.js';
 import { mountCanvasPane } from './canvas-pane.js';
 import { mountInspector } from './inspector.js';
-import { mountFileMenu, readImport } from './file-menu.js';
+import { mountFileMenu } from './file-menu.js';
+import { rememberImportOutcome, takeImportOutcome } from './import-flow.js';
 import { mountNewMapDialog } from './new-map-dialog.js';
 import { mountOpenMapDialog } from './open-map-dialog.js';
 import { mountSaveAsDialog } from './save-as-dialog.js';
@@ -224,16 +226,42 @@ async function storeImported(map) {
 }
 
 /**
- * Read a file into a map and store it. The reading lives in the File menu, beside the writers it
- * mirrors, so the library and the menu cannot drift on what a file is — every format the editor's
- * Import accepts, `.mm` and `.xmind` included, arrives here the same way.
+ * Open the map a file became — the one ending for both ways in.
  *
- * @param {File} file
- * @returns {Promise<string>} the imported map's id
+ * The editor's File menu and the library's Import button hand their map here. Leaving a map that
+ * has unsaved changes writes it first, and a write that fails keeps the student where they are
+ * rather than losing the branch they just typed; from the library there is no map to save.
+ *
+ * The sentence saying what came in cannot be said here: opening the new map replaces this page, so
+ * a live region written now is read by nobody. It travels with the navigation instead, and `start`
+ * shows it once the editor is up.
+ *
+ * @param {Object} map - as an importer built it.
+ * @param {string} sentence - what to tell the student once the map is on screen.
+ * @returns {Promise<void>}
+ * @throws {MindMapError} when the map could not be stored, in words the student can read.
  */
-async function importMap(file) {
-  const { map } = await readImport(file);
-  return storeImported(map);
+async function openImported(map, sentence) {
+  if (editor) {
+    try {
+      await requireSaved();
+    } catch {
+      // The autosave has already said why, in the status line and in a toast.
+      return;
+    }
+  }
+  let id;
+  try {
+    id = await storeImported(map);
+  } catch (problem) {
+    // A file that read and then would not store is a file the student watched disappear.
+    throw new MindMapError(
+      'NOT_STORED',
+      `'${map.title}' was read but could not be saved: ${problem.message}`
+    );
+  }
+  rememberImportOutcome(sentence);
+  openMap(id);
 }
 
 function openLibrary() {
@@ -249,9 +277,10 @@ function openLibrary() {
     deleteMap,
     renameMap,
     createFromTemplate,
-    importMap,
+    onImport: openImported,
     onOpen: openMap,
     announce,
+    notify: showToast,
     // A capture from a page, or an edit in another tab, writes to the database this list came from.
     subscribeMapsChanged: onMapsChanged,
   });
@@ -431,20 +460,7 @@ function mountEditorModules({
     // An export that failed is a file that never arrived; saying it in the live region alone would
     // leave everyone else looking at an unchanged screen.
     notify: showToast,
-    onImport: async map => {
-      try {
-        await requireSaved();
-      } catch {
-        // The autosave has already said why, in the status line and in a toast.
-        return;
-      }
-      try {
-        openMap(await storeImported(map));
-      } catch (problem) {
-        // A file that parsed and then would not store is a file the student watched disappear.
-        showToast(`that outline could not be stored — ${problem.message}`, 'error');
-      }
-    },
+    onImport: openImported,
     onNew: () => newMapDialog.open(),
     onOpen: () => openMapDialog.open(),
     onSave: () => saveNow(),
@@ -1584,6 +1600,9 @@ async function start() {
 
   const params = new URLSearchParams(location.search);
   const mapId = params.get('map');
+  // Taken whichever way this load goes, so a sentence about a map cannot turn up later beside a
+  // different one. It is only worth showing when the map it is about is on screen.
+  const imported = takeImportOutcome();
   if (!mapId) {
     openLibrary();
     return;
@@ -1592,6 +1611,11 @@ async function start() {
   // Wired only once a map is actually open, so a toolbar button cannot reach a half-built editor.
   if (editor) {
     wireEditor();
+    if (imported) {
+      // The import happened on the page before this one: this is the first moment its outcome can
+      // be both seen and heard, so it is said here rather than shouted at a document on its way out.
+      showToast(imported);
+    }
   }
 }
 

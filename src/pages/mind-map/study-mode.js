@@ -17,6 +17,7 @@
  */
 
 import { SOURCE_TYPES, createCard } from '../../features/flashcards/card-model.js';
+import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 import './study-mode.css';
@@ -37,12 +38,12 @@ const labelFor = node => (node.text.trim() !== '' ? node.text.trim() : 'this nod
 function studyQueue(map, fromId) {
   const items = [];
   const visit = id => {
-    const node = map.nodes[id];
+    const node = nodeAt(map, id);
     if (node.children.length > 0) {
       items.push({
         nodeId: id,
         question: `What comes under "${labelFor(node)}"?`,
-        answer: node.children.map(childId => labelFor(map.nodes[childId])).join(', '),
+        answer: node.children.map(childId => labelFor(nodeAt(map, childId))).join(', '),
       });
     }
     for (const childId of node.children) {
@@ -258,7 +259,7 @@ export function mountStudyMode(host, options = {}) {
 
     // The map follows the practice: the outline moves its focus ring and the canvas pans, so the
     // student can see where in their own plan they are being asked about.
-    if (item.nodeId && history.current().nodes[item.nodeId]) {
+    if (hasNode(history.current(), item.nodeId)) {
       selection.set(item.nodeId, { source: 'program' });
     }
 
@@ -342,10 +343,10 @@ export function mountStudyMode(host, options = {}) {
   cleanups.push(
     attachAccessibleHandler(enter, 'Mind map study mode', () => {
       const map = history.current();
-      // `Object.hasOwn`: the selection can hold an id that came from a file or another module, and
+      // `hasNode`: the selection can hold an id that came from a file or another module, and
       // `nodes.constructor` would answer as a node and be practised as one.
       const chosen = selection.get();
-      const from = chosen && Object.hasOwn(map.nodes, chosen) ? chosen : map.rootId;
+      const from = hasNode(map, chosen) ? chosen : map.rootId;
       begin(studyQueue(map, from));
     }),
     attachAccessibleHandler(leave, 'Mind map leave study mode', () => exit(true))

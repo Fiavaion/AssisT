@@ -289,16 +289,18 @@ export function createHistory(map, options = {}) {
      * fell off the far end of the stack, coalesced typing wrote over it, or an undo has since gone
      * back past it. The caller then has to do the honest thing instead, which is an ordinary op.
      *
-     * A caller that applies its steps under the mark (`apply(op, args, { mark })`) gets a second
-     * guarantee: the rewind takes back that caller's steps and nobody else's. It is then also
-     * refused, and nothing changes, when
-     *  - any entry after the marked one was not applied under this mark: another pane's op or
-     *    batch, wherever in the run it falls, or another pane's typing that coalesced into one of
-     *    this caller's entries;
-     *  - the student does not stand on the newest entry, which means an undo happened in between
-     *    and a redo is still owed to whoever made it.
-     * A caller that never passes the mark keeps the older behaviour, where everything after the
-     * marked entry goes; that caller has to know for itself that nobody else has written.
+     * It is refused as well, and nothing changes, whenever an entry after the marked one belongs
+     * to somebody else. Rewinding another pane's half-named node is not recoverable by any key the
+     * student has, so this holds whether or not this mark was ever stamped:
+     *  - a caller that applies its steps under the mark (`apply(op, args, { mark })`) owns the
+     *    entries carrying that mark and no others, so any entry applied without it, or under
+     *    another mark, refuses the rewind — another pane's op or batch, wherever in the run it
+     *    falls, or another pane's typing that coalesced into one of this caller's entries. Such a
+     *    caller is also refused when the student does not stand on the newest entry, which means
+     *    an undo happened in between and a redo is still owed to whoever made it;
+     *  - a caller that has stamped nothing owns only steps nobody claimed, so any entry applied
+     *    under a mark refuses it. Two panes can take a mark at the same entry, and the one that
+     *    has written nothing must not be able to throw away the one that has.
      *
      * @param {symbol} mark - from `mark()`.
      * @param {Object} [options]
@@ -314,8 +316,14 @@ export function createHistory(map, options = {}) {
         return false;
       }
       const stamped = entries[at].marks.get(mark);
-      const allOwn = entries.slice(at + 1).every(entry => entry.under === mark);
-      if (stamped && (index !== entries.length - 1 || !allOwn)) {
+      const after = entries.slice(at + 1);
+      // A caller that has stamped a step owns only the steps carrying its own mark. One that has
+      // stamped nothing owns only steps nobody claimed: a mark taken beside another caller's, at
+      // the same entry, must not take that caller's work with it.
+      const foreign = stamped
+        ? after.some(entry => entry.under !== mark)
+        : after.some(entry => Boolean(entry.under));
+      if (foreign || (stamped && index !== entries.length - 1)) {
         return false;
       }
       // A dropped future changes no map, but it does change what Redo can do, and the toolbar

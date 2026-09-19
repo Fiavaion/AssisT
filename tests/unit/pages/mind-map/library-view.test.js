@@ -53,9 +53,14 @@ function mount(overrides = {}) {
     deleteMap: jest.fn().mockResolvedValue(undefined),
     renameMap: jest.fn().mockResolvedValue(undefined),
     createFromTemplate: jest.fn().mockResolvedValue('made'),
-    importMap: jest.fn().mockResolvedValue('imported'),
+    onImport: jest.fn().mockResolvedValue(undefined),
     onOpen: jest.fn(),
     announce: jest.fn(),
+    // The page's `notify` is `showToast`, which writes the toast AND the live region. A bare
+    // `jest.fn()` here would hide a sentence being announced twice.
+    notify: jest.fn((text, kind = 'info') =>
+      options.announce(kind === 'error' ? `Problem: ${text}` : text)
+    ),
     ...overrides
   };
   view = mountLibraryView(host, options);
@@ -431,35 +436,97 @@ describe('new map', () => {
   });
 });
 
+/*
+ * The library's Import is the editor's Import. It used to share only the reading: no progress
+ * sentence, no busy state, no refusal for a second pick, and a sentence of its own that said
+ * nothing about the two XMind sheets it had just left behind. One flow now runs both, so what is
+ * graded here is that this surface is wired into it — the words themselves belong to its own spec.
+ */
 describe('import', () => {
-  it('hands the chosen file over and opens what came back', async () => {
+  const fileInput = () => host.querySelector('.assist-mm-library__file');
+  const importButton = () => host.querySelector('.assist-mm-library__import');
+
+  /** Put a file on the input the way the picker does. */
+  const offer = file => {
+    Object.defineProperty(fileInput(), 'files', { value: [file], configurable: true });
+    fileInput().dispatchEvent(new Event('change', { bubbles: true }));
+  };
+
+  /** Enough turns of the loop for a file read to finish. */
+  const settle = async () => {
+    for (let turn = 0; turn < 12; turn += 1) {
+      await flush();
+    }
+  };
+
+  const outlineFile = (name = 'plan.md') =>
+    new File(['# A map\n\n- One\n'], name, { type: 'text/markdown' });
+
+  it('reads the chosen file and hands the map and its sentence to the page', async () => {
     await mount();
-    const file = new File(['# A map'], 'plan.md', { type: 'text/markdown' });
-    const input = host.querySelector('.assist-mm-library__file');
 
-    Object.defineProperty(input, 'files', { value: [file], configurable: true });
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-    await flush();
+    offer(outlineFile());
+    await settle();
 
-    expect(options.importMap).toHaveBeenCalledWith(file);
-    expect(options.onOpen).toHaveBeenCalledWith('imported');
+    expect(options.onImport).toHaveBeenCalledTimes(1);
+    const [map, sentence] = options.onImport.mock.calls[0];
+    expect(map.title).toBe('A map');
+    expect(sentence).toBe("Opened 'A map' from Markdown: 1 node.");
   });
 
-  it('reports a file it cannot read instead of opening nothing', async () => {
-    await mount({ importMap: jest.fn().mockRejectedValue(new Error('That is not an outline')) });
-    const input = host.querySelector('.assist-mm-library__file');
+  it('says a file is being opened, and marks itself busy while it is', async () => {
+    await mount();
 
-    Object.defineProperty(input, 'files', {
-      value: [new File(['nope'], 'plan.md')],
-      configurable: true
-    });
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-    await flush();
+    offer(outlineFile('lecture.md'));
 
-    expect(options.onOpen).not.toHaveBeenCalled();
-    expect(host.querySelector('.assist-mm-library__error').textContent).toContain(
-      'That is not an outline'
+    expect(options.notify).toHaveBeenCalledWith('Opening lecture.md…', 'info');
+    expect(host.querySelector('.assist-mm-library').getAttribute('aria-busy')).toBe('true');
+    expect(importButton().getAttribute('aria-disabled')).toBe('true');
+
+    await settle();
+
+    expect(host.querySelector('.assist-mm-library').hasAttribute('aria-busy')).toBe(false);
+    expect(importButton().hasAttribute('aria-disabled')).toBe(false);
+  });
+
+  it('refuses a second file while one is still opening, rather than racing it', async () => {
+    await mount();
+
+    offer(outlineFile('first.md'));
+    offer(outlineFile('second.md'));
+    await settle();
+
+    expect(options.onImport).toHaveBeenCalledTimes(1);
+    expect(options.notify).toHaveBeenCalledWith(
+      'AssisT is still opening a file, so wait for that to finish before picking another.',
+      'error'
     );
+  });
+
+  it('reports a file it cannot read, and gives the keyboard back to Import', async () => {
+    await mount();
+
+    offer(new File(['{ not json'], 'plan.json'));
+    await settle();
+
+    expect(options.onImport).not.toHaveBeenCalled();
+    const [text, kind] = options.notify.mock.calls[options.notify.mock.calls.length - 1];
+    expect(text).toContain('not valid JSON');
+    expect(kind).toBe('error');
+    expect(document.activeElement).toBe(importButton());
+  });
+
+  it('writes the live region exactly once for each thing it says', async () => {
+    await mount();
+    options.announce.mockClear();
+
+    offer(new File(['{ not json'], 'plan.json'));
+    await settle();
+
+    const spoken = options.announce.mock.calls.map(call => call[0]);
+    expect(spoken).toHaveLength(2);
+    expect(spoken[0]).toBe('Opening plan.json…');
+    expect(spoken[1]).toMatch(/^Problem: .*not valid JSON/);
   });
 });
 

@@ -14,7 +14,7 @@
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 import { createDialogShell } from './dialog-shell.js';
-import { IMPORT_ACCEPT } from './file-menu.js';
+import { IMPORT_ACCEPT, createImportFlow } from './import-flow.js';
 import { mountNewMapDialog } from './new-map-dialog.js';
 
 /** Quiet time before the map count is rewritten, so a search says its answer once. */
@@ -60,9 +60,13 @@ function whenOf(updatedAt) {
  * @param {(id: string) => Promise<void>} options.deleteMap
  * @param {(id: string, title: string) => Promise<void>} options.renameMap
  * @param {(templateId: string, title: string) => Promise<string>} options.createFromTemplate - resolves with the new map id.
- * @param {(file: File) => Promise<string>} options.importMap - resolves with the imported map's id.
+ * @param {(map: Object, sentence: string) => Promise<void>} options.onImport - store the map a file
+ *   became and open it. The same function the editor's File menu is given, so a file picked here
+ *   and a file picked there arrive the same way, said in the same words (see `import-flow.js`).
  * @param {(id: string) => void} options.onOpen
  * @param {(text: string) => void} [options.announce]
+ * @param {(text: string, kind?: 'info'|'error') => void} [options.notify] - the page's `showToast`,
+ *   which writes the toast AND the live region. Everything the import says goes through it.
  * @param {(listener: (change: {mapId: string}) => void) => (() => void)} [options.subscribeMapsChanged]
  *   - `onMapsChanged` from mindmap-db.js. A map saved in another tab, or by a highlight capture
  *   while this one is open, has to show up here without the student reloading the page.
@@ -74,10 +78,12 @@ export function mountLibraryView(host, options = {}) {
     deleteMap,
     renameMap,
     createFromTemplate,
-    importMap,
+    onImport,
     onOpen,
     announce = () => {},
+    notify = () => {},
     subscribeMapsChanged = null,
+    decompressionStream,
   } = options;
 
   const doc = host.ownerDocument;
@@ -351,25 +357,30 @@ export function mountLibraryView(host, options = {}) {
     renderList();
   });
 
-  fileInput.addEventListener('change', async () => {
-    const file = fileInput.files && fileInput.files[0];
-    fileInput.value = '';
-    if (!file) {
-      return;
-    }
-    try {
-      const id = await importMap(file);
-      clearError();
-      announce(`Imported ${file.name}.`);
-      onOpen(id);
-    } catch (problem) {
-      showError(problem, `${file.name} could not be imported`);
-    }
+  // The editor's File menu runs exactly this. Both surfaces get the progress sentence, the busy
+  // state, the refusal for a second pick while one is still being read, and the one sentence
+  // saying what came in — there is no second, quieter import path any more.
+  const importFlow = createImportFlow({
+    input: fileInput,
+    control: importButton,
+    notify,
+    onImport,
+    setBusy: busy => {
+      if (busy) {
+        root.setAttribute('aria-busy', 'true');
+        importButton.setAttribute('aria-disabled', 'true');
+      } else {
+        root.removeAttribute('aria-busy');
+        importButton.removeAttribute('aria-disabled');
+      }
+    },
+    decompressionStream,
   });
+  cleanups.push(() => importFlow.destroy());
 
   cleanups.push(
     attachAccessibleHandler(newButton, 'New map', () => newMapDialog.open()),
-    attachAccessibleHandler(importButton, 'Import map', () => fileInput.click()),
+    attachAccessibleHandler(importButton, 'Import map', () => importFlow.pick()),
     attachAccessibleHandler(deleteCancel, 'Keep map', () => deleteShell.close()),
     attachAccessibleHandler(renameCancel, 'Cancel rename', () => renameShell.close()),
     attachAccessibleHandler(deleteConfirm, 'Delete map', async () => {

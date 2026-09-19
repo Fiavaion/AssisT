@@ -21,7 +21,8 @@
  */
 
 import { attachInteractiveHandler } from '../../utils/event-handlers.js';
-import { colourOf } from '../../features/mindMap/core/palette.js';
+import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
+import { colourResolver } from '../../features/mindMap/core/palette.js';
 import { subtreeIds, visibleOrder } from '../../features/mindMap/core/map-ops.js';
 
 /** @param {number} count @returns {string} "1 child" / "2 children" */
@@ -72,8 +73,9 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
    * `{ id, original, caret, created, from, mark }` while a node's text is being typed, otherwise
    * null. `created` marks a node this edit brought into being, `from` is the row the student was on
    * when they asked for it — where they go back to if they change their mind — and `mark` is the
-   * history as it stood before the node existed, for as long as nothing but this edit has been
-   * written on top of it.
+   * history as it stood before the node existed. Every step this edit makes is applied under that
+   * mark, which is what lets `history.rewindTo` tell this edit's work from anybody else's and
+   * refuse the rewind rather than take their work with it.
    */
   let editing = null;
 
@@ -83,11 +85,18 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
   /** True while this pane is writing text, so its own history change does not restart the input. */
   let suppressRender = false;
 
-  /** True while this pane moves the node under edit, so the move is not taken for another pane's. */
-  let ownStep = false;
-
   /** Row handlers, torn down and rebuilt with the rows they belong to. */
   let rowCleanups = [];
+
+  /**
+   * The branch colour of any node of the map being drawn, built once per render.
+   *
+   * `colourOf` builds a cache and climbs the branch on every call, so asking it per row turned one
+   * render into a walk of the map per node. `render` replaces this before it builds anything.
+   *
+   * @type {(nodeId: string) => {name: string, fill: string, ink: string}}
+   */
+  let colourFor = colourResolver(history.current());
 
   // Scanned rather than selected: node ids come from imported files as well as from crypto, so
   // they cannot be pasted into a selector without escaping, and the tree is small.
@@ -112,7 +121,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
    * @returns {HTMLElement}
    */
   function buildItem(map, id, level, position, setSize) {
-    const node = map.nodes[id];
+    const node = nodeAt(map, id);
     const item = doc.createElement('div');
     item.className = 'assist-mm-item';
     item.dataset.id = id;
@@ -130,7 +139,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     row.className = 'assist-mm-row';
     row.style.setProperty('--assist-mm-level', String(level));
 
-    const colour = colourOf(map, id);
+    const colour = colourFor(id);
     const swatch = doc.createElement('span');
     swatch.className = 'assist-mm-row__swatch';
     swatch.setAttribute('aria-hidden', 'true');
@@ -252,13 +261,14 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       orphaned = editing;
       editing = null;
     }
-    // `Object.hasOwn`: the focused id may have come from a selection restored from storage or from
-    // an imported map, and `nodes.constructor` is a function rather than a missing node.
-    if (!Object.hasOwn(map.nodes, focusedId) || !visibleOrder(map).includes(focusedId)) {
+    // `hasNode`: the focused id may have come from a selection restored from storage or from an
+    // imported map, and `nodes.constructor` is a function rather than a missing node.
+    if (!hasNode(map, focusedId) || !visibleOrder(map).includes(focusedId)) {
       focusedId = map.rootId;
     }
 
     rendering = true;
+    colourFor = colourResolver(map);
     for (const cleanup of rowCleanups) {
       cleanup();
     }
@@ -319,9 +329,13 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
    * @param {string} id @param {string} text
    */
   function applyText(id, text) {
+    // Typing into a node this edit created is part of the edit, so it carries the edit's mark:
+    // `discardNew` takes the creation and the typing on top of it off the stack together, and the
+    // history refuses that the moment anybody else has written in between.
+    const mark = editing && editing.created ? editing.mark : undefined;
     suppressRender = true;
     try {
-      history.apply('setText', { id, text });
+      history.apply('setText', { id, text }, { mark });
     } finally {
       suppressRender = false;
     }
@@ -329,7 +343,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
 
   /** @param {string} id @param {string} [seed] - a character typed to start the edit. */
   function startEdit(id, seed) {
-    const node = history.current().nodes[id];
+    const node = nodeAt(history.current(), id);
     if (!node) {
       return;
     }
@@ -356,7 +370,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
 
   /** @param {string} id @returns {boolean} true when the node is on the map and has no name. */
   function isBlank(id) {
-    const node = history.current().nodes[id];
+    const node = nodeAt(history.current(), id);
     return Boolean(node) && node.text.trim() === '';
   }
 
@@ -380,7 +394,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
 
     suppressRender = true;
     try {
-      if (!mark || !history.rewindTo(mark, { name: 'discardNew' })) {
+      if (!history.rewindTo(mark, { name: 'discardNew' })) {
         history.apply('removeNode', { id });
       }
     } finally {
@@ -388,7 +402,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     }
 
     const map = history.current();
-    focusedId = Object.hasOwn(map.nodes, from) ? from : map.rootId;
+    focusedId = hasNode(map, from) ? from : map.rootId;
     render();
     selectFocused(focusedId);
     announce(message);
@@ -427,7 +441,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     const { id, original } = editing;
     editing = null;
     focusedId = id;
-    const node = history.current().nodes[id];
+    const node = nodeAt(history.current(), id);
     if (node && node.text !== original) {
       applyText(id, original);
     }
@@ -507,28 +521,27 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     const mark = history.mark();
     const id_ = makeId();
     focusedId = id_;
-    editing = { id: id_, original: '', caret: 0, created: true, from: id, mark: null };
-    history.apply('addSibling', { siblingId: id, node: { id: id_, text: '' } });
-    editing.mark = mark;
+    editing = { id: id_, original: '', caret: 0, created: true, from: id, mark };
+    history.apply('addSibling', { siblingId: id, node: { id: id_, text: '' } }, { mark });
     selectFocused(id_);
     announce('New node. Type to name it.');
   }
 
   /** @param {string} id */
   function newChild(id) {
-    const map = history.current();
-    // Taken before the branch is opened: a discarded child leaves its parent shut, as it was found.
+    const parent = nodeAt(history.current(), id);
+    // Taken before the branch is opened, and carried by both steps: opening the branch is part of
+    // the edit, so a discarded child leaves its parent shut, as it was found.
     const mark = history.mark();
-    if (map.nodes[id].collapsed) {
-      history.apply('toggleCollapsed', { id });
+    if (parent.collapsed) {
+      history.apply('toggleCollapsed', { id }, { mark });
     }
     const id_ = makeId();
     focusedId = id_;
-    editing = { id: id_, original: '', caret: 0, created: true, from: id, mark: null };
-    history.apply('addChild', { parentId: id, node: { id: id_, text: '' } });
-    editing.mark = mark;
+    editing = { id: id_, original: '', caret: 0, created: true, from: id, mark };
+    history.apply('addChild', { parentId: id, node: { id: id_, text: '' } }, { mark });
     selectFocused(id_);
-    announce(`New node inside '${map.nodes[id].text}'. Type to name it.`);
+    announce(`New node inside '${parent.text}'. Type to name it.`);
   }
 
   /** @param {string} id */
@@ -573,7 +586,9 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     if (!outwards && above && above.collapsed) {
       steps.push({ op: 'toggleCollapsed', args: { id: above.id } });
     }
-    const after = history.applyBatch(steps, { name: steps[0].op });
+    // A move made while the node is being written is part of that edit, so it carries its mark:
+    // Enter, Tab, change your mind, and the indent goes with the node.
+    const after = history.applyBatch(steps, { name: steps[0].op, mark: editing?.mark });
     if (after === before) {
       const reason = outwards
         ? 'is already at the top level.'
@@ -651,12 +666,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       // Enter, Tab, then type: the node moves and the student carries on writing it. The rebuild
       // the move causes carries the input, its text and its caret across, as any rebuild does.
       event.preventDefault();
-      ownStep = true;
-      try {
-        reparent(editing.id, event.shiftKey);
-      } finally {
-        ownStep = false;
-      }
+      reparent(editing.id, event.shiftKey);
     }
   }
 
@@ -816,11 +826,6 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     if (suppressRender) {
       return;
     }
-    // Somebody else's step now sits on top of the node being named, so rewinding to before the
-    // node would take their work with it. This pane moving the node itself is part of the edit.
-    if (editing && !ownStep) {
-      editing.mark = null;
-    }
     render();
   });
 
@@ -829,7 +834,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       return;
     }
     const map = history.current();
-    if (id && Object.hasOwn(map.nodes, id) && visibleOrder(map).includes(id)) {
+    if (id && hasNode(map, id) && visibleOrder(map).includes(id)) {
       const hadFocus = tree.contains(doc.activeElement);
       focusedId = id;
       refreshFlags();

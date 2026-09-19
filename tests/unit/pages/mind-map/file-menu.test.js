@@ -21,9 +21,13 @@ import {
   fromFreeMind,
   toFreeMind
 } from '../../../../src/features/mindMap/core/serialisers/freemind.js';
+import { MindMapError } from '../../../../src/features/mindMap/core/map-model.js';
+import { addChild } from '../../../../src/features/mindMap/core/map-ops.js';
+import { MAX_DEPTH } from '../../../../src/features/mindMap/core/serialisers/import-map.js';
 import { toMarkdown } from '../../../../src/features/mindMap/core/serialisers/markdown.js';
 import { attachAccessibleHandler } from '../../../../src/utils/event-handlers.js';
-import { IMPORT_ACCEPT, mountFileMenu, readImport } from '../../../../src/pages/mind-map/file-menu.js';
+import { mountFileMenu } from '../../../../src/pages/mind-map/file-menu.js';
+import { IMPORT_ACCEPT } from '../../../../src/pages/mind-map/import-flow.js';
 import { buildZip } from '../../utils/zip-fixtures.js';
 import { activate, makeHistory, makeMap, mouse, press } from './pane-fixtures.js';
 
@@ -80,6 +84,11 @@ const ONE_SHEET = [
   }
 ];
 
+const TWO_SHEETS = [
+  { id: 's1', title: 'Cells', rootTopic: { id: 'r', title: 'Biology' } },
+  { id: 's2', title: 'Genetics', rootTopic: { id: 'r2', title: 'Genetics' } }
+];
+
 const THREE_SHEETS = [
   { id: 's1', title: 'Cells', rootTopic: { id: 'r', title: 'Biology' } },
   { id: 's2', title: 'Enzymes', rootTopic: { id: 'r2', title: 'Enzymes' } },
@@ -132,7 +141,12 @@ describe('file menu', () => {
     document.body.appendChild(host);
     history = makeHistory();
     announce = jest.fn();
-    notify = jest.fn();
+    // The page's `notify` IS `showToast`, which writes the toast AND the live region, prefixing a
+    // failure with "Problem:". A bare `jest.fn()` here is what hid every sentence being announced
+    // twice: this counts what a screen reader would actually read out.
+    notify = jest.fn((text, kind = 'info') =>
+      announce(kind === 'error' ? `Problem: ${text}` : text)
+    );
     onImport = jest.fn();
     commands = {
       onNew: jest.fn(),
@@ -484,14 +498,15 @@ describe('file menu', () => {
       press(item('PNG (.png)'));
       await flush();
 
-      expect(announce).toHaveBeenCalledWith(
-        'This browser could not draw the picture, so try the SVG export instead.'
-      );
       // A live region alone reaches a screen reader and nobody else; the same words go on screen.
+      // `showToast` does both from one call, so the words are written to the live region once.
       expect(notify).toHaveBeenCalledWith(
         'This browser could not draw the picture, so try the SVG export instead.',
         'error'
       );
+      expect(announce.mock.calls).toEqual([
+        ['Problem: This browser could not draw the picture, so try the SVG export instead.'],
+      ]);
       getContext.mockRestore();
     });
 
@@ -513,13 +528,13 @@ describe('file menu', () => {
       press(item('PNG (.png)'));
       await flush();
 
-      expect(announce).toHaveBeenCalledWith(
-        'The picture could not be saved: The picture could not be drawn.'
-      );
       expect(notify).toHaveBeenCalledWith(
         'The picture could not be saved: The picture could not be drawn.',
         'error'
       );
+      expect(announce.mock.calls).toEqual([
+        ['Problem: The picture could not be saved: The picture could not be drawn.'],
+      ]);
 
       window.Image = OriginalImage;
       global.Image = OriginalImage;
@@ -561,6 +576,87 @@ describe('file menu', () => {
     });
   });
 
+  /*
+   * Markdown carries depth as indentation, and the import reads a hundred levels, so anything
+   * past that is written at the last one: levels a student built come back as siblings. Every
+   * other export keeps them. A student who is not told chooses the export that loses their work.
+   */
+  describe('a map deeper than Markdown can hold', () => {
+    const DEEP_NOTICE =
+      'This map is more than 100 levels deep, so Markdown lists the deeper levels side by side.' +
+      ' FreeMind and OPML keep every level.';
+
+    /** A map indented past the deepest level an import reads. */
+    const deepMap = () => {
+      let map = makeMap();
+      let parentId = map.rootId;
+      for (let level = 0; level <= MAX_DEPTH; level += 1) {
+        const id = `deep-${level}`;
+        map = addChild(map, { parentId, node: { id, text: `Level ${level}` } });
+        parentId = id;
+      }
+      return map;
+    };
+
+    /** Mount the menu over a map of this test's choosing, in place of the shallow default. */
+    const over = map => {
+      menu.destroy();
+      history = makeHistory(map);
+      menu = mountFileMenu(host, {
+        history,
+        announce,
+        notify,
+        onImport,
+        ...commands,
+        decompressionStream: inflater,
+        getSvgElement: () => ({ dataset: { layoutMode: 'map' } })
+      });
+    };
+
+    const stubClipboard = () => {
+      const writeText = jest.fn().mockResolvedValue(undefined);
+      Object.defineProperty(window.navigator, 'clipboard', {
+        value: { writeText },
+        configurable: true
+      });
+      return writeText;
+    };
+
+    it('says so once after the Markdown download, and says which exports keep the levels', () => {
+      over(deepMap());
+
+      press(button());
+      press(item('Markdown (.md)'));
+
+      // The file still leaves: a map that is too deep for Markdown is still worth exporting.
+      expect(lastDownload().filename).toBe('essay-plan.md');
+      expect(notify.mock.calls).toEqual([[DEEP_NOTICE, 'info']]);
+    });
+
+    it('says so once after Copy as Markdown', async () => {
+      over(deepMap());
+      stubClipboard();
+
+      press(button());
+      press(item('Copy as Markdown'));
+      await flush();
+
+      expect(notify.mock.calls).toEqual([[DEEP_NOTICE, 'info']]);
+    });
+
+    it('says nothing of the kind for a map Markdown holds', async () => {
+      stubClipboard();
+
+      press(button());
+      press(item('Markdown (.md)'));
+      press(button());
+      press(item('Copy as Markdown'));
+      await flush();
+
+      expect(notify).not.toHaveBeenCalled();
+    });
+  });
+
   describe('import', () => {
     const input = () => host.querySelector('input[type="file"]');
 
@@ -585,8 +681,13 @@ describe('file menu', () => {
     const chooseFile = (name, text) =>
       pick(new window.File([text], name, { type: 'text/plain' }));
 
-    /** How many times the student was told exactly this, on screen and in the live region. */
-    const said = text => announce.mock.calls.filter(call => call[0] === text).length;
+    /** Everything a screen reader would read out, in order. */
+    const spoken = () => announce.mock.calls.map(call => call[0]);
+
+    /** The map the page was handed, and the sentence it was told to carry across the navigation. */
+    const handed = () => onImport.mock.calls[onImport.mock.calls.length - 1];
+    const imported = () => handed()[0];
+    const outcome = () => handed()[1];
 
     const importItem = () => item('Import a file…');
     const nodeTexts = map => Object.values(map.nodes).map(node => node.text);
@@ -600,97 +701,126 @@ describe('file menu', () => {
     it('reads a markdown outline and hands the map back', async () => {
       await chooseFile('lecture-notes.md', '# Lecture notes\n\n- Cells\n  - Membrane\n');
       expect(onImport).toHaveBeenCalledTimes(1);
-      const imported = onImport.mock.calls[0][0];
-      expect(imported.title).toBe('Lecture notes');
-      expect(nodeTexts(imported)).toEqual(expect.arrayContaining(['Cells', 'Membrane']));
+      expect(imported().title).toBe('Lecture notes');
+      expect(nodeTexts(imported())).toEqual(expect.arrayContaining(['Cells', 'Membrane']));
       // The heading names the map and the one top-level bullet is its centre, so the file that
       // reads as three lines is two nodes; the sentence counts what arrived, not what was typed.
-      expect(announce).toHaveBeenLastCalledWith("Opened 'Lecture notes' from Markdown: 2 nodes.");
+      expect(outcome()).toBe("Opened 'Lecture notes' from Markdown: 2 nodes.");
     });
 
     it('reads a FreeMind file, with its notes, tick and cross-link', async () => {
       await chooseFile('biology.mm', FREEMIND);
-      const imported = onImport.mock.calls[0][0];
-      expect(imported.title).toBe('Biology');
-      expect(nodeTexts(imported)).toEqual(expect.arrayContaining(['Cells', 'Enzymes']));
-      expect(Object.values(imported.nodes).some(node => node.done)).toBe(true);
-      expect(imported.links.length).toBe(1);
-      expect(announce).toHaveBeenLastCalledWith("Opened 'Biology' from FreeMind: 3 nodes.");
+      expect(imported().title).toBe('Biology');
+      expect(nodeTexts(imported())).toEqual(expect.arrayContaining(['Cells', 'Enzymes']));
+      expect(Object.values(imported().nodes).some(node => node.done)).toBe(true);
+      expect(imported().links.length).toBe(1);
+      expect(outcome()).toBe("Opened 'Biology' from FreeMind: 3 nodes.");
     });
 
     it('reads an indented text outline', async () => {
       await chooseFile('revision.txt', OUTLINE_TEXT);
-      const imported = onImport.mock.calls[0][0];
-      expect(nodeTexts(imported)).toEqual(['Revision', 'Cells', 'Membrane', 'Enzymes']);
-      expect(announce).toHaveBeenLastCalledWith(
-        "Opened 'Revision' from a text outline: 4 nodes."
-      );
+      expect(nodeTexts(imported())).toEqual(['Revision', 'Cells', 'Membrane', 'Enzymes']);
+      expect(outcome()).toBe("Opened 'Revision' from a text outline: 4 nodes.");
     });
 
     it('unpacks an XMind file and leaves its attachments alone', async () => {
       await pick(xmindFile('Biology.xmind', ONE_SHEET));
-      const imported = onImport.mock.calls[0][0];
-      expect(nodeTexts(imported)).toEqual(['Biology', 'Cells', 'Enzymes']);
-      expect(announce).toHaveBeenLastCalledWith("Opened 'Biology' from XMind: 3 nodes.");
+      expect(nodeTexts(imported())).toEqual(['Biology', 'Cells', 'Enzymes']);
+      expect(outcome()).toBe("Opened 'Biology' from XMind: 3 nodes.");
     });
 
-    it('says which sheet came in when an XMind file holds several', async () => {
+    // The sheets that did not come in are not on screen and nothing else would ever mention them,
+    // so the one sentence has to. One verb, said once.
+    it('says which sheet came in, and how many did not, for a file of several', async () => {
       await pick(xmindFile('Biology.xmind', THREE_SHEETS));
       expect(onImport).toHaveBeenCalledTimes(1);
-      expect(announce).toHaveBeenLastCalledWith(
-        "Opened 'Cells' from XMind: 1 node. Opened the first of 3 sheets, 'Cells'."
+      expect(outcome()).toBe(
+        "Opened 'Cells', the first of 3 sheets, from XMind: 1 node." +
+          ' The other 2 sheets were not imported.'
+      );
+    });
+
+    it('counts the sheets left behind in the singular when there is one', async () => {
+      await pick(xmindFile('Biology.xmind', TWO_SHEETS));
+      expect(outcome()).toBe(
+        "Opened 'Cells', the first of 2 sheets, from XMind: 1 node." +
+          ' The other sheet was not imported.'
       );
     });
 
     it('reads the bytes when the extension is wrong', async () => {
       await chooseFile('notes.txt', FREEMIND);
-      expect(announce).toHaveBeenLastCalledWith("Opened 'Biology' from FreeMind: 3 nodes.");
+      expect(outcome()).toBe("Opened 'Biology' from FreeMind: 3 nodes.");
 
-      announce.mockClear();
       await pick(new window.File([FREEMIND], 'notes.xml', { type: 'text/xml' }));
-      expect(announce).toHaveBeenLastCalledWith("Opened 'Biology' from FreeMind: 3 nodes.");
+      expect(outcome()).toBe("Opened 'Biology' from FreeMind: 3 nodes.");
 
-      announce.mockClear();
       await pick(xmindFile('lecture.txt', ONE_SHEET));
-      expect(announce).toHaveBeenLastCalledWith("Opened 'Biology' from XMind: 3 nodes.");
+      expect(outcome()).toBe("Opened 'Biology' from XMind: 3 nodes.");
+    });
+
+    /*
+     * Two letters are not a zip. "PK" is where a revision outline about phenylketonuria starts,
+     * and the archive test used to be `startsWith('PK')` on the decoded text — so the file came
+     * back refused as a broken archive.
+     */
+    it.each([
+      ['pku.txt', 'PKU revision\n\tGlucose\n', "Opened 'PKU revision' from a text outline: 2 nodes."],
+      ['unit.txt', 'PK unit revision\n', "Opened 'PK unit revision' from a text outline: 1 node."],
+      ['two-bytes.txt', 'PK', "Opened 'PK' from a text outline: 1 node."]
+    ])('opens %s, which begins PK, rather than calling it a broken archive', async (
+      name,
+      text,
+      sentence
+    ) => {
+      await chooseFile(name, text);
+
+      expect(onImport).toHaveBeenCalledTimes(1);
+      expect(outcome()).toBe(sentence);
+    });
+
+    // The rule is that a file with the wrong extension still opens. `.xmind` on something whose
+    // first bytes are not an archive is a wrong extension like any other.
+    it('opens a FreeMind file that was saved as .xmind', async () => {
+      await pick(new window.File([FREEMIND], 'biology.xmind'));
+
+      expect(onImport).toHaveBeenCalledTimes(1);
+      expect(nodeTexts(imported())).toEqual(expect.arrayContaining(['Cells', 'Enzymes']));
+      expect(outcome()).toBe("Opened 'Biology' from FreeMind: 3 nodes.");
     });
 
     it('refuses a file too large to open before reading a byte of it', async () => {
       const file = new window.File(['# Plan\n'], 'huge.md', { type: 'text/markdown' });
-      Object.defineProperty(file, 'size', { value: 26 * 1024 * 1024, configurable: true });
+      Object.defineProperty(file, 'size', { value: 21 * 1024 * 1024, configurable: true });
       const reader = jest.spyOn(window.FileReader.prototype, 'readAsText');
 
       await pick(file);
 
       expect(reader).not.toHaveBeenCalled();
       expect(onImport).not.toHaveBeenCalled();
-      expect(announce).toHaveBeenLastCalledWith(
-        'huge.md is larger than 25 MB, so AssisT did not open it.'
-      );
+      // One limit and one number: the same 20 MB the XML scanner refuses a document at.
       expect(notify).toHaveBeenCalledWith(
-        'huge.md is larger than 25 MB, so AssisT did not open it.',
+        'huge.md is larger than 20 MB, so AssisT did not open it.',
         'error'
       );
       reader.mockRestore();
     });
 
-    it('shows a refused archive in the reader’s own words, once', async () => {
+    it('shows a refused archive in the reader’s own words', async () => {
       await pick(new window.File(['not a zip at all'], 'broken.xmind'));
 
       expect(onImport).not.toHaveBeenCalled();
       const sentence = notify.mock.calls[notify.mock.calls.length - 1][0];
       expect(sentence).toMatch(/zip/);
       expect(sentence).toMatch(/^[A-Z].*\.$/s);
-      expect(said(sentence)).toBe(1);
     });
 
-    it('shows a damaged mind map file in its own words, once', async () => {
+    it('shows a damaged mind map file in its own words', async () => {
       await chooseFile('broken.json', '{ not json');
 
       expect(onImport).not.toHaveBeenCalled();
       const sentence = notify.mock.calls[notify.mock.calls.length - 1][0];
       expect(sentence).toContain('not valid JSON');
-      expect(said(sentence)).toBe(1);
       expect(notify).toHaveBeenCalledWith(sentence, 'error');
     });
 
@@ -700,14 +830,28 @@ describe('file menu', () => {
       await pick({ name: 'notes.md', size: 12 });
 
       expect(onImport).not.toHaveBeenCalled();
-      expect(announce).toHaveBeenLastCalledWith('That file could not be opened.');
       expect(notify).toHaveBeenCalledWith('That file could not be opened.', 'error');
+    });
+
+    // A file that read and then would not store is a file the student watched disappear. The page
+    // says why in its own sentence, and the keyboard comes back to where the import started.
+    it('shows a map the page could not store in the page’s own words', async () => {
+      onImport.mockRejectedValue(
+        new MindMapError('NOT_STORED', "'Biology' was read but could not be saved: disk full")
+      );
+
+      await pick(xmindFile('Biology.xmind', ONE_SHEET));
+
+      expect(notify).toHaveBeenCalledWith(
+        "'Biology' was read but could not be saved: disk full",
+        'error'
+      );
+      expect(document.activeElement).toBe(button());
     });
 
     it('says a file is being opened, and stops saying it when the file is in', async () => {
       offer(xmindFile('Biology.xmind', ONE_SHEET));
 
-      expect(announce).toHaveBeenCalledWith('Opening Biology.xmind…');
       expect(notify).toHaveBeenCalledWith('Opening Biology.xmind…', 'info');
       expect(host.querySelector('.mm-file').getAttribute('aria-busy')).toBe('true');
       expect(importItem().getAttribute('aria-disabled')).toBe('true');
@@ -716,7 +860,7 @@ describe('file menu', () => {
 
       expect(host.querySelector('.mm-file').hasAttribute('aria-busy')).toBe(false);
       expect(importItem().hasAttribute('aria-disabled')).toBe(false);
-      expect(announce).toHaveBeenLastCalledWith("Opened 'Biology' from XMind: 3 nodes.");
+      expect(outcome()).toBe("Opened 'Biology' from XMind: 3 nodes.");
     });
 
     it('refuses a second file while one is still opening, rather than racing it', async () => {
@@ -725,8 +869,8 @@ describe('file menu', () => {
       await settle();
 
       expect(onImport).toHaveBeenCalledTimes(1);
-      expect(said(BUSY_REFUSAL)).toBe(1);
-      expect(announce).toHaveBeenLastCalledWith("Opened 'Biology' from XMind: 3 nodes.");
+      expect(notify).toHaveBeenCalledWith(BUSY_REFUSAL, 'error');
+      expect(outcome()).toBe("Opened 'Biology' from XMind: 3 nodes.");
     });
 
     it('says why the Import item cannot act while a file is opening', async () => {
@@ -735,7 +879,6 @@ describe('file menu', () => {
       press(button());
       press(importItem());
 
-      expect(announce).toHaveBeenCalledWith(BUSY_REFUSAL);
       expect(notify).toHaveBeenCalledWith(BUSY_REFUSAL, 'error');
       await settle();
       expect(onImport).toHaveBeenCalledTimes(1);
@@ -751,45 +894,74 @@ describe('file menu', () => {
       expect(document.activeElement).toBe(button());
       elsewhere.remove();
     });
-  });
-});
 
-describe('file menu — reading a file on its own', () => {
-  const read = (name, text, options) =>
-    readImport(new window.File([text], name), { decompressionStream: inflater, ...options });
+    /*
+     * The defect this is written against: `announce(text)` followed by `notify(text)`, where the
+     * page's notify is `showToast`, which announces too. Every progress sentence reached a screen
+     * reader twice and every refusal arrived as the words, then the words again prefixed
+     * "Problem:" — two pieces of news for one thing that happened.
+     */
+    describe('what a screen reader hears', () => {
+      /** Run one import and hand back every live-region write it caused, in order. */
+      const writes = async run => {
+        announce.mockClear();
+        await run();
+        return spoken();
+      };
 
-  it('trusts the extension first', async () => {
-    expect((await read('notes.json', JSON.stringify(makeMap()))).map.title).toBe('Essay plan');
-    expect(
-      (
-        await read(
-          'notes.opml',
-          '<opml version="2.0"><head><title>Plan</title></head><body><outline text="One"/></body></opml>'
-        )
-      ).map.title
-    ).toBe('Plan');
-    expect((await read('notes.md', '# Plan\n\n- One\n')).map.title).toBe('Plan');
-  });
+      it('writes the live region exactly once for a file that opens', async () => {
+        // The outcome sentence is not among them: opening the map replaces this page, so it is
+        // carried across the load and said there instead.
+        expect(await writes(() => pick(xmindFile('Biology.xmind', ONE_SHEET)))).toEqual([
+          'Opening Biology.xmind…'
+        ]);
+        expect(outcome()).toBe("Opened 'Biology' from XMind: 3 nodes.");
+      });
 
-  it('falls back to reading the content when the extension says nothing', async () => {
-    expect((await read('notes', JSON.stringify(makeMap()))).map.title).toBe('Essay plan');
-    expect(
-      (await read('notes.txt', '<opml version="2.0"><body><outline text="One"/></body></opml>')).map
-        .nodes
-    ).toBeDefined();
-    expect((await read('notes.txt', '# Plan\n\n- One\n')).map.title).toBe('Plan');
-  });
+      it('writes it exactly once for a file that is too large', async () => {
+        const file = new window.File(['# Plan\n'], 'huge.md');
+        Object.defineProperty(file, 'size', { value: 21 * 1024 * 1024, configurable: true });
 
-  it('names an untitled outline after its file', async () => {
-    expect((await read('week-three.md', '- One\n- Two\n')).map.title).toBe('week-three');
-  });
+        expect(await writes(() => pick(file))).toEqual([
+          'Opening huge.md…',
+          'Problem: huge.md is larger than 20 MB, so AssisT did not open it.'
+        ]);
+      });
 
-  it('names the format it chose, so the page can say where the map came from', async () => {
-    expect((await read('notes.mm', FREEMIND)).format).toBe('freemind');
-    expect((await read('notes.txt', OUTLINE_TEXT)).format).toBe('outline');
-    expect(
-      (await readImport(xmindFile('Biology.xmind', ONE_SHEET), { decompressionStream: inflater }))
-        .format
-    ).toBe('xmind');
+      it('writes it exactly once for an archive it cannot trust', async () => {
+        expect(
+          await writes(() => pick(new window.File(['not a zip at all'], 'broken.xmind')))
+        ).toEqual([
+          'Opening broken.xmind…',
+          'Problem: This file has no zip directory at its end, so it is either not a zip file or' +
+            ' it is truncated.'
+        ]);
+      });
+
+      it('writes it exactly once for a damaged mind map file', async () => {
+        const said = await writes(() => chooseFile('broken.json', '{ not json'));
+
+        expect(said).toHaveLength(2);
+        expect(said[0]).toBe('Opening broken.json…');
+        expect(said[1]).toMatch(/^Problem: .*not valid JSON/);
+      });
+
+      it('writes it exactly once for a failure it does not recognise', async () => {
+        expect(await writes(() => pick({ name: 'notes.md', size: 12 }))).toEqual([
+          'Opening notes.md…',
+          'Problem: That file could not be opened.'
+        ]);
+      });
+
+      it('writes it exactly once for the second file picked mid-read', async () => {
+        const said = await writes(async () => {
+          offer(xmindFile('Biology.xmind', ONE_SHEET));
+          offer(new window.File([OUTLINE_TEXT], 'revision.txt'));
+          await settle();
+        });
+
+        expect(said).toEqual(['Opening Biology.xmind…', 'Problem: ' + BUSY_REFUSAL]);
+      });
+    });
   });
 });

@@ -40,9 +40,11 @@ const INVISIBLE_IN_A_SCHEME = /[\u0000-\u0020\u007f]+/g;
 
 /**
  * The longest document that will be scanned, in UTF-16 units. It is the size the zip reader allows
- * one unpacked entry, so an XMind `content.xml` and a `.mm` file are held to the same limit.
+ * one unpacked entry, so an XMind `content.xml` and a `.mm` file are held to the same limit — and
+ * the page refuses a file this big before reading it, so a student meets one number and one
+ * sentence rather than two limits that disagree.
  */
-const MAX_XML_LENGTH = 20 * 1024 * 1024;
+export const MAX_XML_LENGTH = 20 * 1024 * 1024;
 
 /** Attributes on one element. FreeMind writes about ten on a node and Freeplane under thirty. */
 const MAX_ATTRIBUTES = 256;

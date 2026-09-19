@@ -86,9 +86,10 @@ const INERT_ELEMENTS = new Set(['script', 'style']);
 
 /**
  * Indentation is for a person reading the file and carries no structure, so it stops growing at the
- * depth an import reads to; without that a very deep map is mostly spaces, by the hundred megabyte.
+ * deepest level an import reads — depths run 0 to MAX_DEPTH - 1 — and levels past that are written
+ * at the same inset. Without the clamp a very deep map is mostly spaces, by the hundred megabyte.
  */
-const padFor = depth => '  '.repeat(Math.min(depth, MAX_DEPTH) + 1);
+const padFor = depth => '  '.repeat(Math.min(depth, MAX_DEPTH - 1) + 1);
 
 /** The note as it is written to a file: the node's own notes, then what `.mm` has nowhere else. */
 function noteLines(node) {

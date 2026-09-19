@@ -25,7 +25,11 @@ For download links and full release notes see the
   send one out as a FreeMind `.mm` file that all of those open. Colour, symbols, ticks, notes,
   links and cross-links travel; a captured quote and its source become part of the note. Files
   are read on your own machine, nothing is uploaded, and a file you open always becomes a new
-  map rather than writing over one you already have.
+  map rather than writing over one you already have. Import works the same way from the library
+  and from the editor's File menu: the file you picked is named while it is being read, a second
+  file picked before the first has finished is turned down rather than raced, and once the map is
+  on screen one sentence says what came in — including, for an XMind file of several sheets,
+  which sheet was opened and that the others were not imported.
 - Writing in a mind map is steadier. A node can no longer be left with no name, Tab keeps you
   typing as it indents, the canvas no longer redraws itself on every keystroke, a toolbar
   button that cannot act says why instead of going dark, and the node you are working on stays
@@ -35,6 +39,14 @@ For download links and full release notes see the
 
 - Choosing a different mind map layout redraws the canvas straight away instead of waiting for
   the next edit.
+- A mind map file whose first line begins "PK" — a revision outline about PKU, say — opens as the
+  outline it is instead of being turned down as a damaged archive, and a file saved as `.xmind`
+  that is really a FreeMind map opens too.
+- Naming a node on the mind map canvas keeps what you typed when the branch it sits in is folded
+  from somewhere else, instead of closing the box and losing the words.
+- Exporting a mind map more than 100 levels deep as Markdown says that Markdown cannot hold levels
+  that deep, and which exports can.
+- Every sentence the mind map says while opening a file is announced once rather than twice.
 
 ## [1.0.0] - 2026-09-13
 

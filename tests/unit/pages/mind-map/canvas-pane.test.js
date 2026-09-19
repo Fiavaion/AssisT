@@ -453,15 +453,60 @@ describe('canvas pane — inline editor', () => {
       );
     });
 
-    it('says so when the node being named goes behind a collapse', () => {
+    // A fold from another pane is not a reason to lose the name the student was part way through
+    // typing: the field has nowhere to sit any more, but the words are theirs.
+    it('keeps what was typed when the node being named goes behind a collapse', () => {
       const input = openOn('ev');
       input.value = 'Half typed';
 
       history.apply('toggleCollapsed', { id: 'arg' });
 
       expect(host.querySelector('input.mm-canvas__editor')).toBeNull();
+      expect(history.current().nodes.ev.text).toBe('Half typed');
+      expect(announce).toHaveBeenLastCalledWith(
+        "Kept 'Half typed'. It is inside a folded branch now."
+      );
+      expect(
+        announce.mock.calls.filter(call => /folded branch/.test(call[0]))
+      ).toHaveLength(1);
+
+      // One undo step of its own, so Ctrl+Z takes back the name and leaves the fold alone.
+      history.undo();
+      expect(history.current().nodes.ev.text).toBe('Evidence');
+      expect(history.current().nodes.arg.collapsed).toBe(true);
+    });
+
+    it('says so, and commits nothing, when the hidden node had been emptied', () => {
+      const input = openOn('ev');
+      input.value = '';
+
+      history.apply('toggleCollapsed', { id: 'arg' });
+
+      expect(host.querySelector('input.mm-canvas__editor')).toBeNull();
       expect(announce).toHaveBeenLastCalledWith('The node you were naming is hidden now.');
       expect(history.current().nodes.ev.text).toBe('Evidence');
+      expect(history.canRedo()).toBe(false);
+    });
+
+    // Keeping a name that had not changed costs no undo step, so nothing re-draws the picture:
+    // this pass has to finish the fold itself rather than leave the hidden row on screen.
+    it('draws the fold even when the name it kept had not changed', () => {
+      const input = openOn('ev');
+      input.value = 'Evidence';
+
+      history.apply('toggleCollapsed', { id: 'arg' });
+
+      expect(host.querySelector('[data-node-id="ev"]')).toBeNull();
+      expect(
+        host.querySelector('.mm-canvas__toggle[data-toggle-for="arg"]').getAttribute('aria-label')
+      ).toContain('Expand');
+      expect(announce).toHaveBeenLastCalledWith(
+        "Kept 'Evidence'. It is inside a folded branch now."
+      );
+
+      // The fold is the only step there was: retyping the same name is not an edit.
+      history.undo();
+      expect(history.current().nodes.arg.collapsed).toBe(false);
     });
   });
 

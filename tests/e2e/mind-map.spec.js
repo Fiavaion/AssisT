@@ -552,6 +552,64 @@ test.describe('Mind map editor', () => {
       .poll(async () => (await outlineOf(page)).map(item => `${item.level}:${item.text}`))
       .toEqual(['1:Biology', '2:Membrane', '2:Nucleus']);
     await expectOneTabStop(page);
+
+    /*
+     * The sheet that did not come in is the whole reason this sentence exists: it is not on screen
+     * and nothing else would ever mention it. Opening the map reloads the page, so the words have
+     * to survive that load — they used to be announced into the document that was being replaced,
+     * while the toast still read "Opening Biology.xmind…".
+     */
+    const said =
+      "Opened 'Cells', the first of 2 sheets, from XMind: 3 nodes." +
+      ' The other sheet was not imported.';
+    const toast = page.locator('#assist-mm-toast');
+    await expect(toast).toBeVisible({ timeout: 15000 });
+    await expect(toast).toHaveText(said);
+    // Said as well as shown, and exactly once: the live region holds it and nothing else.
+    await expect(page.locator('#assist-mm-live')).toHaveText(said);
+
+    // And not again on the next load: the sentence is taken away as it is read.
+    await page.reload();
+    await expect(page.locator('#assist-mm-title-input')).toHaveValue('Cells', { timeout: 15000 });
+    await expect(page.locator('#assist-mm-toast')).toBeHidden();
+    await page.close();
+  });
+
+  /*
+   * Two letters are not a zip. A revision outline that starts "PKU" was refused as a damaged
+   * archive, because the archive test read the decoded text for "PK" instead of the four bytes a
+   * zip really opens with. Only a real Chrome proves the file input and the byte read together.
+   */
+  test('a text outline that begins PK opens as an outline, not as a broken archive', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openLibrary(context, extensionId);
+
+    const importFile = path.join(SCRATCH, 'pku-revision.txt');
+    await writeFile(
+      importFile,
+      ['PKU revision', '\tPhenylalanine', '\t\tLow protein diet', '\tScreening', ''].join('\n'),
+      'utf8'
+    );
+
+    await page.getByTestId('library-import-file').setInputFiles(importFile);
+
+    await expect(page.locator('#assist-mm-title-input')).toHaveValue('PKU revision', {
+      timeout: 15000,
+    });
+    await expect
+      .poll(async () => (await outlineOf(page)).map(item => `${item.level}:${item.text}`))
+      .toEqual([
+        '1:PKU revision',
+        '2:Phenylalanine',
+        '3:Low protein diet',
+        '2:Screening',
+      ]);
+    await expect(page.locator('#assist-mm-toast')).toHaveText(
+      "Opened 'PKU revision' from a text outline: 4 nodes."
+    );
+    await expectOneTabStop(page);
     await page.close();
   });
 

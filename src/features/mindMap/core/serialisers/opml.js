@@ -21,9 +21,10 @@ import { escapeXml, safeLink, scanXml } from './xml-scan.js';
 
 /**
  * Indentation is for a person reading the file and carries no structure, so it stops growing at the
- * depth an import reads to; without that a very deep map is mostly spaces, by the hundred megabyte.
+ * deepest level an import reads — depths run 0 to MAX_DEPTH - 1 — and levels past that are written
+ * at the same inset. Without the clamp a very deep map is mostly spaces, by the hundred megabyte.
  */
-const padFor = depth => '  '.repeat(Math.min(depth, MAX_DEPTH) + 2);
+const padFor = depth => '  '.repeat(Math.min(depth, MAX_DEPTH - 1) + 2);
 
 /**
  * Write a map as OPML 2.0.

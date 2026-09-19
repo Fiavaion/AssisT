@@ -528,6 +528,25 @@ describe('a node the student never named', () => {
     expect(labelOf('new-1')).toBe('Opening');
   });
 
+  // The branch is opened so the new child has a row to be named in, which is part of the same
+  // edit: discarding the child has to leave the branch shut, the way the student found it.
+  it('leaves the branch it was made inside shut again, as it was found', () => {
+    mount();
+    item('arg').focus();
+    press('ArrowLeft');
+    const before = history.current();
+
+    press('Enter', { shiftKey: true });
+    expect(history.current().nodes.arg.collapsed).toBe(false);
+
+    press('Escape');
+
+    expect(history.current()).toBe(before);
+    expect(history.current().nodes.arg.collapsed).toBe(true);
+    expect(history.canRedo()).toBe(false);
+    expect(announce).toHaveBeenLastCalledWith('New node discarded');
+  });
+
   it('goes away with the child it was, back to the node it was made inside', () => {
     mount();
     item('arg').focus();

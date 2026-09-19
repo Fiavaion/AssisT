@@ -11,10 +11,11 @@
  * write as `- [ ]` so the list reads as one set of tasks rather than a tick loose among bullets;
  * branches with nothing ticked in them stay plain bullets.
  *
- * Indentation stops at the depth an import reads to. A map nested deeper than that writes its
- * deepest levels as siblings at the last one: a file indented further could not be opened again
- * here, and indentation that grows with every level turns a very deep map into hundreds of
- * megabytes of spaces.
+ * Indentation stops at the deepest level an import reads — depths run 0 to MAX_DEPTH - 1. A map
+ * nested deeper than that writes its deepest levels as siblings at the last one: a file indented
+ * further could not be opened again here, and indentation that grows with every level turns a very
+ * deep map into hundreds of megabytes of spaces. Losing levels is worth a word, so the page says so
+ * after exporting a map that deep, and names the formats that keep them (see file-menu.js).
  *
  * Reading is deliberately more forgiving than writing, because the file may have come from
  * somewhere else: tabs or any number of spaces per level, `-`, `*` or `+` bullets, Windows line

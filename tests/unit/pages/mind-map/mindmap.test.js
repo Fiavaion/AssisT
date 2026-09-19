@@ -32,15 +32,11 @@ const mockRegistry = {
   open: { study: false, shortcuts: false },
   /** Mount the real canvas pane instead of its stub, for the tests that are about the picture. */
   realCanvas: false,
-  /** Stood in per test by the ones about importing; the default answers with a one-node map. */
-  readImport: async () => ({
-    format: 'markdown',
-    map: makeMap(),
-    sheetCount: 1,
-    sheetTitle: '',
-  }),
+  /** Stood in by the one test about a map that reads and then will not store. */
+  saveMap: async map => ({ ...map, updatedAt: 1700000000000 }),
   reset() {
     this.realCanvas = false;
+    this.saveMap = async map => ({ ...map, updatedAt: 1700000000000 });
     this.mounts = {};
     this.handles = {};
     this.maps = {};
@@ -72,7 +68,7 @@ jest.mock('../../../../src/features/flashcards/flashcards-store.js', () => ({
 
 jest.mock('../../../../src/features/mindMap/mindmap-db.js', () => ({
   getMap: async id => mockRegistry.maps[id] || null,
-  saveMap: async map => ({ ...map, updatedAt: 1700000000000 }),
+  saveMap: async map => mockRegistry.saveMap(map),
   listMaps: async () => [],
   deleteMap: async () => {},
   onMapsChanged: listener => {
@@ -119,10 +115,6 @@ jest.mock('../../../../src/pages/mind-map/inspector.js', () => ({
 
 jest.mock('../../../../src/pages/mind-map/file-menu.js', () => ({
   mountFileMenu: (host, options) => mockRegistry.mount('file', host, options),
-  IMPORT_ACCEPT: '.mm,.xmind,.md,.markdown,.opml,.xml,.json,.txt',
-  // The File menu owns the reading of a file (ADR 0003); what is graded here is that the library
-  // goes through it rather than through a second copy of the sniffing.
-  readImport: (...args) => mockRegistry.readImport(...args),
 }));
 
 jest.mock('../../../../src/pages/mind-map/new-map-dialog.js', () => ({
@@ -1344,40 +1336,13 @@ describe('what the panes are handed', () => {
     expect(isBlocked()).toBe(false);
   });
 
-  describe('a file arriving through the library', () => {
-    it('is read by the File menu and stored as a map of its own', async () => {
-      const file = new window.File(['# Plan'], 'plan.md');
-      mockRegistry.readImport = jest.fn(async () => ({
-        format: 'markdown',
-        map: makeMap(),
-        sheetCount: 1,
-        sheetTitle: '',
-      }));
-      await loadPage();
+  // The library and the File menu are handed the SAME function: a file picked in either place is
+  // stored the same way and says the same thing. `import-flow.js` owns the reading and the words.
+  it('gives the library and the File menu one way to open an imported map', async () => {
+    await loadPage();
 
-      const id = await mockRegistry.options('library').importMap(file);
-
-      expect(mockRegistry.readImport).toHaveBeenCalledWith(file);
-      expect(id).toBe(makeMap().id);
-    });
-
-    // A JSON export carries the id of the map it came from, so importing one without this would
-    // quietly write over that map.
-    it('never lands on top of a map that is already here', async () => {
-      const existing = makeMap();
-      mockRegistry.readImport = async () => ({
-        format: 'json',
-        map: existing,
-        sheetCount: 1,
-        sheetTitle: '',
-      });
-      await loadPage({ map: existing });
-
-      const id = await mockRegistry.options('library').importMap(new window.File(['{}'], 'a.json'));
-
-      expect(id).not.toBe(existing.id);
-      expect(mockRegistry.maps[existing.id]).toBe(existing);
-    });
+    expect(typeof mockRegistry.options('library').onImport).toBe('function');
+    expect(typeof mockRegistry.options('library').notify).toBe('function');
   });
 
   it('gives the library the map change feed, so another tab shows up without a reload', async () => {
@@ -1746,6 +1711,128 @@ describe('the File menu', () => {
 
       expect(assign).toHaveBeenCalledWith('?');
     });
+  });
+});
+
+/*
+ * A file picked in the library and a file picked in the editor's File menu end here, in one
+ * function. The library's own path had no busy state, no refusal for a second pick and a sentence
+ * of its own that never mentioned the XMind sheets it had left behind (see `import-flow.js`); this
+ * is the half the page owns — storing the map, and carrying the sentence over the navigation.
+ */
+describe('a file that became a map', () => {
+  const SENTENCE =
+    "Opened 'Cells', the first of 2 sheets, from XMind: 1 node. The other sheet was not imported.";
+
+  let assign;
+  let realLocation;
+
+  beforeEach(() => {
+    assign = jest.fn();
+    realLocation = window.location;
+    delete window.location;
+    window.location = { search: '', reload: jest.fn(), assign, href: '/mindmap.html' };
+    window.sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    delete window.location;
+    window.location = realLocation;
+    window.sessionStorage.clear();
+  });
+
+  /** The one hook both surfaces are handed; the library and the editor are two loads of the page. */
+  const openImported = (surface = 'library') => mockRegistry.options(surface).onImport;
+
+  it('reaches the same ending from the File menu as from the library', async () => {
+    window.location.search = '?map=m1';
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    await openImported('file')(makeMap(), SENTENCE);
+
+    // A copy of the open map, arriving as a file, is still a new map: never over the one on screen.
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(assign.mock.calls[0][0]).toMatch(/^\?map=/);
+    expect(assign.mock.calls[0][0]).not.toBe('?map=m1');
+    expect(window.sessionStorage.getItem('assist-mm-import-outcome')).toBe(SENTENCE);
+  });
+
+  it('is stored and opened', async () => {
+    await loadPage();
+
+    await openImported()(makeMap(), SENTENCE);
+
+    expect(assign).toHaveBeenCalledWith(`?map=${makeMap().id}`);
+  });
+
+  // A JSON export carries the id of the map it came from, so importing one without this would
+  // quietly write over that map.
+  it('never lands on top of a map that is already here', async () => {
+    const existing = makeMap();
+    await loadPage({ map: existing });
+
+    await openImported()(existing, SENTENCE);
+
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(assign.mock.calls[0][0]).not.toBe(`?map=${existing.id}`);
+    expect(mockRegistry.maps[existing.id]).toBe(existing);
+  });
+
+  it('says why in one sentence when the map read but would not store', async () => {
+    await loadPage();
+    mockRegistry.saveMap = async () => {
+      throw new Error('the database is full');
+    };
+
+    await expect(openImported()(makeMap(), SENTENCE)).rejects.toThrow(
+      "'Essay plan' was read but could not be saved: the database is full"
+    );
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  /*
+   * The sentence used to be announced into a document that `location.assign` replaced a moment
+   * later, with no toast at all: the last thing on screen said "Opening Biology.xmind…" and the
+   * two sheets left behind were never mentioned to anybody. It travels with the navigation now.
+   */
+  it('says what came in once the editor is up, and says it once', async () => {
+    await loadPage();
+    await openImported()(makeMap(), SENTENCE);
+
+    window.location.search = '?map=m1';
+    spoken = [];
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    expect(el('assist-mm-toast').hidden).toBe(false);
+    expect(el('assist-mm-toast').textContent).toBe(SENTENCE);
+    expect(spoken.filter(line => line === SENTENCE)).toEqual([SENTENCE]);
+  });
+
+  it('does not say it again on the next load', async () => {
+    await loadPage();
+    await openImported()(makeMap(), SENTENCE);
+
+    window.location.search = '?map=m1';
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    spoken = [];
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    expect(spoken).not.toContain(SENTENCE);
+    expect(el('assist-mm-toast').hidden).toBe(true);
+  });
+
+  // The sentence is about a map on screen. Landing back on the library means no map opened, and a
+  // sentence kept for later would turn up beside whichever map was opened next.
+  it('drops the sentence rather than keeping it for a map it is not about', async () => {
+    await loadPage();
+    await openImported()(makeMap(), SENTENCE);
+
+    await loadPage();
+    window.location.search = '?map=m1';
+    spoken = [];
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    expect(spoken).not.toContain(SENTENCE);
   });
 });
 

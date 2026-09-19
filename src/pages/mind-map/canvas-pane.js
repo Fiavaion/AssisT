@@ -31,8 +31,9 @@ import { select } from 'd3-selection';
 import { zoom, zoomIdentity } from 'd3-zoom';
 
 import { layoutMap, wrapText } from '../../features/mindMap/core/layout.js';
+import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
 import { nodeCount, subtreeIds } from '../../features/mindMap/core/map-ops.js';
-import { colourOf } from '../../features/mindMap/core/palette.js';
+import { colourResolver } from '../../features/mindMap/core/palette.js';
 import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/event-handlers.js';
 
 import { centreOn, fitInto, isClearOf, uncoveredRegion } from './view-geometry.js';
@@ -152,7 +153,7 @@ function dropSteps(map, id, targetId) {
  * @returns {boolean}
  */
 function canDropOn(map, id, targetId) {
-  if (!targetId || targetId === id || !map.nodes[id] || !map.nodes[targetId]) {
+  if (!targetId || targetId === id || !hasNode(map, id) || !hasNode(map, targetId)) {
     return false;
   }
   return !subtreeIds(map, id).includes(targetId);
@@ -498,8 +499,12 @@ export function mountCanvasPane(host, options = {}) {
         return;
       }
       // Read again rather than closed over: the editor outlives a re-render, so the node may have
-      // been renamed elsewhere while this field was open.
-      const current = history.current().nodes[id];
+      // been renamed elsewhere while this field was open — or taken off the map, and then there is
+      // nothing left to write to and `render` has already said so.
+      const current = nodeAt(history.current(), id);
+      if (!current) {
+        return;
+      }
       // A node with no name is a blank box here and an empty line in every export, so an emptied
       // field commits nothing: the same rule the outline's editor keeps on every way out of it.
       if (text.trim() === '' && current.text.trim() !== '') {
@@ -851,7 +856,7 @@ export function mountCanvasPane(host, options = {}) {
    * ones that are new, and redraw only those whose node, box, colour or hidden count has changed.
    * Ops share structure, so a node nobody touched is the same object it was last time.
    */
-  function syncNodes(map) {
+  function syncNodes(map, colourFor) {
     const laidOut = new Set(layout.nodes.map(box => box.id));
     for (const id of [...nodeEntries.keys()]) {
       if (!laidOut.has(id)) {
@@ -863,7 +868,7 @@ export function mountCanvasPane(host, options = {}) {
     for (const box of layout.nodes) {
       const node = map.nodes[box.id];
       const entry = nodeEntries.get(box.id) || createEntry(box.id);
-      const colour = colourOf(map, box.id);
+      const colour = colourFor(box.id);
       // Counted for parents only: it is what their badge and their button say.
       const hidden = node.children.length > 0 ? subtreeIds(map, box.id).length - 1 : 0;
       const drawnFrom = { node, x: box.x, y: box.y, w: box.w, h: box.h, colour, hidden };
@@ -914,7 +919,7 @@ export function mountCanvasPane(host, options = {}) {
       overlay,
       overlayItems.map(item => item.element)
     );
-    if (typing && document.activeElement !== editor.input) {
+    if (typing && editor && document.activeElement !== editor.input) {
       editor.input.focus();
       editor.input.setSelectionRange(typing.start, typing.end, typing.direction);
     }
@@ -923,12 +928,12 @@ export function mountCanvasPane(host, options = {}) {
     applySelection();
   }
 
-  function syncEdges(map) {
+  function syncEdges(colourFor) {
     const next = new Map();
     for (const edge of layout.edges) {
       const path = edgeElements.get(edge.to) || svgEl('path', { class: 'mm-canvas__edge' });
       path.setAttribute('d', edge.path);
-      path.setAttribute('stroke', colourOf(map, edge.to).fill);
+      path.setAttribute('stroke', colourFor(edge.to).fill);
       next.set(edge.to, path);
     }
     edgeElements = next;
@@ -994,12 +999,26 @@ export function mountCanvasPane(host, options = {}) {
     // name with it without a word. Composition is safe for the same reason: the element is never
     // rebuilt. The two things that cannot be kept are a node that has gone and a node that has just
     // gone behind a collapse, because neither has a box to sit on.
-    if (editor && !Object.hasOwn(map.nodes, editor.id)) {
+    if (editor && !hasNode(map, editor.id)) {
       closeEditor();
       announce('The node you were naming was removed.');
     } else if (editor && !boxOf(editor.id)) {
+      // A fold over the node is not a reason to lose the name: the field has nowhere left to sit,
+      // but the words are the student's, so they are written as one undo step before it goes. An
+      // emptied field still commits nothing, which is the rule every editor on this page keeps.
+      const { id, input } = editor;
+      const typed = input.value;
       closeEditor();
-      announce('The node you were naming is hidden now.');
+      if (typed.trim() === '') {
+        announce('The node you were naming is hidden now.');
+      } else {
+        const kept = history.apply('setText', { id, text: typed });
+        announce(`Kept '${typed}'. It is inside a folded branch now.`);
+        if (kept !== map) {
+          // That step drew the picture from the map it produced; this pass holds the older one.
+          return;
+        }
+      }
     }
 
     // The export menu reads these to render a picture of the layout the student is looking at.
@@ -1009,9 +1028,12 @@ export function mountCanvasPane(host, options = {}) {
       `Map canvas, ${nodeCount(map)} nodes; the outline pane is the keyboard editor`
     );
 
-    syncEdges(map);
+    // One resolver for the whole picture: `colourOf` builds a cache and climbs the branch on every
+    // call, so asking it per node and per edge walked the map once per element.
+    const colourFor = colourResolver(map);
+    syncEdges(colourFor);
     syncLinks(map);
-    syncNodes(map);
+    syncNodes(map, colourFor);
   }
 
   /**

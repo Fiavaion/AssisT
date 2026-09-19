@@ -17,6 +17,7 @@
 
 import { CitationStorageRPC } from '../../features/citations/citation-rpc.js';
 import { formatInText } from '../../features/citations/citation-styles/index.js';
+import { nodeAt } from '../../features/mindMap/core/map-model.js';
 import { walk } from '../../features/mindMap/core/map-ops.js';
 import { BRANCH_COLOURS } from '../../features/mindMap/core/palette.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
@@ -263,17 +264,14 @@ export function mountInspector(host, options = {}) {
   /**
    * The selected node, or null.
    *
-   * `Object.hasOwn` rather than a truthiness test, here and everywhere else this pane reaches into
+   * `nodeAt` rather than a truthiness test, here and everywhere else this pane reaches into
    * `nodes`: a selection can be restored from storage or arrive from another module with an id that
    * came out of an imported file, and `nodes.constructor` would answer any of them with a function.
    *
    * @param {string|null} id
    * @returns {Object|null}
    */
-  const nodeOf = id => {
-    const { nodes } = history.current();
-    return Object.hasOwn(nodes, id) ? nodes[id] : null;
-  };
+  const nodeOf = id => nodeAt(history.current(), id);
 
   // A node with no name is a blank box on the canvas, a blank row in the outline and an empty line
   // in every export, so an emptied field writes nothing at all — the rule the outline's editor and
@@ -558,7 +556,7 @@ export function mountInspector(host, options = {}) {
       item.className = 'mm-inspector__link';
       const description = document.createElement('span');
       // A cross-link's other end is written in the file an import came from.
-      const target = labelFor(Object.hasOwn(map.nodes, link.to) ? map.nodes[link.to] : null);
+      const target = labelFor(nodeAt(map, link.to));
       description.textContent = link.label ? `${target} — ${link.label}` : target;
       const remove = document.createElement('button');
       remove.type = 'button';
