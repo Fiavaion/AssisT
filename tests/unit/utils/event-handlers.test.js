@@ -14,6 +14,7 @@ import {
   attachHandlerBatch,
   attachAccessibleHandler,
   attachAccessibleDelegatedHandler,
+  isChord,
 } from '../../../src/utils/event-handlers.js';
 
 /** Dispatch a real event and report whether default/propagation were blocked. */
@@ -507,5 +508,27 @@ describe('attachAccessibleDelegatedHandler', () => {
 
     expect(() => fire(list.querySelector('.act'), 'click')).not.toThrow();
     expect(console.error).toHaveBeenCalled();
+  });
+});
+
+describe('isChord', () => {
+  const press = (key, code) => new window.KeyboardEvent('keydown', { key, code });
+
+  it('matches the letter a Latin layout puts on the key', () => {
+    expect(isChord(press('m', 'KeyM'), 'KeyM', 'm')).toBe(true);
+    expect(isChord(press('M', 'KeyM'), 'KeyM', 'm')).toBe(true);
+  });
+
+  it('matches the physical key when Alt turned the letter into something else', () => {
+    // What macOS actually delivers: Option+M is µ, Option+R is ®, Option+Shift+F is Ï. Every Alt
+    // shortcut on the mind map page matched on `event.key` alone, so all of them were dead there.
+    expect(isChord(press('µ', 'KeyM'), 'KeyM', 'm')).toBe(true);
+    expect(isChord(press('®', 'KeyR'), 'KeyR', 'r')).toBe(true);
+    expect(isChord(press('Ï', 'KeyF'), 'KeyF', 'f')).toBe(true);
+  });
+
+  it('matches nothing else', () => {
+    expect(isChord(press('n', 'KeyN'), 'KeyM', 'm')).toBe(false);
+    expect(isChord(press('Enter', 'Enter'), 'KeyM', 'm')).toBe(false);
   });
 });

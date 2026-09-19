@@ -55,11 +55,11 @@ For download links and full release notes see the
 - Adding a node and naming it is one step to undo, and so is renaming one however long the name
   took to type. One press of Ctrl+Z after naming a new node used to take the name off and leave an
   empty box behind.
-- Writing in a mind map is steadier. A node can no longer be left with no name — not by leaving the
-  field, and not by undoing your own typing. Tab keeps you
-  typing as it indents, the canvas no longer redraws itself on every keystroke, a toolbar
-  button that cannot act says why instead of going dark, and the node you are working on stays
-  in view when a panel opens over it.
+- Writing in a mind map is steadier. The node you are naming follows the map: undo your own typing
+  and you are put back in front of that node, ready to name it or to press Escape and be rid of it,
+  and no way out of the field leaves a node with no name on it. Tab keeps you typing as it indents,
+  the canvas no longer redraws itself on every keystroke, a toolbar button that cannot act says why
+  instead of going dark, and the node you are working on stays in view when a panel opens over it.
 
 ### Fixed
 

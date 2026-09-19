@@ -38,6 +38,7 @@ import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/e
 
 import {
   NEW_NODE_DISCARDED,
+  wholeMapOf,
   cannotMoveIntoOwnBranchSentence,
   cannotMoveSetIntoOwnBranchSentence,
   discardCreatedNode,
@@ -49,6 +50,7 @@ import {
   nameOf,
   siblingIndexForBlock,
 } from './node-edits.js';
+import { OUTSIDE_BRANCH_NOW, keptOutsideBranchSentence } from './focus-sentences.js';
 import { centreOn, fitInto, isClearOf, uncoveredRegion } from './view-geometry.js';
 
 import './canvas-pane.css';
@@ -830,6 +832,10 @@ export function mountCanvasPane(host, options = {}) {
     editor = {
       id,
       input,
+      // The node's text as of the last render. This field writes NOTHING to the map until it commits,
+      // so the field differing from the map is the ordinary state of a half-typed name — what says
+      // somebody else changed the node under it is the MAP moving, which is what this remembers.
+      mapText: node.text,
       // Kept up to date by `render`, so that a node taken off the map still has somewhere to send
       // the keyboard.
       parentId: node.parentId,
@@ -1734,11 +1740,12 @@ export function mountCanvasPane(host, options = {}) {
    * moved rather than remade. A pane that has just been mounted has nothing to keep, so the first
    * render and every later one are the same code: there is no second picture to fall out of step.
    */
-  function render() {
+  function render(opName = null) {
     if (destroyed) {
       return;
     }
     const map = history.current();
+    const stepped = opName === 'undo' || opName === 'redo';
     const mode = getLayoutMode() === 'tree' ? 'tree' : 'map';
     layout = layoutMap(map, { mode });
 
@@ -1755,14 +1762,30 @@ export function mountCanvasPane(host, options = {}) {
     // rebuilt. The two things that cannot be kept are a node that has gone and a node that has just
     // gone behind a collapse, because neither has a box to sit on.
     if (editor && !hasNode(map, editor.id)) {
-      const { input, parentId } = editor;
+      const { id, input, parentId } = editor;
+      // Gone from the map the pane is DRAWING is not the same as gone from the student's map: the
+      // page can narrow what is drawn to one branch, and a move out of that branch is a real edit
+      // rather than a deletion. The name they typed is theirs either way, so it is written first.
+      const outside = hasNode(wholeMapOf(history), id);
+      const typed = input.value;
       // The field is going, so the keyboard has to go somewhere: the parent the node hung from is
       // the nearest thing left that the student can act on.
       if (document.activeElement === input) {
         pendingRescue = hasNode(map, parentId) ? parentId : map.rootId;
       }
       closeEditor();
-      announce('The node you were naming was removed.');
+      if (!outside) {
+        announce('The node you were naming was removed.');
+      } else if (typed.trim() === '') {
+        announce(OUTSIDE_BRANCH_NOW);
+      } else {
+        const kept = history.apply('setText', { id, text: typed });
+        announce(keptOutsideBranchSentence(typed));
+        if (kept !== map) {
+          // That step drew the picture from the map it produced; this pass holds the older one.
+          return;
+        }
+      }
     } else if (editor && !boxOf(editor.id)) {
       // A fold over the node is not a reason to lose the name: the field has nowhere left to sit,
       // but the words are the student's, so they are written as one undo step before it goes. An
@@ -1785,6 +1808,24 @@ export function mountCanvasPane(host, options = {}) {
           return;
         }
       }
+    }
+
+    // An undo or a redo can change the node under an open field. The field then FOLLOWS the map, as
+    // the outline's does: the student asked to go back, so the map is right and what is in the field
+    // is out of date. Only when the MAP moved — this field writes nothing until it commits, so a field
+    // that merely differs from the map is an ordinary half-typed name and is left alone.
+    //
+    // A step that leaves a node this field had just made with no name cannot arrive here: the step
+    // that made the node is the step being undone, so the node is gone and the branch above has
+    // already said so.
+    if (stepped && editor && hasNode(map, editor.id)) {
+      const text = map.nodes[editor.id].text;
+      if (text !== editor.mapText) {
+        editor.input.value = text;
+      }
+    }
+    if (editor && hasNode(map, editor.id)) {
+      editor.mapText = map.nodes[editor.id].text;
     }
 
     // The export menu reads these to render a picture of the layout the student is looking at.
@@ -1847,7 +1888,7 @@ export function mountCanvasPane(host, options = {}) {
     return attachAccessibleHandler(button, `Mind map ${name}`, run);
   });
 
-  const unsubscribeHistory = history.subscribe(render);
+  const unsubscribeHistory = history.subscribe((_map, opName) => render(opName));
 
   /**
    * Keep the view honest when the canvas changes size.

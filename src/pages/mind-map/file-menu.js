@@ -22,7 +22,9 @@
  * @module pages/mind-map/file-menu
  */
 
+import { isBranchView } from '../../features/mindMap/core/branch-view.js';
 import { layoutMap } from '../../features/mindMap/core/layout.js';
+import { MindMapError } from '../../features/mindMap/core/map-model.js';
 import { walk } from '../../features/mindMap/core/map-ops.js';
 import { toFreeMind } from '../../features/mindMap/core/serialisers/freemind.js';
 import { MAX_DEPTH } from '../../features/mindMap/core/serialisers/import-map.js';
@@ -166,7 +168,25 @@ export function mountFileMenu(host, options = {}) {
   root.append(button, menu, fileInput);
   host.replaceChildren(root);
 
-  const map = () => history.current();
+  /**
+   * The map every export is made from.
+   *
+   * Asserted, not assumed. An export is of the WHOLE map however much of it is on screen, so this
+   * pane is given the real history — and a file named for the student's map that turned out to hold
+   * one branch of it is a file they would not notice was wrong until they needed it.
+   *
+   * @returns {Object}
+   */
+  const map = () => {
+    const current = history.current();
+    if (isBranchView(current)) {
+      throw new MindMapError(
+        'NOT_A_WHOLE_MAP',
+        'Refusing to export one branch of a mind map as the whole map.'
+      );
+    }
+    return current;
+  };
   const nameFor = extension => `${slugify(map().title)}.${extension}`;
 
   /** The canvas records the layout it drew, so the picture on disk matches the one on screen. */

@@ -20,7 +20,7 @@ import {
   walk,
 } from '../../../../../src/features/mindMap/core/map-ops.js';
 import { layoutMap } from '../../../../../src/features/mindMap/core/layout.js';
-import { colourOf } from '../../../../../src/features/mindMap/core/palette.js';
+import { colourResolver } from '../../../../../src/features/mindMap/core/palette.js';
 import { createHistory } from '../../../../../src/features/mindMap/core/history.js';
 import { fromJSON } from '../../../../../src/features/mindMap/core/serialisers/json.js';
 import { toMarkdown } from '../../../../../src/features/mindMap/core/serialisers/markdown.js';
@@ -163,7 +163,8 @@ describe('an id that is only an inherited property name', () => {
       expect(thrownBy(() => subtreeIds(map, name))).toBe('UNKNOWN_NODE');
       expect(thrownBy(() => pathTo(map, name))).toBe('UNKNOWN_NODE');
       expect(thrownBy(() => createHistory(map).apply(name, {}))).toBe('UNKNOWN_OP');
-      expect(colourOf(map, name)).toBe(colourOf(map, 'no-such-node'));
+      const colourFor = colourResolver(map);
+      expect(colourFor(name)).toBe(colourFor('no-such-node'));
     });
 
     it('is stepped over by every traversal when a stored map already lists it', () => {

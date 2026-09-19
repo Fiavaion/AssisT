@@ -17,13 +17,13 @@
 
 import { CitationStorageRPC } from '../../features/citations/citation-rpc.js';
 import { formatInText } from '../../features/citations/citation-styles/index.js';
-import { isBranchView } from '../../features/mindMap/core/branch-view.js';
 import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
 import { pathTo, subtreeIds, walk } from '../../features/mindMap/core/map-ops.js';
 import { BRANCH_COLOURS } from '../../features/mindMap/core/palette.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 import {
+  SELECT_A_NODE_FIRST,
   cannotMoveIntoOwnBranchSentence,
   centreNotMovedSentence,
   centreStaysSentence,
@@ -678,10 +678,12 @@ export function mountInspector(host, options = {}) {
   function moveReason(map, ids) {
     const known = ids.filter(id => nodeAt(map, id));
     if (known.length === 0) {
-      return 'Select a node first.';
+      return SELECT_A_NODE_FIRST;
     }
     if (known.every(id => id === map.rootId)) {
-      return `${centreNotMovedSentence(isBranchView(map))} Move one of its branches instead.`;
+      // Always the whole map's own centre: this panel is given the REAL history, because "Move to…"
+      // offers the whole map as a destination whatever is on screen.
+      return `${centreNotMovedSentence()} Move one of its branches instead.`;
     }
     return '';
   }
@@ -991,7 +993,7 @@ export function mountInspector(host, options = {}) {
     const where = side === 'before' || side === 'after' ? side : 'into';
     const targetText = labelFor(nodeAt(map, where === 'into' ? parentId : siblingId));
     const expanded = parent.collapsed ? labelFor(parent) : null;
-    const centre = ids.includes(map.rootId) ? ` ${centreStaysSentence(isBranchView(map))}` : '';
+    const centre = ids.includes(map.rootId) ? ` ${centreStaysSentence()}` : '';
     announce(
       block.length === 1
         ? `${movedSentence({ text: labelFor(nodeAt(map, block[0])), where, targetText, expanded })}${centre}`

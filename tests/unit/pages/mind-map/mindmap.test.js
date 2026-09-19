@@ -1188,6 +1188,15 @@ describe('the keyboard map', () => {
     expect(mockRegistry.handles.inspector.focusMoveTo).toHaveBeenCalledTimes(1);
   });
 
+  it('takes Alt+M on a Mac, where the key types µ rather than m', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    const event = pressAndRead(document.body, { key: 'µ', code: 'KeyM', altKey: true });
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(mockRegistry.handles.inspector.focusMoveTo).toHaveBeenCalled();
+  });
+
   it('leaves Alt+M to every text field on the page', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
     const inspectorNote = document.createElement('textarea');

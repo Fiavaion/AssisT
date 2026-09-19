@@ -1,6 +1,6 @@
 import {
   BRANCH_COLOURS,
-  colourOf,
+  colourResolver,
   nearestBranchColour
 } from '../../../../../src/features/mindMap/core/palette.js';
 import { setColour } from '../../../../../src/features/mindMap/core/map-ops.js';
@@ -75,30 +75,30 @@ describe('BRANCH_COLOURS', () => {
 });
 
 /**
- * `colourOf` is the whole of the surface: the outline swatch, the canvas fill and the SVG export
+ * `colourResolver` is the whole of the surface: the outline swatch, the canvas fill and the SVG
  * all ask it, and none of them can see the index behind it.
  */
-describe('colourOf', () => {
+describe('colourResolver', () => {
   it('gives the root the first colour by default', () => {
     const map = sampleMap();
-    expect(colourOf(map, map.rootId)).toBe(BRANCH_COLOURS[0]);
+    expect(colourResolver(map)(map.rootId)).toBe(BRANCH_COLOURS[0]);
   });
 
   it('inherits from the nearest coloured ancestor', () => {
     const map = setColour(sampleMap(), { id: 'n2', colour: 3 });
-    expect(colourOf(map, 'n2')).toBe(BRANCH_COLOURS[3]);
-    expect(colourOf(map, 'n3')).toBe(BRANCH_COLOURS[3]);
-    expect(colourOf(map, 'n5')).toBe(BRANCH_COLOURS[0]);
+    expect(colourResolver(map)('n2')).toBe(BRANCH_COLOURS[3]);
+    expect(colourResolver(map)('n3')).toBe(BRANCH_COLOURS[3]);
+    expect(colourResolver(map)('n5')).toBe(BRANCH_COLOURS[0]);
   });
 
   it('prefers a colour set on the node over an inherited one', () => {
     let map = setColour(sampleMap(), { id: 'n2', colour: 3 });
     map = setColour(map, { id: 'n3', colour: 6 });
-    expect(colourOf(map, 'n3')).toBe(BRANCH_COLOURS[6]);
+    expect(colourResolver(map)('n3')).toBe(BRANCH_COLOURS[6]);
   });
 
   it('falls back to the first colour for a node it cannot find', () => {
-    expect(colourOf(sampleMap(), 'ghost')).toBe(BRANCH_COLOURS[0]);
+    expect(colourResolver(sampleMap())('ghost')).toBe(BRANCH_COLOURS[0]);
   });
 });
 

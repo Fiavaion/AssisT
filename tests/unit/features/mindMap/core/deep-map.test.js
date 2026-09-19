@@ -15,7 +15,7 @@ import {
   walk,
 } from '../../../../../src/features/mindMap/core/map-ops.js';
 import { layoutMap } from '../../../../../src/features/mindMap/core/layout.js';
-import { colourOf } from '../../../../../src/features/mindMap/core/palette.js';
+import { colourResolver } from '../../../../../src/features/mindMap/core/palette.js';
 import { toFreeMind } from '../../../../../src/features/mindMap/core/serialisers/freemind.js';
 import { toJSON } from '../../../../../src/features/mindMap/core/serialisers/json.js';
 import {
@@ -103,7 +103,8 @@ describe('a map twenty thousand levels deep', () => {
       // Indentation that grew with every level made this 400 MB; a flat cost per node is the point.
       expect([format, text.length < DEPTH * 800]).toEqual([format, true]);
     }
-    expect(colourOf(map, `d${DEPTH - 1}`)).toBe(colourOf(map, 'd0'));
+    const colourFor = colourResolver(map);
+    expect(colourFor(`d${DEPTH - 1}`)).toBe(colourFor('d0'));
   });
 });
 

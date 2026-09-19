@@ -19,6 +19,31 @@ import { walk } from '../../features/mindMap/core/map-ops.js';
 /** What every editor says about a node it made and the student never named. */
 export const NEW_NODE_DISCARDED = 'New node discarded';
 
+/** What every control says when it needs a node and has not been given one. */
+export const SELECT_A_NODE_FIRST = 'Select a node first.';
+
+/**
+ * What an editor says when a step back has put the student in front of a node they were part way
+ * through making. The field is open again, so it says what to do with it.
+ */
+export const NAMING_AGAIN =
+  'Back to naming this node. Type a name, or press Escape to be rid of it.';
+
+/**
+ * The whole map behind a history, which may be more than its caller is DRAWING.
+ *
+ * A pane can be handed a history whose `current()` is one branch of the map, so that focusing on a
+ * branch needs no pane to know focus mode exists. Anything deciding what to WRITE has to ask about
+ * the map it is writing to: a node that has merely left the part on screen is still the student's
+ * node, and treating it as gone leaves it on the map with no name and nobody editing it — which is
+ * exactly what the seeded key run caught. A plain history is its own whole map.
+ *
+ * @param {Object} history - a `createHistory` instance, or a view over one.
+ * @returns {Object}
+ */
+export const wholeMapOf = history =>
+  typeof history.real === 'function' ? history.real() : history.current();
+
 /** "1 node" / "3 nodes" — said often enough that one spelling of it is worth having. */
 const nodeWord = count => (count === 1 ? '1 node' : `${count} nodes`);
 
@@ -132,18 +157,39 @@ export const cannotMoveIntoOwnBranchSentence = text => `'${text}' cannot move in
  *
  * That is only honest while the creation is still on the stack with nothing but this edit's own
  * work above it. Once it is not — the stack is finite, and another pane may have written meanwhile —
- * the node goes the ordinary way, as a removal the student can undo.
+ * there are two things left to try, in this order.
+ *
+ * The node may already be gone: the student pressed the toolbar's Undo with the mouse, which never
+ * takes the caret out of the field, so the undo landed while the editor was still open. There is
+ * nothing to discard, and `removeNode` would throw — which is how this reached the console with the
+ * pane's own tidying up left half done.
+ *
+ * Or the student has undone part of this edit — the toolbar's Undo, pressed with the mouse, which
+ * never takes the caret out of the field. The mark is then no longer the newest thing on the stack,
+ * and the rewind above refuses rather than drop a step forward somebody may be owed. Removing the
+ * node UNDER THE MARK is what makes that possible: it puts the student back on the newest entry and
+ * the removal becomes this edit's own work, so the second rewind forgets the creation, the typing and
+ * the removal together. Nothing is left on the map and nothing on the stack — which matters, because
+ * a plain removal leaves the nameless node one Ctrl+Z away, and a bare step backwards leaves it one
+ * Ctrl+Y away.
+ *
+ * Only when somebody ELSE has written in between does the removal stay: an ordinary step the student
+ * can undo, which is honest because it is the only thing left that does not take their work with it.
  *
  * @param {Object} history - a `createHistory` instance.
  * @param {{id: string, mark: symbol}} edit - the edit record the creation was made under.
- * @returns {boolean} true when the creation was forgotten, false when it was removed instead.
+ * @returns {boolean} true when the node is gone with nothing about it left on the stack, false when
+ *   it was removed as an ordinary step the student can undo.
  */
 export function discardCreatedNode(history, { id, mark }) {
+  if (!hasNode(wholeMapOf(history), id)) {
+    return true;
+  }
   if (history.rewindTo(mark, { name: 'discardNew' })) {
     return true;
   }
-  history.apply('removeNode', { id });
-  return false;
+  history.apply('removeNode', { id }, { mark });
+  return history.rewindTo(mark, { name: 'discardNew' });
 }
 
 /**

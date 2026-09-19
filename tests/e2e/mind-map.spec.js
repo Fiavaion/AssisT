@@ -1944,4 +1944,90 @@ test.describe('Mind map more than one node at a time', () => {
     expect(errors).toEqual([]);
     await page.close();
   });
+
+  /**
+   * Record every sentence the live region says from here on.
+   *
+   * The region is written by replacing its text, so a later announcement takes the earlier one away
+   * before an assertion can read it. Watching it is the only way to grade a sentence that is followed
+   * by another.
+   *
+   * @param {import('@playwright/test').Page} page
+   */
+  async function watchSpeech(page) {
+    await page.evaluate(() => {
+      window.__assistSaid = [];
+      const live = document.getElementById('assist-mm-live');
+      new MutationObserver(() => {
+        const text = live.textContent;
+        if (text) {
+          window.__assistSaid.push(text);
+        }
+      }).observe(live, { childList: true, characterData: true, subtree: true });
+    });
+  }
+
+  const speech = page => page.evaluate(() => window.__assistSaid || []);
+
+  test('undoing with the mouse while naming a node stores nothing nameless', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Undo while naming');
+    const items = page.locator('[role="tree"] [role="treeitem"]');
+    await items.first().focus();
+    await watchSpeech(page);
+
+    // A new node, half named, with the caret still in the field.
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('outline-row-edit')).toBeFocused();
+    await page.keyboard.type('Hello');
+
+    // The toolbar's Undo, pressed with the MOUSE: the shared event helper prevents the mousedown
+    // default, so the caret never leaves the field and the step lands with the editor still open.
+    await page.locator('#assist-mm-undo').click();
+
+    // What matters is the outcome: the half-made node is gone and the field with it. Which true
+    // sentence is heard depends on the browser's event order: Chrome says "Undone" (the student
+    // pressed Undo and the node went), the unit environment says "New node discarded".
+    await expect(page.getByTestId('outline-row-edit')).toHaveCount(0);
+    await expect.poll(() => outlineText(page)).toEqual(['Undo while naming']);
+    await expect
+      .poll(() => speech(page).then(said => said.join(' | ')))
+      .toMatch(/Undone|New node discarded/);
+
+    // Past the autosave's quiet time, and then back from the database: nothing nameless was written.
+    await page.waitForTimeout(1500);
+    await page.reload();
+    await expect(items.first()).toBeVisible({ timeout: 15000 });
+    expect(await outlineText(page)).toEqual(['Undo while naming']);
+    await expectOneTabStop(page);
+
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('read aloud says it is reading the branch when one is focused', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Read the branch');
+    await buildEssay(page);
+
+    await focusRow(page, 'Body');
+    await page.keyboard.press('Alt+Shift+F');
+    await expect.poll(() => outlineText(page)).toEqual(['Body', 'Argument 1', 'Argument 2']);
+    await watchSpeech(page);
+
+    await page.keyboard.press('Alt+r');
+
+    await expect
+      .poll(() => speech(page).then(said => said.join(' | ')))
+      .toContain('in this branch');
+    // Three nodes, which is the branch and nothing else.
+    await expect.poll(() => speech(page).then(said => said.join(' | '))).toContain('3 nodes aloud');
+
+    expect(errors).toEqual([]);
+    await page.close();
+  });
 });

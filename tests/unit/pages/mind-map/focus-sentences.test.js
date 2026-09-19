@@ -8,14 +8,21 @@
 
 import {
   FOCUS_IS_THE_WHOLE_MAP,
-  FOCUS_NEEDS_A_NODE,
+  OUTSIDE_BRANCH_NOW,
   WHOLE_MAP_SHOWN,
   branchGoneSentence,
   findCountSentence,
   focusedSentence,
+  inThisBranchSuffix,
+  keptOutsideBranchSentence,
   leftBranchSentence,
   outsideBranchSentence,
+  selectionShrunkSentence,
 } from '../../../../src/pages/mind-map/focus-sentences.js';
+import { SELECT_A_NODE_FIRST } from '../../../../src/pages/mind-map/node-edits.js';
+import { branchView } from '../../../../src/features/mindMap/core/branch-view.js';
+import { createMap } from '../../../../src/features/mindMap/core/map-model.js';
+import { addChild } from '../../../../src/features/mindMap/core/map-ops.js';
 
 describe('entering and leaving', () => {
   it('names the branch, counts it, and says the way out', () => {
@@ -38,10 +45,16 @@ describe('entering and leaving', () => {
   });
 
   it('says why the toolbar cannot act, in words', () => {
-    expect(FOCUS_NEEDS_A_NODE).toBe('Select a node first.');
+    // One home for the one sentence every control that needs a node says.
+    expect(SELECT_A_NODE_FIRST).toBe('Select a node first.');
     expect(FOCUS_IS_THE_WHOLE_MAP).toBe(
       'Focusing the centre would show the whole map, which is what you are looking at.'
     );
+  });
+
+  it('says what entering a branch did to a selection that was wider than it', () => {
+    expect(selectionShrunkSentence(3, 1)).toBe('3 nodes were selected. 1 is in this branch.');
+    expect(selectionShrunkSentence(5, 2)).toBe('5 nodes were selected. 2 are in this branch.');
   });
 });
 
@@ -111,5 +124,33 @@ describe('the find count', () => {
     expect(findCountSentence({ term: 'zzz', here: 0, elsewhere: 0, branch: true })).toBe(
       'No node in this branch matches "zzz".'
     );
+  });
+});
+
+describe('the tools that work from the selection outwards', () => {
+  /** A map with one branch, so a view of it can be derived. */
+  function sample() {
+    let map = createMap({ id: 'm1', title: 'Essay', rootId: 'root', rootText: 'Essay' });
+    map = addChild(map, { parentId: 'root', node: { id: 'body', text: 'Body' } });
+    return map;
+  }
+
+  it('say the branch when that is all they cover, and nothing when it is the whole map', () => {
+    const map = sample();
+
+    expect(inThisBranchSuffix(map)).toBe('');
+    expect(inThisBranchSuffix(branchView(map, 'body'))).toBe(', in this branch');
+  });
+});
+
+describe('the canvas field when the node leaves the branch', () => {
+  it('says the name was kept, not that the node was removed', () => {
+    expect(keptOutsideBranchSentence('Point')).toBe(
+      "Kept 'Point'. It is outside this branch now."
+    );
+    expect(keptOutsideBranchSentence('  ')).toBe(
+      "Kept '(untitled)'. It is outside this branch now."
+    );
+    expect(OUTSIDE_BRANCH_NOW).toBe('The node you were naming is outside this branch now.');
   });
 });

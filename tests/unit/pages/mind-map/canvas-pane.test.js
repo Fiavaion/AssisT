@@ -19,6 +19,7 @@ import {
   removeNode,
   toggleCollapsed,
 } from '../../../../src/features/mindMap/core/map-ops.js';
+import { mountBranchFocus } from '../../../../src/pages/mind-map/branch-focus.js';
 import { mountCanvasPane } from '../../../../src/pages/mind-map/canvas-pane.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -2634,5 +2635,101 @@ describe('canvas pane — press and release', () => {
     expect(history.current().nodes.src.children).toEqual(['ev']);
     expect(history.current().nodes[ROOT_ID].parentId).toBeNull();
     expect(announce).toHaveBeenLastCalledWith("Moved 'Evidence' into 'Sources'.");
+  });
+});
+
+describe('canvas pane — the field when the map moves under it', () => {
+  let host;
+  let history;
+  let selection;
+  let announce;
+  let focus;
+  let pane;
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory();
+    selection = createSelectionStub(null, { history });
+    announce = jest.fn();
+    // Mounted the way the page mounts it: over the seam, so the pane draws whatever is on screen and
+    // writes to the map either way.
+    focus = mountBranchFocus(document.createElement('div'), {
+      history,
+      selection,
+      announce,
+      notify: announce,
+    });
+    pane = mountCanvasPane(host, { history: focus.history, selection, announce });
+  });
+
+  afterEach(() => {
+    pane.destroy();
+    focus.destroy();
+    host.remove();
+  });
+
+  const openOn = id => {
+    nodeGroup(host, id).dispatchEvent(mouse('dblclick'));
+    return host.querySelector('input.mm-canvas__editor');
+  };
+
+  it('follows an undo that changed the node under it', () => {
+    const input = openOn('src');
+    // Half typed, and never committed: this field writes nothing until it does.
+    input.value = 'Mine';
+    // Somebody else renames the same node — the field is left alone, as it always has been.
+    history.apply('setText', { id: 'src', text: 'Theirs' });
+    expect(input.value).toBe('Mine');
+
+    // The student's own step back over that rename. The map is what they asked for.
+    history.undo();
+
+    expect(host.querySelector('input.mm-canvas__editor')).toBe(input);
+    expect(input.value).toBe('Sources');
+  });
+
+  it('leaves a half-typed name alone when the step was somebody else’s', () => {
+    const input = openOn('src');
+    history.apply('setText', { id: 'arg', text: 'Argument one' });
+    input.value = 'Half typed';
+
+    history.undo();
+
+    expect(input.value).toBe('Half typed');
+  });
+
+  it('keeps the name when the node leaves the branch rather than the map', () => {
+    focus.focusOn('arg');
+    const input = openOn('ev');
+    input.value = 'The evidence';
+
+    // A real edit: the node moves out of the branch on screen, and is still on the student's map.
+    focus.history.apply('outdent', { id: 'ev' });
+
+    expect(host.querySelector('input.mm-canvas__editor')).toBeNull();
+    expect(history.current().nodes.ev.text).toBe('The evidence');
+    expect(announce).toHaveBeenCalledWith("Kept 'The evidence'. It is outside this branch now.");
+    expect(announce).not.toHaveBeenCalledWith('The node you were naming was removed.');
+  });
+
+  it('says a node that left the branch with nothing typed is outside it, not removed', () => {
+    focus.focusOn('arg');
+    openOn('ev').value = '';
+
+    focus.history.apply('outdent', { id: 'ev' });
+
+    expect(announce).toHaveBeenCalledWith('The node you were naming is outside this branch now.');
+  });
+
+  it('still says a node that really went was removed', () => {
+    focus.focusOn('arg');
+    const input = openOn('ev');
+    input.value = 'Gone';
+
+    history.apply('removeNode', { id: 'ev' });
+
+    expect(announce).toHaveBeenCalledWith('The node you were naming was removed.');
+    expect(history.current().nodes.ev).toBeUndefined();
   });
 });

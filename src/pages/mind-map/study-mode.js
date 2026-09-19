@@ -20,6 +20,7 @@ import { SOURCE_TYPES, createCard } from '../../features/flashcards/card-model.j
 import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
+import { inThisBranchSuffix } from './focus-sentences.js';
 import { nameOf } from './node-edits.js';
 
 import './study-mode.css';
@@ -345,7 +346,7 @@ export function mountStudyMode(host, options = {}) {
     intro.hidden = true;
     announce(
       `Study mode: ${items.length} question${items.length === 1 ? '' : 's'}` +
-        `${from ? `, from '${from}'` : ''}.`
+        `${from ? `, from '${from}'` : ''}${inThisBranchSuffix(history.current())}.`
     );
     showStep();
   }

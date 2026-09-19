@@ -225,7 +225,8 @@ describe('read aloud', () => {
 
     activate(toggle());
     finishOne();
-    expect(seen).toContainEqual(['ev', 'program']);
+    // Signed as read aloud's own, so a change from anywhere else can be told from its footsteps.
+    expect(seen).toContainEqual(['ev', 'read']);
   });
 
   it('speaks with the voice, rate, pitch and volume the student stored', async () => {
@@ -309,6 +310,16 @@ describe('read aloud', () => {
     expect(synth.spoken.length).toBe(1);
     altR();
     expect(synth.paused).toBe(true);
+  });
+
+  it('answers Alt+R on a Mac, where the key types ® rather than r', async () => {
+    await mount();
+
+    document.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: '®', code: 'KeyR', altKey: true, bubbles: true })
+    );
+
+    expect(synth.spoken.length).toBe(1);
   });
 
   it('leaves Alt+R alone while another panel has the screen', async () => {
@@ -526,6 +537,36 @@ describe('read aloud when the student had chosen several nodes', () => {
     activate(stopButton());
 
     expect(selection.ids()).toEqual(had);
+  });
+
+  it('leaves a selection the student changed while it was reading', () => {
+    selection.selectAll(['arg', 'src'], { source: 'outline' });
+    activate(toggle());
+    finishOne();
+
+    // The student picks something else while the voice is going — the centre, which this reading
+    // never visits, so the end of it cannot be mistaken for their choice. What they chose is what
+    // they keep: putting the borrowed set back over it would undo a choice made after it was taken.
+    const centre = history.current().rootId;
+    selection.set(centre, { source: 'outline' });
+
+    activate(stopButton());
+
+    expect(selection.ids()).toEqual([centre]);
+  });
+
+  it('does not put the borrowed set back over a change made while it read on', () => {
+    selection.selectAll(['arg', 'src'], { source: 'outline' });
+    activate(toggle());
+    finishOne();
+    selection.set(history.current().rootId, { source: 'outline' });
+
+    finishOne();
+    finishOne();
+
+    expect(announce).toHaveBeenCalledWith('Finished reading.');
+    // Wherever the reading left it — but never the set it had borrowed and been told to forget.
+    expect(selection.ids()).not.toEqual(['arg', 'src']);
   });
 
   it('gives back only what the map still holds', () => {

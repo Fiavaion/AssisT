@@ -47,8 +47,13 @@ class TestBroadcastChannel {
 
 global.BroadcastChannel = TestBroadcastChannel;
 
-const { createMap, createNode } = require('../../../../src/features/mindMap/core/map-model.js');
+const {
+  createMap,
+  createNode,
+  validateMap
+} = require('../../../../src/features/mindMap/core/map-model.js');
 const { addChild } = require('../../../../src/features/mindMap/core/map-ops.js');
+const { branchView } = require('../../../../src/features/mindMap/core/branch-view.js');
 const {
   INBOX_ID,
   TARGET_KEY,
@@ -127,6 +132,23 @@ describe('saveMap / getMap', () => {
 
     await expect(saveMap(broken)).rejects.toMatchObject({ code: 'INVALID_MAP' });
     expect(await getMap('m1')).toBeNull();
+  });
+
+  it('refuses one branch of a map, so a view can never be stored over the whole map', async () => {
+    const map = await saveMap(
+      addChild(makeMap(), { parentId: 'm1-root', node: createNode({ id: 'arg', text: 'Argument' }) })
+    );
+    const branch = branchView(map, 'arg');
+
+    // It is a VALID map carrying the same id, which is exactly why this has to be refused: storing
+    // it would replace the student's whole map with one branch of it.
+    expect(validateMap(branch)).toEqual([]);
+    expect(branch.id).toBe(map.id);
+    await expect(saveMap(branch)).rejects.toMatchObject({ code: 'NOT_A_WHOLE_MAP' });
+
+    // And the map on disk is untouched.
+    const stored = await getMap(map.id);
+    expect(Object.keys(stored.nodes)).toEqual(Object.keys(map.nodes));
   });
 });
 

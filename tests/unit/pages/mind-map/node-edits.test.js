@@ -79,6 +79,39 @@ describe('discarding a node an edit created', () => {
     expect(history.canRedo()).toBe(false);
   });
 
+  it('does nothing, and does not throw, when the node has already gone', () => {
+    const history = makeHistory();
+    const mark = history.mark();
+    history.apply('addChild', { parentId: 'arg', node: { id: 'fresh', text: '' } }, { mark });
+    // The toolbar's Undo, pressed with the mouse: the caret never leaves the field, so the step lands
+    // while the editor is still open on a node that is now gone. `removeNode` would throw here — and
+    // did, leaving the pane's own tidying up half done and the error in the console.
+    history.undo();
+    const before = history.current();
+
+    expect(discardCreatedNode(history, { id: 'fresh', mark })).toBe(true);
+
+    expect(history.current()).toBe(before);
+    expect(history.current().nodes.fresh).toBeUndefined();
+  });
+
+  it('forgets the creation even when the student has undone part of it', () => {
+    const history = makeHistory();
+    const mark = history.mark();
+    history.apply('addChild', { parentId: 'arg', node: { id: 'fresh', text: '' } }, { mark });
+    history.apply('setText', { id: 'fresh', text: 'Half' }, { mark });
+    // Their own Undo, so the stack is no longer standing on the newest entry and a plain rewind is
+    // refused rather than drop a step forward somebody may be owed.
+    history.undo();
+
+    expect(discardCreatedNode(history, { id: 'fresh', mark })).toBe(true);
+
+    // Nothing about it left on the map, and nothing on the stack for either key to walk back into.
+    expect(history.current().nodes.fresh).toBeUndefined();
+    expect(history.canUndo()).toBe(false);
+    expect(history.canRedo()).toBe(false);
+  });
+
   it('removes the node as an ordinary step when the rewind is refused', () => {
     const history = makeHistory();
     const mark = history.mark();

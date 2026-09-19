@@ -29,6 +29,8 @@ import { attachAccessibleHandler } from '../../../../src/utils/event-handlers.js
 import { mountFileMenu } from '../../../../src/pages/mind-map/file-menu.js';
 import { IMPORT_ACCEPT } from '../../../../src/pages/mind-map/import-flow.js';
 import { buildZip } from '../../utils/zip-fixtures.js';
+import { branchView } from '../../../../src/features/mindMap/core/branch-view.js';
+
 import { activate, makeHistory, makeMap, mouse, press } from './pane-fixtures.js';
 
 /** jsdom hides the platform inflater, so every zip read here goes through Node's. */
@@ -963,5 +965,50 @@ describe('file menu', () => {
         expect(said).toEqual(['Opening Biology.xmind…', 'Problem: ' + BUSY_REFUSAL]);
       });
     });
+  });
+});
+
+describe('file menu — an export is of the whole map', () => {
+  let host;
+  let menu;
+  let madeUrl;
+  let announce;
+
+  beforeEach(() => {
+    madeUrl = jest.spyOn(window.URL, 'createObjectURL').mockImplementation(() => 'blob:none');
+  });
+
+  afterEach(() => {
+    menu.destroy();
+    host.remove();
+    madeUrl.mockRestore();
+  });
+
+  it('refuses to write one branch out under the whole map’s name', () => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    const history = makeHistory();
+    announce = jest.fn();
+    // A history handed to this pane by mistake: its `current()` is one branch of the map, carrying
+    // the same id and the same title. Every export reads the map through one accessor, and that is
+    // where the refusal lives — a file named for the student's map that held a third of it is a file
+    // they would not find out was wrong until they needed it.
+    const branch = branchView(history.current(), 'arg');
+    menu = mountFileMenu(host, {
+      history: { ...history, current: () => branch },
+      announce,
+      notify: jest.fn(),
+      getSvgElement: () => ({ dataset: { layoutMode: 'map' } })
+    });
+
+    const markdown = [...host.querySelectorAll('[role="menuitem"]')].find(
+      entry => entry.textContent === 'Markdown (.md)'
+    );
+    activate(markdown);
+
+    // No file was made and nothing was announced as downloaded: the export stopped at the accessor
+    // rather than writing part of the map out under the whole map's name.
+    expect(madeUrl).not.toHaveBeenCalled();
+    expect(announce).not.toHaveBeenCalledWith(expect.stringContaining('Downloaded'));
   });
 });

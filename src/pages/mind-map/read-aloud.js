@@ -21,9 +21,20 @@
  */
 
 import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
-import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler, isChord } from '../../utils/event-handlers.js';
 
+import { inThisBranchSuffix } from './focus-sentences.js';
 import { nameOf } from './node-edits.js';
+
+/**
+ * Who this pane says moved the selection.
+ *
+ * A name of its own, not 'program': the reading walks the selection from node to node and puts the
+ * student's own set back at the end, and it has to be able to tell its own footsteps from theirs. A
+ * selection change from anywhere else while a reading is running is the student choosing something,
+ * and what they chose is what they keep.
+ */
+const SOURCE = 'read';
 
 import './read-aloud.css';
 
@@ -186,6 +197,15 @@ export function mountReadAloud(host, options = {}) {
   /** Set when the settings said no, or when the pane was destroyed: nothing may speak after this. */
   let removed = false;
 
+  // The student changed the selection while the reading had theirs borrowed. Putting the old set back
+  // at the end would then overwrite a choice they made after it was taken — so the borrowing is
+  // forgotten, and the reading leaves the selection exactly where they put it.
+  const unsubscribeSelection = selection.subscribe((_id, meta) => {
+    if (borrowed && meta.source !== SOURCE) {
+      borrowed = null;
+    }
+  });
+
   function setState(next) {
     state = next;
     toggle.textContent =
@@ -240,9 +260,9 @@ export function mountReadAloud(host, options = {}) {
       return;
     }
     const primary = hasNode(map, taken.primary) ? taken.primary : alive[0];
-    selection.set(primary, { source: 'program', said: true });
+    selection.set(primary, { source: SOURCE, said: true });
     if (alive.length > 1) {
-      selection.selectAll(alive, { source: 'program', said: true });
+      selection.selectAll(alive, { source: SOURCE, said: true });
     }
   }
 
@@ -256,7 +276,7 @@ export function mountReadAloud(host, options = {}) {
     const step = plan[at];
     at += 1;
     // `said`: the count sentence over every spoken node would bury the reading itself.
-    selection.set(step.id, { source: 'program', said: true });
+    selection.set(step.id, { source: SOURCE, said: true });
 
     const utterance = new Utterance(step.text);
     utterance.voice = voice;
@@ -299,7 +319,7 @@ export function mountReadAloud(host, options = {}) {
     // word about which of them is being read is a question the student cannot answer.
     announce(
       `Reading ${plan.length} node${plan.length === 1 ? '' : 's'} aloud` +
-        `${borrowed ? `, from '${nameOf(map.nodes[from].text)}'` : ''}.`
+        `${borrowed ? `, from '${nameOf(map.nodes[from].text)}'` : ''}${inThisBranchSuffix(map)}.`
     );
     speakNext(run);
   }
@@ -327,7 +347,7 @@ export function mountReadAloud(host, options = {}) {
 
   // Alt+R rather than a bare letter: the outline treats a plain keystroke as the start of an edit.
   const onKeydown = event => {
-    if (!event.altKey || event.ctrlKey || event.metaKey || event.key.toLowerCase() !== 'r') {
+    if (!event.altKey || event.ctrlKey || event.metaKey || !isChord(event, 'KeyR', 'r')) {
       return;
     }
     // `removed` covers the student who turned reading aloud off: the controls went, and a key that
@@ -386,6 +406,7 @@ export function mountReadAloud(host, options = {}) {
     destroy() {
       removed = true;
       stopReading('');
+      unsubscribeSelection();
       for (const cleanup of cleanups) {
         cleanup();
       }

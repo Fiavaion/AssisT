@@ -124,12 +124,3 @@ export function colourResolver(map) {
     return BRANCH_COLOURS[index];
   };
 }
-
-/**
- * @param {Object} map
- * @param {string} nodeId
- * @returns {{name: string, fill: string, ink: string}} the pair the node draws with.
- */
-export function colourOf(map, nodeId) {
-  return colourResolver(map)(nodeId);
-}

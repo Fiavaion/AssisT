@@ -9,7 +9,7 @@
  * Adding a pane is one import and one line in `mountEditorModules`.
  */
 
-import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler, isChord } from '../../utils/event-handlers.js';
 import { applySettingWrites } from '../../utils/setting-writes.js';
 import { loadAndApplyTheme } from '../../popup/theme.js';
 import { saveCard } from '../../features/flashcards/flashcards-store.js';
@@ -40,6 +40,7 @@ import { mountCanvasPane } from './canvas-pane.js';
 import { mountInspector } from './inspector.js';
 import { mountFileMenu } from './file-menu.js';
 import {
+  SELECT_A_NODE_FIRST,
   centreNotDeletedSentence,
   deletedNodesSentence,
   effectiveSet,
@@ -814,7 +815,7 @@ function toolbarReasons() {
   const map = view.history.current();
   const branch = isBranchView(map);
   const selected = selection.get();
-  const nothingChosen = selected ? '' : 'Select a node first.';
+  const nothingChosen = selected ? '' : SELECT_A_NODE_FIRST;
   const isRoot = selected === map.rootId;
   const nothingToDelete = selection.ids().every(id => id === map.rootId);
   return {
@@ -1172,20 +1173,6 @@ function consumesKey(target, key) {
   return key.length === 1 || STEPPER_KEYS.has(key);
 }
 
-/**
- * Whether a keystroke is the F of Alt+Shift+F.
- *
- * Two spellings, because `event.key` is the character the layout produced: on macOS Option+Shift+F
- * produces 'Ï' and nothing about it says F at all, so the physical key is asked as well. Nothing
- * else on this page — and nothing in Chrome, Windows or macOS that a page can see — claims an
- * Alt+Shift letter chord, so a second spelling can only add a way in, never take one from another
- * command.
- *
- * @param {KeyboardEvent} event
- * @returns {boolean}
- */
-const isFocusKey = event => event.key.toLowerCase() === 'f' || event.code === 'KeyF';
-
 /** True when a modal is already on screen, and `showModal` would stack a second one over it. */
 const modalIsOpen = () => Boolean(document.querySelector('dialog[open]'));
 
@@ -1283,7 +1270,7 @@ function wirePage() {
       libraryHost.querySelector('.assist-mm-library__search')?.focus();
       return;
     }
-    if (event.altKey && !control && event.key.toLowerCase() === 'm') {
+    if (event.altKey && !control && isChord(event, 'KeyM', 'm')) {
       // Every drag on this page has a keyboard alternative in the Details panel (SC 2.5.7), and one
       // a student cannot find is one that is not there. The same guard the dialog keys use: not in
       // the library, which has no node to move; not in a text box, where taking the key would pull
@@ -1303,7 +1290,7 @@ function wirePage() {
       }
       return;
     }
-    if (event.altKey && event.shiftKey && !control && isFocusKey(event)) {
+    if (event.altKey && event.shiftKey && !control && isChord(event, 'KeyF', 'f')) {
       // Alt+Shift+F: show one branch and nothing else. The same guard the dialog keys and Alt+M use
       // — not in the library, which has no branch; not in a text box, where changing what is on
       // screen would take the row being typed in out of the document under the student's caret; and

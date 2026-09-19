@@ -10,6 +10,7 @@
  */
 
 import Dexie from 'dexie';
+import { isBranchView } from './core/branch-view.js';
 import { MindMapError, createMap, validateMap } from './core/map-model.js';
 import { addChild, nodeCount } from './core/map-ops.js';
 import { INBOX_ID, TARGET_KEY, readTargetId } from './mindmap-keys.js';
@@ -118,11 +119,25 @@ export async function getMap(id) {
 /**
  * Stamp and store a map. An invalid map is refused rather than written: a broken tree in the
  * database would take the editor down on open, and the caller can still recover in memory.
+ *
+ * A derived VIEW is refused too, and that one matters more than it looks. Focus mode shows one branch
+ * as a map of its own, carrying the same id as the map it was cut from (`branchOf`, slice E2), and it
+ * is a valid map — so storing one would quietly replace the student's whole map with one branch of
+ * it. Nothing does that today: the autosave and every export hold the real history. This is here so
+ * that nothing can start to.
+ *
  * @param {Object} map
  * @param {{now?: () => number}} [options]
  * @returns {Promise<Object>} the map as stored, with its new updatedAt
+ * @throws {MindMapError} NOT_A_WHOLE_MAP for a derived view, INVALID_MAP for a broken tree.
  */
 export async function saveMap(map, { now = Date.now } = {}) {
+  if (isBranchView(map)) {
+    throw new MindMapError(
+      'NOT_A_WHOLE_MAP',
+      'Refusing to save one branch of a mind map over the whole map.'
+    );
+  }
   const problems = validateMap(map);
   if (problems.length > 0) {
     throw new MindMapError(

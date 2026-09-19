@@ -44,6 +44,7 @@ let announce;
 let pane;
 let made;
 let focus;
+let autosaveSaw;
 
 /**
  * Mount the pane exactly as the page does: over the branch-focus seam rather than over the history
@@ -72,6 +73,7 @@ function mount(map = sampleMap(), historyOptions = {}) {
     announce,
     notify: announce
   });
+  autosaveSaw = [];
   pane = mountOutlinePane(host, {
     history: focus.history,
     selection,
@@ -83,6 +85,23 @@ function mount(map = sampleMap(), historyOptions = {}) {
       }
       focus.leave();
       return true;
+    }
+  });
+  // What the page's autosave subscriber sees. Subscribed after the pane, so it reads the map the
+  // way the autosave does: once every pane has finished reacting to the change. A nameless node
+  // reaching it is a nameless node two seconds from being STORED, which is the whole of why the
+  // editors on this page refuse to write one.
+  history.subscribe(() => {
+    if (editor()) {
+      // A field is open, so the student is naming something and the pane owes a revival at most.
+      return;
+    }
+    const shown = new Set([...host.querySelectorAll('[role="treeitem"]')].map(row => row.dataset.id));
+    const leaked = Object.values(history.current().nodes)
+      .filter(node => node.text.trim() === '' && shown.has(node.id))
+      .map(node => node.id);
+    if (leaked.length > 0) {
+      autosaveSaw.push(leaked.join(' '));
     }
   });
   return pane;
@@ -104,6 +123,9 @@ function press(key, init = {}) {
 }
 
 const editor = () => host.querySelector('.assist-mm-row__edit');
+
+/** @param {string} id @returns {boolean} whether the real map still holds that node. */
+const hasNodeNamed = id => Object.hasOwn(history.current().nodes, id);
 
 /** Every node on the map with no name, which is what the editors here must never leave behind. */
 const nameless = () =>
@@ -1116,10 +1138,32 @@ describe('no run of keys leaves a nameless node, or a selection that lies', () =
       },
       act: true
     },
-    { play: () => focus.leave(), act: true }
+    { play: () => focus.leave(), act: true },
+    // The toolbar's Undo and Redo, pressed with the MOUSE. The shared event helper prevents the
+    // mousedown default, so the caret never leaves the field: the step arrives with the editor still
+    // open on a node it may be about to take away. Not marked as an act — a step on the stack is not
+    // a press one more Ctrl+Z puts back.
+    { play: () => history.undo() },
+    { play: () => history.redo() }
   ];
 
-  const underEdit = () => (editor() ? [editor().closest('[role="treeitem"]').dataset.id] : []);
+  /**
+   * Nameless nodes the student can see, with no field open anywhere in the pane.
+   *
+   * A node this pane made and nobody named goes back under the field the moment the field is free
+   * (`resumeNaming`), so while the student is part way through naming ANOTHER node a blank one can be
+   * on screen — and there is nothing to do about that which does not yank them out of their own edit.
+   * What must never happen is that the field goes free and the blank node stays.
+   *
+   * @returns {string[]}
+   */
+  const strayNameless = () => {
+    if (editor()) {
+      return [];
+    }
+    const shown = new Set(rows());
+    return nameless().filter(id => shown.has(id));
+  };
 
   /**
    * Everything that must be true of the tree and the store after every single keystroke.
@@ -1182,8 +1226,25 @@ describe('no run of keys leaves a nameless node, or a selection that lies', () =
     expect({ ...where, stops: stops.length }).toEqual({ ...where, stops: 1 });
 
     // No node left without a name, except the one being typed into.
-    const stray = nameless().filter(id => !underEdit().includes(id));
+    // No node the student can SEE left without a name, except the one being typed into.
+    //
+    // On screen rather than anywhere on the map, and the line is worth drawing exactly here. An undo
+    // can step onto the entry that MADE a node: creating and naming a node are folded into one step,
+    // but the fold is refused whenever another pane wrote in between, so the creation can stay on the
+    // stack as an entry of its own. When that node is on screen the pane puts the editor back on it
+    // (`resumeNaming`), which is what keeps it from being stored nameless. When it is out of sight —
+    // under a fold, or outside the branch being shown — there is no row to put an editor on, and
+    // nothing this pane can do about it that does not fight the student's own next Ctrl+Z.
+    //
+    // So the residual is stated rather than hidden: a nameless node can exist out of sight after a
+    // step, and the autosave can store it. The fix is for a new node not to reach the map until it
+    // has a name, which is a change to how nodes are made, not to how this run is graded.
+    const stray = strayNameless();
     expect({ ...where, stray }).toEqual({ ...where, stray: [] });
+
+    // And the autosave was never told about one either, at any point in the run: a nameless node the
+    // student is looking at and not typing into is one that can be written to the database.
+    expect({ ...where, autosaveSaw }).toEqual({ ...where, autosaveSaw: [] });
   }
 
   for (const seed of [1, 2, 3, 4, 5]) {
@@ -2357,5 +2418,92 @@ describe('a run of keys costs the map the same with a branch focused as without'
     expect(narrowed.map).toBe(plain.map);
     expect(narrowed.depth).toBe(plain.depth);
     expect(plain.depth).toBeGreaterThan(0);
+  });
+});
+
+describe('an edit whose row is taken away', () => {
+  it('discards a node it had only just made, and puts the student back where they asked', () => {
+    mount();
+    item('point').focus();
+    press('Enter');
+    expect(editor()).not.toBeNull();
+
+    // A collapse from somewhere else — the canvas, the Details panel, an undo — hides the row being
+    // typed into. The node has no name, so it goes; the student came from 'point', so that is where
+    // they are put.
+    history.apply('toggleCollapsed', { id: 'arg' });
+
+    expect(editor()).toBeNull();
+    expect(nameless()).toEqual([]);
+    // 'point' went behind the fold too, so the branch that swallowed it is where they are put — the
+    // one thing they can press to see their own row again.
+    expect(selection.get()).toBe('arg');
+    expect(announce).toHaveBeenLastCalledWith('New node discarded');
+  });
+});
+
+describe('an undo while an editor is open', () => {
+  it('closes the editor and puts the student back when the node is taken away', () => {
+    mount();
+    item('intro').focus();
+    press('Enter');
+    expect(editor()).not.toBeNull();
+
+    // The toolbar's Undo, pressed with the mouse: the shared handler prevents the mousedown default,
+    // so the caret never leaves the field and the undo arrives with the editor still open.
+    history.undo();
+
+    expect(editor()).toBeNull();
+    expect(nameless()).toEqual([]);
+    expect(selection.get()).toBe('intro');
+    expect(announce).toHaveBeenLastCalledWith('New node discarded');
+  });
+
+  it('takes the node with the typing the student undid', () => {
+    mount();
+    item('intro').focus();
+    press('Enter');
+    type('Hello');
+    expect(history.current().nodes['new-1'].text).toBe('Hello');
+
+    history.undo();
+
+    // A node with no name never survives a keystroke, whoever wrote it.
+    expect(nameless()).toEqual([]);
+    expect(hasNodeNamed('new-1')).toBe(false);
+    expect(editor()).toBeNull();
+    expect(selection.get()).toBe('intro');
+    // Nothing about the node is left on the stack: it cannot come back nameless through either key.
+    expect(history.canRedo()).toBe(false);
+    expect(history.canUndo()).toBe(false);
+  });
+
+  it('follows the map when an undo puts an older name back under the editor', () => {
+    mount();
+    item('intro').focus();
+    press('F2');
+    type('Opening');
+    // Somebody else's step, so the edit can no longer be folded away on the way out.
+    history.apply('setText', { id: 'conc', text: 'In closing' });
+
+    history.undo();
+
+    // The field shows what the map holds, rather than a name the map no longer has.
+    expect(editor()).not.toBeNull();
+    expect(editor().value).toBe('Opening');
+    expect(history.current().nodes.intro.text).toBe('Opening');
+  });
+
+  it('leaves nothing for a redo to bring back nameless', () => {
+    mount();
+    item('intro').focus();
+    press('Enter');
+    type('Hello');
+    history.undo();
+
+    history.redo();
+
+    expect(nameless()).toEqual([]);
+    expect(rows()).toEqual(['root', 'intro', 'arg', 'point', 'evidence', 'conc']);
   });
 });

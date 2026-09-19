@@ -41,13 +41,13 @@ import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 import {
   FOCUS_IS_THE_WHOLE_MAP,
-  FOCUS_NEEDS_A_NODE,
   WHOLE_MAP_SHOWN,
   branchGoneSentence,
   focusedSentence,
   leftBranchSentence,
+  selectionShrunkSentence,
 } from './focus-sentences.js';
-import { effectiveSet, nameOf } from './node-edits.js';
+import { SELECT_A_NODE_FIRST, effectiveSet, nameOf } from './node-edits.js';
 
 /**
  * How many steps a trail can hold before the ones in the middle are narrowed on screen.
@@ -98,6 +98,19 @@ export function mountBranchFocus(host, options = {}) {
 
   /** The map the panes are drawing: the whole map, or the branch. Kept, not rebuilt, when equal. */
   let view = history.current();
+
+  /**
+   * The real map `view` was derived from, and the view the panes have actually been told about.
+   *
+   * The history's notification is NOT the first thing that runs when the map changes: the selection
+   * store prunes itself on the same subscription, ahead of this one, and its own listeners move focus
+   * — so a pane asking `current()` from there was handed the map as it stood BEFORE the change. That
+   * is a lie with teeth: the outline read a node an undo had just removed as still present, tried to
+   * remove it again, and threw. So the view is derived on demand as well as on the notification, and
+   * `published` is what keeps one derivation from being announced twice or not at all.
+   */
+  let derivedFrom = history.current();
+  let published = view;
 
   /** Subscribers to the view — the drawing panes, through the history handed back below. */
   const viewListeners = new Set();
@@ -237,10 +250,48 @@ export function mountBranchFocus(host, options = {}) {
 
   // ── the view ──────────────────────────────────────────────────────────────
 
-  function publishView(map, opName) {
-    for (const listener of [...viewListeners]) {
-      listener(map, opName);
+  /**
+   * Bring the view up to date with the map, deriving it if this map has not been derived yet.
+   *
+   * @returns {Object} the map the panes should be drawing.
+   */
+  function take() {
+    const map = history.current();
+    if (map === derivedFrom) {
+      return view;
     }
+    derivedFrom = map;
+    if (focusedId === null || !hasNode(map, focusedId)) {
+      // Nothing is narrowing the view, so the map IS the view — the same object, so a pane comparing
+      // what an op handed back against what it drew sees exactly what it would have seen before focus
+      // mode existed.
+      view = map;
+      return view;
+    }
+    const next = branchView(map, focusedId);
+    // A change the student cannot see keeps the view they have: no pane redraws, nothing flickers,
+    // and the page can say what happened in words instead.
+    if (!sameBranchView(view, next)) {
+      view = next;
+    }
+    return view;
+  }
+
+  /**
+   * Tell the panes, once, when what they are drawing has actually changed.
+   *
+   * @param {string} opName
+   * @returns {boolean} true when a redraw was asked for.
+   */
+  function publishView(opName) {
+    if (view === published) {
+      return false;
+    }
+    published = view;
+    for (const listener of [...viewListeners]) {
+      listener(view, opName);
+    }
+    return true;
   }
 
   function publishFocus() {
@@ -257,21 +308,25 @@ export function mountBranchFocus(host, options = {}) {
    * something the student cannot see, so the view has the last word on what may be selected in it.
    * The top of the branch is where the selection goes when nothing else survives: it is the one node
    * the student is certainly looking at.
+   *
+   * @returns {{was: number, now: number}|null} how many were selected and how many are left, when
+   *   the set was shrunk — so the caller can say it. Null when nothing was dropped.
    */
   function repairSelection() {
     if (focusedId === null) {
-      return;
+      return null;
     }
     const chosen = selection.ids();
     const inside = chosen.filter(id => hasNode(view, id));
     if (inside.length === chosen.length) {
-      return;
+      return null;
     }
     if (inside.length === 0) {
       selection.set(focusedId, { source: 'program', said: true });
-      return;
+      return { was: chosen.length, now: 1 };
     }
     selection.selectAll(inside, { source: 'program', said: true });
+    return { was: chosen.length, now: inside.length };
   }
 
   /**
@@ -317,45 +372,37 @@ export function mountBranchFocus(host, options = {}) {
    * @param {string} opName
    */
   function onRealChange(map, opName) {
-    const before = view;
+    // What the panes are drawing, which is not necessarily `view`: a listener ahead of this one may
+    // already have asked `current()` and had the new view derived for it.
+    const shown = published;
 
     // The branch itself has gone — an undo of the step that made it, an import that replaced the
     // map, a delete from another pane. Focus mode is LEFT rather than moved to the nearest surviving
     // ancestor: the branch the student chose is not there, and choosing another one for them is a
     // decision they did not make.
     if (focusedId !== null && !hasNode(map, focusedId)) {
-      const lost = before.nodes[focusedId] ? before.nodes[focusedId].text : '';
+      const lost = shown.nodes[focusedId] ? shown.nodes[focusedId].text : '';
       focusedId = null;
-      view = map;
-      publishView(view, opName);
+      derivedFrom = null;
+      take();
+      publishView(opName);
       renderCrumbs();
       publishFocus();
       notify(branchGoneSentence(lost));
       return;
     }
 
+    take();
+    const changed = publishView(opName);
     if (focusedId === null) {
-      // The real history is the authority when nothing is narrowing the view: it only reports a
-      // change that happened, so every pane hears about it exactly as it did before focus mode.
-      view = map;
-      publishView(view, opName);
       return;
-    }
-
-    const next = branchView(map, focusedId);
-    // A change the student cannot see keeps the view they have — so no pane redraws, nothing
-    // flickers, and the caller can say what happened in words instead.
-    const changed = !sameBranchView(before, next);
-    if (changed) {
-      view = next;
-      publishView(view, opName);
     }
     // The trail is restated either way: where the branch SITS is not part of the view, so a rename
     // of an ancestor, or a move of the branch itself, changes the trail and nothing else. It is
     // keyed by node, so a trail that has not changed loses neither a button nor the keyboard.
     renderCrumbs();
     if (changed) {
-      sayLeavers(map, before);
+      sayLeavers(map, shown);
     }
   }
 
@@ -372,22 +419,34 @@ export function mountBranchFocus(host, options = {}) {
    * (an op that changed nothing returns the very same view object, which is how the panes know).
    */
   const viewHistory = {
-    current: () => view,
+    current: () => take(),
+
+    /**
+     * The whole map, which may be more than the caller is drawing.
+     *
+     * For the one question a pane can legitimately ask about what it is NOT showing: has this node
+     * gone from the student's map, or has it only left the part of it on screen? The canvas's inline
+     * editor asks, because the answers are "say it was removed" and "keep the name they typed".
+     *
+     * @returns {Object}
+     */
+    real: () => history.current(),
+
     apply(op, args, applyOptions) {
       history.apply(op, args, applyOptions);
-      return view;
+      return take();
     },
     applyBatch(stepList, batchOptions) {
       history.applyBatch(stepList, batchOptions);
-      return view;
+      return take();
     },
     undo() {
       history.undo();
-      return view;
+      return take();
     },
     redo() {
       history.redo();
-      return view;
+      return take();
     },
     canUndo: () => history.canUndo(),
     canRedo: () => history.canRedo(),
@@ -412,13 +471,19 @@ export function mountBranchFocus(host, options = {}) {
       return;
     }
     focusedId = id;
-    view = branchView(map, id);
+    derivedFrom = null;
+    take();
     // The panes first, so the picture the page is about to fit exists.
-    publishView(view, 'focus');
-    repairSelection();
+    publishView('focus');
+    const shrunk = repairSelection();
     renderCrumbs();
     publishFocus();
-    notify(focusedSentence(view.nodes[id].text, nodeCount(view)));
+    // One toast, not two: the second would replace the first on screen and read over it in the live
+    // region, and both halves are news about the same press.
+    notify(
+      `${focusedSentence(view.nodes[id].text, nodeCount(view))}` +
+        `${shrunk ? ` ${selectionShrunkSentence(shrunk.was, shrunk.now)}` : ''}`
+    );
   }
 
   /** Show the whole map again. */
@@ -427,8 +492,9 @@ export function mountBranchFocus(host, options = {}) {
       return;
     }
     focusedId = null;
-    view = history.current();
-    publishView(view, 'focus');
+    derivedFrom = null;
+    take();
+    publishView('focus');
     renderCrumbs();
     publishFocus();
     // Said rather than shown: the whole map coming back IS the visible half of the news.
@@ -457,7 +523,7 @@ export function mountBranchFocus(host, options = {}) {
       const map = history.current();
       const id = selection.get();
       if (!id || !hasNode(map, id)) {
-        return FOCUS_NEEDS_A_NODE;
+        return SELECT_A_NODE_FIRST;
       }
       return id === map.rootId ? FOCUS_IS_THE_WHOLE_MAP : '';
     },

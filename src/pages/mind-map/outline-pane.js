@@ -36,7 +36,9 @@ import { colourResolver } from '../../features/mindMap/core/palette.js';
 import { pathTo, subtreeIds, visibleOrder } from '../../features/mindMap/core/map-ops.js';
 
 import {
+  NAMING_AGAIN,
   NEW_NODE_DISCARDED,
+  wholeMapOf,
   blockMoveSteps,
   centreNotDeletedSentence,
   centreNotMovedSentence,
@@ -128,6 +130,28 @@ export function mountOutlinePane(
 
   /** Row handlers, torn down and rebuilt with the contents they belong to. */
   let rowCleanups = [];
+
+  /**
+   * Every node this pane has made since the map was opened.
+   *
+   * Making a node and naming it are folded into ONE undo step — but only when nothing else has
+   * written in between, and `squashSince` refuses when something has. The creation then stays on the
+   * stack as an entry of its own, holding the node with no name yet, and an undo can walk onto it.
+   * This is how such a node is recognised when it comes back: a nameless node nobody is editing is a
+   * nameless node the autosave will store, and an imported map can legitimately hold one, so being
+   * the node this pane made is the difference.
+   */
+  const madeHere = new Set();
+
+  /**
+   * A node this pane made for the CANVAS to name, while it is still nameless.
+   *
+   * The canvas's quick-add handles ask this pane to make the node (there is one way to make one) and
+   * then open their own field over it on the canvas the student is looking at. Until that field
+   * writes a name, the node is nameless and nothing in the outline is editing it — which is exactly
+   * what `revive` below hunts for, so it has to be told that this one is not lost.
+   */
+  let lent = null;
 
   /**
    * What is on screen for each node, by id: `{ item, row, group }`.
@@ -393,9 +417,18 @@ export function mountOutlinePane(
     }
   }
 
-  /** Rebuild the tree, carrying focus and any half-typed edit across. */
-  function render() {
+  /**
+   * Rebuild the tree, carrying focus and any half-typed edit across.
+   *
+   * @param {Object} [options]
+   * @param {string|null} [options.opName] - what changed the map, when a change is what brought us
+   *   here. Two of the rules below turn on it: an undo or a redo is the one kind of change that can
+   *   move the ground under an OPEN editor, and a step — or a change in what is being SHOWN — is the
+   *   only way a node this pane made and nobody named can come back into view.
+   */
+  function render({ opName = null } = {}) {
     const map = history.current();
+    const stepped = opName === 'undo' || opName === 'redo';
     const hadFocus = tree.contains(doc.activeElement);
     const liveInput = editorInput();
     if (editing && liveInput) {
@@ -411,6 +444,49 @@ export function mountOutlinePane(
     if (editing && !visibleOrder(map).includes(editing.id)) {
       orphaned = editing;
       editing = null;
+    }
+    // An undo or a redo — from the toolbar, from Ctrl+Z, from anywhere — can change the node under
+    // an open editor. The editor FOLLOWS the map: the student asked to go back, so the map is right
+    // and the field is what is out of date. A name the map still holds goes back into the field; a
+    // node the step left nameless, and that this edit had only just made, goes with the typing
+    // (below, once the tree has been drawn) — because a nameless node is the one thing no editor on
+    // this page leaves behind, and the autosave is two seconds away from storing it.
+    // The other half of the same rule: a step can land ON the creation entry, with the node back on
+    // the map, nameless, and no editor anywhere. The editor goes back on it — which is the state the
+    // student stepped back TO — because every way out of the editor already refuses to leave a
+    // nameless node behind, and nothing else here can say whether a nameless node is one of ours or
+    // one an imported file brought with it.
+    // A node this pane made and nobody named can come back into view several ways: a step onto the
+    // entry that made it, the whole map coming back around it when a focused branch is left, or the
+    // student simply finishing the rename that was holding the field. So it is not the reason for the
+    // render that decides — it is whether such a node is on screen with nothing editing it.
+    //
+    // Two exclusions, and no others. A node under THIS pane's field is not lost. And a node made for
+    // the canvas to name (`addNode` with `openEditor` false) has the canvas's own field open over it:
+    // reviving that one would be this pane stealing an edit in progress, so it is remembered as lent
+    // until it has a name, or until it is gone.
+    if (lent !== null && (!hasNode(map, lent) || map.nodes[lent].text.trim() !== '')) {
+      lent = null;
+    }
+    let revive = null;
+    if (!editing) {
+      revive =
+        visibleOrder(map).find(
+          id => id !== lent && madeHere.has(id) && map.nodes[id].text.trim() === ''
+        ) || null;
+    }
+    let undone = false;
+    if (stepped && editing && hasNode(map, editing.id)) {
+      const text = map.nodes[editing.id].text;
+      if (text !== editing.typed) {
+        if (text.trim() === '' && editing.created) {
+          undone = true;
+        } else {
+          editing.typed = text;
+          // The caret goes to the end of the text the map has, which is the only place left for it.
+          editing.caret = null;
+        }
+      }
     }
     // `hasNode`: the focused id may have come from a selection restored from storage or from an
     // imported map, and `nodes.constructor` is a function rather than a missing node.
@@ -451,6 +527,40 @@ export function mountOutlinePane(
     if (orphaned) {
       settleOrphaned(orphaned);
     }
+    if (undone) {
+      discardNew(NEW_NODE_DISCARDED);
+    }
+    if (revive) {
+      resumeNaming(revive);
+    }
+  }
+
+  /**
+   * Put the editor back on a node the student was part way through making.
+   *
+   * No mark, and that is the point. A mark names a state a caller can be taken back TO, and every
+   * state behind this one holds the node: rewinding to any of them would leave the very node being
+   * discarded on the map while reporting that it had gone — which is what the seeded key run caught.
+   * So this edit owns nothing on the stack, and if the student walks away from the field the node is
+   * removed as an ordinary step they can undo.
+   *
+   * @param {string} id
+   */
+  function resumeNaming(id) {
+    const node = nodeAt(history.current(), id);
+    focusedId = id;
+    editing = {
+      id,
+      original: '',
+      typed: '',
+      caret: 0,
+      created: true,
+      from: node.parentId,
+      mark: undefined,
+    };
+    render();
+    selectFocused(id, { said: true });
+    announce(NAMING_AGAIN);
   }
 
   /**
@@ -470,8 +580,13 @@ export function mountOutlinePane(
       return;
     }
     if (edit.created) {
-      history.apply('removeNode', { id: edit.id });
-      announce(NEW_NODE_DISCARDED);
+      suppressRender = true;
+      try {
+        discardCreatedNode(history, { id: edit.id, mark: edit.mark });
+      } finally {
+        suppressRender = false;
+      }
+      afterDiscard(edit.from, NEW_NODE_DISCARDED);
       return;
     }
     // A node that had a name still has it — an emptied field was never written — so this says what
@@ -615,8 +730,29 @@ export function mountOutlinePane(
       suppressRender = false;
     }
 
+    afterDiscard(from, message);
+  }
+
+  /**
+   * Put the student back where they asked from, once a node they never named has gone.
+   *
+   * Every way a new node is discarded ends here — Escape, a blur, a row taken away, an undo of the
+   * student's own typing — so none of them can be the one that forgets to move the keyboard, to
+   * select something real, or to say what happened.
+   *
+   * @param {string} from - the row the student asked from.
+   * @param {string} message
+   */
+  function afterDiscard(from, message) {
     const map = history.current();
-    focusedId = hasNode(map, from) ? from : map.rootId;
+    const shown = visibleOrder(map);
+    // The row they asked from, or the nearest branch above it that is still on screen. A fold can
+    // have taken that row away along with the one being typed into — and the branch that swallowed it
+    // is what the student presses to see their own work again, which the centre of the map is not.
+    const start = hasNode(map, from) ? from : map.rootId;
+    focusedId = shown.includes(start)
+      ? start
+      : [...pathTo(map, start)].reverse().find(id => shown.includes(id)) || map.rootId;
     render();
     selectFocused(focusedId);
     announce(message);
@@ -632,6 +768,20 @@ export function mountOutlinePane(
    * @returns {boolean} true when what was typed was kept.
    */
   function leaveEdit(discarded = NEW_NODE_DISCARDED) {
+    // The node may have gone while the field was open: the toolbar's Undo pressed with the mouse
+    // never takes the caret out of the field, and a delete in another pane needs no caret at all.
+    // There is nothing left to write to and nothing to put back, so this only says what happened and
+    // puts the student somewhere real — the same ending every discard has.
+    if (!hasNode(wholeMapOf(history), editing.id)) {
+      const { from, created } = editing;
+      editing = null;
+      if (created) {
+        afterDiscard(from, discarded);
+      } else {
+        render();
+      }
+      return false;
+    }
     if (isBlank(editing.id)) {
       if (editing.created) {
         discardNew(discarded);
@@ -859,9 +1009,12 @@ export function mountOutlinePane(
    */
   function beginNew(id, from, mark, own) {
     const record = { id, original: '', typed: '', caret: 0, created: true, from, mark };
+    madeHere.add(id);
     focusedId = id;
     if (own) {
       editing = record;
+    } else {
+      lent = id;
     }
     return record;
   }
@@ -1409,14 +1562,23 @@ export function mountOutlinePane(
   tree.addEventListener('focusin', onFocusIn);
   tree.addEventListener('focusout', onFocusOut);
 
-  const unsubscribeHistory = history.subscribe(() => {
+  const unsubscribeHistory = history.subscribe((_map, opName) => {
     if (suppressRender) {
       return;
     }
-    render();
+    render({ opName });
   });
 
   const unsubscribeSelection = selection.subscribe((id, meta) => {
+    // A node the map has lost cannot keep an editor open over it. The selection store prunes itself
+    // the moment the map changes and tells everybody BEFORE this pane's own history subscription
+    // runs, so this is the first thing that knows — and moving focus to another row while the field
+    // is still open would hand the decision about where the student lands to a blur. Settled here,
+    // where they go is where they stay.
+    if (editing && !hasNode(wholeMapOf(history), editing.id)) {
+      leaveEdit();
+      return;
+    }
     if (meta.source === 'outline') {
       return;
     }

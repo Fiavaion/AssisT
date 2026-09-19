@@ -17,16 +17,41 @@
  * @module pages/mind-map/focus-sentences
  */
 
+import { isBranchView } from '../../features/mindMap/core/branch-view.js';
+
 import { nameOf } from './node-edits.js';
 
 const nodeWord = count => (count === 1 ? '1 node' : `${count} nodes`);
 
-/** What the toolbar's Focus button says when there is nothing selected to focus on. */
-export const FOCUS_NEEDS_A_NODE = 'Select a node first.';
+/**
+ * ", in this branch" when the map in hand is one branch of a larger one, and nothing otherwise.
+ *
+ * For the tools that work from the selection outwards — read aloud walks a subtree, study mode
+ * practises one — where the news is not that focus mode exists but that the thing about to happen
+ * covers less of the map than the student may think.
+ *
+ * @param {Object} map - the map the tool is working from.
+ * @returns {string}
+ */
+export const inThisBranchSuffix = map => (isBranchView(map) ? ', in this branch' : '');
 
 /** What it says when the centre is selected: a branch from the centre is the whole map. */
 export const FOCUS_IS_THE_WHOLE_MAP =
   'Focusing the centre would show the whole map, which is what you are looking at.';
+
+/**
+ * What entering a branch says about the selection it had to shrink.
+ *
+ * Narrowing the view drops whatever was selected outside the branch — a pane cannot ring a node it
+ * is not drawing. A student who had five nodes marked and now has two needs telling, or the next act
+ * on "everything selected" is an act on less than they think.
+ *
+ * @param {number} was - how many were selected.
+ * @param {number} now - how many of them are in the branch.
+ * @returns {string}
+ */
+export const selectionShrunkSentence = (was, now) =>
+  `${was} nodes were selected. ${now} ${now === 1 ? 'is' : 'are'} in this branch.`;
 
 /** What leaving focus mode says, however it was left. */
 export const WHOLE_MAP_SHOWN = 'Showing the whole map.';
@@ -88,6 +113,22 @@ export function leftBranchSentence({ count, text, targetText, after }) {
  */
 export const outsideBranchSentence = undone =>
   `${undone ? 'Undone' : 'Redone'}: a change outside this branch.`;
+
+/**
+ * What the canvas's inline editor says when the node being named has left the branch on screen.
+ *
+ * A move out of the branch is a real edit, and the name the student had typed is theirs: it is
+ * written before the field goes, exactly as it is when a fold closes over the node. What must not
+ * happen is the node being reported as removed — it is still on their map.
+ *
+ * @param {string} text - the name that was kept.
+ * @returns {string}
+ */
+export const keptOutsideBranchSentence = text =>
+  `Kept '${nameOf(text)}'. It is outside this branch now.`;
+
+/** What it says when there was nothing typed to keep. */
+export const OUTSIDE_BRANCH_NOW = 'The node you were naming is outside this branch now.';
 
 /**
  * What the find box says about what it counted.

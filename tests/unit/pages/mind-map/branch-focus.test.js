@@ -314,6 +314,30 @@ describe('the selection on the way in', () => {
 
     expect(selection.ids()).toEqual(['a1']);
   });
+
+  it('says how much of the set it kept, in the same breath as the news', () => {
+    mount();
+    selection.selectAll(['a1', 'point', 'intro', 'conc'], { source: 'outline' });
+
+    focus.focusOn('a1');
+
+    expect(selection.ids()).toEqual(['a1', 'point']);
+    expect(notify).toHaveBeenCalledWith(
+      "Focused on 'Argument 1': 2 nodes. Press Escape to see the whole map. " +
+        '4 nodes were selected. 2 are in this branch.'
+    );
+  });
+
+  it('says nothing about a set that was already inside the branch', () => {
+    mount();
+    selection.selectAll(['a1', 'point'], { source: 'outline' });
+
+    focus.focusOn('a1');
+
+    expect(notify).toHaveBeenCalledWith(
+      "Focused on 'Argument 1': 2 nodes. Press Escape to see the whole map."
+    );
+  });
 });
 
 describe('the toggle', () => {
@@ -523,3 +547,101 @@ function press(element) {
     new window.MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window })
   );
 }
+
+describe('a few hundred edits cost the map the same with focus mode as without', () => {
+  /** A small seeded generator, so a failure names a run that can be played again. */
+  const seeded = seed => () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+
+  /**
+   * The edits this run may make, and what makes them view-INDEPENDENT.
+   *
+   * Each one names the node it acts on by id and goes through the REAL history, so its outcome cannot
+   * depend on what is on screen — unlike a keystroke, whose meaning does (Delete on the top of a
+   * focused branch is refused; Shift+Tab there moves a node OUT of the view). That is the whole point
+   * of the differential: with the view out of the sum, the map and the stack must come out identical
+   * whether or not the student narrowed their view while making them.
+   */
+  const EDITS = [
+    (history, id, at) => history.apply('setText', { id, text: `Named ${at}` }),
+    (history, id) => history.apply('setDone', { id, done: true }),
+    (history, id) => history.apply('setDone', { id, done: false }),
+    (history, id, at) => history.apply('setColour', { id, colour: at % 6 }),
+    (history, id, at) => history.apply('setNotes', { id, notes: `Note ${at}` }),
+    (history, id) => history.apply('toggleCollapsed', { id }),
+    (history, id, at) =>
+      history.apply('addChild', { parentId: id, node: { id: `made-${at}`, text: `Made ${at}` } }),
+    (history, id) => history.apply('moveUp', { id }),
+    (history, id) => history.apply('moveDown', { id }),
+    (history, id) =>
+      history.applyBatch([{ op: 'setSymbol', args: { id, symbol: '★' } }], { name: 'setSymbol' })
+  ];
+
+  /**
+   * Play the same seeded run of edits, with or without narrowing the view part way through.
+   *
+   * @param {number} seed
+   * @param {boolean} narrow - true to enter and leave focus mode as the run goes.
+   * @returns {{map: string, depth: number, entries: number}}
+   */
+  function play(seed, narrow) {
+    mount();
+    const next = seeded(seed);
+    let entered = 0;
+    for (let at = 0; at < 300; at += 1) {
+      const map = history.current();
+      const ids = Object.keys(map.nodes);
+      const id = ids[Math.floor(next() * ids.length)];
+      const edit = EDITS[Math.floor(next() * EDITS.length)];
+      try {
+        edit(history, id, at);
+      } catch {
+        // An op can refuse — moving the root, a node a previous edit removed. A refusal is part of
+        // the run, and it is the same refusal in both passes because the map is the same.
+      }
+      if (narrow && at % 7 === 0) {
+        // A branch that is not the centre, chosen the same way in every run.
+        const branch = Object.keys(history.current().nodes).find(
+          nodeId => nodeId !== history.current().rootId
+        );
+        if (focus.isOn()) {
+          focus.leave();
+        } else if (branch) {
+          focus.focusOn(branch);
+          entered += focus.isOn() ? 1 : 0;
+        }
+      }
+    }
+    if (focus.isOn()) {
+      focus.leave();
+    }
+    const map = JSON.stringify(history.current());
+    let depth = 0;
+    while (history.canUndo()) {
+      history.undo();
+      depth += 1;
+    }
+    focus.destroy();
+    focus = null;
+    host.remove();
+    host = null;
+    return { map, depth, entered };
+  }
+
+  for (const seed of [7, 8, 9]) {
+    it(`leaves the same map in the same number of steps (run ${seed})`, () => {
+      const plain = play(seed, false);
+      const narrowed = play(seed, true);
+
+      expect(narrowed.map).toBe(plain.map);
+      expect(narrowed.depth).toBe(plain.depth);
+      expect(plain.depth).toBeGreaterThan(100);
+      // The run really did narrow the view, over and over: without this the comparison above would
+      // pass by comparing two runs that never entered focus mode at all.
+      expect(narrowed.entered).toBeGreaterThan(10);
+      expect(plain.entered).toBe(0);
+    });
+  }
+});

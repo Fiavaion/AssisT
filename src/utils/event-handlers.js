@@ -44,6 +44,25 @@ const DEFAULT_CONFIG = {
  * @param {HTMLElement} element - Element being activated
  * @returns {boolean} True if a selection intersects the element
  */
+/**
+ * Whether a keystroke is a particular letter, whatever the layout put on that key.
+ *
+ * `event.key` is the CHARACTER the layout produced, and with Alt held that is often not a letter at
+ * all: on macOS Option+M produces µ, Option+R produces ® and Option+Shift+F produces Ï. Matching on
+ * `event.key` alone, which is what every Alt shortcut here did, left them dead for every Mac student.
+ * So the physical key is asked as well — `event.code` is the position, independent of the layout.
+ *
+ * One spelling, in one place, because three copies of it is three chances to fix two of them.
+ *
+ * @param {KeyboardEvent} event
+ * @param {string} code - the physical key, e.g. 'KeyM'.
+ * @param {string} letter - the lower-case letter it carries on a Latin layout, e.g. 'm'.
+ * @returns {boolean}
+ */
+export function isChord(event, code, letter) {
+  return event.key.toLowerCase() === letter || event.code === code;
+}
+
 export function hasSelectionOver(element) {
   try {
     const view = element.ownerDocument?.defaultView;
