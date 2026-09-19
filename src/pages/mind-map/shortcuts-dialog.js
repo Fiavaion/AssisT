@@ -30,6 +30,12 @@ const SHORTCUT_GROUPS = Object.freeze([
       { key: 'Ctrl+Shift+S', does: 'Save a copy of this map under a new name' },
       { key: 'Ctrl+O', does: 'Open another map' },
       { key: 'Ctrl+F', does: 'Search this map' },
+      {
+        key: 'Alt+Shift+F',
+        does:
+          'Show just the branch you are on, so the rest of the map is out of the way. Press it ' +
+          'again, or Escape, to see the whole map. Nothing about your map changes',
+      },
       { key: 'Enter in the search box', does: 'Go to the next match' },
       { key: 'Shift+Enter in the search box', does: 'Go to the previous match' },
       { key: 'Alt+R', does: 'Read the map aloud, and pause or carry on' },
@@ -54,7 +60,12 @@ const SHORTCUT_GROUPS = Object.freeze([
       { key: 'Left', does: 'Collapse the node, or go to its parent' },
       { key: 'Right', does: 'Expand the node, or go to its first child' },
       { key: 'Home and End', does: 'First and last node' },
-      { key: 'Escape', does: 'Leave the outline, so Tab moves on as usual' },
+      {
+        key: 'Escape',
+        does:
+          'Leave the outline, so Tab moves on as usual. While you are looking at one branch it ' +
+          'brings the whole map back first',
+      },
     ],
   },
   {
@@ -103,6 +114,12 @@ const SHORTCUT_GROUPS = Object.freeze([
       {
         key: 'Alt+M',
         does: 'Move the node somewhere else: pick a new parent and a place among its children',
+      },
+      {
+        key: 'Shift+Tab at the top of a focused branch',
+        does:
+          'Moves the node out of the branch. That is a real change, and you are told where it ' +
+          'went',
       },
       { key: 'Delete', does: 'Delete the node and everything under it' },
       { key: 'Space', does: 'Tick the node done, or untick it' },

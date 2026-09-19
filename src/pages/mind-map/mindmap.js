@@ -14,6 +14,7 @@ import { applySettingWrites } from '../../utils/setting-writes.js';
 import { loadAndApplyTheme } from '../../popup/theme.js';
 import { saveCard } from '../../features/flashcards/flashcards-store.js';
 
+import { isBranchView } from '../../features/mindMap/core/branch-view.js';
 import { createHistory } from '../../features/mindMap/core/history.js';
 import { MindMapError } from '../../features/mindMap/core/map-model.js';
 import { pathTo, setTitle, subtreeIds, walk } from '../../features/mindMap/core/map-ops.js';
@@ -28,6 +29,7 @@ import {
 
 import { createAutosave } from './autosave.js';
 import { createSelection } from './selection.js';
+import { mountBranchFocus } from './branch-focus.js';
 import { mountAiPanel } from './ai-panel.js';
 import { mountReadAloud } from './read-aloud.js';
 import { mountStudyMode } from './study-mode.js';
@@ -37,7 +39,14 @@ import { mountShortcutsDialog } from './shortcuts-dialog.js';
 import { mountCanvasPane } from './canvas-pane.js';
 import { mountInspector } from './inspector.js';
 import { mountFileMenu } from './file-menu.js';
-import { CENTRE_NOT_DELETED, deletedNodesSentence, effectiveSet, nameOf } from './node-edits.js';
+import {
+  centreNotDeletedSentence,
+  deletedNodesSentence,
+  effectiveSet,
+  nameOf,
+  noSiblingsSentence,
+} from './node-edits.js';
+import { findCountSentence, outsideBranchSentence } from './focus-sentences.js';
 import { rememberImportOutcome, takeImportOutcome } from './import-flow.js';
 import { mountNewMapDialog } from './new-map-dialog.js';
 import { mountOpenMapDialog } from './open-map-dialog.js';
@@ -391,7 +400,10 @@ async function saveCopy(title) {
  * This is the seam: a new pane is one import at the top of this file and one entry here.
  *
  * @param {Object} context
- * @param {Object} context.history
+ * @param {Object} context.history - the REAL history: every write, the autosave and the exports.
+ * @param {Object} context.view - the branch-focus handle. `view.history` is the same contract over
+ *   whatever is on screen, and it is what every pane that DRAWS the map is given, so that focusing
+ *   on one branch needs no pane to know focus mode exists.
  * @param {Object} context.selection
  * @param {() => 'map'|'tree'} context.getLayoutMode
  * @param {boolean} context.reducedMotion
@@ -404,6 +416,7 @@ async function saveCopy(title) {
  */
 function mountEditorModules({
   history,
+  view,
   selection,
   getLayoutMode,
   reducedMotion,
@@ -412,14 +425,23 @@ function mountEditorModules({
   settings,
 }) {
   const outline = mountOutlinePane(el('assist-mm-outline-host'), {
-    history,
+    history: view.history,
     selection,
     announce,
     newId,
+    // Escape unwinds what is nearest first: a set, then the branch the student has narrowed down
+    // to, and only then the outline itself.
+    onEscape: () => {
+      if (!view.isOn()) {
+        return false;
+      }
+      view.leave();
+      return true;
+    },
   });
 
   const canvas = mountCanvasPane(el('assist-mm-canvas-host'), {
-    history,
+    history: view.history,
     selection,
     announce,
     getLayoutMode,
@@ -427,33 +449,19 @@ function mountEditorModules({
     // The outline is the editor (ADR 0001), so it owns making a node. The canvas's quick-add handles
     // are a second way to ASK, not a second way to do it.
     createNode: (id, addOptions) => outline.addNode(id, addOptions),
-    // A field the canvas has to take away cannot keep the keyboard: Chrome drops it on `<body>`,
-    // which is the top of the page with the student's place lost. The node's outline row is the
-    // nearest thing they can act on; the map region is where Tab carries on from if that row is not
-    // on screen.
-    rescueFocus: id => {
-      // The first of these that will take it. Each can refuse: the node's own outline row when the
-      // outline dock is shut, the toolbar's roving stop before the strip has stated one. The map
-      // region is last because it is never hidden, so the keyboard is never left on `<body>`.
-      const places = [
-        () => focusOutlineRow(id),
-        () => takeFocus(editorHost.querySelector('[role="toolbar"] [tabindex="0"]')),
-        () => takeFocus(el('assist-mm-main')),
-      ];
-      for (const place of places) {
-        if (place()) {
-          return;
-        }
-      }
-    },
+    rescueFocus: sendKeyboardTo,
   });
 
+  // The REAL history, not the view: the Details panel edits the node the student has selected, and
+  // "Move to…" has to offer the WHOLE map as a destination. Sending a node out of the branch you are
+  // working on is a legitimate thing to want, and the view says where it went afterwards.
   const inspector = mountInspector(el('assist-mm-inspector-host'), {
     history,
     selection,
     announce,
     // A node moved from the Details panel usually lands somewhere the student cannot see from here.
     reveal: id => canvas.ensureVisible(id),
+    branchFocus: view,
   });
 
   // The File menu's four map commands are dialogs and a write; the menu owns neither, so they are
@@ -499,6 +507,7 @@ function mountEditorModules({
     },
   });
 
+  // The real history again: an export is of the whole map, whatever is on screen.
   const fileMenu = mountFileMenu(el('assist-mm-file-host'), {
     history,
     getSvgElement: () => canvas.getSvgElement(),
@@ -523,7 +532,7 @@ function mountEditorModules({
   const tools = {};
 
   const ai = mountAiPanel(el('assist-mm-ai-host'), {
-    history,
+    history: view.history,
     selection,
     announce,
     mapSource,
@@ -538,7 +547,7 @@ function mountEditorModules({
   });
 
   const readAloud = mountReadAloud(el('assist-mm-read-host'), {
-    history,
+    history: view.history,
     selection,
     announce,
     getSettings: () => settings,
@@ -552,7 +561,7 @@ function mountEditorModules({
   });
 
   tools.study = mountStudyMode(el('assist-mm-study-host'), {
-    history,
+    history: view.history,
     selection,
     announce,
     saveFlashcard: saveCard,
@@ -620,6 +629,15 @@ async function openEditor(mapId, { fromPage }) {
   // Given the history, so a node the map loses — to an undo, an import, a delete in another pane —
   // is never left in the selection for a pane to draw a ring round.
   const selection = createSelection(map.rootId, { history });
+  // Mounted before the panes, so its one subscription to the history runs before theirs: a pane is
+  // never asked to draw a branch the map has just lost.
+  const view = mountBranchFocus(el('assist-mm-crumbs-host'), {
+    history,
+    selection,
+    announce,
+    notify: showToast,
+    rescueFocus: sendKeyboardTo,
+  });
   const settings = await readSettings();
   let layoutMode = settings.mindMap?.layout === 'tree' ? 'tree' : 'map';
   layoutSelect.value = layoutMode;
@@ -662,6 +680,7 @@ async function openEditor(mapId, { fromPage }) {
   editor = {
     mapId,
     history,
+    view,
     selection,
     autosave,
     panes: null,
@@ -674,6 +693,7 @@ async function openEditor(mapId, { fromPage }) {
 
   editor.panes = mountEditorModules({
     history,
+    view,
     selection,
     getLayoutMode: () => layoutMode,
     reducedMotion,
@@ -782,11 +802,17 @@ function sayCount(id, meta) {
  * centre cannot. New child, New sibling and rename act on the primary alone and say nothing special
  * about the rest — the student asked to add one node, not four.
  *
+ * Asked of what is on SCREEN, not of the whole map. Focused on one branch, the top of that branch is
+ * the node these rules fall on — it has no siblings here, and deleting the thing you are looking at
+ * from inside it is not a thing this can do — and each sentence says so in those words rather than
+ * calling it the centre of the map, which it is not.
+ *
  * @returns {Object<string, string>} keyed by button id.
  */
 function toolbarReasons() {
-  const { history, selection } = editor;
-  const map = history.current();
+  const { history, selection, view } = editor;
+  const map = view.history.current();
+  const branch = isBranchView(map);
   const selected = selection.get();
   const nothingChosen = selected ? '' : 'Select a node first.';
   const isRoot = selected === map.rootId;
@@ -795,10 +821,9 @@ function toolbarReasons() {
     'assist-mm-undo': history.canUndo() ? '' : 'Nothing to undo yet.',
     'assist-mm-redo': history.canRedo() ? '' : 'Nothing to redo.',
     'assist-mm-new-child': nothingChosen,
-    'assist-mm-new-sibling':
-      nothingChosen ||
-      (isRoot ? 'The centre of the map has no siblings, so add a child instead.' : ''),
-    'assist-mm-delete': nothingChosen || (nothingToDelete ? CENTRE_NOT_DELETED : ''),
+    'assist-mm-new-sibling': nothingChosen || (isRoot ? noSiblingsSentence(branch) : ''),
+    'assist-mm-delete': nothingChosen || (nothingToDelete ? centreNotDeletedSentence(branch) : ''),
+    'assist-mm-focus': view.reason(),
   };
 }
 
@@ -815,6 +840,8 @@ function refreshToolbar() {
     el(id).setAttribute('aria-disabled', String(reason !== ''));
     el(`${id}-why`).textContent = reason;
   }
+  // The one command here that is a state rather than an act: pressed while a branch is on screen.
+  el('assist-mm-focus').setAttribute('aria-pressed', String(editor.view.isOn()));
 }
 
 /**
@@ -865,7 +892,10 @@ function addNode(asChild) {
  * centre is refused by the toolbar's own reason before this runs.
  */
 function deleteSelected() {
-  const { history, selection } = editor;
+  const { selection, view } = editor;
+  // What is on screen: focused on a branch, its own top node is the one that cannot go, and the
+  // toolbar has already refused with that sentence before this runs.
+  const history = view.history;
   const map = history.current();
   // `effectiveSet` asks the map about every id: the selection starts on the rootId of a map that came
   // off disk or out of a file, so an id is only ever as trustworthy as that file.
@@ -892,7 +922,15 @@ function deleteSelected() {
       { name: 'removeNodes' }
     );
   }
-  announce(deletedNodesSentence({ count: going.length, buried, hadCentre, text }));
+  announce(
+    deletedNodesSentence({
+      count: going.length,
+      buried,
+      hadCentre,
+      text,
+      branch: isBranchView(map),
+    })
+  );
 }
 
 /** Quiet time before the find box counts what the student has typed so far. */
@@ -904,26 +942,35 @@ let findAt = -1;
 let findTimer = null;
 
 /**
- * The nodes whose text contains the find term, in outline order.
+ * The nodes of a map whose text contains the find term, in outline order.
  *
  * Outline order rather than `Object.values` order: "next match" has to mean the next one down the
  * outline the student is looking at, not the next one the map happens to hold in its node table.
  *
+ * @param {Object} map
  * @returns {Array<Object>} the matching nodes; empty when the box is empty.
  */
-function findMatches() {
+function matchesIn(map) {
   const needle = findInput.value.trim().toLowerCase();
   if (needle === '') {
     return [];
   }
   const matches = [];
-  walk(editor.history.current(), node => {
+  walk(map, node => {
     if (node.text.toLowerCase().includes(needle)) {
       matches.push(node);
     }
   });
   return matches;
 }
+
+/**
+ * The matches in what is on screen. Find searches what the student can see: focused on one branch,
+ * it searches that branch, and says so.
+ *
+ * @returns {Array<Object>}
+ */
+const findMatches = () => matchesIn(editor.view.history.current());
 
 /**
  * Say how many nodes the term matches, and nothing else.
@@ -939,16 +986,13 @@ function countMatches() {
   if (term === '') {
     return;
   }
-  const total = findMatches().length;
-  if (total === 0) {
-    announce(`No node matches "${term}"`);
-    return;
-  }
-  announce(
-    `${total} match${total === 1 ? '' : 'es'} for "${term}". Press Enter to go to ${
-      total === 1 ? 'it' : 'the first'
-    }.`
-  );
+  const here = findMatches().length;
+  const branch = editor.view.isOn();
+  // The rest of the map is counted too, but only while part of it is out of sight: a word a student
+  // cannot find in the branch they are working on is usually in the half of the map they hid, and
+  // being told "no match" would be the wrong answer to what they asked.
+  const elsewhere = branch ? matchesIn(editor.history.current()).length - here : 0;
+  announce(findCountSentence({ term, here, elsewhere, branch }));
 }
 
 /**
@@ -961,7 +1005,8 @@ function countMatches() {
  * @param {number} step - +1 for the next match, -1 for the previous one.
  */
 function gotoMatch(step) {
-  const { history, selection } = editor;
+  const { selection, view } = editor;
+  const history = view.history;
   const matches = findMatches();
   if (matches.length === 0) {
     countMatches();
@@ -1003,6 +1048,33 @@ function focusOutlineRow(id) {
     }
   }
   return false;
+}
+
+/**
+ * Put the keyboard somewhere sensible for a node whose control has just been taken away.
+ *
+ * A field the canvas has to remove, or a trail button that goes as the student walks up it, cannot
+ * keep the keyboard: Chrome drops it on `<body>`, which is the top of the page with the student's
+ * place lost. The node's outline row is the nearest thing they can act on; the map region is where
+ * Tab carries on from if that row is not on screen.
+ *
+ * The first of these that will take it. Each can refuse: the node's own outline row when the outline
+ * dock is shut, the toolbar's roving stop before the strip has stated one. The map region is last
+ * because it is never hidden, so the keyboard is never left on `<body>`.
+ *
+ * @param {string} id
+ */
+function sendKeyboardTo(id) {
+  const places = [
+    () => focusOutlineRow(id),
+    () => takeFocus(editorHost.querySelector('[role="toolbar"] [tabindex="0"]')),
+    () => takeFocus(el('assist-mm-main')),
+  ];
+  for (const place of places) {
+    if (place()) {
+      return;
+    }
+  }
 }
 
 // ── Page-wide wiring ────────────────────────────────────────────────────────
@@ -1100,6 +1172,20 @@ function consumesKey(target, key) {
   return key.length === 1 || STEPPER_KEYS.has(key);
 }
 
+/**
+ * Whether a keystroke is the F of Alt+Shift+F.
+ *
+ * Two spellings, because `event.key` is the character the layout produced: on macOS Option+Shift+F
+ * produces 'Ï' and nothing about it says F at all, so the physical key is asked as well. Nothing
+ * else on this page — and nothing in Chrome, Windows or macOS that a page can see — claims an
+ * Alt+Shift letter chord, so a second spelling can only add a way in, never take one from another
+ * command.
+ *
+ * @param {KeyboardEvent} event
+ * @returns {boolean}
+ */
+const isFocusKey = event => event.key.toLowerCase() === 'f' || event.code === 'KeyF';
+
 /** True when a modal is already on screen, and `showModal` would stack a second one over it. */
 const modalIsOpen = () => Boolean(document.querySelector('dialog[open]'));
 
@@ -1142,21 +1228,14 @@ function wirePage() {
     if (control && event.key.toLowerCase() === 'z') {
       event.preventDefault();
       if (editor) {
-        if (event.shiftKey) {
-          editor.history.redo();
-          announce('Redone');
-        } else {
-          editor.history.undo();
-          announce('Undone');
-        }
+        stepHistory(!event.shiftKey);
       }
       return;
     }
     if (control && event.key.toLowerCase() === 'y') {
       event.preventDefault();
       if (editor) {
-        editor.history.redo();
-        announce('Redone');
+        stepHistory(false);
       }
       return;
     }
@@ -1224,6 +1303,24 @@ function wirePage() {
       }
       return;
     }
+    if (event.altKey && event.shiftKey && !control && isFocusKey(event)) {
+      // Alt+Shift+F: show one branch and nothing else. The same guard the dialog keys and Alt+M use
+      // — not in the library, which has no branch; not in a text box, where changing what is on
+      // screen would take the row being typed in out of the document under the student's caret; and
+      // not under a modal, where the map would change behind something they cannot see past.
+      if (!canOpenDialog(event.target)) {
+        return;
+      }
+      event.preventDefault();
+      const reason = editor.view.reason();
+      if (reason) {
+        // A key that does nothing and says nothing cannot be told from a broken one.
+        showToast(reason);
+        return;
+      }
+      editor.view.toggle();
+      return;
+    }
     // Both spellings of Help are guarded by `modalIsOpen` rather than by `canOpenDialog`: a second
     // modal over the first is the fault being fixed, but the library has no map open and `?` has to
     // keep working there (SC 3.2.6 is about help being in the same place wherever it appears). Help
@@ -1241,19 +1338,71 @@ function wirePage() {
   });
 }
 
+/**
+ * Escape: the whole map back, when nothing nearer the student wanted the key.
+ *
+ * Its own listener, and bound from `wireEditor` rather than from `wirePage`, because that is what
+ * puts it LAST. A `document` listener runs in the order it was added, and the panes add theirs as
+ * they mount — so this one arrives after the canvas's "abandon this drag" and sees that it took the
+ * key. Everything else nearer the student claims it the same way: an inline editor stops the
+ * keystroke at its own input, a modal closes itself (and `canOpenDialog` keeps this away while one
+ * is up), the dock goes back to Details, and an outline row drops a set and then leaves the focused
+ * branch — each by preventing the default. What arrives here unclaimed is a student on the canvas,
+ * the toolbar or the trail asking for their whole map back.
+ */
+function wireEscape() {
+  document.addEventListener('keydown', event => {
+    if (
+      event.key !== 'Escape' ||
+      event.defaultPrevented ||
+      !canOpenDialog(event.target) ||
+      !editor.view.isOn()
+    ) {
+      return;
+    }
+    event.preventDefault();
+    editor.view.leave();
+  });
+}
+
+/**
+ * Undo or redo, and say which — including when what changed is out of sight.
+ *
+ * A student focused on one branch who presses Ctrl+Z and sees nothing happen has to be told that
+ * something really did change, or they press it again and take back a second thing they cannot see.
+ * The view is what knows: a step that left the branch on screen exactly as it was hands back the
+ * very same view object, because that is how the derivation is memoised.
+ *
+ * @param {boolean} undone - true to undo, false to redo.
+ */
+function stepHistory(undone) {
+  const shown = editor.view.history.current();
+  const wasFocused = editor.view.isOn();
+  const could = undone ? editor.history.canUndo() : editor.history.canRedo();
+  if (undone) {
+    editor.history.undo();
+  } else {
+    editor.history.redo();
+  }
+  if (wasFocused && !editor.view.isOn()) {
+    // The step took the branch itself away, and the view has already said so — on screen and aloud.
+    return;
+  }
+  if (could && editor.view.isOn() && editor.view.history.current() === shown) {
+    showToast(outsideBranchSentence(undone));
+    return;
+  }
+  announce(undone ? 'Undone' : 'Redone');
+}
+
 /** The editor's own keys, bound once a map is open. */
 function wireEditor() {
-  wireToolbarCommand('assist-mm-undo', 'Undo', () => {
-    editor.history.undo();
-    announce('Undone');
-  });
-  wireToolbarCommand('assist-mm-redo', 'Redo', () => {
-    editor.history.redo();
-    announce('Redone');
-  });
+  wireToolbarCommand('assist-mm-undo', 'Undo', () => stepHistory(true));
+  wireToolbarCommand('assist-mm-redo', 'Redo', () => stepHistory(false));
   wireToolbarCommand('assist-mm-new-child', 'New child', () => addNode(true));
   wireToolbarCommand('assist-mm-new-sibling', 'New sibling', () => addNode(false));
   wireToolbarCommand('assist-mm-delete', 'Delete node', deleteSelected);
+  wireToolbarCommand('assist-mm-focus', 'Focus on this branch', () => editor.view.toggle());
   attachAccessibleHandler(reloadButton, 'Reload map', () => location.reload());
 
   findInput.addEventListener('input', () => {
@@ -1293,6 +1442,15 @@ function wireEditor() {
     announce('This map was changed in another tab. Loading the newer version.');
     location.reload();
   });
+
+  // Entering or leaving a branch is a different picture of a different size, and no change to the
+  // map has told the canvas about it. Centred and fitted both ways, so the branch arrives whole.
+  editor.view.subscribe(() => {
+    refreshToolbar();
+    editor.panes.canvas.fitToView();
+  });
+
+  wireEscape();
 
   editor.dock = wireDock();
   editor.separator = wireSeparator();
@@ -1710,6 +1868,7 @@ function teardownEditor() {
   const panes = editor ? Object.values(editor.panes || {}) : [];
   const handles = [
     ...panes,
+    editor?.view,
     editor?.autosave,
     editor?.dock,
     editor?.separator,

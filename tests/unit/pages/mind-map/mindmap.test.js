@@ -1279,7 +1279,7 @@ describe('the find box', () => {
     typeInto(el('assist-mm-find'), 'zzz');
     jest.advanceTimersByTime(300);
 
-    expect(spoken).toEqual(['No node matches "zzz"']);
+    expect(spoken).toEqual(['No node matches "zzz".']);
   });
 
   it('moves to the next match on Enter, in outline order, and round the loop', async () => {
@@ -2384,5 +2384,342 @@ describe('Help and a dialog that is already open', () => {
     jest.advanceTimersByTime(200);
 
     expect(spoken).toEqual(["1 node selected: '(untitled)'."]);
+  });
+});
+
+describe('focus mode', () => {
+  /** The `mountBranchFocus` handle, reached the way the Details panel is given it. */
+  const branchFocus = () => mockRegistry.options('inspector').branchFocus;
+
+  /** The map each pane is drawing from. */
+  const drawnBy = name => mockRegistry.options(name).history.current();
+
+  /** The whole map, as the Details panel and the File menu are given it. */
+  const wholeMap = () => mockRegistry.options('inspector').history.current();
+
+  const crumbs = () =>
+    [...document.querySelectorAll('.assist-mm-crumb')].map(control => control.textContent);
+
+  /**
+   * Open a map and focus on its one branch, the way a student does: select it, press the key.
+   *
+   * @returns {Promise<void>}
+   */
+  async function focusOnArg() {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    mockRegistry.options('outline').selection.set('arg', { source: 'outline' });
+    key(document.body, { key: 'F', code: 'KeyF', altKey: true, shiftKey: true });
+  }
+
+  it('gives the drawing panes the branch and the writing panes the whole map', async () => {
+    await focusOnArg();
+
+    for (const pane of ['outline', 'canvas', 'ai', 'read', 'study']) {
+      expect(drawnBy(pane).rootId).toBe('arg');
+    }
+    // The Details panel edits the node and offers the WHOLE map as somewhere to move it to, and an
+    // export is of the whole map whatever is on screen.
+    for (const pane of ['inspector', 'file']) {
+      expect(drawnBy(pane).rootId).toBe(ROOT_ID);
+    }
+  });
+
+  it('shows only the branch, and the whole map again on the way out', async () => {
+    await focusOnArg();
+
+    expect(Object.keys(drawnBy('outline').nodes).sort()).toEqual(['arg', 'counter', 'ev']);
+
+    key(document.body, { key: 'F', code: 'KeyF', altKey: true, shiftKey: true });
+
+    expect(drawnBy('outline').rootId).toBe(ROOT_ID);
+    expect(Object.keys(drawnBy('outline').nodes)).toHaveLength(5);
+  });
+
+  it('answers the key on a layout where Alt+Shift+F types another character', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    mockRegistry.options('outline').selection.set('arg', { source: 'outline' });
+
+    // macOS: Option+Shift+F produces a character, and nothing about `event.key` says F at all.
+    key(document.body, { key: 'Ï', code: 'KeyF', altKey: true, shiftKey: true });
+
+    expect(branchFocus().isOn()).toBe(true);
+  });
+
+  it('says what it did, and how to get back, on screen and aloud', async () => {
+    await focusOnArg();
+
+    expect(el('assist-mm-toast').textContent).toBe(
+      "Focused on 'Argument': 3 nodes. Press Escape to see the whole map."
+    );
+    expect(spoken).toContain("Focused on 'Argument': 3 nodes. Press Escape to see the whole map.");
+  });
+
+  it('refuses the centre in words and does not enter', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    spoken.length = 0;
+
+    key(document.body, { key: 'F', code: 'KeyF', altKey: true, shiftKey: true });
+
+    expect(branchFocus().isOn()).toBe(false);
+    expect(el('assist-mm-toast').textContent).toBe(
+      'Focusing the centre would show the whole map, which is what you are looking at.'
+    );
+  });
+
+  it('leaves the key to a text box, and to a dialog already on screen', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    mockRegistry.options('outline').selection.set('arg', { source: 'outline' });
+
+    const typed = pressAndRead(el('assist-mm-find'), {
+      key: 'F',
+      code: 'KeyF',
+      altKey: true,
+      shiftKey: true,
+    });
+
+    expect(typed.defaultPrevented).toBe(false);
+    expect(branchFocus().isOn()).toBe(false);
+
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('open', '');
+    document.body.appendChild(dialog);
+    const underModal = pressAndRead(document.body, {
+      key: 'F',
+      code: 'KeyF',
+      altKey: true,
+      shiftKey: true,
+    });
+
+    expect(underModal.defaultPrevented).toBe(false);
+    expect(branchFocus().isOn()).toBe(false);
+    dialog.remove();
+  });
+
+  describe('the toolbar button', () => {
+    it('is pressed while a branch is on screen, and says why it cannot act', async () => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+      const button = el('assist-mm-focus');
+
+      // The visible word is short, as every button on this strip is; the NAME says what it does —
+      // the glyph is `aria-hidden`, so it is not part of it.
+      const named = [...button.childNodes]
+        .filter(child => child.nodeType !== 1 || child.getAttribute('aria-hidden') !== 'true')
+        .map(child => child.textContent)
+        .join('')
+        .replace(/\s+/g, ' ')
+        .trim();
+      expect(named).toBe('Focus on this branch');
+      // The centre is what a fresh map selects, so the reason is there to be read.
+      expect(button.getAttribute('aria-pressed')).toBe('false');
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(button.hasAttribute('disabled')).toBe(false);
+      expect(el('assist-mm-focus-why').textContent).toBe(
+        'Focusing the centre would show the whole map, which is what you are looking at.'
+      );
+
+      activate(button);
+      expect(branchFocus().isOn()).toBe(false);
+      expect(el('assist-mm-toast').textContent).toBe(
+        'Focusing the centre would show the whole map, which is what you are looking at.'
+      );
+
+      mockRegistry.options('outline').selection.set('arg', { source: 'outline' });
+      expect(button.getAttribute('aria-disabled')).toBe('false');
+      expect(el('assist-mm-focus-why').textContent).toBe('');
+
+      activate(button);
+      expect(branchFocus().isOn()).toBe(true);
+      expect(button.getAttribute('aria-pressed')).toBe('true');
+
+      activate(button);
+      expect(branchFocus().isOn()).toBe(false);
+      expect(button.getAttribute('aria-pressed')).toBe('false');
+    });
+
+    it('leaves the toolbar with one tab stop', async () => {
+      await focusOnArg();
+      const toolbar = document.querySelector('[role="toolbar"]');
+
+      const stops = [...toolbar.querySelectorAll('button, select')].filter(
+        control => control.tabIndex === 0
+      );
+
+      expect(stops).toHaveLength(1);
+    });
+  });
+
+  it('fits the picture again on the way in and on the way out', async () => {
+    await focusOnArg();
+
+    expect(mockRegistry.handles.canvas.fitToView).toHaveBeenCalledTimes(1);
+
+    branchFocus().leave();
+
+    expect(mockRegistry.handles.canvas.fitToView).toHaveBeenCalledTimes(2);
+  });
+
+  describe('the breadcrumb', () => {
+    it('walks back to the centre, the step the student is on not a button', async () => {
+      await focusOnArg();
+      const nav = document.querySelector('nav[aria-label="Focused branch"]');
+
+      expect(nav.hidden).toBe(false);
+      expect(crumbs()).toEqual(['Essay plan', 'Argument']);
+      expect(nav.querySelector('[aria-current="location"]').textContent).toBe('Argument');
+      expect(nav.querySelectorAll('button')).toHaveLength(1);
+    });
+
+    it('is away while the whole map is on screen', async () => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+
+      expect(document.querySelector('nav[aria-label="Focused branch"]').hidden).toBe(true);
+    });
+  });
+
+  describe('Escape', () => {
+    it('brings the whole map back when nothing nearer has claimed it', async () => {
+      await focusOnArg();
+
+      const event = pressAndRead(document.body, { key: 'Escape' });
+
+      expect(event.defaultPrevented).toBe(true);
+      expect(branchFocus().isOn()).toBe(false);
+      expect(spoken).toContain('Showing the whole map.');
+    });
+
+    it('does nothing when something nearer the student has already claimed it', async () => {
+      await focusOnArg();
+      // What an outline row that dropped a set, or a dock going back to Details, leaves behind.
+      const claimed = new window.KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      claimed.preventDefault();
+      document.body.dispatchEvent(claimed);
+
+      expect(branchFocus().isOn()).toBe(true);
+    });
+
+    it('is the step the outline takes before leaving the pane', async () => {
+      await focusOnArg();
+
+      expect(mockRegistry.options('outline').onEscape()).toBe(true);
+      expect(branchFocus().isOn()).toBe(false);
+      // Nothing to unwind now, so the outline may leave itself.
+      expect(mockRegistry.options('outline').onEscape()).toBe(false);
+    });
+  });
+
+  describe('the find box', () => {
+    it('counts the branch, and says how many are outside it', async () => {
+      await focusOnArg();
+      spoken.length = 0;
+
+      typeInto(el('assist-mm-find'), 'e');
+      jest.advanceTimersByTime(300);
+
+      // 'Argument', 'Evidence' and 'Counterpoint' are in the branch; 'Essay plan' and 'Sources'
+      // are the two that are not.
+      expect(spoken).toEqual([
+        '3 matches for "e" in this branch. Press Enter to go to the first. 2 more are outside it: ' +
+          'press Escape to see the whole map.',
+      ]);
+    });
+
+    it('offers the rest of the map when the branch holds no match', async () => {
+      await focusOnArg();
+      spoken.length = 0;
+
+      typeInto(el('assist-mm-find'), 'sources');
+      jest.advanceTimersByTime(300);
+
+      expect(spoken).toEqual([
+        'No node in this branch matches "sources". 1 more is outside it: press Escape to see the ' +
+          'whole map.',
+      ]);
+    });
+  });
+
+  describe('a change outside the branch', () => {
+    it('says so, rather than leaving Ctrl+Z looking broken', async () => {
+      await focusOnArg();
+      editorHistory().apply('setText', { id: 'src', text: 'Reading list' });
+      spoken.length = 0;
+
+      key(document.body, { key: 'z', ctrlKey: true });
+
+      expect(el('assist-mm-toast').textContent).toBe('Undone: a change outside this branch.');
+      expect(spoken).toContain('Undone: a change outside this branch.');
+      // The map really did change back — which is the whole reason the sentence has to be said.
+      expect(wholeMap().nodes.src.text).toBe('Sources');
+    });
+
+    it('says only "Undone" when the change was in the branch', async () => {
+      await focusOnArg();
+      editorHistory().apply('setText', { id: 'ev', text: 'The evidence' });
+      spoken.length = 0;
+
+      key(document.body, { key: 'z', ctrlKey: true });
+
+      expect(spoken).toEqual(['Undone']);
+    });
+
+    it('says the branch has gone when an undo takes it away', async () => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+      const history = editorHistory();
+      history.apply('addChild', { parentId: ROOT_ID, node: { id: 'third', text: 'Third' } });
+      mockRegistry.options('outline').selection.set('third', { source: 'outline' });
+      key(document.body, { key: 'F', code: 'KeyF', altKey: true, shiftKey: true });
+      spoken.length = 0;
+
+      key(document.body, { key: 'z', ctrlKey: true });
+
+      expect(branchFocus().isOn()).toBe(false);
+      expect(el('assist-mm-toast').textContent).toBe(
+        "'Third' is no longer here, so this is the whole map again."
+      );
+      // Not said twice: "Undone" over the top of it would bury the half that matters.
+      expect(spoken).toEqual(["'Third' is no longer here, so this is the whole map again."]);
+    });
+  });
+
+  describe('what the toolbar refuses inside a branch', () => {
+    it('will not delete the top of the branch, and says so in those words', async () => {
+      await focusOnArg();
+
+      expect(el('assist-mm-delete-why').textContent).toBe(
+        'The top of this branch cannot be deleted from inside it. Press Escape to see the whole map.'
+      );
+      activate(el('assist-mm-delete'));
+      expect(editorHistory().current().nodes.arg).toBeDefined();
+    });
+
+    it('will not add a sibling beside it either, and says to add a child instead', async () => {
+      await focusOnArg();
+
+      expect(el('assist-mm-new-sibling-why').textContent).toBe(
+        'The top of this branch has no siblings here, so add a child instead.'
+      );
+    });
+
+    it('deletes a node inside the branch as it always did', async () => {
+      await focusOnArg();
+      mockRegistry.options('outline').selection.set('ev', { source: 'outline' });
+      spoken.length = 0;
+
+      activate(el('assist-mm-delete'));
+
+      expect(editorHistory().current().nodes.ev).toBeUndefined();
+      expect(spoken).toContain("Deleted 'Evidence'. Press Ctrl+Z to undo");
+    });
+  });
+
+  it('is taken down with the rest of the page', async () => {
+    await focusOnArg();
+
+    window.dispatchEvent(new window.Event('pagehide'));
+
+    expect(document.querySelector('nav[aria-label="Focused branch"]')).toBeNull();
   });
 });

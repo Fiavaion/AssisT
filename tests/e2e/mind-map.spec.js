@@ -1647,4 +1647,301 @@ test.describe('Mind map more than one node at a time', () => {
     expect(errors).toEqual([]);
     await page.close();
   });
+
+  // ── One branch at a time ──────────────────────────────────────────────────
+  //
+  // Focus mode is a VIEW: the outline and the picture show one branch, and nothing about the map
+  // changes. Only a real Chrome can show that the two panes agree about what is on screen, that the
+  // trail is reachable, and that the strip carrying it does not land on top of anything.
+
+  const crumbs = page =>
+    page.locator('nav[aria-label="Focused branch"] .assist-mm-crumb').evaluateAll(list =>
+      list.map(control => ({
+        text: control.textContent,
+        tag: control.tagName,
+        current: control.getAttribute('aria-current'),
+      }))
+    );
+
+  /**
+   * "Map > Body > [Argument 1, Argument 2], Sources", built from the keyboard alone.
+   *
+   * @param {import('@playwright/test').Page} page
+   * @returns {Promise<string[]>} the node ids in outline order.
+   */
+  async function buildEssay(page) {
+    await buildBranches(page, ['Body', 'Argument 1', 'Argument 2', 'Sources']);
+    const items = page.locator('[role="tree"] [role="treeitem"]');
+    for (const steps of [2, 3]) {
+      await items.first().focus();
+      await page.keyboard.press('Home');
+      for (let step = 0; step < steps; step += 1) {
+        await page.keyboard.press('ArrowDown');
+      }
+      await page.keyboard.press('Tab');
+    }
+    await expect.poll(() => levels(page)).toEqual([1, 2, 3, 3, 2]);
+    return items.evaluateAll(list => list.map(item => item.dataset.id));
+  }
+
+  /**
+   * Put the keyboard on a row by its text.
+   *
+   * @param {import('@playwright/test').Page} page
+   * @param {string} text
+   */
+  async function focusRow(page, text) {
+    // Rows nest, so "the first tree item that contains this text" is the centre. Find the row whose
+    // OWN text it is, and press it: a press selects, which a bare focus() does not.
+    await page.getByTestId('outline-row-text').getByText(text, { exact: true }).first().click();
+    // A press on the row that is already selected starts a rename; this helper only wants the row.
+    if (await page.getByTestId('outline-row-edit').isVisible()) {
+      await page.keyboard.press('Escape');
+    }
+    const row = page.locator('[role="treeitem"][tabindex="0"]');
+    await expect(row.getByTestId('outline-row-text').first()).toHaveText(text);
+    await row.focus();
+  }
+
+  test('one branch fills both panes, entered by the key and by the button', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Focused essay');
+    const ids = await buildEssay(page);
+
+    await focusRow(page, 'Body');
+    await page.keyboard.press('Alt+Shift+F');
+
+    // The outline: the branch alone, with the levels rebased so nothing reads "level 3" at the top.
+    await expect.poll(() => outlineText(page)).toEqual(['Body', 'Argument 1', 'Argument 2']);
+    await expect.poll(() => levels(page)).toEqual([1, 2, 2]);
+    expect(await outlineOf(page)).toMatchObject([
+      { text: 'Body', level: 1, position: 1, setSize: 1 },
+      { text: 'Argument 1', level: 2, position: 1, setSize: 2 },
+      { text: 'Argument 2', level: 2, position: 2, setSize: 2 },
+    ]);
+
+    // The picture: the same three nodes and nothing else.
+    await expect(page.locator('g.mm-node')).toHaveCount(3);
+    await expect(nodeGroup(page, ids[0])).toHaveCount(0);
+    await expect(nodeGroup(page, ids[1])).toHaveClass(/mm-node--root/);
+
+    // The trail: every ancestor a button, the branch itself not one.
+    expect(await crumbs(page)).toEqual([
+      { text: 'Focused essay', tag: 'BUTTON', current: null },
+      { text: 'Body', tag: 'SPAN', current: 'location' },
+    ]);
+    await expect(page.locator('#assist-mm-focus')).toHaveAttribute('aria-pressed', 'true');
+    await expectOneTabStop(page);
+
+    // And the toolbar button is the same command: pressed again, the whole map is back.
+    await page.locator('#assist-mm-focus').click();
+    await expect.poll(() => outlineText(page)).toHaveLength(5);
+    await expect(page.locator('#assist-mm-focus')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('nav[aria-label="Focused branch"]')).toBeHidden();
+
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('an edit made inside a branch is an edit to the whole map', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Edit inside');
+    await buildEssay(page);
+
+    await focusRow(page, 'Body');
+    await page.keyboard.press('Alt+Shift+F');
+    await focusRow(page, 'Argument 2');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('outline-row-edit')).toBeFocused();
+    await page.keyboard.type('Argument 3');
+    await page.keyboard.press('Control+Enter');
+
+    await page.keyboard.press('Escape');
+
+    await expect
+      .poll(() => outlineText(page))
+      .toEqual(['Edit inside', 'Body', 'Argument 1', 'Argument 2', 'Argument 3', 'Sources']);
+    await expect(page.locator('#assist-mm-live')).toContainText('Showing the whole map.');
+    // It survives the trip to the database, which is what makes it an edit rather than a view.
+    await page.reload();
+    await expect
+      .poll(() => outlineText(page))
+      .toEqual(['Edit inside', 'Body', 'Argument 1', 'Argument 2', 'Argument 3', 'Sources']);
+    // View state is per tab and is not stored: a reload comes back to the whole map.
+    await expect(page.locator('nav[aria-label="Focused branch"]')).toBeHidden();
+
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('Escape drops the set, then the branch, then leaves the outline', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Escape order');
+    await buildEssay(page);
+
+    await focusRow(page, 'Body');
+    await page.keyboard.press('Alt+Shift+F');
+    await focusRow(page, 'Argument 1');
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect.poll(() => selectedText(page)).toEqual(['Argument 1', 'Argument 2']);
+
+    await page.keyboard.press('Escape');
+    await expect.poll(() => selectedText(page)).toHaveLength(1);
+    await expect.poll(() => outlineText(page)).toHaveLength(3);
+
+    await page.keyboard.press('Escape');
+    await expect.poll(() => outlineText(page)).toHaveLength(5);
+    await expect(page.locator('[role="tree"]')).toContainText('Sources');
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#assist-mm-outline-hint')).toBeFocused();
+
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('an undo the student cannot see says what it did', async ({ context, extensionId }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Invisible undo');
+    await buildEssay(page);
+
+    // A change outside the branch, made before narrowing the view to the branch.
+    await focusRow(page, 'Sources');
+    await page.keyboard.press('F2');
+    await page.keyboard.type(' and reading');
+    await page.keyboard.press('Control+Enter');
+
+    await focusRow(page, 'Body');
+    await page.keyboard.press('Alt+Shift+F');
+    await expect.poll(() => outlineText(page)).toEqual(['Body', 'Argument 1', 'Argument 2']);
+
+    await page.locator('#assist-mm-canvas-host').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('Control+z');
+
+    await expect(page.locator('#assist-mm-toast')).toContainText(
+      'Undone: a change outside this branch.'
+    );
+    await expect(page.locator('#assist-mm-live')).toContainText(
+      'Undone: a change outside this branch.'
+    );
+    // Still the branch, unchanged.
+    await expect.poll(() => outlineText(page)).toEqual(['Body', 'Argument 1', 'Argument 2']);
+    // And the change really was taken back.
+    await page.keyboard.press('Escape');
+    await expect.poll(() => outlineText(page)).toContain('Sources');
+
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('an undo that takes the branch away brings the whole map back, in words', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Branch undone');
+    await buildEssay(page);
+
+    // A branch made and then focused on, so one Ctrl+Z is enough to take it away again.
+    await focusRow(page, 'Sources');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Extra');
+    await page.keyboard.press('Control+Enter');
+    await focusRow(page, 'Extra');
+    await page.keyboard.press('Alt+Shift+F');
+    await expect.poll(() => outlineText(page)).toEqual(['Extra']);
+
+    await page.keyboard.press('Control+z');
+
+    await expect(page.locator('#assist-mm-toast')).toContainText(
+      "'Extra' is no longer here, so this is the whole map again."
+    );
+    await expect(page.locator('nav[aria-label="Focused branch"]')).toBeHidden();
+    await expect.poll(() => outlineText(page)).toHaveLength(5);
+    await expectOneTabStop(page);
+
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('the whole round trip is possible from the keyboard alone', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Keyboard branch');
+    await buildEssay(page);
+
+    await focusRow(page, 'Argument 1');
+    await page.keyboard.press('Alt+Shift+F');
+    await expect.poll(() => outlineText(page)).toEqual(['Argument 1']);
+
+    // Into the toolbar: one tab stop for the whole strip, and Focus is reachable with the arrows.
+    const toolbar = page.locator('[role="toolbar"]');
+    await expect
+      .poll(() =>
+        toolbar
+          .locator('button, select')
+          .evaluateAll(list => list.filter(control => control.tabIndex === 0).length)
+      )
+      .toBe(1);
+    await page.locator('[role="toolbar"] [tabindex="0"]').focus();
+    for (let step = 0; step < 12; step += 1) {
+      if (
+        await page.locator('#assist-mm-focus').evaluate(node => node === document.activeElement)
+      ) {
+        break;
+      }
+      await page.keyboard.press('ArrowRight');
+    }
+    await expect(page.locator('#assist-mm-focus')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => outlineText(page)).toHaveLength(5);
+
+    // And the trail, reached by Tab from the map region rather than by pointing at it.
+    await focusRow(page, 'Body');
+    await page.keyboard.press('Alt+Shift+F');
+    const crumb = page.locator('nav[aria-label="Focused branch"] button').first();
+    await crumb.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => outlineText(page)).toHaveLength(5);
+    await expect(page.locator('nav[aria-label="Focused branch"]')).toBeHidden();
+
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('the trail sits clear of the toolbar and the zoom cluster on a phone', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Narrow trail');
+    await buildEssay(page);
+    await page.setViewportSize({ width: 380, height: 700 });
+
+    await focusRow(page, 'Argument 2');
+    await page.keyboard.press('Alt+Shift+F');
+    const nav = page.locator('nav[aria-label="Focused branch"]');
+    await expect(nav).toBeVisible();
+
+    const trail = await nav.boundingBox();
+    const toolbar = await page.locator('[role="toolbar"]').boundingBox();
+    const zoom = await page.locator('.mm-canvas__zoom').boundingBox();
+
+    // Its own row: it starts where the toolbar ends.
+    expect(trail.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height - 1);
+    // And the zoom cluster is below it, not under it.
+    expect(zoom.y).toBeGreaterThanOrEqual(trail.y + trail.height - 1);
+    // Nothing runs off the side of a page that does not scroll sideways.
+    expect(trail.x + trail.width).toBeLessThanOrEqual(380);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    ).toBe(true);
+
+    expect(errors).toEqual([]);
+    await page.close();
+  });
 });

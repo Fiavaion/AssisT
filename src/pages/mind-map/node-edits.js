@@ -25,14 +25,50 @@ const nodeWord = count => (count === 1 ? '1 node' : `${count} nodes`);
 /** "1 child" / "2 children", as the outline says it. */
 const childWord = count => (count === 1 ? '1 child' : `${count} children`);
 
-/** What a set that held the centre is told about it: the centre is never deleted and never moves. */
-export const CENTRE_STAYS = 'The centre stays where it is.';
+/**
+ * The map's own top node cannot be deleted or moved, and every refusal has to name the thing the
+ * student is actually looking at.
+ *
+ * Focus mode (slice E2) shows one branch as a map of its own, and inside it the top of that branch
+ * is the node these rules fall on. Told "the centre of the map cannot be deleted" about a node they
+ * can see is not the centre, a student has been told something false and given nothing to do about
+ * it — so each of these takes whether the map in hand is a branch (`isBranchView`) and says the way
+ * out. The whole-map wording is unchanged.
+ */
 
-/** What every delete says when the centre is the whole of what was asked for. */
-export const CENTRE_NOT_DELETED = 'The centre of the map cannot be deleted.';
+/** What a set that held the top node is told about it: it is never deleted and never moves. */
+export const centreStaysSentence = (branch = false) =>
+  branch ? 'The top of this branch stays where it is.' : 'The centre stays where it is.';
 
-/** What every move says when the centre is the whole of what was asked for. */
-export const CENTRE_NOT_MOVED = 'The centre of the map cannot be moved.';
+/** What every delete says when the top node is the whole of what was asked for. */
+export const centreNotDeletedSentence = (branch = false) =>
+  branch
+    ? 'The top of this branch cannot be deleted from inside it. Press Escape to see the whole map.'
+    : 'The centre of the map cannot be deleted.';
+
+/** What every move says when the top node is the whole of what was asked for. */
+export const centreNotMovedSentence = (branch = false) =>
+  branch
+    ? 'The top of this branch cannot be moved from inside it. Press Escape to see the whole map.'
+    : 'The centre of the map cannot be moved.';
+
+/** What the toolbar says when a new sibling is asked for beside a map's own top node. */
+export const noSiblingsSentence = (branch = false) =>
+  branch
+    ? 'The top of this branch has no siblings here, so add a child instead.'
+    : 'The centre of the map has no siblings, so add a child instead.';
+
+/**
+ * What Ctrl+A says when it has taken everything on screen.
+ *
+ * "The whole outline" is only true of the whole map; in focus mode what it took is the branch.
+ *
+ * @param {number} count
+ * @param {boolean} [branch]
+ * @returns {string}
+ */
+export const selectedEverythingSentence = (count, branch = false) =>
+  `${nodeWord(count)} selected: the whole ${branch ? 'branch' : 'outline'}.`;
 
 /**
  * A node as a sentence can name it.
@@ -385,12 +421,14 @@ const ACT_WORDS = Object.freeze({
  * @param {'indent'|'outdent'|'up'|'down'} args.act
  * @param {number} args.moved
  * @param {number} args.stayed
- * @param {boolean} [args.hadCentre] - true when the centre was in the selection.
+ * @param {boolean} [args.hadCentre] - true when the top node was in the selection.
+ * @param {boolean} [args.branch] - true when the map in hand is one branch of a larger one, so the
+ *   node that stayed is the top of that branch rather than the centre of the map.
  * @returns {string}
  */
-export function reorderedSetSentence({ act, moved, stayed, hadCentre = false }) {
+export function reorderedSetSentence({ act, moved, stayed, hadCentre = false, branch = false }) {
   const words = ACT_WORDS[act];
-  const centre = hadCentre ? ` ${CENTRE_STAYS}` : '';
+  const centre = hadCentre ? ` ${centreStaysSentence(branch)}` : '';
   if (moved === 0) {
     return `Nothing moved: ${words.why(stayed === 1)}.${centre}`;
   }
@@ -411,14 +449,15 @@ export function reorderedSetSentence({ act, moved, stayed, hadCentre = false }) 
  * @param {Object} args
  * @param {number} args.count - nodes the student had selected and that went.
  * @param {number} args.buried - nodes that went with them because they were inside them.
- * @param {boolean} args.hadCentre - true when the centre was in the selection and stayed.
+ * @param {boolean} args.hadCentre - true when the top node was in the selection and stayed.
  * @param {string|null} [args.text] - the node's name, when exactly one went.
+ * @param {boolean} [args.branch] - true when the map in hand is one branch of a larger one.
  * @returns {string}
  */
-export function deletedNodesSentence({ count, buried, hadCentre, text = null }) {
+export function deletedNodesSentence({ count, buried, hadCentre, text = null, branch = false }) {
   const subject = count === 1 && text !== null ? `'${nameOf(text)}'` : nodeWord(count);
   const withChildren = buried > 0 ? ` and ${childWord(buried)}` : '';
-  const centre = hadCentre ? ` ${CENTRE_STAYS}` : '';
+  const centre = hadCentre ? ` ${centreStaysSentence(branch)}` : '';
   return `Deleted ${subject}${withChildren}.${centre} Press Ctrl+Z to undo`;
 }
 

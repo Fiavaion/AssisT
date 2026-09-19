@@ -30,15 +30,16 @@
  */
 
 import { attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { isBranchView } from '../../features/mindMap/core/branch-view.js';
 import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
 import { colourResolver } from '../../features/mindMap/core/palette.js';
 import { pathTo, subtreeIds, visibleOrder } from '../../features/mindMap/core/map-ops.js';
 
 import {
-  CENTRE_NOT_DELETED,
-  CENTRE_NOT_MOVED,
   NEW_NODE_DISCARDED,
   blockMoveSteps,
+  centreNotDeletedSentence,
+  centreNotMovedSentence,
   droppedSetSentence,
   collapsedSetSentence,
   deletedNodesSentence,
@@ -49,6 +50,7 @@ import {
   markedDoneSetSentence,
   nameOf,
   reorderedSetSentence,
+  selectedEverythingSentence,
 } from './node-edits.js';
 
 /** @param {number} count @returns {string} "1 child" / "2 children" */
@@ -63,9 +65,17 @@ const childWord = count => (count === 1 ? '1 child' : `${count} children`);
  * @param {Object} options.selection - the shared selection store.
  * @param {(text: string) => void} options.announce - writes into the page's live region.
  * @param {() => string} [options.newId] - id source for new nodes; core never calls crypto.
+ * @param {() => boolean} [options.onEscape] - the step before leaving the pane. Escape drops a set
+ *   first, then asks this, and only then parks focus on the hint after the tree. Whatever the page
+ *   has narrowed the student's view down to is what unwinds here — a branch they are focused on
+ *   (slice E2) — and the pane neither knows nor needs to know what that is: it returns true when it
+ *   did something, and the outline is left alone.
  * @returns {{ destroy: () => void }}
  */
-export function mountOutlinePane(host, { history, selection, announce, newId } = {}) {
+export function mountOutlinePane(
+  host,
+  { history, selection, announce, newId, onEscape = () => false } = {}
+) {
   const doc = host.ownerDocument;
   const makeId = newId || (() => crypto.randomUUID());
 
@@ -783,7 +793,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
 
     if (siblings === null || alreadySiblings) {
       selection.selectAll(order, { source: 'outline', said: true });
-      announce(`${order.length} nodes selected: the whole outline.`);
+      announce(selectedEverythingSentence(order.length, isBranchView(map)));
     } else {
       selection.selectAll(siblings, { source: 'outline', said: true });
       announce(
@@ -898,7 +908,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
   function removeCurrent(id) {
     const map = history.current();
     if (id === map.rootId) {
-      announce(CENTRE_NOT_DELETED);
+      announce(centreNotDeletedSentence(isBranchView(map)));
       return;
     }
     const node = map.nodes[id];
@@ -932,7 +942,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       ids.filter(id => id !== map.rootId)
     );
     if (going.length === 0) {
-      announce(CENTRE_NOT_DELETED);
+      announce(centreNotDeletedSentence(isBranchView(map)));
       return;
     }
 
@@ -961,6 +971,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
         buried,
         hadCentre,
         text: going.length === 1 ? map.nodes[going[0]].text : null,
+        branch: isBranchView(map),
       })
     );
   }
@@ -980,14 +991,17 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     const hadCentre = ids.includes(before.rootId);
     const { steps, moved, stayed } = blockMoveSteps(before, { ids, act });
     if (moved === 0 && stayed === 0) {
-      // Nothing but the centre was selected, which is the one thing that never moves.
-      announce(CENTRE_NOT_MOVED);
+      // Nothing but the top node was selected, which is the one thing that never moves.
+      announce(centreNotMovedSentence(isBranchView(before)));
       return;
     }
     if (steps.length > 0) {
       history.applyBatch(steps, { name: act });
     }
-    announce(reorderedSetSentence({ act, moved, stayed, hadCentre }));
+    if (leftTheMap(ids)) {
+      return;
+    }
+    announce(reorderedSetSentence({ act, moved, stayed, hadCentre, branch: isBranchView(before) }));
   }
 
   /**
@@ -1042,11 +1056,24 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     announce(collapsedSetSentence(collapse, { changed: steps.length, childless }));
   }
 
+  /**
+   * Whether a move has taken a node out of the map this pane is drawing.
+   *
+   * A node CAN leave without leaving the student's map: the page may have narrowed the view to one
+   * branch (slice E2), and an outdent at the top of that branch is a real edit that puts the node
+   * outside it. This pane must not then name the parent it landed under — it cannot see it — and
+   * whatever narrowed the view is the one thing that can say where the node went, so it says it.
+   *
+   * @param {string[]} ids - the nodes that were asked to move.
+   * @returns {boolean}
+   */
+  const leftTheMap = ids => ids.some(id => !hasNode(history.current(), id));
+
   /** @param {string} id @param {boolean} outwards */
   function reparent(id, outwards) {
     const before = history.current();
     if (id === before.rootId) {
-      announce(CENTRE_NOT_MOVED);
+      announce(centreNotMovedSentence(isBranchView(before)));
       return;
     }
     const node = before.nodes[id];
@@ -1064,6 +1091,9 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     // A move made while the node is being written is part of that edit, so it carries its mark:
     // Enter, Tab, change your mind, and the indent goes with the node.
     const after = history.applyBatch(steps, { name: steps[0].op, mark: editing?.mark });
+    if (leftTheMap([id])) {
+      return;
+    }
     if (after === before) {
       const reason = outwards
         ? 'is already at the top level.'
@@ -1079,7 +1109,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
   function reorder(id, delta) {
     const before = history.current();
     if (id === before.rootId) {
-      announce(CENTRE_NOT_MOVED);
+      announce(centreNotMovedSentence(isBranchView(before)));
       return;
     }
     const node = before.nodes[id];
@@ -1311,6 +1341,11 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
         if (many) {
           selection.clearToPrimary({ source: 'outline' });
           refreshFlags();
+          return;
+        }
+        // Then whatever the page has narrowed the view down to, which the student is more likely to
+        // have meant than leaving the outline — and which leaves them in the tree either way.
+        if (onEscape()) {
           return;
         }
         disarmStructure();

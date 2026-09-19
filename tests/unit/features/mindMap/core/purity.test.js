@@ -39,6 +39,7 @@ const codeOf = file =>
 describe('mind map core', () => {
   it('ships the modules the build contract names', () => {
     expect(files.map(relative).sort()).toEqual([
+      'branch-view.js',
       'history.js',
       'layout.js',
       'map-model.js',

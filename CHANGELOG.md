@@ -14,6 +14,13 @@ For download links and full release notes see the
 
 ### Added
 
+- Work on one branch of a mind map at a time. Choose a node and press Alt+Shift+F, the Focus button
+  or "Focus on this branch" in the Details panel, and the outline and the picture show just that
+  branch — everything else is out of the way until you want it back. A trail above the map says where
+  the branch sits and takes you back up it, Escape brings the whole map back, and searching, reading
+  aloud and study mode all keep to the branch and say so. Nothing about your map changes: it is a
+  view, so editing, undo and saving work exactly as they do on the whole map, and if a change lands
+  somewhere you cannot see, you are told.
 - Work on several mind map nodes at once. Hold Shift and press the arrow keys to take in the nodes
   either side of the one you are on, Ctrl+Space to add or drop the node you are on, or Ctrl+A for
   the node you are on and its siblings, and again for the whole outline; on a row or on the picture,

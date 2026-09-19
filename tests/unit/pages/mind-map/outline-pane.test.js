@@ -13,6 +13,7 @@ import { createMap, createNode } from '../../../../src/features/mindMap/core/map
 import { addChild } from '../../../../src/features/mindMap/core/map-ops.js';
 import { createHistory } from '../../../../src/features/mindMap/core/history.js';
 import { createSelection } from '../../../../src/pages/mind-map/selection.js';
+import { mountBranchFocus } from '../../../../src/pages/mind-map/branch-focus.js';
 import { mountOutlinePane } from '../../../../src/pages/mind-map/outline-pane.js';
 
 const PAGE = path.join(__dirname, '../../../../src/pages/mind-map');
@@ -42,19 +43,47 @@ let selection;
 let announce;
 let pane;
 let made;
+let focus;
 
+/**
+ * Mount the pane exactly as the page does: over the branch-focus seam rather than over the history
+ * itself.
+ *
+ * The seam is transparent while no branch is focused — `current()` IS the map — so every test below
+ * reads the same as it did before it existed. What it buys is that the pane can be graded with one
+ * branch on screen, which is the only way to know that focus mode is a view and not a second editor.
+ *
+ * @param {Object} [map]
+ * @param {Object} [historyOptions]
+ * @returns {Object} the pane handle.
+ */
 function mount(map = sampleMap(), historyOptions = {}) {
   host = document.createElement('div');
   document.body.appendChild(host);
+  const crumbHost = document.createElement('div');
+  document.body.appendChild(crumbHost);
   history = createHistory(map, historyOptions);
   selection = createSelection(null, { history });
   announce = jest.fn();
   made = 0;
-  pane = mountOutlinePane(host, {
+  focus = mountBranchFocus(crumbHost, {
     history,
     selection,
     announce,
-    newId: () => `new-${++made}`
+    notify: announce
+  });
+  pane = mountOutlinePane(host, {
+    history: focus.history,
+    selection,
+    announce,
+    newId: () => `new-${++made}`,
+    onEscape: () => {
+      if (!focus.isOn()) {
+        return false;
+      }
+      focus.leave();
+      return true;
+    }
   });
   return pane;
 }
@@ -1072,7 +1101,22 @@ describe('no run of keys leaves a nameless node, or a selection that lies', () =
     { play: () => press('End', { shiftKey: true }), act: true },
     { play: () => pressRow(rows()[1], { shiftKey: true }), act: true },
     { play: () => pressRow(rows()[rows().length - 1], { ctrlKey: true }), act: true },
-    { play: () => pressRow(rows()[0]), act: true }
+    { play: () => pressRow(rows()[0]), act: true },
+    // Narrowing the view to one branch, and widening it again. Among the moves rather than in a
+    // test of their own, because what has to hold is that EVERY invariant above still holds with a
+    // branch on screen — and that a view never changes the map, which the undo check below sees.
+    {
+      play: () => {
+        const id = selection.get();
+        if (focus.isOn() || !id) {
+          focus.leave();
+          return;
+        }
+        focus.focusOn(id);
+      },
+      act: true
+    },
+    { play: () => focus.leave(), act: true }
   ];
 
   const underEdit = () => (editor() ? [editor().closest('[role="treeitem"]').dataset.id] : []);
@@ -1084,9 +1128,35 @@ describe('no run of keys leaves a nameless node, or a selection that lies', () =
    */
   function checkInvariants(played) {
     const map = history.current();
+    const view = focus.history.current();
     const chosen = selection.ids();
     const shown = rows();
     const where = { played };
+
+    // Every row on screen is in the branch being shown — the whole map when none is focused.
+    const strangers = shown.filter(id => !Object.hasOwn(view.nodes, id));
+    expect({ ...where, strangers }).toEqual({ ...where, strangers: [] });
+
+    // The top row is level 1 whatever depth it really sits at, so a screen reader never hears
+    // "level 7" for the top of what it can reach, and every row is one deeper than its parent.
+    const levelOf = id => Number(item(id).getAttribute('aria-level'));
+    expect({ ...where, top: levelOf(shown[0]) }).toEqual({ ...where, top: 1 });
+    const misplaced = shown.filter(id => {
+      const parentId = view.nodes[id].parentId;
+      return levelOf(id) !== (parentId ? levelOf(parentId) + 1 : 1);
+    });
+    expect({ ...where, misplaced }).toEqual({ ...where, misplaced: [] });
+
+    // And its place in its set is counted against the set the student can see.
+    const miscounted = shown.filter(id => {
+      const parentId = view.nodes[id].parentId;
+      const siblings = parentId ? view.nodes[parentId].children : [view.rootId];
+      return (
+        Number(item(id).getAttribute('aria-posinset')) !== siblings.indexOf(id) + 1 ||
+        Number(item(id).getAttribute('aria-setsize')) !== siblings.length
+      );
+    });
+    expect({ ...where, miscounted }).toEqual({ ...where, miscounted: [] });
 
     // No id the map has lost, no empty set, exactly one primary and it is in the set.
     expect({ ...where, dangling: chosen.filter(id => !Object.hasOwn(map.nodes, id)) }).toEqual({
@@ -2098,5 +2168,194 @@ describe('a row keeps its identity across a change that left its node alone', ()
 
     expect(item('point')).not.toBe(before);
     expect(item('point').dataset.id).toBe('point');
+  });
+});
+
+describe('with one branch on screen', () => {
+  const levels = () => rows().map(id => Number(item(id).getAttribute('aria-level')));
+  const hint = () => host.querySelector('.assist-mm-outline__hint');
+
+  it('shows the branch alone, with the levels rebased from its top', () => {
+    mount();
+    focus.focusOn('arg');
+
+    expect(rows()).toEqual(['arg', 'point', 'evidence']);
+    expect(levels()).toEqual([1, 2, 2]);
+    expect(item('arg').getAttribute('aria-posinset')).toBe('1');
+    expect(item('arg').getAttribute('aria-setsize')).toBe('1');
+    expect(item('evidence').getAttribute('aria-posinset')).toBe('2');
+    expect(item('evidence').getAttribute('aria-setsize')).toBe('2');
+  });
+
+  it('keeps the row of every node that stays on screen, in and out', () => {
+    mount();
+    const before = { arg: item('arg'), point: item('point') };
+
+    focus.focusOn('arg');
+    expect(item('arg')).toBe(before.arg);
+    expect(item('point')).toBe(before.point);
+
+    focus.leave();
+    expect(item('arg')).toBe(before.arg);
+    expect(item('point')).toBe(before.point);
+    expect(rows()).toEqual(['root', 'intro', 'arg', 'point', 'evidence', 'conc']);
+  });
+
+  it('never rebuilds for a change the branch cannot see', () => {
+    mount();
+    focus.focusOn('arg');
+    const row = item('point');
+
+    history.apply('setText', { id: 'intro', text: 'Opening' });
+
+    expect(item('point')).toBe(row);
+    expect(rows()).toEqual(['arg', 'point', 'evidence']);
+  });
+
+  it('leaves the branch on Escape, and the outline on the next one', () => {
+    mount();
+    focus.focusOn('arg');
+    item('point').focus();
+    press('ArrowDown', { shiftKey: true });
+    expect(selection.ids()).toEqual(['point', 'evidence']);
+
+    // A set is what Escape drops first; the primary — the far end of the range — is what is left.
+    press('Escape');
+    expect(selection.ids()).toEqual(['evidence']);
+    expect(focus.isOn()).toBe(true);
+
+    // Then the branch.
+    press('Escape');
+    expect(focus.isOn()).toBe(false);
+    expect(host.querySelector('[role="tree"]').contains(document.activeElement)).toBe(true);
+
+    // And only then the outline itself.
+    press('Escape');
+    expect(document.activeElement).toBe(hint());
+  });
+
+  it('says the whole BRANCH when Ctrl+A has taken everything on screen', () => {
+    mount();
+    focus.focusOn('arg');
+    item('point').focus();
+
+    press('a', { ctrlKey: true });
+    expect(announce).toHaveBeenLastCalledWith('2 nodes selected: this one and its siblings.');
+
+    press('a', { ctrlKey: true });
+    expect(announce).toHaveBeenLastCalledWith('3 nodes selected: the whole branch.');
+  });
+
+  it('refuses to delete the top of the branch, in words about the branch', () => {
+    mount();
+    focus.focusOn('arg');
+    item('arg').focus();
+
+    press('Delete');
+
+    expect(announce).toHaveBeenLastCalledWith(
+      'The top of this branch cannot be deleted from inside it. Press Escape to see the whole map.'
+    );
+    expect(history.current().nodes.arg).toBeDefined();
+  });
+
+  it('refuses to move it, in the same words', () => {
+    mount();
+    focus.focusOn('arg');
+    item('arg').focus();
+    // Tab only means "indent" once the student has started working in the tree (SC 2.1.2).
+    press('Home');
+
+    press('Tab', { shiftKey: true });
+
+    expect(announce).toHaveBeenLastCalledWith(
+      'The top of this branch cannot be moved from inside it. Press Escape to see the whole map.'
+    );
+  });
+
+  it('adds a child when Enter asks for a sibling of the top of the branch', () => {
+    mount();
+    focus.focusOn('arg');
+    item('arg').focus();
+
+    press('Enter');
+    type('Third point');
+    press('Enter', { ctrlKey: true });
+
+    expect(history.current().nodes['new-1'].parentId).toBe('arg');
+    expect(rows()).toContain('new-1');
+  });
+
+  it('lets a node be moved out of the branch, and says where it went', () => {
+    mount();
+    focus.focusOn('arg');
+    item('arg').focus();
+    // Down to the row, which is also what arms Tab as the indent key.
+    press('ArrowDown');
+    expect(document.activeElement).toBe(item('point'));
+
+    press('Tab', { shiftKey: true });
+
+    // A real edit on the real map: the node is now a branch of the map in its own right.
+    expect(history.current().nodes.point.parentId).toBe('root');
+    expect(history.current().nodes.root.children).toEqual(['intro', 'arg', 'point', 'conc']);
+    // Said once, by the thing that knows the branch: the pane cannot see where the node landed.
+    expect(announce).toHaveBeenLastCalledWith(
+      "Moved 'Point' out of this branch, after 'Argument one'."
+    );
+    // The view is still the branch, and the selection is a node that is in it.
+    expect(focus.isOn()).toBe(true);
+    expect(rows()).toEqual(['arg', 'evidence']);
+    expect(selection.ids()).toEqual(['arg']);
+  });
+});
+
+describe('a run of keys costs the map the same with a branch focused as without', () => {
+  /**
+   * Play the same view-independent edits, once on the whole map and once with a branch on screen.
+   *
+   * View-independent on purpose: each press acts on a node inside the branch either way, so the map
+   * it leaves behind is the differential this is about. What the run proves is that narrowing the
+   * view adds nothing to the map and nothing to the undo stack.
+   *
+   * @param {boolean} focused
+   * @returns {{map: string, depth: number}}
+   */
+  function play(focused) {
+    mount();
+    if (focused) {
+      focus.focusOn('arg');
+    }
+    item('point').focus();
+    press(' ');
+    press('F2');
+    type('Rewritten');
+    press('Enter', { ctrlKey: true });
+    item('evidence').focus();
+    press('ArrowUp', { altKey: true });
+    press(' ');
+    press('ArrowDown', { altKey: true });
+    if (focused) {
+      focus.leave();
+    }
+    const map = JSON.stringify(history.current());
+    let depth = 0;
+    while (history.canUndo()) {
+      history.undo();
+      depth += 1;
+    }
+    pane.destroy();
+    focus.destroy();
+    host.remove();
+    return { map, depth };
+  }
+
+  it('leaves the same map, in the same number of undo steps', () => {
+    const plain = play(false);
+    const narrowed = play(true);
+
+    expect(narrowed.map).toBe(plain.map);
+    expect(narrowed.depth).toBe(plain.depth);
+    expect(plain.depth).toBeGreaterThan(0);
   });
 });

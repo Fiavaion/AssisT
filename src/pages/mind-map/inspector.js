@@ -17,15 +17,16 @@
 
 import { CitationStorageRPC } from '../../features/citations/citation-rpc.js';
 import { formatInText } from '../../features/citations/citation-styles/index.js';
+import { isBranchView } from '../../features/mindMap/core/branch-view.js';
 import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
 import { pathTo, subtreeIds, walk } from '../../features/mindMap/core/map-ops.js';
 import { BRANCH_COLOURS } from '../../features/mindMap/core/palette.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 import {
-  CENTRE_NOT_MOVED,
-  CENTRE_STAYS,
   cannotMoveIntoOwnBranchSentence,
+  centreNotMovedSentence,
+  centreStaysSentence,
   colourSetSentence,
   effectiveSet,
   keptNameSentence,
@@ -143,10 +144,19 @@ const textInput = type => {
  * @param {(text: string) => void} [options.announce]
  * @param {(id: string) => void} [options.reveal] - bring a node into view on the canvas; a node
  *   moved from here is usually moved somewhere the student cannot currently see.
+ * @param {Object|null} [options.branchFocus] - the `mountBranchFocus` handle. This panel is the
+ *   node's own context — it is where "Move to…" lives — so it is where "show me just this branch"
+ *   belongs as well. Without one the control is simply away, and the panel is what it was.
  * @returns {{destroy: () => void, focusMoveTo: () => void}}
  */
 export function mountInspector(host, options = {}) {
-  const { history, selection, announce = () => {}, reveal = () => {} } = options;
+  const {
+    history,
+    selection,
+    announce = () => {},
+    reveal = () => {},
+    branchFocus = null,
+  } = options;
 
   inspectorSerial += 1;
   const uid = `mm-i${inspectorSerial}`;
@@ -183,6 +193,44 @@ export function mountInspector(host, options = {}) {
   setNote.textContent = 'Text, notes, the source and citations are edited one node at a time.';
 
   fields.append(setNote, textField, notesField);
+
+  // ---- focus on this branch ----------------------------------------------
+  // A VIEW, not an edit: it changes nothing about the map, makes no undo step and saves nothing. It
+  // is here because this panel is the node's own context, and because the alternative — a third
+  // handle on the selected node on the canvas — would crowd the two that make a node and take
+  // presses from them.
+  let focusGroup = null;
+  let focusWhy = null;
+  let focusButton = null;
+
+  if (branchFocus) {
+    focusGroup = document.createElement('div');
+    focusGroup.className = 'mm-inspector__field mm-inspector__focusField';
+    focusWhy = document.createElement('p');
+    focusWhy.className = 'mm-inspector__why';
+    focusWhy.id = `${uid}-focus-why`;
+    focusButton = document.createElement('button');
+    focusButton.type = 'button';
+    focusButton.className = 'mm-inspector__focusButton';
+    // A state, so `aria-pressed` and a name that does not change under it: a control whose label and
+    // whose pressed state both move reads as two different controls.
+    focusButton.setAttribute('aria-pressed', 'false');
+    focusButton.setAttribute('aria-describedby', focusWhy.id);
+    focusButton.textContent = 'Focus on this branch';
+    focusGroup.append(focusWhy, focusButton);
+    cleanups.push(
+      attachAccessibleHandler(focusButton, 'Mind map focus on this branch', () => {
+        const why = branchFocus.reason();
+        if (why) {
+          // There is no toast in this panel, so the sentence is both on screen (above the button)
+          // and said. Pressing a control that cannot act does nothing else.
+          announce(why);
+          return;
+        }
+        branchFocus.toggle();
+      })
+    );
+  }
 
   // ---- move to -----------------------------------------------------------
   // The single-pointer and keyboard way to do what a drag on the canvas does (SC 2.5.7): choose a
@@ -351,7 +399,10 @@ export function mountInspector(host, options = {}) {
 
   // Outside `fields`, which is `disabled` while nothing is selected: a control that has a reason to
   // give has to stay reachable to give it, and "Select a node first" is one of its reasons.
-  form.append(title, empty, fields, moveGroup);
+  // Focus and Move stay OUT of the `fields` fieldset: a disabled fieldset takes its controls out of
+  // the tab order, and a control whose whole job is to explain why it cannot act has to stay
+  // reachable to explain it — "Select a node first" included.
+  form.append(title, empty, ...(focusGroup ? [focusGroup] : []), fields, moveGroup);
   host.replaceChildren(form);
 
   /**
@@ -630,7 +681,7 @@ export function mountInspector(host, options = {}) {
       return 'Select a node first.';
     }
     if (known.every(id => id === map.rootId)) {
-      return `${CENTRE_NOT_MOVED} Move one of its branches instead.`;
+      return `${centreNotMovedSentence(isBranchView(map))} Move one of its branches instead.`;
     }
     return '';
   }
@@ -940,7 +991,7 @@ export function mountInspector(host, options = {}) {
     const where = side === 'before' || side === 'after' ? side : 'into';
     const targetText = labelFor(nodeAt(map, where === 'into' ? parentId : siblingId));
     const expanded = parent.collapsed ? labelFor(parent) : null;
-    const centre = ids.includes(map.rootId) ? ` ${CENTRE_STAYS}` : '';
+    const centre = ids.includes(map.rootId) ? ` ${centreStaysSentence(isBranchView(map))}` : '';
     announce(
       block.length === 1
         ? `${movedSentence({ text: labelFor(nodeAt(map, block[0])), where, targetText, expanded })}${centre}`
@@ -1258,6 +1309,13 @@ export function mountInspector(host, options = {}) {
     moveWhy.textContent = reason;
     moveButton.setAttribute('aria-disabled', String(reason !== ''));
 
+    if (branchFocus) {
+      const focusReason = branchFocus.reason();
+      focusWhy.textContent = focusReason;
+      focusButton.setAttribute('aria-disabled', String(focusReason !== ''));
+      focusButton.setAttribute('aria-pressed', String(branchFocus.isOn()));
+    }
+
     if (!node) {
       showMovePlaceholder();
       setValue(text, '', true);
@@ -1354,6 +1412,11 @@ export function mountInspector(host, options = {}) {
 
   showMovePlaceholder();
   linkTarget.replaceChildren(placeOption('', LINK_PLACEHOLDER));
+
+  // Entering or leaving a branch changes no map, so no history subscription hears about it.
+  if (branchFocus) {
+    cleanups.push(branchFocus.subscribe(() => render()));
+  }
 
   const unsubscribeHistory = history.subscribe(() => render());
   const unsubscribeSelection = selection.subscribe(() => {

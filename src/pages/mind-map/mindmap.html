@@ -150,6 +150,34 @@
             aria-orientation="vertical"
           ></span>
 
+          <!--
+            Focus is a state rather than an act, so it says `aria-pressed` — pressed while one branch
+            is on screen, and pressing it again brings the whole map back. Nothing about the map
+            changes either way: it is a view, and the trail below the toolbar is what says where the
+            branch sits.
+          -->
+          <button
+            type="button"
+            class="assist-mm-button"
+            id="assist-mm-focus"
+            aria-pressed="false"
+            aria-disabled="true"
+            aria-describedby="assist-mm-focus-why"
+          >
+            <span class="assist-mm-button__icon" aria-hidden="true">⌖</span>Focus<span
+              class="assist-mm-visually-hidden"
+            >
+              on this branch</span
+            >
+          </button>
+          <span class="assist-mm-visually-hidden" id="assist-mm-focus-why"></span>
+
+          <span
+            class="assist-mm-toolbar__divider"
+            role="separator"
+            aria-orientation="vertical"
+          ></span>
+
           <label class="assist-mm-toolbar__label" for="assist-mm-layout">Layout</label>
           <select class="assist-mm-select" id="assist-mm-layout">
             <option value="map">Map: branches both ways</option>
@@ -196,6 +224,15 @@
             <span class="assist-mm-button__label">Hide details</span>
           </button>
         </div>
+
+        <!--
+          The trail back to the centre of the map, filled in only while one branch is on screen. A
+          row of its own between the toolbar and the workspace: inside `role="toolbar"` it would
+          break the promise that strip makes about the keyboard (one tab stop, the arrows to move
+          along it), and inside the canvas it would sit over the picture and, below 900px, over the
+          zoom cluster.
+        -->
+        <div id="assist-mm-crumbs-host"></div>
 
         <div class="assist-mm-workspace" id="assist-mm-layout-grid">
           <section

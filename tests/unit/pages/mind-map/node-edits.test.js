@@ -20,6 +20,9 @@ import {
   blockMoveSteps,
   cannotMoveIntoOwnBranchSentence,
   cannotMoveSetIntoOwnBranchSentence,
+  centreNotDeletedSentence,
+  centreNotMovedSentence,
+  centreStaysSentence,
   collapsedSetSentence,
   colourSetSentence,
   deletedNodesSentence,
@@ -28,6 +31,8 @@ import {
   effectiveSet,
   keptNameSentence,
   keptNewNodeSentence,
+  noSiblingsSentence,
+  selectedEverythingSentence,
   markedDoneSetSentence,
   movedNodesSentence,
   movedSentence,
@@ -469,5 +474,41 @@ describe('no sentence quotes a name nobody typed', () => {
   it('says what an act on one node did to the set it left behind', () => {
     expect(droppedSetSentence(1)).toBe('The other node is no longer selected.');
     expect(droppedSetSentence(3)).toBe('The other 3 nodes are no longer selected.');
+  });
+});
+
+describe('a map that is one branch of a larger one', () => {
+  it('never calls the top of a branch the centre of the map', () => {
+    expect(centreNotDeletedSentence(false)).toBe('The centre of the map cannot be deleted.');
+    expect(centreNotDeletedSentence(true)).toBe(
+      'The top of this branch cannot be deleted from inside it. Press Escape to see the whole map.'
+    );
+    expect(centreNotMovedSentence(false)).toBe('The centre of the map cannot be moved.');
+    expect(centreNotMovedSentence(true)).toBe(
+      'The top of this branch cannot be moved from inside it. Press Escape to see the whole map.'
+    );
+    expect(centreStaysSentence(false)).toBe('The centre stays where it is.');
+    expect(centreStaysSentence(true)).toBe('The top of this branch stays where it is.');
+    expect(noSiblingsSentence(false)).toBe(
+      'The centre of the map has no siblings, so add a child instead.'
+    );
+    expect(noSiblingsSentence(true)).toBe(
+      'The top of this branch has no siblings here, so add a child instead.'
+    );
+  });
+
+  it('carries that through the sentences that mention what stayed', () => {
+    expect(deletedNodesSentence({ count: 2, buried: 0, hadCentre: true, branch: true })).toBe(
+      'Deleted 2 nodes. The top of this branch stays where it is. Press Ctrl+Z to undo'
+    );
+    expect(
+      reorderedSetSentence({ act: 'up', moved: 2, stayed: 0, hadCentre: true, branch: true })
+    ).toBe('Moved 2 nodes up. The top of this branch stays where it is.');
+  });
+
+  it('says what Ctrl+A took, and calls it what it is', () => {
+    expect(selectedEverythingSentence(6, false)).toBe('6 nodes selected: the whole outline.');
+    expect(selectedEverythingSentence(3, true)).toBe('3 nodes selected: the whole branch.');
+    expect(selectedEverythingSentence(1, true)).toBe('1 node selected: the whole branch.');
   });
 });

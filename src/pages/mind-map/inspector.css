@@ -148,8 +148,14 @@
   color: var(--mm-muted, #5b655c);
 }
 
-.mm-inspector__moveButton {
+.mm-inspector__moveButton,
+.mm-inspector__focusButton {
   align-self: flex-start;
+}
+
+/* A view rather than an edit, so it sits above the fields that write, with its reason over it. */
+.mm-inspector__focusField {
+  align-items: flex-start;
 }
 
 .mm-inspector__symbolRow,

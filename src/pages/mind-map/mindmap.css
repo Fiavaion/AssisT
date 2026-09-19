@@ -453,6 +453,98 @@ body {
   display: contents;
 }
 
+/* ── The trail back to the centre of the map ──────────────────────────────── */
+/*
+ * Shown only while one branch is on screen. A row of its own under the toolbar: inside
+ * `role="toolbar"` it would break what that role promises about the keyboard, and inside the canvas
+ * it would sit over the picture and, below 900px, over the zoom cluster.
+ *
+ * Every step is a real control in reading order. A long trail gives up the WIDTH of its middle
+ * steps rather than their words, and hovering or focusing one gives the width back — so the whole
+ * path is always there for a screen reader, and reachable by anyone else, without a `title`
+ * attribute, which the keyboard cannot open and assistive technology reads inconsistently.
+ */
+.assist-mm-crumbs {
+  flex: none;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--mm-line);
+  background: var(--mm-sunken);
+}
+
+.assist-mm-crumbs__trail {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  list-style: none;
+}
+
+.assist-mm-crumbs__step {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+
+.assist-mm-crumbs__step:first-child .assist-mm-crumbs__separator {
+  display: none;
+}
+
+.assist-mm-crumbs__separator {
+  padding: 0 2px;
+  color: var(--mm-muted);
+}
+
+.assist-mm-crumb {
+  /* SC 2.5.8: a pointer target is never smaller than 24 by 24 CSS pixels. */
+  min-height: 24px;
+  max-width: 22ch;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--mm-radius-sm);
+  background: none;
+  color: var(--mm-body);
+  font: inherit;
+  text-align: left;
+}
+
+.assist-mm-crumb__label {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.assist-mm-crumb--button {
+  cursor: pointer;
+}
+
+.assist-mm-crumb--button:hover {
+  border-color: var(--mm-line-strong);
+  background: var(--mm-surface);
+}
+
+.assist-mm-crumb--button:focus-visible {
+  outline: 3px solid var(--mm-focus);
+  outline-offset: 1px;
+}
+
+/* Where the trail stops. A weight rather than a colour, so it survives a colour-blind reading. */
+.assist-mm-crumb--current {
+  color: var(--mm-strong);
+  font-weight: 600;
+}
+
+.assist-mm-crumb[data-folded='true'] {
+  max-width: 6ch;
+}
+
+.assist-mm-crumb[data-folded='true']:hover,
+.assist-mm-crumb[data-folded='true']:focus-visible {
+  max-width: 22ch;
+}
+
 /* ── The workspace: outline dock, canvas, right dock ──────────────────────── */
 .assist-mm-workspace {
   position: relative;
@@ -1018,8 +1110,14 @@ body {
   .mm-study button,
   .mm-file__button,
   .assist-mm-open__map,
-  .mm-canvas__zoomButton {
+  .mm-canvas__zoomButton,
+  .assist-mm-crumb--button {
     border: 1px solid CanvasText;
+  }
+
+  /* Forced colours flattens the weight, so the step the student is on is underlined instead. */
+  .assist-mm-crumb--current {
+    text-decoration: underline;
   }
 
   .assist-mm-tab[aria-selected='true'] {
