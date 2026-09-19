@@ -249,6 +249,14 @@
                 class="assist-mm-find"
                 placeholder="Find in this map"
               />
+              <!--
+                What the box found, in a line of its own under it: "2 matches", "Match 1 of 2",
+                "No matches". The seen half only — like the toast, and for the same reason. The
+                sentence itself goes to #assist-mm-live, so no `aria-live` and no `role="status"`
+                here: a second live route would say the news twice. The line is always in the
+                document, so a search starting or ending moves nothing in the outline below it.
+              -->
+              <p class="assist-mm-find-status" id="assist-mm-find-status"></p>
             </div>
             <div class="assist-mm-dock__body" id="assist-mm-outline-host"></div>
           </section>

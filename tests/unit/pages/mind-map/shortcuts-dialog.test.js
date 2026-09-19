@@ -96,7 +96,9 @@ it('closes from the keyboard, which is the only way half its readers can reach i
   const close = element().querySelector('[data-action="close"]');
 
   close.focus();
-  close.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  close.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+  );
 
   expect(element().open).toBe(false);
 });
@@ -113,6 +115,18 @@ it('empties the host on destroy', () => {
   expect(host.innerHTML).toBe('');
 });
 
+it('says what Shift+Enter does while a node is being written, because that is where it is pressed', () => {
+  const heading = [...element().querySelectorAll('.assist-mm-shortcuts__group')].find(
+    group => group.textContent === 'Writing a node'
+  );
+  const pairs = [...heading.nextElementSibling.querySelectorAll('dt')].map(term => [
+    term.textContent,
+    term.nextElementSibling.textContent,
+  ]);
+
+  expect(pairs).toContainEqual(['Shift+Enter', 'Finish, and start a new node inside this one']);
+});
+
 it('writes down the keys that choose more than one node, and what the canvas does', () => {
   const groups = [...element().querySelectorAll('.assist-mm-shortcuts__group')].map(
     heading => heading.textContent
@@ -127,7 +141,7 @@ it('writes down the keys that choose more than one node, and what the canvas doe
       'Ctrl+Space, or Ctrl+click on a row',
       'Ctrl+A',
       'Shift+Home and Shift+End',
-      'Ctrl+click on the canvas'
+      'Ctrl+click on the canvas',
     ])
   );
 

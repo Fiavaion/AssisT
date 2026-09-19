@@ -2030,4 +2030,361 @@ test.describe('Mind map more than one node at a time', () => {
     expect(errors).toEqual([]);
     await page.close();
   });
+  // ── The release pass ──────────────────────────────────────────────────────
+  //
+  // One case for each thing found by hand in Chrome before 1.0.0 and invisible to jsdom: where the
+  // caret is after a press, what a press commits, what is drawn over what, and whether a control
+  // can be reached at all. Every one of these was green in the unit suite while broken on screen.
+
+  test.describe('Mind map release pass', () => {
+    /** What the canvas has drawn in a node, which is the other half of "the map changed". */
+    const canvasText = (page, id) =>
+      page.locator(`g.mm-node[data-node-id="${id}"] text.mm-node__text`).textContent();
+
+    /** The Details panel's Text box. */
+    const textField = page => page.locator('.mm-inspector').getByLabel('Text', { exact: true });
+
+    /** Whether two boxes share no pixel at all. */
+    const clearOf = (a, b) =>
+      a.x + a.width <= b.x ||
+      b.x + b.width <= a.x ||
+      a.y + a.height <= b.y ||
+      b.y + b.height <= a.y;
+
+    test('a press on the canvas takes the caret out of the Details text box', async ({
+      context,
+      extensionId,
+    }) => {
+      const { page, errors } = await openMapPage(context, extensionId, 'Caret release');
+      const ids = await buildBranches(page, ['Alpha', 'Beta']);
+
+      await focusRow(page, 'Alpha');
+      const field = textField(page);
+      await expect(field).toHaveValue('Alpha');
+
+      // The caret in the middle of the word, which is where a student correcting a name puts it.
+      await field.click();
+      await page.keyboard.press('Home');
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.type('XX');
+      await expect.poll(() => outlineText(page)).toEqual(['Caret release', 'AlXXpha', 'Beta']);
+
+      const beta = await nodeBox(page, ids[2]);
+      await page.mouse.click(beta.x + beta.width / 2, beta.y + beta.height / 2);
+      await expect.poll(() => selectedText(page)).toEqual(['Beta']);
+
+      // The box was given its blur, so the keyboard is no longer in it — and the two Backspaces
+      // that follow are not, as they used to be, edits to whichever node the panel swung round to.
+      expect(await field.evaluate(element => element === document.activeElement)).toBe(false);
+      // And it landed somewhere real. Dropped on `<body>` instead, nothing owned the focus the
+      // student had just moved: the panel's own rescue never ran and their next Tab started again at
+      // the top of the page. The canvas they pressed is where they are.
+      const landed = await page.evaluate(() => ({
+        tag: document.activeElement?.tagName ?? null,
+        onCanvas: Boolean(document.activeElement?.closest('.mm-canvas')),
+      }));
+      expect(landed.tag).not.toBe('BODY');
+      expect(landed.onCanvas).toBe(true);
+      await page.keyboard.press('Backspace');
+      await page.keyboard.press('Backspace');
+
+      await expect.poll(() => outlineText(page)).toEqual(['Caret release', 'AlXXpha', 'Beta']);
+      expect(await canvasText(page, ids[2])).toBe('Beta');
+      expect(await canvasText(page, ids[1])).toBe('AlXXpha');
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
+    test('a rename begun on the canvas is kept when the next node is pressed', async ({
+      context,
+      extensionId,
+    }) => {
+      const { page, errors } = await openMapPage(context, extensionId, 'Rename kept');
+      const ids = await buildBranches(page, ['Alpha', 'Beta']);
+      const editing = page.locator('input.mm-canvas__editor');
+
+      const alpha = await nodeBox(page, ids[1]);
+      await page.mouse.dblclick(alpha.x + alpha.width / 2, alpha.y + alpha.height / 2);
+      await expect(editing).toBeFocused();
+      // The field opens with the name selected, so what is typed replaces it.
+      await page.keyboard.type('Renamed');
+
+      const beta = await nodeBox(page, ids[2]);
+      await page.mouse.click(beta.x + beta.width / 2, beta.y + beta.height / 2);
+
+      // The press closes the field by COMMITTING it: the words are the student's, and only Escape
+      // throws them away.
+      await expect(editing).toHaveCount(0);
+      await expect.poll(() => outlineText(page)).toEqual(['Rename kept', 'Renamed', 'Beta']);
+      expect((await outlineText(page)).every(text => text.trim() !== '')).toBe(true);
+      expect(await canvasText(page, ids[1])).toBe('Renamed');
+      await expectOneTabStop(page);
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
+    test('Shift+Enter part way through naming a node starts one inside it', async ({
+      context,
+      extensionId,
+    }) => {
+      const { page, errors } = await openMapPage(context, extensionId, 'Inside node');
+      const items = page.locator('[role="tree"] [role="treeitem"]');
+      await items.first().focus();
+      await watchSpeech(page);
+
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('outline-row-edit')).toBeFocused();
+      await page.keyboard.type('Gamma');
+      await page.keyboard.press('Shift+Enter');
+      await expect(page.getByTestId('outline-row-edit')).toBeFocused();
+      await page.keyboard.type('Gamma child');
+      await page.keyboard.press('Enter');
+      // Enter offers another node after the one just named; nothing is typed into it, so it goes.
+      await expect(page.getByTestId('outline-row-edit')).toBeFocused();
+      await page.keyboard.press('Escape');
+
+      await expect.poll(() => outlineText(page)).toEqual(['Inside node', 'Gamma', 'Gamma child']);
+      // One level deeper, which is the whole of what Shift+Enter promises in the shortcut list.
+      await expect.poll(() => levels(page)).toEqual([1, 2, 3]);
+      await expect
+        .poll(() => speech(page).then(said => said.join(' | ')))
+        .toContain("New node inside 'Gamma'.");
+      await expectOneTabStop(page);
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
+    test('the arrow keys walk past the Layout select without changing it', async ({
+      context,
+      extensionId,
+    }) => {
+      const { page, errors } = await openMapPage(context, extensionId, 'Toolbar rove');
+      const layout = page.locator('#assist-mm-layout');
+      const study = page.locator('#assist-mm-study');
+      const chosen = await layout.inputValue();
+
+      /** Where the keyboard is along the strip, counted the way the toolbar's own code counts it. */
+      const standingAt = () =>
+        page.evaluate(() => {
+          const bar = document.querySelector('[role="toolbar"]');
+          const all = [...bar.querySelectorAll('button, select')].filter(
+            control => !control.disabled && !control.closest('[hidden]')
+          );
+          return all.indexOf(document.activeElement);
+        });
+
+      const roveTo = async target => {
+        for (let step = 0; step < 15; step += 1) {
+          if (await target.evaluate(element => element === document.activeElement)) {
+            return;
+          }
+          await page.keyboard.press('ArrowRight');
+        }
+      };
+
+      await page.locator('#assist-mm-undo').focus();
+      await roveTo(layout);
+      await expect(layout).toBeFocused();
+
+      const before = await standingAt();
+      await page.keyboard.press('ArrowRight');
+
+      // Right is the strip's key, not the select's: it moves the keyboard one control along and the
+      // press is taken, so the layout — and the picture it draws — stays where the student left it.
+      await expect(layout).toHaveValue(chosen);
+      expect(await standingAt()).toBe(before + 1);
+
+      // And the walk carries on to the end of the strip, which is what the select used to stop.
+      await roveTo(study);
+      await expect(study).toBeFocused();
+      await expect(layout).toHaveValue(chosen);
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
+    test('the find box shows what it found and keeps the keyboard', async ({
+      context,
+      extensionId,
+    }) => {
+      const { page, errors } = await openMapPage(context, extensionId, 'Revision map');
+      await buildBranches(page, ['Photosynthesis notes', 'Photosynthesis sources', 'Timeline']);
+      const items = page.locator('[role="tree"] [role="treeitem"]');
+      const find = page.locator('#assist-mm-find');
+      const status = page.locator('#assist-mm-find-status');
+
+      await find.click();
+      await page.keyboard.type('Photosynthesis');
+
+      // Seen, not only said: the outline does not move while the student types, by design.
+      await expect(status).toBeVisible();
+      await expect(status).toHaveText('2 matches');
+
+      await page.keyboard.press('Enter');
+      await expect(status).toHaveText('Match 1 of 2');
+      await page.keyboard.press('Enter');
+      await expect(status).toHaveText('Match 2 of 2');
+
+      // The caret never left the box, so the second Enter asked for the next match instead of
+      // making a nameless node on the outline row the first one had jumped to.
+      await expect(find).toBeFocused();
+      await expect(items).toHaveCount(4);
+      await expect
+        .poll(() => outlineText(page))
+        .toEqual(['Revision map', 'Photosynthesis notes', 'Photosynthesis sources', 'Timeline']);
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
+    test('emptying a name in the outline says so where the student can see it', async ({
+      context,
+      extensionId,
+    }) => {
+      const { page, errors } = await openMapPage(context, extensionId, 'Kept name');
+      await buildBranches(page, ['Alpha']);
+      const toast = page.locator('#assist-mm-toast');
+
+      await focusRow(page, 'Alpha');
+      await page.keyboard.press('F2');
+      await expect(page.getByTestId('outline-row-edit')).toBeFocused();
+      await page.keyboard.press('Control+a');
+      await page.keyboard.press('Delete');
+      await page.keyboard.press('Enter');
+
+      // The row writing its old name back in is not on its own an explanation.
+      await expect(toast).toBeVisible();
+      await expect(toast).toHaveText("A node needs a name. Kept 'Alpha'.");
+      await expect.poll(() => outlineText(page)).toEqual(['Kept name', 'Alpha']);
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
+    test('a toast stays clear of the zoom cluster, wide and narrow', async ({
+      context,
+      extensionId,
+    }) => {
+      const { page, errors } = await openMapPage(context, extensionId, 'Toast clearance');
+      await buildEssay(page);
+      await page.setViewportSize({ width: 1280, height: 800 });
+
+      // A change outside the branch, made before narrowing the view to the branch: one Ctrl+Z is
+      // then a step nobody can see, which is the longest sentence this page puts in a toast.
+      await focusRow(page, 'Sources');
+      await page.keyboard.press('F2');
+      await page.keyboard.type(' and further reading');
+      await page.keyboard.press('Control+Enter');
+      await focusRow(page, 'Body');
+      await page.keyboard.press('Alt+Shift+F');
+      await expect.poll(() => outlineText(page)).toEqual(['Body', 'Argument 1', 'Argument 2']);
+
+      const toast = page.locator('#assist-mm-toast');
+      const zoom = page.locator('.mm-canvas__zoom');
+
+      await page.locator('#assist-mm-canvas-host').click({ position: { x: 5, y: 5 } });
+      await page.keyboard.press('Control+z');
+      await expect(toast).toBeVisible();
+      await expect(toast).toHaveText('Undone: a change outside this branch.');
+      expect(clearOf(await toast.boundingBox(), await zoom.boundingBox())).toBe(true);
+
+      // And again where the sentence has to wrap and the cluster is nearer to it.
+      await page.setViewportSize({ width: 800, height: 700 });
+      await page.keyboard.press('Control+Shift+z');
+      await expect(toast).toBeVisible();
+      await expect(toast).toHaveText('Redone: a change outside this branch.');
+      expect(clearOf(await toast.boundingBox(), await zoom.boundingBox())).toBe(true);
+
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
+    test('a drop where the node already is says so and moves nothing', async ({
+      context,
+      extensionId,
+    }) => {
+      const { page, errors } = await openMapPage(context, extensionId, 'Already there');
+      const ids = await buildBranches(page, ['First', 'Second', 'Third']);
+
+      const first = await nodeBox(page, ids[1]);
+      const second = await nodeBox(page, ids[2]);
+      // From the middle of First to a few pixels inside Second's top edge — the "before" zone,
+      // which is exactly where First already sits.
+      await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(second.x + second.width / 2, second.y + 3, { steps: 8 });
+      await page.mouse.up();
+
+      // Nothing changed, which is precisely why it has to be said.
+      await expect(page.locator('#assist-mm-live')).toContainText("'First' is already there.");
+      await expect
+        .poll(() => outlineText(page))
+        .toEqual(['Already there', 'First', 'Second', 'Third']);
+      await expectOneTabStop(page);
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
+    test('the quick-add handles are still there on a whole map fitted to the view', async ({
+      context,
+      extensionId,
+    }) => {
+      // Seventeen nodes is seventeen names typed in; the build is the slow part, not the map.
+      test.slow();
+      const { page, errors } = await openMapPage(context, extensionId, 'Seventeen nodes');
+      await buildBranches(
+        page,
+        Array.from({ length: 17 }, (unused, at) => `Topic ${at + 1}`)
+      );
+
+      await page.locator('#assist-mm-fit').click();
+      await focusRow(page, 'Topic 9');
+
+      // The column beside a node on a map this crowded is taken, and a handle nobody can see is
+      // the same as no handle at all: they go on the node's own box instead.
+      const child = page.getByRole('button', { name: "Add a child to 'Topic 9'" });
+      const sibling = page.getByRole('button', { name: "Add a sibling after 'Topic 9'" });
+      await expect(child).toBeVisible();
+      await expect(sibling).toBeVisible();
+      expect(await child.evaluate(element => element.hidden)).toBe(false);
+      expect(await sibling.evaluate(element => element.hidden)).toBe(false);
+
+      await child.click();
+      await expect(page.locator('input.mm-canvas__editor')).toBeFocused();
+      await page.keyboard.type('Sub topic');
+      await page.keyboard.press('Control+Enter');
+
+      await expect.poll(() => outlineText(page)).toContain('Sub topic');
+      const rows = await outlineOf(page);
+      const parent = rows.find(row => row.text === 'Topic 9');
+      const made = rows.find(row => row.text === 'Sub topic');
+      expect(made.level).toBe(parent.level + 1);
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+
+    test('an undo of a colour leaves the radio group showing the map', async ({
+      context,
+      extensionId,
+    }) => {
+      const { page, errors } = await openMapPage(context, extensionId, 'Colour undo');
+      await buildBranches(page, ['Alpha']);
+      const inherit = inspector(page).getByRole('radio', { name: 'Inherit', exact: true });
+      const teal = inspector(page).getByRole('radio', { name: 'Teal', exact: true });
+
+      await focusRow(page, 'Alpha');
+      await teal.focus();
+      await page.keyboard.press(' ');
+      await expect(teal).toBeChecked();
+      await expect(teal).toBeFocused();
+
+      // The keyboard reaches this group by choosing a colour, so an undo of that very choice
+      // arrives with a radio focused — which is when the group used to stop being redrawn and go
+      // on showing a colour the map no longer held.
+      await page.keyboard.press('Control+z');
+      await expect(inherit).toBeChecked();
+      await expect(teal).not.toBeChecked();
+      await expect(teal).toBeFocused();
+      expect(errors).toEqual([]);
+      await page.close();
+    });
+  });
 });

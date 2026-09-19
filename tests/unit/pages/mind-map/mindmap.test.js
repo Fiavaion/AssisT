@@ -547,21 +547,55 @@ describe('the toolbar as one control', () => {
   });
 
   /*
-   * A select consumes Left and Right itself (they change its value on Windows), and the APG is
-   * plain that a key the contained control uses is not the toolbar's to take. So the arrows are
-   * the select's while it has focus, and the ways out are the ones that are nobody else's.
+   * A closed select changes its value on Up and Down, and a key the contained control uses is not
+   * the toolbar's to take (APG). Left and Right it also changes on Windows — but those are the
+   * strip's rove keys, and handing all four over cost the student every control after the chooser:
+   * the arrows stopped dead on it, and Left and Right changed the layout of the map instead of
+   * moving along the strip. So Up and Down are the chooser's, Left and Right are the toolbar's.
    */
   describe('the layout chooser inside it', () => {
     const chooser = () => el('assist-mm-layout');
 
-    it('keeps Left and Right for itself', async () => {
+    it('keeps Up and Down for itself, which are the keys it changes its value with', async () => {
       await loadPage({ search: '?map=m1', map: makeMap() });
       chooser().focus();
 
-      for (const name of ['ArrowLeft', 'ArrowRight']) {
+      for (const name of ['ArrowUp', 'ArrowDown']) {
         const event = pressAndRead(chooser(), { key: name });
         expect(event.defaultPrevented).toBe(false);
         expect(document.activeElement).toBe(chooser());
+      }
+    });
+
+    // The defect this replaced: the chooser was the last control the arrow keys could reach, and
+    // Left and Right redrew the map from a strip the student was only trying to walk along.
+    it('roves on Left and Right, and never changes the layout doing it', async () => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+      const at = items().indexOf(chooser());
+      const chosen = chooser().value;
+
+      chooser().focus();
+      const right = pressAndRead(chooser(), { key: 'ArrowRight' });
+      expect(right.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(items()[at + 1]);
+
+      chooser().focus();
+      const left = pressAndRead(chooser(), { key: 'ArrowLeft' });
+      expect(left.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(items()[at - 1]);
+      expect(chooser().value).toBe(chosen);
+    });
+
+    it('lets the arrow keys carry on to the controls after it', async () => {
+      await loadPage({ search: '?map=m1', map: makeMap() });
+      const reachable = items().filter(item => !item.disabled && !item.closest('[hidden]'));
+      const at = reachable.indexOf(chooser());
+      expect(at).toBeLessThan(reachable.length - 1);
+
+      chooser().focus();
+      for (const control of reachable.slice(at + 1)) {
+        key(document.activeElement, { key: 'ArrowRight' });
+        expect(document.activeElement).toBe(control);
       }
     });
 
@@ -1269,6 +1303,20 @@ describe('the keyboard map', () => {
 });
 
 describe('the find box', () => {
+  const status = () => el('assist-mm-find-status');
+
+  /** A row for the outline stub to be scrolled, the way the real pane renders one. */
+  function outlineRow(id) {
+    const row = document.createElement('div');
+    row.setAttribute('role', 'treeitem');
+    row.dataset.id = id;
+    row.tabIndex = -1;
+    // jsdom has no layout and so no scrollIntoView.
+    row.scrollIntoView = jest.fn();
+    el('assist-mm-outline-host').appendChild(row);
+    return row;
+  }
+
   it('counts matches while the student types and never touches the map', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
     const history = editorHistory();
@@ -1282,13 +1330,43 @@ describe('the find box', () => {
     expect(spoken).toEqual(['1 match for "evi". Press Enter to go to it.']);
   });
 
-  it('says so when nothing matches, once', async () => {
+  // The count used to be said and never shown: a sighted student typing in the box watched an
+  // outline that did not move and had no way at all to know what they had matched.
+  it('shows the count beside the box as well as saying it, and says it once', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    // 'Evidence' and 'Sources'.
+    typeInto(el('assist-mm-find'), 'ce');
+    jest.advanceTimersByTime(300);
+
+    expect(status().textContent).toBe('2 matches');
+    expect(spoken).toHaveLength(1);
+    // One live route: the sentence goes through the page's live region, and this is the seen half.
+    expect(status().hasAttribute('aria-live')).toBe(false);
+    expect(status().getAttribute('role')).toBe(null);
+  });
+
+  it('says so when nothing matches, once, and shows that too', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
 
     typeInto(el('assist-mm-find'), 'zzz');
     jest.advanceTimersByTime(300);
 
     expect(spoken).toEqual(['No node matches "zzz".']);
+    expect(status().textContent).toBe('No matches');
+  });
+
+  it('clears the count when the box is emptied', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const find = el('assist-mm-find');
+    typeInto(find, 'evi');
+    jest.advanceTimersByTime(300);
+    expect(status().textContent).toBe('1 match');
+
+    find.value = '';
+    find.dispatchEvent(new window.Event('input', { bubbles: true }));
+
+    expect(status().textContent).toBe('');
   });
 
   it('moves to the next match on Enter, in outline order, and round the loop', async () => {
@@ -1303,14 +1381,14 @@ describe('the find box', () => {
     // 'Evidence' and 'Sources' both contain 'ce', in that outline order.
     key(find, { key: 'Enter' });
     const first = selection.get();
-    find.focus();
     key(find, { key: 'Enter' });
     const second = selection.get();
-    find.focus();
+    expect(status().textContent).toBe('Match 2 of 2');
     key(find, { key: 'Enter', shiftKey: true });
 
     expect([first, second]).toEqual(['ev', 'src']);
     expect(selection.get()).toBe('ev');
+    expect(status().textContent).toBe('Match 1 of 2');
     expect(spoken).toEqual([
       'Match 1 of 2: Evidence',
       'Match 2 of 2: Sources',
@@ -1318,19 +1396,24 @@ describe('the find box', () => {
     ]);
   });
 
-  it('puts the keyboard on the row it took the student to', async () => {
+  /*
+   * Enter used to take the keyboard to the outline row, which ended the search: the student had to
+   * find their way back to the box before they could ask for the next match. The row is brought
+   * into view instead — the canvas pans to the selection on its own — and the caret stays where
+   * they are typing, so Enter can be pressed again.
+   */
+  it('keeps the keyboard in the box and brings the row it chose into view', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
-    const row = document.createElement('div');
-    row.setAttribute('role', 'treeitem');
-    row.dataset.id = 'ev';
-    row.tabIndex = -1;
-    el('assist-mm-outline-host').appendChild(row);
+    const row = outlineRow('ev');
+    const find = el('assist-mm-find');
 
-    typeInto(el('assist-mm-find'), 'evidence');
+    typeInto(find, 'evidence');
     jest.advanceTimersByTime(300);
-    key(el('assist-mm-find'), { key: 'Enter' });
+    key(find, { key: 'Enter' });
 
-    expect(document.activeElement).toBe(row);
+    expect(document.activeElement).toBe(find);
+    expect(row.scrollIntoView).toHaveBeenCalled();
+    expect(mockRegistry.options('outline').selection.get()).toBe('ev');
   });
 
   it('opens every collapsed branch over a match, as one undo step', async () => {
@@ -1413,6 +1496,26 @@ describe('the toast', () => {
 });
 
 describe('what the panes are handed', () => {
+  /*
+   * The three editing panes repair and refuse things the student never asked them to: a name put
+   * back into a field they emptied, a new node discarded rather than followed by another, a drop
+   * that could not be made. All of it used to go to the live region alone, where a sighted student
+   * never meets it — the map simply snapped back with no word of why.
+   */
+  it('gives the outline, the canvas and the Details panel the page toast as well', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+
+    for (const pane of ['outline', 'canvas', 'inspector']) {
+      spoken = [];
+      mockRegistry.options(pane).notify(`${pane} put a name back.`);
+
+      expect(el('assist-mm-toast').hidden).toBe(false);
+      expect(el('assist-mm-toast').textContent).toBe(`${pane} put a name back.`);
+      // One call, both halves, and the words said exactly once.
+      expect(spoken).toEqual([`${pane} put a name back.`]);
+    }
+  });
+
   it('gives the File menu the page toast, so a failed export is seen as well as said', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
 
@@ -1510,7 +1613,9 @@ describe('what the panes are handed', () => {
   it('falls back to the map region when nothing else will take the keyboard', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
     // No row for this node, and a strip that has not stated its tab stop yet.
-    for (const control of el('assist-mm-editor').querySelectorAll('[role="toolbar"] [tabindex="0"]')) {
+    for (const control of el('assist-mm-editor').querySelectorAll(
+      '[role="toolbar"] [tabindex="0"]'
+    )) {
       control.tabIndex = -1;
     }
 
@@ -1533,9 +1638,9 @@ describe('what the panes are handed', () => {
     mockRegistry.options('canvas').rescueFocus('arg');
 
     expect(document.activeElement).not.toBe(document.body);
-    expect(el('assist-mm-editor').querySelector('[role="toolbar"]').contains(document.activeElement)).toBe(
-      true
-    );
+    expect(
+      el('assist-mm-editor').querySelector('[role="toolbar"]').contains(document.activeElement)
+    ).toBe(true);
   });
 
   it('lets the inspector bring a node it has just moved back into view', async () => {
@@ -1634,6 +1739,38 @@ describe('the stylesheet', () => {
   // so a window narrowed between two events cannot push the right dock off the page.
   it('caps the outline track at half the workspace in the grid itself', () => {
     expect(CSS).toContain('min(var(--mm-outline-width), 50%)');
+  });
+
+  /*
+   * The toast is centred at the foot of the page and the zoom cluster sits in the bottom-right
+   * corner of a canvas that reaches the same foot: a long sentence was drawn across the zoom
+   * buttons, and at a narrow width a short one was too. Clearing it vertically is the only way that
+   * holds at every width and every length, because the toast grows upwards from its own bottom.
+   */
+  it('keeps the toast above the canvas zoom cluster at every width', () => {
+    const pill = fs.readFileSync(path.join(PAGE, 'canvas-pane.css'), 'utf8');
+    const zoomRule = /\.mm-canvas__zoom \{[^}]*\}/.exec(pill)[0];
+    // The cluster is inset and padded with the page's own tokens, so the toast can be placed from
+    // the same numbers instead of from one typed beside it. It used to read 66px for a cluster that
+    // is really 57px tall including its inset: a 9px gap, where the comment claimed 12.
+    expect(zoomRule).toContain('bottom: var(--mm-zoom-inset');
+    expect(zoomRule).toContain('padding: var(--mm-zoom-padding');
+    expect(ruleFor('.assist-mm-toast').replace(/\s+/g, ' ')).toContain(
+      'bottom: calc(var(--mm-zoom-inset) + var(--mm-zoom-height) + var(--mm-toast-gap))'
+    );
+
+    const token = name => Number(new RegExp(name + ':\\s*([\\d.]+)px').exec(CSS)[1]);
+    // The cluster's height as the stylesheet works it out: a button in the cluster's padding inside
+    // its 1px border.
+    expect(CSS.replace(/\s+/g, ' ')).toContain(
+      '--mm-zoom-height: calc(var(--mm-control-height) + 2 * var(--mm-zoom-padding) + 2px)'
+    );
+    // And a button really is that tall: one line of the page's 14px text at a line height of 1.5,
+    // in the button family's 6px padding and 1px border, which clears its own 32px `min-height`.
+    expect(token('--mm-control-height')).toBe(Math.round(14 * 1.5) + 12 + 2);
+    expect(token('--mm-control-height')).toBeGreaterThanOrEqual(32);
+    // What the student actually gets between the toast and the buttons.
+    expect(token('--mm-toast-gap')).toBeGreaterThanOrEqual(12);
   });
 });
 
@@ -1763,13 +1900,16 @@ describe('the File menu', () => {
       standing.remove();
     });
 
-    it.each(OPENERS)('leaves %s to the browser in the library, where no map is open', async (_, init) => {
-      await loadPage();
+    it.each(OPENERS)(
+      'leaves %s to the browser in the library, where no map is open',
+      async (_, init) => {
+        await loadPage();
 
-      const event = pressAndRead(document.body, init);
+        const event = pressAndRead(document.body, init);
 
-      expect(event.defaultPrevented).toBe(false);
-    });
+        expect(event.defaultPrevented).toBe(false);
+      }
+    );
   });
 
   // A student who has just come back from an editor reaches for Ctrl+S out of habit. The key used
@@ -2309,9 +2449,10 @@ describe('the page keys and the control the keyboard is on', () => {
     for (const field of fields) {
       field.focus();
       const on = field.type || field.tagName;
-      expect({ on, prevented: pressAndRead(field, { key: 'z', ctrlKey: true }).defaultPrevented }).toEqual(
-        { on, prevented: false }
-      );
+      expect({
+        on,
+        prevented: pressAndRead(field, { key: 'z', ctrlKey: true }).defaultPrevented,
+      }).toEqual({ on, prevented: false });
       expect(pressAndRead(field, { key: 'y', ctrlKey: true }).defaultPrevented).toBe(false);
       expect(pressAndRead(field, { key: 'f', ctrlKey: true }).defaultPrevented).toBe(false);
     }

@@ -24,7 +24,15 @@ import { mountCanvasPane } from '../../../../src/pages/mind-map/canvas-pane.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { ROOT_ID, activate, createSelectionStub, makeHistory, makeMap, mouse, press } from './pane-fixtures.js';
+import {
+  ROOT_ID,
+  activate,
+  createSelectionStub,
+  makeHistory,
+  makeMap,
+  mouse,
+  press,
+} from './pane-fixtures.js';
 
 /**
  * One button of the zoom cluster, by its accessible name.
@@ -95,7 +103,7 @@ describe('canvas pane — the picture', () => {
   it('wraps long text into one tspan per line, matching the measured box', () => {
     history.apply('setText', {
       id: 'arg',
-      text: 'The counterargument deserves a paragraph of its own here'
+      text: 'The counterargument deserves a paragraph of its own here',
     });
     const spans = [...nodeGroup(host, 'arg').querySelectorAll('tspan')];
     expect(spans.length).toBeGreaterThan(1);
@@ -107,7 +115,9 @@ describe('canvas pane — the picture', () => {
     const fill = nodeGroup(host, 'arg').querySelector('rect.mm-node__box').getAttribute('fill');
     // Green, and inherited by the child that sets no colour of its own.
     expect(fill).toBe('#087d0c');
-    expect(nodeGroup(host, 'ev').querySelector('rect.mm-node__box').getAttribute('fill')).toBe('#087d0c');
+    expect(nodeGroup(host, 'ev').querySelector('rect.mm-node__box').getAttribute('fill')).toBe(
+      '#087d0c'
+    );
   });
 
   it('prefixes the first line with the symbol when one is set', () => {
@@ -116,7 +126,10 @@ describe('canvas pane — the picture', () => {
   });
 
   it('marks a node that carries a source and a node that is done', () => {
-    history.apply('setSource', { id: 'src', source: { url: 'https://example.org/a', quote: '', title: '' } });
+    history.apply('setSource', {
+      id: 'src',
+      source: { url: 'https://example.org/a', quote: '', title: '' },
+    });
     history.apply('setDone', { id: 'counter', done: true });
     expect(nodeGroup(host, 'src').textContent).toContain('\u{1F517}');
     expect(nodeGroup(host, 'counter').textContent).toContain('✓');
@@ -243,8 +256,7 @@ describe('canvas pane — collapsing', () => {
       const toggle = toggleFor(id);
       return [parseFloat(toggle.style.width), parseFloat(toggle.style.height)];
     };
-    const zoomOut = () =>
-      press(zoomButton(host, 'Zoom out'));
+    const zoomOut = () => press(zoomButton(host, 'Zoom out'));
 
     expect(sizeOf('arg')).toEqual([24, 24]);
 
@@ -273,6 +285,7 @@ describe('canvas pane — inline editor', () => {
   let host;
   let history;
   let announce;
+  let notified;
   let pane;
 
   beforeEach(() => {
@@ -280,7 +293,15 @@ describe('canvas pane — inline editor', () => {
     document.body.appendChild(host);
     history = makeHistory();
     announce = jest.fn();
-    pane = mountCanvasPane(host, { history, selection: createSelectionStub(), announce });
+    // The page's `showToast`: the toast AND the live region. Separate from `announce` here so a
+    // sentence that has to be seen cannot pass this suite by only being said.
+    notified = jest.fn();
+    pane = mountCanvasPane(host, {
+      history,
+      selection: createSelectionStub(),
+      announce,
+      notify: notified,
+    });
   });
 
   afterEach(() => {
@@ -339,7 +360,9 @@ describe('canvas pane — inline editor', () => {
           expect(nodeGroup(host, 'src').querySelector('text.mm-node__text').textContent).toBe(
             'Sources'
           );
-          expect(announce).toHaveBeenLastCalledWith("A node needs a name. Kept 'Sources'.");
+          // A repair the student did not ask for, so it is shown as well as said.
+          expect(notified).toHaveBeenLastCalledWith("A node needs a name. Kept 'Sources'.");
+          expect(announce).not.toHaveBeenCalledWith("A node needs a name. Kept 'Sources'.");
         });
       }
     }
@@ -362,7 +385,10 @@ describe('canvas pane — inline editor', () => {
    */
   describe('a re-render while the editor is open', () => {
     /** Where the overlay has put the input, and where the node's box now is on screen. */
-    const placed = input => ({ left: parseFloat(input.style.left), top: parseFloat(input.style.top) });
+    const placed = input => ({
+      left: parseFloat(input.style.left),
+      top: parseFloat(input.style.top),
+    });
     const boxOnScreen = id => {
       const box = nodeGroup(host, id).querySelector('rect.mm-node__box');
       const transform = pane
@@ -472,9 +498,7 @@ describe('canvas pane — inline editor', () => {
       expect(announce).toHaveBeenLastCalledWith(
         "Kept 'Half typed'. It is inside a folded branch now."
       );
-      expect(
-        announce.mock.calls.filter(call => /folded branch/.test(call[0]))
-      ).toHaveLength(1);
+      expect(announce.mock.calls.filter(call => /folded branch/.test(call[0]))).toHaveLength(1);
 
       // One undo step of its own, so Ctrl+Z takes back the name and leaves the fold alone.
       history.undo();
@@ -678,11 +702,16 @@ describe('canvas pane — following a selection made elsewhere', () => {
       press(button('Zoom in'));
     }
     selection.set(ROOT_ID, { source: 'outline' });
-    const before = pane.getSvgElement().querySelector('.mm-canvas__viewport').getAttribute('transform');
+    const before = pane
+      .getSvgElement()
+      .querySelector('.mm-canvas__viewport')
+      .getAttribute('transform');
 
     selection.set('src', { source: 'canvas' });
 
-    expect(pane.getSvgElement().querySelector('.mm-canvas__viewport').getAttribute('transform')).toBe(before);
+    expect(
+      pane.getSvgElement().querySelector('.mm-canvas__viewport').getAttribute('transform')
+    ).toBe(before);
   });
 });
 
@@ -846,7 +875,8 @@ describe('canvas pane — the picture is updated, not rebuilt', () => {
       () => history.apply('moveUp', { id: 'src' }),
       () => history.apply('toggleCollapsed', { id: 'src' }),
       () => history.apply('toggleCollapsed', { id: 'src' }),
-      () => history.apply('setText', { id: 'ev', text: 'Evidence, at some length, from the archive' }),
+      () =>
+        history.apply('setText', { id: 'ev', text: 'Evidence, at some length, from the archive' }),
       () => history.apply('removeLink', { id: 'ev->book' }),
       () => history.apply('removeNode', { id: 'book' }),
       () => history.apply('removeNode', { id: 'counter' }),
@@ -1119,6 +1149,7 @@ describe('canvas pane — dragging a node onto another', () => {
   let host;
   let history;
   let announce;
+  let notified;
   let pane;
 
   const mountWith = map => {
@@ -1126,7 +1157,13 @@ describe('canvas pane — dragging a node onto another', () => {
     document.body.appendChild(host);
     history = makeHistory(map);
     announce = jest.fn();
-    pane = mountCanvasPane(host, { history, selection: createSelectionStub(), announce });
+    notified = jest.fn();
+    pane = mountCanvasPane(host, {
+      history,
+      selection: createSelectionStub(),
+      announce,
+      notify: notified,
+    });
   };
 
   afterEach(() => {
@@ -1186,7 +1223,28 @@ describe('canvas pane — dragging a node onto another', () => {
     window.dispatchEvent(mouse('mouseup', nearby));
 
     expect(history.current()).toBe(before);
-    expect(announce).not.toHaveBeenCalled();
+    // A release with nothing under it is still an answer: silence left the student waiting.
+    expect(announce).toHaveBeenLastCalledWith('Nothing moved.');
+  });
+
+  /*
+   * A click is not a drag that failed. Every pointer reports a pixel or two of travel on a plain
+   * click and d3-drag passes all of it on, so a click on a node was a drag that had moved and let
+   * go over nothing — and the pane told a student who had not tried to move anything that nothing
+   * had moved. Below the threshold nothing follows the pointer and nothing is said.
+   */
+  it('says nothing when the release barely travelled from the press', () => {
+    mountWith(makeMap());
+    const before = history.current();
+    const { clientX, clientY } = middleOf('ev');
+    const nudge = { clientX: clientX + 2, clientY: clientY + 1 };
+
+    dragTo('ev', nudge);
+
+    expect(history.current()).toBe(before);
+    expect(announce).not.toHaveBeenCalledWith('Nothing moved.');
+    expect(notified).not.toHaveBeenCalled();
+    expect(nodeGroup(host, 'ev').hasAttribute('transform')).toBe(false);
   });
 
   it('refuses a drop into the dragged node’s own branch, and says why', () => {
@@ -1198,7 +1256,9 @@ describe('canvas pane — dragging a node onto another', () => {
     window.dispatchEvent(mouse('mouseup', middleOf('ev')));
 
     expect(history.current()).toBe(before);
-    expect(announce).toHaveBeenLastCalledWith("'Argument' cannot move into its own branch.");
+    // A refusal: all the student sees is the node springing back, so the reason is shown too.
+    expect(notified).toHaveBeenLastCalledWith("'Argument' cannot move into its own branch.");
+    expect(announce).not.toHaveBeenCalledWith("'Argument' cannot move into its own branch.");
     expect(host.querySelector('.mm-node--invalidTarget')).toBeNull();
   });
 
@@ -1210,6 +1270,7 @@ describe('canvas pane — dragging a node onto another', () => {
     dragTo('ev', { clientX: 5000, clientY: 5000 });
 
     expect(history.current()).toBe(before);
+    expect(announce).toHaveBeenLastCalledWith('Nothing moved.');
     expect(nodeGroup(host, 'ev')).toBe(group);
     expect(group.hasAttribute('transform')).toBe(false);
     expect(group.classList.contains('mm-node--dragging')).toBe(false);
@@ -1227,9 +1288,7 @@ describe('canvas pane — dragging a node onto another', () => {
 
     expect(history.current().nodes.ev.parentId).toBe('src');
     expect(history.current().nodes.src.collapsed).toBe(false);
-    expect(announce).toHaveBeenLastCalledWith(
-      "Moved 'Evidence' into 'Sources' and expanded it."
-    );
+    expect(announce).toHaveBeenLastCalledWith("Moved 'Evidence' into 'Sources' and expanded it.");
 
     history.undo();
     expect(history.current().nodes.ev.parentId).toBe('arg');
@@ -1250,6 +1309,7 @@ describe('canvas pane — dragging a node between two siblings', () => {
   let host;
   let history;
   let announce;
+  let notified;
   let pane;
 
   /** root → arg(ev, counter) on the right, src(book, paper) on the left. */
@@ -1264,10 +1324,12 @@ describe('canvas pane — dragging a node between two siblings', () => {
     document.body.appendChild(host);
     history = makeHistory(map);
     announce = jest.fn();
+    notified = jest.fn();
     pane = mountCanvasPane(host, {
       history,
       selection: createSelectionStub(),
       announce,
+      notify: notified,
       ...options,
     });
   };
@@ -1395,7 +1457,7 @@ describe('canvas pane — dragging a node between two siblings', () => {
     window.dispatchEvent(mouse('mouseup', zoneOf('ev', 'leading')));
 
     expect(history.current()).toBe(before);
-    expect(announce).toHaveBeenLastCalledWith("'Argument' cannot move into its own branch.");
+    expect(notified).toHaveBeenLastCalledWith("'Argument' cannot move into its own branch.");
   });
 
   it('offers only "inside" over the centre, which has no siblings', () => {
@@ -1415,7 +1477,8 @@ describe('canvas pane — dragging a node between two siblings', () => {
 
     expect(history.current()).toBe(before);
     expect(history.canUndo()).toBe(false);
-    expect(announce).not.toHaveBeenCalled();
+    // Nothing changed, which is exactly why it has to be said: the student aimed and let go.
+    expect(announce).toHaveBeenLastCalledWith("'A book' is already there.");
   });
 });
 
@@ -1432,6 +1495,7 @@ describe('canvas pane — the quick-add handles', () => {
   let history;
   let selection;
   let announce;
+  let notified;
   let createNode;
   let pane;
   let serial;
@@ -1442,6 +1506,9 @@ describe('canvas pane — the quick-add handles', () => {
     history = makeHistory(map);
     selection = createSelectionStub();
     announce = jest.fn();
+    // The page's `showToast`, which writes the toast AND the live region. Separate mocks, so a
+    // sentence that has to be SEEN cannot pass this suite by being said.
+    notified = jest.fn();
     serial = 0;
     // Stands in for outline-pane's `addNode`, to the same contract: a mark before the creation, the
     // node selected, and the edit record back so whichever editor is open can discard it blank.
@@ -1460,6 +1527,7 @@ describe('canvas pane — the quick-add handles', () => {
       history,
       selection,
       announce,
+      notify: notified,
       createNode,
       ...options,
     });
@@ -1639,7 +1707,11 @@ describe('canvas pane — the quick-add handles', () => {
 
     expect(history.current().nodes.arg.children).toEqual(['ev', 'counter']);
     expect(history.canUndo()).toBe(false);
-    expect(announce).toHaveBeenCalledWith('New node discarded');
+    // Shown as well as said: the box the student was naming disappears from the picture, and
+    // `notify` is the only thing that tells a sighted student it was their Escape that did it.
+    expect(notified).toHaveBeenCalledWith('New node discarded');
+    // `notify` writes the live region too, so a pair with `announce` would say it twice.
+    expect(announce).not.toHaveBeenCalledWith('New node discarded');
     // Back where the student pressed, so the pointer and the keyboard leave in the same place.
     expect(selection.get()).toBe('arg');
     expect(document.activeElement).toBe(handle('child'));
@@ -1653,7 +1725,7 @@ describe('canvas pane — the quick-add handles', () => {
     editorInput().dispatchEvent(new window.FocusEvent('blur'));
 
     expect(history.current().nodes.arg.children).toEqual(['ev', 'counter']);
-    expect(announce).toHaveBeenCalledWith('New node discarded');
+    expect(notified).toHaveBeenCalledWith('New node discarded');
     // A blur is the student going somewhere; the handle does not reach out and take the keyboard.
     expect(document.activeElement).not.toBe(handle('child'));
   });
@@ -1858,15 +1930,25 @@ describe('canvas pane — the handles never sit on anything else', () => {
     return { tx: Number(tx), ty: Number(ty), k: Number(k) };
   };
 
-  /** Every node box as the student sees it, in the pane's own pixels. */
-  const nodeRects = () => {
+  /**
+   * Every node box as the student sees it, in the pane's own pixels, except the selected node's own.
+   *
+   * Its own box is the one rectangle the handles may sit on: it belongs to the node they belong to,
+   * and where the column beside the node is taken that box is the only room left (see
+   * `placeHandles`). Every other node's box, and every collapse button, is an existing control whose
+   * press a handle must never take.
+   */
+  const otherNodeRects = selectedId => {
     const { tx, ty, k } = view();
-    return [...host.querySelectorAll('rect.mm-node__box')].map(rect => ({
-      left: tx + k * Number(rect.getAttribute('x')),
-      top: ty + k * Number(rect.getAttribute('y')),
-      width: k * Number(rect.getAttribute('width')),
-      height: k * Number(rect.getAttribute('height')),
-    }));
+    return [...host.querySelectorAll('.mm-node')]
+      .filter(group => group.dataset.nodeId !== selectedId)
+      .map(group => group.querySelector('rect.mm-node__box'))
+      .map(rect => ({
+        left: tx + k * Number(rect.getAttribute('x')),
+        top: ty + k * Number(rect.getAttribute('y')),
+        width: k * Number(rect.getAttribute('width')),
+        height: k * Number(rect.getAttribute('height')),
+      }));
   };
 
   /** Every overlay control's drawn box, read back from the inline style that placed it. */
@@ -1905,7 +1987,7 @@ describe('canvas pane — the handles never sit on anything else', () => {
           selection.set(id, { source: 'canvas' });
           const handles = overlayRects('button[data-add-for]');
           const toggles = overlayRects('button.mm-canvas__toggle');
-          const boxes = nodeRects();
+          const boxes = otherNodeRects(id);
           shownSomewhere += handles.length;
 
           for (const handle of handles) {
@@ -2061,7 +2143,9 @@ describe('canvas pane — the drop bands, measured on screen', () => {
     } else {
       const hint = host.querySelector('.mm-canvas__dropHint');
       if (hint.getAttribute('display') !== 'none') {
-        const y = Number(hint.querySelector('.mm-canvas__dropLine').getAttribute('d').split(' ')[2]);
+        const y = Number(
+          hint.querySelector('.mm-canvas__dropLine').getAttribute('d').split(' ')[2]
+        );
         zone = y < target.y ? 'before' : 'after';
       }
     }
@@ -2278,7 +2362,7 @@ describe('canvas pane — lifecycle', () => {
     const pane = mountCanvasPane(host, {
       history,
       selection: createSelectionStub(),
-      announce: jest.fn()
+      announce: jest.fn(),
     });
 
     pane.destroy();
@@ -2295,6 +2379,7 @@ describe('canvas pane — more than one node at a time', () => {
   let history;
   let selection;
   let announce;
+  let notified;
   let pane;
 
   const mountWith = (map = makeMap()) => {
@@ -2303,7 +2388,8 @@ describe('canvas pane — more than one node at a time', () => {
     history = makeHistory(map);
     selection = createSelectionStub(null, { history });
     announce = jest.fn();
-    pane = mountCanvasPane(host, { history, selection, announce });
+    notified = jest.fn();
+    pane = mountCanvasPane(host, { history, selection, announce, notify: notified });
   };
 
   afterEach(() => {
@@ -2317,7 +2403,7 @@ describe('canvas pane — more than one node at a time', () => {
     const box = nodeGroup(host, id).querySelector('rect.mm-node__box');
     return {
       clientX: Number(box.getAttribute('x')) + Number(box.getAttribute('width')) / 2,
-      clientY: Number(box.getAttribute('y')) + Number(box.getAttribute('height')) / 2
+      clientY: Number(box.getAttribute('y')) + Number(box.getAttribute('height')) / 2,
     };
   };
 
@@ -2435,7 +2521,7 @@ describe('canvas pane — more than one node at a time', () => {
 
     dragTo('src', middleOf('ev'));
 
-    expect(announce).toHaveBeenLastCalledWith('2 nodes cannot move into their own branch.');
+    expect(notified).toHaveBeenLastCalledWith('2 nodes cannot move into their own branch.');
   });
 
   it('shows every node of the set as moving while the drag is on', () => {
@@ -2474,7 +2560,7 @@ describe('canvas pane — more than one node at a time', () => {
     const box = nodeGroup(host, 'paper').querySelector('rect.mm-node__box');
     dragTo('ev', {
       clientX: Number(box.getAttribute('x')) + 4,
-      clientY: Number(box.getAttribute('y')) + 1
+      clientY: Number(box.getAttribute('y')) + 1,
     });
 
     expect(history.current().nodes.src.children).toEqual(['book', 'ev', 'counter', 'paper']);
@@ -2532,7 +2618,7 @@ describe('canvas pane — press and release', () => {
     const box = nodeGroup(host, id).querySelector('rect.mm-node__box');
     return {
       clientX: Number(box.getAttribute('x')) + Number(box.getAttribute('width')) / 2,
-      clientY: Number(box.getAttribute('y')) + Number(box.getAttribute('height')) / 2
+      clientY: Number(box.getAttribute('y')) + Number(box.getAttribute('height')) / 2,
     };
   };
 
@@ -2731,5 +2817,618 @@ describe('canvas pane — the field when the map moves under it', () => {
 
     expect(announce).toHaveBeenCalledWith('The node you were naming was removed.');
     expect(history.current().nodes.ev).toBeUndefined();
+  });
+});
+
+/**
+ * A press on the canvas ends the edit the student had going somewhere else.
+ *
+ * The node groups are pressed through the shared event helper, whose `preventDefault` on mousedown
+ * is what stops the browser moving the focus — so the keyboard stayed in the panel the student had
+ * just left. A click on a node then selected the new node while the Details panel's Text field still
+ * held the caret, and the next Backspace edited THAT field: a rename of the wrong node, silently.
+ * The field is blurred before the selection moves, so its own flush-on-blur writes to the node it
+ * was showing.
+ */
+describe('canvas pane — a press that ends an edit elsewhere on the page', () => {
+  let host;
+  let history;
+  let selection;
+  let pane;
+  let elsewhere;
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory();
+    selection = createSelectionStub();
+    pane = mountCanvasPane(host, { history, selection, announce: jest.fn() });
+  });
+
+  afterEach(() => {
+    pane.destroy();
+    host.remove();
+    if (elsewhere) {
+      elsewhere.remove();
+      elsewhere = null;
+    }
+  });
+
+  /** A field on the page outside the canvas, holding the keyboard: the Details panel, in miniature. */
+  const focusOutside = (tag, type = null) => {
+    elsewhere = document.createElement(tag);
+    if (type) {
+      elsewhere.type = type;
+    }
+    if (tag === 'select') {
+      elsewhere.appendChild(document.createElement('option'));
+    }
+    document.body.appendChild(elsewhere);
+    elsewhere.focus();
+    return elsewhere;
+  };
+
+  /** The pane's own root, which is where the keyboard is put when a field has to give it up. */
+  const paneRoot = () => host.querySelector('.mm-canvas');
+
+  for (const [what, tag, type] of [
+    ['a text field', 'input', 'text'],
+    ['a textarea', 'textarea', null],
+    ['the find box', 'input', 'search'],
+  ]) {
+    it(`blurs ${what} outside the canvas when a node is pressed`, () => {
+      const field = focusOutside(tag, type);
+      expect(document.activeElement).toBe(field);
+
+      press(nodeGroup(host, 'src'));
+
+      expect(document.activeElement).not.toBe(field);
+    });
+  }
+
+  /*
+   * Where the keyboard LANDS is half the fix. A blur on its own left it on `document.body`, which is
+   * nobody: the Details panel's own rescue looks for one of its fields holding the focus and by then
+   * none did, so nothing flushed on its behalf, and the student's next Tab started again at the top of
+   * the page instead of carrying on from the map they had just pressed.
+   */
+  it('puts the keyboard on the pane itself rather than dropping it on the document', () => {
+    focusOutside('input', 'text');
+
+    press(nodeGroup(host, 'src'));
+
+    expect(document.activeElement).toBe(paneRoot());
+    expect(document.activeElement.tagName).not.toBe('BODY');
+  });
+
+  it('is reachable by script and not by Tab, so the picture is still not a tab stop', () => {
+    expect(paneRoot().tabIndex).toBe(-1);
+  });
+
+  // The ring is the keyboard's. A press is the student looking at what they pressed, not asking
+  // where they are, so `:focus-visible` carries it and a plain `:focus` draws nothing.
+  it('draws its focus ring for the keyboard only', () => {
+    const css = fs.readFileSync(
+      path.join(__dirname, '../../../../src/pages/mind-map/canvas-pane.css'),
+      'utf8'
+    );
+    const ruleFor = selector => {
+      const at = css.indexOf(`${selector} {`);
+      expect(at).toBeGreaterThan(-1);
+      return css.slice(at, css.indexOf('}', at));
+    };
+
+    expect(ruleFor('.mm-canvas:focus')).toContain('outline: none');
+    expect(ruleFor('.mm-canvas:focus-visible')).toContain('outline: 3px solid var(--mm-focus');
+  });
+
+  // A select wrote its answer the moment the student chose one: there is nothing pending for a blur
+  // to flush, so taking the keyboard off it would be this pane deciding where the student is.
+  it('leaves a select outside the canvas holding the keyboard alone', () => {
+    const chooser = focusOutside('select');
+
+    press(nodeGroup(host, 'src'));
+
+    expect(document.activeElement).toBe(chooser);
+  });
+
+  // The order is the whole point: the field commits against the node it was showing, not the node
+  // the press has just selected.
+  it('blurs it before the selection changes', () => {
+    const field = focusOutside('input', 'text');
+    const order = [];
+    field.addEventListener('blur', () => order.push('blur'));
+    const unsubscribe = selection.subscribe(() => order.push('selection'));
+
+    press(nodeGroup(host, 'src'));
+    unsubscribe();
+
+    expect(order).toEqual(['blur', 'selection']);
+  });
+
+  it('does the same for a press on the canvas background', () => {
+    const field = focusOutside('input', 'text');
+
+    pane.getSvgElement().dispatchEvent(mouse('mousedown'));
+    window.dispatchEvent(mouse('mouseup'));
+
+    expect(document.activeElement).not.toBe(field);
+  });
+
+  // Only the fields that write what they hold when they lose focus: taking the keyboard off anything
+  // else would be this pane deciding where the student is.
+  it('leaves a button outside the canvas holding the keyboard alone', () => {
+    const button = focusOutside('button');
+
+    press(nodeGroup(host, 'src'));
+
+    expect(document.activeElement).toBe(button);
+  });
+
+  // The canvas's own rename field is inside the canvas: a press in it places a caret.
+  it('never takes the keyboard out of this pane own inline editor', () => {
+    nodeGroup(host, 'src').dispatchEvent(mouse('dblclick'));
+    const input = host.querySelector('input.mm-canvas__editor');
+
+    input.dispatchEvent(mouse('mousedown'));
+
+    expect(document.activeElement).toBe(input);
+  });
+});
+
+/**
+ * The inline editor when something else takes it away.
+ *
+ * Closing it used to suppress the commit: the field was settled before the input was removed, so the
+ * blur a removal raises had nothing left to write. Starting a drag elsewhere while renaming threw
+ * the typed name away, and a node a quick-add handle had just made stayed on the map with no name at
+ * all. Every way out other than Escape now commits by the same rules as Enter.
+ */
+describe('canvas pane — the field when something else takes it away', () => {
+  let host;
+  let history;
+  let selection;
+  let announce;
+  let notified;
+  let createNode;
+  let serial;
+  let pane;
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory();
+    selection = createSelectionStub();
+    announce = jest.fn();
+    notified = jest.fn();
+    serial = 0;
+    createNode = jest.fn((id, { asChild } = {}) => {
+      const mark = history.mark();
+      serial += 1;
+      const fresh = `fresh-${serial}`;
+      history.apply(
+        asChild ? 'addChild' : 'addSibling',
+        asChild
+          ? { parentId: id, node: { id: fresh, text: '' } }
+          : { siblingId: id, node: { id: fresh, text: '' } },
+        { mark }
+      );
+      selection.set(fresh, { source: 'outline' });
+      return { id: fresh, original: '', caret: 0, created: true, from: id, mark };
+    });
+    pane = mountCanvasPane(host, { history, selection, announce, notify: notified, createNode });
+  });
+
+  afterEach(() => {
+    pane.destroy();
+    host.remove();
+  });
+
+  const openOn = id => {
+    nodeGroup(host, id).dispatchEvent(mouse('dblclick'));
+    return host.querySelector('input.mm-canvas__editor');
+  };
+  const editorInput = () => host.querySelector('input.mm-canvas__editor');
+  const handle = kind => host.querySelector(`button[data-add-for="${kind}"]`);
+  const blank = () =>
+    Object.values(history.current().nodes).filter(node => node.text.trim() === '');
+
+  it('commits the typed name when a drag elsewhere on the map closes it', () => {
+    const input = openOn('src');
+    input.value = 'Reading list';
+
+    press(nodeGroup(host, 'arg'));
+
+    expect(editorInput()).toBeNull();
+    expect(history.current().nodes.src.text).toBe('Reading list');
+  });
+
+  it('commits the typed name when a double-click opens the field on another node', () => {
+    const input = openOn('src');
+    input.value = 'Reading list';
+
+    openOn('arg');
+
+    expect(history.current().nodes.src.text).toBe('Reading list');
+    expect(editorInput().value).toBe('Argument');
+  });
+
+  it('keeps the old name, and says so, when an emptied field is closed that way', () => {
+    const before = history.current();
+    const input = openOn('src');
+    input.value = '   ';
+
+    press(nodeGroup(host, 'arg'));
+
+    expect(history.current()).toBe(before);
+    expect(notified).toHaveBeenLastCalledWith("A node needs a name. Kept 'Sources'.");
+  });
+
+  it('leaves no nameless node behind when a double-click closes a brand-new field', () => {
+    selection.set('arg', { source: 'canvas' });
+    press(handle('child'));
+    expect(history.current().nodes.arg.children).toEqual(['ev', 'counter', 'fresh-1']);
+
+    openOn('src');
+
+    expect(history.current().nodes.arg.children).toEqual(['ev', 'counter']);
+    expect(blank()).toEqual([]);
+    expect(notified).toHaveBeenCalledWith('New node discarded');
+  });
+
+  it('keeps a brand-new name, as one undo step, when a drag closes its field', () => {
+    selection.set('arg', { source: 'canvas' });
+    press(handle('child'));
+    editorInput().value = 'A quotation';
+
+    press(nodeGroup(host, 'src'));
+
+    expect(history.current().nodes['fresh-1'].text).toBe('A quotation');
+    history.undo();
+    expect(history.current().nodes['fresh-1']).toBeUndefined();
+  });
+
+  // The field can also be taken away by the map moving under it. A name is kept in that case; a node
+  // that never got one is a blank box, and no way out of this field leaves one of those behind.
+  it('throws away a nameless new node when a fold takes its field away', () => {
+    selection.set('arg', { source: 'canvas' });
+    press(handle('child'));
+    expect(history.current().nodes.arg.children).toEqual(['ev', 'counter', 'fresh-1']);
+
+    history.apply('toggleCollapsed', { id: 'arg' });
+
+    expect(editorInput()).toBeNull();
+    expect(history.current().nodes['fresh-1']).toBeUndefined();
+    expect(blank()).toEqual([]);
+    expect(notified).toHaveBeenCalledWith('New node discarded');
+    // The fold is the student's own step, and discarding the node they never named leaves it alone.
+    expect(history.current().nodes.arg.collapsed).toBe(true);
+  });
+});
+
+/**
+ * Zooming with a node selected.
+ *
+ * The buttons zoomed about the middle of the view, which walks the thing the student has selected
+ * off the edge a step at a time: they press Zoom in to look closer at the node they have just
+ * chosen, and it leaves the view. The selection is the anchor when there is one.
+ */
+describe('canvas pane — what the zoom buttons hold still', () => {
+  let host;
+  let history;
+  let selection;
+  let pane;
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory();
+    selection = createSelectionStub();
+    pane = mountCanvasPane(host, { history, selection, announce: jest.fn() });
+  });
+
+  afterEach(() => {
+    pane.destroy();
+    host.remove();
+  });
+
+  const view = () => {
+    const attribute = pane
+      .getSvgElement()
+      .querySelector('.mm-canvas__viewport')
+      .getAttribute('transform');
+    const [, tx, ty, k] = attribute.match(/translate\(([-\d.]+),([-\d.]+)\) scale\(([-\d.]+)\)/);
+    return { tx: Number(tx), ty: Number(ty), k: Number(k) };
+  };
+
+  it('holds the selected node where it is, at both ends of the zoom', () => {
+    // 'canvas' as the source, so the selection itself moves nothing and the zoom is what is graded.
+    selection.set('src', { source: 'canvas' });
+
+    for (const label of ['Zoom in', 'Zoom out', 'Zoom out']) {
+      const before = centreOnScreen(host, pane, 'src');
+      press(zoomButton(host, label));
+      const after = centreOnScreen(host, pane, 'src');
+      expect(after.x).toBeCloseTo(before.x, 3);
+      expect(after.y).toBeCloseTo(before.y, 3);
+    }
+  });
+
+  it('brings a selected node that has gone off the edge back into the view', () => {
+    for (let step = 0; step < 5; step += 1) {
+      press(zoomButton(host, 'Zoom in'));
+    }
+    selection.set('src', { source: 'canvas' });
+    expect(centreOnScreen(host, pane, 'src').x).toBeLessThan(0);
+
+    press(zoomButton(host, 'Zoom in'));
+
+    expect(centreOnScreen(host, pane, 'src').x).toBeCloseTo(VIEW_CENTRE.x, 3);
+    expect(centreOnScreen(host, pane, 'src').y).toBeCloseTo(VIEW_CENTRE.y, 3);
+  });
+
+  it('holds the middle of the view when nothing is selected', () => {
+    const before = view();
+
+    press(zoomButton(host, 'Zoom in'));
+
+    const after = view();
+    const ratio = after.k / before.k;
+    expect(after.tx).toBeCloseTo(VIEW_CENTRE.x - (VIEW_CENTRE.x - before.tx) * ratio, 3);
+    expect(after.ty).toBeCloseTo(VIEW_CENTRE.y - (VIEW_CENTRE.y - before.ty) * ratio, 3);
+  });
+});
+
+/**
+ * The quick-add handles when there is no room beside the node.
+ *
+ * Outside the box is the right place for them, and on an ordinary map fitted to the view it is
+ * often taken: a wider sibling below the node reaches into the column the handles would use, so the
+ * only two ways of making a node with a pointer disappeared from part of a seventeen-node map. The
+ * fallback is the node's own box — the one rectangle that belongs to the selected node and to
+ * nothing else — and only where even that cannot hold them are they taken away.
+ */
+describe('canvas pane — the handles fall back inside the node', () => {
+  let host;
+  let history;
+  let selection;
+  let pane;
+
+  /** Root, four branches, three points each: seventeen nodes, which fit the view at life size. */
+  function essayMap() {
+    let map = makeMap();
+    for (const id of ['arg', 'src']) {
+      map = removeNode(map, { id });
+    }
+    for (let branch = 0; branch < 4; branch += 1) {
+      const top = `b${branch}`;
+      map = addChild(map, { parentId: ROOT_ID, node: { id: top, text: `Branch ${branch}` } });
+      for (let point = 0; point < 3; point += 1) {
+        map = addChild(map, {
+          parentId: top,
+          // A longer name on the middle point, so its box reaches into the column beside its sibling.
+          node: {
+            id: `${top}p${point}`,
+            text: point === 1 ? `Point ${branch}.1 in full` : `P${point}`,
+          },
+        });
+      }
+    }
+    return map;
+  }
+
+  const mountWith = (map = essayMap()) => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory(map);
+    selection = createSelectionStub();
+    pane = mountCanvasPane(host, { history, selection, announce: jest.fn() });
+  };
+
+  afterEach(() => {
+    pane.destroy();
+    host.remove();
+  });
+
+  const view = () => {
+    const attribute = pane
+      .getSvgElement()
+      .querySelector('.mm-canvas__viewport')
+      .getAttribute('transform');
+    const [, tx, ty, k] = attribute.match(/translate\(([-\d.]+),([-\d.]+)\) scale\(([-\d.]+)\)/);
+    return { tx: Number(tx), ty: Number(ty), k: Number(k) };
+  };
+
+  const overlaps = (a, b) =>
+    a.left < b.left + b.width &&
+    b.left < a.left + a.width &&
+    a.top < b.top + b.height &&
+    b.top < a.top + a.height;
+
+  const rectOf = element => ({
+    element,
+    left: parseFloat(element.style.left),
+    top: parseFloat(element.style.top),
+    width: parseFloat(element.style.width),
+    height: parseFloat(element.style.height),
+  });
+
+  const shownRects = selector =>
+    [...host.querySelectorAll(selector)].filter(element => !element.hidden).map(rectOf);
+
+  /** A node's box as the student sees it. */
+  const boxOnScreen = id => {
+    const { tx, ty, k } = view();
+    const rect = nodeGroup(host, id).querySelector('rect.mm-node__box');
+    return {
+      left: tx + k * Number(rect.getAttribute('x')),
+      top: ty + k * Number(rect.getAttribute('y')),
+      width: k * Number(rect.getAttribute('width')),
+      height: k * Number(rect.getAttribute('height')),
+    };
+  };
+
+  it('offers a handle on every node of a map fitted to the view', () => {
+    mountWith();
+    const ids = [...host.querySelectorAll('.mm-node')].map(group => group.dataset.nodeId);
+    const bare = [];
+
+    for (const id of ids) {
+      selection.set(id, { source: 'canvas' });
+      if (shownRects('button[data-add-for]').length === 0) {
+        bare.push(id);
+      }
+    }
+
+    expect(bare).toEqual([]);
+  });
+
+  it('puts them inside the node own box, clear of each other and of its badge', () => {
+    mountWith();
+    // A leaf whose wider sibling below reaches into the column outside its box.
+    selection.set('b0p0', { source: 'canvas' });
+    const box = boxOnScreen('b0p0');
+    const shown = shownRects('button[data-add-for]');
+
+    expect(shown).toHaveLength(2);
+    for (const handle of shown) {
+      expect({ width: handle.width, height: handle.height }).toEqual({ width: 24, height: 24 });
+      // Inside the one rectangle that belongs to this node and to nothing else.
+      expect(handle.left).toBeGreaterThanOrEqual(box.left);
+      expect(handle.left + handle.width).toBeLessThanOrEqual(box.left + box.width);
+      for (const toggle of shownRects('button.mm-canvas__toggle')) {
+        expect(overlaps(handle, toggle)).toBe(false);
+      }
+      for (const other of shown) {
+        if (other.element !== handle.element) {
+          expect(overlaps(handle, other)).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('still prefers the room beside the node when there is any', () => {
+    mountWith();
+    selection.set('b0', { source: 'canvas' });
+    const box = boxOnScreen('b0');
+
+    const shown = shownRects('button[data-add-for]');
+
+    expect(shown).toHaveLength(2);
+    for (const handle of shown) {
+      expect(handle.left).toBeGreaterThanOrEqual(box.left + box.width);
+    }
+  });
+
+  it('takes them away when even the node own box is too small to hold them', () => {
+    mountWith();
+    for (let step = 0; step < 6; step += 1) {
+      press(zoomButton(host, 'Zoom out'));
+    }
+    selection.set('b0p0', { source: 'canvas' });
+
+    expect(shownRects('button[data-add-for]')).toHaveLength(0);
+  });
+
+  /*
+   * The strip of the node left over beside the row. It is the node's own target: a double-click
+   * there renames it and a press there starts the drag, so a row that fills the box takes both.
+   * Thirteen pixels of it was what the fallback left on a middling box, which is no target at all.
+   */
+  it('leaves the node at least 24px of its own width wherever it puts the row on it', () => {
+    mountWith();
+    const ids = [...host.querySelectorAll('.mm-node')].map(group => group.dataset.nodeId);
+    let seen = 0;
+
+    for (let step = 0; step < 5; step += 1) {
+      if (step > 0) {
+        press(zoomButton(host, 'Zoom out'));
+      }
+      for (const id of ids) {
+        selection.set(id, { source: 'canvas' });
+        const box = boxOnScreen(id);
+        const inside = shownRects('button[data-add-for]').filter(
+          handle => handle.left >= box.left && handle.left < box.left + box.width
+        );
+        if (inside.length === 0) {
+          continue;
+        }
+        seen += 1;
+        const end = Math.max(...inside.map(handle => handle.left + handle.width));
+        expect(box.left + box.width - end).toBeGreaterThanOrEqual(24);
+      }
+    }
+
+    // The rule is only worth anything if the placement it governs is really being used.
+    expect(seen).toBeGreaterThan(0);
+  });
+
+  /*
+   * `handlesFit` lets the row sit on the selected node's own BOX. Its badge is not part of that
+   * permission: a handle over it takes the press that would have opened the branch, and the node
+   * whose branch it is is exactly the node the handles are on.
+   */
+  it('keeps the row off every collapse badge, the selected node own included', () => {
+    mountWith();
+    const ids = [...host.querySelectorAll('.mm-node')].map(group => group.dataset.nodeId);
+
+    for (let step = 0; step < 5; step += 1) {
+      if (step > 0) {
+        press(zoomButton(host, 'Zoom out'));
+      }
+      for (const id of ids) {
+        selection.set(id, { source: 'canvas' });
+        for (const handle of shownRects('button[data-add-for]')) {
+          for (const toggle of shownRects('button.mm-canvas__toggle')) {
+            expect(overlaps(handle, toggle)).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  /**
+   * The band the two rules meet in: a parent whose box is drawn wide enough for a 54px row and for
+   * nothing else. Its badge is on the last twelve pixels of it, and what would be left of the node
+   * itself is a strip too thin to aim at — so the row does not go on this box at all, at any point
+   * between 54 and 65 pixels.
+   *
+   * Short names, so every branch box is the layout's own 80px minimum, and one step of the zoom out
+   * from the fitted picture draws them at 61.5.
+   */
+  it('refuses the node own box to a parent drawn between 54 and 65px wide', () => {
+    let map = makeMap();
+    for (const id of ['arg', 'src']) {
+      map = removeNode(map, { id });
+    }
+    for (let branch = 0; branch < 4; branch += 1) {
+      const top = `b${branch}`;
+      map = addChild(map, { parentId: ROOT_ID, node: { id: top, text: `Aim ${branch}` } });
+      for (let point = 0; point < 3; point += 1) {
+        map = addChild(map, {
+          parentId: top,
+          node: { id: `${top}p${point}`, text: point === 1 ? 'A point in full' : `P${point}` },
+        });
+      }
+    }
+    mountWith(map);
+    press(zoomButton(host, 'Zoom out'));
+
+    for (let branch = 0; branch < 4; branch += 1) {
+      const id = `b${branch}`;
+      selection.set(id, { source: 'canvas' });
+      const box = boxOnScreen(id);
+      // The band this case is about, stated so the test cannot drift off it silently.
+      expect(box.width).toBeGreaterThanOrEqual(54);
+      expect(box.width).toBeLessThanOrEqual(65);
+      expect(history.current().nodes[id].children).toHaveLength(3);
+
+      for (const handle of shownRects('button[data-add-for]')) {
+        expect(overlaps(handle, box)).toBe(false);
+        for (const toggle of shownRects('button.mm-canvas__toggle')) {
+          expect(overlaps(handle, toggle)).toBe(false);
+        }
+      }
+    }
   });
 });

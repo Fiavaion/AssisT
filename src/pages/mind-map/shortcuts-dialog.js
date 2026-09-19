@@ -146,6 +146,7 @@ const SHORTCUT_GROUPS = Object.freeze([
     keys: [
       { key: 'F2, or just start typing', does: 'Edit the text' },
       { key: 'Enter', does: 'Finish, and start a new node below' },
+      { key: 'Shift+Enter', does: 'Finish, and start a new node inside this one' },
       { key: 'Ctrl+Enter', does: 'Finish and stay here' },
       { key: 'Tab and Shift+Tab', does: 'Indent or outdent the node, and carry on writing it' },
       {

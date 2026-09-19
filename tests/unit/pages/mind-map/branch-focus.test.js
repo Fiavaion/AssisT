@@ -374,6 +374,25 @@ describe('the toggle', () => {
 
     expect(focus.reason()).toBe('');
   });
+
+  /**
+   * "Focus on this branch" with four nodes marked is ambiguous unless it says which one it took. It
+   * takes the primary - the node the student is standing on, not the first in the list - and the
+   * toast names it, in the same breath as what the narrowing did to the rest of the set.
+   */
+  it('enters on the primary of a set, names it, and says what became of the rest', () => {
+    mount();
+    selection.selectAll(['a2', 'a1'], { source: 'outline' });
+    expect(selection.get()).toBe('a1');
+
+    focus.toggle();
+
+    expect(focus.focused()).toBe('a1');
+    expect(notify).toHaveBeenLastCalledWith(
+      "Focused on 'Argument 1': 2 nodes. Press Escape to see the whole map. " +
+        '2 nodes were selected. 1 is in this branch.'
+    );
+  });
 });
 
 describe('what is said', () => {
@@ -511,12 +530,7 @@ describe('the breadcrumb', () => {
 
     history.apply('setText', { id: 'body', text: 'The body' });
 
-    expect(crumbs().map(crumb => crumb.text)).toEqual([
-      'Essay',
-      'The body',
-      'Argument 1',
-      'Point',
-    ]);
+    expect(crumbs().map(crumb => crumb.text)).toEqual(['Essay', 'The body', 'Argument 1', 'Point']);
   });
 
   it('names a node that has none yet rather than quoting nothing', () => {
@@ -576,7 +590,7 @@ describe('a few hundred edits cost the map the same with focus mode as without',
     (history, id) => history.apply('moveUp', { id }),
     (history, id) => history.apply('moveDown', { id }),
     (history, id) =>
-      history.applyBatch([{ op: 'setSymbol', args: { id, symbol: '★' } }], { name: 'setSymbol' })
+      history.applyBatch([{ op: 'setSymbol', args: { id, symbol: '★' } }], { name: 'setSymbol' }),
   ];
 
   /**

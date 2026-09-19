@@ -66,6 +66,12 @@ const childWord = count => (count === 1 ? '1 child' : `${count} children`);
  * @param {Object} options.history - a createHistory instance shared with the canvas.
  * @param {Object} options.selection - the shared selection store.
  * @param {(text: string) => void} options.announce - writes into the page's live region.
+ * @param {(text: string) => void} [options.notify] - the page's `showToast`, which writes the toast
+ *   AND the live region in one call. For the things this pane does that a student cannot read off
+ *   the outline: the name it puts back into a row they emptied, the refusal to follow a nameless new
+ *   node with another one, and every way a node they had started making is thrown away. All of them
+ *   were said into the live region alone, which a sighted student never hears. Never called
+ *   alongside `announce`: that would say it twice.
  * @param {() => string} [options.newId] - id source for new nodes; core never calls crypto.
  * @param {() => boolean} [options.onEscape] - the step before leaving the pane. Escape drops a set
  *   first, then asks this, and only then parks focus on the hint after the tree. Whatever the page
@@ -76,7 +82,7 @@ const childWord = count => (count === 1 ? '1 child' : `${count} children`);
  */
 export function mountOutlinePane(
   host,
-  { history, selection, announce, newId, onEscape = () => false } = {}
+  { history, selection, announce, notify = () => {}, newId, onEscape = () => false } = {}
 ) {
   const doc = host.ownerDocument;
   const makeId = newId || (() => crypto.randomUUID());
@@ -591,9 +597,10 @@ export function mountOutlinePane(
     }
     // A node that had a name still has it — an emptied field was never written — so this says what
     // happened to the words rather than putting anything back. A node that was nameless before this
-    // edit (an imported one can be) has nothing to say.
+    // edit (an imported one can be) has nothing to say. Shown as well as said: the row the student
+    // was typing in has gone, and the old name is sitting there in its place unexplained.
     if (edit.original.trim() !== '') {
-      announce(keptNameSentence(edit.original));
+      notify(keptNameSentence(edit.original));
     }
   }
 
@@ -740,6 +747,12 @@ export function mountOutlinePane(
    * student's own typing — so none of them can be the one that forgets to move the keyboard, to
    * select something real, or to say what happened.
    *
+   * The sentence is shown as well as said, every time. It used to be spoken into the live region
+   * alone unless the caller asked otherwise, on the reasoning that Escape and a blur are the
+   * student's own "be rid of it" — but a row disappearing is not a sentence, and a student who
+   * pressed Escape by accident, or who left the field without meaning to end anything, watched their
+   * own new node vanish with nothing on screen to say what had happened or that it was their doing.
+   *
    * @param {string} from - the row the student asked from.
    * @param {string} message
    */
@@ -755,7 +768,8 @@ export function mountOutlinePane(
       : [...pathTo(map, start)].reverse().find(id => shown.includes(id)) || map.rootId;
     render();
     selectFocused(focusedId);
-    announce(message);
+    // `notify` writes the live region itself, so this is one call, never a pair with `announce`.
+    notify(message);
   }
 
   /**
@@ -764,7 +778,8 @@ export function mountOutlinePane(
    * had a name gets it back. Every way out of the editor comes through here, so there is no key
    * that leaves a blank node behind.
    *
-   * @param {string} [discarded] - what to say if a new node is thrown away.
+   * @param {string} [discarded] - what to say if a new node is thrown away; it is shown as well as
+   *   said, whichever way out this was (see {@link afterDiscard}).
    * @returns {boolean} true when what was typed was kept.
    */
   function leaveEdit(discarded = NEW_NODE_DISCARDED) {
@@ -792,7 +807,9 @@ export function mountOutlinePane(
       if (editing.original.trim() !== '') {
         const { original } = editing;
         revertEdit();
-        announce(keptNameSentence(original));
+        // The same repair the other two editors make, said in the same words and shown the same
+        // way: the row writing itself back in is not on its own an explanation.
+        notify(keptNameSentence(original));
         return false;
       }
     }
@@ -1309,9 +1326,18 @@ export function mountOutlinePane(
       const id = editing.id;
       // A blank node is not followed by another: a held Enter would otherwise fill the map, and
       // every export of it, with empty boxes.
+      // A refusal, not a discard the student asked for: they pressed Enter for another node and got
+      // an empty outline instead, so the sentence says what to do next as well as what happened.
       const kept = leaveEdit('New node discarded. Type a name before adding another node.');
       if (kept && !event.ctrlKey && !event.metaKey) {
-        newSibling(id);
+        // Shift means "inside" on a row that is not being written, and a student part way through
+        // naming a node is exactly who reaches for it. Reading it as a sibling here built a flat map
+        // while the shortcut list promised a child, and said nothing about it.
+        if (event.shiftKey) {
+          newChild(id);
+        } else {
+          newSibling(id);
+        }
       }
       return;
     }

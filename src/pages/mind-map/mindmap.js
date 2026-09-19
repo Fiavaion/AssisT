@@ -83,6 +83,7 @@ const titleInput = el('assist-mm-title-input');
 const titleStatic = el('assist-mm-title-static');
 const banner = el('assist-mm-banner');
 const findInput = el('assist-mm-find');
+const findStatus = el('assist-mm-find-status');
 const separator = el('assist-mm-separator');
 const layoutGrid = el('assist-mm-layout-grid');
 const layoutSelect = el('assist-mm-layout');
@@ -429,6 +430,9 @@ function mountEditorModules({
     history: view.history,
     selection,
     announce,
+    // A repair or a refusal this pane makes is a change to the student's own words that nothing on
+    // screen explains, so those two sentences are shown as well as said.
+    notify: showToast,
     newId,
     // Escape unwinds what is nearest first: a set, then the branch the student has narrowed down
     // to, and only then the outline itself.
@@ -445,6 +449,9 @@ function mountEditorModules({
     history: view.history,
     selection,
     announce,
+    // The name it puts back, and the drop it refuses: a node springing back to where it was is not
+    // an explanation, and the live region is not read by the student watching it happen.
+    notify: showToast,
     getLayoutMode,
     reducedMotion,
     // The outline is the editor (ADR 0001), so it owns making a node. The canvas's quick-add handles
@@ -460,6 +467,8 @@ function mountEditorModules({
     history,
     selection,
     announce,
+    // The name the Text field puts back when it is emptied: seen as well as said.
+    notify: showToast,
     // A node moved from the Details panel usually lands somewhere the student cannot see from here.
     reveal: id => canvas.ensureVisible(id),
     branchFocus: view,
@@ -974,17 +983,37 @@ function matchesIn(map) {
 const findMatches = () => matchesIn(editor.view.history.current());
 
 /**
- * Say how many nodes the term matches, and nothing else.
+ * Write the short form of what the box found into the line under it, or clear the line.
+ *
+ * The seen half of the news only. `showToast` writes both halves because a toast is hidden until
+ * there is something in it; this line is always on screen, and the sentence it stands for has
+ * already gone to the live region through `announce`. A second live route here would say the count
+ * twice — see the comment on the element in mindmap.html.
+ *
+ * @param {string} text - '' clears it.
+ */
+function setFindStatus(text) {
+  findStatus.textContent = text;
+}
+
+/**
+ * Say how many nodes the term matches, and show it, and nothing else.
  *
  * Typing must never change the map. The box used to jump — and jumping opened collapsed branches —
  * so a student searching for "evidence" rewrote their own outline five keystrokes deep and then had
  * five undo steps to climb back out of. Counting is the whole of what a keystroke does now; moving
  * is Enter, which the student asked for.
+ *
+ * The count was only ever said, which left a sighted student typing into a box that answered
+ * nothing: the outline does not move while they type, by design. The sentence is still what is
+ * said — it carries the term, and where the matches outside a focused branch are — and the line
+ * under the box carries the number.
  */
 function countMatches() {
   const term = findInput.value.trim();
   findAt = -1;
   if (term === '') {
+    setFindStatus('');
     return;
   }
   const here = findMatches().length;
@@ -993,6 +1022,7 @@ function countMatches() {
   // cannot find in the branch they are working on is usually in the half of the map they hid, and
   // being told "no match" would be the wrong answer to what they asked.
   const elsewhere = branch ? matchesIn(editor.history.current()).length - here : 0;
+  setFindStatus(here === 0 ? 'No matches' : here === 1 ? '1 match' : `${here} matches`);
   announce(findCountSentence({ term, here, elsewhere, branch }));
 }
 
@@ -1002,6 +1032,12 @@ function countMatches() {
  * A match inside a collapsed branch is no use hidden, so the ancestors are opened on the way — as
  * ONE history entry, because opening four branches to show one node is one thing the student did
  * and has to cost them one Ctrl+Z.
+ *
+ * The keyboard stays in the box. It used to be moved to the outline row, which ended the search at
+ * the first match: Enter is how the student asks for the NEXT one, and they had to find their way
+ * back to the box before they could press it again. Both panes show where they have been taken to
+ * instead — the row is scrolled into view here, and the canvas pans to a selection it did not make
+ * itself — so nothing about the match depends on where the caret is.
  *
  * @param {number} step - +1 for the next match, -1 for the previous one.
  */
@@ -1026,29 +1062,51 @@ function gotoMatch(step) {
   }
 
   selection.set(match.id, { source: 'program' });
+  setFindStatus(`Match ${findAt + 1} of ${matches.length}`);
   announce(`Match ${findAt + 1} of ${matches.length}: ${match.text}`);
-  focusOutlineRow(match.id);
+  revealOutlineRow(match.id);
+}
+
+/**
+ * A node's row in the outline, or null: a node inside a folded branch is not drawn one.
+ *
+ * @param {string} id
+ * @returns {HTMLElement|null}
+ */
+const outlineRow = id =>
+  [...el('assist-mm-outline-host').querySelectorAll('[role="treeitem"]')].find(
+    row => row.dataset.id === id
+  ) || null;
+
+/**
+ * Scroll a node's outline row into view without taking the keyboard off whatever has it.
+ *
+ * The outline scrolls its own row for a selection it has focus in; a selection made from the find
+ * box, where the caret stays, leaves the row wherever the list happens to be scrolled to. A node
+ * with no row has nothing to scroll — and the fold that was hiding it was opened on the way here.
+ *
+ * @param {string} id
+ */
+function revealOutlineRow(id) {
+  // jsdom has no layout and so no `scrollIntoView`; in a browser it is always there.
+  outlineRow(id)?.scrollIntoView?.({ block: 'nearest' });
 }
 
 /**
  * Put the keyboard on a node's outline row.
  *
  * The outline only moves focus for a selection when it already had focus, which is right — a
- * read-aloud walking the tree must not drag the caret out of whatever the student is typing. Find
- * is the case where moving is the point: the student asked to be taken to the match. Pressing
- * Ctrl+F again comes back to the box, where Enter carries on to the match after this one.
+ * read-aloud walking the tree must not drag the caret out of whatever the student is typing. This
+ * is for the other case: a control the page has had to take away from under the keyboard, where the
+ * row is the nearest thing the student can carry on from.
  *
  * @param {string} id
  * @returns {boolean} true when there was a row to put it on. A node inside a folded branch has no
  *   row, and the caller then has somewhere else to send the keyboard.
  */
 function focusOutlineRow(id) {
-  for (const row of el('assist-mm-outline-host').querySelectorAll('[role="treeitem"]')) {
-    if (row.dataset.id === id) {
-      return takeFocus(row);
-    }
-  }
-  return false;
+  const row = outlineRow(id);
+  return row ? takeFocus(row) : false;
 }
 
 /**
@@ -1394,6 +1452,12 @@ function wireEditor() {
 
   findInput.addEventListener('input', () => {
     clearTimeout(findTimer);
+    // An emptied box is answered at once rather than a third of a second later: the search is over,
+    // and a count left standing beside an empty field is a count of nothing.
+    if (findInput.value.trim() === '') {
+      countMatches();
+      return;
+    }
     findTimer = setTimeout(countMatches, FIND_DEBOUNCE_MS);
   });
   findInput.addEventListener('keydown', event => {
@@ -1452,10 +1516,12 @@ function wireEditor() {
  * the map, and the promise the role makes to a screen reader was not kept.
  *
  * The layout select is one of those stops, and the one control here with a use of its own for the
- * arrow keys: on a closed select Left and Right change the value just as Up and Down do. A key the
- * contained control consumes is not the toolbar's to take (APG), so all four arrows are the
- * select's while it has focus. It is reached with the arrow keys of the controls either side of
- * it, and left with Home, End or Tab.
+ * arrow keys: a closed select changes its value on Up and Down. A key the contained control
+ * consumes is not the toolbar's to take (APG), so those two are the select's — they are not rove
+ * keys here, and no control on the strip is given them. Left and Right a select also changes on
+ * Windows, but they are the strip's, and handing all four over made the select the end of the
+ * line: every control after it was unreachable by arrow, and the two keys that should have walked
+ * past it redrew the map instead. They rove, and the press is taken so the value cannot change.
  *
  * @returns {{destroy: () => void}}
  */
@@ -1523,6 +1589,9 @@ function wireToolbar() {
     if (at === -1) {
       return;
     }
+    // Up and Down are deliberately not here: they are the layout select's own keys, and a key the
+    // strip does not claim is left to whichever control has focus — which is nothing at all on a
+    // button.
     const steps = {
       ArrowRight: () => all[(at + 1) % all.length],
       ArrowLeft: () => all[(at - 1 + all.length) % all.length],
@@ -1530,8 +1599,7 @@ function wireToolbar() {
       End: () => all[all.length - 1],
     };
     const step = steps[event.key];
-    const consumedByControl = event.target.matches('select') && event.key.startsWith('Arrow');
-    if (!step || consumedByControl) {
+    if (!step) {
       return;
     }
     event.preventDefault();

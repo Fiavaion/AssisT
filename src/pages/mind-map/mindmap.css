@@ -52,6 +52,25 @@
   --mm-radius-pill: 999px;
   --mm-outline-width: 300px;
   --mm-dock-width: 320px;
+
+  /*
+   * One button of the family below, drawn: one line of the page's text (1.5 × 14px) inside its 6px
+   * padding and 1px border, which is what clears the 32px `min-height` floor.
+   */
+  --mm-control-height: 35px;
+
+  /*
+   * The canvas's zoom cluster, as the page has to know it. canvas-pane.css insets and pads the
+   * cluster with these two, and the toast below is placed above the height they add up to — a row of
+   * buttons in the cluster's padding inside its 1px border, 45px in all. The offset used to be the
+   * number 66, written for a cluster of 54: the 12px gap its comment claimed was really 9.
+   */
+  --mm-zoom-inset: 12px;
+  --mm-zoom-padding: 4px;
+  --mm-zoom-height: calc(var(--mm-control-height) + 2 * var(--mm-zoom-padding) + 2px);
+
+  /* What the toast keeps clear of it, so a wrapped sentence still cannot reach the buttons. */
+  --mm-toast-gap: 12px;
   --mm-font: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
   color-scheme: light;
@@ -614,6 +633,28 @@ body {
   min-width: 6em;
 }
 
+/*
+ * What the find box found.
+ *
+ * A row of its own rather than a word beside the box: sharing the row would make the box itself
+ * narrower or wider as the words changed length, so the field would move under the student's hand
+ * mid-search — and below 900px this dock is a sheet 320px wide, where there is no room for both.
+ * The row is always there, empty when nothing has been searched for, so a count arriving or going
+ * shifts nothing in the outline underneath.
+ *
+ * `--mm-muted` is 5.8:1 on the dock in light and 6.9:1 in dark (SC 1.4.3), graded in
+ * tests/unit/pages/mind-map/theme-contrast.test.js. The page's own font size, not a smaller one:
+ * this is the answer to what the student just asked for, and it is read by whoever finds small
+ * text hardest.
+ */
+.assist-mm-find-status {
+  min-height: 1.25em;
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--mm-muted);
+  line-height: 1.25;
+}
+
 .assist-mm-dock__body {
   min-height: 0;
   flex: 1 1 auto;
@@ -1066,9 +1107,20 @@ body {
 }
 
 /* ── Toast ────────────────────────────────────────────────────────────────── */
+/*
+ * Above the canvas's zoom cluster, never over it.
+ *
+ * The toast is centred at the foot of the page and the cluster sits in the bottom-right corner of
+ * the canvas, which reaches the foot of the page as well: a sentence long enough to fill the width
+ * was drawn straight across the zoom buttons, and at a narrow width a short one was too. So it is
+ * lifted clear of the whole cluster — the height it draws, plus the inset it is drawn at, plus the
+ * gap — from the tokens the cluster itself is built from, rather than from a number typed once and
+ * left behind by the buttons. The toast grows upwards from there, so a wrapped sentence cannot
+ * reach back down over them.
+ */
 .assist-mm-toast {
   position: fixed;
-  bottom: 24px;
+  bottom: calc(var(--mm-zoom-inset) + var(--mm-zoom-height) + var(--mm-toast-gap));
   left: 50%;
   z-index: 6;
   max-width: min(36em, calc(100vw - 32px));

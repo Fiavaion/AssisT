@@ -60,6 +60,7 @@ describe('inspector', () => {
   let history;
   let selection;
   let announce;
+  let notify;
   let inspector;
 
   const control = selector => host.querySelector(selector);
@@ -75,8 +76,9 @@ describe('inspector', () => {
     history = makeHistory();
     selection = createSelectionStub();
     announce = jest.fn();
+    notify = jest.fn();
     CitationStorageRPC.getAll.mockResolvedValue(LIBRARY);
-    inspector = mountInspector(host, { history, selection, announce });
+    inspector = mountInspector(host, { history, selection, announce, notify });
   });
 
   afterEach(() => {
@@ -163,7 +165,9 @@ describe('inspector', () => {
 
       for (const [how, exit] of Object.entries(leave)) {
         for (const typed of ['', '   ']) {
-          it(`puts the name back on ${how} (${JSON.stringify(typed)}) and says so`, () => {
+          // Through `notify`, not `announce`: the field filling itself back in is a repair the
+          // student did not ask for, and one only a screen reader was ever told about.
+          it(`puts the name back on ${how} (${JSON.stringify(typed)}) and shows so`, () => {
             const field = labelled('Text');
             field.focus();
             typeInto(field, typed);
@@ -172,7 +176,8 @@ describe('inspector', () => {
 
             expect(field.value).toBe('Argument');
             expect(history.current().nodes.arg.text).toBe('Argument');
-            expect(announce).toHaveBeenLastCalledWith("A node needs a name. Kept 'Argument'.");
+            expect(notify).toHaveBeenLastCalledWith("A node needs a name. Kept 'Argument'.");
+            expect(announce).not.toHaveBeenCalledWith("A node needs a name. Kept 'Argument'.");
           });
         }
       }
@@ -184,7 +189,7 @@ describe('inspector', () => {
         leave.blur(field);
 
         expect(history.current().nodes.arg.text).toBe('Main argument');
-        expect(announce).not.toHaveBeenCalledWith(expect.stringContaining('needs a name'));
+        expect(notify).not.toHaveBeenCalledWith(expect.stringContaining('needs a name'));
       });
 
       // A node the outline has just made and not yet named has nothing to keep, and "Kept ''" is
@@ -222,6 +227,71 @@ describe('inspector', () => {
       expect(history.current().nodes.arg.text).toBe('Renamed while moving on');
       expect(history.current().nodes.src.text).toBe('Sources');
     });
+
+    /**
+     * The field is filled for one node, and the selection can move while the student is mid-word in
+     * it: a shortcut, a click in another pane, an undo. The panel then rewrites the field with the
+     * NEW node's text, and the next keystroke used to write that text plus the letter to the NEW
+     * node - a silent edit to a node the student was not even looking at.
+     */
+    describe('a field the selection moved out from under', () => {
+      it('takes the caret out of the field, so the next keystroke cannot reach the new node', () => {
+        const field = labelled('Text');
+        field.focus();
+        typeInto(field, 'Argum');
+
+        selection.set('src', { source: 'canvas' });
+
+        // On the panel, not dropped on the document: the next Tab carries on from here.
+        expect(document.activeElement).toBe(control('form.mm-inspector'));
+        // A keystroke that arrives at the field anyway writes nothing at all.
+        typeInto(field, `${field.value}e`);
+        settle();
+
+        expect(history.current().nodes.src.text).toBe('Sources');
+        // What was typed before the change belongs to the node it was typed into.
+        expect(history.current().nodes.arg.text).toBe('Argum');
+      });
+
+      it('holds the same line for Notes', () => {
+        const field = labelled('Notes');
+        field.focus();
+        typeInto(field, 'Half a thought');
+
+        selection.set('src', { source: 'canvas' });
+        typeInto(field, 'Half a thoughts');
+        settle();
+
+        expect(history.current().nodes.src.notes).toBe('');
+        expect(history.current().nodes.arg.notes).toBe('Half a thought');
+      });
+
+      it('writes to the new node once the student puts the caret back in', () => {
+        const field = labelled('Text');
+        field.focus();
+        typeInto(field, 'Argum');
+        selection.set('src', { source: 'canvas' });
+
+        field.focus();
+        typeInto(field, 'Sources and notes');
+        settle();
+
+        expect(history.current().nodes.src.text).toBe('Sources and notes');
+        expect(history.current().nodes.arg.text).toBe('Argum');
+      });
+
+      it('leaves a field nobody was typing in able to edit the node it now shows', () => {
+        typeInto(labelled('Text'), 'Argument, reworded');
+        selection.set('src', { source: 'canvas' });
+        settle();
+
+        typeInto(labelled('Text'), 'Sources and notes');
+        settle();
+
+        expect(history.current().nodes.arg.text).toBe('Argument, reworded');
+        expect(history.current().nodes.src.text).toBe('Sources and notes');
+      });
+    });
   });
 
   describe('branch colour', () => {
@@ -257,6 +327,31 @@ describe('inspector', () => {
       history.apply('setColour', { id: 'arg', colour: 5 });
       const checked = [...host.querySelectorAll('input[type="radio"]')].find(r => r.checked);
       expect(checked.value).toBe('5');
+    });
+
+    /**
+     * Choosing a colour leaves the keyboard on the radio, so an undo of that very choice arrives
+     * with a radio focused. Skipping the group to protect the caret left the panel claiming a colour
+     * the map no longer holds - and a student pressing the same radio again changes nothing, because
+     * it is already the one that looks chosen.
+     */
+    it('follows an undo and a redo of the colour while a radio holds the keyboard', () => {
+      const radios = () => [...host.querySelectorAll('.mm-inspector__colour input')];
+      const green = radios().find(radio => radio.value === '3');
+      flip(green, true);
+      green.focus();
+
+      history.undo();
+
+      expect(history.current().nodes.arg.colour).toBeNull();
+      expect(radios().find(radio => radio.checked).value).toBe('');
+      // The student stays where they were: the state moved, the keyboard did not.
+      expect(document.activeElement).toBe(green);
+
+      history.redo();
+
+      expect(radios().find(radio => radio.checked).value).toBe('3');
+      expect(document.activeElement).toBe(green);
     });
   });
 
@@ -307,7 +402,7 @@ describe('inspector', () => {
       expect(history.current().nodes.src.source).toEqual({
         url: 'https://example.org/paper',
         quote: 'A sentence worth keeping.',
-        title: ''
+        title: '',
       });
 
       const link = control('.mm-inspector__sourceLink');
@@ -320,7 +415,7 @@ describe('inspector', () => {
     it('keeps the captured page title when the student edits the URL', () => {
       history.apply('setSource', {
         id: 'src',
-        source: { url: 'https://example.org/a', quote: 'q', title: 'A paper' }
+        source: { url: 'https://example.org/a', quote: 'q', title: 'A paper' },
       });
       typeInto(labelled('Source URL'), 'https://example.org/b');
       settle();
@@ -328,7 +423,10 @@ describe('inspector', () => {
     });
 
     it('drops the source entirely when both fields are emptied', () => {
-      history.apply('setSource', { id: 'src', source: { url: 'https://a.test', quote: '', title: '' } });
+      history.apply('setSource', {
+        id: 'src',
+        source: { url: 'https://a.test', quote: '', title: '' },
+      });
       typeInto(labelled('Source URL'), '');
       settle();
       expect(history.current().nodes.src.source).toBeNull();
@@ -369,7 +467,7 @@ describe('inspector', () => {
       activate(add);
 
       expect(history.current().links).toEqual([
-        { id: 'ev->src', from: 'ev', to: 'src', label: 'supports' }
+        { id: 'ev->src', from: 'ev', to: 'src', label: 'supports' },
       ]);
       expect(announce).toHaveBeenCalledWith('Linked Evidence to Sources');
     });
@@ -458,12 +556,16 @@ describe('inspector', () => {
       await loaded();
 
       expect(labelled('Linked citation').disabled).toBe(true);
-      expect(control('.mm-inspector__citationRef').textContent).toBe('Citation library unavailable');
+      expect(control('.mm-inspector__citationRef').textContent).toBe(
+        'Citation library unavailable'
+      );
     });
 
     it('falls back to author and year when the linked citation has gone', () => {
       history.apply('setCitation', { id: 'arg', citationId: 'cit-gone' });
-      expect(control('.mm-inspector__citationRef').textContent).toBe('Citation no longer in your library');
+      expect(control('.mm-inspector__citationRef').textContent).toBe(
+        'Citation no longer in your library'
+      );
     });
   });
 
@@ -733,6 +835,49 @@ describe('inspector', () => {
     });
 
     /**
+     * The button said no and the three controls above it stayed live: a student filtered a list,
+     * chose a parent and a place for the centre of the map, and only the press told them none of it
+     * could happen. The refusal belongs to the whole control, in the same words and the same way the
+     * button gives it - reachable, so the sentence beside it can still be read.
+     */
+    describe('a refusal covers the pickers as well as the button', () => {
+      const moveControls = () => [filter(), parent(), place(), moveButton()];
+
+      it('marks every control disabled and points each at the reason', () => {
+        selection.set(ROOT_ID, { source: 'outline' });
+
+        for (const control_ of moveControls()) {
+          expect(control_.getAttribute('aria-disabled')).toBe('true');
+          expect(control_.hasAttribute('disabled')).toBe(false);
+          expect(control_.getAttribute('aria-describedby')).toBe(why().id);
+        }
+        expect(why().textContent).toBe(
+          'The centre of the map cannot be moved. Move one of its branches instead.'
+        );
+      });
+
+      it('opens them again for a node that can move', () => {
+        selection.set(ROOT_ID, { source: 'outline' });
+        selection.set('ev', { source: 'outline' });
+
+        for (const control_ of moveControls()) {
+          expect(control_.getAttribute('aria-disabled')).toBe('false');
+        }
+      });
+
+      it('says why rather than counting places nothing can move to', () => {
+        selection.set(ROOT_ID, { source: 'outline' });
+
+        typeInto(filter(), 'ev');
+        settle();
+
+        expect(announce).toHaveBeenLastCalledWith(
+          'The centre of the map cannot be moved. Move one of its branches instead.'
+        );
+      });
+    });
+
+    /**
      * Building the list of places means a path for every node in the map. Done on every history
      * change — and a write lands every 200 milliseconds while a student types, from this panel and
      * from the outline — that was 184 milliseconds a keystroke on a two thousand node map. The list
@@ -740,26 +885,26 @@ describe('inspector', () => {
      */
     describe('the list of places is built when it is wanted', () => {
       it('leaves the cross-link picker unbuilt until the student reaches into that form too', () => {
-      selection.set('ev', { source: 'outline' });
-      const link = labelled('Add link to');
-      expect([...link.options].map(option => option.textContent)).toEqual(['Choose a node']);
-      const paths = jest.spyOn(mapOps, 'walk');
+        selection.set('ev', { source: 'outline' });
+        const link = labelled('Add link to');
+        expect([...link.options].map(option => option.textContent)).toEqual(['Choose a node']);
+        const paths = jest.spyOn(mapOps, 'walk');
 
-      history.apply('setText', { id: 'src', text: 'Reading list' });
+        history.apply('setText', { id: 'src', text: 'Reading list' });
 
-      expect(paths).not.toHaveBeenCalled();
-      link.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
-      expect([...link.options].map(option => option.value)).toEqual([
-        '',
-        ROOT_ID,
-        'arg',
-        'counter',
-        'src',
-      ]);
-      paths.mockRestore();
-    });
+        expect(paths).not.toHaveBeenCalled();
+        link.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+        expect([...link.options].map(option => option.value)).toEqual([
+          '',
+          ROOT_ID,
+          'arg',
+          'counter',
+          'src',
+        ]);
+        paths.mockRestore();
+      });
 
-    it('offers a placeholder until the student reaches into the control', () => {
+      it('offers a placeholder until the student reaches into the control', () => {
         selection.set('ev', { source: 'outline' });
 
         expect(optionLabels(parent())).toEqual(['Choose a parent']);
@@ -883,9 +1028,7 @@ describe('inspector', () => {
         activate(moveButton());
 
         expect(history.current()).toBe(before);
-        expect(announce).toHaveBeenLastCalledWith(
-          "'Argument' cannot move into its own branch."
-        );
+        expect(announce).toHaveBeenLastCalledWith("'Argument' cannot move into its own branch.");
       });
 
       it('keeps the focus, the filter and a parent that is still there when the map changes', () => {
@@ -1260,7 +1403,7 @@ describe('inspector with several nodes selected', () => {
 
     expect([...labelled('Place it').options].map(option => option.value)).toEqual([
       'first',
-      'last'
+      'last',
     ]);
   });
 
@@ -1365,5 +1508,87 @@ describe('a write still on its timer', () => {
     selection.set('arg', { source: 'outline' });
 
     expect(history.current().nodes.ev.text).toBe('Evidence');
+  });
+});
+
+/**
+ * "Focus on this branch" with four nodes selected.
+ *
+ * The button acts on the PRIMARY node - the one the student is standing on - and a set of four gives
+ * no hint of which that is. The name stays put (it carries `aria-pressed`, and a name that moves
+ * under the state reads as a different control), so the sentence beside it is what says which node.
+ */
+describe('focus on this branch, from a set', () => {
+  let host;
+  let history;
+  let selection;
+  let inspector;
+  let reason;
+  let on;
+
+  const focusButton = () => host.querySelector('.mm-inspector__focusButton');
+  const focusWhy = () => host.querySelector('.mm-inspector__focusField .mm-inspector__why');
+
+  const mount = () => {
+    inspector = mountInspector(host, {
+      history,
+      selection,
+      announce: () => {},
+      branchFocus: {
+        reason: () => reason,
+        isOn: () => on,
+        toggle: () => {},
+        subscribe: () => () => {},
+      },
+    });
+  };
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory();
+    selection = createSelectionStub(null, { history });
+    CitationStorageRPC.getAll.mockResolvedValue([]);
+    reason = '';
+    on = false;
+    mount();
+    selection.set('ev', { source: 'outline' });
+  });
+
+  afterEach(() => {
+    inspector.destroy();
+    host.remove();
+    jest.useRealTimers();
+  });
+
+  it('says which of the selected nodes it would focus on', () => {
+    selection.selectAll(['counter', 'ev'], { source: 'outline' });
+
+    expect(selection.get()).toBe('ev');
+    expect(focusWhy().textContent).toBe("Focuses on 'Evidence', the node you are on.");
+    expect(focusButton().getAttribute('aria-describedby')).toBe(focusWhy().id);
+    // The name is the state's, not the node's.
+    expect(focusButton().textContent).toBe('Focus on this branch');
+  });
+
+  it('has nothing to explain about a single node', () => {
+    expect(focusWhy().textContent).toBe('');
+  });
+
+  it('gives the refusal instead when there is one', () => {
+    reason = 'Focusing the centre would show the whole map, which is what you are looking at.';
+    selection.selectAll(['counter', 'ev'], { source: 'outline' });
+
+    expect(focusWhy().textContent).toBe(reason);
+    expect(focusButton().getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('says nothing about a node while the branch is already on screen', () => {
+    on = true;
+    selection.selectAll(['counter', 'ev'], { source: 'outline' });
+
+    expect(focusButton().getAttribute('aria-pressed')).toBe('true');
+    expect(focusWhy().textContent).toBe('');
   });
 });

@@ -29,7 +29,10 @@ const PAGE = path.join(__dirname, '../../../../src/pages/mind-map');
  */
 function sampleMap() {
   let map = createMap({ id: 'm1', title: 'Essay', rootId: 'root', rootText: 'Essay' });
-  map = addChild(map, { parentId: 'root', node: createNode({ id: 'intro', text: 'Introduction' }) });
+  map = addChild(map, {
+    parentId: 'root',
+    node: createNode({ id: 'intro', text: 'Introduction' }),
+  });
   map = addChild(map, { parentId: 'root', node: createNode({ id: 'arg', text: 'Argument one' }) });
   map = addChild(map, { parentId: 'arg', node: createNode({ id: 'point', text: 'Point' }) });
   map = addChild(map, { parentId: 'arg', node: createNode({ id: 'evidence', text: 'Evidence' }) });
@@ -41,6 +44,7 @@ let host;
 let history;
 let selection;
 let announce;
+let notified;
 let pane;
 let made;
 let focus;
@@ -66,18 +70,22 @@ function mount(map = sampleMap(), historyOptions = {}) {
   history = createHistory(map, historyOptions);
   selection = createSelection(null, { history });
   announce = jest.fn();
+  // The page hands this pane its `showToast`, which writes the toast AND the live region. The two
+  // are separate mocks here so a sentence that has to be SEEN cannot pass by being said.
+  notified = jest.fn();
   made = 0;
   focus = mountBranchFocus(crumbHost, {
     history,
     selection,
     announce,
-    notify: announce
+    notify: announce,
   });
   autosaveSaw = [];
   pane = mountOutlinePane(host, {
     history: focus.history,
     selection,
     announce,
+    notify: notified,
     newId: () => `new-${++made}`,
     onEscape: () => {
       if (!focus.isOn()) {
@@ -85,7 +93,7 @@ function mount(map = sampleMap(), historyOptions = {}) {
       }
       focus.leave();
       return true;
-    }
+    },
   });
   // What the page's autosave subscriber sees. Subscribed after the pane, so it reads the map the
   // way the autosave does: once every pane has finished reacting to the change. A nameless node
@@ -96,7 +104,9 @@ function mount(map = sampleMap(), historyOptions = {}) {
       // A field is open, so the student is naming something and the pane owes a revival at most.
       return;
     }
-    const shown = new Set([...host.querySelectorAll('[role="treeitem"]')].map(row => row.dataset.id));
+    const shown = new Set(
+      [...host.querySelectorAll('[role="treeitem"]')].map(row => row.dataset.id)
+    );
     const leaked = Object.values(history.current().nodes)
       .filter(node => node.text.trim() === '' && shown.has(node.id))
       .map(node => node.id);
@@ -211,7 +221,9 @@ describe('tree semantics', () => {
     mount();
 
     expect(item('root').querySelector('.assist-mm-row__colour-name').textContent).toBe('Blue');
-    expect(item('root').querySelector('.assist-mm-row__swatch').getAttribute('aria-hidden')).toBe('true');
+    expect(item('root').querySelector('.assist-mm-row__swatch').getAttribute('aria-hidden')).toBe(
+      'true'
+    );
   });
 
   it('shows a hidden-child count on a collapsed node', () => {
@@ -476,6 +488,43 @@ describe('inline text editing', () => {
     expect(rows()).toContain('new-1');
   });
 
+  /**
+   * Shift+Enter means "inside" everywhere else on the page, and a student writing a node is the
+   * student most likely to press it. It used to commit and make a SIBLING, so the map quietly grew
+   * flat while the shortcut list said otherwise.
+   */
+  it('commits and opens a child on Shift+Enter, as it does on a row not being written', () => {
+    mount();
+    item('intro').focus();
+    press('F2');
+    editor().value = 'Opening';
+    editor().dispatchEvent(new Event('input', { bubbles: true }));
+
+    press('Enter', { shiftKey: true });
+
+    expect(labelOf('intro')).toBe('Opening');
+    expect(history.current().nodes.intro.children).toEqual(['new-1']);
+    expect(history.current().nodes.root.children).toEqual(['intro', 'arg', 'conc']);
+    expect(editor()).not.toBeNull();
+    expect(document.activeElement).toBe(editor());
+    expect(announce).toHaveBeenLastCalledWith("New node inside 'Opening'. Type to name it.");
+  });
+
+  it('commits without a child on Ctrl+Shift+Enter, the way Ctrl+Enter stays put', () => {
+    mount();
+    item('intro').focus();
+    press('F2');
+    editor().value = 'Opening';
+    editor().dispatchEvent(new Event('input', { bubbles: true }));
+
+    press('Enter', { shiftKey: true, ctrlKey: true });
+
+    expect(editor()).toBeNull();
+    expect(labelOf('intro')).toBe('Opening');
+    expect(history.current().nodes.intro.children).toEqual([]);
+    expect(document.activeElement).toBe(item('intro'));
+  });
+
   it('commits without a new sibling on Ctrl+Enter', () => {
     mount();
     item('intro').focus();
@@ -532,6 +581,8 @@ describe('inline text editing', () => {
  * Ctrl+Z pointing straight back at the empty node they had just thrown away.
  */
 describe('a node the student never named', () => {
+  // Shown as well as said, and only once. A row disappearing is not a sentence: a student who
+  // pressed Escape by mistake watched their own new node go with nothing on screen to say so.
   it('goes away on Escape, saying so and putting the student back where they were', () => {
     mount();
     item('intro').focus();
@@ -542,7 +593,9 @@ describe('a node the student never named', () => {
 
     expect(rows()).not.toContain('new-1');
     expect(history.current().nodes['new-1']).toBeUndefined();
-    expect(announce).toHaveBeenCalledWith('New node discarded');
+    expect(notified).toHaveBeenCalledWith('New node discarded');
+    // `notify` writes the live region itself, so a second call through `announce` would say it twice.
+    expect(announce).not.toHaveBeenCalledWith('New node discarded');
     expect(document.activeElement).toBe(item('intro'));
   });
 
@@ -569,7 +622,7 @@ describe('a node the student never named', () => {
     press('Escape');
 
     expect(history.current().nodes['new-1']).toBeUndefined();
-    expect(announce).toHaveBeenCalledWith('New node discarded');
+    expect(notified).toHaveBeenCalledWith('New node discarded');
   });
 
   it('goes away when the student leaves it empty and the editor loses focus', () => {
@@ -580,7 +633,8 @@ describe('a node the student never named', () => {
     editor().dispatchEvent(new FocusEvent('blur'));
 
     expect(rows()).not.toContain('new-1');
-    expect(announce).toHaveBeenCalledWith('New node discarded');
+    expect(notified).toHaveBeenCalledWith('New node discarded');
+    expect(announce).not.toHaveBeenCalledWith('New node discarded');
   });
 
   it('is kept, with what was typed, when the editor loses focus after a name', () => {
@@ -612,7 +666,7 @@ describe('a node the student never named', () => {
     expect(history.current()).toBe(before);
     expect(history.current().nodes.arg.collapsed).toBe(true);
     expect(history.canRedo()).toBe(false);
-    expect(announce).toHaveBeenLastCalledWith('New node discarded');
+    expect(notified).toHaveBeenLastCalledWith('New node discarded');
   });
 
   it('goes away with the child it was, back to the node it was made inside', () => {
@@ -672,7 +726,7 @@ describe('a node the student never named', () => {
     expect(editor()).toBeNull();
     expect(history.current().nodes['new-1'].text).toBe('Opening');
     expect(labelOf('new-1')).toBe('Opening');
-    expect(announce).not.toHaveBeenCalledWith('New node discarded');
+    expect(notified).not.toHaveBeenCalledWith('New node discarded');
     expect(announce).toHaveBeenLastCalledWith(expect.stringContaining("Kept 'Opening'"));
     expect(document.activeElement).toBe(item('new-1'));
   });
@@ -690,7 +744,7 @@ describe('a node the student never named', () => {
 
     expect(history.current().nodes['new-1']).toBeUndefined();
     expect(rows()).not.toContain('new-1');
-    expect(announce).toHaveBeenLastCalledWith('New node discarded');
+    expect(notified).toHaveBeenLastCalledWith('New node discarded');
   });
 
   it("takes nobody else's work with it when another pane changed the map meanwhile", () => {
@@ -703,7 +757,7 @@ describe('a node the student never named', () => {
 
     expect(history.current().nodes['new-1']).toBeUndefined();
     expect(history.current().nodes.conc.text).toBe('Closing');
-    expect(announce).toHaveBeenLastCalledWith('New node discarded');
+    expect(notified).toHaveBeenLastCalledWith('New node discarded');
   });
 
   it('is discarded by Enter rather than followed by a second empty node', () => {
@@ -718,7 +772,9 @@ describe('a node the student never named', () => {
     expect(made).toBe(1);
     expect(editor()).toBeNull();
     expect(document.activeElement).toBe(item('intro'));
-    expect(announce).toHaveBeenLastCalledWith(expect.stringMatching(/discarded.*Type a name/));
+    // Shown as well as said: the student asked for another node and got an empty outline instead.
+    expect(notified).toHaveBeenLastCalledWith(expect.stringMatching(/discarded.*Type a name/));
+    expect(announce).not.toHaveBeenCalledWith(expect.stringMatching(/discarded.*Type a name/));
   });
 
   it('cannot be minted by holding Enter down', () => {
@@ -746,6 +802,49 @@ describe('a node the student never named', () => {
     expect(emptyNodes()).toEqual([]);
   });
 
+  it('is discarded by Shift+Enter rather than given a child of its own', () => {
+    mount();
+    const before = history.current();
+    item('intro').focus();
+    press('Enter');
+
+    press('Enter', { shiftKey: true });
+
+    expect(history.current()).toBe(before);
+    expect(emptyNodes()).toEqual([]);
+    expect(made).toBe(1);
+    expect(editor()).toBeNull();
+    expect(document.activeElement).toBe(item('intro'));
+    expect(notified).toHaveBeenLastCalledWith(expect.stringMatching(/discarded.*Type a name/));
+  });
+
+  it('cannot be minted by holding Shift+Enter down either', () => {
+    mount();
+    item('intro').focus();
+
+    for (let at = 0; at < 10; at += 1) {
+      press('Enter', { shiftKey: true });
+    }
+    expect(emptyNodes()).toEqual([]);
+
+    press('Enter', { shiftKey: true });
+    expect(emptyNodes()).toHaveLength(1);
+    expect(editor()).not.toBeNull();
+  });
+
+  it('still leads on to a node inside it once it has a name', () => {
+    mount();
+    item('intro').focus();
+    press('Enter');
+    type('Opening');
+
+    press('Enter', { shiftKey: true });
+
+    expect(history.current().nodes['new-1'].text).toBe('Opening');
+    expect(history.current().nodes['new-1'].children).toEqual(['new-2']);
+    expect(editor()).not.toBeNull();
+  });
+
   it('still leads on to the next node once it has a name', () => {
     mount();
     item('intro').focus();
@@ -770,7 +869,7 @@ describe('a node the student never named', () => {
 
     expect(rows()).toContain('intro');
     expect(history.current().nodes.intro.text).toBe('Introduction');
-    expect(announce).not.toHaveBeenCalledWith('New node discarded');
+    expect(notified).not.toHaveBeenCalledWith('New node discarded');
   });
 });
 
@@ -880,7 +979,7 @@ describe('Tab while a node is being written', () => {
     // Exactly the map there was before the node was asked for: no node, no trace of the move.
     expect(history.current()).toBe(before);
     expect(history.canRedo()).toBe(false);
-    expect(announce).toHaveBeenLastCalledWith('New node discarded');
+    expect(notified).toHaveBeenLastCalledWith('New node discarded');
     expect(document.activeElement).toBe(item('conc'));
   });
 
@@ -931,7 +1030,9 @@ describe('a node that already had a name', () => {
 
       expect(history.current().nodes.intro.text).toBe('Introduction');
       expect(labelOf('intro')).toBe('Introduction');
-      expect(announce).toHaveBeenCalledWith(KEPT);
+      // The row writing itself back in explains nothing on its own, so this one is shown too.
+      expect(notified).toHaveBeenCalledWith(KEPT);
+      expect(announce).not.toHaveBeenCalledWith(KEPT);
     });
   }
 
@@ -945,7 +1046,7 @@ describe('a node that already had a name', () => {
 
     expect(made).toBe(0);
     expect(editor()).toBeNull();
-    expect(announce).toHaveBeenLastCalledWith(KEPT);
+    expect(notified).toHaveBeenLastCalledWith(KEPT);
     expect(document.activeElement).toBe(item('intro'));
   });
 
@@ -960,7 +1061,7 @@ describe('a node that already had a name', () => {
 
     expect(editor()).toBeNull();
     expect(history.current().nodes.point.text).toBe('Point');
-    expect(announce).toHaveBeenLastCalledWith("A node needs a name. Kept 'Point'.");
+    expect(notified).toHaveBeenLastCalledWith("A node needs a name. Kept 'Point'.");
   });
 
   it('takes a blank new node away when its row is taken from under the edit', () => {
@@ -971,7 +1072,7 @@ describe('a node that already had a name', () => {
     history.apply('toggleCollapsed', { id: 'arg' });
 
     expect(history.current().nodes['new-1']).toBeUndefined();
-    expect(announce).toHaveBeenLastCalledWith('New node discarded');
+    expect(notified).toHaveBeenLastCalledWith('New node discarded');
   });
 });
 
@@ -1136,7 +1237,7 @@ describe('no run of keys leaves a nameless node, or a selection that lies', () =
         }
         focus.focusOn(id);
       },
-      act: true
+      act: true,
     },
     { play: () => focus.leave(), act: true },
     // The toolbar's Undo and Redo, pressed with the MOUSE. The shared event helper prevents the
@@ -1144,7 +1245,7 @@ describe('no run of keys leaves a nameless node, or a selection that lies', () =
     // open on a node it may be about to take away. Not marked as an act — a step on the stack is not
     // a press one more Ctrl+Z puts back.
     { play: () => history.undo() },
-    { play: () => history.redo() }
+    { play: () => history.redo() },
   ];
 
   /**
@@ -1205,16 +1306,16 @@ describe('no run of keys leaves a nameless node, or a selection that lies', () =
     // No id the map has lost, no empty set, exactly one primary and it is in the set.
     expect({ ...where, dangling: chosen.filter(id => !Object.hasOwn(map.nodes, id)) }).toEqual({
       ...where,
-      dangling: []
+      dangling: [],
     });
     expect({ ...where, empty: chosen.length === 0 }).toEqual({ ...where, empty: false });
     expect({ ...where, primaryInSet: chosen.includes(selection.get()) }).toEqual({
       ...where,
-      primaryInSet: true
+      primaryInSet: true,
     });
     expect({ ...where, repeats: chosen.length - new Set(chosen).size }).toEqual({
       ...where,
-      repeats: 0
+      repeats: 0,
     });
 
     // Every row on screen agrees with the store, and there is exactly one tab stop.
@@ -1677,7 +1778,9 @@ describe('more than one node at a time', () => {
 
     // 'arg' carries 'point' and 'evidence', so two nodes go and two children go with them.
     expect(rows()).toEqual(['root', 'conc']);
-    expect(announce).toHaveBeenLastCalledWith('Deleted 2 nodes and 2 children. Press Ctrl+Z to undo');
+    expect(announce).toHaveBeenLastCalledWith(
+      'Deleted 2 nodes and 2 children. Press Ctrl+Z to undo'
+    );
 
     history.undo();
     expect(rows()).toEqual(['root', 'intro', 'arg', 'point', 'evidence', 'conc']);
@@ -1728,7 +1831,13 @@ describe('more than one node at a time', () => {
     expect(history.canUndo()).toBe(false);
 
     press('Tab', { shiftKey: true });
-    expect(history.current().nodes.root.children).toEqual(['intro', 'arg', 'point', 'evidence', 'conc']);
+    expect(history.current().nodes.root.children).toEqual([
+      'intro',
+      'arg',
+      'point',
+      'evidence',
+      'conc',
+    ]);
     expect(announce).toHaveBeenLastCalledWith('Moved 2 nodes out one level.');
 
     history.undo();
@@ -1851,7 +1960,7 @@ describe('more than one node at a time', () => {
     for (const row of host.querySelectorAll('[role="treeitem"]')) {
       expect([row.dataset.id, row.getAttribute('aria-selected')]).toEqual([
         row.dataset.id,
-        String(selection.has(row.dataset.id))
+        String(selection.has(row.dataset.id)),
       ]);
     }
     expect(tabStops()).toHaveLength(1);
@@ -2438,7 +2547,10 @@ describe('an edit whose row is taken away', () => {
     // 'point' went behind the fold too, so the branch that swallowed it is where they are put — the
     // one thing they can press to see their own row again.
     expect(selection.get()).toBe('arg');
-    expect(announce).toHaveBeenLastCalledWith('New node discarded');
+    // Shown as well as said: the row the student was typing in is gone from the screen, and this is
+    // the only thing that tells them the node went with it.
+    expect(notified).toHaveBeenLastCalledWith('New node discarded');
+    expect(announce).not.toHaveBeenCalledWith('New node discarded');
   });
 });
 
@@ -2456,7 +2568,7 @@ describe('an undo while an editor is open', () => {
     expect(editor()).toBeNull();
     expect(nameless()).toEqual([]);
     expect(selection.get()).toBe('intro');
-    expect(announce).toHaveBeenLastCalledWith('New node discarded');
+    expect(notified).toHaveBeenLastCalledWith('New node discarded');
   });
 
   it('takes the node with the typing the student undid', () => {

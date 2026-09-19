@@ -57,6 +57,18 @@ const MIXED = Symbol('mixed');
 /** A node with no text yet still has to be nameable in a list and a select. */
 const labelFor = node => (node && node.text.trim() !== '' ? node.text : '(untitled)');
 
+/**
+ * Which node "Focus on this branch" would take, when the student has more than one selected.
+ *
+ * It takes the primary — the node they are standing on — and a set of four gives no hint of which
+ * that is. Said beside the button rather than in its name: the name carries `aria-pressed`, and a
+ * name that moves under the state reads as a second control.
+ *
+ * @param {string} label - the primary node, as {@link labelFor} names it.
+ * @returns {string}
+ */
+const focusesOnSentence = label => `Focuses on '${label}', the node you are on.`;
+
 /** How much of a citation title fits in a picker before it stops helping. */
 const CITATION_TITLE = 60;
 
@@ -142,6 +154,10 @@ const textInput = type => {
  * @param {Object} options.history - a `createHistory` instance.
  * @param {Object} options.selection - the shared selection store.
  * @param {(text: string) => void} [options.announce]
+ * @param {(text: string) => void} [options.notify] - the page's `showToast`, which writes the toast
+ *   AND the live region in one call. For the repair nobody asked for: the name this panel puts back
+ *   when the student empties the Text field. It was said into the live region alone, so a sighted
+ *   student saw the name reappear with no word about why. Never called alongside `announce`.
  * @param {(id: string) => void} [options.reveal] - bring a node into view on the canvas; a node
  *   moved from here is usually moved somewhere the student cannot currently see.
  * @param {Object|null} [options.branchFocus] - the `mountBranchFocus` handle. This panel is the
@@ -154,6 +170,7 @@ export function mountInspector(host, options = {}) {
     history,
     selection,
     announce = () => {},
+    notify = () => {},
     reveal = () => {},
     branchFocus = null,
   } = options;
@@ -167,6 +184,9 @@ export function mountInspector(host, options = {}) {
   form.className = 'mm-inspector';
   form.noValidate = true;
   form.setAttribute('aria-labelledby', `${uid}-title`);
+  // Never in the tab order, but somewhere for the keyboard to land when a field has to be taken away
+  // from under it — see `releaseFields`.
+  form.tabIndex = -1;
 
   const title = document.createElement('h2');
   title.className = 'mm-inspector__title';
@@ -254,7 +274,15 @@ export function mountInspector(host, options = {}) {
   moveButton.textContent = 'Move';
   // `aria-disabled` and a sentence rather than `disabled`: a control that has something to explain
   // has to stay reachable to explain it, which is the rule the toolbar keeps.
-  moveButton.setAttribute('aria-describedby', moveWhy.id);
+  //
+  // All four of them, not the button alone. A student who can filter a list, choose a parent and
+  // choose a place for the centre of the map has been told nothing until the press refuses — three
+  // controls' worth of work for a sentence that was there from the start. The reason is what each one
+  // is described by, so it is read out wherever in the group the keyboard is.
+  const moveControls = [moveFilter, moveParent, movePlace, moveButton];
+  for (const control of moveControls) {
+    control.setAttribute('aria-describedby', moveWhy.id);
+  }
   moveGroup.append(
     moveLegend,
     moveWhy,
@@ -446,6 +474,43 @@ export function mountInspector(host, options = {}) {
    */
   const nodeOf = id => nodeAt(history.current(), id);
 
+  /**
+   * The nodes each field's value was filled FOR: one id for the one-node fields, the whole set for
+   * Symbol.
+   *
+   * A field writes here and never to whatever happens to be selected by the time the keystroke
+   * lands. The selection moves under this panel all the time — a click in another pane, Alt+M, an
+   * undo that takes the node away — and the render that follows rewrites the field with the new
+   * node's text. Writing to the selection meant the next keystroke saved that text, plus the letter,
+   * to a node the student was not looking at: their own words, gone, and someone else's changed.
+   */
+  const filledFor = new Map();
+
+  /**
+   * Fields the selection moved out from under while the caret was in them.
+   *
+   * The caret is taken out (below), and the field then holds nothing to write to until the student
+   * puts it back: a field showing one node's text and bound to another is the same defect wearing a
+   * different hat. Focusing it again is the student saying "this node, now".
+   */
+  const awaitingCaret = new Set();
+
+  /** Every field whose value belongs to a node, in the order the panel shows them. */
+  const valueFields = [text, notes, symbol, sourceUrl, sourceQuote];
+
+  /** @param {HTMLElement} element @param {string[]} ids - what the field now shows. */
+  const bind = (element, ids) => {
+    if (!awaitingCaret.has(element)) {
+      filledFor.set(element, ids);
+    }
+  };
+
+  /** The node a one-node field writes to, or null while it is waiting for the caret to come back. */
+  const boundId = element => {
+    const ids = filledFor.get(element) || [];
+    return ids.length === 1 ? ids[0] : null;
+  };
+
   // A node with no name is a blank box on the canvas, a blank row in the outline and an empty line
   // in every export, so an emptied field writes nothing at all — the rule the outline's editor and
   // the canvas's inline editor both keep. The name comes back on the way out of the field, below.
@@ -477,7 +542,7 @@ export function mountInspector(host, options = {}) {
 
   const onInput = (element, write) => {
     const handler = () => {
-      const id = selected();
+      const id = boundId(element);
       if (id) {
         write(id, element.value);
       }
@@ -490,7 +555,7 @@ export function mountInspector(host, options = {}) {
   onInput(notes, writeNotes);
 
   const onSymbolInput = () => {
-    const ids = chosenIds();
+    const ids = (filledFor.get(symbol) || []).filter(id => nodeOf(id));
     if (ids.length > 0) {
       writeSymbol(ids, symbol.value);
     }
@@ -521,7 +586,7 @@ export function mountInspector(host, options = {}) {
    * same words the canvas's inline editor uses, because it is the same rule.
    */
   const keepName = () => {
-    const id = selected();
+    const id = boundId(text);
     const node = id ? nodeOf(id) : null;
     if (!node || text.value.trim() !== '') {
       return;
@@ -530,7 +595,8 @@ export function mountInspector(host, options = {}) {
     text.value = node.text;
     // A node the outline has just made and not yet named has no name to keep.
     if (node.text.trim() !== '') {
-      announce(keptNameSentence(node.text));
+      // Seen as well as said: the field filling itself back in is not an explanation.
+      notify(keptNameSentence(node.text));
     }
   };
 
@@ -548,8 +614,8 @@ export function mountInspector(host, options = {}) {
     text.removeEventListener('keydown', onTextKeydown);
   });
 
-  const onSourceInput = () => {
-    const id = selected();
+  const onSourceInput = event => {
+    const id = boundId(event.target);
     if (id) {
       writeSource(id, sourceUrl.value.trim(), sourceQuote.value);
     }
@@ -800,6 +866,13 @@ export function mountInspector(host, options = {}) {
 
   /** Say how many places are left after the filter, once the typing has settled. */
   const sayMoveMatches = debounce(WRITE_DEBOUNCE_MS, () => {
+    const refusal = moveReason(history.current(), selection.ids());
+    if (refusal !== '') {
+      // No list was built, so counting it would answer a student who filtered the places the centre
+      // can go with "No place matches" — true of every word they could type, and not the reason.
+      announce(refusal);
+      return;
+    }
     const term = moveFilter.value.trim();
     const total = moveShown;
     const places = total === 1 ? 'place' : 'places';
@@ -1155,6 +1228,41 @@ export function mountInspector(host, options = {}) {
   form.addEventListener('focusout', onFocusOut);
   cleanups.push(() => form.removeEventListener('focusout', onFocusOut));
 
+  /**
+   * Hand the fields over to the node that is selected now.
+   *
+   * Whatever was typed is written to the node it was typed into, and the caret is taken out of the
+   * one field it could still do harm in. It is a real loss of focus, and it is the smaller of the two
+   * losses: the alternative is a student typing into a box that says "Sources" and quietly renaming
+   * the node they left behind. The field is theirs again the moment they put the caret back.
+   */
+  function releaseFields() {
+    const active = valueFields.includes(document.activeElement) ? document.activeElement : null;
+    if (active) {
+      // Blurred first, while the field is still the old node's: the focusout writes what is pending
+      // and an emptied name is put back, both against the node the student typed into.
+      active.blur();
+      // On the panel rather than dropped on the document: the student was working HERE, so the next
+      // Tab should carry on through this panel instead of starting again at the top of the page.
+      form.focus();
+      awaitingCaret.add(active);
+      filledFor.delete(active);
+    }
+    flushWrites();
+  }
+
+  /** The caret is back in a released field: it writes to the node it has been showing since. */
+  const onFocusIn = event => {
+    const element = event.target;
+    if (!awaitingCaret.has(element)) {
+      return;
+    }
+    awaitingCaret.delete(element);
+    bind(element, element === symbol ? chosenIds() : [selected()].filter(Boolean));
+  };
+  form.addEventListener('focusin', onFocusIn);
+  cleanups.push(() => form.removeEventListener('focusin', onFocusIn));
+
   // Nothing here is submitted anywhere; writes are live. Enter in a field must not reload the page.
   const onSubmit = event => event.preventDefault();
   form.addEventListener('submit', onSubmit);
@@ -1162,11 +1270,24 @@ export function mountInspector(host, options = {}) {
 
   // ---- rendering ---------------------------------------------------------
 
-  /** Only write into a control the student is not in the middle of using. */
-  const setValue = (element, value, force) => {
-    if ((force || document.activeElement !== element) && element.value !== value) {
+  /**
+   * Only write into a control the student is not in the middle of using — and whenever one is
+   * written, bind it to the node the value came from, so a keystroke in it can go nowhere else.
+   *
+   * @param {HTMLElement} element
+   * @param {string} value
+   * @param {boolean} force - the selection changed, so the field must show the new node whatever
+   *   has focus.
+   * @param {string[]} ids - the nodes this value is that of; empty when there is no node at all.
+   */
+  const setValue = (element, value, force, ids) => {
+    if (!force && document.activeElement === element) {
+      return;
+    }
+    if (element.value !== value) {
       element.value = value;
     }
+    bind(element, ids);
   };
 
   function renderLinks(map, id) {
@@ -1291,8 +1412,9 @@ export function mountInspector(host, options = {}) {
     const id = selected();
     const node = nodeOf(id);
     const nodes = chosenIds().map(nodeId => nodeAt(map, nodeId));
+    const chosen = nodes.map(one => one.id);
     const many = nodes.length > 1;
-    const key = nodes.map(one => one.id).join('\u0000');
+    const key = chosen.join('\u0000');
     // A new node — or a different set — means the fields must show it whatever happens to have focus.
     const force = id !== renderedId || key !== renderedKey;
     renderedId = id;
@@ -1309,22 +1431,29 @@ export function mountInspector(host, options = {}) {
     // Said whether or not there is a node, because "Select a node first" is one of the reasons.
     const reason = moveReason(map, selection.ids());
     moveWhy.textContent = reason;
-    moveButton.setAttribute('aria-disabled', String(reason !== ''));
+    for (const control of moveControls) {
+      control.setAttribute('aria-disabled', String(reason !== ''));
+    }
 
     if (branchFocus) {
       const focusReason = branchFocus.reason();
-      focusWhy.textContent = focusReason;
+      const on = branchFocus.isOn();
+      // A refusal first; then, for a set, which of the selected nodes the press would take. "This
+      // branch" names one branch, and four selected nodes are usually four of them.
+      focusWhy.textContent =
+        focusReason || (many && !on && node ? focusesOnSentence(labelFor(node)) : '');
       focusButton.setAttribute('aria-disabled', String(focusReason !== ''));
-      focusButton.setAttribute('aria-pressed', String(branchFocus.isOn()));
+      focusButton.setAttribute('aria-pressed', String(on));
     }
 
     if (!node) {
       showMovePlaceholder();
-      setValue(text, '', true);
-      setValue(notes, '', true);
-      setValue(symbol, '', true);
-      setValue(sourceUrl, '', true);
-      setValue(sourceQuote, '', true);
+      // Bound to nothing: there is no node for a stray keystroke to reach.
+      setValue(text, '', true, []);
+      setValue(notes, '', true, []);
+      setValue(symbol, '', true, []);
+      setValue(sourceUrl, '', true, []);
+      setValue(sourceQuote, '', true, []);
       done.checked = false;
       done.indeterminate = false;
       doneWhy.textContent = '';
@@ -1337,16 +1466,23 @@ export function mountInspector(host, options = {}) {
       return;
     }
 
-    setValue(text, node.text, force);
-    setValue(notes, node.notes, force);
-    setValue(sourceUrl, (node.source && node.source.url) || '', force);
-    setValue(sourceQuote, (node.source && node.source.quote) || '', force);
+    // The one-node fields are the primary's, whether or not a set is selected: they are put away for
+    // a set, and a field that is away must still not be bound to the wrong node.
+    setValue(text, node.text, force, [id]);
+    setValue(notes, node.notes, force, [id]);
+    setValue(sourceUrl, (node.source && node.source.url) || '', force, [id]);
+    setValue(sourceQuote, (node.source && node.source.quote) || '', force, [id]);
 
     // Colour, symbol and done act on every selected node, so they show what the nodes agree on and
     // say so in a sentence when they do not: an unchecked radio group on its own would read as "not
     // chosen yet", which is a different thing.
     const sharedSymbol = shared(nodes, one => one.symbol || '');
-    setValue(symbol, sharedSymbol === MIXED ? '' : sharedSymbol, force);
+    setValue(
+      symbol,
+      sharedSymbol === MIXED ? '' : sharedSymbol,
+      force,
+      nodes.map(one => one.id)
+    );
     symbolWhy.textContent =
       sharedSymbol === MIXED ? 'Mixed: these nodes have different symbols.' : '';
 
@@ -1365,10 +1501,13 @@ export function mountInspector(host, options = {}) {
     );
     colourWhy.textContent =
       sharedColour === MIXED ? 'Mixed: these nodes have different colours.' : '';
-    if (force || !colourRadios.includes(document.activeElement)) {
-      for (const radio of colourRadios) {
-        radio.checked = sharedColour !== MIXED && radio.value === sharedColour;
-      }
+    // Written whatever has focus, unlike the text fields. A radio holds no half-typed value to
+    // protect, and the keyboard reaches this group by choosing a colour — so an undo of that very
+    // choice arrives with a radio focused. Skipped, the group showed a colour the map no longer held,
+    // and pressing the radio that looked chosen changed nothing at all. Setting `checked` moves no
+    // focus, so the student stays where they were.
+    for (const radio of colourRadios) {
+      radio.checked = sharedColour !== MIXED && radio.value === sharedColour;
     }
 
     if (!many) {
@@ -1422,7 +1561,7 @@ export function mountInspector(host, options = {}) {
 
   const unsubscribeHistory = history.subscribe(() => render());
   const unsubscribeSelection = selection.subscribe(() => {
-    flushWrites();
+    releaseFields();
     resetMove();
     render();
   });

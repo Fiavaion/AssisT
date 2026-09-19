@@ -131,10 +131,20 @@ describe('where a node lands beside a named sibling', () => {
 
   it('counts positions in the list the node is moving into', () => {
     expect(
-      siblingIndexForBlock(map, { ids: ['src'], parentId: 'arg', siblingId: 'counter', after: false })
+      siblingIndexForBlock(map, {
+        ids: ['src'],
+        parentId: 'arg',
+        siblingId: 'counter',
+        after: false,
+      })
     ).toBe(1);
     expect(
-      siblingIndexForBlock(map, { ids: ['src'], parentId: 'arg', siblingId: 'counter', after: true })
+      siblingIndexForBlock(map, {
+        ids: ['src'],
+        parentId: 'arg',
+        siblingId: 'counter',
+        after: true,
+      })
     ).toBe(2);
   });
 
@@ -143,9 +153,9 @@ describe('where a node lands beside a named sibling', () => {
     expect(
       siblingIndexForBlock(map, { ids: ['ev'], parentId: 'arg', siblingId: 'counter', after: true })
     ).toBe(1);
-    expect(siblingIndexForBlock(map, { ids: ['ev'], parentId: 'arg', siblingId: 'third', after: false })).toBe(
-      1
-    );
+    expect(
+      siblingIndexForBlock(map, { ids: ['ev'], parentId: 'arg', siblingId: 'third', after: false })
+    ).toBe(1);
   });
 });
 
@@ -280,7 +290,7 @@ describe('moving a set', () => {
     const map = wideMap();
     const { steps, moved, stayed } = blockMoveSteps(map, {
       ids: ['c0', 'c1', 'c3'],
-      act: 'indent'
+      act: 'indent',
     });
     // c0 and c1 are one run starting at the top, so neither can move; c3 goes under c2.
     expect({ moved, stayed }).toEqual({ moved: 1, stayed: 2 });
@@ -292,7 +302,7 @@ describe('moving a set', () => {
     expect(blockMoveSteps(map, { ids: ['c0'], act: 'indent' })).toEqual({
       steps: [],
       moved: 0,
-      stayed: 1
+      stayed: 1,
     });
   });
 
@@ -320,7 +330,7 @@ describe('moving a set', () => {
     expect(blockMoveSteps(map, { ids: ['P', 'Q'], act: 'outdent' })).toEqual({
       steps: [],
       moved: 0,
-      stayed: 2
+      stayed: 2,
     });
   });
 
@@ -360,7 +370,7 @@ describe('moving a set', () => {
       expect(blockMoveSteps(map, { ids: ['root'], act })).toEqual({
         steps: [],
         moved: 0,
-        stayed: 0
+        stayed: 0,
       });
     }
   });
@@ -394,9 +404,9 @@ describe('where a block lands beside a named sibling', () => {
   it('answers the same as the one-node form when the block holds one node', () => {
     const map = wideMap();
     for (const after of [true, false]) {
-      expect(siblingIndexForBlock(map, { ids: ['c0'], parentId: 'P', siblingId: 'c3', after })).toBe(
+      expect(
         siblingIndexForBlock(map, { ids: ['c0'], parentId: 'P', siblingId: 'c3', after })
-      );
+      ).toBe(siblingIndexForBlock(map, { ids: ['c0'], parentId: 'P', siblingId: 'c3', after }));
     }
   });
 });
@@ -412,9 +422,9 @@ describe('what a set says it did', () => {
     expect(deletedNodesSentence({ count: 2, buried: 1, hadCentre: true })).toBe(
       'Deleted 2 nodes and 1 child. The centre stays where it is. Press Ctrl+Z to undo'
     );
-    expect(
-      deletedNodesSentence({ count: 1, buried: 0, hadCentre: false, text: 'Evidence' })
-    ).toBe("Deleted 'Evidence'. Press Ctrl+Z to undo");
+    expect(deletedNodesSentence({ count: 1, buried: 0, hadCentre: false, text: 'Evidence' })).toBe(
+      "Deleted 'Evidence'. Press Ctrl+Z to undo"
+    );
     expect(deletedNodesSentence({ count: 1, buried: 2, hadCentre: true, text: 'Argument' })).toBe(
       "Deleted 'Argument' and 2 children. The centre stays where it is. Press Ctrl+Z to undo"
     );
@@ -460,7 +470,9 @@ describe('what a set says it did', () => {
   });
 
   it('refuses a whole block that was aimed at its own branch', () => {
-    expect(cannotMoveSetIntoOwnBranchSentence(3)).toBe('3 nodes cannot move into their own branch.');
+    expect(cannotMoveSetIntoOwnBranchSentence(3)).toBe(
+      '3 nodes cannot move into their own branch.'
+    );
   });
 
   it('says what a tick, a colour and a symbol did to the set', () => {

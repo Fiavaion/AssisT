@@ -20,6 +20,24 @@
   background: transparent;
 }
 
+/*
+ * The pane holds the keyboard itself when a press on it has to take the caret out of a field
+ * elsewhere on the page (canvas-pane.js, `releaseOutsideEdit`), so it is focusable by script.
+ *
+ * A pointer press is the student looking at what they pressed, not asking where they are, so it
+ * draws nothing; arriving here from the keyboard draws the page's ring (SC 2.4.7). Inside the edge
+ * rather than outside it, because the pane clips its own overflow and an outset ring would be cut
+ * off on all four sides.
+ */
+.mm-canvas:focus {
+  outline: none;
+}
+
+.mm-canvas:focus-visible {
+  outline: 3px solid var(--mm-focus, #123b45);
+  outline-offset: -3px;
+}
+
 .mm-canvas__svg {
   display: block;
   width: 100%;
@@ -36,16 +54,19 @@
  * Above 900px the docks are columns of the grid, so nothing overlaps it. Below that they are sheets
  * over the canvas, and a sheet at the narrow end covers the whole of it: mindmap.css lifts this
  * pill above the sheets there, so its buttons are never focusable underneath one (SC 2.4.11).
+ *
+ * The inset and the padding are the page's own tokens (mindmap.css): the toast has to clear this
+ * pill, and it works its offset out from those two numbers plus the height they hold.
  */
 .mm-canvas__zoom {
   position: absolute;
-  right: 12px;
-  bottom: 12px;
+  right: var(--mm-zoom-inset, 12px);
+  bottom: var(--mm-zoom-inset, 12px);
   z-index: 2;
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 4px;
+  padding: var(--mm-zoom-padding, 4px);
   border: 1px solid var(--mm-line-strong, #6f7869);
   border-radius: var(--mm-radius-pill, 999px);
   background: var(--mm-surface, #fbfaf6);

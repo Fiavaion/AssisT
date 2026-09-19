@@ -148,6 +148,20 @@ export const keptNewNodeSentence = text => `Kept '${text}'. Press Delete to remo
 export const cannotMoveIntoOwnBranchSentence = text => `'${text}' cannot move into its own branch.`;
 
 /**
+ * What a move says when it would put a node exactly where it already is.
+ *
+ * Nothing changed, which is precisely why it has to be said: the student aimed at a gap between two
+ * siblings and let go, and silence is indistinguishable from a move they cannot see.
+ *
+ * @param {string} text - the node that stayed put.
+ * @returns {string}
+ */
+export const alreadyThereSentence = text => `'${text}' is already there.`;
+
+/** What a move says when it was let go where nothing can land, and so did nothing at all. */
+export const NOTHING_MOVED = 'Nothing moved.';
+
+/**
  * Throw away a node this edit created, along with the step that created it.
  *
  * Rewinding the history rather than applying `removeNode` is the point: a removal would be an undo
