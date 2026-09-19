@@ -122,12 +122,29 @@
  * a described span and says them in a toast, and there is no toast in this panel to say them with.
  * Empty when the node can be moved, so it takes no room at all.
  */
-.mm-inspector__why:empty {
+.mm-inspector__why:empty,
+.mm-inspector__mixed:empty {
   display: none;
 }
 
-.mm-inspector__why {
+.mm-inspector__why,
+.mm-inspector__mixed {
   margin: 0;
+  color: var(--mm-muted, #5b655c);
+}
+
+/*
+ * What a control is showing for several nodes at once, when they do not agree. A sentence rather
+ * than a third visual state, so it is read in order by a screen reader and needs no key to explain
+ * it; `indeterminate` and aria-checked="mixed" carry the same fact to assistive technology.
+ */
+.mm-inspector__mixed {
+  font-style: italic;
+}
+
+/* Why the one-node fields are away while a set is selected. */
+.mm-inspector__setNote {
+  margin: 0 0 4px;
   color: var(--mm-muted, #5b655c);
 }
 

@@ -140,6 +140,18 @@
   stroke-dasharray: 5 4;
 }
 
+/*
+ * The one node of a set that the Details panel edits, that read aloud starts from and that the
+ * quick-add handles would belong to: a heavier UNBROKEN ring against the dashed one the rest of the
+ * set carries. A difference in shape rather than in colour, so it survives a colour-blind reading and
+ * a forced-colours mode (SC 1.4.1). One node selected is its own primary and never carries this: with
+ * nothing to be told apart from, the ring it has always had is the ring it keeps.
+ */
+.mm-node--primary .mm-node__ring {
+  stroke-width: 4;
+  stroke-dasharray: none;
+}
+
 .mm-node--dropTarget .mm-node__box {
   stroke: var(--mm-strong, #1f2a30);
   stroke-width: 4;

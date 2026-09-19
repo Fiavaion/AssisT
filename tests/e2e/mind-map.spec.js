@@ -77,6 +77,16 @@ function outlineOf(page) {
  */
 const outlineText = page => outlineOf(page).then(items => items.map(item => item.text));
 
+/**
+ * Click with a key held. `page.mouse.click` has no `modifiers` option (only `locator.click`
+ * does) and ignores one without a word, so the key is pressed for real around the click.
+ */
+async function clickHolding(page, key, x, y) {
+  await page.keyboard.down(key);
+  await page.mouse.click(x, y);
+  await page.keyboard.up(key);
+}
+
 async function expectOneTabStop(page) {
   await expect
     .poll(async () => (await outlineOf(page)).filter(item => item.tabStop).length)
@@ -345,7 +355,9 @@ test.describe('Mind map editor', () => {
 
     const items = page.locator('[role="tree"] [role="treeitem"]');
     const svg = page.getByTestId('canvas-svg');
-    await expect(page.getByTestId('canvas-svg').locator('g.mm-node').first()).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('canvas-svg').locator('g.mm-node').first()).toBeVisible({
+      timeout: 15000,
+    });
 
     // The picture names itself and says how big it is; a screen reader gets that much and is sent
     // to the outline for the rest.
@@ -602,12 +614,7 @@ test.describe('Mind map editor', () => {
     });
     await expect
       .poll(async () => (await outlineOf(page)).map(item => `${item.level}:${item.text}`))
-      .toEqual([
-        '1:PKU revision',
-        '2:Phenylalanine',
-        '3:Low protein diet',
-        '2:Screening',
-      ]);
+      .toEqual(['1:PKU revision', '2:Phenylalanine', '3:Low protein diet', '2:Screening']);
     await expect(page.locator('#assist-mm-toast')).toHaveText(
       "Opened 'PKU revision' from a text outline: 4 nodes."
     );
@@ -645,9 +652,9 @@ test.describe('Mind map editor', () => {
     await expect(openDialog).toBeVisible({ timeout: 15000 });
     await expect(page.locator('#assist-mm-open-filter')).toBeFocused();
     await expect(openDialog.locator('.assist-mm-open__map')).toHaveCount(2);
-    await expect(openDialog.locator('.assist-mm-open__map', { hasText: 'Second draft' })).toContainText(
-      'Open now'
-    );
+    await expect(
+      openDialog.locator('.assist-mm-open__map', { hasText: 'Second draft' })
+    ).toContainText('Open now');
 
     // Filter down to the original and open it with Tab and Enter.
     await page.keyboard.type('Revision');
@@ -1225,6 +1232,315 @@ test.describe('Mind map accessibility', () => {
     await page.locator('#assist-mm-fit').click({ timeout: 5000 });
     await expect(panel('study')).toBeVisible();
 
+    await page.close();
+  });
+});
+
+test.describe('Mind map more than one node at a time', () => {
+  /**
+   * Open the editor on a new map, watching for anything the page throws.
+   *
+   * Every case here asserts that nothing was raised: the pointer rules below run through d3-drag,
+   * and the way they fail is an exception out of a gesture handler — which changes nothing on screen
+   * and so passes every assertion about the map.
+   *
+   * @param {import('@playwright/test').BrowserContext} context
+   * @param {string} extensionId
+   * @param {string} title
+   * @returns {Promise<{page: import('@playwright/test').Page, errors: string[]}>}
+   */
+  async function openMapPage(context, extensionId, title) {
+    const page = await openLibrary(context, extensionId);
+    const errors = [];
+    page.on('pageerror', error => errors.push(String(error)));
+    await startMap(page, { title, template: 'blank' });
+    return { page, errors };
+  }
+
+  /**
+   * Build a flat set of branches from the keyboard and hand back the node ids in outline order.
+   *
+   * @param {import('@playwright/test').Page} page
+   * @param {string[]} names
+   * @returns {Promise<string[]>}
+   */
+  async function buildBranches(page, names) {
+    const items = page.locator('[role="tree"] [role="treeitem"]');
+    await items.first().focus();
+    for (const name of names) {
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('outline-row-edit')).toBeFocused();
+      await page.keyboard.type(name);
+      await page.keyboard.press('Control+Enter');
+    }
+    await expect(items).toHaveCount(names.length + 1);
+    return items.evaluateAll(list => list.map(item => item.dataset.id));
+  }
+
+  const selectedText = page =>
+    outlineOf(page)
+      .then(items => items.filter(item => item.selected))
+      .then(items => items.map(item => item.text));
+
+  const levels = page => outlineOf(page).then(items => items.map(item => item.level));
+
+  const nodeBox = (page, id) =>
+    page.locator(`g.mm-node[data-node-id="${id}"] rect.mm-node__box`).boundingBox();
+  const nodeGroup = (page, id) => page.locator(`g.mm-node[data-node-id="${id}"]`);
+  const inspector = page => page.locator('.mm-inspector');
+
+  /** Press, move and release the real mouse, which is the only way a drag happens in Chrome. */
+  async function dragBetween(page, fromBox, toBox) {
+    await page.mouse.move(fromBox.x + fromBox.width / 2, fromBox.y + fromBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(toBox.x + toBox.width / 2, toBox.y + toBox.height / 2, { steps: 8 });
+    await page.mouse.up();
+  }
+
+  test('the tree says it takes a set, and marks every node in it', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Set marks');
+    await buildBranches(page, ['First', 'Second', 'Third']);
+
+    await expect(page.locator('[role="tree"]')).toHaveAttribute('aria-multiselectable', 'true');
+
+    // Every row carries aria-selected, whether it is in the set or not.
+    const flags = await page
+      .locator('[role="tree"] [role="treeitem"]')
+      .evaluateAll(items => items.map(item => item.getAttribute('aria-selected')));
+    expect(flags.every(flag => flag === 'true' || flag === 'false')).toBe(true);
+
+    await page.locator('[role="treeitem"][tabindex="0"]').focus();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Shift+ArrowDown');
+
+    await expect.poll(() => selectedText(page)).toEqual(['First', 'Second']);
+    await expect(page.locator('#assist-mm-live')).toContainText('2 nodes selected.');
+    await expectOneTabStop(page);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('a Shift range indents as one block, and one undo puts it back', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Block indent');
+    await buildBranches(page, ['First', 'Second', 'Third']);
+
+    await page.locator('[role="treeitem"][tabindex="0"]').focus();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect.poll(() => selectedText(page)).toEqual(['Second', 'Third']);
+
+    await page.keyboard.press('Tab');
+
+    // Both went under 'First', in the order they were in, as one step.
+    await expect.poll(() => levels(page)).toEqual([1, 2, 3, 3]);
+    await expect
+      .poll(() => outlineText(page))
+      .toEqual(['Block indent', 'First', 'Second', 'Third']);
+    await expect(page.locator('#assist-mm-live')).toContainText('Indented 2 nodes.');
+    await expect.poll(() => selectedText(page)).toEqual(['Second', 'Third']);
+    await expectOneTabStop(page);
+
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => levels(page)).toEqual([1, 2, 2, 2]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('a plain click on an unselected node selects that node alone', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Plain click');
+    const ids = await buildBranches(page, ['First', 'Second']);
+
+    // 'Second' is selected, being the one just made. A plain click on 'First' takes the selection
+    // there and nowhere else — the press decides it, not the release.
+    await expect(nodeGroup(page, ids[2])).toHaveClass(/mm-node--selected/);
+    const first = await nodeBox(page, ids[1]);
+    await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2);
+    await page.mouse.down();
+
+    await expect(nodeGroup(page, ids[1])).toHaveClass(/mm-node--selected/);
+    await expect(nodeGroup(page, ids[2])).not.toHaveClass(/mm-node--selected/);
+    await page.mouse.up();
+
+    await expect.poll(() => selectedText(page)).toEqual(['First']);
+    await expect(nodeGroup(page, ids[1]).locator('rect.mm-node__ring')).toHaveCount(1);
+    await expect(nodeGroup(page, ids[2]).locator('rect.mm-node__ring')).toHaveCount(0);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('Ctrl+click picks two nodes on the canvas and a drag moves both', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Set drag');
+    const ids = await buildBranches(page, ['Target', 'First', 'Second']);
+
+    const first = await nodeBox(page, ids[2]);
+    await page.mouse.click(first.x + first.width / 2, first.y + first.height / 2);
+    await expect.poll(() => selectedText(page)).toEqual(['First']);
+    const second = await nodeBox(page, ids[3]);
+    await clickHolding(page, 'Control', second.x + second.width / 2, second.y + second.height / 2);
+    await expect.poll(() => selectedText(page)).toEqual(['First', 'Second']);
+
+    // Both rings are on the picture, and the primary is marked apart from the other.
+    await expect(nodeGroup(page, ids[2]).locator('rect.mm-node__ring')).toHaveCount(1);
+    await expect(nodeGroup(page, ids[3]).locator('rect.mm-node__ring')).toHaveCount(1);
+    await expect(nodeGroup(page, ids[3])).toHaveClass(/mm-node--primary/);
+    // The quick-add handles belong to one node, so they stand down for a set.
+    await expect(page.locator('button.mm-canvas__handle')).toHaveCount(0);
+
+    await dragBetween(page, first, await nodeBox(page, ids[1]));
+
+    await expect.poll(() => levels(page)).toEqual([1, 2, 3, 3]);
+    await expect(page.locator('#assist-mm-live')).toContainText("Moved 2 nodes into 'Target'.");
+    // The set is still the set: a drag is not a way of choosing.
+    await expect.poll(() => selectedText(page)).toEqual(['First', 'Second']);
+
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => levels(page)).toEqual([1, 2, 2, 2]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('a plain click on one node of a set collapses to it on the release', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Collapse on release');
+    const ids = await buildBranches(page, ['First', 'Second']);
+
+    const first = await nodeBox(page, ids[1]);
+    await page.mouse.click(first.x + first.width / 2, first.y + first.height / 2);
+    const second = await nodeBox(page, ids[2]);
+    await clickHolding(page, 'Control', second.x + second.width / 2, second.y + second.height / 2);
+    await expect.poll(() => selectedText(page)).toEqual(['First', 'Second']);
+
+    // Down on one of them: the set stays, because this press may be a drag of all of it.
+    await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2);
+    await page.mouse.down();
+    await expect.poll(() => selectedText(page)).toEqual(['First', 'Second']);
+
+    await page.mouse.up();
+    await expect.poll(() => selectedText(page)).toEqual(['First']);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('Shift+click on the canvas adds a node and takes it out again', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Shift click');
+    const ids = await buildBranches(page, ['First', 'Second']);
+
+    const first = await nodeBox(page, ids[1]);
+    await page.mouse.click(first.x + first.width / 2, first.y + first.height / 2);
+    const second = await nodeBox(page, ids[2]);
+
+    await clickHolding(page, 'Shift', second.x + second.width / 2, second.y + second.height / 2);
+    await expect.poll(() => selectedText(page)).toEqual(['First', 'Second']);
+
+    await clickHolding(page, 'Shift', second.x + second.width / 2, second.y + second.height / 2);
+    await expect.poll(() => selectedText(page)).toEqual(['First']);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('pressing the centre and dragging moves nothing and raises nothing', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Centre drag');
+    const ids = await buildBranches(page, ['First', 'Second']);
+
+    const centre = await nodeBox(page, ids[0]);
+    const first = await nodeBox(page, ids[1]);
+    await dragBetween(page, centre, first);
+
+    // The centre cannot move, so the map is untouched — and the press still chose it.
+    await expect.poll(() => levels(page)).toEqual([1, 2, 2]);
+    await expect.poll(() => selectedText(page)).toEqual(['Centre drag']);
+    await expect(page.locator('.mm-node--dragging')).toHaveCount(0);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('Delete with three selected says the count, and one undo brings all three back', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Set delete');
+    await buildBranches(page, ['First', 'Second', 'Third']);
+
+    await page.locator('[role="treeitem"][tabindex="0"]').focus();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Shift+ArrowDown');
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect.poll(() => selectedText(page)).toEqual(['First', 'Second', 'Third']);
+
+    await page.keyboard.press('Delete');
+
+    await expect.poll(() => outlineText(page)).toEqual(['Set delete']);
+    await expect(page.locator('#assist-mm-live')).toContainText('Deleted 3 nodes.');
+    await expectOneTabStop(page);
+
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => outlineText(page)).toEqual(['Set delete', 'First', 'Second', 'Third']);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('the Details panel says Mixed and then sets one colour on the whole set', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Set colour');
+    await buildBranches(page, ['First', 'Second']);
+
+    // One colour on the first node only, so the two disagree.
+    await page.locator('[role="treeitem"][tabindex="0"]').focus();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowDown');
+    const teal = inspector(page).getByRole('radio', { name: 'Teal', exact: true });
+    await teal.check();
+    await expect(teal).toBeChecked();
+
+    await page.locator('[role="treeitem"][tabindex="0"]').focus();
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect.poll(() => selectedText(page)).toEqual(['First', 'Second']);
+
+    await expect(page.locator('.mm-inspector__title')).toHaveText('2 nodes selected');
+    await expect(page.locator('.mm-inspector__colours-group .mm-inspector__mixed')).toContainText(
+      'Mixed: these nodes have different colours.'
+    );
+    await expect(teal).not.toBeChecked();
+    // Text is edited one node at a time, so it is not offered for a set.
+    await expect(inspector(page).getByLabel('Text', { exact: true })).toBeHidden();
+
+    await inspector(page).getByRole('radio', { name: 'Violet', exact: true }).check();
+
+    await expect(page.locator('#assist-mm-live')).toContainText('Branch colour Violet on 2 nodes.');
+    await expect(page.locator('.mm-inspector__colours-group .mm-inspector__mixed')).toBeHidden();
+
+    // One undo step for the pair.
+    await page.keyboard.press('Control+z');
+    await expect(page.locator('.mm-inspector__colours-group .mm-inspector__mixed')).toContainText(
+      'Mixed'
+    );
+    expect(errors).toEqual([]);
     await page.close();
   });
 });

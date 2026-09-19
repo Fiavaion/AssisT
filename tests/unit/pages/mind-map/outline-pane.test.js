@@ -42,7 +42,7 @@ function mount(map = sampleMap(), historyOptions = {}) {
   host = document.createElement('div');
   document.body.appendChild(host);
   history = createHistory(map, historyOptions);
-  selection = createSelection();
+  selection = createSelection(null, { history });
   announce = jest.fn();
   made = 0;
   pane = mountOutlinePane(host, {
@@ -1009,35 +1009,107 @@ describe('one press back after an edit', () => {
   });
 });
 
-describe('no run of keys leaves a nameless node', () => {
+describe('no run of keys leaves a nameless node, or a selection that lies', () => {
   /** A small seeded generator, so a failure names a run that can be played again. */
   const seeded = seed => () => {
     seed = (seed * 1664525 + 1013904223) % 4294967296;
     return seed / 4294967296;
   };
 
+  /** Press a row the way a pointer does, modifiers and all. */
+  const pressRow = (id, init = {}) =>
+    item(id)
+      ?.querySelector('.assist-mm-row')
+      ?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, ...init }));
+
+  /**
+   * Every key worth pressing, and whether it is an ACT — a change to the map that the student made
+   * in one press and that one Ctrl+Z has to take back.
+   *
+   * The editor's own keys are not acts, on purpose: a node the student never named is FORGOTTEN
+   * rather than undone (`rewindTo`), and the keystrokes that named one are folded into the step that
+   * made it (`squashSince`), so the entry the stack ends on is deliberately not the state that was
+   * there a moment before. Those rules have their own tests above.
+   */
   const moves = [
-    () => press('Enter'),
-    () => press('Enter', { shiftKey: true }),
-    () => press('Enter', { ctrlKey: true }),
-    () => press('Tab'),
-    () => press('Tab', { shiftKey: true }),
-    () => press('Escape'),
-    () => press('F2'),
-    () => press('ArrowDown'),
-    () => press('ArrowUp'),
-    () => press('ArrowLeft'),
-    () => press('ArrowRight'),
-    () => press('Delete'),
-    () => press('x'),
-    () => editor() && type('Named'),
-    () => editor() && type(''),
-    () => editor() && type('   '),
-    () => editor() && editor().dispatchEvent(new FocusEvent('blur')),
+    { play: () => press('Enter') },
+    { play: () => press('Enter', { shiftKey: true }) },
+    { play: () => press('Enter', { ctrlKey: true }) },
+    { play: () => press('F2') },
+    { play: () => press('Escape') },
+    { play: () => press('x') },
+    { play: () => editor() && type('Named') },
+    { play: () => editor() && type('') },
+    { play: () => editor() && type('   ') },
+    { play: () => editor() && editor().dispatchEvent(new FocusEvent('blur')) },
+    // Moving about, which changes nothing on the map at all.
+    { play: () => press('ArrowDown'), act: true },
+    { play: () => press('ArrowUp'), act: true },
+    { play: () => press('Home'), act: true },
+    { play: () => press('End'), act: true },
+    // The acts.
+    { play: () => press('Tab'), act: true },
+    { play: () => press('Tab', { shiftKey: true }), act: true },
+    { play: () => press('ArrowLeft'), act: true },
+    { play: () => press('ArrowRight'), act: true },
+    { play: () => press('Delete'), act: true },
+    { play: () => press(' '), act: true },
+    { play: () => press('ArrowDown', { altKey: true }), act: true },
+    { play: () => press('ArrowUp', { altKey: true }), act: true },
+    // The chords that build a set, which change nothing on the map either.
+    { play: () => press('ArrowDown', { shiftKey: true }), act: true },
+    { play: () => press('ArrowUp', { shiftKey: true }), act: true },
+    { play: () => press('ArrowDown', { ctrlKey: true }), act: true },
+    { play: () => press('ArrowUp', { ctrlKey: true }), act: true },
+    { play: () => press(' ', { ctrlKey: true }), act: true },
+    { play: () => press('a', { ctrlKey: true }), act: true },
+    { play: () => press('Home', { shiftKey: true }), act: true },
+    { play: () => press('End', { shiftKey: true }), act: true },
+    { play: () => pressRow(rows()[1], { shiftKey: true }), act: true },
+    { play: () => pressRow(rows()[rows().length - 1], { ctrlKey: true }), act: true },
+    { play: () => pressRow(rows()[0]), act: true }
   ];
 
-  const underEdit = () =>
-    editor() ? [editor().closest('[role="treeitem"]').dataset.id] : [];
+  const underEdit = () => (editor() ? [editor().closest('[role="treeitem"]').dataset.id] : []);
+
+  /**
+   * Everything that must be true of the tree and the store after every single keystroke.
+   *
+   * @param {string} played - the run so far, so a failure can be replayed.
+   */
+  function checkInvariants(played) {
+    const map = history.current();
+    const chosen = selection.ids();
+    const shown = rows();
+    const where = { played };
+
+    // No id the map has lost, no empty set, exactly one primary and it is in the set.
+    expect({ ...where, dangling: chosen.filter(id => !Object.hasOwn(map.nodes, id)) }).toEqual({
+      ...where,
+      dangling: []
+    });
+    expect({ ...where, empty: chosen.length === 0 }).toEqual({ ...where, empty: false });
+    expect({ ...where, primaryInSet: chosen.includes(selection.get()) }).toEqual({
+      ...where,
+      primaryInSet: true
+    });
+    expect({ ...where, repeats: chosen.length - new Set(chosen).size }).toEqual({
+      ...where,
+      repeats: 0
+    });
+
+    // Every row on screen agrees with the store, and there is exactly one tab stop.
+    const disagreeing = shown.filter(
+      id => item(id).getAttribute('aria-selected') !== String(selection.has(id))
+    );
+    expect({ ...where, disagreeing }).toEqual({ ...where, disagreeing: [] });
+    const stops = shown.filter(id => item(id).tabIndex === 0);
+    expect({ ...where, stops: stops.length }).toEqual({ ...where, stops: 1 });
+
+    // No node left without a name, except the one being typed into.
+    const stray = nameless().filter(id => !underEdit().includes(id));
+    expect({ ...where, stray }).toEqual({ ...where, stray: [] });
+  }
 
   for (const seed of [1, 2, 3, 4, 5]) {
     it(`holds through 300 keys (run ${seed})`, () => {
@@ -1053,10 +1125,20 @@ describe('no run of keys leaves a nameless node', () => {
         }
         const move = Math.floor(next() * moves.length);
         played.push(move);
-        moves[move]();
+        const before = history.current();
+        const wasEditing = Boolean(editor());
+        moves[move].play();
+        const trail = played.join(',');
+        checkInvariants(trail);
 
-        const stray = nameless().filter(id => !underEdit().includes(id));
-        expect({ played: played.join(','), stray }).toEqual({ played: played.join(','), stray: [] });
+        // One press is one undo step: whatever that key did to the map, one Ctrl+Z puts it back.
+        // Not while an editor was open on either side of the press: a press on a row finishes the
+        // edit as well as choosing a node, and finishing an edit folds its steps on purpose.
+        if (moves[move].act && !wasEditing && !editor() && history.current() !== before) {
+          expect({ played: trail, back: history.undo() }).toEqual({ played: trail, back: before });
+          history.redo();
+          checkInvariants(`${trail} (after undo and redo)`);
+        }
       }
 
       if (editor()) {
@@ -1278,5 +1360,364 @@ describe('destroy', () => {
 
     expect(host.querySelector('[role="tree"]')).toBeNull();
     expect(() => history.apply('setText', { id: 'intro', text: 'Changed' })).not.toThrow();
+  });
+});
+
+describe('more than one node at a time', () => {
+  /** @returns {string[]} the ids the tree says are selected, in row order */
+  const selectedRows = () =>
+    [...host.querySelectorAll('[role="treeitem"][aria-selected="true"]')].map(el => el.dataset.id);
+
+  /** @returns {string[]} the rows holding the tree's tab stop; there is only ever one */
+  const tabStops = () =>
+    [...host.querySelectorAll('[role="treeitem"][tabindex="0"]')].map(el => el.dataset.id);
+
+  const clickRow = (id, init = {}) =>
+    item(id)
+      .querySelector('.assist-mm-row')
+      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, ...init }));
+
+  it('says the tree takes more than one selection', () => {
+    mount();
+    expect(host.querySelector('[role="tree"]').getAttribute('aria-multiselectable')).toBe('true');
+  });
+
+  it('extends the selection down from the anchor with Shift', () => {
+    mount();
+    focusRow('intro');
+    press('ArrowDown', { shiftKey: true });
+
+    expect(selection.ids()).toEqual(['intro', 'arg']);
+    expect(selectedRows()).toEqual(['intro', 'arg']);
+    expect(selection.get()).toBe('arg');
+    expect(tabStops()).toEqual(['arg']);
+  });
+
+  it('extends back up to the anchor, shrinking the range', () => {
+    mount();
+    focusRow('intro');
+    press('ArrowDown', { shiftKey: true });
+    press('ArrowDown', { shiftKey: true });
+    expect(selection.ids()).toEqual(['intro', 'arg', 'point']);
+
+    press('ArrowUp', { shiftKey: true });
+
+    expect(selection.ids()).toEqual(['intro', 'arg']);
+  });
+
+  it('collapses the selection back to one node on a plain arrow', () => {
+    mount();
+    focusRow('intro');
+    press('ArrowDown', { shiftKey: true });
+
+    press('ArrowDown');
+
+    expect(selection.ids()).toEqual(['point']);
+  });
+
+  it('moves focus without touching the selection on Ctrl+Arrow', () => {
+    mount();
+    focusRow('intro');
+
+    press('ArrowDown', { ctrlKey: true });
+
+    expect(document.activeElement).toBe(item('arg'));
+    expect(selection.ids()).toEqual(['intro']);
+    expect(tabStops()).toEqual(['arg']);
+  });
+
+  it('adds the node focus is on to the set with Ctrl+Space, and takes it out again', () => {
+    mount();
+    focusRow('intro');
+    press('ArrowDown', { ctrlKey: true });
+    press('ArrowDown', { ctrlKey: true });
+
+    press(' ', { ctrlKey: true });
+    expect(selection.ids()).toEqual(['intro', 'point']);
+    expect(document.activeElement).toBe(item('point'));
+
+    press(' ', { ctrlKey: true });
+    expect(selection.ids()).toEqual(['intro']);
+    // Nothing was ticked: Ctrl+Space is not Space.
+    expect(history.current().nodes.point.done).toBe(false);
+  });
+
+  it('will not take the last node out of the set', () => {
+    mount();
+    focusRow('intro');
+    press(' ', { ctrlKey: true });
+    expect(selection.ids()).toEqual(['intro']);
+  });
+
+  it('keeps Space for the tick when Ctrl is not held', () => {
+    mount();
+    focusRow('intro');
+    press(' ');
+    expect(history.current().nodes.intro.done).toBe(true);
+  });
+
+  it('selects the siblings first with Ctrl+A, then the whole outline', () => {
+    mount();
+    focusRow('point');
+
+    press('a', { ctrlKey: true });
+    expect(selection.ids()).toEqual(['point', 'evidence']);
+    expect(announce).toHaveBeenLastCalledWith('2 nodes selected: this one and its siblings.');
+
+    press('a', { ctrlKey: true });
+    expect(selection.ids()).toEqual(['root', 'intro', 'arg', 'point', 'evidence', 'conc']);
+    expect(announce).toHaveBeenLastCalledWith('6 nodes selected: the whole outline.');
+  });
+
+  it('claims Ctrl+A so the browser does not select the page instead', () => {
+    mount();
+    focusRow('point');
+    const event = pressAndRead('a', { ctrlKey: true });
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('extends to the first and last rows with Shift+Home and Shift+End', () => {
+    mount();
+    focusRow('arg');
+
+    press('Home', { shiftKey: true });
+    expect(selection.ids()).toEqual(['root', 'intro', 'arg']);
+
+    focusRow('arg');
+    press('End', { shiftKey: true });
+    expect(selection.ids()).toEqual(['arg', 'point', 'evidence', 'conc']);
+  });
+
+  it('collapses a set to the primary on Escape, and stays in the tree', () => {
+    mount();
+    focusRow('intro');
+    press('ArrowDown', { shiftKey: true });
+
+    press('Escape');
+
+    expect(selection.ids()).toEqual(['arg']);
+    expect(document.activeElement).toBe(item('arg'));
+
+    // A second Escape is the one that leaves, exactly as it always did.
+    press('Escape');
+    expect(document.activeElement).toBe(host.querySelector('.assist-mm-outline__hint'));
+  });
+
+  it('selects a row the moment the button goes down, with no release to wait for', () => {
+    mount();
+    focusRow('intro');
+    // The outline has no drag, so a press here can never be the start of one: there is nothing to
+    // hold off for, and a row press means the row it landed on straight away.
+    item('conc')
+      .querySelector('.assist-mm-row')
+      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+
+    expect(selection.ids()).toEqual(['conc']);
+  });
+
+  it('extends and toggles from the pointer the same way the keys do', () => {
+    mount();
+    clickRow('intro');
+    clickRow('point', { shiftKey: true });
+    expect(selection.ids()).toEqual(['intro', 'arg', 'point']);
+
+    clickRow('conc', { ctrlKey: true });
+    expect(selection.ids()).toEqual(['intro', 'arg', 'point', 'conc']);
+
+    // A plain press collapses the set rather than opening the editor.
+    clickRow('conc');
+    expect(selection.ids()).toEqual(['conc']);
+    expect(editor()).toBeNull();
+  });
+
+  it('deletes the whole set as one undo step, and says how many went', () => {
+    mount();
+    focusRow('intro');
+    press('ArrowDown', { shiftKey: true });
+    press('ArrowDown', { shiftKey: true });
+    expect(selection.ids()).toEqual(['intro', 'arg', 'point']);
+
+    press('Delete');
+
+    // 'arg' carries 'point' and 'evidence', so two nodes go and two children go with them.
+    expect(rows()).toEqual(['root', 'conc']);
+    expect(announce).toHaveBeenLastCalledWith('Deleted 2 nodes and 2 children. Press Ctrl+Z to undo');
+
+    history.undo();
+    expect(rows()).toEqual(['root', 'intro', 'arg', 'point', 'evidence', 'conc']);
+  });
+
+  it('deletes the rest and says the centre stays when the set holds it', () => {
+    mount();
+    focusRow('root');
+    press('a', { ctrlKey: true });
+
+    press('Delete');
+
+    expect(rows()).toEqual(['root']);
+    expect(announce).toHaveBeenLastCalledWith(
+      'Deleted 3 nodes and 2 children. The centre stays where it is. Press Ctrl+Z to undo'
+    );
+  });
+
+  it('gives the existing reason when only the centre is selected', () => {
+    mount();
+    focusRow('root');
+    press('Delete');
+    expect(announce).toHaveBeenLastCalledWith('The centre of the map cannot be deleted.');
+  });
+
+  it('puts the keyboard on a row that survived the delete', () => {
+    mount();
+    focusRow('point');
+    press('ArrowDown', { shiftKey: true });
+
+    press('Delete');
+
+    expect(selection.ids()).toEqual(['arg']);
+    expect(tabStops()).toEqual(['arg']);
+  });
+
+  it('outdents a block of siblings as one undo step', () => {
+    mount();
+    focusRow('point');
+    press('ArrowDown', { shiftKey: true });
+    expect(selection.ids()).toEqual(['point', 'evidence']);
+
+    // 'point' is first among its siblings, so the block has nothing above it: it stays.
+    press('Tab');
+    expect(announce).toHaveBeenLastCalledWith(
+      'Nothing moved: there is nothing above them to move them under.'
+    );
+    expect(history.canUndo()).toBe(false);
+
+    press('Tab', { shiftKey: true });
+    expect(history.current().nodes.root.children).toEqual(['intro', 'arg', 'point', 'evidence', 'conc']);
+    expect(announce).toHaveBeenLastCalledWith('Moved 2 nodes out one level.');
+
+    history.undo();
+    expect(history.current().nodes.point.parentId).toBe('arg');
+    expect(history.current().nodes.evidence.parentId).toBe('arg');
+  });
+
+  it('indents a non-contiguous set node by node and says how many could not', () => {
+    mount();
+    focusRow('intro');
+    press('ArrowDown', { ctrlKey: true });
+    press('ArrowDown', { ctrlKey: true });
+    press('ArrowDown', { ctrlKey: true });
+    press('ArrowDown', { ctrlKey: true });
+    press(' ', { ctrlKey: true });
+    expect(selection.ids()).toEqual(['intro', 'conc']);
+
+    press('Tab');
+
+    // 'intro' is first under the root, so only 'conc' moves — under 'arg'.
+    expect(history.current().nodes.conc.parentId).toBe('arg');
+    expect(history.current().nodes.intro.parentId).toBe('root');
+    expect(announce).toHaveBeenLastCalledWith(
+      'Indented 1 node. 1 stayed where it was: there is nothing above it to move it under.'
+    );
+  });
+
+  it('moves a block up among its siblings as one step', () => {
+    mount();
+    focusRow('arg');
+    press('ArrowDown', { shiftKey: true });
+    press('ArrowDown', { shiftKey: true });
+    // 'arg' carries 'point' and 'evidence', so the effective set is 'arg' alone.
+    expect(selection.ids()).toEqual(['arg', 'point', 'evidence']);
+
+    press('ArrowUp', { altKey: true });
+
+    expect(history.current().nodes.root.children).toEqual(['arg', 'intro', 'conc']);
+    expect(announce).toHaveBeenLastCalledWith('Moved 1 node up.');
+  });
+
+  it('keeps the set selected after a structural act', () => {
+    mount();
+    focusRow('intro');
+    press('ArrowDown', { shiftKey: true });
+    const before = selection.ids();
+
+    press('Tab', { shiftKey: true });
+
+    expect(selection.ids()).toEqual(before);
+    expect(selectedRows()).toEqual(before);
+  });
+
+  it('ticks every selected node at once, and unticks them all again', () => {
+    mount();
+    focusRow('intro');
+    press('ArrowDown', { shiftKey: true });
+
+    press(' ');
+    expect(history.current().nodes.intro.done).toBe(true);
+    expect(history.current().nodes.arg.done).toBe(true);
+    expect(announce).toHaveBeenLastCalledWith('Marked 2 nodes done.');
+
+    press(' ');
+    expect(history.current().nodes.intro.done).toBe(false);
+    expect(announce).toHaveBeenLastCalledWith('Marked 2 nodes not done.');
+  });
+
+  it('collapses every selected node that has something inside it', () => {
+    mount();
+    focusRow('arg');
+    press('ArrowUp', { ctrlKey: true });
+    press(' ', { ctrlKey: true });
+    expect(selection.ids()).toEqual(['arg', 'intro']);
+
+    press('ArrowLeft');
+
+    expect(history.current().nodes.arg.collapsed).toBe(true);
+    expect(announce).toHaveBeenLastCalledWith('Collapsed 1 node. 1 node has nothing inside it.');
+  });
+
+  it('keeps the primary on a row the collapse left on screen', () => {
+    mount();
+    focusRow('arg');
+    press('ArrowDown', { shiftKey: true });
+    expect(selection.ids()).toEqual(['arg', 'point']);
+
+    press('ArrowLeft');
+
+    // 'point' went behind the fold, so the primary and the keyboard come out to 'arg'.
+    expect(rows()).toEqual(['root', 'intro', 'arg', 'conc']);
+    expect(selection.ids()).toEqual(['arg']);
+    expect(tabStops()).toEqual(['arg']);
+  });
+
+  it('leaves the tab stop on a row that is still there after a press discarded one', () => {
+    mount();
+    // A shut branch, a new child inside it, and then a press on another row: discarding the unnamed
+    // child shuts the branch again, so the row the press was aimed at may have gone with it.
+    history.apply('toggleCollapsed', { id: 'arg' });
+    focusRow('arg');
+    press('Enter', { shiftKey: true });
+    expect(editor()).not.toBeNull();
+    const buried = rows().find(id => id === 'new-1');
+    expect(buried).toBe('new-1');
+
+    clickRow('point');
+
+    expect(rows()).toEqual(['root', 'intro', 'arg', 'conc']);
+    expect(tabStops()).toHaveLength(1);
+    expect(selection.ids()).toEqual([selection.get()]);
+  });
+
+  it('every row agrees with the store, and there is one tab stop', () => {
+    mount();
+    focusRow('intro');
+    press('ArrowDown', { shiftKey: true });
+    press('ArrowDown', { shiftKey: true });
+
+    for (const row of host.querySelectorAll('[role="treeitem"]')) {
+      expect([row.dataset.id, row.getAttribute('aria-selected')]).toEqual([
+        row.dataset.id,
+        String(selection.has(row.dataset.id))
+      ]);
+    }
+    expect(tabStops()).toHaveLength(1);
   });
 });

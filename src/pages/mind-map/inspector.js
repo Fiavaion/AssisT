@@ -23,10 +23,16 @@ import { BRANCH_COLOURS } from '../../features/mindMap/core/palette.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 import {
+  CENTRE_STAYS,
   cannotMoveIntoOwnBranchSentence,
+  colourSetSentence,
+  effectiveSet,
   keptNameSentence,
+  markedDoneSetSentence,
+  movedNodesSentence,
   movedSentence,
-  siblingIndex,
+  siblingIndexForBlock,
+  symbolSetSentence,
 } from './node-edits.js';
 
 import './inspector.css';
@@ -42,6 +48,9 @@ const QUICK_SYMBOLS = ['⭐', '❗', '❓', '💡', '📌', '✅', '⚠️', '�
 
 /** Ids must be unique in the page, and the editor may hold more than one inspector. */
 let inspectorSerial = 0;
+
+/** What `shared` answers with when the selected nodes disagree; never a value a node could hold. */
+const MIXED = Symbol('mixed');
 
 /** A node with no text yet still has to be nameable in a list and a select. */
 const labelFor = node => (node && node.text.trim() !== '' ? node.text : '(untitled)');
@@ -141,7 +150,16 @@ export function mountInspector(host, options = {}) {
   // ---- text and notes ----------------------------------------------------
   const text = textArea(2);
   const notes = textArea(4);
-  fields.append(field(`${uid}-text`, 'Text', text), field(`${uid}-notes`, 'Notes', notes));
+  const textField = field(`${uid}-text`, 'Text', text);
+  const notesField = field(`${uid}-notes`, 'Notes', notes);
+
+  // Said when the panel is showing a set: the fields below it act on every selected node, and the
+  // ones that are away are away because "the text" of four nodes is not a thing a box can hold.
+  const setNote = document.createElement('p');
+  setNote.className = 'mm-inspector__setNote';
+  setNote.textContent = 'Text, notes, the source and citations are edited one node at a time.';
+
+  fields.append(setNote, textField, notesField);
 
   // ---- move to -----------------------------------------------------------
   // The single-pointer and keyboard way to do what a drag on the canvas does (SC 2.5.7): choose a
@@ -182,7 +200,13 @@ export function mountInspector(host, options = {}) {
   colourLegend.textContent = 'Branch colour';
   const colourList = document.createElement('div');
   colourList.className = 'mm-inspector__colours';
-  colourGroup.append(colourLegend, colourList);
+  // "Mixed" is a sentence, not an unchecked radio group: nothing checked on its own says only that
+  // the student has not chosen, which is a different thing from "these four nodes disagree".
+  const colourWhy = document.createElement('p');
+  colourWhy.className = 'mm-inspector__mixed';
+  colourWhy.id = `${uid}-colour-why`;
+  colourGroup.setAttribute('aria-describedby', colourWhy.id);
+  colourGroup.append(colourLegend, colourWhy, colourList);
 
   /** "" means inherit from the nearest ancestor, which is what a fresh node does. */
   const colourOptions = [
@@ -216,7 +240,12 @@ export function mountInspector(host, options = {}) {
   // ---- symbol ------------------------------------------------------------
   const symbol = textInput('text');
   symbol.maxLength = 2;
+  const symbolWhy = document.createElement('p');
+  symbolWhy.className = 'mm-inspector__mixed';
+  symbolWhy.id = `${uid}-symbol-why`;
+  symbol.setAttribute('aria-describedby', symbolWhy.id);
   const symbolField = field(`${uid}-symbol`, 'Symbol', symbol);
+  symbolField.appendChild(symbolWhy);
   const symbolRow = document.createElement('div');
   symbolRow.className = 'mm-inspector__symbolRow';
   const quickPick = document.createElement('div');
@@ -237,11 +266,9 @@ export function mountInspector(host, options = {}) {
   sourceLink.target = '_blank';
   sourceLink.rel = 'noopener';
   sourceLink.textContent = 'Open source';
-  fields.append(
-    field(`${uid}-source-url`, 'Source URL', sourceUrl),
-    field(`${uid}-source-quote`, 'Quote', sourceQuote),
-    sourceLink
-  );
+  const sourceUrlField = field(`${uid}-source-url`, 'Source URL', sourceUrl);
+  const sourceQuoteField = field(`${uid}-source-quote`, 'Quote', sourceQuote);
+  fields.append(sourceUrlField, sourceQuoteField, sourceLink);
 
   // ---- done --------------------------------------------------------------
   const doneRow = document.createElement('div');
@@ -252,7 +279,11 @@ export function mountInspector(host, options = {}) {
   const doneLabel = document.createElement('label');
   doneLabel.htmlFor = done.id;
   doneLabel.textContent = 'Done';
-  doneRow.append(done, doneLabel);
+  const doneWhy = document.createElement('p');
+  doneWhy.className = 'mm-inspector__mixed';
+  doneWhy.id = `${uid}-done-why`;
+  done.setAttribute('aria-describedby', doneWhy.id);
+  doneRow.append(done, doneLabel, doneWhy);
   fields.appendChild(doneRow);
 
   // ---- linked citation ---------------------------------------------------
@@ -300,9 +331,34 @@ export function mountInspector(host, options = {}) {
   form.append(title, empty, fields, moveGroup);
   host.replaceChildren(form);
 
+  /**
+   * What is shown for one node and put away for a set.
+   *
+   * The text of four nodes is not a thing one box can hold, and neither is their quote or their
+   * citation: a field that cannot act is put away with one sentence saying so, rather than left
+   * looking editable and quietly writing to whichever node happened to be the primary.
+   */
+  const oneNodeOnly = [
+    textField,
+    notesField,
+    sourceUrlField,
+    sourceQuoteField,
+    citationField,
+    citationRow,
+    linksTitle,
+    linkList,
+    linkForm,
+  ];
+
   // ---- writing -----------------------------------------------------------
 
   const selected = () => selection.get();
+
+  /** Every selected node the map still holds, in the order the set was built. @returns {string[]} */
+  const chosenIds = () => {
+    const map = history.current();
+    return selection.ids().filter(id => hasNode(map, id));
+  };
 
   /**
    * The selected node, or null.
@@ -329,10 +385,10 @@ export function mountInspector(host, options = {}) {
       history.apply('setNotes', { id, notes: value });
     }
   });
-  const writeSymbol = debounce(WRITE_DEBOUNCE_MS, (id, value) => {
-    if (nodeOf(id)) {
-      history.apply('setSymbol', { id, symbol: value === '' ? null : value });
-    }
+  // Every selected node, as one undo step: a symbol is an attribute, so it is set on each node in
+  // its own right rather than on the branch that carries them.
+  const writeSymbol = debounce(WRITE_DEBOUNCE_MS, (ids, value) => {
+    applySymbol(ids, value === '' ? null : value);
   });
   const writeSource = debounce(WRITE_DEBOUNCE_MS, (id, url, quote) => {
     const node = nodeOf(id);
@@ -358,7 +414,30 @@ export function mountInspector(host, options = {}) {
 
   onInput(text, writeText);
   onInput(notes, writeNotes);
-  onInput(symbol, writeSymbol);
+
+  const onSymbolInput = () => {
+    const ids = chosenIds();
+    if (ids.length > 0) {
+      writeSymbol(ids, symbol.value);
+    }
+  };
+  symbol.addEventListener('input', onSymbolInput);
+  cleanups.push(() => symbol.removeEventListener('input', onSymbolInput));
+
+  /**
+   * Write one symbol to every selected node, as one undo step, and say what happened.
+   *
+   * @param {string[]} ids
+   * @param {string|null} glyph
+   */
+  function applySymbol(ids, glyph) {
+    const map = history.current();
+    const steps = ids
+      .filter(id => nodeAt(map, id))
+      .map(id => ({ op: 'setSymbol', args: { id, symbol: glyph } }));
+    history.applyBatch(steps, { name: 'setSymbol' });
+    return steps.length;
+  }
 
   /**
    * Put the node's name back when the student leaves the Text field empty.
@@ -411,16 +490,22 @@ export function mountInspector(host, options = {}) {
   // Radios, checkboxes and selects bind `change` directly: the shared helper's preventDefault on
   // mousedown would cancel the flip and the native picker.
   const onColourChange = event => {
-    const id = selected();
-    if (!id) {
+    const ids = chosenIds();
+    if (ids.length === 0) {
       return;
     }
     const raw = event.target.value;
     const colour = raw === '' ? null : Number(raw);
-    history.apply('setColour', { id, colour });
-    announce(
-      colour === null ? 'Branch colour inherited' : `Branch colour ${BRANCH_COLOURS[colour].name}`
+    history.applyBatch(
+      ids.map(id => ({ op: 'setColour', args: { id, colour } })),
+      { name: 'setColour' }
     );
+    const name = colour === null ? null : BRANCH_COLOURS[colour].name;
+    if (ids.length > 1) {
+      announce(colourSetSentence(name, ids.length));
+      return;
+    }
+    announce(name === null ? 'Branch colour inherited' : `Branch colour ${name}`);
   };
   for (const radio of colourRadios) {
     radio.addEventListener('change', onColourChange);
@@ -428,11 +513,22 @@ export function mountInspector(host, options = {}) {
   }
 
   const onDoneChange = () => {
-    const id = selected();
-    if (!id) {
+    const ids = chosenIds();
+    if (ids.length === 0) {
       return;
     }
-    history.apply('setDone', { id, done: done.checked });
+    // A box that was showing "mixed" is now showing what the student chose, for all of them.
+    done.indeterminate = false;
+    done.removeAttribute('aria-checked');
+    history.applyBatch(
+      ids.map(id => ({ op: 'setDone', args: { id, done: done.checked } })),
+      { name: 'setDone' }
+    );
+    if (ids.length > 1) {
+      announce(markedDoneSetSentence(ids.length, done.checked));
+      return;
+    }
+    const id = ids[0];
     announce(
       done.checked
         ? `Marked ${labelFor(nodeOf(id))} done`
@@ -450,28 +546,28 @@ export function mountInspector(host, options = {}) {
     quickPick.appendChild(button);
     cleanups.push(
       attachAccessibleHandler(button, `Mind map symbol ${glyph}`, () => {
-        const id = selected();
-        if (!id) {
+        const ids = chosenIds();
+        if (ids.length === 0) {
           return;
         }
         writeSymbol.cancel();
         symbol.value = glyph;
-        history.apply('setSymbol', { id, symbol: glyph });
-        announce(`Symbol ${glyph}`);
+        applySymbol(ids, glyph);
+        announce(ids.length > 1 ? symbolSetSentence(glyph, ids.length) : `Symbol ${glyph}`);
       })
     );
   }
 
   cleanups.push(
     attachAccessibleHandler(clearSymbol, 'Mind map clear symbol', () => {
-      const id = selected();
-      if (!id) {
+      const ids = chosenIds();
+      if (ids.length === 0) {
         return;
       }
       writeSymbol.cancel();
       symbol.value = '';
-      history.apply('setSymbol', { id, symbol: null });
-      announce('Symbol cleared');
+      applySymbol(ids, null);
+      announce(ids.length > 1 ? symbolSetSentence(null, ids.length) : 'Symbol cleared');
     })
   );
 
@@ -497,20 +593,39 @@ export function mountInspector(host, options = {}) {
   // ---- moving the node ---------------------------------------------------
 
   /**
-   * Why the selected node cannot be moved, or '' when it can.
+   * Why the selection cannot be moved, or '' when it can.
+   *
+   * The centre can be in a set without stopping it: the rest of the set moves and the sentence says
+   * the centre stayed. It is only a refusal when the centre is the whole of what is selected.
    *
    * @param {Object} map
-   * @param {string|null} id
+   * @param {string[]} ids
    * @returns {string}
    */
-  function moveReason(map, id) {
-    if (!nodeAt(map, id)) {
+  function moveReason(map, ids) {
+    const known = ids.filter(id => nodeAt(map, id));
+    if (known.length === 0) {
       return 'Select a node first.';
     }
-    if (id === map.rootId) {
+    if (known.every(id => id === map.rootId)) {
       return 'The centre of the map cannot be moved. Move one of its branches instead.';
     }
     return '';
+  }
+
+  /**
+   * The nodes a move really moves: the selection without the centre, and without anything carried by
+   * something else in it, in outline order.
+   *
+   * @param {Object} map
+   * @param {string[]} ids
+   * @returns {string[]}
+   */
+  function movingBlock(map, ids) {
+    return effectiveSet(
+      map,
+      ids.filter(id => id !== map.rootId)
+    );
   }
 
   /**
@@ -536,11 +651,11 @@ export function mountInspector(host, options = {}) {
    * before the student can ask for it rather than after.
    *
    * @param {Object} map
-   * @param {string} id
+   * @param {string[]} ids
    * @returns {Array<{id: string, label: string}>}
    */
-  function moveCandidates(map, id) {
-    const banned = new Set(subtreeIds(map, id));
+  function moveCandidates(map, ids) {
+    const banned = new Set(ids.flatMap(id => subtreeIds(map, id)));
     const out = [];
     walk(map, node => {
       if (!banned.has(node.id)) {
@@ -622,8 +737,8 @@ export function mountInspector(host, options = {}) {
    * The node's own parent is what the list starts on, so the control is also how a student reorders
    * a node among the siblings it already has — the other thing a drag does.
    */
-  function renderMoveParents(map, id, term, mapChanged) {
-    const candidates = moveCandidates(map, id);
+  function renderMoveParents(map, ids, term, mapChanged) {
+    const candidates = moveCandidates(map, ids);
     const shown =
       term === '' ? candidates : candidates.filter(one => one.label.toLowerCase().includes(term));
     moveShown = shown.length;
@@ -635,7 +750,7 @@ export function mountInspector(host, options = {}) {
       placeOption('', MOVE_PLACEHOLDER),
       ...shown.map(one => placeOption(one.id, one.label))
     );
-    const own = nodeAt(map, id).parentId;
+    const own = nodeAt(map, ids[0]).parentId;
     if (shown.some(one => one.id === previous)) {
       moveParent.value = previous;
       return;
@@ -659,9 +774,11 @@ export function mountInspector(host, options = {}) {
    * `optgroup`s so that "Counterpoint" appearing twice reads as the two sides of one sibling rather
    * than as a list with a duplicate in it.
    */
-  function renderMovePlaces(map, id, mapChanged) {
+  function renderMovePlaces(map, ids, mapChanged) {
     const parent = nodeAt(map, moveParent.value);
-    const children = parent ? parent.children.filter(childId => childId !== id) : [];
+    // A sibling that is moving as well is not a place to sit beside: it will not be there.
+    const moving = new Set(ids);
+    const children = parent ? parent.children.filter(childId => !moving.has(childId)) : [];
 
     const previous = movePlace.value;
     movePlace.replaceChildren(placeOption('first', 'First'), placeOption('last', 'Last'));
@@ -699,24 +816,26 @@ export function mountInspector(host, options = {}) {
    */
   function ensureMoveLists(force = false) {
     const map = history.current();
-    const id = selected();
-    if (!nodeOf(id)) {
+    const block = movingBlock(map, selection.ids());
+    if (block.length === 0) {
       return;
     }
     const term = moveFilter.value.trim().toLowerCase();
+    // The set is compared as one string: it is short, and a key is cheaper than a walk of the map.
+    const key = block.join('\u0000');
     if (
       !force &&
       moveBuiltFrom &&
       moveBuiltFrom.map === map &&
-      moveBuiltFrom.id === id &&
+      moveBuiltFrom.key === key &&
       moveBuiltFrom.term === term
     ) {
       return;
     }
     const mapChanged = Boolean(moveBuiltFrom) && moveBuiltFrom.map !== map;
-    moveBuiltFrom = { map, id, term };
-    renderMoveParents(map, id, term, mapChanged);
-    renderMovePlaces(map, id, mapChanged);
+    moveBuiltFrom = { map, key, term };
+    renderMoveParents(map, block, term, mapChanged);
+    renderMovePlaces(map, block, mapChanged);
   }
 
   /**
@@ -731,27 +850,32 @@ export function mountInspector(host, options = {}) {
    * @param {string} id - the node being moved.
    * @returns {string} the sentence.
    */
-  function takeStaleReason(map, id) {
+  function takeStaleReason(map, ids) {
     const { parentId } = moveStale;
     moveStale = null;
-    if (parentId && hasNode(map, parentId) && subtreeIds(map, id).includes(parentId)) {
-      return cannotMoveIntoOwnBranchSentence(labelFor(nodeOf(id)));
+    if (
+      parentId &&
+      hasNode(map, parentId) &&
+      ids.some(id => subtreeIds(map, id).includes(parentId))
+    ) {
+      return cannotMoveIntoOwnBranchSentence(labelFor(nodeOf(ids[0])));
     }
     return 'That place is no longer available. Choose again.';
   }
 
-  /** Move the selected node where the two pickers say, as one undo step. */
+  /** Move every selected node where the two pickers say, as one undo step. */
   function applyMove() {
-    const id = selected();
     const map = history.current();
-    const reason = moveReason(map, id);
+    const ids = selection.ids();
+    const reason = moveReason(map, ids);
     if (reason !== '') {
       announce(reason);
       return;
     }
+    const block = movingBlock(map, ids);
     if (moveStale) {
       ensureMoveLists(true);
-      announce(takeStaleReason(map, id));
+      announce(takeStaleReason(map, block));
       return;
     }
     if (moveParent.value === '') {
@@ -766,30 +890,34 @@ export function mountInspector(host, options = {}) {
         ? 0
         : side === 'last'
           ? parent.children.length
-          : siblingIndex(map, { id, parentId, siblingId, after: side === 'after' });
+          : siblingIndexForBlock(map, { ids: block, parentId, siblingId, after: side === 'after' });
 
     // Moving into a shut branch and opening it is one thing the student did, so it costs one Ctrl+Z.
-    const steps = [{ op: 'moveNode', args: { id, newParentId: parentId, index } }];
+    const steps = [{ op: 'moveNodes', args: { ids: block, newParentId: parentId, index } }];
     if (parent.collapsed) {
       steps.push({ op: 'toggleCollapsed', args: { id: parentId } });
     }
     const after = history.applyBatch(steps, { name: 'moveNode' });
     if (after === map) {
-      announce(`'${labelFor(nodeAt(map, id))}' is already there.`);
+      announce(
+        block.length === 1
+          ? `'${labelFor(nodeAt(map, block[0]))}' is already there.`
+          : `${block.length} nodes are already there.`
+      );
       return;
     }
 
     const where = side === 'before' || side === 'after' ? side : 'into';
+    const targetText = labelFor(nodeAt(map, where === 'into' ? parentId : siblingId));
+    const expanded = parent.collapsed ? labelFor(parent) : null;
+    const centre = ids.includes(map.rootId) ? ` ${CENTRE_STAYS}` : '';
     announce(
-      movedSentence({
-        text: labelFor(nodeAt(map, id)),
-        where,
-        targetText: labelFor(nodeAt(map, where === 'into' ? parentId : siblingId)),
-        expanded: parent.collapsed ? labelFor(parent) : null,
-      })
+      block.length === 1
+        ? `${movedSentence({ text: labelFor(nodeAt(map, block[0])), where, targetText, expanded })}${centre}`
+        : `${movedNodesSentence({ count: block.length, where, targetText, expanded })}${centre}`
     );
-    // The node stays selected; it is usually somewhere the student cannot see from here.
-    reveal(id);
+    // The nodes stay selected; they are usually somewhere the student cannot see from here.
+    reveal(selected());
     // The pointer press never focused the button (the shared helper prevents it), so both routes in
     // leave the student in the same place: on the control they just used.
     moveButton.focus();
@@ -799,6 +927,10 @@ export function mountInspector(host, options = {}) {
   let linkOpen = false;
 
   const onLinkReach = () => {
+    // Cross-links are a one-node field, so the form is away for a set and there is nothing to build.
+    if (selection.ids().length > 1) {
+      return;
+    }
     linkOpen = true;
     const id = selected();
     if (nodeOf(id)) {
@@ -842,10 +974,10 @@ export function mountInspector(host, options = {}) {
   const onMoveParentChange = () => {
     // A choice of their own replaces whatever the map took away.
     moveStale = null;
-    const id = selected();
     const map = history.current();
-    if (nodeAt(map, id)) {
-      renderMovePlaces(map, id, false);
+    const block = movingBlock(map, selection.ids());
+    if (block.length > 0) {
+      renderMovePlaces(map, block, false);
     }
   };
   moveParent.addEventListener('change', onMoveParentChange);
@@ -1043,20 +1175,42 @@ export function mountInspector(host, options = {}) {
   }
 
   let renderedId = null;
+  let renderedKey = null;
+
+  /**
+   * The value every selected node shares, or the `mixed` marker when they disagree.
+   *
+   * @param {Object[]} nodes
+   * @param {(node: Object) => *} read
+   * @returns {*} the shared value, or the symbol MIXED.
+   */
+  const shared = (nodes, read) => {
+    const first = read(nodes[0]);
+    return nodes.every(node => read(node) === first) ? first : MIXED;
+  };
 
   function render() {
     const map = history.current();
     const id = selected();
     const node = nodeOf(id);
-    // A new node means the fields must show it whatever happens to have focus.
-    const force = id !== renderedId;
+    const nodes = chosenIds().map(nodeId => nodeAt(map, nodeId));
+    const many = nodes.length > 1;
+    const key = nodes.map(one => one.id).join('\u0000');
+    // A new node — or a different set — means the fields must show it whatever happens to have focus.
+    const force = id !== renderedId || key !== renderedKey;
     renderedId = id;
+    renderedKey = key;
 
     fields.disabled = !node;
     empty.hidden = Boolean(node);
+    title.textContent = many ? `${nodes.length} nodes selected` : 'Node details';
+    setNote.hidden = !many;
+    for (const element of oneNodeOnly) {
+      element.hidden = many;
+    }
 
     // Said whether or not there is a node, because "Select a node first" is one of the reasons.
-    const reason = moveReason(map, id);
+    const reason = moveReason(map, selection.ids());
     moveWhy.textContent = reason;
     moveButton.setAttribute('aria-disabled', String(reason !== ''));
 
@@ -1068,6 +1222,11 @@ export function mountInspector(host, options = {}) {
       setValue(sourceUrl, '', true);
       setValue(sourceQuote, '', true);
       done.checked = false;
+      done.indeterminate = false;
+      done.removeAttribute('aria-checked');
+      doneWhy.textContent = '';
+      colourWhy.textContent = '';
+      symbolWhy.textContent = '';
       sourceLink.hidden = true;
       citationSelect.value = '';
       citationRef.textContent = '';
@@ -1077,34 +1236,56 @@ export function mountInspector(host, options = {}) {
 
     setValue(text, node.text, force);
     setValue(notes, node.notes, force);
-    setValue(symbol, node.symbol || '', force);
     setValue(sourceUrl, (node.source && node.source.url) || '', force);
     setValue(sourceQuote, (node.source && node.source.quote) || '', force);
 
+    // Colour, symbol and done act on every selected node, so they show what the nodes agree on and
+    // say so in a sentence when they do not: an unchecked radio group on its own would read as "not
+    // chosen yet", which is a different thing.
+    const sharedSymbol = shared(nodes, one => one.symbol || '');
+    setValue(symbol, sharedSymbol === MIXED ? '' : sharedSymbol, force);
+    symbolWhy.textContent =
+      sharedSymbol === MIXED ? 'Mixed: these nodes have different symbols.' : '';
+
+    const sharedDone = shared(nodes, one => one.done);
     if (document.activeElement !== done) {
-      done.checked = node.done;
+      done.checked = sharedDone === MIXED ? false : sharedDone;
+    }
+    done.indeterminate = sharedDone === MIXED;
+    if (sharedDone === MIXED) {
+      done.setAttribute('aria-checked', 'mixed');
+      doneWhy.textContent = 'Mixed: some of these nodes are done.';
+    } else {
+      done.removeAttribute('aria-checked');
+      doneWhy.textContent = '';
     }
 
-    const wanted = node.colour === null || node.colour === undefined ? '' : String(node.colour);
+    const sharedColour = shared(nodes, one =>
+      one.colour === null || one.colour === undefined ? '' : String(one.colour)
+    );
+    colourWhy.textContent =
+      sharedColour === MIXED ? 'Mixed: these nodes have different colours.' : '';
     if (force || !colourRadios.includes(document.activeElement)) {
       for (const radio of colourRadios) {
-        radio.checked = radio.value === wanted;
+        radio.checked = sharedColour !== MIXED && radio.value === sharedColour;
       }
     }
 
-    renderCitation(node);
+    if (!many) {
+      renderCitation(node);
+    }
 
     const url = (node.source && node.source.url) || '';
-    sourceLink.hidden = url === '';
+    sourceLink.hidden = many || url === '';
     if (url !== '') {
       sourceLink.href = url;
     }
 
     // Rebuilding the list would take focus off a Remove button mid-press.
-    if (force || !linkList.contains(document.activeElement)) {
+    if (!many && (force || !linkList.contains(document.activeElement))) {
       renderLinks(map, id);
     }
-    if (linkOpen) {
+    if (!many && linkOpen) {
       renderTargets(map, id);
     }
 
@@ -1157,7 +1338,7 @@ export function mountInspector(host, options = {}) {
       ensureMoveLists();
       moveFilter.focus();
       moveFilter.select();
-      return moveReason(history.current(), selected());
+      return moveReason(history.current(), selection.ids());
     },
 
     destroy() {

@@ -58,6 +58,36 @@ const SHORTCUT_GROUPS = Object.freeze([
     ],
   },
   {
+    name: 'Choosing more than one node',
+    keys: [
+      {
+        key: 'Shift+Up and Shift+Down',
+        does: 'Take the selection out to the node above or below',
+      },
+      { key: 'Shift+Home and Shift+End', does: 'Take it out to the first or the last node' },
+      {
+        key: 'Ctrl+Up and Ctrl+Down',
+        does: 'Move between nodes WITHOUT changing what is selected',
+      },
+      { key: 'Ctrl+Space', does: 'Add the node you are on to the selection, or take it out' },
+      {
+        key: 'Ctrl+A',
+        does: 'Select this node and its siblings; press it again for the whole map',
+      },
+      { key: 'Escape', does: 'Back to one node. Press it again to leave the outline' },
+      {
+        key: 'Ctrl+click on the canvas',
+        does:
+          'Add a node to the selection, or take it out. Shift+click does the same, because ' +
+          '"everything in between" only means something in the outline',
+      },
+      {
+        key: 'Drag any selected node',
+        does: 'Move all of them together. "Move to…" does the same without dragging',
+      },
+    ],
+  },
+  {
     name: 'Building the map',
     keys: [
       { key: 'Enter', does: 'New node below this one' },
@@ -71,6 +101,14 @@ const SHORTCUT_GROUPS = Object.freeze([
       },
       { key: 'Delete', does: 'Delete the node and everything under it' },
       { key: 'Space', does: 'Tick the node done, or untick it' },
+      {
+        key: 'Left and Right, with several selected',
+        does: 'Fold or unfold every selected branch',
+      },
+      {
+        key: 'Everything in this list, with several selected',
+        does: 'Acts on all of them, in one go, and one Ctrl+Z takes it back',
+      },
     ],
   },
   {

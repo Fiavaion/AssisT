@@ -2288,3 +2288,351 @@ describe('canvas pane — lifecycle', () => {
     host.remove();
   });
 });
+
+describe('canvas pane — more than one node at a time', () => {
+  let host;
+  let history;
+  let selection;
+  let announce;
+  let pane;
+
+  const mountWith = (map = makeMap()) => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory(map);
+    selection = createSelectionStub(null, { history });
+    announce = jest.fn();
+    pane = mountCanvasPane(host, { history, selection, announce });
+  };
+
+  afterEach(() => {
+    pane.destroy();
+    host.remove();
+  });
+
+  const ringOf = id => nodeGroup(host, id).querySelector('rect.mm-node__ring');
+
+  const middleOf = id => {
+    const box = nodeGroup(host, id).querySelector('rect.mm-node__box');
+    return {
+      clientX: Number(box.getAttribute('x')) + Number(box.getAttribute('width')) / 2,
+      clientY: Number(box.getAttribute('y')) + Number(box.getAttribute('height')) / 2
+    };
+  };
+
+  function dragTo(id, point, { release = true } = {}) {
+    nodeGroup(host, id).dispatchEvent(mouse('mousedown', middleOf(id)));
+    window.dispatchEvent(mouse('mousemove', point));
+    if (release) {
+      window.dispatchEvent(mouse('mouseup', point));
+    }
+  }
+
+  it('adds a node to the set on Ctrl+click and takes it out again', () => {
+    mountWith();
+    press(nodeGroup(host, 'ev'));
+    expect(selection.ids()).toEqual(['ev']);
+
+    nodeGroup(host, 'counter').dispatchEvent(mouse('mousedown', { ctrlKey: true }));
+    window.dispatchEvent(mouse('mouseup'));
+    expect(selection.ids()).toEqual(['ev', 'counter']);
+
+    nodeGroup(host, 'counter').dispatchEvent(mouse('mousedown', { ctrlKey: true }));
+    window.dispatchEvent(mouse('mouseup'));
+    expect(selection.ids()).toEqual(['ev']);
+  });
+
+  it('treats Shift+click as Ctrl+click, because a range means nothing on a picture', () => {
+    mountWith();
+    press(nodeGroup(host, 'ev'));
+
+    nodeGroup(host, 'src').dispatchEvent(mouse('mousedown', { shiftKey: true }));
+    window.dispatchEvent(mouse('mouseup'));
+
+    expect(selection.ids()).toEqual(['ev', 'src']);
+  });
+
+  it('collapses the set back to one node on a plain click', () => {
+    mountWith();
+    selection.selectAll(['ev', 'counter', 'src'], { source: 'outline' });
+
+    press(nodeGroup(host, 'counter'));
+
+    expect(selection.ids()).toEqual(['counter']);
+  });
+
+  it('rings every selected node, and marks the primary with a ring of its own', () => {
+    mountWith();
+    selection.selectAll(['ev', 'counter'], { source: 'outline' });
+
+    expect(ringOf('ev')).not.toBeNull();
+    expect(ringOf('counter')).not.toBeNull();
+    expect(ringOf('src')).toBeNull();
+    const primary = selection.get();
+    const other = primary === 'ev' ? 'counter' : 'ev';
+    expect(nodeGroup(host, primary).classList.contains('mm-node--primary')).toBe(true);
+    expect(nodeGroup(host, other).classList.contains('mm-node--primary')).toBe(false);
+  });
+
+  it('leaves one selected node looking exactly as it always did', () => {
+    mountWith();
+    selection.set('ev', { source: 'outline' });
+    expect(nodeGroup(host, 'ev').classList.contains('mm-node--selected')).toBe(true);
+    expect(nodeGroup(host, 'ev').classList.contains('mm-node--primary')).toBe(false);
+  });
+
+  it('takes the quick-add handles away while more than one node is selected', () => {
+    mountWith();
+    selection.set('ev', { source: 'outline' });
+    expect(host.querySelectorAll('.mm-canvas__handle').length).toBeGreaterThan(0);
+
+    selection.toggle('counter', { source: 'canvas' });
+    expect(host.querySelectorAll('.mm-canvas__handle')).toHaveLength(0);
+
+    selection.clearToPrimary({ source: 'canvas' });
+    expect(host.querySelectorAll('.mm-canvas__handle').length).toBeGreaterThan(0);
+  });
+
+  it('drags the whole set when one of its nodes is dragged, as one undo step', () => {
+    mountWith();
+    selection.selectAll(['ev', 'counter'], { source: 'outline' });
+
+    dragTo('ev', middleOf('src'));
+
+    expect(history.current().nodes.src.children).toEqual(['ev', 'counter']);
+    expect(announce).toHaveBeenLastCalledWith("Moved 2 nodes into 'Sources'.");
+    expect(selection.ids()).toEqual(['ev', 'counter']);
+
+    history.undo();
+    expect(history.current().nodes.arg.children).toEqual(['ev', 'counter']);
+  });
+
+  it('drags only the node under the pointer when it is not in the set', () => {
+    mountWith();
+    selection.selectAll(['counter', 'src'], { source: 'outline' });
+
+    dragTo('ev', middleOf('src'));
+
+    expect(history.current().nodes.src.children).toEqual(['ev']);
+    expect(announce).toHaveBeenLastCalledWith("Moved 'Evidence' into 'Sources'.");
+  });
+
+  it('never offers a node of the set as the target for the set', () => {
+    mountWith();
+    selection.selectAll(['ev', 'counter'], { source: 'outline' });
+    const before = history.current();
+
+    // Dropped on its own neighbour, which is moving too: there is nowhere for the block to land.
+    dragTo('ev', middleOf('counter'));
+
+    expect(history.current()).toBe(before);
+  });
+
+  it('refuses the whole set when the target is inside one of them, in one sentence', () => {
+    mountWith();
+    selection.selectAll(['arg', 'src'], { source: 'outline' });
+
+    dragTo('src', middleOf('ev'));
+
+    expect(announce).toHaveBeenLastCalledWith('2 nodes cannot move into their own branch.');
+  });
+
+  it('shows every node of the set as moving while the drag is on', () => {
+    mountWith();
+    selection.selectAll(['ev', 'counter'], { source: 'outline' });
+
+    dragTo('ev', middleOf('src'), { release: false });
+
+    expect(nodeGroup(host, 'ev').classList.contains('mm-node--dragging')).toBe(true);
+    expect(nodeGroup(host, 'counter').classList.contains('mm-node--dragging')).toBe(true);
+    expect(nodeGroup(host, 'counter').getAttribute('transform')).not.toBeNull();
+
+    window.dispatchEvent(mouse('mouseup', middleOf('src')));
+    expect(host.querySelector('.mm-node--dragging')).toBeNull();
+    expect(nodeGroup(host, 'counter').getAttribute('transform')).toBeNull();
+  });
+
+  it('puts every node of an abandoned set drag back where the layout had it', () => {
+    mountWith();
+    selection.selectAll(['ev', 'counter'], { source: 'outline' });
+    dragTo('ev', middleOf('src'), { release: false });
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    expect(host.querySelector('.mm-node--dragging')).toBeNull();
+    expect(nodeGroup(host, 'ev').getAttribute('transform')).toBeNull();
+    expect(nodeGroup(host, 'counter').getAttribute('transform')).toBeNull();
+  });
+
+  it('drops a set between two siblings, keeping their order', () => {
+    mountWith();
+    history.apply('addChild', { parentId: 'src', node: { id: 'book', text: 'A book' } });
+    history.apply('addChild', { parentId: 'src', node: { id: 'paper', text: 'A paper' } });
+    selection.selectAll(['ev', 'counter'], { source: 'outline' });
+
+    const box = nodeGroup(host, 'paper').querySelector('rect.mm-node__box');
+    dragTo('ev', {
+      clientX: Number(box.getAttribute('x')) + 4,
+      clientY: Number(box.getAttribute('y')) + 1
+    });
+
+    expect(history.current().nodes.src.children).toEqual(['book', 'ev', 'counter', 'paper']);
+  });
+
+  it('collapses the set to the node being named when the inline editor opens', () => {
+    mountWith();
+    selection.selectAll(['ev', 'counter'], { source: 'outline' });
+
+    nodeGroup(host, 'ev').dispatchEvent(
+      new MouseEvent('dblclick', { bubbles: true, cancelable: true })
+    );
+
+    expect(selection.ids()).toEqual(['ev']);
+    expect(host.querySelector('.mm-canvas__editor')).not.toBeNull();
+  });
+});
+
+/**
+ * Which half of the pointer answers a press.
+ *
+ * These are written against d3-drag's REAL event contract, because the defect they exist for could
+ * not be seen any other way: d3-drag takes the mousedown on the node, calls
+ * `stopImmediatePropagation` on it, and then listens for the movement and the release on the WINDOW.
+ * So a press is `mousedown` on the group and `mouseup` on the window, never on the group; and a
+ * press it refuses (Ctrl, Command, Shift, any button but the left one) reaches no drag at all, which
+ * is why the real d3-drag is mounted here rather than a stub of it.
+ *
+ * jsdom will dispatch whatever it is handed, so none of this PROVES the browser. The proof is the
+ * Playwright case "a plain click on an unselected node selects it alone"; these keep the rule from
+ * drifting between runs of it.
+ */
+describe('canvas pane — press and release', () => {
+  let host;
+  let history;
+  let selection;
+  let announce;
+  let pane;
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory();
+    selection = createSelectionStub(null, { history });
+    announce = jest.fn();
+    pane = mountCanvasPane(host, { history, selection, announce });
+  });
+
+  afterEach(() => {
+    pane.destroy();
+    host.remove();
+  });
+
+  const middleOf = id => {
+    const box = nodeGroup(host, id).querySelector('rect.mm-node__box');
+    return {
+      clientX: Number(box.getAttribute('x')) + Number(box.getAttribute('width')) / 2,
+      clientY: Number(box.getAttribute('y')) + Number(box.getAttribute('height')) / 2
+    };
+  };
+
+  /** The button going down on a node, and nothing else yet. */
+  const pressDown = (id, init = {}) =>
+    nodeGroup(host, id).dispatchEvent(mouse('mousedown', { ...middleOf(id), ...init }));
+
+  /** The button coming up — on the window, where d3-drag listens for it. */
+  const release = (id, init = {}) =>
+    window.dispatchEvent(mouse('mouseup', { ...middleOf(id), ...init }));
+
+  /** The pointer moving — on the window, where d3-drag listens for it. */
+  const moveTo = id => window.dispatchEvent(mouse('mousemove', middleOf(id)));
+
+  it('selects a node that was not selected the moment the button goes down', () => {
+    selection.set('src', { source: 'outline' });
+
+    pressDown('ev');
+
+    // On the press, not on the release: a student who presses and holds sees the node marked.
+    expect(selection.ids()).toEqual(['ev']);
+    release('ev');
+    expect(selection.ids()).toEqual(['ev']);
+  });
+
+  it('holds off on a node that is already in a set, and collapses on the release', () => {
+    selection.selectAll(['ev', 'counter'], { source: 'outline' });
+
+    pressDown('ev');
+    // Still the whole set, because this press may be about to drag all of it.
+    expect(selection.ids()).toEqual(['ev', 'counter']);
+
+    release('ev');
+    expect(selection.ids()).toEqual(['ev']);
+  });
+
+  it('never collapses the set when the press turned into a drag', () => {
+    selection.selectAll(['ev', 'counter'], { source: 'outline' });
+
+    pressDown('ev');
+    moveTo('src');
+    release('src');
+
+    expect(selection.ids()).toEqual(['ev', 'counter']);
+    expect(history.current().nodes.src.children).toEqual(['ev', 'counter']);
+  });
+
+  it('starts no drag at all for a Ctrl, Command or Shift press', () => {
+    for (const modifier of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }]) {
+      selection.set('ev', { source: 'outline' });
+      pressDown('counter', modifier);
+      // A press the drag turned down: the node is in the set, and moving the mouse moves nothing.
+      expect(selection.ids()).toEqual(['ev', 'counter']);
+      moveTo('src');
+      expect(host.querySelector('.mm-node--dragging')).toBeNull();
+      expect(nodeGroup(host, 'counter').getAttribute('transform')).toBeNull();
+      release('src');
+      expect(history.current().nodes.arg.children).toEqual(['ev', 'counter']);
+    }
+  });
+
+  it('ignores a press that is not the left button', () => {
+    selection.set('src', { source: 'outline' });
+
+    pressDown('ev', { button: 1 });
+    moveTo('arg');
+
+    // No drag, and the press still means "this node": there is nothing else it could mean.
+    expect(selection.ids()).toEqual(['ev']);
+    expect(host.querySelector('.mm-node--dragging')).toBeNull();
+  });
+
+  it('selects the centre on a press but never drags it, and raises nothing', () => {
+    const before = history.current();
+
+    expect(() => {
+      pressDown(ROOT_ID);
+      moveTo('ev');
+      // Checked while the button is still down: the drag never began, so the centre is not marked as
+      // moving and it is not offset from where the layout put it. Left to start, the gesture picks
+      // the centre up, carries it, refuses every drop it is offered (everything is inside it) and
+      // puts it back — a node that visibly moves and then says it cannot.
+      expect(host.querySelector('.mm-node--dragging')).toBeNull();
+      expect(nodeGroup(host, ROOT_ID).getAttribute('transform')).toBeNull();
+      release('ev');
+    }).not.toThrow();
+
+    expect(selection.ids()).toEqual([ROOT_ID]);
+    expect(announce).not.toHaveBeenCalledWith(expect.stringContaining('cannot move'));
+    expect(history.current()).toBe(before);
+  });
+
+  it('drags the rest of a set that holds the centre, and leaves the centre where it is', () => {
+    selection.selectAll([ROOT_ID, 'ev'], { source: 'outline' });
+
+    pressDown('ev');
+    moveTo('src');
+    release('src');
+
+    expect(history.current().nodes.src.children).toEqual(['ev']);
+    expect(history.current().nodes[ROOT_ID].parentId).toBeNull();
+    expect(announce).toHaveBeenLastCalledWith("Moved 'Evidence' into 'Sources'.");
+  });
+});

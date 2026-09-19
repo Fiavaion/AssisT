@@ -1025,3 +1025,225 @@ describe('no run of keys in the inspector leaves a nameless node', () => {
     });
   }
 });
+
+describe('inspector with several nodes selected', () => {
+  let host;
+  let history;
+  let selection;
+  let announce;
+  let inspector;
+
+  const control = selector => host.querySelector(selector);
+  const labelled = labelText =>
+    [...host.querySelectorAll('label')]
+      .filter(label => label.textContent === labelText)
+      .map(label => host.querySelector(`#${label.htmlFor}`))[0];
+  const fieldOf = element => element.closest('.mm-inspector__field');
+  const colourRadios = () => [...host.querySelectorAll('.mm-inspector__colour input')];
+  const describedText = element =>
+    (element.getAttribute('aria-describedby') || '')
+      .split(/\s+/)
+      .filter(Boolean)
+      .map(id => host.querySelector(`#${id}`)?.textContent || '')
+      .join(' ');
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory();
+    selection = createSelectionStub(null, { history });
+    announce = jest.fn();
+    CitationStorageRPC.getAll.mockResolvedValue([]);
+    inspector = mountInspector(host, { history, selection, announce });
+    selection.set('ev', { source: 'outline' });
+  });
+
+  afterEach(() => {
+    inspector.destroy();
+    host.remove();
+    jest.useRealTimers();
+  });
+
+  const selectBoth = () => selection.selectAll(['ev', 'counter'], { source: 'outline' });
+
+  it('says how many nodes it is showing', () => {
+    expect(control('.mm-inspector__title').textContent).toBe('Node details');
+    selectBoth();
+    expect(control('.mm-inspector__title').textContent).toBe('2 nodes selected');
+  });
+
+  it('puts away the fields that only make sense for one node, and says why', () => {
+    selectBoth();
+
+    expect(fieldOf(labelled('Text')).hidden).toBe(true);
+    expect(fieldOf(labelled('Notes')).hidden).toBe(true);
+    expect(fieldOf(labelled('Source URL')).hidden).toBe(true);
+    expect(fieldOf(labelled('Quote')).hidden).toBe(true);
+    expect(fieldOf(labelled('Linked citation')).hidden).toBe(true);
+    expect(control('.mm-inspector__links').hidden).toBe(true);
+    expect(control('.mm-inspector__setNote').hidden).toBe(false);
+    expect(control('.mm-inspector__setNote').textContent).toBe(
+      'Text, notes, the source and citations are edited one node at a time.'
+    );
+
+    selection.set('ev', { source: 'outline' });
+    expect(fieldOf(labelled('Text')).hidden).toBe(false);
+    expect(control('.mm-inspector__setNote').hidden).toBe(true);
+  });
+
+  it('writes a colour to every selected node, as one undo step', () => {
+    selectBoth();
+
+    const second = colourRadios().find(radio => radio.value === '1');
+    second.checked = true;
+    second.dispatchEvent(new window.Event('change', { bubbles: true }));
+
+    expect(history.current().nodes.ev.colour).toBe(1);
+    expect(history.current().nodes.counter.colour).toBe(1);
+    expect(announce.mock.calls.at(-1)[0]).toMatch(/^Branch colour .+ on 2 nodes\.$/);
+
+    history.undo();
+    expect(history.current().nodes.ev.colour).toBeNull();
+    expect(history.current().nodes.counter.colour).toBeNull();
+  });
+
+  it('shows no colour checked and says Mixed when the nodes differ', () => {
+    history.apply('setColour', { id: 'ev', colour: 1 });
+    history.apply('setColour', { id: 'counter', colour: 2 });
+    selectBoth();
+
+    expect(colourRadios().some(radio => radio.checked)).toBe(false);
+    expect(describedText(control('.mm-inspector__colours-group'))).toContain(
+      'Mixed: these nodes have different colours.'
+    );
+  });
+
+  it('shows the shared colour when every selected node has it', () => {
+    history.apply('setColour', { id: 'ev', colour: 1 });
+    history.apply('setColour', { id: 'counter', colour: 1 });
+    selectBoth();
+
+    expect(
+      colourRadios()
+        .filter(radio => radio.checked)
+        .map(radio => radio.value)
+    ).toEqual(['1']);
+    expect(describedText(control('.mm-inspector__colours-group'))).not.toContain('Mixed');
+  });
+
+  it('marks the done box mixed when only some of them are done', () => {
+    history.apply('setDone', { id: 'ev', done: true });
+    selectBoth();
+
+    const done = control('.mm-inspector__check input');
+    expect(done.indeterminate).toBe(true);
+    expect(done.getAttribute('aria-checked')).toBe('mixed');
+    expect(describedText(done)).toContain('Mixed: some of these nodes are done.');
+  });
+
+  it('ticks every selected node from the one box, as one undo step', () => {
+    selectBoth();
+    const done = control('.mm-inspector__check input');
+    done.checked = true;
+    done.dispatchEvent(new window.Event('change', { bubbles: true }));
+
+    expect(history.current().nodes.ev.done).toBe(true);
+    expect(history.current().nodes.counter.done).toBe(true);
+    expect(announce).toHaveBeenLastCalledWith('Marked 2 nodes done.');
+    expect(done.indeterminate).toBe(false);
+    expect(done.hasAttribute('aria-checked')).toBe(false);
+
+    history.undo();
+    expect(history.current().nodes.ev.done).toBe(false);
+    expect(history.current().nodes.counter.done).toBe(false);
+  });
+
+  it('writes a symbol to every selected node, and says Mixed when they differ', () => {
+    history.apply('setSymbol', { id: 'ev', symbol: '❗' });
+    selectBoth();
+
+    const symbol = labelled('Symbol');
+    expect(symbol.value).toBe('');
+    expect(describedText(symbol)).toContain('Mixed: these nodes have different symbols.');
+
+    activate([...host.querySelectorAll('.mm-inspector__quickPick button')][0]);
+
+    expect(history.current().nodes.ev.symbol).toBe('⭐');
+    expect(history.current().nodes.counter.symbol).toBe('⭐');
+    expect(announce).toHaveBeenLastCalledWith('Symbol ⭐ on 2 nodes.');
+  });
+
+  it('clears the symbol from every selected node', () => {
+    history.apply('setSymbol', { id: 'ev', symbol: '⭐' });
+    history.apply('setSymbol', { id: 'counter', symbol: '❗' });
+    selectBoth();
+
+    activate(control('.mm-inspector__symbolRow > button'));
+
+    expect(history.current().nodes.ev.symbol).toBeNull();
+    expect(history.current().nodes.counter.symbol).toBeNull();
+    expect(announce).toHaveBeenLastCalledWith('Symbol cleared on 2 nodes.');
+  });
+
+  it('moves the whole set to a new parent, as one undo step', () => {
+    selectBoth();
+    const parent = labelled('New parent');
+    parent.dispatchEvent(new window.Event('focusin', { bubbles: true }));
+    parent.value = 'src';
+    parent.dispatchEvent(new window.Event('change', { bubbles: true }));
+
+    activate(control('.mm-inspector__moveButton'));
+
+    expect(history.current().nodes.src.children).toEqual(['ev', 'counter']);
+    expect(announce).toHaveBeenCalledWith("Moved 2 nodes into 'Sources'.");
+
+    history.undo();
+    expect(history.current().nodes.arg.children).toEqual(['ev', 'counter']);
+  });
+
+  it('never offers a selected node or its branch as the new parent', () => {
+    selection.selectAll(['arg', 'src'], { source: 'outline' });
+    const parent = labelled('New parent');
+    parent.dispatchEvent(new window.Event('focusin', { bubbles: true }));
+
+    const offered = [...parent.options].map(option => option.value);
+    expect(offered).not.toContain('arg');
+    expect(offered).not.toContain('src');
+    expect(offered).not.toContain('ev');
+    expect(offered).toContain(ROOT_ID);
+  });
+
+  it('will not offer a place beside a sibling that is moving too', () => {
+    selectBoth();
+    const parent = labelled('New parent');
+    parent.dispatchEvent(new window.Event('focusin', { bubbles: true }));
+    parent.value = 'arg';
+    parent.dispatchEvent(new window.Event('change', { bubbles: true }));
+
+    expect([...labelled('Place it').options].map(option => option.value)).toEqual([
+      'first',
+      'last'
+    ]);
+  });
+
+  it('says the centre stays put rather than refusing the whole set', () => {
+    selection.selectAll([ROOT_ID, 'ev'], { source: 'outline' });
+    expect(control('.mm-inspector__moveButton').getAttribute('aria-disabled')).toBe('false');
+
+    selection.set(ROOT_ID, { source: 'outline' });
+    expect(control('.mm-inspector__moveButton').getAttribute('aria-disabled')).toBe('true');
+    expect(control('.mm-inspector__move .mm-inspector__why').textContent).toBe(
+      'The centre of the map cannot be moved. Move one of its branches instead.'
+    );
+  });
+
+  it('builds no list per node for a set while the move control is shut', () => {
+    const walked = jest.spyOn(mapOps, 'walk');
+    selectBoth();
+    history.apply('setText', { id: 'src', text: 'Reading list' });
+
+    expect(walked).not.toHaveBeenCalled();
+    walked.mockRestore();
+  });
+});

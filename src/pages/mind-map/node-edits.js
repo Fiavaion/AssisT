@@ -13,10 +13,20 @@
  * @module pages/mind-map/node-edits
  */
 
-import { nodeAt } from '../../features/mindMap/core/map-model.js';
+import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
+import { walk } from '../../features/mindMap/core/map-ops.js';
 
 /** What every editor says about a node it made and the student never named. */
 export const NEW_NODE_DISCARDED = 'New node discarded';
+
+/** "1 node" / "3 nodes" — said often enough that one spelling of it is worth having. */
+const nodeWord = count => (count === 1 ? '1 node' : `${count} nodes`);
+
+/** "1 child" / "2 children", as the outline says it. */
+const childWord = count => (count === 1 ? '1 child' : `${count} children`);
+
+/** What a set that held the centre is told about it: the centre is never deleted and never moves. */
+export const CENTRE_STAYS = 'The centre stays where it is.';
 
 /**
  * What every editor says when an emptied name is put back.
@@ -85,9 +95,206 @@ export function discardCreatedNode(history, { id, mark }) {
  * @returns {number} the index to hand `moveNode`.
  */
 export function siblingIndex(map, { id, parentId, siblingId, after }) {
-  const children = nodeAt(map, parentId).children.filter(childId => childId !== id);
+  return siblingIndexForBlock(map, { ids: [id], parentId, siblingId, after });
+}
+
+/**
+ * Where a whole block lands when it is put beside a named sibling.
+ *
+ * The same arithmetic `siblingIndex` does, counted in the list without ANY of the moving nodes —
+ * which is the list `moveNodes` splices into. One function, so a drag of five nodes and "Move to…"
+ * with five nodes cannot land a place apart.
+ *
+ * @param {Object} map
+ * @param {Object} args
+ * @param {string[]} args.ids - the nodes being moved.
+ * @param {string} args.parentId - the parent they are moving into.
+ * @param {string} args.siblingId - a child of that parent to sit beside.
+ * @param {boolean} args.after - true for the place after the sibling, false for the place before it.
+ * @returns {number} the index to hand `moveNodes`.
+ */
+export function siblingIndexForBlock(map, { ids, parentId, siblingId, after }) {
+  const moving = new Set(ids);
+  const children = nodeAt(map, parentId).children.filter(childId => !moving.has(childId));
   const at = children.indexOf(siblingId);
   return after ? at + 1 : at;
+}
+
+/**
+ * The nodes a structural act on a selection really applies to.
+ *
+ * A student who has selected a heading and two of its points has said "this branch" twice over. The
+ * ancestor carries what is under it — deleting it deletes them, moving it moves them — so a
+ * descendant of anything else in the set is dropped, and the act runs once per branch instead of
+ * once per selected node. Attribute acts (colour, symbol, done, collapse) do NOT use this: those
+ * change each node in its own right.
+ *
+ * Handed back in outline order, whatever order the set was built up in, so a block keeps the order
+ * the student reads it in. Collapsed branches are walked: a node hidden under a fold is still on the
+ * map and still selected.
+ *
+ * @param {Object} map
+ * @param {string[]} ids - the selection, in any order; ids the map no longer holds are stepped over.
+ * @returns {string[]}
+ */
+export function effectiveSet(map, ids) {
+  const chosen = new Set(ids.filter(id => hasNode(map, id)));
+  const kept = [];
+  walk(map, node => {
+    if (!chosen.has(node.id)) {
+      return;
+    }
+    let parentId = node.parentId;
+    while (parentId) {
+      if (chosen.has(parentId)) {
+        return;
+      }
+      parentId = nodeAt(map, parentId)?.parentId || null;
+    }
+    kept.push(node.id);
+  });
+  return kept;
+}
+
+/**
+ * The runs of contiguous siblings in an effective set, in outline order.
+ *
+ * What makes indent, outdent and Alt+Up mean something for several nodes at once. Five points under
+ * one heading are one thing to move, and moving them one at a time reverses them or leaves them
+ * interleaved with the siblings they were meant to pass. A set that is not contiguous — or spread
+ * over several parents — is simply several runs, each moved on its own, which is what every outliner
+ * does and the only rule that stays predictable.
+ *
+ * Two selected siblings are only in the same run when their indices are adjacent, so a run can never
+ * straddle an unselected node. Nothing can fall between them in outline order either: anything that
+ * did would be inside the first one's own branch, and `effectiveSet` has already dropped that.
+ *
+ * @param {Object} map
+ * @param {string[]} ordered - an effective set in outline order, with the root taken out.
+ * @returns {Array<{parentId: string, from: number, to: number, ids: string[]}>}
+ */
+function runsOf(map, ordered) {
+  const runs = [];
+  for (const id of ordered) {
+    const parentId = nodeAt(map, id).parentId;
+    const at = nodeAt(map, parentId).children.indexOf(id);
+    const last = runs[runs.length - 1];
+    if (last && last.parentId === parentId && last.to === at - 1) {
+      last.ids.push(id);
+      last.to = at;
+      continue;
+    }
+    runs.push({ parentId, from: at, to: at, ids: [id] });
+  }
+  return runs;
+}
+
+/**
+ * What each act does to one run, or null when that run cannot move.
+ *
+ * @param {Object} map
+ * @param {'indent'|'outdent'|'up'|'down'} act
+ * @param {{parentId: string, from: number, to: number, ids: string[]}} run
+ * @returns {Array<{op: string, args: Object}>|null}
+ */
+function runSteps(map, act, run) {
+  const parent = nodeAt(map, run.parentId);
+  const siblings = parent.children;
+
+  if (act === 'indent') {
+    if (run.from === 0) {
+      return null;
+    }
+    const above = nodeAt(map, siblings[run.from - 1]);
+    const steps = [
+      {
+        op: 'moveNodes',
+        args: { ids: run.ids, newParentId: above.id, index: above.children.length },
+      },
+    ];
+    // Indenting under a shut branch would take the rows out of sight, so the branch opens with the
+    // move, as one step — exactly as it does for one node.
+    if (above.collapsed) {
+      steps.push({ op: 'toggleCollapsed', args: { id: above.id } });
+    }
+    return steps;
+  }
+
+  if (act === 'outdent') {
+    if (parent.id === map.rootId) {
+      return null;
+    }
+    const grandparent = nodeAt(map, parent.parentId);
+    return [
+      {
+        op: 'moveNodes',
+        args: {
+          ids: run.ids,
+          newParentId: grandparent.id,
+          index: grandparent.children.indexOf(parent.id) + 1,
+        },
+      },
+    ];
+  }
+
+  if (act === 'up') {
+    if (run.from === 0) {
+      return null;
+    }
+    // Counted in the list without the run, where every place before it keeps its number.
+    return [
+      { op: 'moveNodes', args: { ids: run.ids, newParentId: parent.id, index: run.from - 1 } },
+    ];
+  }
+
+  if (run.to === siblings.length - 1) {
+    return null;
+  }
+  return [{ op: 'moveNodes', args: { ids: run.ids, newParentId: parent.id, index: run.from + 1 } }];
+}
+
+/**
+ * Every run of an act taken together: the steps for one undo entry, and what to say about them.
+ *
+ * The runs are walked in the order that keeps them from treading on each other. Indent and Up put
+ * each run somewhere at or before where it was, so the earlier runs are done first and the places
+ * the later ones were counted against have not moved. Outdent and Down put each run after where it
+ * was, so they are done in reverse: the last run is placed first, and the earlier ones then land in
+ * front of it rather than behind it.
+ *
+ * The centre is never in the result. It cannot be moved, and it is not counted as a node that
+ * stayed either — the caller says the centre stays in its own words.
+ *
+ * @param {Object} map
+ * @param {Object} args
+ * @param {string[]} args.ids - the selection, in any order.
+ * @param {'indent'|'outdent'|'up'|'down'} args.act
+ * @returns {{steps: Array<{op: string, args: Object}>, moved: number, stayed: number}} no steps at
+ *   all when nothing can move, so `applyBatch` records no undo entry.
+ */
+export function blockMoveSteps(map, { ids, act }) {
+  // The centre goes first and the effective set is taken of what is left, so a student who selected
+  // the whole outline still moves its branches rather than being told the centre cannot move.
+  const ordered = effectiveSet(
+    map,
+    ids.filter(id => id !== map.rootId)
+  );
+  const runs = runsOf(map, ordered);
+  const order = act === 'outdent' || act === 'down' ? [...runs].reverse() : runs;
+
+  const steps = [];
+  let moved = 0;
+  let stayed = 0;
+  for (const run of order) {
+    const runsSteps = runSteps(map, act, run);
+    if (runsSteps === null) {
+      stayed += run.ids.length;
+      continue;
+    }
+    steps.push(...runsSteps);
+    moved += run.ids.length;
+  }
+  return { steps, moved, stayed };
 }
 
 /**
@@ -104,10 +311,157 @@ export function siblingIndex(map, { id, parentId, siblingId, after }) {
  * @returns {string}
  */
 export function movedSentence({ text, where, targetText, expanded = null }) {
+  return movedPhrase(`'${text}'`, { where, targetText, expanded });
+}
+
+/**
+ * What a move of several nodes says it did — the same sentence, counting instead of naming.
+ *
+ * @param {Object} args
+ * @param {number} args.count
+ * @param {'into'|'before'|'after'} args.where
+ * @param {string} args.targetText
+ * @param {string|null} [args.expanded]
+ * @returns {string}
+ */
+export function movedNodesSentence({ count, where, targetText, expanded = null }) {
+  return movedPhrase(nodeWord(count), { where, targetText, expanded });
+}
+
+const movedPhrase = (subject, { where, targetText, expanded }) => {
   const opened = !expanded
     ? ''
     : expanded === targetText
       ? ' and expanded it'
       : ` and expanded '${expanded}'`;
-  return `Moved '${text}' ${where} '${targetText}'${opened}.`;
+  return `Moved ${subject} ${where} '${targetText}'${opened}.`;
+};
+
+/** What each act is called once it has happened, and why a run could not make it. */
+const ACT_WORDS = Object.freeze({
+  indent: {
+    did: count => `Indented ${nodeWord(count)}.`,
+    why: one =>
+      one
+        ? 'there is nothing above it to move it under'
+        : 'there is nothing above them to move them under',
+  },
+  outdent: {
+    did: count => `Moved ${nodeWord(count)} out one level.`,
+    why: one => (one ? 'it is already at the top level' : 'they are already at the top level'),
+  },
+  up: {
+    did: count => `Moved ${nodeWord(count)} up.`,
+    why: one => (one ? 'it is already first here' : 'they are already first here'),
+  },
+  down: {
+    did: count => `Moved ${nodeWord(count)} down.`,
+    why: one => (one ? 'it is already last here' : 'they are already last here'),
+  },
+});
+
+/**
+ * What an indent, an outdent or a reorder of a set says it did.
+ *
+ * One sentence whether or not every node could move, because two would be read as two things
+ * happening. A set where nothing could move says only why, and the caller will have made no undo
+ * step for it.
+ *
+ * @param {Object} args
+ * @param {'indent'|'outdent'|'up'|'down'} args.act
+ * @param {number} args.moved
+ * @param {number} args.stayed
+ * @param {boolean} [args.hadCentre] - true when the centre was in the selection.
+ * @returns {string}
+ */
+export function reorderedSetSentence({ act, moved, stayed, hadCentre = false }) {
+  const words = ACT_WORDS[act];
+  const centre = hadCentre ? ` ${CENTRE_STAYS}` : '';
+  if (moved === 0) {
+    return `Nothing moved: ${words.why(stayed === 1)}.${centre}`;
+  }
+  if (stayed === 0) {
+    return `${words.did(moved)}${centre}`;
+  }
+  const kept = stayed === 1 ? '1 stayed where it was' : `${stayed} stayed where they were`;
+  return `${words.did(moved)} ${kept}: ${words.why(stayed === 1)}.${centre}`;
+}
+
+/**
+ * What a delete says it did: the node by name when one went, the count when several did.
+ *
+ * One sentence for both, because a student who has learnt what a delete of one node says has learnt
+ * what a delete of four says. The centre is named whenever it was selected, whatever else went with
+ * it: a student who included it is owed the fact that it is still there.
+ *
+ * @param {Object} args
+ * @param {number} args.count - nodes the student had selected and that went.
+ * @param {number} args.buried - nodes that went with them because they were inside them.
+ * @param {boolean} args.hadCentre - true when the centre was in the selection and stayed.
+ * @param {string|null} [args.text] - the node's name, when exactly one went.
+ * @returns {string}
+ */
+export function deletedNodesSentence({ count, buried, hadCentre, text = null }) {
+  const subject = count === 1 && text !== null ? `'${text}'` : nodeWord(count);
+  const withChildren = buried > 0 ? ` and ${childWord(buried)}` : '';
+  const centre = hadCentre ? ` ${CENTRE_STAYS}` : '';
+  return `Deleted ${subject}${withChildren}.${centre} Press Ctrl+Z to undo`;
+}
+
+/**
+ * What a whole block refuses with when it is aimed at its own branch.
+ *
+ * @param {number} count
+ * @returns {string}
+ */
+export const cannotMoveSetIntoOwnBranchSentence = count =>
+  `${nodeWord(count)} cannot move into their own branch.`;
+
+/**
+ * @param {number} count
+ * @param {boolean} done
+ * @returns {string}
+ */
+export const markedDoneSetSentence = (count, done) =>
+  `Marked ${nodeWord(count)} ${done ? 'done' : 'not done'}.`;
+
+/**
+ * @param {string|null} name - the colour's name, or null for "inherit".
+ * @param {number} count
+ * @returns {string}
+ */
+export const colourSetSentence = (name, count) =>
+  `Branch colour ${name === null ? 'inherited' : name} on ${nodeWord(count)}.`;
+
+/**
+ * @param {string|null} glyph - the symbol, or null when it was cleared.
+ * @param {number} count
+ * @returns {string}
+ */
+export const symbolSetSentence = (glyph, count) =>
+  `Symbol ${glyph === null ? 'cleared' : glyph} on ${nodeWord(count)}.`;
+
+/**
+ * What a collapse or an expand of a set says it did.
+ *
+ * A leaf has nothing to fold, so it is counted separately rather than silently left out: a student
+ * who selected six nodes and folded four needs to know the other two were not ignored by mistake.
+ *
+ * @param {boolean} collapse - true for collapse, false for expand.
+ * @param {{changed: number, childless: number}} counts
+ * @returns {string}
+ */
+export function collapsedSetSentence(collapse, { changed, childless }) {
+  const word = collapse ? 'Collapsed' : 'Expanded';
+  if (changed === 0) {
+    return `Nothing to ${collapse ? 'collapse' : 'expand'} here.`;
+  }
+  if (childless === 0) {
+    return `${word} ${nodeWord(changed)}.`;
+  }
+  const empty =
+    childless === 1
+      ? '1 node has nothing inside it'
+      : `${childless} nodes have nothing inside them`;
+  return `${word} ${nodeWord(changed)}. ${empty}.`;
 }

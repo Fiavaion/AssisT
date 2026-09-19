@@ -112,3 +112,27 @@ it('empties the host on destroy', () => {
 
   expect(host.innerHTML).toBe('');
 });
+
+it('writes down the keys that choose more than one node, and what the canvas does', () => {
+  const groups = [...element().querySelectorAll('.assist-mm-shortcuts__group')].map(
+    heading => heading.textContent
+  );
+  expect(groups).toContain('Choosing more than one node');
+
+  const keys = [...element().querySelectorAll('kbd')].map(key => key.textContent);
+  expect(keys).toEqual(
+    expect.arrayContaining([
+      'Shift+Up and Shift+Down',
+      'Ctrl+Up and Ctrl+Down',
+      'Ctrl+Space',
+      'Ctrl+A',
+      'Shift+Home and Shift+End',
+      'Ctrl+click on the canvas'
+    ])
+  );
+
+  // Shift+click on the canvas is deliberately not a range, and the list says so.
+  expect(element().textContent).toContain(
+    'Shift+click does the same, because "everything in between" only means something in the outline'
+  );
+});

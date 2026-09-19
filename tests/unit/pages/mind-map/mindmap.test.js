@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { makeMap } from './pane-fixtures.js';
+import { ROOT_ID, makeMap } from './pane-fixtures.js';
 
 const PAGE = path.join(__dirname, '../../../../src/pages/mind-map');
 
@@ -2101,5 +2101,243 @@ describe('teardown', () => {
 
       expect(reload).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('the page with several nodes selected', () => {
+  const store = () => mockRegistry.options('outline').selection;
+
+  it('deletes the whole selection from the toolbar, as one undo step', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const history = editorHistory();
+    store().selectAll(['ev', 'counter'], { source: 'outline' });
+
+    activate(el('assist-mm-delete'));
+
+    expect(history.current().nodes.ev).toBeUndefined();
+    expect(history.current().nodes.counter).toBeUndefined();
+    expect(spoken).toContain('Deleted 2 nodes. Press Ctrl+Z to undo');
+
+    history.undo();
+    expect(history.current().nodes.ev).toBeDefined();
+    expect(history.current().nodes.counter).toBeDefined();
+  });
+
+  it('still offers Delete when the centre is only part of the selection', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    store().selectAll([ROOT_ID, 'arg'], { source: 'outline' });
+
+    expect(el('assist-mm-delete').getAttribute('aria-disabled')).toBe('false');
+
+    activate(el('assist-mm-delete'));
+
+    expect(editorHistory().current().nodes[ROOT_ID]).toBeDefined();
+    expect(editorHistory().current().nodes.arg).toBeUndefined();
+    expect(spoken).toContain(
+      "Deleted 'Argument' and 2 children. The centre stays where it is. Press Ctrl+Z to undo"
+    );
+  });
+
+  it('refuses Delete only when the centre is the whole of the selection', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    store().set(ROOT_ID, { source: 'outline' });
+
+    expect(el(`assist-mm-delete-why`).textContent).toBe('The centre of the map cannot be deleted.');
+  });
+
+  it('adds a node beside the primary alone, and says nothing about the rest', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    mockRegistry.handles.outline.addNode = jest.fn(() => null);
+    store().selectAll(['ev', 'counter'], { source: 'outline' });
+    const primary = store().get();
+    spoken.length = 0;
+
+    activate(el('assist-mm-new-child'));
+
+    expect(mockRegistry.handles.outline.addNode).toHaveBeenCalledWith(primary, {
+      asChild: true,
+      openEditor: true,
+    });
+    expect(spoken).toEqual([]);
+  });
+
+  it('says the count once when a burst of Shift presses settles', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    spoken.length = 0;
+
+    store().selectAll(['ev'], { source: 'outline' });
+    store().selectAll(['ev', 'counter'], { source: 'outline' });
+    store().selectAll(['ev', 'counter', 'src'], { source: 'outline' });
+    expect(spoken).toEqual([]);
+
+    jest.advanceTimersByTime(200);
+    expect(spoken).toEqual(['3 nodes selected.']);
+  });
+
+  it('names the node that is left when the set collapses to one', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    store().selectAll(['ev', 'counter'], { source: 'outline' });
+    jest.advanceTimersByTime(200);
+    spoken.length = 0;
+
+    store().clearToPrimary({ source: 'outline' });
+    jest.advanceTimersByTime(200);
+
+    expect(spoken).toEqual(["1 node selected: 'Evidence'."]);
+  });
+
+  it('says nothing at all while the student is moving from row to row', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    spoken.length = 0;
+
+    store().set('ev', { source: 'outline' });
+    store().set('counter', { source: 'outline' });
+    jest.advanceTimersByTime(200);
+
+    expect(spoken).toEqual([]);
+  });
+
+  it('leaves the count unsaid when the act that moved the selection has spoken', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    store().selectAll(['ev', 'counter'], { source: 'outline' });
+    jest.advanceTimersByTime(200);
+    spoken.length = 0;
+
+    // What the outline pane does after a delete: it has its own sentence for what happened.
+    store().set('arg', { source: 'outline', said: true });
+    jest.advanceTimersByTime(200);
+
+    expect(spoken).toEqual([]);
+  });
+});
+
+/**
+ * Which controls the page's own keys are kept out of.
+ *
+ * "A text field" used to mean every `input` on the page, so undo, redo, search, Alt+M and the
+ * dialogs all went dead while the keyboard was on a colour radio or the Done tick — which is exactly
+ * where a student stands when they have just changed something and want it back. A radio has no text
+ * to undo and no search to run: the page's keys are the only thing those keys could mean there.
+ */
+describe('the page keys and the control the keyboard is on', () => {
+  /** A control of a given kind, put where the panes put theirs. @returns {HTMLElement} */
+  const addControl = (tag, type) => {
+    const element = document.createElement(tag);
+    if (type) {
+      element.type = type;
+    }
+    if (tag === 'select') {
+      const option = document.createElement('option');
+      option.textContent = 'One';
+      element.appendChild(option);
+    }
+    el('assist-mm-inspector-host').appendChild(element);
+    return element;
+  };
+
+  it('undoes and redoes from a radio, a tick, a button, a select and a slider', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const history = editorHistory();
+    const controls = [
+      addControl('input', 'radio'),
+      addControl('input', 'checkbox'),
+      addControl('button'),
+      addControl('select'),
+      addControl('input', 'range'),
+    ];
+
+    for (const control of controls) {
+      history.apply('setText', { id: 'arg', text: `Reworded for ${control.tagName}` });
+      control.focus();
+
+      const undone = pressAndRead(control, { key: 'z', ctrlKey: true });
+      expect({ on: control.type || control.tagName, prevented: undone.defaultPrevented }).toEqual({
+        on: control.type || control.tagName,
+        prevented: true,
+      });
+      expect(history.current().nodes.arg.text).toBe('Argument');
+
+      // Both spellings of redo, from the same control.
+      pressAndRead(control, { key: 'z', ctrlKey: true, shiftKey: true });
+      expect(history.current().nodes.arg.text).toBe(`Reworded for ${control.tagName}`);
+
+      pressAndRead(control, { key: 'z', ctrlKey: true });
+      expect(history.current().nodes.arg.text).toBe('Argument');
+      pressAndRead(control, { key: 'y', ctrlKey: true });
+      expect(history.current().nodes.arg.text).toBe(`Reworded for ${control.tagName}`);
+    }
+  });
+
+  it('undoes a colour the student has just chosen, with the keyboard still on the radio', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const history = editorHistory();
+    // What the Details panel does, and where the keyboard is left afterwards: on the radio.
+    const radio = addControl('input', 'radio');
+    radio.focus();
+    history.apply('setColour', { id: 'arg', colour: 2 });
+
+    pressAndRead(radio, { key: 'z', ctrlKey: true });
+
+    expect(history.current().nodes.arg.colour).toBeNull();
+    expect(spoken).toContain('Undone');
+  });
+
+  it('still leaves Ctrl+Z, Ctrl+Y and Ctrl+F to a real text box', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const history = editorHistory();
+    history.apply('setText', { id: 'arg', text: 'Argument, reworded' });
+    const fields = [
+      el('assist-mm-title-input'),
+      el('assist-mm-find'),
+      addControl('textarea'),
+      addControl('input', 'email'),
+      addControl('input', 'number'),
+      addControl('input', 'date'),
+      addControl('input', 'password'),
+      addControl('input'),
+    ];
+
+    for (const field of fields) {
+      field.focus();
+      const on = field.type || field.tagName;
+      expect({ on, prevented: pressAndRead(field, { key: 'z', ctrlKey: true }).defaultPrevented }).toEqual(
+        { on, prevented: false }
+      );
+      expect(pressAndRead(field, { key: 'y', ctrlKey: true }).defaultPrevented).toBe(false);
+      expect(pressAndRead(field, { key: 'f', ctrlKey: true }).defaultPrevented).toBe(false);
+    }
+
+    expect(history.current().nodes.arg.text).toBe('Argument, reworded');
+  });
+
+  it('opens Help from a radio, and leaves the question mark to a select and a slider', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const radio = addControl('input', 'radio');
+    const chooser = addControl('select');
+    const slider = addControl('input', 'range');
+
+    // A select answers a typed character with type-ahead and a slider answers the arrows; neither
+    // has anything to do with a question mark the page wants for its own help.
+    for (const control of [chooser, slider]) {
+      control.focus();
+      expect(pressAndRead(control, { key: '?' }).defaultPrevented).toBe(false);
+      expect(mockRegistry.handles.shortcuts.open).not.toHaveBeenCalled();
+    }
+
+    radio.focus();
+    expect(pressAndRead(radio, { key: '?' }).defaultPrevented).toBe(true);
+    expect(mockRegistry.handles.shortcuts.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes Alt+M and Ctrl+O from a radio, which holds nothing of the student’s', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const radio = addControl('input', 'radio');
+    radio.focus();
+
+    expect(pressAndRead(radio, { key: 'm', altKey: true }).defaultPrevented).toBe(true);
+    expect(mockRegistry.handles.inspector.focusMoveTo).toHaveBeenCalledTimes(1);
+
+    expect(pressAndRead(radio, { key: 'o', ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(mockRegistry.handles.openMap.open).toHaveBeenCalledTimes(1);
   });
 });

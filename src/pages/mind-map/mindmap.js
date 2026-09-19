@@ -16,7 +16,7 @@ import { saveCard } from '../../features/flashcards/flashcards-store.js';
 
 import { createHistory } from '../../features/mindMap/core/history.js';
 import { MindMapError } from '../../features/mindMap/core/map-model.js';
-import { pathTo, setTitle, walk } from '../../features/mindMap/core/map-ops.js';
+import { pathTo, setTitle, subtreeIds, walk } from '../../features/mindMap/core/map-ops.js';
 import { templateById } from '../../features/mindMap/core/templates.js';
 import {
   deleteMap,
@@ -37,6 +37,7 @@ import { mountShortcutsDialog } from './shortcuts-dialog.js';
 import { mountCanvasPane } from './canvas-pane.js';
 import { mountInspector } from './inspector.js';
 import { mountFileMenu } from './file-menu.js';
+import { deletedNodesSentence, effectiveSet } from './node-edits.js';
 import { rememberImportOutcome, takeImportOutcome } from './import-flow.js';
 import { mountNewMapDialog } from './new-map-dialog.js';
 import { mountOpenMapDialog } from './open-map-dialog.js';
@@ -44,6 +45,9 @@ import { mountSaveAsDialog } from './save-as-dialog.js';
 
 /** Quiet time after the last change before the map is written. */
 const AUTOSAVE_MS = 600;
+
+/** Quiet time after the last selection change before the count is read out. */
+const COUNT_SETTLE_MS = 150;
 
 /** How long a failure stays on screen. */
 const TOAST_MS = 8000;
@@ -613,7 +617,9 @@ async function openEditor(mapId, { fromPage }) {
   titleInput.value = map.title;
 
   const history = createHistory(map, { now: () => Date.now() });
-  const selection = createSelection(map.rootId);
+  // Given the history, so a node the map loses — to an undo, an import, a delete in another pane —
+  // is never left in the selection for a pane to draw a ring round.
+  const selection = createSelection(map.rootId, { history });
   const settings = await readSettings();
   let layoutMode = settings.mindMap?.layout === 'tree' ? 'tree' : 'map';
   layoutSelect.value = layoutMode;
@@ -684,6 +690,7 @@ async function openEditor(mapId, { fromPage }) {
     }
   });
   selection.subscribe(refreshToolbar);
+  selection.subscribe(sayCount);
   refreshToolbar();
 
   if (fromPage && map.source) {
@@ -728,8 +735,52 @@ async function openEditor(mapId, { fromPage }) {
   });
 }
 
+/** How many nodes were selected when the count was last read out. */
+let saidCount = 1;
+
+let countTimer = null;
+
+/**
+ * Say how many nodes are selected, once the keys have settled.
+ *
+ * Held Shift+Down is a burst of selection changes and reading every one of them out would bury the
+ * student in numbers, so the count waits for the last of them. It is said only when it crosses
+ * between one node and several: a student moving from row to row with the arrows already knows where
+ * they are, and being told "1 node selected" on every press would be noise. Through the live region
+ * alone, never a toast: a selection is not an outcome.
+ *
+ * @param {string|null} id - the primary, as the store reports it.
+ * @param {{said?: boolean}} meta - `said` when the act that moved the selection has already
+ *   announced what it did, and a count over the top of it would be a second thing to read.
+ */
+function sayCount(id, meta) {
+  clearTimeout(countTimer);
+  if (meta && meta.said) {
+    saidCount = editor?.selection.ids().length ?? 1;
+    return;
+  }
+  countTimer = setTimeout(() => {
+    const ids = editor?.selection.ids() || [];
+    const was = saidCount;
+    saidCount = ids.length;
+    if (ids.length > 1) {
+      announce(`${ids.length} nodes selected.`);
+      return;
+    }
+    if (was > 1 && ids.length === 1) {
+      const node = editor.history.current().nodes[ids[0]];
+      announce(`1 node selected: '${node ? node.text : ''}'.`);
+    }
+  }, COUNT_SETTLE_MS);
+}
+
 /**
  * Why each toolbar command cannot act, or '' when it can.
+ *
+ * Delete acts on the whole selection, so its reason is about the whole selection: a set that holds
+ * the centre and three branches can still be deleted, and only a selection that is nothing but the
+ * centre cannot. New child, New sibling and rename act on the primary alone and say nothing special
+ * about the rest — the student asked to add one node, not four.
  *
  * @returns {Object<string, string>} keyed by button id.
  */
@@ -739,6 +790,7 @@ function toolbarReasons() {
   const selected = selection.get();
   const nothingChosen = selected ? '' : 'Select a node first.';
   const isRoot = selected === map.rootId;
+  const nothingToDelete = selection.ids().every(id => id === map.rootId);
   return {
     'assist-mm-undo': history.canUndo() ? '' : 'Nothing to undo yet.',
     'assist-mm-redo': history.canRedo() ? '' : 'Nothing to redo.',
@@ -746,7 +798,8 @@ function toolbarReasons() {
     'assist-mm-new-sibling':
       nothingChosen ||
       (isRoot ? 'The centre of the map has no siblings, so add a child instead.' : ''),
-    'assist-mm-delete': nothingChosen || (isRoot ? 'The centre of the map cannot be deleted.' : ''),
+    'assist-mm-delete':
+      nothingChosen || (nothingToDelete ? 'The centre of the map cannot be deleted.' : ''),
   };
 }
 
@@ -805,19 +858,42 @@ function addNode(asChild) {
   editor.panes.outline.addNode(editor.selection.get(), { asChild, openEditor: true });
 }
 
+/**
+ * Delete every selected node, as one undo step.
+ *
+ * The centre is taken out of the selection first and the effective set is taken of what is left, so
+ * a student who selected the whole outline still empties it; a selection that is nothing but the
+ * centre is refused by the toolbar's own reason before this runs.
+ */
 function deleteSelected() {
   const { history, selection } = editor;
   const map = history.current();
-  const selected = selection.get();
-  // `Object.hasOwn`: the selection starts on the rootId of a map that came off disk or out of a
-  // file, so the id is only ever as trustworthy as that file.
-  const node = Object.hasOwn(map.nodes, selected) ? map.nodes[selected] : null;
-  if (!node || selected === map.rootId) {
+  // `effectiveSet` asks the map about every id: the selection starts on the rootId of a map that came
+  // off disk or out of a file, so an id is only ever as trustworthy as that file.
+  const chosen = selection.ids();
+  const going = effectiveSet(
+    map,
+    chosen.filter(id => id !== map.rootId)
+  );
+  if (going.length === 0) {
     return;
   }
-  selection.set(node.parentId, { source: 'program' });
-  history.apply('removeNode', { id: selected });
-  announce(`Deleted '${node.text}'. Press Ctrl+Z to undo`);
+  const hadCentre = chosen.includes(map.rootId);
+  const buried = going.reduce((total, id) => total + subtreeIds(map, id).length - 1, 0);
+
+  // Chosen before the removal: the store prunes itself the moment the map changes, and a selection
+  // already standing on a surviving node gives it nothing to repair.
+  selection.set(map.nodes[going[0]].parentId, { source: 'program', said: true });
+  const text = going.length === 1 ? map.nodes[going[0]].text : null;
+  if (going.length === 1) {
+    history.apply('removeNode', { id: going[0] });
+  } else {
+    history.applyBatch(
+      going.map(id => ({ op: 'removeNode', args: { id } })),
+      { name: 'removeNodes' }
+    );
+  }
+  announce(deletedNodesSentence({ count: going.length, buried, hadCentre, text }));
 }
 
 /** Quiet time before the find box counts what the student has typed so far. */
@@ -932,10 +1008,40 @@ function focusOutlineRow(id) {
 
 // ── Page-wide wiring ────────────────────────────────────────────────────────
 
-/** True when the keystroke belongs to whatever the student is typing into. */
-function isTyping(target) {
-  return Boolean(target?.closest?.('input, textarea, select, [contenteditable="true"]'));
-}
+/**
+ * The `input` types a character can be typed into, and which therefore carry their own undo.
+ *
+ * Listed rather than tested by exclusion: a type nobody has thought of yet should behave like a
+ * button, which is the safe way round — the page keeps its keys and nothing is silently swallowed.
+ * `input.type` is the effective type, lowercased by the DOM, and 'text' when the attribute is
+ * missing or names something no browser knows.
+ */
+const TEXT_INPUT_TYPES = new Set([
+  'text',
+  'search',
+  'url',
+  'tel',
+  'email',
+  'password',
+  'number',
+  'date',
+  'datetime-local',
+  'month',
+  'week',
+  'time',
+]);
+
+/** The keys a `select` and a slider answer themselves, whatever the page would like them for. */
+const STEPPER_KEYS = new Set([
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+]);
 
 /**
  * A box with text in it, where the browser's own editing keys have to win.
@@ -946,13 +1052,53 @@ function isTyping(target) {
  * the student had just deleted; Ctrl+F in the inspector's notes threw them out of a paragraph they
  * were part way through writing.
  *
+ * "Text box" means what it says, and the test is the control's kind rather than its tag. This once
+ * read `input, textarea, [contenteditable]`, which counted a colour radio and the Done tick as text:
+ * undo, redo, search, Alt+M and every dialog key went dead while the keyboard stood on them — which
+ * is precisely where a student stands the moment after changing something and wanting it back. A
+ * radio holds no text to undo and no words to search, so the page's meaning is the only meaning
+ * those keys have there.
+ *
  * The two inline editors (an outline row, a node on the canvas) are not listed because they never
  * reach here: both stop the keystroke at their own input, so text they hold behaves like text.
  *
- * A `select` is deliberately not a text box — there is nothing in it to undo or search.
+ * A `select` is not a text box either — there is nothing in it to undo or search. What it does
+ * answer for itself is a typed letter and the arrows; that is `consumesKey`, below.
+ *
+ * @param {EventTarget} target - what the keystroke was aimed at.
+ * @returns {boolean}
  */
 function isTextField(target) {
-  return Boolean(target?.closest?.('input, textarea, [contenteditable="true"]'));
+  const field = target?.closest?.('textarea, input, [contenteditable="true"]');
+  if (!field) {
+    return false;
+  }
+  // A textarea or a contenteditable is text by definition; an input only for the typing types.
+  return field.tagName !== 'INPUT' || TEXT_INPUT_TYPES.has(field.type);
+}
+
+/**
+ * Whether the control the keyboard is on answers THIS key itself.
+ *
+ * Every text box answers every key the page would otherwise claim, so a text box is the whole of the
+ * answer for Ctrl+Z, Ctrl+F and the rest. A `select` and a slider are the two controls where it
+ * depends on the key: a select jumps to an option on a typed letter and both walk their values with
+ * the arrows, so a single-character or arrow shortcut must not be taken out of them — while Ctrl+Z
+ * means nothing to either, and the page may have it.
+ *
+ * @param {EventTarget} target - what the keystroke was aimed at.
+ * @param {string} key - the KeyboardEvent key.
+ * @returns {boolean}
+ */
+function consumesKey(target, key) {
+  if (isTextField(target)) {
+    return true;
+  }
+  const control = target?.closest?.('select, input');
+  if (!control || (control.tagName !== 'SELECT' && control.type !== 'range')) {
+    return false;
+  }
+  return key.length === 1 || STEPPER_KEYS.has(key);
 }
 
 /**
@@ -1082,7 +1228,7 @@ function wirePage() {
       shortcuts.open();
       return;
     }
-    if (event.key === '?' && !isTyping(event.target)) {
+    if (event.key === '?' && !consumesKey(event.target, '?')) {
       event.preventDefault();
       shortcuts.open();
     }
@@ -1568,8 +1714,10 @@ function teardownEditor() {
   for (const handle of handles) {
     handle?.destroy();
   }
+  editor?.selection?.destroy();
   clearTimeout(findTimer);
   clearTimeout(toastTimer);
+  clearTimeout(countTimer);
 }
 
 /**

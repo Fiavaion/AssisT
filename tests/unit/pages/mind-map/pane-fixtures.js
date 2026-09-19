@@ -3,11 +3,12 @@
  *
  * The panes are built against a real `createHistory` — undo, coalescing and the subscription are
  * the contract they hold with the outline pane, and a mock of those would only prove the mock. The
- * selection store is the one piece slice 3a owns, so it is stubbed here to its documented shape:
- * `{ get(), set(id, {source}), subscribe(fn) }`.
+ * selection store is real for the same reason: it holds an ordered set with a primary, and every
+ * pane now asks it what is in that set.
  */
 
 import { createHistory } from '../../../../src/features/mindMap/core/history.js';
+import { createSelection } from '../../../../src/pages/mind-map/selection.js';
 import { createMap } from '../../../../src/features/mindMap/core/map-model.js';
 import { addChild } from '../../../../src/features/mindMap/core/map-ops.js';
 
@@ -38,27 +39,19 @@ export function makeHistory(map = makeMap()) {
 }
 
 /**
- * The selection store slice 3a builds, to its published interface and nothing more.
+ * The real selection store, which is an ordered set with a primary and an anchor.
+ *
+ * Stubbed to three methods while it held one id; a stub of the set would only prove the stub — the
+ * panes now ask it which nodes are in the selection and get it to extend, toggle and collapse one,
+ * and those are the answers the pane tests are about.
  *
  * @param {string|null} [initial]
- * @returns {{get: Function, set: Function, subscribe: Function}}
+ * @param {{history?: Object}} [options] - with a history, the store prunes itself after every change
+ *   to the map, exactly as it does on the page.
+ * @returns {Object} a `createSelection` instance.
  */
-export function createSelectionStub(initial = null) {
-  let current = initial;
-  const listeners = new Set();
-  return {
-    get: () => current,
-    set(id, meta = {}) {
-      current = id;
-      for (const listener of [...listeners]) {
-        listener(id, meta);
-      }
-    },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    }
-  };
+export function createSelectionStub(initial = null, options = {}) {
+  return createSelection(initial, options);
 }
 
 /** A mouse event d3-drag can read: it reaches for `event.view` and throws on a bare MouseEvent. */

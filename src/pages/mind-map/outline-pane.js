@@ -23,13 +23,19 @@
 import { attachInteractiveHandler } from '../../utils/event-handlers.js';
 import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
 import { colourResolver } from '../../features/mindMap/core/palette.js';
-import { subtreeIds, visibleOrder } from '../../features/mindMap/core/map-ops.js';
+import { pathTo, subtreeIds, visibleOrder } from '../../features/mindMap/core/map-ops.js';
 
 import {
   NEW_NODE_DISCARDED,
+  blockMoveSteps,
+  collapsedSetSentence,
+  deletedNodesSentence,
   discardCreatedNode,
+  effectiveSet,
   keptNameSentence,
   keptNewNodeSentence,
+  markedDoneSetSentence,
+  reorderedSetSentence,
 } from './node-edits.js';
 
 /** @param {number} count @returns {string} "1 child" / "2 children" */
@@ -57,6 +63,11 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
   tree.className = 'assist-mm-tree';
   tree.setAttribute('role', 'tree');
   tree.setAttribute('aria-label', 'Mind map outline');
+  // The tree takes a set, not one row (WAI-ARIA APG): Shift and Ctrl build it, and every row says
+  // whether it is in it. Selection follows focus for a plain arrow, which is the simpler of the two
+  // APG variants and the right one here — a student driving this with a switch or a screen reader
+  // should not have to learn that moving and choosing are different keys.
+  tree.setAttribute('aria-multiselectable', 'true');
   tree.setAttribute('aria-describedby', 'assist-mm-outline-hint');
 
   // Also the place focus goes when the student presses Escape. It sits AFTER the tree, so Tab from
@@ -94,6 +105,13 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
 
   /** Row handlers, torn down and rebuilt with the rows they belong to. */
   let rowCleanups = [];
+
+  /**
+   * True while a key is moving the tab stop on purpose WITHOUT changing the selection: Ctrl+Arrow,
+   * which is how a student reaches a node they mean to add to the set with Ctrl+Space. Focus landing
+   * on a row otherwise selects it, which is what makes the plain arrows feel like an outliner.
+   */
+  let keepingSelection = false;
 
   /**
    * The branch colour of any node of the map being drawn, built once per render.
@@ -136,7 +154,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     item.setAttribute('aria-level', String(level));
     item.setAttribute('aria-posinset', String(position));
     item.setAttribute('aria-setsize', String(setSize));
-    item.setAttribute('aria-selected', String(selection.get() === id));
+    item.setAttribute('aria-selected', String(selection.has(id)));
     item.tabIndex = id === focusedId ? 0 : -1;
     if (node.children.length > 0) {
       item.setAttribute('aria-expanded', String(!node.collapsed));
@@ -176,22 +194,46 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       row.appendChild(text);
 
       // A pointer click focuses the row; clicking the row that already has focus starts the edit,
-      // the way an outliner renames. Bound per row rather than delegated from the tree, because a
-      // delegated handler cancels the mousedown that places the caret inside the editor below.
+      // the way an outliner renames. Shift and Ctrl do exactly what they do on the keys, so the
+      // pointer and the keyboard build the same set (SC 2.1.1). Bound per row rather than delegated
+      // from the tree, because a delegated handler cancels the mousedown that places the caret
+      // inside the editor below.
       rowCleanups.push(
         attachInteractiveHandler(
           row,
           'Outline row',
-          () => {
+          event => {
             if (editing) {
               leaveEdit();
+              // Leaving an edit can take rows away with it: a node the student never named goes, and
+              // so does the branch that was opened to hold it. There may be no row here any more,
+              // and the tab stop must not be sent to one that is not on screen.
+              if (!visibleOrder(history.current()).includes(id)) {
+                return;
+              }
             }
-            if (id === focusedId && tree.contains(doc.activeElement)) {
+            armStructure();
+            if (event.shiftKey && !event.ctrlKey && !event.metaKey) {
+              extendSelectionTo(id);
+              return;
+            }
+            if (event.ctrlKey || event.metaKey) {
+              toggleSelected(id);
+              return;
+            }
+            // A press on the row that already has focus renames it — unless a set is open, where
+            // the press means "just this one" and taking the set away is enough for one press.
+            if (
+              selection.ids().length <= 1 &&
+              id === focusedId &&
+              tree.contains(doc.activeElement)
+            ) {
               startEdit(id);
               return;
             }
-            armStructure();
+            selection.set(id, { source: 'outline' });
             focusNode(id);
+            refreshFlags();
           },
           { enableVisualFeedback: false, enableLogging: false }
         )
@@ -326,7 +368,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
   function refreshFlags() {
     for (const item of tree.querySelectorAll('[role="treeitem"]')) {
       item.tabIndex = item.dataset.id === focusedId ? 0 : -1;
-      item.setAttribute('aria-selected', String(item.dataset.id === selection.get()));
+      item.setAttribute('aria-selected', String(selection.has(item.dataset.id)));
     }
   }
 
@@ -528,10 +570,85 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
 
   /**
    * Select a node after a change that moved focus, without a second rebuild.
+   *
+   * @param {string} id
+   * @param {{said?: boolean}} [meta] - `said` when the act about to happen will announce what it did,
+   *   so the page does not read the new count out over the top of it.
+   */
+  function selectFocused(id, meta = {}) {
+    selection.set(id, { source: 'outline', said: Boolean(meta.said) });
+    refreshFlags();
+  }
+
+  /**
+   * Move the tab stop without touching the selection — Ctrl+Arrow.
+   *
+   * The only way a student building a set from the keyboard can reach a node that is not beside the
+   * ones they already have. Focus landing on a row otherwise selects it, so this says not to.
+   *
    * @param {string} id
    */
-  function selectFocused(id) {
-    selection.set(id, { source: 'outline' });
+  function focusWithoutSelecting(id) {
+    keepingSelection = true;
+    try {
+      focusNode(id);
+    } finally {
+      keepingSelection = false;
+    }
+    refreshFlags();
+  }
+
+  /**
+   * Extend the selection from the anchor to a row, and put the tab stop on it.
+   *
+   * @param {string} id
+   */
+  function extendSelectionTo(id) {
+    focusedId = id;
+    selection.extendTo(id, visibleOrder(history.current()), { source: 'outline' });
+    rowFor(id)?.focus();
+    refreshFlags();
+  }
+
+  /**
+   * Put a row in or out of the selection, leaving the tab stop where it is.
+   *
+   * @param {string} id
+   */
+  function toggleSelected(id) {
+    focusedId = id;
+    selection.toggle(id, { source: 'outline' });
+    rowFor(id)?.focus();
+    refreshFlags();
+  }
+
+  /**
+   * Ctrl+A: the node's siblings, and then — pressed again, or on the centre, which has none — every
+   * row on screen. Which of the two happened is said, because the same key doing two things is only
+   * fair if the student is told which one they got.
+   *
+   * @param {string} id
+   */
+  function selectSiblingsOrAll(id) {
+    const map = history.current();
+    const order = visibleOrder(map);
+    const node = map.nodes[id];
+    const siblings = node.parentId ? map.nodes[node.parentId].children : null;
+    const chosen = selection.ids();
+    const alreadySiblings =
+      siblings !== null &&
+      siblings.length === chosen.length &&
+      siblings.every(siblingId => chosen.includes(siblingId));
+
+    if (siblings === null || alreadySiblings) {
+      selection.selectAll(order, { source: 'outline', said: true });
+      announce(`${order.length} nodes selected: the whole outline.`);
+    } else {
+      selection.selectAll(siblings, { source: 'outline', said: true });
+      announce(
+        `${siblings.length} ${siblings.length === 1 ? 'node' : 'nodes'} selected: this one and its siblings.`
+      );
+    }
     refreshFlags();
   }
 
@@ -541,6 +658,36 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     const at = order.indexOf(id) + delta;
     if (at >= 0 && at < order.length) {
       focusNode(order[at]);
+    }
+  }
+
+  /**
+   * Shift+Arrow: take the range out to the next row along.
+   *
+   * @param {Object} map
+   * @param {string} id
+   * @param {number} delta
+   */
+  function extendFocus(map, id, delta) {
+    const order = visibleOrder(map);
+    const at = order.indexOf(id) + delta;
+    if (at >= 0 && at < order.length) {
+      extendSelectionTo(order[at]);
+    }
+  }
+
+  /**
+   * Ctrl+Arrow: move the tab stop and leave the set alone.
+   *
+   * @param {Object} map
+   * @param {string} id
+   * @param {number} delta
+   */
+  function stepWithoutSelecting(map, id, delta) {
+    const order = visibleOrder(map);
+    const at = order.indexOf(id) + delta;
+    if (at >= 0 && at < order.length) {
+      focusWithoutSelecting(order[at]);
     }
   }
 
@@ -612,14 +759,139 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     const at = order.indexOf(id);
     const next = at > 0 ? order[at - 1] : node.parentId;
 
+    // Chosen before the removal, not after: the store prunes itself the moment the map changes, and
+    // a selection that already stands on a surviving row gives it nothing to repair.
     focusedId = next;
+    selectFocused(next, { said: true });
     history.apply('removeNode', { id });
-    selectFocused(next);
-    announce(
-      buried > 0
-        ? `Deleted '${node.text}' and ${childWord(buried)}. Press Ctrl+Z to undo`
-        : `Deleted '${node.text}'. Press Ctrl+Z to undo`
+    announce(deletedNodesSentence({ count: 1, buried, hadCentre: false, text: node.text }));
+  }
+
+  /**
+   * Delete every selected node, as one undo step.
+   *
+   * The centre is taken out of the set first and the effective set is taken of what is left, so
+   * selecting the whole outline still empties it rather than being told the centre cannot go. A
+   * selected node inside another selected node is carried by it, so nothing is deleted twice.
+   *
+   * @param {string[]} ids
+   */
+  function removeSet(ids) {
+    const map = history.current();
+    const hadCentre = ids.includes(map.rootId);
+    const going = effectiveSet(
+      map,
+      ids.filter(id => id !== map.rootId)
     );
+    if (going.length === 0) {
+      announce('The centre of the map cannot be deleted.');
+      return;
+    }
+
+    const buried = going.reduce((total, id) => total + subtreeIds(map, id).length - 1, 0);
+    const doomed = new Set(going.flatMap(id => subtreeIds(map, id)));
+    const order = visibleOrder(map);
+    // The nearest row above the first one going that is not going itself; its parent when the whole
+    // list above it is going too. A parent of an effective node is never in the set.
+    let next = map.nodes[going[0]].parentId;
+    for (let back = order.indexOf(going[0]) - 1; back >= 0; back -= 1) {
+      if (!doomed.has(order[back])) {
+        next = order[back];
+        break;
+      }
+    }
+
+    focusedId = next;
+    selectFocused(next, { said: true });
+    history.applyBatch(
+      going.map(id => ({ op: 'removeNode', args: { id } })),
+      { name: 'removeNodes' }
+    );
+    announce(
+      deletedNodesSentence({
+        count: going.length,
+        buried,
+        hadCentre,
+        text: going.length === 1 ? map.nodes[going[0]].text : null,
+      })
+    );
+  }
+
+  /**
+   * Indent, outdent or reorder every selected node, as one undo step.
+   *
+   * `blockMoveSteps` owns the rule: contiguous siblings move as a block, and anything else is
+   * several blocks moved one at a time, in the order that keeps them from landing on each other. A
+   * set that cannot move anywhere makes no step at all, so it costs no Ctrl+Z.
+   *
+   * @param {string[]} ids
+   * @param {'indent'|'outdent'|'up'|'down'} act
+   */
+  function moveSet(ids, act) {
+    const before = history.current();
+    const hadCentre = ids.includes(before.rootId);
+    const { steps, moved, stayed } = blockMoveSteps(before, { ids, act });
+    if (moved === 0 && stayed === 0) {
+      // Nothing but the centre was selected, which is the one thing that never moves.
+      announce('The centre of the map cannot be moved.');
+      return;
+    }
+    if (steps.length > 0) {
+      history.applyBatch(steps, { name: act });
+    }
+    announce(reorderedSetSentence({ act, moved, stayed, hadCentre }));
+  }
+
+  /**
+   * Tick every selected node, or untick them all when they are already ticked.
+   *
+   * An attribute, so each node is changed in its own right: a selected node inside another selected
+   * node is ticked too, which is not true of a move.
+   *
+   * @param {string[]} ids
+   */
+  function toggleDoneSet(ids) {
+    const map = history.current();
+    const nodes = ids.filter(id => hasNode(map, id));
+    const done = !nodes.every(id => map.nodes[id].done);
+    const steps = nodes
+      .filter(id => map.nodes[id].done !== done)
+      .map(id => ({ op: 'setDone', args: { id, done } }));
+    history.applyBatch(steps, { name: 'setDone' });
+    announce(markedDoneSetSentence(steps.length, done));
+  }
+
+  /**
+   * Fold or unfold every selected node that has anything inside it.
+   *
+   * A leaf is counted rather than ignored, so a student who selected six rows and folded four is
+   * told why. Folding a branch the tab stop is inside would leave the keyboard on a row that is no
+   * longer there, so the tab stop and the selection come out to that branch first — said in the
+   * collapse's own sentence rather than as a second announcement.
+   *
+   * @param {string[]} ids
+   * @param {boolean} collapse
+   */
+  function setCollapsedSet(ids, collapse) {
+    const map = history.current();
+    const nodes = ids.filter(id => hasNode(map, id));
+    const childless = nodes.filter(id => map.nodes[id].children.length === 0).length;
+    const steps = nodes
+      .filter(id => map.nodes[id].children.length > 0 && map.nodes[id].collapsed !== collapse)
+      .map(id => ({ op: 'toggleCollapsed', args: { id } }));
+
+    if (steps.length > 0) {
+      const folding = new Set(steps.map(step => step.args.id));
+      const swallowed = pathTo(map, focusedId)
+        .slice(0, -1)
+        .find(ancestorId => folding.has(ancestorId));
+      if (collapse && swallowed) {
+        focusedId = swallowed;
+        selectFocused(swallowed, { said: true });
+      }
+      history.applyBatch(steps, { name: 'toggleCollapsed' });
+    }
+    announce(collapsedSetSentence(collapse, { changed: steps.length, childless }));
   }
 
   /** @param {string} id @param {boolean} outwards */
@@ -752,11 +1024,26 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       armStructure();
     }
 
+    // The set the student has built. Every act below asks it rather than the one id under the tab
+    // stop, and falls through to the single-node path when the set holds one node — which is what
+    // keeps one selected node behaving exactly as it did before the set existed.
+    const chosen = selection.ids();
+    const many = chosen.length > 1;
+    const control = event.ctrlKey || event.metaKey;
+
     switch (event.key) {
       case 'ArrowDown':
         event.preventDefault();
         if (event.altKey) {
-          reorder(id, 1);
+          if (many) {
+            moveSet(chosen, 'down');
+          } else {
+            reorder(id, 1);
+          }
+        } else if (event.shiftKey) {
+          extendFocus(map, id, 1);
+        } else if (control) {
+          stepWithoutSelecting(map, id, 1);
         } else {
           step(1, id);
         }
@@ -764,14 +1051,26 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       case 'ArrowUp':
         event.preventDefault();
         if (event.altKey) {
-          reorder(id, -1);
+          if (many) {
+            moveSet(chosen, 'up');
+          } else {
+            reorder(id, -1);
+          }
+        } else if (event.shiftKey) {
+          extendFocus(map, id, -1);
+        } else if (control) {
+          stepWithoutSelecting(map, id, -1);
         } else {
           step(-1, id);
         }
         return;
       case 'ArrowLeft':
         event.preventDefault();
-        if (node.children.length > 0 && !node.collapsed) {
+        // With a set, the arrow folds every branch in it. On one node it is the outliner key it has
+        // always been: fold this branch, or step out to the parent when there is nothing to fold.
+        if (many) {
+          setCollapsedSet(chosen, true);
+        } else if (node.children.length > 0 && !node.collapsed) {
           setCollapsed(id, true);
         } else if (node.parentId) {
           focusNode(node.parentId);
@@ -779,6 +1078,10 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
         return;
       case 'ArrowRight':
         event.preventDefault();
+        if (many) {
+          setCollapsedSet(chosen, false);
+          return;
+        }
         if (node.children.length === 0) {
           return;
         }
@@ -790,13 +1093,23 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
         return;
       case 'Home': {
         event.preventDefault();
-        focusNode(visibleOrder(map)[0]);
+        const order = visibleOrder(map);
+        if (event.shiftKey) {
+          extendSelectionTo(order[0]);
+        } else {
+          focusNode(order[0]);
+        }
         return;
       }
       case 'End': {
         event.preventDefault();
         const order = visibleOrder(map);
-        focusNode(order[order.length - 1]);
+        const last = order[order.length - 1];
+        if (event.shiftKey) {
+          extendSelectionTo(last);
+        } else {
+          focusNode(last);
+        }
         return;
       }
       case 'Enter':
@@ -813,15 +1126,30 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
           return;
         }
         event.preventDefault();
-        reparent(id, event.shiftKey);
+        if (many) {
+          moveSet(chosen, event.shiftKey ? 'outdent' : 'indent');
+        } else {
+          reparent(id, event.shiftKey);
+        }
         return;
       case 'Delete':
         event.preventDefault();
-        removeCurrent(id);
+        if (many) {
+          removeSet(chosen);
+        } else {
+          removeCurrent(id);
+        }
         return;
       case ' ':
         event.preventDefault();
-        toggleDone(id);
+        // Ctrl+Space is the set key; Space on its own has always been the tick.
+        if (control) {
+          toggleSelected(id);
+        } else if (many) {
+          toggleDoneSet(chosen);
+        } else {
+          toggleDone(id);
+        }
         return;
       case 'F2':
         event.preventDefault();
@@ -829,11 +1157,26 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
         return;
       case 'Escape':
         event.preventDefault();
+        // A set is what Escape takes away first. Leaving the outline with four rows still marked
+        // would be two things happening on one press, and the student would come back to a set they
+        // thought they had dropped.
+        if (many) {
+          selection.clearToPrimary({ source: 'outline' });
+          refreshFlags();
+          return;
+        }
         disarmStructure();
         hint.focus();
         return;
       default:
         break;
+    }
+
+    // Ctrl+A is the set key, so the browser must not be left to select the whole page with it.
+    if (control && !event.altKey && event.key.toLowerCase() === 'a') {
+      event.preventDefault();
+      selectSiblingsOrAll(id);
+      return;
     }
 
     // Typing on a row starts the edit with the character that was typed, the way an outliner does.
@@ -857,7 +1200,13 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       return;
     }
     focusedId = item.dataset.id;
-    selection.set(focusedId, { source: 'outline' });
+    // Focus landing on a row selects that row alone — which is what makes the plain arrows feel like
+    // an outliner. Two exceptions: Ctrl+Arrow says it is only moving the tab stop, and a row that is
+    // already the primary of a set must not have the set taken off it by focus arriving where it
+    // already is (a Shift range ends on its own far end).
+    if (!keepingSelection && selection.get() !== focusedId) {
+      selection.set(focusedId, { source: 'outline' });
+    }
     refreshFlags();
   }
 

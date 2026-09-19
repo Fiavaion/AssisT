@@ -1,4 +1,9 @@
-import { MindMapError, createNode, validateMap } from '../../../../../src/features/mindMap/core/map-model.js';
+import {
+  MindMapError,
+  createMap,
+  createNode,
+  validateMap
+} from '../../../../../src/features/mindMap/core/map-model.js';
 import {
   addChild,
   addLink,
@@ -6,6 +11,7 @@ import {
   indent,
   moveDown,
   moveNode,
+  moveNodes,
   moveUp,
   nodeCount,
   outdent,
@@ -297,5 +303,138 @@ describe('helpers', () => {
   it('nodeCount counts every node in the tree, collapsed or not', () => {
     expect(nodeCount(sampleMap())).toBe(6);
     expect(nodeCount(toggleCollapsed(sampleMap(), { id: 'n2' }))).toBe(6);
+  });
+});
+
+describe('moveNodes', () => {
+  /** A root with two five-child branches: P holds c0..c4, Q holds d0..d4. */
+  const blockMap = () => {
+    let map = createMap({ id: 'm1', title: 'Block', rootId: 'root', rootText: 'Root' });
+    map = addChild(map, { parentId: 'root', node: createNode({ id: 'P', text: 'P' }) });
+    map = addChild(map, { parentId: 'root', node: createNode({ id: 'Q', text: 'Q' }) });
+    for (let at = 0; at < 5; at += 1) {
+      map = addChild(map, { parentId: 'P', node: createNode({ id: `c${at}`, text: `c${at}` }) });
+      map = addChild(map, { parentId: 'Q', node: createNode({ id: `d${at}`, text: `d${at}` }) });
+    }
+    return map;
+  };
+
+  /** Every subset of 0..4 of the given size, as sorted index lists. */
+  const combinations = size => {
+    const out = [];
+    const walkOn = (start, taken) => {
+      if (taken.length === size) {
+        out.push([...taken]);
+        return;
+      }
+      for (let at = start; at < 5; at += 1) {
+        taken.push(at);
+        walkOn(at + 1, taken);
+        taken.pop();
+      }
+    };
+    walkOn(0, []);
+    return out;
+  };
+
+  it('leaves the input map untouched', () => {
+    const map = blockMap();
+    const before = frozen(map);
+    moveNodes(map, { ids: ['c1', 'c3'], newParentId: 'Q', index: 2 });
+    expect(frozen(map)).toBe(before);
+  });
+
+  for (const size of [2, 3]) {
+    it(`puts ${size} of one parent's children at every index of that same parent`, () => {
+      for (const picked of combinations(size)) {
+        const map = blockMap();
+        const ids = picked.map(at => `c${at}`);
+        const rest = [0, 1, 2, 3, 4].filter(at => !picked.includes(at)).map(at => `c${at}`);
+        for (let index = 0; index <= rest.length; index += 1) {
+          const next = moveNodes(map, { ids, newParentId: 'P', index });
+          const wanted = [...rest.slice(0, index), ...ids, ...rest.slice(index)];
+          expect({ picked, index, got: next.nodes.P.children }).toEqual({
+            picked,
+            index,
+            got: wanted
+          });
+          expect(validateMap(next)).toEqual([]);
+          for (const id of ids) {
+            expect(next.nodes[id].parentId).toBe('P');
+          }
+        }
+      }
+    });
+
+    it(`puts ${size} of one parent's children at every index of another parent`, () => {
+      const destination = ['d0', 'd1', 'd2', 'd3', 'd4'];
+      for (const picked of combinations(size)) {
+        const map = blockMap();
+        const ids = picked.map(at => `c${at}`);
+        const rest = [0, 1, 2, 3, 4].filter(at => !picked.includes(at)).map(at => `c${at}`);
+        for (let index = 0; index <= destination.length; index += 1) {
+          const next = moveNodes(map, { ids, newParentId: 'Q', index });
+          const wanted = [...destination.slice(0, index), ...ids, ...destination.slice(index)];
+          expect({ picked, index, got: next.nodes.Q.children }).toEqual({
+            picked,
+            index,
+            got: wanted
+          });
+          expect(next.nodes.P.children).toEqual(rest);
+          expect(validateMap(next)).toEqual([]);
+          for (const id of ids) {
+            expect(next.nodes[id].parentId).toBe('Q');
+          }
+        }
+      }
+    });
+  }
+
+  it('keeps the order it is given, not the order the parent had', () => {
+    const next = moveNodes(blockMap(), { ids: ['c3', 'c0'], newParentId: 'Q', index: 0 });
+    expect(next.nodes.Q.children.slice(0, 2)).toEqual(['c3', 'c0']);
+  });
+
+  it('gathers children of different parents into one block', () => {
+    const next = moveNodes(blockMap(), { ids: ['c1', 'd2'], newParentId: 'root', index: 0 });
+    expect(next.nodes.root.children).toEqual(['c1', 'd2', 'P', 'Q']);
+    expect(next.nodes.P.children).toEqual(['c0', 'c2', 'c3', 'c4']);
+    expect(next.nodes.Q.children).toEqual(['d0', 'd1', 'd3', 'd4']);
+  });
+
+  it('clamps an index past the end, and appends when none is given', () => {
+    const map = blockMap();
+    expect(moveNodes(map, { ids: ['c0'], newParentId: 'Q', index: 99 }).nodes.Q.children).toEqual([
+      'd0',
+      'd1',
+      'd2',
+      'd3',
+      'd4',
+      'c0'
+    ]);
+    expect(moveNodes(map, { ids: ['c0'], newParentId: 'Q' }).nodes.Q.children.at(-1)).toBe('c0');
+    expect(moveNodes(map, { ids: ['c0'], newParentId: 'Q', index: -3 }).nodes.Q.children[0]).toBe(
+      'c0'
+    );
+  });
+
+  it('returns the same map when every node is already there in that order', () => {
+    const map = blockMap();
+    expect(moveNodes(map, { ids: ['c1', 'c2'], newParentId: 'P', index: 1 })).toBe(map);
+    expect(moveNodes(map, { ids: ['c3', 'c4'], newParentId: 'P' })).toBe(map);
+  });
+
+  it('refuses a move that would eat its own tail, the root, a repeat, and a nested pair', () => {
+    const map = blockMap();
+    expect(codeOf(() => moveNodes(map, { ids: ['P'], newParentId: 'c1' }))).toBe('CYCLE');
+    expect(codeOf(() => moveNodes(map, { ids: ['c1'], newParentId: 'c1' }))).toBe('CYCLE');
+    expect(codeOf(() => moveNodes(map, { ids: ['P', 'c1'], newParentId: 'Q' }))).toBe('CYCLE');
+    expect(codeOf(() => moveNodes(map, { ids: ['root'], newParentId: 'P' }))).toBe('ROOT_IMMOVABLE');
+    expect(codeOf(() => moveNodes(map, { ids: ['c1', 'c1'], newParentId: 'Q' }))).toBe(
+      'DUPLICATE_ID'
+    );
+    expect(codeOf(() => moveNodes(map, { ids: ['nope'], newParentId: 'Q' }))).toBe('UNKNOWN_NODE');
+    expect(codeOf(() => moveNodes(map, { ids: [], newParentId: 'Q' }))).toBe('INVALID_VALUE');
+    expect(codeOf(() => moveNodes(map, { newParentId: 'Q' }))).toBe('INVALID_VALUE');
   });
 });

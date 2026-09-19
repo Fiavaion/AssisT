@@ -39,11 +39,14 @@ import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/e
 import {
   NEW_NODE_DISCARDED,
   cannotMoveIntoOwnBranchSentence,
+  cannotMoveSetIntoOwnBranchSentence,
   discardCreatedNode,
+  effectiveSet,
   keptNameSentence,
   keptNewNodeSentence,
+  movedNodesSentence,
   movedSentence,
-  siblingIndex,
+  siblingIndexForBlock,
 } from './node-edits.js';
 import { centreOn, fitInto, isClearOf, uncoveredRegion } from './view-geometry.js';
 
@@ -155,15 +158,15 @@ function svgEl(name, attributes = {}) {
  * @param {Array<{id: string, x: number, y: number, w: number, h: number}>} nodes - laid-out boxes.
  * @param {number} x
  * @param {number} y
- * @param {string} [excludeId] - the node being dragged, which can never be its own drop target.
+ * @param {Set<string>} exclude - the nodes being dragged, none of which can be its own drop target.
  * @returns {string|null} the node id under the point, or null.
  */
-function nodeAtPoint(nodes, x, y, excludeId) {
+function nodeAtPoint(nodes, x, y, exclude) {
   // Later boxes are painted over earlier ones, so the last match is the one the student sees.
   for (let at = nodes.length - 1; at >= 0; at -= 1) {
     const node = nodes[at];
     if (
-      node.id !== excludeId &&
+      !exclude.has(node.id) &&
       x >= node.x &&
       x <= node.x + node.w &&
       y >= node.y &&
@@ -221,29 +224,37 @@ function dropZone(box, y, scale, isRoot) {
  * A drop beside the target needs no second step: the target is on screen, so the parent it shares
  * with the node is open already.
  *
+ * One node or several: `moveNodes` is the same arithmetic for a block of one, so there is one path
+ * rather than two that could drift a place apart.
+ *
  * @param {Object} map
- * @param {string} id - the node being dragged.
+ * @param {string[]} ids - the nodes being dragged, in the order they should land.
  * @param {string} targetId - the node it was dropped on; `canDropOn` has already allowed it.
  * @param {'before'|'after'|'into'} zone - which part of the target it was dropped on.
  * @returns {Array<{op: string, args: Object}>} steps for `history.applyBatch`.
  */
-function dropSteps(map, id, targetId, zone) {
+function dropSteps(map, ids, targetId, zone) {
   const target = map.nodes[targetId];
   if (zone !== 'into') {
     const parentId = target.parentId;
     return [
       {
-        op: 'moveNode',
+        op: 'moveNodes',
         args: {
-          id,
+          ids,
           newParentId: parentId,
-          index: siblingIndex(map, { id, parentId, siblingId: targetId, after: zone === 'after' }),
+          index: siblingIndexForBlock(map, {
+            ids,
+            parentId,
+            siblingId: targetId,
+            after: zone === 'after',
+          }),
         },
       },
     ];
   }
   const steps = [
-    { op: 'moveNode', args: { id, newParentId: targetId, index: target.children.length } },
+    { op: 'moveNodes', args: { ids, newParentId: targetId, index: target.children.length } },
   ];
   if (target.collapsed) {
     // Dropping into a shut branch would otherwise look like the node had vanished, so the branch
@@ -260,15 +271,17 @@ function dropSteps(map, id, targetId, zone) {
  * has to know before the drop so it can show the refusal rather than raise an error.
  *
  * @param {Object} map
- * @param {string} id - the node being dragged.
+ * @param {string[]} ids - the nodes being dragged.
  * @param {string|null} targetId
- * @returns {boolean}
+ * @returns {boolean} false unless every node being dragged may land there.
  */
-function canDropOn(map, id, targetId) {
-  if (!targetId || targetId === id || !hasNode(map, id) || !hasNode(map, targetId)) {
+function canDropOn(map, ids, targetId) {
+  if (!targetId || !hasNode(map, targetId) || ids.length === 0) {
     return false;
   }
-  return !subtreeIds(map, id).includes(targetId);
+  return ids.every(
+    id => id !== targetId && hasNode(map, id) && !subtreeIds(map, id).includes(targetId)
+  );
 }
 
 /** "1 hidden node" reads better than "1 hidden nodes", and a student hears this often. */
@@ -725,6 +738,10 @@ export function mountCanvasPane(host, options = {}) {
    */
   function openEditor(id, edit = null) {
     closeEditor();
+    // The field belongs to one node, so opening it says which node the student is working on.
+    if (selection.ids().length > 1) {
+      selection.set(id, { source: 'canvas' });
+    }
     const box = boxOf(id);
     const node = history.current().nodes[id];
     if (!box || !node) {
@@ -845,24 +862,71 @@ export function mountCanvasPane(host, options = {}) {
    * uses. A drop that puts a node back where it already was changes nothing: `applyBatch` hands
    * back the same map, no step is recorded, and there is nothing to announce.
    *
-   * @param {string} id
+   * @param {string[]} ids - the nodes being dragged, in the order they should land.
    * @param {string} targetId
    * @param {'before'|'after'|'into'} zone
    */
-  function applyDrop(id, targetId, zone) {
+  function applyDrop(ids, targetId, zone) {
     const before = history.current();
     const target = before.nodes[targetId];
     const expanded = zone === 'into' && target.collapsed ? target.text : null;
-    const text = textOf(id);
-    const after = history.applyBatch(dropSteps(before, id, targetId, zone), { name: 'moveNode' });
+    const text = textOf(ids[0]);
+    const after = history.applyBatch(dropSteps(before, ids, targetId, zone), { name: 'moveNode' });
     if (after === before) {
       return;
     }
-    announce(movedSentence({ text, where: zone, targetText: target.text, expanded }));
+    announce(
+      ids.length === 1
+        ? movedSentence({ text, where: zone, targetText: target.text, expanded })
+        : movedNodesSentence({
+            count: ids.length,
+            where: zone,
+            targetText: target.text,
+            expanded,
+          })
+    );
   }
 
   /** Everything a drag needs to remember between its start and its end. */
   let dragging = null;
+
+  /**
+   * The node a plain press landed on while it was already in a set, waiting to find out what the
+   * press was.
+   *
+   * A plain press means "just this one", and a press on a node of a set is also how that set is
+   * dragged. Collapsing the set as the button goes down would leave the drag holding one node, so
+   * the collapse waits for the release: a press that never moved was a click after all. This is what
+   * every file manager does with a multiple selection, for the same reason.
+   */
+  let pendingCollapse = null;
+
+  /**
+   * Whether a press is one the drag behaviour will take.
+   *
+   * The one predicate both halves of the pointer answer to, and the reason this is a predicate at
+   * all: a press d3-drag takes reaches this pane through the drag's own `start`, and a press it
+   * refuses reaches it through the mousedown listener. Two conditions written twice would leave a
+   * press answered twice or not at all — which is precisely the defect this replaced, where a plain
+   * press was handled by a mousedown listener and d3-drag's own `stopImmediatePropagation` decided
+   * whether it ever ran.
+   *
+   * What it refuses: a modifier press, because that is "add to the selection" and never a drag, and
+   * because d3-drag's default filter already refuses Ctrl (Ctrl+click is the context menu on macOS)
+   * but not Shift or Command; anything but the left button; and the centre of the map, which cannot
+   * move (ADR 0001) and whose drag would otherwise reach `moveNodes` and be refused as an error
+   * rather than as an answer.
+   *
+   * @param {MouseEvent} event
+   * @param {string} id - the node the press landed on.
+   * @returns {boolean}
+   */
+  const dragsFrom = (event, id) =>
+    !event.button &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    id !== history.current().rootId;
 
   /**
    * Show where a drop would land.
@@ -911,11 +975,30 @@ export function mountCanvasPane(host, options = {}) {
     // Dragging in layout coordinates means the drop test is the same arithmetic as the layout,
     // whatever the zoom happens to be.
     .container(() => viewport)
+    // Stated rather than left to the default, which refuses Ctrl and the right button and nothing
+    // else. A press this refuses is a press the mousedown listener answers, and the other way about.
+    .filter(function takesPress(event) {
+      return dragsFrom(event, this.dataset.nodeId);
+    })
     .on('start', function onDragStart(event) {
       closeEditor();
-      const id = this.dataset.nodeId;
+      const pressed = this.dataset.nodeId;
+      // The selection is decided HERE, in the gesture that took the press, rather than in a second
+      // mousedown listener: this is the only place that sees the press, the movement and the release
+      // as one thing, so it is the only place that can tell a click from the start of a drag.
+      //
+      // A press on a node that is not in the selection selects it there and then, which is what a
+      // press has always done. A press on a node that IS in a set holds off: the same press is how
+      // the whole set is dragged, and collapsing the set as the button went down would leave the drag
+      // holding one node. The release decides — see `onDragEnd`.
+      if (selection.ids().length > 1 && selection.has(pressed)) {
+        pendingCollapse = pressed;
+      } else {
+        pendingCollapse = null;
+        selection.set(pressed, { source: 'canvas' });
+      }
       dragging = {
-        id,
+        ids: draggedWith(pressed),
         startX: event.x,
         startY: event.y,
         moved: false,
@@ -923,19 +1006,24 @@ export function mountCanvasPane(host, options = {}) {
         valid: false,
         zone: null,
       };
-      this.classList.add('mm-node--dragging');
+      for (const id of dragging.ids) {
+        nodeEntries.get(id)?.group.classList.add('mm-node--dragging');
+      }
     })
     .on('drag', function onDrag(event) {
       if (!dragging) {
         return;
       }
-      this.setAttribute(
-        'transform',
-        `translate(${event.x - dragging.startX} ${event.y - dragging.startY})`
-      );
+      // Every node of the set follows the pointer, so a student dragging five points can see that
+      // all five are coming.
+      const offset = `translate(${event.x - dragging.startX} ${event.y - dragging.startY})`;
+      for (const id of dragging.ids) {
+        nodeEntries.get(id)?.group.setAttribute('transform', offset);
+      }
       const map = history.current();
-      const targetId = nodeAtPoint(layout.nodes, event.x, event.y, dragging.id);
-      const valid = canDropOn(map, dragging.id, targetId);
+      const moving = new Set(dragging.ids);
+      const targetId = nodeAtPoint(layout.nodes, event.x, event.y, moving);
+      const valid = canDropOn(map, dragging.ids, targetId);
       const box = valid ? boxOf(targetId) : null;
       const zone = box ? dropZone(box, event.y, transform.k, targetId === map.rootId) : null;
       dragging.moved = true;
@@ -946,30 +1034,79 @@ export function mountCanvasPane(host, options = {}) {
     })
     .on('end', function onDragEnd() {
       const drop = dragging;
-      // An abandoned drag already put this group back and took the cues off; d3 still delivers the
+      // An abandoned drag already put these groups back and took the cues off; d3 still delivers the
       // release, and there is nothing left for it to do.
       if (!drop) {
         return;
       }
       dragging = null;
-      this.classList.remove('mm-node--dragging');
-      // A press that never moved is a click, and the selection handler has already dealt with it.
+      restDragged(drop.ids);
+      const collapseTo = pendingCollapse;
+      pendingCollapse = null;
+      // A press that never moved was a click: the set the press held off collapsing collapses now.
       if (!drop.moved) {
+        if (collapseTo) {
+          selection.set(collapseTo, { source: 'canvas' });
+        }
         return;
       }
-      // The group outlives the drag, so what the drag did to it is undone here. Positions are the
-      // layout's to decide: without the offset the node is back where the layout put it.
-      this.removeAttribute('transform');
       markTarget(null, false);
       if (drop.targetId && drop.valid) {
         // The map changed, so the history subscription redraws.
-        applyDrop(drop.id, drop.targetId, drop.zone);
+        applyDrop(drop.ids, drop.targetId, drop.zone);
         return;
       }
       if (drop.targetId) {
-        announce(cannotMoveIntoOwnBranchSentence(textOf(drop.id)));
+        announce(
+          drop.ids.length === 1
+            ? cannotMoveIntoOwnBranchSentence(textOf(drop.ids[0]))
+            : cannotMoveSetIntoOwnBranchSentence(drop.ids.length)
+        );
       }
     });
+
+  /**
+   * Which nodes a drag of one node is a drag of.
+   *
+   * Dragging any node of a selection drags the whole selection — the one gesture that makes
+   * restructuring an essay plan worth doing with a pointer. A node that is not in the selection is
+   * dragged on its own, so the student can still move something without first selecting it.
+   *
+   * The effective set, so a heading carries its own points rather than being moved alongside them,
+   * and never the centre: it does not move, and the rest of the set goes without it.
+   *
+   * @param {string} id - the node the pointer took hold of.
+   * @returns {string[]} the block, in the order it should land.
+   */
+  function draggedWith(id) {
+    const chosen = selection.ids();
+    if (chosen.length <= 1 || !selection.has(id)) {
+      return [id];
+    }
+    const map = history.current();
+    const block = effectiveSet(
+      map,
+      chosen.filter(nodeId => nodeId !== map.rootId)
+    );
+    return block.length === 0 ? [id] : block;
+  }
+
+  /**
+   * Put the dragged groups back where the layout has them.
+   *
+   * Positions are the layout's to decide: without the offset each node is back where it belongs.
+   *
+   * @param {string[]} ids
+   */
+  function restDragged(ids) {
+    for (const id of ids) {
+      const entry = nodeEntries.get(id);
+      if (entry) {
+        entry.group.removeAttribute('transform');
+        entry.group.classList.remove('mm-node--dragging');
+      }
+    }
+  }
 
   /**
    * Give up on a drag the student never finished.
@@ -986,14 +1123,11 @@ export function mountCanvasPane(host, options = {}) {
     if (!dragging) {
       return false;
     }
-    const entry = nodeEntries.get(dragging.id);
+    const { ids } = dragging;
     dragging = null;
+    pendingCollapse = null;
     markTarget(null, false);
-    if (entry) {
-      // Positions are the layout's to decide: without the offset the node is back where it belongs.
-      entry.group.removeAttribute('transform');
-      entry.group.classList.remove('mm-node--dragging');
-    }
+    restDragged(ids);
     return true;
   }
 
@@ -1024,10 +1158,14 @@ export function mountCanvasPane(host, options = {}) {
    * finishes with it, because redrawing the inside of a group takes the ring out with the rest.
    */
   function applySelection() {
-    const selectedId = selection.get();
+    const primaryId = selection.get();
+    // Only while there is more than one: with one node selected there is nothing to tell it apart
+    // from, and the ring it has always had is the ring it keeps.
+    const many = selection.ids().length > 1;
     for (const [id, { group }] of nodeEntries) {
-      const isSelected = id === selectedId;
+      const isSelected = selection.has(id);
       group.classList.toggle('mm-node--selected', isSelected);
+      group.classList.toggle('mm-node--primary', many && id === primaryId);
       const ring = group.querySelector('rect.mm-node__ring');
       if (isSelected && !ring) {
         group.insertBefore(selectionRing(boxOf(id)), group.firstChild);
@@ -1305,6 +1443,12 @@ export function mountCanvasPane(host, options = {}) {
   function syncHandles() {
     const map = history.current();
     const id = selection.get();
+    // One node's worth or none: a handle beside every node of a set of five would be ten buttons
+    // offering to add a node to whichever of them the student happened to hit.
+    if (selection.ids().length > 1) {
+      releaseHandles();
+      return;
+    }
     const box = id ? boxOf(id) : null;
     const node = box ? map.nodes[id] : null;
     if (!node) {
@@ -1425,7 +1569,22 @@ export function mountCanvasPane(host, options = {}) {
       attachInteractiveHandler(
         group,
         `Mind map node ${id}`,
-        () => selection.set(id, { source: 'canvas' }),
+        event => {
+          // Only the presses the drag behaviour turned down: everything else is answered by the
+          // drag's own `start`, which is the half of this that can tell a click from a drag.
+          if (dragsFrom(event, id)) {
+            return;
+          }
+          // Ctrl, Command and Shift all mean "as well as", because "everything between these two"
+          // has no meaning on a picture — the outline is where a range is a range.
+          if (event.ctrlKey || event.metaKey || event.shiftKey) {
+            selection.toggle(id, { source: 'canvas' });
+            return;
+          }
+          // The centre, or a button that is not the left one: there is no drag coming, so there is
+          // nothing to wait for and the press means what a plain press always means.
+          selection.set(id, { source: 'canvas' });
+        },
         { enableVisualFeedback: false }
       ),
       () => group.removeEventListener('dblclick', onDoubleClick),

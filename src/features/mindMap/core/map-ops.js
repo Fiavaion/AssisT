@@ -39,6 +39,12 @@ const insertAt = (list, item, index) => {
   return [...list.slice(0, at), item, ...list.slice(at)];
 };
 
+const insertMany = (list, items, index) => {
+  const at =
+    index === undefined || index === null ? list.length : Math.max(0, Math.min(index, list.length));
+  return [...list.slice(0, at), ...items, ...list.slice(at)];
+};
+
 /** Set one field on one node, returning the same map when the value is already that. */
 function setField(map, id, field, value) {
   const node = requireNode(map, id);
@@ -353,6 +359,93 @@ export function moveNode(map, { id, newParentId, index } = {}) {
     [newParentId]: { ...newParent, children: insertAt(newParent.children, id, index) },
     [id]: { ...node, parentId: newParentId },
   });
+}
+
+/**
+ * Move several nodes under one parent, at one index, keeping the order they are given in.
+ *
+ * `moveNode` in a loop cannot do this. Each move shifts the indices the next one was counted
+ * against, so five nodes aimed at one place land in five, and a node already among the destination's
+ * children is counted once on the way out and again on the way in. Doing the whole block at once is
+ * the only arithmetic there is only one of: every list the move touches is filtered of the moving
+ * ids first, and the block is spliced into the destination as it stands after that.
+ *
+ * The index is therefore counted in the destination's children WITHOUT the moving nodes, which is
+ * the same convention `siblingIndex` in node-edits.js uses for one node.
+ *
+ * @param {Object} map
+ * @param {{ids: string[], newParentId: string, index?: number}} args - `ids` in the order they
+ *   should end up; the index is clamped into range, and omitting it appends.
+ * @returns {Object} a new map, or the same one when every node is already there in that order.
+ * @throws {MindMapError} INVALID_VALUE for an empty list, ROOT_IMMOVABLE for the root,
+ *   DUPLICATE_ID for a repeated id, UNKNOWN_NODE for an id nothing defines, CYCLE when the
+ *   destination is inside something that is moving — or when one moving node is inside another,
+ *   which would carry it twice.
+ */
+export function moveNodes(map, { ids, newParentId, index } = {}) {
+  if (!Array.isArray(ids) || ids.length === 0) {
+    throw new MindMapError('INVALID_VALUE', 'moveNodes wants a non-empty list of node ids.');
+  }
+  requireNode(map, newParentId);
+
+  const moving = new Set();
+  for (const id of ids) {
+    requireNode(map, id);
+    refuseRoot(map, id, 'be moved');
+    if (moving.has(id)) {
+      throw new MindMapError('DUPLICATE_ID', `moveNodes was given ${id} twice.`);
+    }
+    moving.add(id);
+  }
+  for (const id of ids) {
+    const inside = subtreeIds(map, id);
+    if (inside.includes(newParentId)) {
+      throw new MindMapError('CYCLE', `Node ${id} cannot be moved inside its own subtree.`);
+    }
+    const nested = ids.find(other => other !== id && inside.includes(other));
+    if (nested) {
+      throw new MindMapError(
+        'CYCLE',
+        `Node ${nested} is already inside ${id}, which is moving as well.`
+      );
+    }
+  }
+
+  // A Map rather than an object: the keys are node ids, and ids arrive from files.
+  const replacements = new Map();
+  const detach = parentId => {
+    if (!replacements.has(parentId)) {
+      const parent = map.nodes[parentId];
+      replacements.set(parentId, {
+        ...parent,
+        children: parent.children.filter(childId => !moving.has(childId)),
+      });
+    }
+    return replacements.get(parentId);
+  };
+  for (const id of ids) {
+    detach(map.nodes[id].parentId);
+  }
+  const destination = detach(newParentId);
+  replacements.set(newParentId, {
+    ...destination,
+    children: insertMany(destination.children, ids, index),
+  });
+  for (const id of ids) {
+    if (map.nodes[id].parentId !== newParentId) {
+      replacements.set(id, { ...map.nodes[id], parentId: newParentId });
+    }
+  }
+
+  const unchanged = [...replacements].every(([id, node]) => {
+    const was = map.nodes[id];
+    return (
+      node.parentId === was.parentId &&
+      node.children.length === was.children.length &&
+      node.children.every((childId, at) => childId === was.children[at])
+    );
+  });
+  return unchanged ? map : withNodes(map, Object.fromEntries(replacements));
 }
 
 /**
