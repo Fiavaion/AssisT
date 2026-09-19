@@ -415,3 +415,136 @@ describe('read aloud', () => {
   });
 });
 
+
+/**
+ * A reading of several selected nodes.
+ *
+ * Following the spoken node is a view of the map, not a change to it: the reading borrows the
+ * selection so the outline and the canvas can point at what is being said, and gives it back when it
+ * stops. And with four rings on screen it says which of them it started from, because nothing else
+ * does.
+ */
+describe('read aloud when the student had chosen several nodes', () => {
+  let host;
+  let history;
+  let selection;
+  let announce;
+  let reader;
+  let synth;
+  let realSynth;
+  let realUtterance;
+
+  const find = selector => host.querySelector(selector);
+  const toggle = () => find('.mm-read__toggle');
+  const stopButton = () => find('.mm-read__stop');
+  const finishOne = () => synth.spoken[synth.spoken.length - 1].onend();
+
+  beforeEach(async () => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory();
+    selection = createSelectionStub(null, { history });
+    announce = jest.fn();
+    synth = fakeSynth([{ name: 'Test Voice' }]);
+    realSynth = window.speechSynthesis;
+    realUtterance = window.SpeechSynthesisUtterance;
+    Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
+    window.SpeechSynthesisUtterance = class {
+      constructor(text) {
+        this.text = text;
+        this.onend = null;
+        this.onerror = null;
+      }
+    };
+    reader = mountReadAloud(host, {
+      history,
+      selection,
+      announce,
+      getSettings: () => Promise.resolve({}),
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  afterEach(() => {
+    reader?.destroy();
+    host.remove();
+    Object.defineProperty(window, 'speechSynthesis', { value: realSynth, configurable: true });
+    window.SpeechSynthesisUtterance = realUtterance;
+  });
+
+  it('says how many nodes it will read and which one it starts from', () => {
+    selection.selectAll(['arg', 'src'], { source: 'outline' });
+
+    activate(toggle());
+
+    expect(announce).toHaveBeenCalledWith("Reading 3 nodes aloud, from 'Argument'.");
+  });
+
+  it('names an unnamed node rather than quoting nothing', () => {
+    history.apply('setText', { id: 'src', text: '' });
+    selection.set('src', { source: 'outline' });
+    selection.selectAll(['arg', 'src'], { source: 'outline' });
+
+    activate(toggle());
+
+    expect(announce).toHaveBeenCalledWith("Reading 1 node aloud, from '(untitled)'.");
+  });
+
+  it('says nothing about where it starts when there was only one node to start from', () => {
+    selection.set('arg', { source: 'outline' });
+
+    activate(toggle());
+
+    expect(announce).toHaveBeenCalledWith('Reading 3 nodes aloud.');
+  });
+
+  it('gives the set back, primary and all, when the reading finishes', () => {
+    selection.selectAll(['arg', 'src'], { source: 'outline' });
+    const had = selection.ids();
+    const primary = selection.get();
+
+    activate(toggle());
+    // The reading walks the selection so the panes can follow it.
+    expect(selection.ids()).toEqual(['arg']);
+    finishOne();
+    finishOne();
+    finishOne();
+
+    expect(announce).toHaveBeenCalledWith('Finished reading.');
+    expect(selection.ids()).toEqual(had);
+    expect(selection.get()).toBe(primary);
+  });
+
+  it('gives the set back when the student stops part way through', () => {
+    selection.selectAll(['arg', 'src'], { source: 'outline' });
+    const had = selection.ids();
+
+    activate(toggle());
+    finishOne();
+    activate(stopButton());
+
+    expect(selection.ids()).toEqual(had);
+  });
+
+  it('gives back only what the map still holds', () => {
+    selection.selectAll(['arg', 'src'], { source: 'outline' });
+    activate(toggle());
+    history.apply('removeNode', { id: 'src' });
+
+    activate(stopButton());
+
+    expect(selection.ids()).toEqual(['arg']);
+  });
+
+  it('leaves the reading where it finished when there was nothing to borrow', () => {
+    selection.set('arg', { source: 'outline' });
+    activate(toggle());
+    finishOne();
+    finishOne();
+    finishOne();
+
+    expect(selection.get()).toBe('counter');
+  });
+});

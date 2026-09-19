@@ -37,7 +37,7 @@ import { mountShortcutsDialog } from './shortcuts-dialog.js';
 import { mountCanvasPane } from './canvas-pane.js';
 import { mountInspector } from './inspector.js';
 import { mountFileMenu } from './file-menu.js';
-import { deletedNodesSentence, effectiveSet } from './node-edits.js';
+import { CENTRE_NOT_DELETED, deletedNodesSentence, effectiveSet, nameOf } from './node-edits.js';
 import { rememberImportOutcome, takeImportOutcome } from './import-flow.js';
 import { mountNewMapDialog } from './new-map-dialog.js';
 import { mountOpenMapDialog } from './open-map-dialog.js';
@@ -769,7 +769,7 @@ function sayCount(id, meta) {
     }
     if (was > 1 && ids.length === 1) {
       const node = editor.history.current().nodes[ids[0]];
-      announce(`1 node selected: '${node ? node.text : ''}'.`);
+      announce(`1 node selected: '${nameOf(node && node.text)}'.`);
     }
   }, COUNT_SETTLE_MS);
 }
@@ -798,8 +798,7 @@ function toolbarReasons() {
     'assist-mm-new-sibling':
       nothingChosen ||
       (isRoot ? 'The centre of the map has no siblings, so add a child instead.' : ''),
-    'assist-mm-delete':
-      nothingChosen || (nothingToDelete ? 'The centre of the map cannot be deleted.' : ''),
+    'assist-mm-delete': nothingChosen || (nothingToDelete ? CENTRE_NOT_DELETED : ''),
   };
 }
 
@@ -1101,6 +1100,9 @@ function consumesKey(target, key) {
   return key.length === 1 || STEPPER_KEYS.has(key);
 }
 
+/** True when a modal is already on screen, and `showModal` would stack a second one over it. */
+const modalIsOpen = () => Boolean(document.querySelector('dialog[open]'));
+
 /**
  * May a keystroke put a modal on screen right now?
  *
@@ -1118,7 +1120,7 @@ function consumesKey(target, key) {
 function canOpenDialog(target) {
   // `editor.panes` rather than `editor`: the page-wide keys are bound before a map is read, so
   // there is a window in which an editor exists and the dialogs it owns do not.
-  return Boolean(editor?.panes) && !isTextField(target) && !document.querySelector('dialog[open]');
+  return Boolean(editor?.panes) && !isTextField(target) && !modalIsOpen();
 }
 
 function wirePage() {
@@ -1222,13 +1224,17 @@ function wirePage() {
       }
       return;
     }
-    if (control && event.key === '/') {
+    // Both spellings of Help are guarded by `modalIsOpen` rather than by `canOpenDialog`: a second
+    // modal over the first is the fault being fixed, but the library has no map open and `?` has to
+    // keep working there (SC 3.2.6 is about help being in the same place wherever it appears). Help
+    // is not reachable from inside a dialog, and no route is added here to make it so.
+    if (control && event.key === '/' && !modalIsOpen()) {
       // The same list as `?`, on a key that needs no shift and no US layout to reach.
       event.preventDefault();
       shortcuts.open();
       return;
     }
-    if (event.key === '?' && !consumesKey(event.target, '?')) {
+    if (event.key === '?' && !consumesKey(event.target, '?') && !modalIsOpen()) {
       event.preventDefault();
       shortcuts.open();
     }

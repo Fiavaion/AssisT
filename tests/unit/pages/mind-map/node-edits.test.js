@@ -24,14 +24,15 @@ import {
   colourSetSentence,
   deletedNodesSentence,
   discardCreatedNode,
+  droppedSetSentence,
   effectiveSet,
   keptNameSentence,
   keptNewNodeSentence,
   markedDoneSetSentence,
   movedNodesSentence,
   movedSentence,
+  nameOf,
   reorderedSetSentence,
-  siblingIndex,
   siblingIndexForBlock,
   symbolSetSentence,
 } from '../../../../src/pages/mind-map/node-edits.js';
@@ -92,19 +93,19 @@ describe('where a node lands beside a named sibling', () => {
 
   it('counts positions in the list the node is moving into', () => {
     expect(
-      siblingIndex(map, { id: 'src', parentId: 'arg', siblingId: 'counter', after: false })
+      siblingIndexForBlock(map, { ids: ['src'], parentId: 'arg', siblingId: 'counter', after: false })
     ).toBe(1);
     expect(
-      siblingIndex(map, { id: 'src', parentId: 'arg', siblingId: 'counter', after: true })
+      siblingIndexForBlock(map, { ids: ['src'], parentId: 'arg', siblingId: 'counter', after: true })
     ).toBe(2);
   });
 
   it('counts them in the list without the node when it is already a child there', () => {
     // ['ev', 'counter', 'third']; moving 'ev' after 'counter' is index 1 of ['counter', 'third'].
     expect(
-      siblingIndex(map, { id: 'ev', parentId: 'arg', siblingId: 'counter', after: true })
+      siblingIndexForBlock(map, { ids: ['ev'], parentId: 'arg', siblingId: 'counter', after: true })
     ).toBe(1);
-    expect(siblingIndex(map, { id: 'ev', parentId: 'arg', siblingId: 'third', after: false })).toBe(
+    expect(siblingIndexForBlock(map, { ids: ['ev'], parentId: 'arg', siblingId: 'third', after: false })).toBe(
       1
     );
   });
@@ -356,7 +357,7 @@ describe('where a block lands beside a named sibling', () => {
     const map = wideMap();
     for (const after of [true, false]) {
       expect(siblingIndexForBlock(map, { ids: ['c0'], parentId: 'P', siblingId: 'c3', after })).toBe(
-        siblingIndex(map, { id: 'c0', parentId: 'P', siblingId: 'c3', after })
+        siblingIndexForBlock(map, { ids: ['c0'], parentId: 'P', siblingId: 'c3', after })
       );
     }
   });
@@ -444,5 +445,29 @@ describe('what a set says it did', () => {
     expect(collapsedSetSentence(false, { changed: 0, childless: 3 })).toBe(
       'Nothing to expand here.'
     );
+  });
+});
+
+describe('no sentence quotes a name nobody typed', () => {
+  it('calls a node with no name "(untitled)"', () => {
+    expect(nameOf('')).toBe('(untitled)');
+    expect(nameOf('   ')).toBe('(untitled)');
+    expect(nameOf(undefined)).toBe('(untitled)');
+    expect(nameOf(null)).toBe('(untitled)');
+    expect(nameOf('Evidence')).toBe('Evidence');
+  });
+
+  it('uses it wherever a sentence names a node', () => {
+    expect(deletedNodesSentence({ count: 1, buried: 0, hadCentre: false, text: '' })).toBe(
+      "Deleted '(untitled)'. Press Ctrl+Z to undo"
+    );
+    expect(movedSentence({ text: '', where: 'into', targetText: '' })).toBe(
+      "Moved '(untitled)' into '(untitled)'."
+    );
+  });
+
+  it('says what an act on one node did to the set it left behind', () => {
+    expect(droppedSetSentence(1)).toBe('The other node is no longer selected.');
+    expect(droppedSetSentence(3)).toBe('The other 3 nodes are no longer selected.');
   });
 });

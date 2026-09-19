@@ -46,6 +46,7 @@ import {
   keptNewNodeSentence,
   movedNodesSentence,
   movedSentence,
+  nameOf,
   siblingIndexForBlock,
 } from './node-edits.js';
 import { centreOn, fitInto, isClearOf, uncoveredRegion } from './view-geometry.js';
@@ -739,8 +740,9 @@ export function mountCanvasPane(host, options = {}) {
   function openEditor(id, edit = null) {
     closeEditor();
     // The field belongs to one node, so opening it says which node the student is working on.
+    // `said` for a node that has just been made: it has no name for the count sentence to quote.
     if (selection.ids().length > 1) {
-      selection.set(id, { source: 'canvas' });
+      selection.set(id, { source: 'canvas', said: Boolean(edit && edit.created) });
     }
     const box = boxOf(id);
     const node = history.current().nodes[id];
@@ -1489,7 +1491,7 @@ export function mountCanvasPane(host, options = {}) {
     for (const spec of HANDLE_KINDS) {
       const entry = handles.buttons.get(spec.kind);
       if (entry) {
-        entry.item.element.setAttribute('aria-label', spec.name(node.text));
+        entry.item.element.setAttribute('aria-label', spec.name(nameOf(node.text)));
       }
     }
     placeHandles();

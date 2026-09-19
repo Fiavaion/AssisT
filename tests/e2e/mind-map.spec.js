@@ -1543,4 +1543,108 @@ test.describe('Mind map more than one node at a time', () => {
     expect(errors).toEqual([]);
     await page.close();
   });
+
+  test('a rename with another panel writing mid-way leaves no blank one undo away', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Blank guard');
+    await buildBranches(page, ['First']);
+    const row = page.locator('[role="tree"] [role="treeitem"]').nth(1);
+
+    // A note typed in the Details panel, left at once: its write is still on a timer.
+    const notes = inspector(page).getByLabel('Notes', { exact: true });
+    await notes.click();
+    await page.keyboard.type('A note about First');
+
+    // Back to the outline WITH THE KEYBOARD. This is the move that used to break: leaving the field
+    // flushes the pending write, the map changes, and a tree that rebuilt itself took away the row
+    // the browser was in the middle of moving focus to — which drops focus on `<body>`. A click hides
+    // it completely, because the row's own press handler puts focus back afterwards.
+    let landed = false;
+    for (let step = 0; step < 30 && !landed; step += 1) {
+      await page.keyboard.press('Shift+Tab');
+      landed = await page.evaluate(
+        () => document.activeElement?.getAttribute('role') === 'treeitem'
+      );
+    }
+    expect(landed).toBe(true);
+    await expect(row).toBeFocused();
+
+    // And the keyboard works where it landed: into a rename, clear the name, type a new one, finish.
+    await page.keyboard.press('F2');
+    await expect(page.getByTestId('outline-row-edit')).toBeFocused();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await page.keyboard.type('First, reworded');
+    await page.keyboard.press('Control+Enter');
+    await expect.poll(() => outlineText(page)).toEqual(['Blank guard', 'First, reworded']);
+
+    // One press back: the name the student started with, and never an empty row.
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => outlineText(page)).toEqual(['Blank guard', 'First']);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('the question mark opens nothing while another dialog is up', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Help guard');
+    const shortcuts = page.locator('dialog.assist-mm-shortcuts');
+
+    await page.keyboard.press('Control+o');
+    const openDialog = page.locator('dialog[data-dialog="open"]');
+    await expect(openDialog).toBeVisible();
+
+    await page.keyboard.press('?');
+    await page.keyboard.press('Control+/');
+    await expect(shortcuts).toBeHidden();
+    await expect(openDialog).toBeVisible();
+
+    // And Help is back the moment the dialog is closed. The "?" went into the dialog's search box,
+    // as it should, and Escape in a search box empties it before it closes anything.
+    await page.keyboard.press('Escape');
+    if (await openDialog.isVisible()) {
+      await page.keyboard.press('Escape');
+    }
+    await expect(openDialog).toBeHidden();
+    // From somewhere that is not a text field: a field keeps the "?" for itself, which is right.
+    await page.locator('[role="treeitem"][tabindex="0"]').focus();
+    await page.keyboard.press('?');
+    await expect(shortcuts).toBeVisible();
+    await page.keyboard.press('Escape');
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('Enter with three rows selected says the other two were dropped', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, errors } = await openMapPage(context, extensionId, 'Dropped set');
+    await buildBranches(page, ['First', 'Second', 'Third']);
+
+    await page.locator('[role="treeitem"][tabindex="0"]').focus();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Shift+ArrowDown');
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect.poll(() => selectedText(page)).toEqual(['First', 'Second', 'Third']);
+
+    await page.keyboard.press('Enter');
+
+    await expect(page.locator('#assist-mm-live')).toContainText(
+      'New node. The other 2 nodes are no longer selected. Type to name it.'
+    );
+    await expect(page.getByTestId('outline-row-edit')).toBeFocused();
+    // The new node is the only thing selected, and no count is read over the sentence above.
+    await expect.poll(() => selectedText(page)).toHaveLength(1);
+    await expect(page.locator('#assist-mm-live')).not.toContainText('1 node selected');
+
+    await page.keyboard.press('Escape');
+    expect(errors).toEqual([]);
+    await page.close();
+  });
 });

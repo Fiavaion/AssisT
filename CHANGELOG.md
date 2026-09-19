@@ -16,11 +16,11 @@ For download links and full release notes see the
 
 - Work on several mind map nodes at once. Hold Shift and press the arrow keys to take in the nodes
   either side of the one you are on, Ctrl+Space to add or drop the node you are on, or Ctrl+A for
-  the branch you are in and then the whole map; on the picture, Ctrl+click picks out as many nodes
-  as you like. Then move all of them together with one Tab, one Alt+Up, one drag or one "Move to…",
+  the node you are on and its siblings, and again for the whole outline; on a row or on the picture,
+  Ctrl+click picks out as many nodes as you like. Then move all of them together with one Tab, one Alt+Up, one drag or one "Move to…",
   tick them, colour them, give them a symbol, fold them or delete them in one go — and one Ctrl+Z
   puts any of it back. The Details panel says "Mixed" when the nodes you have picked do not agree,
-  and how many are selected is read out whenever it changes.
+  and how many are selected is read out when you move between one node and several.
 - Search the Flat popup by what you want to do, not by what a feature is called. Typing
   "read to me", "I keep losing my place" or "too bright" narrows the list of supports. Matching
   is on-device and needs no AI or network: it reads each support's name, description, group and

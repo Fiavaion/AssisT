@@ -2341,3 +2341,48 @@ describe('the page keys and the control the keyboard is on', () => {
     expect(mockRegistry.handles.openMap.open).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Help and a dialog that is already open', () => {
+  const openADialog = () => {
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('open', '');
+    document.body.appendChild(dialog);
+    return dialog;
+  };
+
+  it('opens nothing over a dialog that is already up, for either spelling of Help', () => {
+    return loadPage({ search: '?map=m1', map: makeMap() }).then(() => {
+      const dialog = openADialog();
+
+      expect(pressAndRead(document.body, { key: '?' }).defaultPrevented).toBe(false);
+      expect(pressAndRead(document.body, { key: '/', ctrlKey: true }).defaultPrevented).toBe(false);
+      expect(mockRegistry.handles.shortcuts.open).not.toHaveBeenCalled();
+
+      // And it is back the moment the dialog goes.
+      dialog.remove();
+      expect(pressAndRead(document.body, { key: '?' }).defaultPrevented).toBe(true);
+      expect(mockRegistry.handles.shortcuts.open).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('still opens Help in the library, where there is no map to guard', async () => {
+    await loadPage({ search: '' });
+
+    expect(pressAndRead(document.body, { key: '?' }).defaultPrevented).toBe(true);
+    expect(mockRegistry.handles.shortcuts.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('names an unnamed node rather than quoting nothing in the count', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const store = mockRegistry.options('outline').selection;
+    editorHistory().apply('setText', { id: 'ev', text: '' });
+    store.selectAll(['ev', 'counter'], { source: 'outline' });
+    jest.advanceTimersByTime(200);
+    spoken.length = 0;
+
+    store.set('ev', { source: 'outline' });
+    jest.advanceTimersByTime(200);
+
+    expect(spoken).toEqual(["1 node selected: '(untitled)'."]);
+  });
+});

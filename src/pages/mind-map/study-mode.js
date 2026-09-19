@@ -20,6 +20,8 @@ import { SOURCE_TYPES, createCard } from '../../features/flashcards/card-model.j
 import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
+import { nameOf } from './node-edits.js';
+
 import './study-mode.css';
 
 /** Ids must be unique in the page, and the editor could hold more than one of these. */
@@ -324,7 +326,12 @@ export function mountStudyMode(host, options = {}) {
     reveal.focus();
   }
 
-  function begin(items) {
+  /**
+   * @param {Array<Object>} items - the questions to practise.
+   * @param {{from?: string|null}} [options] - `from` names the node the practice starts at, said only
+   *   when the student had more than one node selected and so could not know which it would be.
+   */
+  function begin(items, { from = null } = {}) {
     if (items.length === 0) {
       announce('There is nothing to practise here: no node under this one has children.');
       return;
@@ -336,7 +343,10 @@ export function mountStudyMode(host, options = {}) {
     // The invitation goes while the practice is on, so the tab holds one thing at a time and there
     // is no second Start button under the question a student is answering.
     intro.hidden = true;
-    announce(`Study mode: ${items.length} question${items.length === 1 ? '' : 's'}.`);
+    announce(
+      `Study mode: ${items.length} question${items.length === 1 ? '' : 's'}` +
+        `${from ? `, from '${from}'` : ''}.`
+    );
     showStep();
   }
 
@@ -347,7 +357,11 @@ export function mountStudyMode(host, options = {}) {
       // `nodes.constructor` would answer as a node and be practised as one.
       const chosen = selection.get();
       const from = hasNode(map, chosen) ? chosen : map.rootId;
-      begin(studyQueue(map, from));
+      // Where it starts, when there was more than one node to start from: the practice is about one
+      // branch, and four marked rows on screen do not say which.
+      begin(studyQueue(map, from), {
+        from: selection.ids().length > 1 ? nameOf(map.nodes[from].text) : null,
+      });
     }),
     attachAccessibleHandler(leave, 'Mind map leave study mode', () => exit(true))
   );

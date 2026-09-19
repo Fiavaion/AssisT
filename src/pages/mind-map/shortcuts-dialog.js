@@ -69,7 +69,12 @@ const SHORTCUT_GROUPS = Object.freeze([
         key: 'Ctrl+Up and Ctrl+Down',
         does: 'Move between nodes WITHOUT changing what is selected',
       },
-      { key: 'Ctrl+Space', does: 'Add the node you are on to the selection, or take it out' },
+      {
+        key: 'Ctrl+Space, or Ctrl+click on a row',
+        does:
+          'Add the node you are on to the selection, or take it out. Use the click where ' +
+          'Ctrl+Space belongs to your keyboard layout',
+      },
       {
         key: 'Ctrl+A',
         does: 'Select this node and its siblings; press it again for the whole map',
@@ -106,8 +111,16 @@ const SHORTCUT_GROUPS = Object.freeze([
         does: 'Fold or unfold every selected branch',
       },
       {
-        key: 'Everything in this list, with several selected',
-        does: 'Acts on all of them, in one go, and one Ctrl+Z takes it back',
+        key: 'Tab, Shift+Tab, Alt+Up, Alt+Down, Delete, Space, Left, Right and Alt+M',
+        does:
+          'With several nodes selected, these act on all of them at once, and one Ctrl+Z takes ' +
+          'the lot back',
+      },
+      {
+        key: 'Enter, Shift+Enter and F2',
+        does:
+          'Always the one node you are on. With several selected, the rest are dropped and you ' +
+          'are told so',
       },
     ],
   },

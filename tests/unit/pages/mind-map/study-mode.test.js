@@ -307,3 +307,63 @@ describe('study mode', () => {
     });
   });
 });
+
+/**
+ * Practice with several nodes selected.
+ *
+ * The practice is about one branch, and with four rings on screen nothing else says which of them it
+ * took — so it says where it started.
+ */
+describe('study mode when the student had chosen several nodes', () => {
+  let host;
+  let history;
+  let selection;
+  let announce;
+  let study;
+
+  const enter = () => activate(host.querySelector('[data-action="study"]'));
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory();
+    selection = createSelectionStub(null, { history });
+    announce = jest.fn();
+    study = mountStudyMode(host, {
+      history,
+      selection,
+      announce,
+      saveFlashcard: jest.fn().mockResolvedValue({ saved: true }),
+    });
+  });
+
+  afterEach(() => {
+    study?.destroy();
+    host.remove();
+  });
+
+  it('says how many questions there are and which node they came from', () => {
+    selection.selectAll(['arg', 'src'], { source: 'outline' });
+
+    enter();
+
+    expect(announce).toHaveBeenCalledWith("Study mode: 1 question, from 'Argument'.");
+  });
+
+  it('names an unnamed node rather than quoting nothing', () => {
+    history.apply('setText', { id: 'arg', text: '' });
+    selection.selectAll(['arg', 'src'], { source: 'outline' });
+
+    enter();
+
+    expect(announce).toHaveBeenCalledWith("Study mode: 1 question, from '(untitled)'.");
+  });
+
+  it('says nothing about where it started when one node was selected', () => {
+    selection.set('arg', { source: 'outline' });
+
+    enter();
+
+    expect(announce).toHaveBeenCalledWith('Study mode: 1 question.');
+  });
+});

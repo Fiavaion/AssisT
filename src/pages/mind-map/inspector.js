@@ -23,6 +23,7 @@ import { BRANCH_COLOURS } from '../../features/mindMap/core/palette.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 import {
+  CENTRE_NOT_MOVED,
   CENTRE_STAYS,
   cannotMoveIntoOwnBranchSentence,
   colourSetSentence,
@@ -75,14 +76,36 @@ function citationLabel(citation) {
 /**
  * Wait for the typing to stop, then write once. The arguments are captured per call, so a write
  * that is still pending when the selection moves lands on the node it was typed into.
+ *
+ * `flush` runs the pending write now. A write left to its timer lands two hundred milliseconds into
+ * whatever the student did next — and a step from this panel arriving in the middle of another pane's
+ * rename is what stops that rename being folded into one undo step. `cancel` throws the pending
+ * write away instead, for the two places that are about to write the same field themselves.
  */
 function debounce(ms, run) {
   let timer = 0;
+  let pending = null;
   const wrapped = (...args) => {
     window.clearTimeout(timer);
-    timer = window.setTimeout(() => run(...args), ms);
+    pending = args;
+    timer = window.setTimeout(() => {
+      pending = null;
+      run(...args);
+    }, ms);
   };
-  wrapped.cancel = () => window.clearTimeout(timer);
+  wrapped.cancel = () => {
+    window.clearTimeout(timer);
+    pending = null;
+  };
+  wrapped.flush = () => {
+    if (!pending) {
+      return;
+    }
+    const args = pending;
+    pending = null;
+    window.clearTimeout(timer);
+    run(...args);
+  };
   return wrapped;
 }
 
@@ -519,7 +542,6 @@ export function mountInspector(host, options = {}) {
     }
     // A box that was showing "mixed" is now showing what the student chose, for all of them.
     done.indeterminate = false;
-    done.removeAttribute('aria-checked');
     history.applyBatch(
       ids.map(id => ({ op: 'setDone', args: { id, done: done.checked } })),
       { name: 'setDone' }
@@ -608,7 +630,7 @@ export function mountInspector(host, options = {}) {
       return 'Select a node first.';
     }
     if (known.every(id => id === map.rootId)) {
-      return 'The centre of the map cannot be moved. Move one of its branches instead.';
+      return `${CENTRE_NOT_MOVED} Move one of its branches instead.`;
     }
     return '';
   }
@@ -673,15 +695,23 @@ export function mountInspector(host, options = {}) {
   let linkBuiltFrom = null;
 
   /**
-   * True once the student has reached into the control with a pointer or the keyboard.
+   * Whether a control is open, asked rather than remembered.
    *
-   * Nothing is built before that. A path for every node in the map, on every history change, is
-   * work a write in this panel's own Text field used to wait 184 milliseconds for on a two thousand
-   * node map — and writes land every 200 milliseconds while anybody is typing, here or in the
-   * outline. The Details tab being away is covered by the same flag: a control nobody can see is a
-   * control nobody has focused.
+   * Nothing is built until the student reaches into it. A path for every node in the map, on every
+   * history change, is work a write in this panel's own Text field used to wait 184 milliseconds for
+   * on a two thousand node map — and writes land every 200 milliseconds while anybody is typing, here
+   * or in the outline. The Details tab being away is covered by the same question: a control nobody
+   * can see is a control nobody has focused.
+   *
+   * Asked of the document rather than kept in a flag, because a flag set on the way in was never
+   * cleared on the way out: one Alt+M and the lists were rebuilt on every history change for the rest
+   * of the session, whatever the keyboard was doing (78 ms per change on a two thousand node map,
+   * against 1 ms for a control nobody had touched).
+   *
+   * @param {HTMLElement} control
+   * @returns {boolean}
    */
-  let moveOpen = false;
+  const isOpen = control => control.contains(document.activeElement);
 
   /** The map, node and filter term the pickers were last built from; null when they hold nothing. */
   let moveBuiltFrom = null;
@@ -923,15 +953,11 @@ export function mountInspector(host, options = {}) {
     moveButton.focus();
   }
 
-  /** True once the student has reached into the cross-link form; nothing is built before that. */
-  let linkOpen = false;
-
   const onLinkReach = () => {
     // Cross-links are a one-node field, so the form is away for a set and there is nothing to build.
     if (selection.ids().length > 1) {
       return;
     }
-    linkOpen = true;
     const id = selected();
     if (nodeOf(id)) {
       renderTargets(history.current(), id);
@@ -951,7 +977,8 @@ export function mountInspector(host, options = {}) {
    * arrives before the browser opens its list, so the options are there by the time it does.
    */
   const onMoveReach = () => {
-    moveOpen = true;
+    // Called for `pointerdown` as well as `focusin`, and a press arrives before the focus does, so
+    // this builds the lists itself rather than leaving them to the next render.
     ensureMoveLists();
   };
   moveGroup.addEventListener('focusin', onMoveReach);
@@ -962,7 +989,6 @@ export function mountInspector(host, options = {}) {
   });
 
   const onMoveFilter = () => {
-    moveOpen = true;
     ensureMoveLists(true);
     sayMoveMatches();
   };
@@ -1057,6 +1083,24 @@ export function mountInspector(host, options = {}) {
       announce('Citation link cleared');
     })
   );
+
+  /**
+   * Write everything that is waiting on a timer, now.
+   *
+   * On the way out of a field, and before anything is done about a selection that has moved: a write
+   * that arrives later lands in the middle of whatever the student has started next. The arguments
+   * were captured when the student typed, so each write still goes to the node it was typed into.
+   */
+  function flushWrites() {
+    writeText.flush();
+    writeNotes.flush();
+    writeSymbol.flush();
+    writeSource.flush();
+  }
+
+  const onFocusOut = () => flushWrites();
+  form.addEventListener('focusout', onFocusOut);
+  cleanups.push(() => form.removeEventListener('focusout', onFocusOut));
 
   // Nothing here is submitted anywhere; writes are live. Enter in a field must not reload the page.
   const onSubmit = event => event.preventDefault();
@@ -1223,7 +1267,6 @@ export function mountInspector(host, options = {}) {
       setValue(sourceQuote, '', true);
       done.checked = false;
       done.indeterminate = false;
-      done.removeAttribute('aria-checked');
       doneWhy.textContent = '';
       colourWhy.textContent = '';
       symbolWhy.textContent = '';
@@ -1251,14 +1294,11 @@ export function mountInspector(host, options = {}) {
     if (document.activeElement !== done) {
       done.checked = sharedDone === MIXED ? false : sharedDone;
     }
+    // `indeterminate` and nothing else: the native state already reads as "mixed" in the
+    // accessibility tree, and ARIA in HTML says not to put aria-checked on a native checkbox. The
+    // sentence beside it is what a sighted student reads, since the third state is easy to miss.
     done.indeterminate = sharedDone === MIXED;
-    if (sharedDone === MIXED) {
-      done.setAttribute('aria-checked', 'mixed');
-      doneWhy.textContent = 'Mixed: some of these nodes are done.';
-    } else {
-      done.removeAttribute('aria-checked');
-      doneWhy.textContent = '';
-    }
+    doneWhy.textContent = sharedDone === MIXED ? 'Mixed: some of these nodes are done.' : '';
 
     const sharedColour = shared(nodes, one =>
       one.colour === null || one.colour === undefined ? '' : String(one.colour)
@@ -1285,14 +1325,14 @@ export function mountInspector(host, options = {}) {
     if (!many && (force || !linkList.contains(document.activeElement))) {
       renderLinks(map, id);
     }
-    if (!many && linkOpen) {
+    if (!many && isOpen(linkForm)) {
       renderTargets(map, id);
     }
 
     // Only while the student is in it. The chosen parent, the filter text and the focus all survive
     // the rebuild: the elements are kept and their values restated, so a map that changed under an
     // open control shows the change without taking the student's place in it away.
-    if (moveOpen) {
+    if (isOpen(moveGroup)) {
       ensureMoveLists();
     }
   }
@@ -1307,11 +1347,9 @@ export function mountInspector(host, options = {}) {
   function resetMove() {
     moveFilter.value = '';
     moveStale = null;
-    linkOpen = false;
     linkBuiltFrom = null;
     linkTarget.replaceChildren(placeOption('', LINK_PLACEHOLDER));
     showMovePlaceholder();
-    moveOpen = moveGroup.contains(document.activeElement);
   }
 
   showMovePlaceholder();
@@ -1319,6 +1357,7 @@ export function mountInspector(host, options = {}) {
 
   const unsubscribeHistory = history.subscribe(() => render());
   const unsubscribeSelection = selection.subscribe(() => {
+    flushWrites();
     resetMove();
     render();
   });
@@ -1334,9 +1373,9 @@ export function mountInspector(host, options = {}) {
      *   and saying it here as well would say it twice.
      */
     focusMoveTo() {
-      moveOpen = true;
-      ensureMoveLists();
+      // Focused first, so the control is open by the time anything asks.
       moveFilter.focus();
+      ensureMoveLists();
       moveFilter.select();
       return moveReason(history.current(), selection.ids());
     },

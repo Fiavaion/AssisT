@@ -371,7 +371,7 @@ export function moveNode(map, { id, newParentId, index } = {}) {
  * ids first, and the block is spliced into the destination as it stands after that.
  *
  * The index is therefore counted in the destination's children WITHOUT the moving nodes, which is
- * the same convention `siblingIndex` in node-edits.js uses for one node.
+ * the same convention `siblingIndexForBlock` in node-edits.js counts a named place in.
  *
  * @param {Object} map
  * @param {{ids: string[], newParentId: string, index?: number}} args - `ids` in the order they

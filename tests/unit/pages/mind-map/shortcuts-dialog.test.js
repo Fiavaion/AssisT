@@ -124,7 +124,7 @@ it('writes down the keys that choose more than one node, and what the canvas doe
     expect.arrayContaining([
       'Shift+Up and Shift+Down',
       'Ctrl+Up and Ctrl+Down',
-      'Ctrl+Space',
+      'Ctrl+Space, or Ctrl+click on a row',
       'Ctrl+A',
       'Shift+Home and Shift+End',
       'Ctrl+click on the canvas'
@@ -135,4 +135,20 @@ it('writes down the keys that choose more than one node, and what the canvas doe
   expect(element().textContent).toContain(
     'Shift+click does the same, because "everything in between" only means something in the outline'
   );
+  // There is a second way to toggle a row, because Ctrl+Space is the input-method switch on many
+  // systems and a student whose keyboard eats it must still be able to build a set.
+  expect(element().textContent).toContain(
+    'Use the click where Ctrl+Space belongs to your keyboard layout'
+  );
+
+  // The keys that act on the whole set are listed as themselves, rather than as "everything above":
+  // Enter, Shift+Enter and F2 are in the same group and act on one node.
+  const acts = [...element().querySelectorAll('dd')].map(entry => entry.textContent);
+  expect(acts).toContain(
+    'With several nodes selected, these act on all of them at once, and one Ctrl+Z takes the lot back'
+  );
+  expect(acts).toContain(
+    'Always the one node you are on. With several selected, the rest are dropped and you are told so'
+  );
+  expect(element().textContent).not.toContain('Everything in this list');
 });

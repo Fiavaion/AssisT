@@ -23,6 +23,8 @@
 import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
+import { nameOf } from './node-edits.js';
+
 import './read-aloud.css';
 
 /** How long to wait for an engine that has not published its voices yet. */
@@ -170,6 +172,14 @@ export function mountReadAloud(host, options = {}) {
 
   let plan = [];
   let at = 0;
+
+  /**
+   * The set the student had when a reading of more than one node began, to be given back at the end.
+   *
+   * Null while nothing is borrowed, and for a reading that began on one node — there is nothing to
+   * put back then, and the node the reading finished on is a reasonable place to be left.
+   */
+  let borrowed = null;
   let voice = null;
   let speech = { ...DEFAULTS };
 
@@ -205,8 +215,34 @@ export function mountReadAloud(host, options = {}) {
     at = 0;
     synth.cancel();
     setState('idle');
+    giveTheSetBack();
     if (message) {
       announce(message);
+    }
+  }
+
+  /**
+   * Put back the set the reading borrowed, as far as the map still holds it.
+   *
+   * Two changes rather than one, because the primary is where the student was and `selectAll` keeps
+   * the primary it is handed only when that node is in the list. Both are `said`: the student asked
+   * for a reading, not for a count.
+   */
+  function giveTheSetBack() {
+    const taken = borrowed;
+    borrowed = null;
+    if (!taken) {
+      return;
+    }
+    const map = history.current();
+    const alive = taken.ids.filter(id => hasNode(map, id));
+    if (alive.length === 0) {
+      return;
+    }
+    const primary = hasNode(map, taken.primary) ? taken.primary : alive[0];
+    selection.set(primary, { source: 'program', said: true });
+    if (alive.length > 1) {
+      selection.selectAll(alive, { source: 'program', said: true });
     }
   }
 
@@ -219,7 +255,8 @@ export function mountReadAloud(host, options = {}) {
     }
     const step = plan[at];
     at += 1;
-    selection.set(step.id, { source: 'program' });
+    // `said`: the count sentence over every spoken node would bury the reading itself.
+    selection.set(step.id, { source: 'program', said: true });
 
     const utterance = new Utterance(step.text);
     utterance.voice = voice;
@@ -250,11 +287,20 @@ export function mountReadAloud(host, options = {}) {
       announce('There is nothing to read here.');
       return;
     }
+    // The reading walks the selection from node to node so the panes can follow it, which is a view
+    // of the map rather than a change to it — so what the student had chosen is put back at the end.
+    const had = selection.ids();
+    borrowed = had.length > 1 ? { ids: had, primary: chosen } : null;
     // No cancel here: nothing can be speaking while the state is idle, and stopping already
     // cancels. A cancel on the way in would only mask a bug in that pairing.
     run += 1;
     setState('speaking');
-    announce(`Reading ${plan.length} node${plan.length === 1 ? '' : 's'} aloud.`);
+    // Where it starts, when there was more than one node to start from: four rings on screen and no
+    // word about which of them is being read is a question the student cannot answer.
+    announce(
+      `Reading ${plan.length} node${plan.length === 1 ? '' : 's'} aloud` +
+        `${borrowed ? `, from '${nameOf(map.nodes[from].text)}'` : ''}.`
+    );
     speakNext(run);
   }
 

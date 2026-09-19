@@ -6,11 +6,16 @@
  * pointer, and every structural change says out loud what it did.
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { createMap, createNode } from '../../../../src/features/mindMap/core/map-model.js';
 import { addChild } from '../../../../src/features/mindMap/core/map-ops.js';
 import { createHistory } from '../../../../src/features/mindMap/core/history.js';
 import { createSelection } from '../../../../src/pages/mind-map/selection.js';
 import { mountOutlinePane } from '../../../../src/pages/mind-map/outline-pane.js';
+
+const PAGE = path.join(__dirname, '../../../../src/pages/mind-map');
 
 /**
  * Root "Essay"
@@ -1719,5 +1724,379 @@ describe('more than one node at a time', () => {
       ]);
     }
     expect(tabStops()).toHaveLength(1);
+  });
+});
+
+/**
+ * No name is ever taken off a node — on the map OR anywhere on the undo stack.
+ *
+ * The rule used to be kept by folding a whole rename into one step on the way out of the editor,
+ * which the history refuses the moment another pane has written in between. A debounced note from the
+ * Details panel landing mid-rename was enough: the emptied name then sat on the stack one Ctrl+Z from
+ * the student. So the rule is kept at the source instead — an emptied field is never written — and
+ * these walk every entry on the stack rather than only the map on screen.
+ */
+describe('the whole undo stack, not just the map on screen', () => {
+  /**
+   * Every map the stack holds, oldest first, leaving the student where they were.
+   *
+   * @returns {Object[]}
+   */
+  function everyStateOnTheStack() {
+    while (history.canRedo()) {
+      history.redo();
+    }
+    const states = [history.current()];
+    let stepsBack = 0;
+    while (history.canUndo()) {
+      history.undo();
+      states.push(history.current());
+      stepsBack += 1;
+    }
+    for (let at = 0; at < stepsBack; at += 1) {
+      history.redo();
+    }
+    return states.reverse();
+  }
+
+  /**
+   * Where a node lost the name it had.
+   *
+   * The invariant in full, and it needs no exception for the node being edited: a node may be blank in
+   * an entry only if it was blank in the entry before, or was not there at all. A node is born
+   * nameless — Enter makes it before the student names it — and it may stay nameless while nothing
+   * but that edit is happening. What may never happen is a node that HAD a name holding none.
+   *
+   * @param {Object[]} states - every map on the stack, oldest first.
+   * @returns {string[]} one line per fault; empty when the stack is sound.
+   */
+  function namesLost(states) {
+    const faults = [];
+    states.forEach((after, at) => {
+      if (at === 0) {
+        return;
+      }
+      const before = states[at - 1];
+      for (const node of Object.values(after.nodes)) {
+        const was = before.nodes[node.id];
+        if (node.text.trim() === '' && was && was.text.trim() !== '') {
+          faults.push(`'${was.text}' (${node.id}) lost its name at step ${at} of ${states.length}`);
+        }
+      }
+    });
+    return faults;
+  }
+
+  it('holds no emptied name when another pane writes in the middle of a rename', () => {
+    mount();
+    focusRow('intro');
+    press('F2');
+    type('');
+
+    // What the Details panel does 200 ms after the student left it: a debounced write, landing here.
+    history.apply('setNotes', { id: 'conc', notes: 'From the panel' });
+
+    type('Introduction, reworded');
+    press('Enter', { ctrlKey: true });
+
+    expect(namesLost(everyStateOnTheStack())).toEqual([]);
+    // And the step the student lands on is the name they started with, never an empty box.
+    history.undo();
+    expect(history.current().nodes.intro.text).toBe('Introduction');
+  });
+
+  it('holds no emptied name when the rename is abandoned after a foreign step', () => {
+    mount();
+    focusRow('intro');
+    press('F2');
+    type('');
+    history.apply('setNotes', { id: 'conc', notes: 'From the panel' });
+    press('Escape');
+
+    expect(history.current().nodes.intro.text).toBe('Introduction');
+    expect(namesLost(everyStateOnTheStack())).toEqual([]);
+  });
+
+  it('holds no emptied name when a foreign step lands between two keystrokes', () => {
+    mount();
+    focusRow('intro');
+    press('F2');
+    type('Intro');
+    history.apply('setNotes', { id: 'conc', notes: 'From the panel' });
+    type('');
+    type('Introduction at last');
+    editor().dispatchEvent(new FocusEvent('blur'));
+
+    expect(namesLost(everyStateOnTheStack())).toEqual([]);
+  });
+
+  for (const seed of [11, 12, 13]) {
+    it(`holds through 200 keys with foreign steps landing in them (run ${seed})`, () => {
+      mount();
+      item('intro').focus();
+      let state = seed;
+      const next = () => {
+        state = (state * 1664525 + 1013904223) % 4294967296;
+        return state / 4294967296;
+      };
+      const keys = [
+        () => press('Enter'),
+        () => press('Enter', { shiftKey: true }),
+        () => press('Enter', { ctrlKey: true }),
+        () => press('F2'),
+        () => press('Escape'),
+        () => press('x'),
+        () => press('Tab'),
+        () => press('Delete'),
+        () => press('ArrowDown'),
+        () => press('ArrowUp'),
+        () => press('ArrowDown', { shiftKey: true }),
+        () => editor() && type(''),
+        () => editor() && type('   '),
+        () => editor() && type('Named'),
+        () => editor() && editor().dispatchEvent(new FocusEvent('blur')),
+      ];
+
+      /** Another pane writing, which is what refuses the fold and left the blank behind. */
+      const foreign = () => {
+        const ids = Object.keys(history.current().nodes);
+        const id = ids[Math.floor(next() * ids.length)];
+        history.apply('setNotes', { id, notes: `note ${state}` });
+      };
+
+      const played = [];
+      for (let at = 0; at < 200; at += 1) {
+        if (!host.querySelector('[role="tree"]').contains(document.activeElement)) {
+          host.querySelector('[role="treeitem"][tabindex="0"]').focus();
+        }
+        const move = Math.floor(next() * keys.length);
+        played.push(move);
+        keys[move]();
+        // Roughly one key in five is followed by somebody else's step.
+        if (next() < 0.2) {
+          played.push('f');
+          foreign();
+        }
+      }
+      if (editor()) {
+        editor().dispatchEvent(new FocusEvent('blur'));
+      }
+
+      const trail = played.join(',');
+      expect({ trail, lost: namesLost(everyStateOnTheStack()) }).toEqual({ trail, lost: [] });
+      // And nothing nameless is left on the map itself, which is the promise a student sees.
+      expect({ trail, nameless: nameless() }).toEqual({ trail, nameless: [] });
+    });
+  }
+});
+
+describe('making and renaming a node while a set is selected', () => {
+  /** Every selection change the pane made, with the meta it carried. */
+  const watch = () => {
+    const heard = [];
+    selection.subscribe((id, meta) => heard.push({ id, said: meta.said }));
+    return heard;
+  };
+
+  it('adds beside the node the student is on, and says what it dropped', () => {
+    mount();
+    focusRow('intro');
+    press('ArrowDown', { shiftKey: true });
+    press('ArrowDown', { shiftKey: true });
+    expect(selection.ids()).toEqual(['intro', 'arg', 'point']);
+    const heard = watch();
+
+    press('Enter');
+
+    expect(announce).toHaveBeenLastCalledWith(
+      'New node. The other 2 nodes are no longer selected. Type to name it.'
+    );
+    // `said`, because the new node has no name for the count sentence to quote.
+    expect(heard).toEqual([{ id: 'new-1', said: true }]);
+  });
+
+  it('says it in the singular for one other node', () => {
+    mount();
+    focusRow('intro');
+    press('ArrowDown', { shiftKey: true });
+
+    press('Enter', { shiftKey: true });
+
+    expect(announce).toHaveBeenLastCalledWith(
+      "New node inside 'Argument one'. The other node is no longer selected. Type to name it."
+    );
+  });
+
+  it('says nothing of the kind when one node was selected', () => {
+    mount();
+    focusRow('intro');
+
+    press('Enter');
+
+    expect(announce).toHaveBeenLastCalledWith('New node. Type to name it.');
+  });
+
+  it('names an unnamed parent rather than quoting nothing', () => {
+    mount();
+    history.apply('setText', { id: 'arg', text: '' });
+    focusRow('arg');
+
+    press('Enter', { shiftKey: true });
+
+    expect(announce).toHaveBeenLastCalledWith("New node inside '(untitled)'. Type to name it.");
+  });
+
+  it('drops the set when the editor opens on one node, and lets the count say so', () => {
+    mount();
+    focusRow('intro');
+    press('ArrowDown', { shiftKey: true });
+    const heard = watch();
+
+    press('F2');
+
+    expect(selection.ids()).toEqual(['arg']);
+    // Not `said`: "1 node selected: 'Argument one'." is exactly the news, and the rename has no
+    // sentence of its own.
+    expect(heard).toEqual([{ id: 'arg', said: false }]);
+  });
+});
+
+describe('the row the rest of the page works from', () => {
+  const primaryRows = () =>
+    [...host.querySelectorAll('.assist-mm-item--primary')].map(row => row.dataset.id);
+
+  it('is marked among several selected rows, and only then', () => {
+    mount();
+    focusRow('intro');
+    expect(primaryRows()).toEqual([]);
+
+    press('ArrowDown', { shiftKey: true });
+
+    expect(primaryRows()).toEqual([selection.get()]);
+    expect(primaryRows()).toEqual(['arg']);
+
+    press('Escape');
+    expect(primaryRows()).toEqual([]);
+  });
+
+  it('follows the primary as the set is built, across a rebuild', () => {
+    mount();
+    focusRow('intro');
+    press('ArrowDown', { shiftKey: true });
+    press('ArrowDown', { shiftKey: true });
+    expect(primaryRows()).toEqual(['point']);
+
+    // A rebuild from somebody else's change keeps the mark where the store says it is.
+    history.apply('setNotes', { id: 'conc', notes: 'x' });
+    expect(primaryRows()).toEqual(['point']);
+  });
+
+  it('is told apart by more than a colour, in the stylesheet', () => {
+    const css = fs.readFileSync(path.join(PAGE, 'mindmap.css'), 'utf8');
+    const rule = css.slice(css.indexOf('.assist-mm-item--primary'));
+    // A heavier leading rule, not a different colour (SC 1.4.1), and an outline under forced colours.
+    expect(rule).toMatch(/box-shadow:\s*inset 7px/);
+    expect(css).toMatch(/forced-colors: active[\s\S]*\.assist-mm-item--primary[\s\S]*outline:/);
+  });
+});
+
+/**
+ * A row is the same element before and after a change that did not touch its node.
+ *
+ * This is the structural half of a defect jsdom cannot show. In a real browser, focus moving to a row
+ * is a two-step affair: the browser leaves the old element, the page's `focusout` handlers run, and
+ * only then does focus arrive. A write flushed by one of those handlers used to rebuild the whole
+ * tree, so focus arrived at a row that had been thrown away and fell to `<body>` — the top of the
+ * page, with the student's place lost. jsdom's `focus()` is synchronous and models no in-transit
+ * state, so what is asserted here is the property that makes the browser case impossible: the element
+ * is never replaced. The real proof is the Playwright case "a rename with another panel writing
+ * mid-way leaves no blank one undo away", which moves focus with the keyboard — a click hides this
+ * bug entirely, because the row's own press handler puts focus back afterwards.
+ */
+describe('a row keeps its identity across a change that left its node alone', () => {
+  const held = ids => ids.map(id => item(id));
+
+  it('keeps every row when another node gains a note', () => {
+    mount();
+    const before = held(rows());
+
+    history.apply('setNotes', { id: 'conc', notes: 'From the Details panel' });
+
+    expect(held(rows())).toEqual(before);
+  });
+
+  it('keeps the row whose own note changed', () => {
+    mount();
+    focusRow('intro');
+    const before = item('intro');
+
+    history.apply('setNotes', { id: 'intro', notes: 'A note of its own' });
+
+    expect(item('intro')).toBe(before);
+    expect(document.activeElement).toBe(before);
+  });
+
+  it('keeps the row the keyboard is about to reach', () => {
+    mount();
+    // Nothing in the tree has focus yet — the student is on their way to this row.
+    const target = item('point');
+
+    history.apply('setColour', { id: 'conc', colour: 2 });
+    history.apply('setNotes', { id: 'arg', notes: 'x' });
+    history.apply('setText', { id: 'evidence', text: 'Evidence, reworded' });
+
+    expect(item('point')).toBe(target);
+    // And it is still the row it was, so focus arriving at it lands somewhere real.
+    target.focus();
+    expect(document.activeElement).toBe(item('point'));
+  });
+
+  it('keeps every row when a node is added somewhere else', () => {
+    mount();
+    const before = held(rows());
+
+    history.apply('addChild', { parentId: 'conc', node: { id: 'extra', text: 'Extra' } });
+
+    // The rows that were there are the same elements; the new one is new.
+    expect(held(rows().filter(id => id !== 'extra'))).toEqual(before);
+  });
+
+  it('keeps the rows that did not move when one of them did', () => {
+    mount();
+    const untouched = held(['root', 'intro', 'conc']);
+
+    history.apply('moveUp', { id: 'evidence' });
+
+    expect(held(['root', 'intro', 'conc'])).toEqual(untouched);
+  });
+
+  it('moves no row at all when no node moved', () => {
+    mount();
+    // Not only the same elements: not touched. Re-inserting an element where it already is takes it
+    // out of the document for an instant, and in a browser that is enough to drop the keyboard — the
+    // one thing jsdom cannot show, so what is asserted is that it does not happen.
+    const moved = jest.spyOn(window.Element.prototype, 'insertBefore');
+
+    history.apply('setNotes', { id: 'conc', notes: 'From the Details panel' });
+    history.apply('setColour', { id: 'arg', colour: 3 });
+    history.apply('setDone', { id: 'intro', done: true });
+
+    const rowMoves = moved.mock.calls.filter(
+      ([element]) => element.getAttribute?.('role') === 'treeitem'
+    );
+    expect(rowMoves).toEqual([]);
+    moved.mockRestore();
+  });
+
+  it('builds a fresh row for a node that went behind a fold and came back', () => {
+    mount();
+    const before = item('point');
+
+    history.apply('toggleCollapsed', { id: 'arg' });
+    expect(item('point')).toBeNull();
+    history.apply('toggleCollapsed', { id: 'arg' });
+
+    expect(item('point')).not.toBe(before);
+    expect(item('point').dataset.id).toBe('point');
   });
 });

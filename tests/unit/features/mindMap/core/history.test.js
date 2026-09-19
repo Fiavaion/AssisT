@@ -328,16 +328,34 @@ describe('createHistory', () => {
       expect(history.undo().nodes.n3.text).toBe('Edit 3');
     });
 
-    it('refuses a mark that coalesced typing has since written over', () => {
+    it('keeps a mark out of the way of coalescing, so the state it names stays put', () => {
       const time = clock();
       const history = createHistory(sampleMap(), { now: time.now });
       history.apply('setText', { id: 'n3', text: 'O' });
       const mark = history.mark();
       time.advance(100);
+      // Typing this soon would ordinarily merge into the entry above — which is the entry the mark
+      // names, and merging into it would move the state the mark means out from under it. So it does
+      // not merge, and the mark still names the state before the keystroke.
       history.apply('setText', { id: 'n3', text: 'On' });
 
-      expect(history.rewindTo(mark)).toBe(false);
-      expect(history.current().nodes.n3.text).toBe('On');
+      expect(history.rewindTo(mark)).toBe(true);
+      expect(history.current().nodes.n3.text).toBe('O');
+    });
+
+    it('still merges the keystrokes that follow, so the edit is one step', () => {
+      const time = clock();
+      const history = createHistory(sampleMap(), { now: time.now });
+      const mark = history.mark();
+      history.apply('setText', { id: 'n3', text: 'O' }, { mark });
+      time.advance(100);
+      history.apply('setText', { id: 'n3', text: 'On' }, { mark });
+      time.advance(100);
+      history.apply('setText', { id: 'n3', text: 'One' }, { mark });
+
+      expect(history.squashSince(mark, { name: 'setText' })).toBe(true);
+      history.undo();
+      expect(history.current().nodes.n3.text).toBe('Alpha one');
     });
 
     it('refuses a mark that is ahead of where the student now stands', () => {

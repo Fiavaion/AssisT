@@ -28,6 +28,38 @@ const childWord = count => (count === 1 ? '1 child' : `${count} children`);
 /** What a set that held the centre is told about it: the centre is never deleted and never moves. */
 export const CENTRE_STAYS = 'The centre stays where it is.';
 
+/** What every delete says when the centre is the whole of what was asked for. */
+export const CENTRE_NOT_DELETED = 'The centre of the map cannot be deleted.';
+
+/** What every move says when the centre is the whole of what was asked for. */
+export const CENTRE_NOT_MOVED = 'The centre of the map cannot be moved.';
+
+/**
+ * A node as a sentence can name it.
+ *
+ * A node has no name between being made and being named, and quoting that as `''` says nothing to
+ * anybody: the live region reads "1 node selected: ." and a screen reader reads a pair of quotes.
+ * Every sentence that names a node goes through here.
+ *
+ * @param {string} text - the node's text.
+ * @returns {string}
+ */
+export const nameOf = text =>
+  typeof text === 'string' && text.trim() !== '' ? text : '(untitled)';
+
+/**
+ * What an act on one node says about the set it just dropped.
+ *
+ * Adding a node and renaming one are about the node the student is standing on, so they leave the
+ * rest of a selection behind. Said, because a set going quiet is the kind of change a student who
+ * cannot see four marked rows has no other way to notice.
+ *
+ * @param {number} count - how many OTHER nodes were selected.
+ * @returns {string}
+ */
+export const droppedSetSentence = count =>
+  `The other ${count === 1 ? 'node is' : `${count} nodes are`} no longer selected.`;
+
 /**
  * What every editor says when an emptied name is put back.
  *
@@ -79,31 +111,12 @@ export function discardCreatedNode(history, { id, mark }) {
 }
 
 /**
- * Where a node lands when it is put beside a named sibling.
+ * Where a block of nodes lands when it is put beside a named sibling.
  *
- * Counted in the list the node is moving *into*, which is the list without the node itself: a node
- * already among those siblings is lifted out before it is put back, and `moveNode` does the same
- * arithmetic on the same list. One function, so the canvas's drop zones and the inspector's
- * "before / after" choice cannot drift a place apart.
- *
- * @param {Object} map
- * @param {Object} args
- * @param {string} args.id - the node being moved.
- * @param {string} args.parentId - the parent it is moving into.
- * @param {string} args.siblingId - a child of that parent to sit beside.
- * @param {boolean} args.after - true for the place after the sibling, false for the place before it.
- * @returns {number} the index to hand `moveNode`.
- */
-export function siblingIndex(map, { id, parentId, siblingId, after }) {
-  return siblingIndexForBlock(map, { ids: [id], parentId, siblingId, after });
-}
-
-/**
- * Where a whole block lands when it is put beside a named sibling.
- *
- * The same arithmetic `siblingIndex` does, counted in the list without ANY of the moving nodes —
- * which is the list `moveNodes` splices into. One function, so a drag of five nodes and "Move to…"
- * with five nodes cannot land a place apart.
+ * Counted in the list the block is moving *into*, which is the list without ANY of the moving nodes:
+ * a node already among those siblings is lifted out before it is put back, and `moveNodes` splices
+ * into that same list. One function, so the canvas's drop zones and the inspector's
+ * "before / after" choice cannot drift a place apart, whether one node is moving or five.
  *
  * @param {Object} map
  * @param {Object} args
@@ -256,11 +269,12 @@ function runSteps(map, act, run) {
 /**
  * Every run of an act taken together: the steps for one undo entry, and what to say about them.
  *
- * The runs are walked in the order that keeps them from treading on each other. Indent and Up put
- * each run somewhere at or before where it was, so the earlier runs are done first and the places
- * the later ones were counted against have not moved. Outdent and Down put each run after where it
- * was, so they are done in reverse: the last run is placed first, and the earlier ones then land in
- * front of it rather than behind it.
+ * Outdent alone is walked in reverse. Two runs out of the same parent are both aimed at the place
+ * just after that parent, so doing the first one first would put the second one in front of it;
+ * placing the last run first leaves the earlier ones landing ahead of it, in the order the student
+ * reads them. Every other act places each run among its own siblings, at or beside where it already
+ * was, and runs are separated by at least one node that is not moving — so no run can shift the
+ * place another was counted against, and the order they are walked in makes no difference.
  *
  * The centre is never in the result. It cannot be moved, and it is not counted as a node that
  * stayed either — the caller says the centre stays in its own words.
@@ -280,7 +294,7 @@ export function blockMoveSteps(map, { ids, act }) {
     ids.filter(id => id !== map.rootId)
   );
   const runs = runsOf(map, ordered);
-  const order = act === 'outdent' || act === 'down' ? [...runs].reverse() : runs;
+  const order = act === 'outdent' ? [...runs].reverse() : runs;
 
   const steps = [];
   let moved = 0;
@@ -311,7 +325,7 @@ export function blockMoveSteps(map, { ids, act }) {
  * @returns {string}
  */
 export function movedSentence({ text, where, targetText, expanded = null }) {
-  return movedPhrase(`'${text}'`, { where, targetText, expanded });
+  return movedPhrase(`'${nameOf(text)}'`, { where, targetText, expanded });
 }
 
 /**
@@ -334,7 +348,7 @@ const movedPhrase = (subject, { where, targetText, expanded }) => {
     : expanded === targetText
       ? ' and expanded it'
       : ` and expanded '${expanded}'`;
-  return `Moved ${subject} ${where} '${targetText}'${opened}.`;
+  return `Moved ${subject} ${where} '${nameOf(targetText)}'${opened}.`;
 };
 
 /** What each act is called once it has happened, and why a run could not make it. */
@@ -402,7 +416,7 @@ export function reorderedSetSentence({ act, moved, stayed, hadCentre = false }) 
  * @returns {string}
  */
 export function deletedNodesSentence({ count, buried, hadCentre, text = null }) {
-  const subject = count === 1 && text !== null ? `'${text}'` : nodeWord(count);
+  const subject = count === 1 && text !== null ? `'${nameOf(text)}'` : nodeWord(count);
   const withChildren = buried > 0 ? ` and ${childWord(buried)}` : '';
   const centre = hadCentre ? ` ${CENTRE_STAYS}` : '';
   return `Deleted ${subject}${withChildren}.${centre} Press Ctrl+Z to undo`;

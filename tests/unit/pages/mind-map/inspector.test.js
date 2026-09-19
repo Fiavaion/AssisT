@@ -520,9 +520,15 @@ describe('inspector', () => {
     /**
      * Reach into the control the way a student does, with the keyboard or with a pointer. Nothing is
      * built before this: a map of two thousand nodes cannot afford a list per keystroke.
+     *
+     * The keyboard really goes in, rather than a `focusin` being posted at the control: whether the
+     * control is open is asked of the document on every render, because a flag set here and never
+     * cleared meant one Alt+M rebuilt the lists for the rest of the session.
      */
-    const open = () =>
-      group().dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }));
+    const open = () => filter().focus();
+
+    /** And back out again, which is what leaving the panel amounts to. */
+    const leave = () => filter().blur();
 
     it('lists every node except the selected one and its own subtree', () => {
       selection.set('arg', { source: 'outline' });
@@ -788,6 +794,19 @@ describe('inspector', () => {
         expect(optionValues(parent())).toEqual(['', ROOT_ID, 'arg', 'counter', 'src']);
       });
 
+      it('does no work per node once the student has left the control again', () => {
+        selection.set('ev', { source: 'outline' });
+        open();
+        expect(optionValues(parent()).length).toBeGreaterThan(1);
+
+        leave();
+        const walked = jest.spyOn(mapOps, 'walk');
+        history.apply('setText', { id: 'src', text: 'Reading list' });
+
+        expect(walked).not.toHaveBeenCalled();
+        walked.mockRestore();
+      });
+
       it('rebuilds them once, not once per node, when the map changes under an open control', () => {
         selection.set('ev', { source: 'outline' });
         open();
@@ -885,11 +904,27 @@ describe('inspector', () => {
       });
     });
 
-    it('forgets the filter and the pickers when the selection moves', () => {
+    it('forgets the filter and the chosen parent when the selection moves', () => {
       selection.set('ev', { source: 'outline' });
       open();
       typeInto(filter(), 'sour');
       expect(optionValues(parent())).toEqual(['', 'src']);
+
+      selection.set('counter', { source: 'outline' });
+
+      // The term and the choice are the student's answer about the node they were on, and one press
+      // of Move would send the next node somewhere they never chose. The list itself is rebuilt for
+      // the node now selected, because the keyboard is still standing in the control.
+      expect(filter().value).toBe('');
+      expect(parent().value).toBe('arg');
+      expect(optionValues(parent())).toEqual(['', ROOT_ID, 'arg', 'ev', 'src']);
+    });
+
+    it('forgets the pickers altogether when the student has left the control', () => {
+      selection.set('ev', { source: 'outline' });
+      open();
+      typeInto(filter(), 'sour');
+      leave();
 
       selection.set('counter', { source: 'outline' });
 
@@ -1137,8 +1172,10 @@ describe('inspector with several nodes selected', () => {
     selectBoth();
 
     const done = control('.mm-inspector__check input');
+    // `indeterminate` and nothing else: ARIA in HTML says not to put aria-checked on a native
+    // checkbox, and the native third state already reads as "mixed".
     expect(done.indeterminate).toBe(true);
-    expect(done.getAttribute('aria-checked')).toBe('mixed');
+    expect(done.hasAttribute('aria-checked')).toBe(false);
     expect(describedText(done)).toContain('Mixed: some of these nodes are done.');
   });
 
@@ -1245,5 +1282,88 @@ describe('inspector with several nodes selected', () => {
 
     expect(walked).not.toHaveBeenCalled();
     walked.mockRestore();
+  });
+});
+
+/**
+ * A write that is waiting on a timer lands before anything else happens.
+ *
+ * The debounce exists so that typing costs one undo step rather than one per keystroke, and the
+ * arguments are captured per call so a late write still goes to the node it was typed into. What it
+ * must not do is arrive 200 ms into whatever the student did next: a step from this panel landing in
+ * the middle of another pane's rename is what stops that rename being folded into one step, and used
+ * to leave an emptied name on the undo stack.
+ */
+describe('a write still on its timer', () => {
+  let host;
+  let history;
+  let selection;
+  let inspector;
+
+  const field = labelText =>
+    [...host.querySelectorAll('label')]
+      .filter(label => label.textContent === labelText)
+      .map(label => host.querySelector(`#${label.htmlFor}`))[0];
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    history = makeHistory();
+    selection = createSelectionStub(null, { history });
+    CitationStorageRPC.getAll.mockResolvedValue([]);
+    inspector = mountInspector(host, { history, selection, announce: () => {} });
+    selection.set('ev', { source: 'outline' });
+  });
+
+  afterEach(() => {
+    inspector.destroy();
+    host.remove();
+    jest.useRealTimers();
+  });
+
+  it('lands on the node it was typed into, the moment the selection moves', () => {
+    typeInto(field('Notes'), 'Evidence from chapter two');
+
+    selection.set('counter', { source: 'outline' });
+
+    // Written already, on the FIRST node, with no timer left to fire into whatever comes next.
+    expect(history.current().nodes.ev.notes).toBe('Evidence from chapter two');
+    expect(history.current().nodes.counter.notes).toBe('');
+    const after = history.current();
+    jest.advanceTimersByTime(250);
+    expect(history.current()).toBe(after);
+  });
+
+  it('lands the moment the keyboard leaves the field', () => {
+    const notes = field('Notes');
+    notes.focus();
+    typeInto(notes, 'Half a sentence');
+
+    notes.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
+
+    expect(history.current().nodes.ev.notes).toBe('Half a sentence');
+    const after = history.current();
+    jest.advanceTimersByTime(250);
+    expect(history.current()).toBe(after);
+  });
+
+  it('writes the text and the symbol it was holding too, and nothing it was not', () => {
+    typeInto(field('Text'), 'Evidence, reworded');
+    typeInto(field('Symbol'), '⭐');
+
+    selection.set('arg', { source: 'outline' });
+
+    expect(history.current().nodes.ev.text).toBe('Evidence, reworded');
+    expect(history.current().nodes.ev.symbol).toBe('⭐');
+    expect(history.current().nodes.arg.text).toBe('Argument');
+  });
+
+  it('still writes nothing at all for a name the student emptied', () => {
+    typeInto(field('Text'), '');
+
+    selection.set('arg', { source: 'outline' });
+
+    expect(history.current().nodes.ev.text).toBe('Evidence');
   });
 });

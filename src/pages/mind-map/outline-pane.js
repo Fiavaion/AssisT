@@ -15,9 +15,18 @@
  *   3. Colour, "done" and "has a source" are all carried as text as well as as a glyph, so nothing
  *      is signalled by colour alone (WCAG 2.2 SC 1.4.1).
  *
- * Re-rendering the whole tree on every change is deliberate for v1: the alternative is a diffing
- * layer that can drift from the model, which is exactly the failure the ADR is written against.
- * Focus and any half-typed edit are carried across the rebuild, which is what actually matters.
+ * The tree is brought up to date, not rebuilt. Every row is keyed by its node and kept for as long
+ * as that node is on screen, exactly as the canvas keeps its node groups: only the inside of a row is
+ * redrawn, and a row is moved only when the node really moved. A wholesale rebuild was deliberate for
+ * v1 and it was wrong — not because it drifted, but because it threw the row away underneath whatever
+ * was holding it. Any change to the map at all took the focused row out of the document, and a change
+ * arriving WHILE the keyboard was moving to a row (a debounced note from the Details panel landing as
+ * the student pressed Shift+Tab) left the browser moving focus to a row that no longer existed, which
+ * drops it on `<body>`: the top of the page, with the student's place lost. Keeping the row is what
+ * removes that whole class — focus, the caret, and a screen reader's place in the tree.
+ *
+ * It cannot drift, because nothing is diffed: the row for a node is found by id and its attributes
+ * and its contents are restated from the model on every render, as they were when it was built.
  */
 
 import { attachInteractiveHandler } from '../../utils/event-handlers.js';
@@ -26,8 +35,11 @@ import { colourResolver } from '../../features/mindMap/core/palette.js';
 import { pathTo, subtreeIds, visibleOrder } from '../../features/mindMap/core/map-ops.js';
 
 import {
+  CENTRE_NOT_DELETED,
+  CENTRE_NOT_MOVED,
   NEW_NODE_DISCARDED,
   blockMoveSteps,
+  droppedSetSentence,
   collapsedSetSentence,
   deletedNodesSentence,
   discardCreatedNode,
@@ -35,6 +47,7 @@ import {
   keptNameSentence,
   keptNewNodeSentence,
   markedDoneSetSentence,
+  nameOf,
   reorderedSetSentence,
 } from './node-edits.js';
 
@@ -88,7 +101,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
   let focusedId = history.current().rootId;
 
   /**
-   * `{ id, original, caret, created, from, mark }` while a node's text is being typed, otherwise
+   * `{ id, original, typed, caret, created, from, mark }` while a node's text is being typed, otherwise
    * null. `created` marks a node this edit brought into being, `from` is the row the student was on
    * when they asked for it — where they go back to if they change their mind — and `mark` is the
    * history as it stood before the node existed. Every step this edit makes is applied under that
@@ -103,8 +116,17 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
   /** True while this pane is writing text, so its own history change does not restart the input. */
   let suppressRender = false;
 
-  /** Row handlers, torn down and rebuilt with the rows they belong to. */
+  /** Row handlers, torn down and rebuilt with the contents they belong to. */
   let rowCleanups = [];
+
+  /**
+   * What is on screen for each node, by id: `{ item, row, group }`.
+   *
+   * The `item` is the `treeitem` — the focusable element, and so the one thing that must not be
+   * replaced while anything is holding or moving to it. `group` holds its children, and is made when
+   * the node gains its first visible child and taken away with the last.
+   */
+  const shown = new Map();
 
   /**
    * True while a key is moving the tab stop on purpose WITHOUT changing the selection: Ctrl+Arrow,
@@ -137,6 +159,22 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
   const editorInput = () => tree.querySelector('.assist-mm-row__edit');
 
   /**
+   * Whether a row is the one of several the rest of the page works from.
+   *
+   * The Details panel edits it, read aloud and study mode start from it, and the canvas already marks
+   * it apart; with the keyboard in the Details panel nothing in the outline said which of four marked
+   * rows any of that meant. No ARIA for it: `aria-selected` is on every row of the set, and the tab
+   * stop is what tells assistive technology which one is current. Only while there is more than one,
+   * because one selected row has nothing to be told apart from.
+   *
+   * @param {string} id
+   * @returns {boolean}
+   */
+  function isPrimaryOfSet(id) {
+    return selection.ids().length > 1 && selection.get() === id;
+  }
+
+  /**
    * Build one treeitem and, below it, the group holding its children.
    * @param {Object} map
    * @param {string} id
@@ -145,24 +183,26 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
    * @param {number} setSize - siblings including this one
    * @returns {HTMLElement}
    */
-  function buildItem(map, id, level, position, setSize) {
+  function renderItem(map, id, level, position, setSize) {
     const node = nodeAt(map, id);
-    const item = doc.createElement('div');
-    item.className = 'assist-mm-item';
-    item.dataset.id = id;
-    item.setAttribute('role', 'treeitem');
+    const entry = itemFor(id);
+    const { item, row } = entry;
     item.setAttribute('aria-level', String(level));
     item.setAttribute('aria-posinset', String(position));
     item.setAttribute('aria-setsize', String(setSize));
     item.setAttribute('aria-selected', String(selection.has(id)));
+    item.classList.toggle('assist-mm-item--primary', isPrimaryOfSet(id));
     item.tabIndex = id === focusedId ? 0 : -1;
     if (node.children.length > 0) {
       item.setAttribute('aria-expanded', String(!node.collapsed));
+    } else {
+      // A leaf has no expanded state; it may have had one a moment ago.
+      item.removeAttribute('aria-expanded');
     }
 
-    const row = doc.createElement('span');
-    row.className = 'assist-mm-row';
     row.style.setProperty('--assist-mm-level', String(level));
+    // The row's contents are restated from the model; the row and the item themselves are kept.
+    row.replaceChildren();
 
     const colour = colourFor(id);
     const swatch = doc.createElement('span');
@@ -279,19 +319,68 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       row.append(count, label);
     }
 
-    item.appendChild(row);
-
     if (node.children.length > 0 && !node.collapsed) {
-      const group = doc.createElement('div');
-      group.setAttribute('role', 'group');
-      group.className = 'assist-mm-group';
-      node.children.forEach((childId, at) => {
-        group.appendChild(buildItem(map, childId, level + 1, at + 1, node.children.length));
-      });
-      item.appendChild(group);
+      if (!entry.group) {
+        entry.group = doc.createElement('div');
+        entry.group.setAttribute('role', 'group');
+        entry.group.className = 'assist-mm-group';
+        item.appendChild(entry.group);
+      }
+      arrange(
+        entry.group,
+        node.children.map((childId, at) =>
+          renderItem(map, childId, level + 1, at + 1, node.children.length)
+        )
+      );
+    } else if (entry.group) {
+      entry.group.remove();
+      entry.group = null;
     }
 
     return item;
+  }
+
+  /**
+   * The row for a node, made once and kept for as long as the node is on screen.
+   *
+   * @param {string} id
+   * @returns {{item: HTMLElement, row: HTMLElement, group: HTMLElement|null}}
+   */
+  function itemFor(id) {
+    const held = shown.get(id);
+    if (held) {
+      return held;
+    }
+    const item = doc.createElement('div');
+    item.className = 'assist-mm-item';
+    item.dataset.id = id;
+    item.setAttribute('role', 'treeitem');
+    const row = doc.createElement('span');
+    row.className = 'assist-mm-row';
+    item.appendChild(row);
+    const entry = { item, row, group: null };
+    shown.set(id, entry);
+    return entry;
+  }
+
+  /**
+   * Put a parent's children into this order, moving only the ones that are out of place.
+   *
+   * Only the ones out of place, because moving an element takes it out of the document for an instant
+   * and whatever was holding the keyboard loses it. A change that moved no node moves no row.
+   *
+   * @param {HTMLElement} parent
+   * @param {HTMLElement[]} elements
+   */
+  function arrange(parent, elements) {
+    elements.forEach((element, at) => {
+      if (parent.children[at] !== element) {
+        parent.insertBefore(element, parent.children[at] || null);
+      }
+    });
+    while (parent.children.length > elements.length) {
+      parent.lastElementChild.remove();
+    }
   }
 
   /** Rebuild the tree, carrying focus and any half-typed edit across. */
@@ -301,6 +390,9 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     const liveInput = editorInput();
     if (editing && liveInput) {
       editing.caret = liveInput.selectionStart;
+      // What is in the field, kept on the record: an emptied name is never written to the map, so
+      // this is the only thing that knows the student had emptied it if the row is about to go.
+      editing.typed = liveInput.value;
     }
     // An edit survives a rebuild, but only while the row it belongs to is still on screen. The
     // node can go two ways: deleted, or hidden because an ancestor collapsed over it (from the
@@ -322,8 +414,16 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       cleanup();
     }
     rowCleanups = [];
-    tree.textContent = '';
-    tree.appendChild(buildItem(map, map.rootId, 1, 1, 1));
+    arrange(tree, [renderItem(map, map.rootId, 1, 1, 1)]);
+    // A node that has gone, or gone behind a fold, has no row: its entry goes with it, so the next
+    // time it is on screen it is built afresh rather than restored with a stale box.
+    const onScreen = new Set(visibleOrder(map));
+    for (const id of [...shown.keys()]) {
+      if (!onScreen.has(id)) {
+        shown.get(id).item.remove();
+        shown.delete(id);
+      }
+    }
 
     if (editing) {
       const input = editorInput();
@@ -345,21 +445,29 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
 
   /**
    * An edit whose row was taken away never reached `leaveEdit`, so the rule that exit enforces is
-   * enforced here: a node hidden under a collapsed branch with no name is one the student will
-   * meet again as a blank box. Nothing can be rewound — somebody else's step is what hid the row —
-   * so a blank new node goes as an ordinary removal.
+   * enforced here: a node hidden under a collapsed branch with no name is one the student will meet
+   * again as a blank box. Nothing can be rewound — somebody else's step is what hid the row — so a
+   * blank new node goes as an ordinary removal.
+   *
+   * Only a created node can be nameless here. A rename never writes an emptied field to the map, so
+   * a node that had a name still has it, whatever became of the row.
    *
    * @param {Object} edit - the `editing` record of the edit that lost its row.
    */
   function settleOrphaned(edit) {
-    if (!isBlank(edit.id)) {
+    if (edit.typed.trim() !== '') {
+      // A name was typed, and it is already on the map: there is nothing to settle.
       return;
     }
     if (edit.created) {
       history.apply('removeNode', { id: edit.id });
       announce(NEW_NODE_DISCARDED);
-    } else if (edit.original.trim() !== '') {
-      history.apply('setText', { id: edit.id, text: edit.original });
+      return;
+    }
+    // A node that had a name still has it — an emptied field was never written — so this says what
+    // happened to the words rather than putting anything back. A node that was nameless before this
+    // edit (an imported one can be) has nothing to say.
+    if (edit.original.trim() !== '') {
       announce(keptNameSentence(edit.original));
     }
   }
@@ -369,19 +477,33 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     for (const item of tree.querySelectorAll('[role="treeitem"]')) {
       item.tabIndex = item.dataset.id === focusedId ? 0 : -1;
       item.setAttribute('aria-selected', String(selection.has(item.dataset.id)));
+      item.classList.toggle('assist-mm-item--primary', isPrimaryOfSet(item.dataset.id));
     }
   }
 
   /**
    * Write a node's text without restarting the editor: the input the student is typing into is
    * already showing the new text, so the rebuild this change would otherwise cause is skipped.
+   *
+   * An emptied field writes NOTHING. A node with no name is a blank box on the canvas, a blank row
+   * here and an empty line in every export, and the map must never hold one — the rule the
+   * inspector's Text field has always kept. It used to be kept instead by folding the whole edit
+   * away on the way out, which is refused the moment another pane writes in between: a debounced
+   * note from the Details panel landing mid-rename was enough to leave the emptied name on the undo
+   * stack, one Ctrl+Z from the student. Not writing it is the only version of the rule that cannot
+   * be refused. The field the student is typing in shows what they typed either way, and the way out
+   * of the editor decides what to do about a name they never replaced.
+   *
    * @param {string} id @param {string} text
    */
   function applyText(id, text) {
+    if (text.trim() === '') {
+      return;
+    }
     // Every keystroke of an edit carries that edit's mark, whether the node is new or is being
     // renamed. It is what lets the whole edit be taken back off the stack as one thing: the creation
-    // and the typing on top of it for a new node, the keystrokes that emptied a name for an old one.
-    // The history refuses either the moment anybody else has written in between.
+    // and the naming on top of it. The history refuses that the moment anybody else has written in
+    // between, and then the edit simply costs the student two presses instead of one.
     const mark = editing ? editing.mark : undefined;
     suppressRender = true;
     try {
@@ -398,8 +520,13 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       return;
     }
     focusedId = id;
+    // An editor is open on one node, so a set the student had is dropped here as it is on the canvas.
+    // Not `said`: the count sentence names the node being renamed, which is exactly the news.
+    if (selection.ids().length > 1) {
+      selectFocused(id);
+    }
     // Taken before the first keystroke, so the whole edit is one thing on the stack.
-    editing = { id, original: node.text, caret: null, mark: history.mark() };
+    editing = { id, original: node.text, typed: node.text, caret: null, mark: history.mark() };
     if (seed !== undefined) {
       editing.caret = seed.length;
       applyText(id, seed);
@@ -433,10 +560,24 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     render();
   }
 
-  /** @param {string} id @returns {boolean} true when the node is on the map and has no name. */
+  /**
+   * Whether the node has no name.
+   *
+   * The open field is the truth while there is one: an emptied name is never written, so the map
+   * still holds the name the student is part way through replacing. With no field open — an edit
+   * whose row was taken away — the map is all there is, and the only node it can report as nameless
+   * is one that was created and never named.
+   *
+   * @param {string} id
+   * @returns {boolean}
+   */
   function isBlank(id) {
     const node = nodeAt(history.current(), id);
-    return Boolean(node) && node.text.trim() === '';
+    if (!node) {
+      return false;
+    }
+    const input = editing && editing.id === id ? editorInput() : null;
+    return (input ? input.value : node.text).trim() === '';
   }
 
   /**
@@ -703,11 +844,11 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
    * @param {string} from - the row the student asked from.
    * @param {symbol} mark - the history as it stood before the node existed.
    * @param {boolean} own - whether this pane opens its own editor on it.
-   * @returns {{id: string, original: string, caret: number, created: true, from: string,
-   *   mark: symbol}}
+   * @returns {{id: string, original: string, typed: string, caret: number, created: true,
+   *   from: string, mark: symbol}}
    */
   function beginNew(id, from, mark, own) {
-    const record = { id, original: '', caret: 0, created: true, from, mark };
+    const record = { id, original: '', typed: '', caret: 0, created: true, from, mark };
     focusedId = id;
     if (own) {
       editing = record;
@@ -722,17 +863,21 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     if (id === history.current().rootId) {
       return newChild(id, { own });
     }
+    const dropped = selection.ids().filter(other => other !== id).length;
     const mark = history.mark();
     const record = beginNew(makeId(), id, mark, own);
     history.apply('addSibling', { siblingId: id, node: { id: record.id, text: '' } }, { mark });
-    selectFocused(record.id);
-    announce('New node. Type to name it.');
+    // `said`: the new node has no name yet, and the settled count would read "1 node selected: ''."
+    // over the top of the sentence below.
+    selectFocused(record.id, { said: true });
+    announce(`New node.${dropped > 0 ? ` ${droppedSetSentence(dropped)}` : ''} Type to name it.`);
     return record;
   }
 
   /** @param {string} id @param {{own?: boolean}} [options] */
   function newChild(id, { own = true } = {}) {
     const parent = nodeAt(history.current(), id);
+    const dropped = selection.ids().filter(other => other !== id).length;
     // Taken before the branch is opened, and carried by both steps: opening the branch is part of
     // the edit, so a discarded child leaves its parent shut, as it was found.
     const mark = history.mark();
@@ -741,8 +886,11 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     }
     const record = beginNew(makeId(), id, mark, own);
     history.apply('addChild', { parentId: id, node: { id: record.id, text: '' } }, { mark });
-    selectFocused(record.id);
-    announce(`New node inside '${parent.text}'. Type to name it.`);
+    selectFocused(record.id, { said: true });
+    announce(
+      `New node inside '${nameOf(parent.text)}'.` +
+        `${dropped > 0 ? ` ${droppedSetSentence(dropped)}` : ''} Type to name it.`
+    );
     return record;
   }
 
@@ -750,7 +898,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
   function removeCurrent(id) {
     const map = history.current();
     if (id === map.rootId) {
-      announce('The centre of the map cannot be deleted.');
+      announce(CENTRE_NOT_DELETED);
       return;
     }
     const node = map.nodes[id];
@@ -784,7 +932,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
       ids.filter(id => id !== map.rootId)
     );
     if (going.length === 0) {
-      announce('The centre of the map cannot be deleted.');
+      announce(CENTRE_NOT_DELETED);
       return;
     }
 
@@ -833,7 +981,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     const { steps, moved, stayed } = blockMoveSteps(before, { ids, act });
     if (moved === 0 && stayed === 0) {
       // Nothing but the centre was selected, which is the one thing that never moves.
-      announce('The centre of the map cannot be moved.');
+      announce(CENTRE_NOT_MOVED);
       return;
     }
     if (steps.length > 0) {
@@ -898,7 +1046,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
   function reparent(id, outwards) {
     const before = history.current();
     if (id === before.rootId) {
-      announce('The centre of the map cannot be moved.');
+      announce(CENTRE_NOT_MOVED);
       return;
     }
     const node = before.nodes[id];
@@ -931,23 +1079,23 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
   function reorder(id, delta) {
     const before = history.current();
     if (id === before.rootId) {
-      announce('The centre of the map cannot be moved.');
+      announce(CENTRE_NOT_MOVED);
       return;
     }
     const node = before.nodes[id];
     const after = history.apply(delta < 0 ? 'moveUp' : 'moveDown', { id });
     if (after === before) {
-      announce(`'${node.text}' is already ${delta < 0 ? 'first' : 'last'} here.`);
+      announce(`'${nameOf(node.text)}' is already ${delta < 0 ? 'first' : 'last'} here.`);
       return;
     }
-    announce(`Moved '${node.text}' ${delta < 0 ? 'up' : 'down'}`);
+    announce(`Moved '${nameOf(node.text)}' ${delta < 0 ? 'up' : 'down'}`);
   }
 
   /** @param {string} id */
   function toggleDone(id) {
     const node = history.current().nodes[id];
     history.apply('setDone', { id, done: !node.done });
-    announce(`'${node.text}' ${node.done ? 'no longer marked done' : 'marked done'}`);
+    announce(`'${nameOf(node.text)}' ${node.done ? 'no longer marked done' : 'marked done'}`);
   }
 
   /** @param {string} id @param {boolean} collapse */
@@ -958,8 +1106,8 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
     history.apply('toggleCollapsed', { id });
     announce(
       collapse
-        ? `Collapsed '${node.text}', ${childWord(hidden)} hidden`
-        : `Expanded '${node.text}', ${childWord(hidden)} shown`
+        ? `Collapsed '${nameOf(node.text)}', ${childWord(hidden)} hidden`
+        : `Expanded '${nameOf(node.text)}', ${childWord(hidden)} shown`
     );
   }
 
@@ -1269,8 +1417,8 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
      *   is what the toolbar wants: it is not on the canvas, and the outline is the editor. The
      *   canvas's own handles leave it false and open their own field over the box the student is
      *   looking at.
-     * @returns {{id: string, original: string, caret: number, created: true, from: string,
-     *   mark: symbol}|null} the edit record, or null when `id` names no node on the map.
+     * @returns {{id: string, original: string, typed: string, caret: number, created: true,
+     *   from: string, mark: symbol}|null} the edit record, or null when `id` names no node.
      */
     addNode(id, { asChild = false, openEditor = false } = {}) {
       if (!nodeAt(history.current(), id)) {
@@ -1295,6 +1443,7 @@ export function mountOutlinePane(host, { history, selection, announce, newId } =
         cleanup();
       }
       rowCleanups = [];
+      shown.clear();
       tree.removeEventListener('keydown', onTreeKeyDown);
       tree.removeEventListener('focusin', onFocusIn);
       tree.removeEventListener('focusout', onFocusOut);

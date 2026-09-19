@@ -674,6 +674,16 @@ body {
   box-shadow: inset 3px 0 0 var(--mm-accent);
 }
 
+/*
+ * Which of several selected rows the Details panel edits, and the one read aloud, study mode and the
+ * AI panel start from. A heavier leading rule: a difference in size rather than in colour, so it
+ * survives a colour-blind reading (SC 1.4.1), and it is only ever on a row when more than one row is
+ * selected — one selected row has nothing to be told apart from.
+ */
+.assist-mm-item--primary > .assist-mm-row {
+  box-shadow: inset 7px 0 0 var(--mm-accent);
+}
+
 .assist-mm-item:focus-visible {
   outline: 3px solid var(--mm-focus);
   outline-offset: -1px;
@@ -1022,6 +1032,12 @@ body {
     background: Highlight;
     color: HighlightText;
     forced-color-adjust: none;
+  }
+
+  /* Forced colours flattens the leading rule, so the primary is outlined inside the highlight. */
+  .assist-mm-item--primary > .assist-mm-row {
+    outline: 2px solid HighlightText;
+    outline-offset: -3px;
   }
 
   .assist-mm-canvas {

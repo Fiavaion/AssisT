@@ -161,14 +161,23 @@ export function createHistory(map, options = {}) {
         previous.opName === 'setText' &&
         previous.targetId === targetId &&
         targetId !== null &&
-        at - previous.at <= coalesceMs;
+        at - previous.at <= coalesceMs &&
+        // Never into an entry somebody has taken a mark at. A mark names the state a caller means to
+        // be able to come back to; coalescing into that entry moves the state out from under it, and
+        // `squashSince` then finds its mark ON the entry the student is standing on and refuses —
+        // which left a half-finished edit on the stack as two steps instead of one.
+        previous.marks === undefined;
 
       // Either way the future is gone: typing after an undo replaces what redo was holding, and a
       // coalesced keystroke is still a keystroke that happened instead of it.
       entries.length = index + 1;
 
       if (coalesces) {
-        entries[index] = { map: next, opName, targetId, at, under };
+        // Replaced rather than amended, so everything the stack files on an entry is carried over.
+        // `under` is deliberately the NEW step's owner: a keystroke from another pane coalescing into
+        // this entry makes the entry theirs as much as anyone's, which is what stops it being folded
+        // away under somebody else's name.
+        entries[index] = { ...previous, map: next, opName, targetId, at, under };
       } else {
         entries.push({ map: next, opName, targetId, at, under });
         index += 1;
