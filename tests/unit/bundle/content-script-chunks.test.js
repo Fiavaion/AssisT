@@ -13,59 +13,15 @@
  * Requires a build: `npm run build` (CI builds before running tests, per .github/workflows/ci.yml).
  */
 
-const fs = require('fs');
-const path = require('path');
-
-const OUT_DIR = path.join(__dirname, '..', '..', '..', '.vite');
-const ASSETS_DIR = path.join(OUT_DIR, 'assets');
-const BUILT_MANIFEST = path.join(OUT_DIR, 'manifest.json');
-
-const MISSING_BUILD =
-  `Build output not found at ${OUT_DIR}. Run \`npm run build\` before the test suite — ` +
-  `this suite checks emitted chunks, not source.`;
-
-/** Every filename actually on disk, so membership tests are case-SENSITIVE even on Windows/macOS. */
-function readAssetNames() {
-  return new Set(fs.readdirSync(ASSETS_DIR));
-}
-
-/** Chunk specifiers a JS bundle references: `from"./x.js"`, `import("./x.js")`, `import"./x.js"`. */
-function relativeChunkRefs(code) {
-  const refs = new Set();
-  const pattern = /(?:from|import)\s*\(?\s*["'](\.\/[^"']+\.js)["']/g;
-  let match;
-  while ((match = pattern.exec(code)) !== null) {
-    refs.add(match[1].slice(2));
-  }
-  return refs;
-}
-
-/** Root-absolute asset URLs — these resolve against the visited page, never the extension. */
-function rootAbsoluteAssetRefs(code) {
-  return [...new Set(code.match(/["'`]\/assets\/[^"'`]+["'`]/g) || [])];
-}
-
-/** Walks out from the content-script entry chunk, following relative imports. */
-function reachableChunks(entryFile, assetNames) {
-  const seen = new Set();
-  const missing = [];
-  const queue = [entryFile];
-
-  while (queue.length > 0) {
-    const name = queue.shift();
-    if (seen.has(name)) {continue;}
-    seen.add(name);
-
-    if (!assetNames.has(name)) {
-      missing.push(name);
-      continue;
-    }
-    const code = fs.readFileSync(path.join(ASSETS_DIR, name), 'utf-8');
-    for (const ref of relativeChunkRefs(code)) {queue.push(ref);}
-  }
-
-  return { seen, missing };
-}
+const {
+  contentScriptEntryChunk,
+  readAsset,
+  readAssetNames,
+  readContentScriptLoader,
+  reachableChunks,
+  requireBuild,
+  rootAbsoluteAssetRefs,
+} = require('./build-output.js');
 
 describe('build output: content-script chunk loading', () => {
   let assetNames;
@@ -73,30 +29,17 @@ describe('build output: content-script chunk loading', () => {
   let graph;
 
   beforeAll(() => {
-    if (!fs.existsSync(BUILT_MANIFEST) || !fs.existsSync(ASSETS_DIR)) {
-      throw new Error(MISSING_BUILD);
-    }
+    requireBuild();
     assetNames = readAssetNames();
 
-    // CRXJS ships a tiny loader as the declared content script; it imports the real bundle
-    // through chrome.runtime.getURL(). That indirection is what puts the bundle on the
-    // extension origin, so the entry has to be read from it rather than guessed.
-    const manifest = JSON.parse(fs.readFileSync(BUILT_MANIFEST, 'utf-8'));
-    const loaderPath = manifest.content_scripts?.[0]?.js?.[0];
-    expect(typeof loaderPath).toBe('string');
-
-    const loader = fs.readFileSync(path.join(OUT_DIR, loaderPath), 'utf-8');
-    const entryMatch = loader.match(/getURL\(\s*["'](?:\.\/)?assets\/([^"']+\.js)["']\s*\)/);
-    expect(entryMatch).not.toBeNull();
-    entryChunk = entryMatch[1];
+    entryChunk = contentScriptEntryChunk();
+    expect(entryChunk).not.toBeNull();
 
     graph = reachableChunks(entryChunk, assetNames);
   });
 
   it('declares a content script that loads its bundle from the extension origin', () => {
-    const manifest = JSON.parse(fs.readFileSync(BUILT_MANIFEST, 'utf-8'));
-    const loaderPath = manifest.content_scripts[0].js[0];
-    const loader = fs.readFileSync(path.join(OUT_DIR, loaderPath), 'utf-8');
+    const loader = readContentScriptLoader();
 
     expect(loader).toContain('chrome.runtime.getURL');
     expect(rootAbsoluteAssetRefs(loader)).toEqual([]);
@@ -118,7 +61,7 @@ describe('build output: content-script chunk loading', () => {
     // "/assets/x.js" resolves against the *page* the content script was injected into.
     const offenders = [];
     for (const name of graph.seen) {
-      const refs = rootAbsoluteAssetRefs(fs.readFileSync(path.join(ASSETS_DIR, name), 'utf-8'));
+      const refs = rootAbsoluteAssetRefs(readAsset(name));
       if (refs.length > 0) {offenders.push({ chunk: name, refs });}
     }
     expect(offenders).toEqual([]);
@@ -127,9 +70,7 @@ describe('build output: content-script chunk loading', () => {
   it('carries no module-preload dependency lists', () => {
     // Vite emits __vite__mapDeps only when the preload helper is given dependencies to fetch,
     // and fetching them is what appended <link> tags to the visited page.
-    const offenders = [...graph.seen].filter(name =>
-      fs.readFileSync(path.join(ASSETS_DIR, name), 'utf-8').includes('__vite__mapDeps')
-    );
+    const offenders = [...graph.seen].filter(name => readAsset(name).includes('__vite__mapDeps'));
     expect(offenders).toEqual([]);
   });
 });

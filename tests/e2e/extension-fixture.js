@@ -11,7 +11,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Extension path - use .vite build output (Vite bundles extension here)
-const extensionPath = path.join(__dirname, '..', '..', '.vite');
+// ASSIST_EXT_DIR points a run at a frozen copy of the build, so a rebuild cannot change it mid-run.
+const extensionPath = process.env.ASSIST_EXT_DIR || path.join(__dirname, '..', '..', '.vite');
 
 /**
  * Extended test with extension context

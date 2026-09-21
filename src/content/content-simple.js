@@ -132,6 +132,7 @@ let currentUtterance = null;
 let currentElement = null;
 let currentText = '';
 let currentLeaves = null; // text-leaf elements wrapped for word-by-word; preserved across restart-on-rate-change
+let currentElementInlineStyle = null; // currentElement's style attribute before the read (null = it had none)
 let isPaused = false; // Manual pause state tracker
 // Note: currentHighlight and wordHighlightInterval moved to src/core/dom/highlighting.js
 
@@ -289,14 +290,9 @@ function cleanupContentScript() {
   ocr_cleanup();
   dictionary_cleanup();
 
-  if (synth && (synth.speaking || synth.paused)) {
-    synth.cancel();
-  }
-  currentUtterance = null;
-  currentElement = null;
-  currentText = '';
-  currentLeaves = null;
-  isPaused = false;
+  // Cancelling the voice is not enough: the word wrappers, the highlight and the outline are on
+  // the page the student is leaving and nothing else will take them off.
+  stopReading();
   console.log('[AssisT] Content script cleaned up for SPA navigation');
 }
 
@@ -386,21 +382,7 @@ function onSettingsChanged(changes) {
 
         // If TTS was disabled, stop any current speech and clean up highlights
         if (!settings.enabled && oldTTSEnabled) {
-          if (synth.speaking) {
-            synth.cancel();
-          }
-          cleanupWordByWord(currentElement);
-          removeHighlight();
-          removeElementHighlight(currentElement);
-          if (currentElement) {
-            currentElement.style.outline = '';
-            currentElement.style.outlineOffset = '';
-          }
-          currentUtterance = null;
-          currentElement = null;
-          currentText = '';
-          currentLeaves = null;
-          isPaused = false;
+          stopReading();
           console.log('[AssisT] TTS disabled, speech stopped and highlights cleared');
         }
 
@@ -479,6 +461,145 @@ function onSettingsChanged(changes) {
 // ✂️ EXTRACTED: removeElementHighlight() moved to src/core/dom/highlighting.js
 
 /**
+ * The inline properties a read writes on the element being read: the blue reading outline here,
+ * the highlight background and its transition in highlighting.js. Cleanup rewrites only these, so
+ * an inline style another feature set during the read is left alone.
+ */
+const READING_STYLE_PROPERTIES = ['outline', 'outlineOffset', 'backgroundColor', 'transition'];
+
+/**
+ * Put `element`'s style attribute back exactly as the page had it — `originalStyle` is the
+ * attribute's value before the read, null meaning there was no style attribute at all, in which
+ * case the attribute is removed rather than left behind empty. A read that leaves style="" or a
+ * stray `transition: background-color 0.2s` has changed the student's page and not changed it back.
+ *
+ * @param {HTMLElement|null} element
+ * @param {string|null} originalStyle
+ */
+function restoreElementStyle(element, originalStyle) {
+  if (!element) {
+    return;
+  }
+  for (const property of READING_STYLE_PROPERTIES) {
+    element.style[property] = '';
+  }
+  if (originalStyle) {
+    const asAuthored = document.createElement('div');
+    asAuthored.setAttribute('style', originalStyle);
+    for (const property of READING_STYLE_PROPERTIES) {
+      if (asAuthored.style[property]) {
+        element.style[property] = asAuthored.style[property];
+      }
+    }
+  }
+  if (!element.getAttribute('style')) {
+    element.removeAttribute('style');
+  }
+}
+
+/**
+ * Take the reading UI off the page: word wrappers unwrapped, highlight and outline gone, the
+ * element's own inline style restored. The element and its style are passed in rather than read
+ * from module state, because an utterance's end/error handler may run when a newer read already
+ * owns that state.
+ *
+ * @param {HTMLElement|null} element
+ * @param {string|null} originalStyle
+ */
+function clearReadingUI(element, originalStyle) {
+  cleanupWordByWord(element);
+  removeHighlight();
+  removeElementHighlight(element);
+  restoreElementStyle(element, originalStyle);
+}
+
+/**
+ * Stop reading, and leave the page as it was found. This is the ONE path out of a read — the popup
+ * switch, the stop shortcut, Escape, an SPA navigation and the start of the next read all come
+ * through here, because Chrome's cancel arrives as an async "canceled" error far too late to be
+ * what unwraps the word spans. Safe to call when nothing is being read.
+ *
+ * @param {Object} [options]
+ * @param {string} [options.toast] - confirmation to show the student.
+ * @returns {void}
+ */
+function stopReading({ toast } = {}) {
+  if (synth && (synth.speaking || synth.paused)) {
+    synth.cancel();
+  }
+  clearReadingUI(currentElement, currentElementInlineStyle);
+  currentUtterance = null;
+  currentElement = null;
+  currentText = '';
+  currentLeaves = null;
+  currentElementInlineStyle = null;
+  isPaused = false;
+  if (toast) {
+    showToast(toast);
+  }
+}
+
+/**
+ * Is a read in progress — speaking, or paused part-way through? A paused read is ours to know
+ * about: currentUtterance outlives the pause, while Chrome's synth.paused can stay true with
+ * nothing queued, and read-aloud must not claim Escape on the strength of that.
+ *
+ * @returns {boolean}
+ */
+function isReading() {
+  return Boolean(currentUtterance) || Boolean(synth && synth.speaking);
+}
+
+/**
+ * The AssisT surfaces that own the Escape key while they are open. Every AssisT modal carries
+ * role="dialog"; the overlays that are not dialogs are named. Escape closes the last thing the
+ * student opened, so read-aloud may only claim it when none of these is on screen.
+ */
+const ESCAPE_OWNING_UI = [
+  '[role="dialog"]',
+  '#assist-rsvp-overlay',
+  '#assist-highlight-menu',
+  '#assist-knowledge-graph',
+].join(', ');
+
+/**
+ * Is this element, and every ancestor of it, actually rendered? A closed AssisT panel is often
+ * still in the DOM, so presence alone says nothing about who owns the keyboard.
+ *
+ * @param {HTMLElement} element
+ * @returns {boolean}
+ */
+function isElementOnScreen(element) {
+  for (let node = element; node instanceof HTMLElement; node = node.parentElement) {
+    const style = window.getComputedStyle(node);
+    if (style.display === 'none' || style.visibility === 'hidden') {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Does something other than read-aloud own Escape right now — an open dialog or overlay, or an
+ * AssisT panel the student is focused inside (the annotation sidebar and the calculator handle
+ * Escape on themselves)?
+ *
+ * @returns {boolean}
+ */
+function escapeBelongsToOtherUI() {
+  const focused = document.activeElement;
+  if (
+    focused &&
+    focused !== document.body &&
+    typeof focused.closest === 'function' &&
+    focused.closest('[id^="assist-"]')
+  ) {
+    return true;
+  }
+  return Array.from(document.querySelectorAll(ESCAPE_OWNING_UI)).some(isElementOnScreen);
+}
+
+/**
  * Read text aloud using TTS with synchronized highlighting
  *
  * IMPORTANT: This is a CORE FUNCTION used by all modules (Canvas, Moodle, Quiz Helper, etc.)
@@ -529,17 +650,10 @@ function readText(text, element, leaves) {
     highlightEnabled: settings.highlightEnabled,
   });
 
-  // Cancel previous speech if any
-  if (synth && (synth.speaking || synth.paused)) {
-    console.log(
-      '[AssisT][readText] Cancelling previous speech (speaking:',
-      synth.speaking,
-      'paused:',
-      synth.paused,
-      ')'
-    );
-    synth.cancel();
-  }
+  // End the previous read here and now, through the one cleanup path: its word wrappers and
+  // highlight have to be off the page before this read wraps the same DOM, and waiting for
+  // Chrome's async "canceled" error to do it is what left highlights stranded.
+  stopReading();
 
   // Also resume if paused (some browsers need this)
   if (synth.paused) {
@@ -552,6 +666,8 @@ function readText(text, element, leaves) {
   setTimeout(() => {
     console.log('[AssisT][readText] Inside timeout - preparing to speak');
     currentElement = element;
+    // Snapshot before the outline goes on, so the stop can restore the attribute byte for byte.
+    currentElementInlineStyle = element.getAttribute('style');
     currentText = text;
     currentLeaves = Array.isArray(leaves) && leaves.length > 0 ? leaves : null;
     isPaused = false; // Reset pause state
@@ -622,6 +738,7 @@ function readText(text, element, leaves) {
     // not tear down the new run.
     const owningUtterance = currentUtterance;
     const owningElement = currentElement;
+    const owningElementInlineStyle = currentElementInlineStyle;
 
     // Clean up on end
     currentUtterance.onend = () => {
@@ -630,17 +747,12 @@ function readText(text, element, leaves) {
         return;
       }
       console.log('[AssisT][readText] >>> UTTERANCE ONEND <<<');
-      cleanupWordByWord(owningElement);
-      removeHighlight();
-      removeElementHighlight(owningElement);
-      if (owningElement) {
-        owningElement.style.outline = '';
-        owningElement.style.outlineOffset = '';
-      }
+      clearReadingUI(owningElement, owningElementInlineStyle);
       currentUtterance = null;
       currentElement = null;
       currentText = '';
       currentLeaves = null;
+      currentElementInlineStyle = null;
       isPaused = false;
       console.log('[AssisT][readText] Reading complete and cleaned up');
       // Advance the speech queue if a chunked read is in progress.
@@ -657,11 +769,11 @@ function readText(text, element, leaves) {
       const isBenign = benignErrors.includes(event.error);
 
       if (currentUtterance !== owningUtterance) {
-        // Stale: a newer utterance owns the module state. Just clear the
-        // outline on our own element (no shared-state mutation).
-        if (owningElement) {
-          owningElement.style.outline = '';
-          owningElement.style.outlineOffset = '';
+        // Stale: a newer utterance owns the module state. Restore our own element (no shared-state
+        // mutation) — unless the newer read is reading that same element, whose outline and
+        // highlight are not ours to take off.
+        if (owningElement && owningElement !== currentElement) {
+          restoreElementStyle(owningElement, owningElementInlineStyle);
         }
         if (!isBenign) {
           console.warn('[AssisT][readText] Stale onerror (non-benign):', event.error);
@@ -675,16 +787,12 @@ function readText(text, element, leaves) {
         console.warn('[AssisT][readText] Speech error:', event.error);
       }
 
-      cleanupWordByWord(owningElement);
-      removeHighlight();
-      removeElementHighlight(owningElement);
-      if (owningElement) {
-        owningElement.style.outline = '';
-        owningElement.style.outlineOffset = '';
-      }
+      clearReadingUI(owningElement, owningElementInlineStyle);
+      currentUtterance = null;
       currentElement = null;
       currentText = '';
       currentLeaves = null;
+      currentElementInlineStyle = null;
       isPaused = false;
     };
 
@@ -852,6 +960,20 @@ function onDocumentKeydown(e) {
     return;
   }
 
+  // Escape - stop reading. A student who has started a read needs one key that ends it without
+  // hunting for the popup; SC 2.1.1 wants it reachable from the keyboard alone. Escape is only
+  // ours while a read is running and no AssisT dialog, overlay or panel has a prior claim on it —
+  // outside that the key is passed straight through untouched.
+  if (e.key === 'Escape') {
+    if (!isReading() || escapeBelongsToOtherUI()) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    stopReading({ toast: '⏹️ Stopped' });
+    return;
+  }
+
   // Space - pause/resume
   if (e.key === ' ' || e.code === 'Space') {
     // Only handle if we have an active utterance
@@ -973,21 +1095,8 @@ registerShortcut('tts_play_pause', () => {
 
 // TTS stop
 registerShortcut('tts_stop', () => {
-  if (synth.speaking || currentUtterance) {
-    synth.cancel();
-    cleanupWordByWord(currentElement);
-    removeHighlight();
-    removeElementHighlight(currentElement);
-    if (currentElement) {
-      currentElement.style.outline = '';
-      currentElement.style.outlineOffset = '';
-    }
-    currentUtterance = null;
-    currentElement = null;
-    currentText = '';
-    currentLeaves = null;
-    isPaused = false;
-    showToast('⏹️ Stopped');
+  if (isReading()) {
+    stopReading({ toast: '⏹️ Stopped' });
   }
 });
 
@@ -1113,21 +1222,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
         case 'disable':
           settings.enabled = false;
-          if (synth.speaking) {
-            synth.cancel();
-          }
-          cleanupWordByWord(currentElement);
-          removeHighlight();
-          removeElementHighlight(currentElement);
-          if (currentElement) {
-            currentElement.style.outline = '';
-            currentElement.style.outlineOffset = '';
-          }
-          currentUtterance = null;
-          currentElement = null;
-          currentText = '';
-          currentLeaves = null;
-          isPaused = false;
+          stopReading();
           console.log('[AssisT] TTS disabled via direct command, highlights cleared');
           break;
 
@@ -1241,9 +1336,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           break;
 
         case 'stop':
-          synth.cancel();
-          cleanupWordByWord(currentElement);
-          removeHighlight();
+          stopReading();
           break;
 
         case 'pause':
@@ -1614,22 +1707,62 @@ console.log('[AssisT] Ready! Click any paragraph to read it.');
 // Canvas and Moodle are SPAs — detect navigation via title changes
 // and popstate so we can clean up + re-register listeners.
 let _lastUrl = location.href;
+
+/**
+ * Is this URL change nothing but a jump within the same document — a table-of-contents anchor, a
+ * "skip to content" link?
+ *
+ * @param {string} from
+ * @param {string} to
+ * @returns {boolean}
+ */
+function isSameDocumentJump(from, to) {
+  try {
+    const before = new URL(from);
+    const after = new URL(to);
+    return (
+      before.origin === after.origin &&
+      before.pathname === after.pathname &&
+      before.search === after.search
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * React to a URL change.
+ *
+ * A hash jump is not a navigation: the document is untouched, so tearing the content script down
+ * would stop a read the student is in the middle of and drop every listener for the sake of a
+ * scroll. The LMS integrations are still asked to re-detect, because Google Classroom does route by
+ * hash and each reinit no-ops when nothing changed for it.
+ */
+function onLocationChange() {
+  const previousUrl = _lastUrl;
+  _lastUrl = location.href;
+
+  if (isSameDocumentJump(previousUrl, _lastUrl)) {
+    console.log('[AssisT] Same-document jump, keeping listeners and any read in progress');
+    reinitLmsModules();
+    return;
+  }
+
+  console.log('[AssisT] SPA navigation detected, cleaning up listeners');
+  cleanupContentScript();
+  installGlobalListeners();
+  // Re-detect + re-mount LMS integrations for the new route.
+  reinitLmsModules();
+}
+
 const _navObserver = new MutationObserver(() => {
   if (location.href !== _lastUrl) {
-    _lastUrl = location.href;
-    console.log('[AssisT] SPA navigation detected, cleaning up listeners');
-    cleanupContentScript();
-    installGlobalListeners();
-    // Re-detect + re-mount LMS integrations for the new route.
-    reinitLmsModules();
+    onLocationChange();
   }
 });
 _navObserver.observe(document, { subtree: true, childList: true });
 window.addEventListener('popstate', () => {
   if (location.href !== _lastUrl) {
-    _lastUrl = location.href;
-    cleanupContentScript();
-    installGlobalListeners();
-    reinitLmsModules();
+    onLocationChange();
   }
 });

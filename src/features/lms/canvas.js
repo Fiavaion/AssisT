@@ -15,6 +15,7 @@
 import { showToast } from '../../core/ui/toast.js';
 import { initFeatureSettings } from '../../content/utils/storage-utils.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { isCanvasPage } from '../../adapters/lms-detect.js';
 
 /**
  * Global state for Canvas integration
@@ -51,17 +52,25 @@ let readTextFunction = null;
 let settingsObject = null;
 
 /**
- * Dynamically loads the Canvas adapter module
+ * Loads the Canvas adapter, but only on a Canvas page
  * @async
  * @function canvas_loadAdapter
- * @returns {Promise<Object|null>} The loaded Canvas adapter module or null on failure
- * @description Lazy-loads the Canvas adapter only when Canvas integration is enabled.
+ * @returns {Promise<Object|null>} The loaded Canvas adapter module, or null off Canvas / on failure
+ * @description The page check comes first and is the reason this is the only gate: every entry point
+ * goes through here, so a page that is not Canvas never fetches the adapter chunk and never logs.
+ * The import is a plain specifier so Vite bundles the adapter into assets/ — the previous
+ * `chrome.runtime.getURL('src/adapters/canvas-adapter.js')` loaded a raw copy of the source, whose
+ * own imports had to exist as raw files beside it, and one of them did not.
  * Caches the adapter after first load to avoid repeated imports.
  */
 export async function canvas_loadAdapter() {
+  if (!isCanvasPage()) {
+    return null;
+  }
+
   if (!CanvasAdapter) {
     try {
-      CanvasAdapter = await import(chrome.runtime.getURL('src/adapters/canvas-adapter.js'));
+      CanvasAdapter = await import('../../adapters/canvas-adapter.js');
       console.log('[Canvas] Adapter loaded');
     } catch (error) {
       console.error('[Canvas] Failed to load adapter:', error);
@@ -77,7 +86,7 @@ export async function canvas_loadAdapter() {
  * @returns {Promise<void>}
  * @description Main initialization function that:
  * 1. Verifies Canvas integration is enabled
- * 2. Loads the Canvas adapter
+ * 2. Loads the Canvas adapter, which no-ops off Canvas
  * 3. Detects the current Canvas page type
  * 4. Waits for Canvas content to load
  * 5. Initializes appropriate features (e.g., Assignment Reader, Quiz Helper)
@@ -87,14 +96,9 @@ export async function canvas_initialize() {
     return;
   }
 
+  // Off Canvas, loadAdapter returns null without importing anything.
   const adapter = await canvas_loadAdapter();
   if (!adapter) {
-    return;
-  }
-
-  // Check if on Canvas page
-  if (!adapter.isCanvasPage()) {
-    console.log('[Canvas] Not a Canvas page, skipping');
     return;
   }
 

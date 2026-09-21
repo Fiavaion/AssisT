@@ -33,6 +33,7 @@
 // === IMPORTS ===
 import { showToast } from '../../core/ui/toast.js';
 import { initFeatureSettings } from '../../content/utils/storage-utils.js';
+import { isMoodlePage } from '../../adapters/lms-detect.js';
 
 // === MODULE STATE ===
 
@@ -76,16 +77,24 @@ let readText = null;
 // === ADAPTER LOADING ===
 
 /**
- * Dynamically loads the Moodle Adapter module
+ * Loads the Moodle Adapter, but only on a Moodle page
  * @async
  * @function moodle_loadAdapter
- * @returns {Promise<Object|null>} The loaded MoodleAdapter module or null on failure
- * @description Lazy-loads the Moodle adapter only when needed to reduce initial bundle size
+ * @returns {Promise<Object|null>} The loaded MoodleAdapter module, or null off Moodle / on failure
+ * @description The page check comes first and is the reason this is the only gate: every entry point
+ * goes through here, so a page that is not Moodle never fetches the adapter chunk and never logs.
+ * The import is a plain specifier so Vite bundles the adapter into assets/ — the previous
+ * `chrome.runtime.getURL('src/adapters/moodle-adapter.js')` loaded a raw copy of the source, whose
+ * own imports had to exist as raw files beside it, and one of them did not.
  */
 export async function moodle_loadAdapter() {
+  if (!isMoodlePage()) {
+    return null;
+  }
+
   if (!MoodleAdapter) {
     try {
-      MoodleAdapter = await import(chrome.runtime.getURL('src/adapters/moodle-adapter.js'));
+      MoodleAdapter = await import('../../adapters/moodle-adapter.js');
       console.log('[Moodle] Adapter loaded');
     } catch (error) {
       console.error('[Moodle] Failed to load adapter:', error);
@@ -102,7 +111,7 @@ export async function moodle_loadAdapter() {
  * @function moodle_initialize
  * @description
  * - Checks if Moodle integration is enabled
- * - Loads the Moodle adapter
+ * - Loads the Moodle adapter, which no-ops off Moodle
  * - Detects the current Moodle page type (assignment, forum, page)
  * - Initializes appropriate reader features with FAB buttons
  * @fires moodle_initializeAssignmentReader
@@ -114,14 +123,9 @@ export async function moodle_initialize() {
     return;
   }
 
+  // Off Moodle, loadAdapter returns null without importing anything.
   const adapter = await moodle_loadAdapter();
   if (!adapter) {
-    return;
-  }
-
-  // Check if on Moodle page
-  if (!adapter.isMoodlePage()) {
-    console.log('[Moodle] Not a Moodle page, skipping');
     return;
   }
 

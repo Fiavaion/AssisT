@@ -21,6 +21,7 @@
 
 import { showToast } from '../../core/ui/toast.js';
 import { initFeatureSettings } from '../../content/utils/storage-utils.js';
+import { isGoogleClassroomPage } from '../../adapters/lms-detect.js';
 
 /**
  * Flag indicating whether Google Classroom integration is enabled
@@ -41,21 +42,25 @@ let googleClassroom_fabElement = null;
 let GoogleClassroomAdapter = null;
 
 /**
- * Dynamically loads the Google Classroom Adapter module
+ * Loads the Google Classroom Adapter, but only on a Google Classroom page
  *
- * The adapter is loaded on-demand to avoid unnecessary module loading
- * when Google Classroom integration is disabled or not on a GC page.
+ * The page check comes first and is the reason this is the only gate: every entry point goes
+ * through here, so a page that is not Classroom never fetches the adapter chunk and never logs.
+ * The import is a plain specifier so Vite bundles the adapter into assets/ — the previous
+ * `chrome.runtime.getURL('src/adapters/google-classroom-adapter.js')` loaded a raw copy of the
+ * source, whose own imports had to exist as raw files beside it, and one of them did not.
  *
  * @async
- * @returns {Promise<Object|null>} The adapter module or null on failure
- * @throws {Error} If adapter file cannot be loaded
+ * @returns {Promise<Object|null>} The adapter module, or null off Classroom / on failure
  */
 async function googleClassroom_loadAdapter() {
+  if (!isGoogleClassroomPage()) {
+    return null;
+  }
+
   if (!GoogleClassroomAdapter) {
     try {
-      GoogleClassroomAdapter = await import(
-        chrome.runtime.getURL('src/adapters/google-classroom-adapter.js')
-      );
+      GoogleClassroomAdapter = await import('../../adapters/google-classroom-adapter.js');
       console.log('[GoogleClassroom] Adapter loaded');
     } catch (error) {
       console.error('[GoogleClassroom] Failed to load adapter:', error);
@@ -69,10 +74,9 @@ async function googleClassroom_loadAdapter() {
  *
  * Workflow:
  * 1. Check if integration is enabled
- * 2. Load the Google Classroom adapter
- * 3. Detect if current page is a Google Classroom page
- * 4. Identify page type (Assignment, Stream, Classwork)
- * 5. Initialize appropriate reader features
+ * 2. Load the Google Classroom adapter, which no-ops off Classroom
+ * 3. Identify page type (Assignment, Stream, Classwork)
+ * 4. Initialize appropriate reader features
  *
  * @async
  * @returns {Promise<void>}
@@ -82,14 +86,9 @@ async function googleClassroom_initialize() {
     return;
   }
 
+  // Off Classroom, loadAdapter returns null without importing anything.
   const adapter = await googleClassroom_loadAdapter();
   if (!adapter) {
-    return;
-  }
-
-  // Check if on Google Classroom page
-  if (!adapter.isGoogleClassroomPage()) {
-    console.log('[GoogleClassroom] Not a Google Classroom page, skipping');
     return;
   }
 

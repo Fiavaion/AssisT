@@ -37,25 +37,138 @@ const dyslexiaMode_originalContent = new Map(); // Store original HTML
 const dyslexiaMode_processedElements = new Set(); // Track processed elements
 
 /**
+ * Tags whose text is code, markup or a control's own value, so it is never re-styled.
+ */
+const DYSLEXIA_SKIP_TAGS = [
+  'script',
+  'style',
+  'code',
+  'pre',
+  'textarea',
+  'input',
+  'select',
+  'option',
+];
+
+/**
+ * Whether an element is part of AssisT's own injected UI, which the extension must never
+ * rewrite: its panels carry ids and classes that start with "assist".
+ *
+ * @param {Element} node
+ * @returns {boolean}
+ */
+function dyslexia_isAssistOwned(node) {
+  const id = typeof node.id === 'string' ? node.id : '';
+  if (/^assist/i.test(id)) {
+    return true;
+  }
+
+  const classAttr = typeof node.className === 'string' ? node.className : '';
+  return classAttr.split(/\s+/).some(name => /^assist/i.test(name));
+}
+
+/**
+ * Whether dyslexia styling must leave this element (and its text) alone.
+ *
+ * Rewriting AssisT's own panels made the extension's UI text bionic along with the page;
+ * rewriting an editable field or a shadow host destroys a student's draft or a
+ * component's own DOM.
+ *
+ * @param {Element|null} element
+ * @returns {boolean} true when the element must not be touched
+ */
+export function dyslexia_isExcludedElement(element) {
+  if (!element || element.nodeType !== 1) {
+    return true;
+  }
+
+  for (let node = element; node; node = node.parentElement) {
+    const tag = node.tagName?.toLowerCase();
+    if (DYSLEXIA_SKIP_TAGS.includes(tag)) {
+      return true;
+    }
+
+    const editable = node.getAttribute?.('contenteditable');
+    if (editable === '' || editable === 'true' || editable === 'plaintext-only') {
+      return true;
+    }
+
+    // A shadow host's light DOM is the component's business, not ours.
+    if (node.shadowRoot) {
+      return true;
+    }
+
+    if (dyslexia_isAssistOwned(node)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Split text into user-perceived characters: grapheme clusters where Intl.Segmenter
+ * exists, code points otherwise. Never UTF-16 code units — slicing those cut emoji in
+ * half and the page showed two replacement characters.
+ *
+ * @param {string} text
+ * @returns {Array<string>}
+ */
+function dyslexia_graphemes(text) {
+  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    try {
+      const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+      return Array.from(segmenter.segment(text), part => part.segment);
+    } catch (error) {
+      console.warn('[DyslexiaMode] Intl.Segmenter unavailable, using code points:', error);
+    }
+  }
+
+  return Array.from(text);
+}
+
+/**
+ * Work out the bold prefix of a word for bionic reading, counting whole characters.
+ *
+ * @param {string} word
+ * @returns {{bold: string, rest: string}}
+ */
+export function dyslexia_splitWordForBionic(word) {
+  const units = dyslexia_graphemes(word);
+  const len = units.length;
+
+  let boldCount;
+  if (len <= 3) {
+    boldCount = 1;
+  } else if (len <= 7) {
+    boldCount = 2;
+  } else {
+    boldCount = 3;
+  }
+
+  return {
+    bold: units.slice(0, boldCount).join(''),
+    rest: units.slice(boldCount).join(''),
+  };
+}
+
+/**
  * Bionic Reading: Bold first letters of words
  */
-function dyslexiaMode_applyBionicReading(element) {
+export function dyslexia_applyBionicReading(element) {
   if (!element || element.dataset.assistDyslexiaProcessed) {
+    return;
+  }
+
+  if (dyslexia_isExcludedElement(element)) {
     return;
   }
 
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
     acceptNode: node => {
-      // Skip if parent is a script, style, or already processed
+      // Skip script/style/code, editable fields and AssisT's own injected UI
       const parent = node.parentElement;
-      if (!parent) {
-        return NodeFilter.FILTER_REJECT;
-      }
-      const tag = parent.tagName?.toLowerCase();
-      if (['script', 'style', 'code', 'pre'].includes(tag)) {
-        return NodeFilter.FILTER_REJECT;
-      }
-      if (parent.classList.contains('assist-bionic')) {
+      if (!parent || dyslexia_isExcludedElement(parent)) {
         return NodeFilter.FILTER_REJECT;
       }
       return node.textContent.trim().length > 0
@@ -86,26 +199,18 @@ function dyslexiaMode_applyBionicReading(element) {
         // Keep whitespace/punctuation as-is
         fragment.appendChild(document.createTextNode(word));
       } else {
-        // Determine how many letters to bold based on word length
-        const len = word.length;
-        let boldCount;
-        if (len <= 3) {
-          boldCount = 1;
-        } else if (len <= 7) {
-          boldCount = 2;
-        } else {
-          boldCount = 3;
-        }
+        // Whole characters only: slicing UTF-16 code units cut emoji in half.
+        const { bold, rest } = dyslexia_splitWordForBionic(word);
 
         // Create span with bolded first part
         const span = document.createElement('span');
         span.classList.add('assist-bionic');
 
         const strongPart = document.createElement('strong');
-        strongPart.textContent = word.substring(0, boldCount);
+        strongPart.textContent = bold;
         strongPart.style.fontWeight = '700';
 
-        const normalPart = document.createTextNode(word.substring(boldCount));
+        const normalPart = document.createTextNode(rest);
 
         span.appendChild(strongPart);
         span.appendChild(normalPart);
@@ -163,11 +268,7 @@ function dyslexiaMode_applySyllableHighlighting(element) {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
     acceptNode: node => {
       const parent = node.parentElement;
-      if (!parent) {
-        return NodeFilter.FILTER_REJECT;
-      }
-      const tag = parent.tagName?.toLowerCase();
-      if (['script', 'style', 'code', 'pre'].includes(tag)) {
+      if (!parent || dyslexia_isExcludedElement(parent)) {
         return NodeFilter.FILTER_REJECT;
       }
       return node.textContent.trim().length > 0
@@ -255,11 +356,7 @@ function dyslexiaMode_applyGrammarColors(element) {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
     acceptNode: node => {
       const parent = node.parentElement;
-      if (!parent) {
-        return NodeFilter.FILTER_REJECT;
-      }
-      const tag = parent.tagName?.toLowerCase();
-      if (['script', 'style', 'code', 'pre'].includes(tag)) {
+      if (!parent || dyslexia_isExcludedElement(parent)) {
         return NodeFilter.FILTER_REJECT;
       }
       return node.textContent.trim().length > 0
@@ -355,6 +452,10 @@ async function dyslexiaMode_apply() {
         if (!el.textContent.trim()) {
           return;
         }
+        // Skip AssisT's own injected UI, editable fields, code and shadow hosts
+        if (dyslexia_isExcludedElement(el)) {
+          return;
+        }
         // Skip if this element is inside another element we're already processing
         let hasParentInSet = false;
         for (const otherEl of elements) {
@@ -408,7 +509,7 @@ async function dyslexiaMode_apply() {
   // Apply selected features
   for (const element of elements) {
     if (dyslexiaMode_settings.bionicReading) {
-      dyslexiaMode_applyBionicReading(element);
+      dyslexia_applyBionicReading(element);
     } else if (dyslexiaMode_settings.syllableHighlighting) {
       dyslexiaMode_applySyllableHighlighting(element);
     } else if (dyslexiaMode_settings.grammarColors) {

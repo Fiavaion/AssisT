@@ -44,8 +44,16 @@ export class RSVPUI {
       return;
     } // Already visible
 
+    // Where focus came from, so Escape and Close can put it back (SC 2.4.3).
+    this.previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
     this.overlay = document.createElement('div');
     this.overlay.id = 'assist-rsvp-overlay';
+    this.overlay.setAttribute('role', 'dialog');
+    this.overlay.setAttribute('aria-modal', 'true');
+    this.overlay.setAttribute('aria-label', 'Speed reading');
+    this.overlay.setAttribute('tabindex', '-1');
 
     // NOTE: No sanitization needed - this is our own trusted HTML, not user input
     this.overlay.innerHTML = `
@@ -167,6 +175,19 @@ export class RSVPUI {
           background: #4a4a4a;
         }
 
+        .rsvp-status {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          margin: -1px;
+          padding: 0;
+          overflow: hidden;
+          clip: rect(0 0 0 0);
+          clip-path: inset(50%);
+          white-space: nowrap;
+          border: 0;
+        }
+
         .rsvp-help {
           margin-top: 16px;
           padding-top: 16px;
@@ -178,6 +199,12 @@ export class RSVPUI {
       </style>
 
       <div class="rsvp-container">
+        <!--
+          Playback state only. The word itself is never announced: at 300 WPM a live region
+          would flood a screen reader five times a second.
+        -->
+        <div class="rsvp-status" id="assist-rsvp-status" role="status" aria-live="polite"></div>
+
         <div class="rsvp-word-container">
           <div class="rsvp-word" id="assist-rsvp-word">
             <span class="word-before"></span><span class="orp-character"></span><span class="word-after"></span>
@@ -214,21 +241,88 @@ export class RSVPUI {
     this.timeText = this.overlay.querySelector('#assist-rsvp-time-text');
     this.speedText = this.overlay.querySelector('#assist-rsvp-speed-text');
     this.playPauseBtn = this.overlay.querySelector('#assist-rsvp-play-pause');
+    this.statusRegion = this.overlay.querySelector('#assist-rsvp-status');
 
     // Attach event listeners
     this.attachEventListeners();
 
     // Add to DOM
     document.body.appendChild(this.overlay);
+
+    // A modal dialog owns focus while it is open.
+    const first = this.getFocusableControls()[0];
+    if (first) {
+      first.focus();
+    } else {
+      this.overlay.focus();
+    }
   }
 
   /**
-   * Hide and remove the overlay
+   * Hide and remove the overlay, handing focus back to whatever opened it
    */
   hide() {
     if (this.overlay) {
+      const hadFocus = this.overlay.contains(document.activeElement);
       this.overlay.remove();
       this.overlay = null;
+      this.statusRegion = null;
+
+      if (hadFocus && this.previousFocus && this.previousFocus.isConnected) {
+        this.previousFocus.focus();
+      }
+    }
+
+    this.previousFocus = null;
+  }
+
+  /**
+   * The dialog's own controls, in tab order
+   * @returns {Array<HTMLElement>}
+   * @private
+   */
+  getFocusableControls() {
+    if (!this.overlay) {
+      return [];
+    }
+    return Array.from(this.overlay.querySelectorAll('button:not([disabled])'));
+  }
+
+  /**
+   * Keep Tab inside the dialog (SC 2.4.3) — including pulling focus back if it is on the
+   * page behind.
+   * @param {KeyboardEvent} event
+   * @private
+   */
+  trapTab(event) {
+    const items = this.getFocusableControls();
+    if (items.length === 0) {
+      return;
+    }
+
+    event.preventDefault();
+
+    const current = items.indexOf(document.activeElement);
+    let next;
+    if (current === -1) {
+      next = event.shiftKey ? items.length - 1 : 0;
+    } else {
+      next = event.shiftKey
+        ? (current - 1 + items.length) % items.length
+        : (current + 1) % items.length;
+    }
+
+    items[next].focus();
+  }
+
+  /**
+   * Announce playback state politely. Never the word being displayed.
+   * @param {string} message
+   * @private
+   */
+  announce(message) {
+    if (this.statusRegion) {
+      this.statusRegion.textContent = message;
     }
   }
 
@@ -287,6 +381,7 @@ export class RSVPUI {
       return;
     }
     this.speedText.textContent = `${wpm} WPM`;
+    this.announce(`${wpm} words per minute`);
   }
 
   /**
@@ -298,6 +393,7 @@ export class RSVPUI {
       return;
     }
     this.playPauseBtn.textContent = isPlaying ? 'Pause' : 'Play';
+    this.announce(isPlaying ? 'Playing' : 'Paused');
   }
 
   /**
@@ -337,12 +433,22 @@ export class RSVPUI {
 
     // Keyboard shortcuts
     this.keyboardHandler = e => {
+      // A control inside the dialog handles its own Enter and Space; hijacking them here
+      // would run the button's action and toggle playback off the same keypress.
+      const onOwnControl =
+        this.overlay && this.overlay.contains(e.target) && e.target.closest('button') !== null;
+
       if (e.key === 'Escape') {
         e.preventDefault();
         if (this.onClose) {
           this.onClose();
         }
+      } else if (e.key === 'Tab') {
+        this.trapTab(e);
       } else if (e.key === ' ' || e.code === 'Space') {
+        if (onOwnControl) {
+          return;
+        }
         e.preventDefault();
         if (this.onPlayPause) {
           this.onPlayPause();

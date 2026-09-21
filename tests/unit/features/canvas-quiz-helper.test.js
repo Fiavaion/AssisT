@@ -18,7 +18,11 @@ jest.mock('../../../src/content/utils/storage-utils.js', () => ({
   },
 }));
 
-const ADAPTER_STUB = require.resolve('../../fixtures/quiz-adapter-stub.js');
+// canvas.js imports the adapter by module specifier now (Vite bundles it), so the stub goes in
+// through jest's module registry rather than by redirecting chrome.runtime.getURL().
+jest.mock('../../../src/adapters/canvas-adapter.js', () =>
+  require('../../fixtures/quiz-adapter-stub.js')
+);
 
 /** Build a Canvas-shaped question in the DOM and the record the adapter would return for it. */
 function makeQuestion(number, text) {
@@ -44,9 +48,9 @@ const pressKey = (el, key) =>
 /** Load canvas.js fresh, switch the quiz helper on, and return the module plus the TTS spy. */
 async function mountQuizHelper(questions) {
   jest.resetModules();
-  document.body.innerHTML = '';
+  // The adapter is only imported on a Canvas page, and #application is what Canvas itself renders.
+  document.body.innerHTML = '<div id="application"></div>';
   globalThis.__assistStubQuizQuestions = questions;
-  chrome.runtime.getURL = jest.fn(() => ADAPTER_STUB);
 
   const canvas = require('../../../src/features/lms/canvas.js');
   const readText = jest.fn();

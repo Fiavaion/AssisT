@@ -71,6 +71,38 @@ let activeFilters = {
 /** @type {Array<string>} Available tags from storage */
 let availableTags = [];
 
+/** @type {HTMLElement|null} The control that had focus when the sidebar was opened */
+let sidebarOpener = null;
+
+/** @type {number|null} Timer that finishes hiding the panel after it has slid out */
+let sidebarHideTimer = null;
+
+/** @type {number} Slide duration, in ms — must match the CSS transition below */
+const SIDEBAR_TRANSITION_MS = 300;
+
+/**
+ * Whether the student has asked the system for reduced motion.
+ * @returns {boolean}
+ */
+function prefersReducedMotion() {
+  return (
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches === true
+  );
+}
+
+/**
+ * Take the closed panel out of the tab order and the accessibility tree.
+ *
+ * Translating it off-screen is not enough: it stayed focusable, so every page began with
+ * four Tab presses onto invisible controls (SC 2.4.3, 2.4.7, 2.4.11). `visibility` is left
+ * to the caller, which waits for the slide-out first.
+ */
+function markSidebarClosed() {
+  sidebarElement.setAttribute('inert', '');
+  sidebarElement.setAttribute('aria-hidden', 'true');
+}
+
 /**
  * Initialize the annotation sidebar system
  * - Load storage adapter based on settings
@@ -169,7 +201,11 @@ function createSidebar() {
   sidebar.className = 'assist-annotation-sidebar';
   sidebar.setAttribute('role', 'complementary');
   sidebar.setAttribute('aria-label', 'Annotations sidebar');
-  sidebar.style.transform = 'translateX(100%)'; // Hidden by default
+  // Closed from the moment it is injected: off-screen alone left it focusable.
+  sidebar.style.transform = 'translateX(100%)';
+  sidebar.style.visibility = 'hidden';
+  sidebar.setAttribute('inert', '');
+  sidebar.setAttribute('aria-hidden', 'true');
 
   sidebar.innerHTML = sanitizeHTML(`
     <div class="assist-sidebar-header">
@@ -297,8 +333,16 @@ export function toggleSidebar() {
  * Open sidebar and load annotations
  */
 async function openSidebar() {
+  // Remember where focus came from before any await can move it.
+  sidebarOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
   if (!sidebarElement) {
     createSidebar();
+  }
+
+  if (sidebarHideTimer !== null) {
+    clearTimeout(sidebarHideTimer);
+    sidebarHideTimer = null;
   }
 
   await loadAvailableTags();
@@ -306,15 +350,23 @@ async function openSidebar() {
   await loadAnnotations();
   applyFilters();
 
+  sidebarElement.style.visibility = 'visible';
+  sidebarElement.removeAttribute('inert');
+  sidebarElement.removeAttribute('aria-hidden');
   sidebarElement.style.transform = 'translateX(0)';
   isSidebarOpen = true;
 
-  setTimeout(() => {
-    const searchInput = sidebarElement.querySelector('#sidebar-search-input');
-    if (searchInput) {
-      searchInput.focus();
-    }
-  }, 300);
+  // Focus waits for the slide-in so the panel is on screen when it lands — unless the
+  // student has asked for reduced motion, when there is nothing to wait for.
+  setTimeout(
+    () => {
+      const searchInput = sidebarElement.querySelector('#sidebar-search-input');
+      if (searchInput && isSidebarOpen) {
+        searchInput.focus();
+      }
+    },
+    prefersReducedMotion() ? 0 : SIDEBAR_TRANSITION_MS
+  );
 
   console.log('[AnnotationSidebar] Sidebar opened');
 }
@@ -327,8 +379,36 @@ function closeSidebar() {
     return;
   }
 
+  // Focus must leave before the panel goes inert, or the page is left with no focus at all.
+  if (sidebarElement.contains(document.activeElement)) {
+    if (sidebarOpener && sidebarOpener.isConnected) {
+      sidebarOpener.focus();
+    } else {
+      document.activeElement.blur();
+    }
+  }
+  sidebarOpener = null;
+
   sidebarElement.style.transform = 'translateX(100%)';
+  markSidebarClosed();
   isSidebarOpen = false;
+
+  // visibility waits for the slide-out, so the panel is still seen leaving.
+  if (sidebarHideTimer !== null) {
+    clearTimeout(sidebarHideTimer);
+    sidebarHideTimer = null;
+  }
+
+  if (prefersReducedMotion()) {
+    sidebarElement.style.visibility = 'hidden';
+  } else {
+    sidebarHideTimer = setTimeout(() => {
+      sidebarHideTimer = null;
+      if (!isSidebarOpen && sidebarElement) {
+        sidebarElement.style.visibility = 'hidden';
+      }
+    }, SIDEBAR_TRANSITION_MS);
+  }
 
   console.log('[AnnotationSidebar] Sidebar closed');
 }
@@ -1551,6 +1631,12 @@ function injectStyles() {
       flex-direction: column;
       transition: transform 0.3s ease-in-out;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .assist-annotation-sidebar {
+        transition: none;
+      }
     }
 
     .assist-sidebar-header {

@@ -7,6 +7,11 @@
 
 import { sanitizeHTML } from '../utils/sanitize.js';
 import { attachAccessibleHandler } from '../utils/event-handlers.js';
+import { isCanvasPage } from './lms-detect.js';
+
+// Detection lives in lms-detect.js because the feature module has to answer it before it
+// loads this adapter; it stays part of the adapter's own surface.
+export { isCanvasPage };
 
 /**
  * Canvas page types
@@ -21,25 +26,6 @@ export const CanvasPageType = {
   COURSE_HOME: 'course_home',
   OTHER: 'other',
 };
-
-/**
- * Check if current page is a Canvas LMS page
- * @returns {boolean} True if on Canvas domain
- */
-export function isCanvasPage() {
-  const hostname = window.location.hostname;
-
-  // Check for common Canvas domains
-  const canvasPatterns = [/\.instructure\.com$/, /\.canvas\./, /canvas\./];
-
-  // Check if body has Canvas-specific classes
-  const hasCanvasClass =
-    document.body?.classList.contains('course-menu-expanded') ||
-    document.body?.classList.contains('primary-nav-expanded') ||
-    document.getElementById('application') !== null;
-
-  return canvasPatterns.some(pattern => pattern.test(hostname)) || hasCanvasClass;
-}
 
 /**
  * Detect the type of Canvas page

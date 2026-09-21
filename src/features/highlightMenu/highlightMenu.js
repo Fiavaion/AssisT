@@ -27,6 +27,12 @@ let highlightMenu_selectedText = '';
 let highlightMenu_selectionRange = null;
 let highlightMenu_autoHideTimeout = null;
 let highlightMenu_currentFocusIndex = 0;
+/**
+ * The buttons activate on mousedown, but the menu is shown from a document-level mouseup.
+ * Without this, the mouseup that completes the very same click found the selection still in
+ * place and put the menu straight back — over the RSVP overlay it had just opened.
+ */
+let highlightMenu_suppressNextSelection = false;
 const highlightMenu_settings = {
   enabled: true,
   compactMode: true, // Compact mode (icons only) vs descriptive mode (icons + labels)
@@ -59,6 +65,12 @@ const highlightMenu_settings = {
  */
 function highlightMenu_handleSelection(_event) {
   if (!highlightMenu_settings.enabled) {
+    return;
+  }
+
+  // An action has just run on this click: its own mouseup must not re-open the menu.
+  if (highlightMenu_suppressNextSelection) {
+    highlightMenu_suppressNextSelection = false;
     return;
   }
 
@@ -600,6 +612,16 @@ function highlightMenu_hide() {
 }
 
 /**
+ * Hides the toolbar after one of its actions has run, and keeps it hidden for the rest of
+ * that click. The selection survives the action (RSVP reads it, the citation keeps it), so
+ * the mouseup completing the press would otherwise be read as a brand new selection.
+ */
+function highlightMenu_dismiss() {
+  highlightMenu_suppressNextSelection = true;
+  highlightMenu_hide();
+}
+
+/**
  * Handles keyboard navigation within the toolbar
  *
  * @param {KeyboardEvent} event - Keyboard event
@@ -695,7 +717,7 @@ function highlightMenu_handleTTS() {
     alert('TTS feature not available. Please reload the page.');
   }
 
-  highlightMenu_hide();
+  highlightMenu_dismiss();
 }
 
 /**
@@ -710,7 +732,7 @@ function highlightMenu_handleDictionary() {
     alert('Dictionary feature not available. Please reload the page.');
   }
 
-  highlightMenu_hide();
+  highlightMenu_dismiss();
 }
 
 /**
@@ -728,7 +750,7 @@ function highlightMenu_handleTranslate() {
     alert('Translation feature not available. Please reload the page.');
   }
 
-  highlightMenu_hide();
+  highlightMenu_dismiss();
 }
 
 /**
@@ -755,7 +777,7 @@ function highlightMenu_handleAnnotate() {
     alert('Annotations feature not available. Please reload the page.');
   }
 
-  highlightMenu_hide();
+  highlightMenu_dismiss();
 }
 
 /**
@@ -777,7 +799,7 @@ function highlightMenu_handleSaveCitation() {
     alert('Citation feature not available. Please reload the page.');
   }
 
-  highlightMenu_hide();
+  highlightMenu_dismiss();
 }
 
 /**
@@ -818,7 +840,7 @@ function highlightMenu_handleAddToMindMap() {
       }
     });
 
-  highlightMenu_hide();
+  highlightMenu_dismiss();
 }
 
 /**
@@ -844,7 +866,7 @@ function highlightMenu_handleSummarize() {
     }
   }
 
-  highlightMenu_hide();
+  highlightMenu_dismiss();
 }
 
 /**
@@ -870,7 +892,7 @@ function highlightMenu_handleSimplify() {
     }
   }
 
-  highlightMenu_hide();
+  highlightMenu_dismiss();
 }
 
 /**
@@ -896,7 +918,7 @@ function highlightMenu_handleBreakdown() {
     }
   }
 
-  highlightMenu_hide();
+  highlightMenu_dismiss();
 }
 
 /**
@@ -917,7 +939,7 @@ function highlightMenu_handleSocraticTutor() {
     }
   }
 
-  highlightMenu_hide();
+  highlightMenu_dismiss();
 }
 
 /**
@@ -938,7 +960,7 @@ function highlightMenu_handleKnowledgeGraph() {
     }
   }
 
-  highlightMenu_hide();
+  highlightMenu_dismiss();
 }
 
 /**
@@ -958,7 +980,7 @@ function highlightMenu_handleSpeedRead() {
     }
   }
 
-  highlightMenu_hide();
+  highlightMenu_dismiss();
 }
 
 /**
@@ -979,7 +1001,7 @@ function highlightMenu_handleCitationAnalyzer() {
     }
   }
 
-  highlightMenu_hide();
+  highlightMenu_dismiss();
 }
 
 /**
@@ -1001,7 +1023,7 @@ function highlightMenu_handleMultiDocCompare() {
     }
   }
 
-  highlightMenu_hide();
+  highlightMenu_dismiss();
 }
 
 /**
@@ -1023,7 +1045,7 @@ function highlightMenu_handleStudyPath() {
     }
   }
 
-  highlightMenu_hide();
+  highlightMenu_dismiss();
 }
 
 /**
@@ -1040,6 +1062,10 @@ function highlightMenu_init() {
 
   // Hide toolbar when clicking outside (bubble phase - runs AFTER button handlers)
   document.addEventListener('mousedown', e => {
+    // A press that did not come from a menu button starts a fresh gesture, so any
+    // suppression left over from a keyboard activation ends here.
+    highlightMenu_suppressNextSelection = false;
+
     // Don't hide if clicking on the toolbar or its buttons
     // Note: If button handler called stopPropagation(), this won't run
     if (highlightMenu_toolbar && !highlightMenu_toolbar.contains(e.target)) {

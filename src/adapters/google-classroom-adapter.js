@@ -7,6 +7,11 @@
 
 import { sanitizeHTML } from '../utils/sanitize.js';
 import { attachAccessibleHandler } from '../utils/event-handlers.js';
+import { isGoogleClassroomPage } from './lms-detect.js';
+
+// Detection lives in lms-detect.js because the feature module has to answer it before it
+// loads this adapter; it stays part of the adapter's own surface.
+export { isGoogleClassroomPage };
 
 /**
  * Google Classroom page types
@@ -22,29 +27,6 @@ export const GoogleClassroomPageType = {
   MATERIAL: 'material',
   OTHER: 'other',
 };
-
-/**
- * Check if current page is Google Classroom
- * @returns {boolean} True if on Google Classroom
- */
-export function isGoogleClassroomPage() {
-  const hostname = window.location.hostname;
-  const isMockPage = document.querySelector('[data-assist-mock="google-classroom"]') !== null;
-
-  if (!hostname.includes('classroom.google.com') && !isMockPage) {
-    return false;
-  }
-
-  // Verify Google Classroom app is loaded. Rely on stable semantic attributes only —
-  // a minified class name (e.g. .xSP5Vb) rotates with Google deploys and would silently
-  // make detection fail on a real Classroom page.
-  const hasClassroomApp =
-    document.querySelector('[data-focus-id="classroom-view"]') !== null ||
-    document.querySelector('[data-id="app"]') !== null ||
-    document.querySelector('[aria-label*="Classroom"]') !== null;
-
-  return hasClassroomApp;
-}
 
 /**
  * Detect the type of Google Classroom page
