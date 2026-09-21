@@ -1167,7 +1167,13 @@
                 <div class="control-subsection">
                   <div class="toggle-control">
                     <label for="stt-floating-button" class="toggle-label">
-                      <span class="label-text">Show Microphone Button</span>
+                      <span class="label-text"
+                        >Show Microphone Button
+                        <span class="label-hint" id="stt-floating-button-hint"
+                          >Turn this off and voice typing is still there: press Alt+Shift+V in any
+                          text box to start or stop dictation.</span
+                        ></span
+                      >
                       <div class="toggle-switch">
                         <input
                           type="checkbox"
@@ -1175,6 +1181,7 @@
                           data-testid="stt-floating-button-toggle"
                           role="switch"
                           aria-label="Show mic button"
+                          aria-describedby="stt-floating-button-hint"
                           checked
                         />
                         <span class="toggle-slider"></span>

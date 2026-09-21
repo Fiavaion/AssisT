@@ -11,13 +11,20 @@
  * not of the page, and there are two sets: a light page keeps dark text on pale tints,
  * a dark page keeps light text on deep ones. Every ratio below is computed from the
  * shipped constants with the same contrast maths the annotation palette is graded by.
+ *
+ * Grammar colour-coding tinted the same page text and was worse: translucent washes at
+ * alpha 0.48 left that same link at 3.15:1. It is graded here too, and because a pale
+ * tint alone can no longer carry four categories, each one also has a 2px underline in a
+ * saturated version of its colour — a second cue that survives colour blindness and a
+ * monochrome display (SC 1.4.1), and which must itself be visible against its tint
+ * (SC 1.4.11).
  */
 
 jest.mock('../../../src/content/utils/storage-utils.js', () => ({
   getSettings: jest.fn(),
   onSettingsChange: jest.fn(),
 }));
-jest.mock('../../../src/content/utils/dom-utils.js', () => ({
+jest.mock('../../../src/core/ui/toast.js', () => ({
   showToast: jest.fn(),
 }));
 
@@ -26,7 +33,9 @@ import {
   parseCssColor,
 } from '../../../src/features/annotations/annotation-colors.js';
 import {
+  DYSLEXIA_GRAMMAR_STYLES,
   DYSLEXIA_SYLLABLE_TINTS,
+  dyslexia_resolveGrammarStyles,
   dyslexia_resolveSyllableTints,
 } from '../../../src/content/features/dyslexia.js';
 
@@ -111,5 +120,97 @@ describe('which pair a page gets', () => {
 
   test('with nothing readable it stays on the light pair', () => {
     expect(dyslexia_resolveSyllableTints()).toBe(DYSLEXIA_SYLLABLE_TINTS.light);
+  });
+});
+
+const AA_NON_TEXT = 3;
+
+const GRAMMAR_CATEGORIES = ['noun', 'verb', 'adjective', 'adverb'];
+
+describe('grammar tints are opaque, like the syllable ones', () => {
+  test.each(
+    GRAMMAR_CATEGORIES.flatMap(category => [
+      [`light ${category}`, DYSLEXIA_GRAMMAR_STYLES.light[category]],
+      [`dark ${category}`, DYSLEXIA_GRAMMAR_STYLES.dark[category]],
+    ])
+  )('%s carries no alpha', (_label, style) => {
+    expect(parseCssColor(style.tint).a).toBe(1);
+    expect(parseCssColor(style.accent).a).toBe(1);
+  });
+});
+
+describe('light-page grammar tints keep page text at 4.5:1', () => {
+  const cases = GRAMMAR_CATEGORIES.flatMap(category =>
+    Object.entries(LIGHT_PAGE_TEXT).map(([label, color]) => [category, label, color])
+  );
+
+  test.each(cases)('%s tint under %s', (category, _label, color) => {
+    const { tint } = DYSLEXIA_GRAMMAR_STYLES.light[category];
+    expect(contrastRatio(rgb(color), rgb(tint))).toBeGreaterThanOrEqual(AA_TEXT);
+  });
+});
+
+describe('dark-page grammar tints keep page text at 4.5:1', () => {
+  const cases = GRAMMAR_CATEGORIES.flatMap(category =>
+    Object.entries(DARK_PAGE_TEXT).map(([label, color]) => [category, label, color])
+  );
+
+  test.each(cases)('%s tint under %s', (category, _label, color) => {
+    const { tint } = DYSLEXIA_GRAMMAR_STYLES.dark[category];
+    expect(contrastRatio(rgb(color), rgb(tint))).toBeGreaterThanOrEqual(AA_TEXT);
+  });
+});
+
+describe('the underline that carries the category is visible on its own tint', () => {
+  test.each(
+    GRAMMAR_CATEGORIES.flatMap(category => [
+      ['light', category],
+      ['dark', category],
+    ])
+  )('%s %s accent against its tint', (variant, category) => {
+    const { tint, accent } = DYSLEXIA_GRAMMAR_STYLES[variant][category];
+    expect(contrastRatio(rgb(accent), rgb(tint))).toBeGreaterThanOrEqual(AA_NON_TEXT);
+  });
+});
+
+describe('colour is not the only cue', () => {
+  test.each([['light'], ['dark']])('%s: every category has its own underline style', variant => {
+    const lines = GRAMMAR_CATEGORIES.map(
+      category => DYSLEXIA_GRAMMAR_STYLES[variant][category].line
+    );
+    expect(new Set(lines).size).toBe(GRAMMAR_CATEGORIES.length);
+    lines.forEach(line => expect(typeof line).toBe('string'));
+  });
+
+  test('the four categories are four different tints', () => {
+    const tints = GRAMMAR_CATEGORIES.map(category => DYSLEXIA_GRAMMAR_STYLES.light[category].tint);
+    expect(new Set(tints).size).toBe(GRAMMAR_CATEGORIES.length);
+  });
+});
+
+describe('which grammar set a page gets — the same resolver as the syllable tints', () => {
+  test('a white page gets the light set', () => {
+    expect(dyslexia_resolveGrammarStyles({ backgroundColor: 'rgb(255, 255, 255)' })).toBe(
+      DYSLEXIA_GRAMMAR_STYLES.light
+    );
+  });
+
+  test('a dark page gets the dark set', () => {
+    expect(dyslexia_resolveGrammarStyles({ backgroundColor: 'rgb(16, 20, 24)' })).toBe(
+      DYSLEXIA_GRAMMAR_STYLES.dark
+    );
+  });
+
+  test('an unreadable background falls back to the text colour', () => {
+    expect(
+      dyslexia_resolveGrammarStyles({
+        backgroundColor: 'rgba(0, 0, 0, 0)',
+        textColor: 'rgb(240, 240, 240)',
+      })
+    ).toBe(DYSLEXIA_GRAMMAR_STYLES.dark);
+  });
+
+  test('with nothing readable it stays on the light set', () => {
+    expect(dyslexia_resolveGrammarStyles()).toBe(DYSLEXIA_GRAMMAR_STYLES.light);
   });
 });

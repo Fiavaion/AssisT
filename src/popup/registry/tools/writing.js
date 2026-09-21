@@ -89,6 +89,9 @@ export const WRITING_TOOLS = [
         type: 'switch',
         id: 'stt-floating-button',
         label: 'Show Microphone Button',
+        hint:
+          'Turn this off and voice typing is still there: press Alt+Shift+V in any text box to ' +
+          'start or stop dictation.',
         path: 'stt.floatingButton',
         // popup.js reads `!== false`.
         default: true,

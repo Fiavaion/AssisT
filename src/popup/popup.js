@@ -4918,6 +4918,20 @@ export class PopupController {
 
     const isMac = navigator.platform.startsWith('Mac');
 
+    /**
+     * A binding as this keyboard writes it — Mac keycaps rather than the words.
+     * @param {string} shortcut
+     * @returns {string}
+     */
+    const forDisplay = shortcut =>
+      isMac
+        ? shortcut
+            .replace(/\bCtrl\b/g, '⌃')
+            .replace(/\bAlt\b/g, '⌥')
+            .replace(/\bShift\b/g, '⇧')
+            .replace(/\+/g, '')
+        : shortcut;
+
     // Maps shortcut key → the label[for] selector of the corresponding toggle
     const BADGE_TARGETS = {
       tts_play_pause: 'label[for="tts-enabled"]',
@@ -4925,6 +4939,7 @@ export class PopupController {
       ocr_activate: 'label[for="ocr-enabled"]',
       highlight_menu_toggle: 'label[for="highlight-menu-enabled"]',
       sticky_note_create: 'label[for="annotations-enabled"]',
+      stt_dictate: 'label[for="stt-enabled"]',
       focus_mode_toggle: 'label[for="focus-mode-enabled"]',
       reading_guide_toggle: 'label[for="reading-guide-enabled"]',
       screen_overlay_toggle: 'label[for="screen-overlay-enabled"]',
@@ -4946,15 +4961,7 @@ export class PopupController {
         continue;
       }
 
-      let display = shortcut;
-      if (isMac) {
-        display = display
-          .replace(/\bCtrl\b/g, '⌃')
-          .replace(/\bAlt\b/g, '⌥')
-          .replace(/\bShift\b/g, '⇧')
-          .replace(/\+/g, '');
-      }
-
+      const display = forDisplay(shortcut);
       const labelText = label.querySelector('.label-text');
       if (!labelText) {
         continue;
@@ -4965,6 +4972,18 @@ export class PopupController {
       badge.setAttribute('aria-hidden', 'true');
       badge.textContent = display;
       labelText.appendChild(badge);
+    }
+
+    // "Show Microphone Button" says what happens when it is off, and has to name the key the
+    // student actually has — the one written into popup.html is only the shipped default.
+    const dictationHint = document.getElementById('stt-floating-button-hint');
+    if (dictationHint) {
+      const dictation = shortcuts.stt_dictate;
+      dictationHint.textContent = dictation
+        ? `Turn this off and voice typing is still there: press ${forDisplay(dictation)} in ` +
+          'any text box to start or stop dictation.'
+        : 'No dictation shortcut is set, so the microphone button is the only way to start ' +
+          'voice typing. Give it a key under Keyboard Shortcuts.';
     }
   }
 
@@ -4988,6 +5007,7 @@ export class PopupController {
       text_stats_toggle: 'Reading',
       highlight_menu_toggle: 'Lookup Tools',
       sticky_note_create: 'Writing',
+      stt_dictate: 'Writing',
       translation_toggle: 'Lookup Tools',
       focus_mode_toggle: 'Display',
       reading_guide_toggle: 'Display',
@@ -5090,7 +5110,7 @@ export class PopupController {
    */
   async applyShortcutPreset(preset) {
     const presets = {
-      // Mirrors DEFAULT_SHORTCUTS — all 16 keys with balanced modifiers
+      // Mirrors DEFAULT_SHORTCUTS — all 17 keys with balanced modifiers
       default: {
         tts_play_pause: 'Ctrl+Shift+Space',
         tts_stop: 'Ctrl+Shift+S',
@@ -5103,6 +5123,7 @@ export class PopupController {
         sticky_note_create: 'Alt+N',
         translation_toggle: 'Alt+T',
         citation_save: 'Alt+C',
+        stt_dictate: 'Alt+Shift+V',
         open_mind_map: 'Alt+Shift+M',
         focus_mode_toggle: 'Alt+F',
         reading_guide_toggle: 'Alt+G',
@@ -5122,6 +5143,8 @@ export class PopupController {
         sticky_note_create: '',
         translation_toggle: '',
         citation_save: '',
+        // Kept: for a student who cannot type comfortably this is the way in, not an extra.
+        stt_dictate: 'Alt+Shift+V',
         open_mind_map: '',
         focus_mode_toggle: 'Alt+F',
         reading_guide_toggle: 'Alt+G',
@@ -5141,6 +5164,7 @@ export class PopupController {
         sticky_note_create: 'Alt+Z',
         translation_toggle: 'Alt+X',
         citation_save: 'Alt+C',
+        stt_dictate: 'Alt+Shift+V',
         open_mind_map: 'Alt+T',
         focus_mode_toggle: 'Alt+V',
         reading_guide_toggle: 'Alt+R',

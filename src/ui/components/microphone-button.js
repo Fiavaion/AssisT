@@ -13,6 +13,7 @@
 
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { DEFAULT_SHORTCUTS } from '../../utils/keyboard-shortcuts.js';
 
 /** How long to wait for recognition to start before telling the student it did not. */
 const START_TIMEOUT_MS = 8000;
@@ -24,8 +25,12 @@ const COMPACT_SIZE = 36;
 /** Distance kept from the field's own edges. */
 const EDGE_GAP = 4;
 
-/** The keyboard route to dictation, handled by the STT feature module. */
-const DICTATION_SHORTCUT = 'Alt+Shift+V';
+/**
+ * The keyboard route to dictation, named here as the button's own text says it. The binding
+ * comes from the shortcut registry so there is one place that decides it; the student's own
+ * remapping is shown in the popup's shortcut list, which is where a remap is made.
+ */
+const DICTATION_SHORTCUT = DEFAULT_SHORTCUTS.stt_dictate;
 
 /**
  * What the student is told the microphone did not start. Plain language, and the one action

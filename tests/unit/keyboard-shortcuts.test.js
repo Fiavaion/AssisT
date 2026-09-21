@@ -14,6 +14,7 @@ import {
   eventToShortcut,
   matchesShortcut,
   loadShortcuts,
+  registerShortcut,
 } from '../../src/utils/keyboard-shortcuts.js';
 
 /** Answer `chrome.storage.local.get` from a stored settings object, callback-style. */
@@ -25,13 +26,20 @@ function storedSettings(settings) {
 
 describe('Keyboard Shortcuts', () => {
   describe('Configuration', () => {
-    test('DEFAULT_SHORTCUTS should contain 16 shortcuts', () => {
+    test('DEFAULT_SHORTCUTS should contain 17 shortcuts', () => {
       // 14 original + citation_save (Alt+C) with the citation manager + open_mind_map
-      // (Alt+Shift+M) with the mind map.
+      // (Alt+Shift+M) with the mind map + stt_dictate (Alt+Shift+V) with voice typing.
       const count = Object.keys(DEFAULT_SHORTCUTS).length;
-      expect(count).toBe(16);
+      expect(count).toBe(17);
       expect(DEFAULT_SHORTCUTS).toHaveProperty('citation_save');
       expect(DEFAULT_SHORTCUTS).toHaveProperty('open_mind_map');
+      expect(DEFAULT_SHORTCUTS.stt_dictate).toBe('Alt+Shift+V');
+    });
+
+    test('no two features claim the same default binding', () => {
+      // A clash means whichever handler registered last silently wins.
+      const bindings = Object.values(DEFAULT_SHORTCUTS).filter(Boolean).map(normalizeShortcut);
+      expect(new Set(bindings).size).toBe(bindings.length);
     });
 
     test('All default shortcuts should have labels', () => {
@@ -333,6 +341,24 @@ describe('Keyboard Shortcuts', () => {
       expect(matchesShortcut(event, 'ctrl+a')).toBe(true);
       expect(matchesShortcut(event, 'CTRL+A')).toBe(true);
     });
+
+    test('matches the physical key when the layout rewrites Alt+letter', () => {
+      // macOS turns Alt+Shift+V into '◊' and Alt+O into 'ø'. The student pressed the key the
+      // shortcut names, so the physical key decides when the character no longer does.
+      const mac = new KeyboardEvent('keydown', {
+        key: '◊',
+        code: 'KeyV',
+        altKey: true,
+        shiftKey: true,
+      });
+      expect(matchesShortcut(mac, 'Alt+Shift+V')).toBe(true);
+      expect(matchesShortcut(mac, 'Alt+Shift+M')).toBe(false);
+    });
+
+    test('a physical key without the right modifiers is not a match', () => {
+      const event = new KeyboardEvent('keydown', { key: 'v', code: 'KeyV' });
+      expect(matchesShortcut(event, 'Alt+Shift+V')).toBe(false);
+    });
   });
 
   describe('loadShortcuts', () => {
@@ -367,6 +393,46 @@ describe('Keyboard Shortcuts', () => {
 
       expect(shortcuts.open_mind_map).toBe('');
       expect(shortcuts.ocr_activate).toBe(DEFAULT_SHORTCUTS.ocr_activate);
+    });
+  });
+
+  describe('registerShortcut', () => {
+    test('a capture-phase shortcut still fires when the page stops the event', async () => {
+      // Voice typing has to reach a rich editor (Google Docs) that swallows keydown before it
+      // ever reaches the document.
+      storedSettings(undefined);
+      const fired = jest.fn();
+      const unregister = await registerShortcut('stt_dictate', fired, { capture: true });
+
+      const field = document.createElement('textarea');
+      document.body.appendChild(field);
+      field.addEventListener('keydown', event => event.stopPropagation());
+      field.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'V',
+          code: 'KeyV',
+          altKey: true,
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+
+      expect(fired).toHaveBeenCalledTimes(1);
+
+      unregister();
+      field.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'V',
+          code: 'KeyV',
+          altKey: true,
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+      expect(fired).toHaveBeenCalledTimes(1);
+      field.remove();
     });
   });
 

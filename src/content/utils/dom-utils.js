@@ -24,16 +24,6 @@ export function hexToRgba(hex, opacity) {
 }
 
 /**
- * The one toast in the extension, re-exported so the callers that import it from here keep
- * working. There used to be a second implementation in this file: no role, so a screen reader
- * never heard it, and white on rgba(33, 150, 243, 0.95) at about 3:1, under SC 1.4.3's 4.5:1.
- * Two toasts meant every fix had to be made twice, and one of them always missed.
- *
- * New code should import from src/core/ui/toast.js directly.
- */
-export { showToast } from '../../core/ui/toast.js';
-
-/**
  * Wait for an element to appear in the DOM
  * @param {string} selector - CSS selector
  * @param {number} timeout - Timeout in ms (default: 5000)

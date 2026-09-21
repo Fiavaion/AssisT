@@ -13,8 +13,13 @@
 
 import { isTextInput } from './validation.js';
 import { showToast } from '../../core/ui/toast.js';
-import { isChord } from '../../utils/event-handlers.js';
 import { initFeatureSettings } from '../../content/utils/storage-utils.js';
+import {
+  DEFAULT_SHORTCUTS,
+  loadShortcuts,
+  registerShortcut,
+  unregisterShortcut,
+} from '../../utils/keyboard-shortcuts.js';
 import { STTController } from '../../engines/stt/stt-controller-facade.js';
 import { MicrophoneButton } from '../../ui/components/microphone-button.js';
 import { AmbientDetector } from '../../engines/stt/ambient-detector.js';
@@ -26,8 +31,19 @@ import { AmbientDetector } from '../../engines/stt/ambient-detector.js';
  */
 const ERROR_TOAST_MS = 9000;
 
-/** The keyboard route to dictation. Handled here, in the page, not by a manifest command. */
-const DICTATION_SHORTCUT = 'Alt+Shift+V';
+/**
+ * The registry key for the keyboard route to dictation.
+ *
+ * The binding itself lives in src/utils/keyboard-shortcuts.js with every other shortcut, so the
+ * popup can show it, the student can change it, and there is one place that knows what it is.
+ * It is handled in the page rather than as a manifest command because it has to act on the
+ * field the student is typing in.
+ * @type {string}
+ */
+const DICTATION_SHORTCUT_KEY = 'stt_dictate';
+
+/** What to call the shortcut in a message, until storage has been read. */
+let stt_dictationShortcut = DEFAULT_SHORTCUTS[DICTATION_SHORTCUT_KEY];
 
 /**
  * Master enable/disable flag for STT feature
@@ -223,7 +239,7 @@ function stt_toggleDictation() {
 
   if (!field) {
     showToast(
-      `Put the cursor in a text box first, then press ${DICTATION_SHORTCUT} to dictate.`,
+      `Put the cursor in a text box first, then press ${stt_dictationShortcut} to dictate.`,
       5000,
       { force: true }
     );
@@ -252,6 +268,23 @@ function stt_toggleDictation() {
     stt_controller.startListening(field);
   }
   return true;
+}
+
+/**
+ * Bind the dictation shortcut for as long as voice typing is on.
+ *
+ * The binding comes from the shortcut registry, so a student who remapped it in the popup gets
+ * the key they chose, and clearing it there turns the shortcut off rather than leaving a key
+ * this feature quietly swallows. Capture phase, because a rich editor (Google Docs) stops
+ * keydown before it reaches the document and dictation has to work in that field above all.
+ *
+ * @returns {Promise<void>}
+ */
+async function stt_registerDictationShortcut() {
+  const shortcuts = await loadShortcuts();
+  stt_dictationShortcut = shortcuts[DICTATION_SHORTCUT_KEY];
+
+  await registerShortcut(DICTATION_SHORTCUT_KEY, () => stt_toggleDictation(), { capture: true });
 }
 
 async function stt_initialize() {
@@ -321,6 +354,8 @@ async function stt_initialize() {
       stt_createMicButton();
     }
 
+    await stt_registerDictationShortcut();
+
     console.log('[STT] Initialized successfully! stt_micButton:', !!stt_micButton);
   } catch (error) {
     console.error('[STT] INITIALIZATION FAILED:', error);
@@ -347,6 +382,8 @@ async function stt_initialize() {
  * stt_cleanup();
  */
 function stt_cleanup() {
+  unregisterShortcut(DICTATION_SHORTCUT_KEY);
+
   if (stt_controller) {
     stt_controller.destroy();
     stt_controller = null;
@@ -397,28 +434,8 @@ function stt_setupFieldListeners() {
     }
     // Not an error: "Show Microphone Button" can be off, and dictation is then reached with the
     // keyboard shortcut instead.
-    console.log(`[STT] Floating button off; dictate with ${DICTATION_SHORTCUT}`);
+    console.log(`[STT] Floating button off; dictate with ${stt_dictationShortcut}`);
   }
-
-  // The keyboard route to dictation. Held in the page rather than a manifest command, so it
-  // works in the field the student is typing in. Alt+Shift+V is free: it is in neither
-  // DEFAULT_SHORTCUTS (src/utils/keyboard-shortcuts.js) nor CHROME_RESERVED_SHORTCUTS, and
-  // isChord() matches the physical key so Mac layouts that turn Alt+V into a symbol still work.
-  document.addEventListener(
-    'keydown',
-    e => {
-      if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || !isChord(e, 'KeyV', 'v')) {
-        return;
-      }
-      if (!stt_enabled) {
-        return;
-      }
-      e.preventDefault();
-      e.stopPropagation();
-      stt_toggleDictation();
-    },
-    true
-  );
 
   // Listen for focus on text fields
   document.addEventListener(

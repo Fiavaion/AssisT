@@ -118,6 +118,16 @@ function renderSwitch(tool, control, { value, onChange }) {
   box.appendChild(el('span', `${CSS}-switch__slider`));
   label.appendChild(box);
   wrap.appendChild(label);
+
+  // A switch whose consequence is not obvious from its label says it here, and says it to a
+  // screen reader too: turning the microphone button off is fine because the shortcut remains.
+  if (control.hint) {
+    const hint = el('span', `${CSS}-switch__hint`, control.hint);
+    hint.id = `${renderedId(control.id)}-hint`;
+    input.setAttribute('aria-describedby', hint.id);
+    wrap.appendChild(hint);
+  }
+
   return wrap;
 }
 

@@ -2923,8 +2923,9 @@ body.dark-mode .ai-panel-key-input {
   word-break: break-all;
 }
 
-/* Label hint (inline sub-text) */
+/* Label hint (sub-text under a control's label) */
 .label-hint {
+  display: block;
   font-weight: 400;
   font-size: 11px;
   color: var(--text-secondary);

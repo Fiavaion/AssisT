@@ -15,6 +15,7 @@
  */
 
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { returnFocusAfterDialog } from '../../utils/dialog-return-focus.js';
 import { Z } from '../../utils/z-index.js';
 
 /**
@@ -24,6 +25,8 @@ import { Z } from '../../utils/z-index.js';
 export class RSVPUI {
   constructor() {
     this.overlay = null;
+    this.previousFocus = null;
+    this.returnFocusFallback = null;
     this.wordDisplay = null;
     this.progressBar = null;
     this.progressText = null;
@@ -38,8 +41,16 @@ export class RSVPUI {
 
   /**
    * Create and show the RSVP overlay
+   *
+   * @param {Object} [options]
+   * @param {HTMLElement|null} [options.returnFocus] - Where focus should go when the overlay
+   *   closes and the element it was opened from is no longer there. Speed Read is usually
+   *   started from the highlight menu, which activates on mousedown and is removed before the
+   *   overlay exists, so the remembered opener is <body> or a detached button and focus would
+   *   otherwise drop to the top of the page (SC 2.4.3). The caller passes the element the
+   *   selection sits in.
    */
-  show() {
+  show(options = {}) {
     if (this.overlay) {
       return;
     } // Already visible
@@ -47,6 +58,7 @@ export class RSVPUI {
     // Where focus came from, so Escape and Close can put it back (SC 2.4.3).
     this.previousFocus =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.returnFocusFallback = options.returnFocus || null;
 
     this.overlay = document.createElement('div');
     this.overlay.id = 'assist-rsvp-overlay';
@@ -260,6 +272,9 @@ export class RSVPUI {
 
   /**
    * Hide and remove the overlay, handing focus back to whatever opened it
+   *
+   * <body> counts as nothing to return to, not as a real opener: a menu button that activates on
+   * mousedown never took focus in the first place.
    */
   hide() {
     if (this.overlay) {
@@ -268,12 +283,20 @@ export class RSVPUI {
       this.overlay = null;
       this.statusRegion = null;
 
-      if (hadFocus && this.previousFocus && this.previousFocus.isConnected) {
-        this.previousFocus.focus();
+      if (hadFocus) {
+        const opener = this.previousFocus;
+        const openerIsUsable = Boolean(opener) && opener !== document.body && opener.isConnected;
+
+        if (openerIsUsable) {
+          opener.focus();
+        } else {
+          returnFocusAfterDialog(this.returnFocusFallback);
+        }
       }
     }
 
     this.previousFocus = null;
+    this.returnFocusFallback = null;
   }
 
   /**

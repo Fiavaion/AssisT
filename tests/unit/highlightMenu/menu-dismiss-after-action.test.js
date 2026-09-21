@@ -110,7 +110,11 @@ describe('highlight menu — an action dismisses it for that click', () => {
 
     // A real click: mousedown activates the button, then mouseup reaches the document.
     speed.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }));
-    expect(rsvpStart).toHaveBeenCalledWith('Working memory holds a little');
+    // The overlay is handed the element the selection sits in: the button that opened it is
+    // gone by the time it closes, so that is where focus goes back to.
+    expect(rsvpStart).toHaveBeenCalledWith('Working memory holds a little', {
+      returnFocus: document.getElementById('para'),
+    });
     expect(menu()).toBeNull();
 
     document.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true }));

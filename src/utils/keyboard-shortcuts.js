@@ -44,6 +44,7 @@ export const DEFAULT_SHORTCUTS = {
   sticky_note_create: 'Alt+N',
   translation_toggle: 'Alt+T',
   citation_save: 'Alt+C',
+  stt_dictate: 'Alt+Shift+V',
 
   // Study Tools
   open_mind_map: 'Alt+Shift+M',
@@ -77,6 +78,7 @@ export const SHORTCUT_LABELS = {
   sticky_note_create: 'Sticky Notes: Create New Note',
   translation_toggle: 'Translation: Toggle',
   citation_save: 'Citations: Save Selected Text',
+  stt_dictate: 'Voice Typing: Start/Stop Dictation',
 
   // Study Tools
   open_mind_map: 'Open Mind Maps',
@@ -508,6 +510,41 @@ export function eventToShortcut(event) {
 }
 
 /**
+ * Does the event's physical key and modifier set match the shortcut?
+ *
+ * The character a key produces is not the key. With Alt held, macOS turns V into '◊' and O
+ * into 'ø', and several European layouts do the same, so a student pressing exactly the keys
+ * the shortcut names got nothing at all. `event.code` names the key they actually pressed.
+ *
+ * @param {KeyboardEvent} event
+ * @param {string} normalized - An already-normalized shortcut string.
+ * @returns {boolean}
+ * @private
+ */
+function matchesPhysicalKey(event, normalized) {
+  const parsed = parseShortcut(normalized);
+
+  if (parsed.key.length !== 1) {
+    return false; // Only letters and digits have a stable code we can name
+  }
+  if (parsed.ctrl !== event.ctrlKey || parsed.alt !== event.altKey) {
+    return false;
+  }
+  if (parsed.shift !== event.shiftKey) {
+    return false;
+  }
+
+  const key = parsed.key.toUpperCase();
+  if (key >= 'A' && key <= 'Z') {
+    return event.code === `Key${key}`;
+  }
+  if (key >= '0' && key <= '9') {
+    return event.code === `Digit${key}`;
+  }
+  return false;
+}
+
+/**
  * Checks if a keyboard event matches a shortcut
  *
  * @param {KeyboardEvent} event - Keyboard event
@@ -520,7 +557,11 @@ export function matchesShortcut(event, shortcut) {
   const eventShortcut = eventToShortcut(event);
   const normalized = normalizeShortcut(shortcut);
 
-  return eventShortcut === normalized;
+  if (eventShortcut === normalized) {
+    return true;
+  }
+
+  return matchesPhysicalKey(event, normalized);
 }
 
 /**
@@ -545,7 +586,8 @@ export function createShortcutHandler(shortcut, callback) {
 
 /**
  * Global registry of active shortcut handlers
- * Maps feature keys to their event handlers
+ * Maps feature keys to `{ handler, capture }` — the flag has to travel with the handler
+ * because removeEventListener only matches a listener registered in the same phase.
  * @private
  */
 const shortcutHandlers = new Map();
@@ -562,16 +604,23 @@ const shortcutCallbacks = new Map();
  *
  * @param {string} featureKey - Feature key (e.g., 'ocr_activate')
  * @param {Function} callback - Function to call when shortcut is pressed
+ * @param {Object} [options] - Registration options
+ * @param {boolean} [options.capture=false] - Listen in the capture phase. Needed only where the
+ *   page itself would swallow the key first: a rich editor (Google Docs) stops keydown before it
+ *   reaches the document, which would leave voice typing unreachable in the very field the
+ *   student is writing in.
  * @returns {Promise<Function>} Unregister function
  * @example
  * const unregister = await registerShortcut('ocr_activate', () => console.log('OCR activated!'));
  * // Later: unregister();
  */
-export async function registerShortcut(featureKey, callback) {
+export async function registerShortcut(featureKey, callback, options = {}) {
   // Unregister existing handler if any
   if (shortcutHandlers.has(featureKey)) {
     unregisterShortcut(featureKey);
   }
+
+  const capture = options.capture === true;
 
   // Load current shortcuts
   const shortcuts = await loadShortcuts();
@@ -584,11 +633,11 @@ export async function registerShortcut(featureKey, callback) {
 
   // Create and register handler
   const handler = createShortcutHandler(shortcut, callback);
-  document.addEventListener('keydown', handler);
+  document.addEventListener('keydown', handler, capture);
 
   // Store handler and callback (callback kept for reloadShortcuts)
-  shortcutHandlers.set(featureKey, handler);
-  shortcutCallbacks.set(featureKey, callback);
+  shortcutHandlers.set(featureKey, { handler, capture });
+  shortcutCallbacks.set(featureKey, { callback, options: { capture } });
 
   console.log(`[Keyboard Shortcuts] Registered: ${featureKey} → ${shortcut}`);
 
@@ -604,10 +653,10 @@ export async function registerShortcut(featureKey, callback) {
  * unregisterShortcut('ocr_activate');
  */
 export function unregisterShortcut(featureKey) {
-  const handler = shortcutHandlers.get(featureKey);
+  const registration = shortcutHandlers.get(featureKey);
 
-  if (handler) {
-    document.removeEventListener('keydown', handler);
+  if (registration) {
+    document.removeEventListener('keydown', registration.handler, registration.capture);
     shortcutHandlers.delete(featureKey);
     console.log(`[Keyboard Shortcuts] Unregistered: ${featureKey}`);
   }
@@ -640,8 +689,8 @@ export async function reloadShortcuts() {
 
   unregisterAllShortcuts();
 
-  for (const [featureKey, callback] of callbacks) {
-    await registerShortcut(featureKey, callback);
+  for (const [featureKey, { callback, options }] of callbacks) {
+    await registerShortcut(featureKey, callback, options);
   }
 
   console.log(`[Keyboard Shortcuts] Reloaded ${callbacks.size} shortcuts`);

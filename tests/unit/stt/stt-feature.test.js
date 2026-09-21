@@ -39,8 +39,9 @@ MockSpeechRecognition.instances = [];
 /**
  * Load the self-initializing STT module with a given stt settings object in storage.
  * @param {Object} sttSettings
+ * @param {Object} [keyboardShortcuts] - Stored bindings, as the shortcut registry reads them.
  */
-async function loadStt(sttSettings) {
+async function loadStt(sttSettings, keyboardShortcuts) {
   jest.resetModules();
   document.body.innerHTML = '';
   document.head.innerHTML = '';
@@ -53,7 +54,7 @@ async function loadStt(sttSettings) {
 
   const changeListeners = [];
   global.chrome.storage.local.get = jest.fn((key, callback) => {
-    const result = { assist_settings: { stt: sttSettings } };
+    const result = { assist_settings: { stt: sttSettings, keyboardShortcuts } };
     if (typeof callback === 'function') {
       callback(result);
       return undefined;
@@ -72,8 +73,9 @@ async function loadStt(sttSettings) {
   };
 
   await import('../../../src/features/stt/stt.js');
-  await Promise.resolve();
-  await Promise.resolve();
+  // The shortcut registry reads the student's bindings from storage before it binds, so the
+  // page's listeners are only in place after the promise chain has drained.
+  await new Promise(resolve => setTimeout(resolve, 0));
 
   return {
     fireSettingsChange: next => {
@@ -84,10 +86,10 @@ async function loadStt(sttSettings) {
   };
 }
 
-function dictationShortcut() {
+function dictationShortcut(key = 'V', code = 'KeyV') {
   return new KeyboardEvent('keydown', {
-    key: 'V',
-    code: 'KeyV',
+    key,
+    code,
     altKey: true,
     shiftKey: true,
     bubbles: true,
@@ -161,6 +163,36 @@ describe('STT feature wiring', () => {
 
     expect(micElement()).toBeNull();
     expect(window.assistFeatures.stt.micButton).toBeNull();
+  });
+
+  it('takes the binding from the shortcut registry, so a remap works', async () => {
+    await loadStt({ enabled: true, floatingButton: true }, { stt_dictate: 'Alt+Shift+K' });
+    const field = addTextarea();
+    field.focus();
+
+    const controller = window.assistFeatures.stt.controller;
+    const startSpy = jest.spyOn(controller, 'startListening');
+
+    document.dispatchEvent(dictationShortcut());
+    expect(startSpy).not.toHaveBeenCalled();
+
+    document.dispatchEvent(dictationShortcut('K', 'KeyK'));
+    expect(startSpy).toHaveBeenCalledWith(field);
+  });
+
+  it('leaves the key alone when the student cleared the binding', async () => {
+    await loadStt({ enabled: true, floatingButton: true }, { stt_dictate: '' });
+    const field = addTextarea();
+    field.focus();
+
+    const controller = window.assistFeatures.stt.controller;
+    const startSpy = jest.spyOn(controller, 'startListening');
+
+    const event = dictationShortcut();
+    document.dispatchEvent(event);
+
+    expect(startSpy).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
   });
 
   it('logs no error and keeps dictation reachable when the button is off', async () => {

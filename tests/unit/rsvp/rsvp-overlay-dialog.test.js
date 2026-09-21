@@ -120,6 +120,48 @@ describe('RSVP overlay — a labelled modal dialog', () => {
     expect(() => ui.cleanup()).not.toThrow();
     expect(overlay()).toBeNull();
   });
+
+  test('focus goes to the selected text when the opener was the highlight menu', () => {
+    // The highlight menu activates on mousedown and is removed before the overlay exists, so
+    // the remembered opener is a detached button. Focus must land on the words the student
+    // selected, not at the top of the page (SC 2.4.3).
+    document.body.innerHTML =
+      '<p id="para">Working memory holds a little</p>' +
+      '<button id="menu-button">Speed Read</button>';
+    const menuButton = document.getElementById('menu-button');
+    const selection = document.getElementById('para');
+    menuButton.focus();
+
+    ui.show({ returnFocus: selection });
+    menuButton.remove();
+    ui.cleanup();
+
+    expect(document.activeElement).toBe(selection);
+    expect(selection.getAttribute('tabindex')).toBe('-1');
+  });
+
+  test('focus goes to the selected text when nothing was focused at all', () => {
+    document.body.innerHTML = '<p id="para">Working memory holds a little</p>';
+    const selection = document.getElementById('para');
+
+    ui.show({ returnFocus: selection });
+    ui.cleanup();
+
+    expect(document.activeElement).toBe(selection);
+  });
+
+  test('a real opener still wins over the fallback', () => {
+    const opener = document.getElementById('page-button');
+    const selection = document.createElement('p');
+    selection.textContent = 'Working memory holds a little';
+    document.body.appendChild(selection);
+    opener.focus();
+
+    ui.show({ returnFocus: selection });
+    ui.cleanup();
+
+    expect(document.activeElement).toBe(opener);
+  });
 });
 
 describe('RSVP overlay — what is announced', () => {

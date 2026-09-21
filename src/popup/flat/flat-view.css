@@ -621,7 +621,8 @@
   accent-color: var(--flat-accent);
 }
 
-.assist-reg-radio__hint {
+.assist-reg-radio__hint,
+.assist-reg-switch__hint {
   display: block;
   width: 100%;
   font-size: 11px;

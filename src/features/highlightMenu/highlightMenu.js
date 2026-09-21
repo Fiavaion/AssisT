@@ -1010,18 +1010,18 @@ function highlightMenu_handleKnowledgeGraph() {
 function highlightMenu_handleSpeedRead() {
   console.log('[HighlightMenu] Speed Read (RSVP) action triggered');
 
-  if (window.assistFeatures?.rsvp) {
-    window.assistFeatures.rsvp.start(highlightMenu_selectedText);
-  } else {
-    console.warn('[HighlightMenu] RSVP feature not loaded');
-    if (window.showToast) {
-      window.showToast('Speed Read feature not available. Please reload the page.');
+  // A full-screen modal, so it goes through openDialog like the others: the menu is taken down
+  // first and the overlay is told where to put focus back, since this button will be gone.
+  highlightMenu_openDialog((text, _range, returnFocus) => {
+    if (window.assistFeatures?.rsvp) {
+      window.assistFeatures.rsvp.start(text, { returnFocus });
     } else {
-      alert('Speed Read feature not available. Please reload the page.');
+      console.warn('[HighlightMenu] RSVP feature not loaded');
+      highlightMenu_tell(
+        'Speed Read is not ready on this page yet. Reload the page and try again.'
+      );
     }
-  }
-
-  highlightMenu_dismiss();
+  });
 }
 
 /**

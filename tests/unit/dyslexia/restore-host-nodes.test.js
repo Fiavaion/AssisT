@@ -16,7 +16,7 @@ jest.mock('../../../src/content/utils/storage-utils.js', () => ({
   getSettings: jest.fn(),
   onSettingsChange: jest.fn(),
 }));
-jest.mock('../../../src/content/utils/dom-utils.js', () => ({
+jest.mock('../../../src/core/ui/toast.js', () => ({
   showToast: jest.fn(),
 }));
 

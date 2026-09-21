@@ -4,7 +4,7 @@
  */
 
 import { getSettings, onSettingsChange } from '../utils/storage-utils.js';
-import { showToast } from '../utils/dom-utils.js';
+import { showToast } from '../../core/ui/toast.js';
 import { isDarkSurface, parseCssColor } from '../../features/annotations/annotation-colors.js';
 import nlp from 'compromise';
 
@@ -66,32 +66,96 @@ export const DYSLEXIA_SYLLABLE_TINTS = Object.freeze({
 });
 
 /**
- * Pick the tint pair for the page the words are on.
+ * Grammar colour-coding, as opaque tints with a saturated underline.
  *
- * The background is the better signal because it is what the tint replaces, but it is
- * not always readable. The page's own text colour answers the same question the other
- * way round — light text means a dark page — and with neither reading the light pair is
- * the safe default, since a page that sets no colours at all is a white one.
+ * The washes this replaces were translucent (alpha 0.48), which left a default link,
+ * rgb(51, 102, 204), at 3.15:1 — under SC 1.4.3 on every link in the paragraph. Pale enough
+ * to keep the page's own words at 4.5:1 means four tints that are close in luminance, so the
+ * category is carried by a 2px underline in a saturated version of the same colour rather
+ * than by the wash alone.
+ *
+ * The underline style differs per category as well as the colour, because there is no legend
+ * anywhere in the UI to read the colours against: a student who cannot separate the hues, or
+ * who is reading in monochrome, still sees four distinguishable groups (SC 1.4.1). The accent
+ * clears 3:1 against its own tint so the line itself is visible (SC 1.4.11).
+ *
+ * Two sets, for the reason the syllable tints have two: a pale wash behind the near-white text
+ * of a dark theme destroys the words it is meant to group. Every ratio is asserted in
+ * tests/unit/dyslexia/syllable-contrast.test.js.
+ *
+ * @type {Readonly<Object<string, Readonly<Object<string, {tint: string, accent: string, line: string}>>>>}
+ */
+export const DYSLEXIA_GRAMMAR_STYLES = Object.freeze({
+  light: Object.freeze({
+    noun: Object.freeze({ tint: 'rgb(224, 238, 255)', accent: 'rgb(21, 87, 176)', line: 'solid' }),
+    verb: Object.freeze({ tint: 'rgb(222, 245, 223)', accent: 'rgb(27, 105, 42)', line: 'double' }),
+    adjective: Object.freeze({
+      tint: 'rgb(243, 234, 252)',
+      accent: 'rgb(111, 44, 145)',
+      line: 'dashed',
+    }),
+    adverb: Object.freeze({
+      tint: 'rgb(255, 240, 213)',
+      accent: 'rgb(150, 75, 0)',
+      line: 'dotted',
+    }),
+  }),
+  dark: Object.freeze({
+    noun: Object.freeze({ tint: 'rgb(16, 36, 64)', accent: 'rgb(125, 177, 255)', line: 'solid' }),
+    verb: Object.freeze({ tint: 'rgb(12, 42, 20)', accent: 'rgb(118, 209, 134)', line: 'double' }),
+    adjective: Object.freeze({
+      tint: 'rgb(36, 22, 54)',
+      accent: 'rgb(200, 150, 240)',
+      line: 'dashed',
+    }),
+    adverb: Object.freeze({ tint: 'rgb(54, 32, 4)', accent: 'rgb(240, 175, 90)', line: 'dotted' }),
+  }),
+});
+
+/**
+ * Is the page the words sit on a light one or a dark one?
+ *
+ * The background is the better signal because it is what a tint replaces, but it is not
+ * always readable. The page's own text colour answers the same question the other way round
+ * — light text means a dark page — and with neither reading, light is the safe default, since
+ * a page that sets no colours at all is a white one.
+ *
+ * @param {{backgroundColor?: string|null, textColor?: string|null}} [surface]
+ * @returns {'light'|'dark'}
+ */
+function dyslexia_resolveSurfaceVariant(surface = {}) {
+  const background = parseCssColor(surface.backgroundColor);
+  if (background && background.a >= 1) {
+    return isDarkSurface([background.r, background.g, background.b]) ? 'dark' : 'light';
+  }
+
+  const text = parseCssColor(surface.textColor);
+  if (text && text.a > 0) {
+    return isDarkSurface([text.r, text.g, text.b]) ? 'light' : 'dark';
+  }
+
+  return 'light';
+}
+
+/**
+ * Pick the syllable tint pair for the page the words are on.
  *
  * @param {{backgroundColor?: string|null, textColor?: string|null}} [surface]
  * @returns {ReadonlyArray<string>} The two tints, in alternation order.
  */
 export function dyslexia_resolveSyllableTints(surface = {}) {
-  const background = parseCssColor(surface.backgroundColor);
-  if (background && background.a >= 1) {
-    return isDarkSurface([background.r, background.g, background.b])
-      ? DYSLEXIA_SYLLABLE_TINTS.dark
-      : DYSLEXIA_SYLLABLE_TINTS.light;
-  }
+  return DYSLEXIA_SYLLABLE_TINTS[dyslexia_resolveSurfaceVariant(surface)];
+}
 
-  const text = parseCssColor(surface.textColor);
-  if (text && text.a > 0) {
-    return isDarkSurface([text.r, text.g, text.b])
-      ? DYSLEXIA_SYLLABLE_TINTS.light
-      : DYSLEXIA_SYLLABLE_TINTS.dark;
-  }
-
-  return DYSLEXIA_SYLLABLE_TINTS.light;
+/**
+ * Pick the grammar set for the page the words are on — the same reading of the page as the
+ * syllable tints get, so the two variants can never disagree about what kind of page this is.
+ *
+ * @param {{backgroundColor?: string|null, textColor?: string|null}} [surface]
+ * @returns {Readonly<Object<string, {tint: string, accent: string, line: string}>>}
+ */
+export function dyslexia_resolveGrammarStyles(surface = {}) {
+  return DYSLEXIA_GRAMMAR_STYLES[dyslexia_resolveSurfaceVariant(surface)];
 }
 
 /**
@@ -453,10 +517,18 @@ function dyslexiaMode_applySyllableHighlighting(element, tints = DYSLEXIA_SYLLAB
 }
 
 /**
- * Grammar Color-Coding: Color words by part of speech
- * Uses compromise.js NLP library for part-of-speech tagging
+ * Grammar Color-Coding: mark words by part of speech
+ *
+ * Uses compromise.js NLP library for part-of-speech tagging. Each category gets an opaque tint
+ * the page's own text still reads at 4.5:1 on, plus a 2px underline in the category's accent
+ * colour and its own line style — see DYSLEXIA_GRAMMAR_STYLES for why the colour alone cannot
+ * carry the distinction.
+ *
+ * @param {HTMLElement} element - A leaf content element.
+ * @param {Readonly<Object<string, {tint: string, accent: string, line: string}>>} styles - The
+ *   set for this page, from dyslexia_resolveGrammarStyles().
  */
-function dyslexiaMode_applyGrammarColors(element) {
+function dyslexiaMode_applyGrammarColors(element, styles = DYSLEXIA_GRAMMAR_STYLES.light) {
   if (!element || element.dataset.assistDyslexiaProcessed) {
     return;
   }
@@ -469,15 +541,6 @@ function dyslexiaMode_applyGrammarColors(element) {
 
   // Parse with compromise NLP library
   const doc = nlp(text);
-
-  // Color mapping - vibrant, visible colors with good contrast
-  const colors = {
-    noun: `rgba(33, 150, 243, 0.48)`, // Blue - nouns
-    verb: `rgba(76, 175, 80, 0.48)`, // Green - verbs
-    adjective: `rgba(156, 39, 176, 0.48)`, // Purple - adjectives
-    adverb: `rgba(255, 152, 0, 0.48)`, // Orange - adverbs
-    other: 'transparent', // No background for other words
-  };
 
   // Extract parts of speech
   const nouns = new Set(doc.nouns().out('array'));
@@ -519,24 +582,33 @@ function dyslexiaMode_applyGrammarColors(element) {
         fragment.appendChild(document.createTextNode(word));
       } else {
         const lowerWord = word.toLowerCase();
-        let color = colors.other;
+        let category = null;
 
         if (nouns.has(lowerWord)) {
-          color = colors.noun;
+          category = 'noun';
         } else if (verbs.has(lowerWord)) {
-          color = colors.verb;
+          category = 'verb';
         } else if (adjectives.has(lowerWord)) {
-          color = colors.adjective;
+          category = 'adjective';
         } else if (adverbs.has(lowerWord)) {
-          color = colors.adverb;
+          category = 'adverb';
         }
 
         const span = document.createElement('span');
         span.classList.add('assist-grammar');
         span.textContent = word;
-        span.style.backgroundColor = color;
-        span.style.padding = '0 2px';
-        span.style.borderRadius = '2px';
+
+        // Words in none of the four categories are left as the page wrote them: an untinted
+        // word is itself information, and tinting everything would group nothing.
+        if (category) {
+          const style = styles[category];
+          span.dataset.assistGrammar = category;
+          span.style.backgroundColor = style.tint;
+          span.style.borderBottom = `2px ${style.line} ${style.accent}`;
+          span.style.padding = '0 2px';
+          span.style.borderRadius = '2px';
+        }
+
         fragment.appendChild(span);
       }
     });
@@ -611,10 +683,17 @@ async function dyslexiaMode_apply() {
 
   console.log('[DyslexiaMode] Processing', elements.size, 'elements');
 
-  // Read the page's ground once: every element gets the same pair, and a per-element
-  // read of thousands of elements is a layout cost for no gain.
+  // Read the page's ground once: every element gets the same palette, and a per-element read
+  // of thousands of elements is a layout cost for no gain.
+  const surface =
+    dyslexiaMode_settings.syllableHighlighting || dyslexiaMode_settings.grammarColors
+      ? dyslexia_readPageSurface()
+      : null;
   const tints = dyslexiaMode_settings.syllableHighlighting
-    ? dyslexia_resolveSyllableTints(dyslexia_readPageSurface())
+    ? dyslexia_resolveSyllableTints(surface)
+    : null;
+  const grammarStyles = dyslexiaMode_settings.grammarColors
+    ? dyslexia_resolveGrammarStyles(surface)
     : null;
 
   // Apply selected features
@@ -624,7 +703,7 @@ async function dyslexiaMode_apply() {
     } else if (dyslexiaMode_settings.syllableHighlighting) {
       dyslexiaMode_applySyllableHighlighting(element, tints);
     } else if (dyslexiaMode_settings.grammarColors) {
-      dyslexiaMode_applyGrammarColors(element);
+      dyslexiaMode_applyGrammarColors(element, grammarStyles);
     }
 
     dyslexiaMode_processedElements.add(element);
