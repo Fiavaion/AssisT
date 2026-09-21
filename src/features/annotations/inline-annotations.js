@@ -37,6 +37,7 @@ import { sanitizeHTML } from '../../utils/sanitize.js';
 import { attachAccessibleHandler, hasSelectionOver } from '../../utils/event-handlers.js';
 import { showInfoTray } from '../../utils/action-tray.js';
 import { trapFocus } from '../../utils/focus-trap.js';
+import { returnFocusAfterDialog, selectionContainer } from '../../utils/dialog-return-focus.js';
 
 /** @type {BaseStorageAdapter} Current storage adapter instance */
 let storageAdapter = null;
@@ -66,6 +67,8 @@ let pendingRange = null;
 
 /** @type {Function|null} Releases the open modal's focus trap (restores focus to the opener) */
 let releaseModalFocus = null;
+/** Where focus goes when the dialog closes, when there is no opener left to return it to. */
+let modalReturnFocus = null;
 
 /** @type {boolean} True once Delete has been pressed once and is awaiting confirmation */
 let deleteArmed = false;
@@ -627,6 +630,13 @@ export function openAnnotationModal(
   pendingRange = savedRange;
   deleteArmed = false;
 
+  // The highlight menu that opened this dialog activates on mousedown and is removed before the
+  // dialog exists, so the focus trap has nothing to restore to and focus was landing on <body>.
+  // Cancel and Escape put it back on the student's own text instead (SC 2.4.3).
+  modalReturnFocus = annotation
+    ? spansFor(annotation.id)[0] || null
+    : selectionContainer(savedRange);
+
   // Create modal
   const modal = document.createElement('div');
   modal.className = 'assist-annotation-modal-overlay';
@@ -789,6 +799,8 @@ function closeAnnotationModal() {
   currentEditingAnnotation = null;
   pendingRange = null;
   deleteArmed = false;
+  returnFocusAfterDialog(modalReturnFocus);
+  modalReturnFocus = null;
   console.log('[InlineAnnotations] Modal closed');
 }
 
@@ -1089,6 +1101,18 @@ function injectStyles() {
       }
     }
 
+    /*
+     * The dialog itself does not scroll: its body does. It used to be one scrolling block, so
+     * at 1280x800 the footer sat on the bottom edge under a horizontal scrollbar. And every
+     * control in here measures its own padding and border - the comment box and the tag input
+     * are width:100% with 12px of padding and a 2px border, which without box-sizing made each
+     * of them 28px wider than the space it had and pushed "Add tags" off the right edge.
+     */
+    .assist-annotation-modal,
+    .assist-annotation-modal * {
+      box-sizing: border-box;
+    }
+
     .assist-annotation-modal {
       background: white;
       border-radius: 12px;
@@ -1096,7 +1120,9 @@ function injectStyles() {
       width: 90%;
       max-width: 500px;
       max-height: 80vh;
-      overflow: auto;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
       animation: assist-modal-slide-in 0.3s ease-out;
     }
 
@@ -1156,6 +1182,8 @@ function injectStyles() {
 
     .assist-annotation-modal-body {
       padding: 24px;
+      overflow-y: auto;
+      overflow-x: hidden;
     }
 
     .assist-annotation-selected-text {
@@ -1211,8 +1239,10 @@ function injectStyles() {
       box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
     }
 
+    /* Wrapping, so five 44px targets never widen the dialog on a narrow screen. */
     .assist-annotation-color-picker {
       display: flex;
+      flex-wrap: wrap;
       gap: 8px;
       margin-top: 8px;
     }
@@ -1267,8 +1297,10 @@ function injectStyles() {
       padding: 16px 24px;
       border-top: 1px solid #e5e7eb;
       display: flex;
+      flex-wrap: wrap;
       gap: 12px;
       justify-content: flex-end;
+      flex-shrink: 0;
     }
 
     .assist-annotation-btn {

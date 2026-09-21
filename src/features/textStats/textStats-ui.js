@@ -22,6 +22,7 @@ import { placeInRail, releaseFromRail } from '../../utils/corner-slots.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { registerShortcut } from '../../utils/keyboard-shortcuts.js';
+import { trapFocus } from '../../utils/focus-trap.js';
 
 /**
  * Text Statistics UI Manager
@@ -36,6 +37,9 @@ export class TextStatsUI {
     this.autoUpdate = true;
     this.updateDebounceTimer = null;
     this.lastAnalysis = null;
+    // Set while the detailed-statistics dialog is open; calling it closes the focus trap and
+    // hands the keyboard back to whatever opened the dialog.
+    this.releaseModalFocus = null;
   }
 
   /**
@@ -321,8 +325,11 @@ export class TextStatsUI {
     attachAccessibleHandler(modalClose, 'TextStats Modal Close', () => this.hideModal());
     attachAccessibleHandler(modalDone, 'TextStats Modal Done', () => this.hideModal());
 
-    // Click outside to close
-    this.modal.addEventListener('click', e => {
+    // A press on the backdrop dismisses. Deliberately a plain mousedown listener and not
+    // attachInteractiveHandler: that helper calls preventDefault() and stopPropagation() for every
+    // press anywhere inside the overlay, which would cancel text selection in the statistics panel.
+    // The target check keeps a press on the panel itself from closing the dialog.
+    this.modal.addEventListener('mousedown', e => {
       if (e.target === this.modal) {
         this.hideModal();
       }
@@ -353,8 +360,10 @@ export class TextStatsUI {
       const text = this.getTextForScope();
 
       if (window.assistFeatures?.rsvp) {
-        window.assistFeatures.rsvp.start(text);
+        // Close first: hideModal hands the keyboard back to the badge, and doing that after the
+        // reader has opened would pull focus straight back out of it.
         this.hideModal();
+        window.assistFeatures.rsvp.start(text);
       } else {
         console.warn('[TextStats] RSVP feature not loaded');
         if (window.showToast) {
@@ -540,27 +549,48 @@ export class TextStatsUI {
   }
 
   /**
-   * Show modal
+   * Show modal.
+   *
+   * The overlay covers the whole viewport, so a dialog that cannot be dismissed with the keyboard
+   * is a keyboard trap that also blocks every click on the page behind it (SC 2.1.2) — which is
+   * exactly how this shipped. trapFocus supplies the Escape route, the Tab containment and the
+   * focus restore; the same helper the citation, OCR, annotation and popup dialogs use.
    */
   showModal() {
-    if (this.modal) {
-      this.modal.style.display = 'flex';
-      this.updateStats();
-
-      // Focus modal for accessibility
-      const closeBtn = this.modal.querySelector('#assist-textstats-modal-close');
-      if (closeBtn) {
-        closeBtn.focus();
-      }
+    if (!this.modal) {
+      return;
     }
+
+    // Already open (the keyboard shortcut works whether or not the dialog is up): refresh the
+    // figures rather than laying a second focus trap over the first.
+    if (this.releaseModalFocus) {
+      this.updateStats();
+      return;
+    }
+
+    this.modal.style.display = 'flex';
+    this.updateStats();
+
+    this.releaseModalFocus = trapFocus(this.modal, {
+      onEscape: () => this.hideModal(),
+      initialFocus: this.modal.querySelector('#assist-textstats-modal-close'),
+    });
   }
 
   /**
-   * Hide modal
+   * Hide modal and hand the keyboard back to the control that opened it.
    */
   hideModal() {
-    if (this.modal) {
-      this.modal.style.display = 'none';
+    if (!this.modal) {
+      return;
+    }
+
+    this.modal.style.display = 'none';
+
+    const release = this.releaseModalFocus;
+    this.releaseModalFocus = null;
+    if (release) {
+      release();
     }
   }
 
@@ -642,6 +672,9 @@ export class TextStatsUI {
       this.badge = null;
     }
     if (this.modal) {
+      // Release the trap before the node goes: otherwise the keyboard is left on a detached
+      // element and never returns to the page.
+      this.hideModal();
       this.modal.remove();
       this.modal = null;
     }

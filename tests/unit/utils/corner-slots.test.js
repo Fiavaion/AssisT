@@ -88,12 +88,12 @@ describe('rail layout', () => {
 
   test('a measured control pushes its neighbour clear of its full height', () => {
     mount('maths-fab', 80);
-    const next = mount('citation-capture-bar', 40);
+    const next = mount('chip-dock', 40);
     expect(next.style.bottom).toBe(`${EDGE_INSET + 80 + SLOT_GAP}px`);
   });
 
   test('the control nearest the corner keeps the corner when a neighbour mounts first', () => {
-    const later = mount('authorship-indicator');
+    const later = mount('chip-dock');
     const fab = mount('maths-fab');
     expect(fab.style.bottom).toBe(`${EDGE_INSET}px`);
     expect(parseFloat(later.style.bottom)).toBeGreaterThan(EDGE_INSET);
@@ -101,22 +101,22 @@ describe('rail layout', () => {
 
   test('releasing a slot closes the gap it leaves', () => {
     mount('maths-fab');
-    const lecture = mount('lecture-toggle');
-    expect(parseFloat(lecture.style.bottom)).toBeGreaterThan(EDGE_INSET);
+    const dock = mount('chip-dock');
+    expect(parseFloat(dock.style.bottom)).toBeGreaterThan(EDGE_INSET);
 
     releaseFromRail('maths-fab');
-    expect(lecture.style.bottom).toBe(`${EDGE_INSET}px`);
+    expect(dock.style.bottom).toBe(`${EDGE_INSET}px`);
   });
 
   test('the release function returned by placeInRail does the same', () => {
     const el = document.createElement('div');
     document.body.appendChild(el);
     const release = placeInRail(el, 'maths-fab');
-    const lecture = mount('lecture-toggle');
+    const dock = mount('chip-dock');
 
     release();
     release(); // idempotent
-    expect(lecture.style.bottom).toBe(`${EDGE_INSET}px`);
+    expect(dock.style.bottom).toBe(`${EDGE_INSET}px`);
   });
 
   test('a control placed before it reaches the page is corrected once its rail moves', () => {
@@ -126,21 +126,21 @@ describe('rail layout', () => {
     expect(bar.style.bottom).toBe(`${EDGE_INSET}px`);
 
     document.body.appendChild(bar);
-    const lecture = mount('lecture-toggle');
-    expect(lecture.style.bottom).toBe(`${EDGE_INSET + 90 + SLOT_GAP}px`);
+    const dock = mount('chip-dock');
+    expect(dock.style.bottom).toBe(`${EDGE_INSET + 90 + SLOT_GAP}px`);
   });
 
   test('a member holds its place until it is released, so a gap is never an overlap', () => {
     const fab = mount('maths-fab');
-    const lecture = mount('lecture-toggle');
-    const held = lecture.style.bottom;
+    const dock = mount('chip-dock');
+    const held = dock.style.bottom;
     fab.remove();
 
     layoutRail(CORNER.BOTTOM_LEFT);
-    expect(lecture.style.bottom).toBe(held);
+    expect(dock.style.bottom).toBe(held);
 
     releaseFromRail('maths-fab');
-    expect(lecture.style.bottom).toBe(`${EDGE_INSET}px`);
+    expect(dock.style.bottom).toBe(`${EDGE_INSET}px`);
   });
 
   test('a right-hand corner is measured from its own edges', () => {
@@ -168,12 +168,12 @@ describe('rail layout', () => {
 
   test('a hidden control does not push its neighbours up the rail', () => {
     const fab = mount('maths-fab', 48);
-    const lecture = mount('lecture-toggle', 34);
-    expect(lecture.style.bottom).toBe(`${EDGE_INSET + 48 + SLOT_GAP}px`);
+    const dock = mount('chip-dock', 34);
+    expect(dock.style.bottom).toBe(`${EDGE_INSET + 48 + SLOT_GAP}px`);
 
     fab.hidden = true;
     layoutRail(CORNER.BOTTOM_LEFT);
-    expect(lecture.style.bottom).toBe(`${EDGE_INSET}px`);
+    expect(dock.style.bottom).toBe(`${EDGE_INSET}px`);
   });
 
   test('railExtent reports where a panel must start to clear the rail', () => {

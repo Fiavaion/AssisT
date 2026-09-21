@@ -443,9 +443,13 @@ async function translation_translateChunkWithMyMemory(text, targetLang, sourceLa
     throw new Error('QUOTA_EXCEEDED');
   }
 
-  // Check response status
+  // Check response status.
+  //
+  // `responseDetails` is the provider's own wording — "PLEASE SELECT TWO DISTINCT LANGUAGES"
+  // was shown to a student verbatim. It belongs in the console; the student gets a sentence
+  // written for them, so the detail travels as a classified failure, not as display text.
   if (data.responseStatus !== 200) {
-    throw new Error(`Translation failed: ${data.responseDetails || 'Unknown error'}`);
+    throw new Error(data.responseDetails || 'Unknown provider error');
   }
 
   // MyMemory returns 'translatedText' field
@@ -535,6 +539,20 @@ async function translation_translate(text, targetLang, sourceLang = 'en') {
     sourceLang = 'en';
   }
 
+  // Nothing to translate, so nothing is sent. On the default settings this is the common case:
+  // "Auto-detect" resolves to English and the target is English too, and the provider answered
+  // that with an error a student was left to interpret.
+  if (sourceLang === targetLang) {
+    console.log(`[Translation] Same language (${targetLang}) — no request sent`);
+    return {
+      translatedText: null,
+      engine: 'mymemory',
+      fromCache: false,
+      sameLanguage: true,
+      error: 'That text is already in the language you picked. Choose another language for it.',
+    };
+  }
+
   console.log(
     `[Translation] Translating: "${text.substring(0, 50)}..." (${sourceLang} → ${targetLang})`
   );
@@ -572,7 +590,11 @@ async function translation_translate(text, targetLang, sourceLang = 'en') {
     ) {
       errorMessage = 'Translation failed. Check your internet connection and try again.';
     } else {
-      errorMessage = `Translation failed: ${error.message}`;
+      // One sentence, whatever went wrong. The detail is already in the console above; putting
+      // it in the message doubled this function's own prefix onto the provider's wording.
+      errorMessage =
+        'Translation failed. The service could not translate that text — try a shorter ' +
+        'selection or another language.';
     }
 
     return {

@@ -31,6 +31,33 @@ import {
   DEFAULT_CONFIG as CONFIDENCE_CONFIG,
 } from './confidence-feedback.js';
 
+/**
+ * What the student is told when recognition fails. Every sentence names the thing to do next, and
+ * no browser error code or DOMException text reaches the page: "not-allowed" means a blocked
+ * microphone, and the fix is in the address bar, so that is what it says.
+ */
+export const STT_ERROR_MESSAGES = {
+  'no-speech': 'Nothing was heard. Press the microphone button and speak again.',
+  'audio-capture':
+    'No microphone was found. Plug one in, or pick one in your computer sound settings, then try again.',
+  'not-allowed':
+    'AssisT needs permission to use your microphone. Click the microphone icon in the address bar, choose Allow, then press the microphone button again.',
+  'service-not-allowed':
+    'Your browser blocked the speech service. Allow the microphone for this site in its settings, then try again.',
+  network: 'Voice typing needs an internet connection. Check your connection and try again.',
+  'language-not-supported':
+    'Voice typing does not support the language it is set to. Choose another language in AssisT settings.',
+  'bad-grammar':
+    'Voice typing could not understand that. Press the microphone button and try again.',
+};
+
+/** Said when voice typing has nowhere to run. */
+export const UNSUPPORTED_BROWSER =
+  'Voice typing is not available in this browser. Open the page in Google Chrome to dictate.';
+
+/** Said when the cause is something the student can do nothing specific about. */
+export const GENERIC_START_FAILURE = 'Voice typing could not start. Please try again in a moment.';
+
 export class STTController {
   constructor(options = {}) {
     this.settings = {
@@ -57,6 +84,10 @@ export class STTController {
 
     this.recognition = null;
     this.isRecording = false;
+    // True from the moment start() is called until onstart, onerror or onend answers. Nothing
+    // else can tell a pending start from an idle controller, which is why Stop used to do
+    // nothing while the microphone was still coming up.
+    this.isStarting = false;
     this.isPaused = false;
     this.targetElement = null;
     this.lastTranscript = '';
@@ -144,7 +175,7 @@ export class STTController {
     // Check browser support
     if (!('webkitSpeechRecognition' in window)) {
       console.error('[STT] Web Speech API not supported in this browser');
-      this.onError(new Error('Speech recognition not supported'));
+      this.onError(new Error(UNSUPPORTED_BROWSER), 'unsupported');
       return false;
     }
 
@@ -171,8 +202,9 @@ export class STTController {
       console.log('[STT] Controller initialized successfully');
       return true;
     } catch (error) {
+      // The raw error is for the console; the student gets a sentence.
       console.error('[STT] Initialization failed:', error);
-      this.onError(error);
+      this.onError(new Error(GENERIC_START_FAILURE), 'init-failed');
       return false;
     }
   }
@@ -192,18 +224,32 @@ export class STTController {
       return false;
     }
 
+    if (this.isStarting) {
+      console.warn('[STT] A start is already pending');
+      return false;
+    }
+
     this.targetElement = targetElement;
     this.lastTranscript = '';
     this.interimTranscript = '';
     this.finalTranscript = '';
 
     try {
+      this.isStarting = true;
       this.recognition.start();
-      console.log('[STT] Started listening');
+      console.log('[STT] Start requested, waiting for onstart');
       return true;
     } catch (error) {
+      // A DOMException here reads "Failed to execute 'start' on 'SpeechRecognition': recognition
+      // has already started." — engine wording that means nothing to a student, so it never
+      // leaves this method.
       console.error('[STT] Failed to start recognition:', error);
-      this.onError(error);
+      this.isStarting = false;
+      if (error && error.name === 'InvalidStateError') {
+        // Recognition is already running: nothing is broken and nothing needs saying.
+        return false;
+      }
+      this.onError(new Error(GENERIC_START_FAILURE), 'start-failed');
       return false;
     }
   }
@@ -212,18 +258,29 @@ export class STTController {
    * Stop listening
    */
   stopListening() {
-    if (!this.recognition || !this.isRecording) {
+    if (!this.recognition || (!this.isRecording && !this.isStarting)) {
       return false;
     }
+
+    // A start that has not landed yet is aborted, not stopped: stop() on a recognition that never
+    // started is a no-op, which is how Stop came to do nothing and the next press hit
+    // "recognition has already started".
+    const pendingStart = !this.isRecording && this.isStarting;
 
     // CRITICAL: Set isRecording to false BEFORE calling stop()
     // This prevents handleEnd() from restarting recognition
     this.isRecording = false;
+    this.isStarting = false;
     this.isPaused = false;
 
     try {
-      this.recognition.stop();
-      console.log('[STT] Stopped listening (isRecording set to false before stop)');
+      if (pendingStart) {
+        this.recognition.abort();
+        console.log('[STT] Pending start aborted');
+      } else {
+        this.recognition.stop();
+        console.log('[STT] Stopped listening (isRecording set to false before stop)');
+      }
       return true;
     } catch (error) {
       console.error('[STT] Failed to stop recognition:', error);
@@ -264,6 +321,7 @@ export class STTController {
    */
   handleStart() {
     this.isRecording = true;
+    this.isStarting = false;
     this.isPaused = false;
     console.log('[STT] Recognition started');
     this.onStart();
@@ -288,13 +346,15 @@ export class STTController {
         this.recognition.start();
       } catch (error) {
         console.error('[STT] Failed to restart continuous recognition:', error);
-        // Use stop() for consistent flag cleanup rather than resetting manually
-        this.stop();
+        // stopListening() keeps the flags consistent; this.stop() never existed and threw here.
+        this.stopListening();
+        this.onEnd();
       }
     } else {
       // User stopped recording (not just paused)
       console.log('[STT] Recording fully stopped');
       this.isRecording = false;
+      this.isStarting = false;
       this.isPaused = false;
       this.onEnd();
     }
@@ -742,19 +802,16 @@ export class STTController {
   handleError(event) {
     console.error('[STT] Recognition error:', event.error, event.message);
 
-    const errorMessages = {
-      'no-speech': 'No speech detected. Please try again.',
-      'audio-capture': 'No microphone detected. Please check your audio input.',
-      'not-allowed': 'Microphone permission denied. Please allow microphone access.',
-      network: 'Network error. Please check your internet connection.',
-      aborted: 'Speech recognition aborted.',
-      'bad-grammar': 'Speech recognition grammar error.',
-      'language-not-supported': `Language "${this.settings.language}" is not supported.`,
-    };
-
-    const userMessage = errorMessages[event.error] || `Speech recognition error: ${event.error}`;
-
     this.isRecording = false;
+    this.isStarting = false;
+
+    // A deliberate abort (Stop, or a cancelled start) is not a failure and needs no message.
+    if (event.error === 'aborted') {
+      return;
+    }
+
+    const userMessage = STT_ERROR_MESSAGES[event.error] || GENERIC_START_FAILURE;
+
     this.onError(new Error(userMessage), event.error);
   }
 
@@ -763,7 +820,10 @@ export class STTController {
    */
   handleNoMatch() {
     console.warn('[STT] No speech recognized');
-    this.onError(new Error('Speech not recognized. Please try again.'), 'no-match');
+    this.onError(
+      new Error('That was not clear. Press the microphone button and try again.'),
+      'no-match'
+    );
   }
 
   /**
@@ -1106,6 +1166,7 @@ export class STTController {
     }
 
     this.isRecording = false;
+    this.isStarting = false;
     this.isPaused = false;
     this.targetElement = null;
     this.lastTranscript = '';

@@ -21,7 +21,7 @@ import {
 } from '../companion/companion-ui.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { Z } from '../../utils/z-index.js';
-import { placeInRail, releaseFromRail } from '../../utils/corner-slots.js';
+import { dockChip, undockChip } from '../companion/chip-dock.js';
 
 const CARD_ID = 'assist-companion-authorship';
 const INDICATOR_ID = 'assist-authorship-indicator';
@@ -103,13 +103,13 @@ function showIndicator() {
   attachAccessibleHandler(btn, 'Writing history — Authorship Shield', () => {
     openCard();
   });
-  document.body.appendChild(btn);
-  placeInRail(btn, 'authorship-indicator');
+  // The chip dock owns where the small chips sit (see src/features/companion/chip-dock.js).
+  dockChip('authorship-indicator', btn);
   indicatorBtn = btn;
 }
 
 function hideIndicator() {
-  releaseFromRail('authorship-indicator');
+  undockChip('authorship-indicator');
   indicatorBtn?.remove();
   indicatorBtn = null;
 }

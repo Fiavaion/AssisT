@@ -1,13 +1,16 @@
 /**
  * @jest-environment jsdom
  *
- * Every floating control AssisT injects must occupy its own place.
+ * Every floating control AssisT injects must occupy its own place, and none of them may sit on
+ * the page's own controls.
  *
- * Regression for a defect caught in real Chrome, not by unit tests: on a Canvas page with
- * Maths Support on, the lecture companion toggle was drawn over the Maths tools FAB and
- * swallowed its pointer events, so the button was visible and unpressable (WCAG 2.2
- * SC 2.5.8). Each control was individually correct; they simply all claimed the bottom-left
- * corner. This mounts the real controls together and checks they land on distinct offsets.
+ * Regression for two defects caught in real Chrome, not by unit tests. First: on a Canvas page
+ * with Maths Support on, the lecture companion toggle was drawn over the Maths tools FAB and
+ * swallowed its pointer events, so the button was visible and unpressable (WCAG 2.2 SC 2.5.8).
+ * Then, once each control had a slot of its own, the three small chips stacked up the left edge
+ * and covered the page's Submit button — `elementFromPoint` over it returned
+ * `assist-companion-lecture-toggle` and a real click never reached the page. The chips now share
+ * one collapsible dock, which takes a single slot on the rail.
  */
 
 jest.mock('../../../src/features/companion/companion-settings.js', () => ({
@@ -33,6 +36,7 @@ import {
   createCompanionCard,
   restackFloatingCards,
 } from '../../../src/features/companion/companion-ui.js';
+import { dockExtent, unmountDock } from '../../../src/features/companion/chip-dock.js';
 import {
   mountMathCalculator,
   unmountMathCalculator,
@@ -40,6 +44,8 @@ import {
 import * as lectureUi from '../../../src/features/companion/lecture-ui.js';
 import * as authorshipUi from '../../../src/features/authorship/authorship-ui.js';
 import { createCaptureButtons } from '../../../src/features/citations/capture/citation-capture-buttons.js';
+
+const DOCK_ID = 'assist-companion-dock';
 
 /** Flush the promise chains the companion features run before they mount. */
 async function flush() {
@@ -63,13 +69,11 @@ afterEach(() => {
   unmountMathCalculator();
   lectureUi.cleanup();
   authorshipUi.cleanup();
+  unmountDock();
 });
 
-test('the bottom-left controls that share an LMS page never share an offset', async () => {
-  mountMathCalculator();
-
+test('every small chip on an LMS page sits inside the one dock', async () => {
   const capture = createCaptureButtons();
-  document.body.appendChild(capture.el);
 
   await lectureUi.init();
   await flush();
@@ -79,31 +83,48 @@ test('the bottom-left controls that share an LMS page never share an offset', as
   await authorshipUi.init();
   await flush();
 
-  const controls = {
-    'maths-fab': document.querySelector('button[aria-label="Maths tools"]'),
-    'citation-capture-bar': capture.el,
-    'lecture-toggle': document.getElementById('assist-companion-lecture-toggle'),
-    'authorship-indicator': document.querySelector('.assist-authorship-indicator'),
-  };
+  const dock = document.getElementById(DOCK_ID);
+  expect(dock).not.toBeNull();
 
-  for (const [id, el] of Object.entries(controls)) {
-    expect(el).not.toBeNull();
-    expect(SLOTS[id].corner).toBe(CORNER.BOTTOM_LEFT);
-    expect(el.style.position).toBe('fixed');
-    expect(el.style.left).toBe('16px');
-    expect(el.style.bottom).toMatch(/^\d+px$/);
+  const chips = [
+    capture.el,
+    document.getElementById('assist-companion-lecture-toggle'),
+    document.querySelector('.assist-authorship-indicator'),
+  ];
+  for (const chip of chips) {
+    expect(chip).not.toBeNull();
+    expect(dock.contains(chip)).toBe(true);
+    // A chip inside the dock is laid out by the dock, so it must not place itself.
+    expect(chip.style.position).toBe('');
   }
 
-  const offsets = Object.values(controls)
-    .map(el => parseFloat(el.style.bottom))
-    .sort((a, b) => a - b);
-  expect(new Set(offsets).size).toBe(offsets.length);
-  for (let i = 1; i < offsets.length; i++) {
-    expect(offsets[i] - offsets[i - 1]).toBeGreaterThanOrEqual(MIN_SLOT_SIZE);
-  }
+  // Fixed order, whatever order the features started in.
+  const order = [...dock.querySelectorAll('.assist-companion-dock__chips > *')];
+  expect(order[0]).toBe(capture.el);
+  expect(order[1]).toBe(document.querySelector('.assist-authorship-indicator'));
+  expect(order[2]).toBe(document.getElementById('assist-companion-lecture-toggle'));
 });
 
-test('the Maths panel opens clear of every control on the rail', async () => {
+test('the dock and the Maths tools FAB never share an offset', async () => {
+  mountMathCalculator();
+  await lectureUi.init();
+  await flush();
+
+  const fab = document.querySelector('button[aria-label="Maths tools"]');
+  const dock = document.getElementById(DOCK_ID);
+
+  expect(SLOTS['maths-fab'].corner).toBe(CORNER.BOTTOM_LEFT);
+  expect(SLOTS['chip-dock'].corner).toBe(CORNER.BOTTOM_LEFT);
+  for (const el of [fab, dock]) {
+    expect(el.style.position).toBe('fixed');
+    expect(el.style.left).toBe('16px');
+  }
+  expect(parseFloat(dock.style.bottom) - parseFloat(fab.style.bottom)).toBeGreaterThanOrEqual(
+    MIN_SLOT_SIZE
+  );
+});
+
+test('the Maths panel opens clear of the dock on the rail', async () => {
   const handle = mountMathCalculator();
   await lectureUi.init();
   await flush();
@@ -111,8 +132,8 @@ test('the Maths panel opens clear of every control on the rail', async () => {
   handle.open();
 
   const panel = document.getElementById('assist-mathcalc-panel');
-  const toggle = document.getElementById('assist-companion-lecture-toggle');
-  expect(parseFloat(panel.style.bottom)).toBeGreaterThan(parseFloat(toggle.style.bottom));
+  const dock = document.getElementById(DOCK_ID);
+  expect(parseFloat(panel.style.bottom)).toBeGreaterThan(parseFloat(dock.style.bottom));
 });
 
 test('closing a control lets the one above it move down to the corner', async () => {
@@ -120,11 +141,23 @@ test('closing a control lets the one above it move down to the corner', async ()
   await lectureUi.init();
   await flush();
 
-  const toggle = document.getElementById('assist-companion-lecture-toggle');
-  expect(parseFloat(toggle.style.bottom)).toBeGreaterThan(16);
+  const dock = document.getElementById(DOCK_ID);
+  expect(parseFloat(dock.style.bottom)).toBeGreaterThan(16);
 
   unmountMathCalculator();
-  expect(toggle.style.bottom).toBe('16px');
+  expect(dock.style.bottom).toBe('16px');
+});
+
+test('a companion card clears the chip dock instead of covering it', async () => {
+  await lectureUi.init();
+  await flush();
+
+  const card = createCompanionCard({ id: 'assist-test-card', title: 'A card', floating: true });
+  document.body.appendChild(card.root);
+  restackFloatingCards();
+
+  expect(dockExtent()).toBeGreaterThan(16);
+  expect(parseFloat(card.root.style.bottom)).toBeGreaterThanOrEqual(dockExtent());
 });
 
 test('companion cards stack above the text statistics badge, never over it', () => {
@@ -163,7 +196,7 @@ test('a card follows the badge when the student closes or reopens it', () => {
   expect(parseFloat(card.root.style.bottom)).toBeGreaterThanOrEqual(86);
 });
 
-test('a card returns to the corner when the badge is not on screen', () => {
+test('a card returns to the corner when nothing is below it', () => {
   const card = createCompanionCard({ id: 'assist-test-card', title: 'A card', floating: true });
   document.body.appendChild(card.root);
   restackFloatingCards();

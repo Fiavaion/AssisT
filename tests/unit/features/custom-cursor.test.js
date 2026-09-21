@@ -5,7 +5,9 @@
  * `document` never fires: the system cursor is hidden and the replacement never moves.
  */
 
-jest.mock('../../../src/content/utils/storage-utils.js', () => ({ initFeatureSettings: jest.fn() }));
+jest.mock('../../../src/content/utils/storage-utils.js', () => ({
+  initFeatureSettings: jest.fn(),
+}));
 
 import { initFeatureSettings } from '../../../src/content/utils/storage-utils.js';
 
@@ -59,6 +61,29 @@ describe('custom cursor', () => {
     onChange({ ...CROSSHAIR, enabled: false });
     expect(cursor()).toBeNull();
     expect(document.getElementById('assist-cursor-hide-style')).toBeNull();
+    expect(document.body.style.cursor).toBe('');
+  });
+
+  test('switching off leaves no empty style attribute on the body', () => {
+    const { onInit, onChange } = loadFeature();
+    document.body.removeAttribute('style');
+
+    onInit(CROSSHAIR);
+    onChange({ ...CROSSHAIR, enabled: false });
+
+    // `style.cursor = ''` empties the declaration but leaves `style=""` sitting on the
+    // page's body, which is a leftover the student cannot clear without a reload.
+    expect(document.body.hasAttribute('style')).toBe(false);
+  });
+
+  test('switching off keeps inline styles the page set for itself', () => {
+    const { onInit, onChange } = loadFeature();
+    document.body.setAttribute('style', 'background-color: red;');
+
+    onInit(CROSSHAIR);
+    onChange({ ...CROSSHAIR, enabled: false });
+
+    expect(document.body.style.backgroundColor).toBe('red');
     expect(document.body.style.cursor).toBe('');
   });
 

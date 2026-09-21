@@ -42,31 +42,6 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "src/ui/components/*.js",
-        "src/ui/styles/*.css",
-        "src/utils/event-handlers.js",
-        "public/assets/*",
-        "public/icons/*",
-        "node_modules/pdfjs-dist/build/pdf.worker.min.mjs",
-        "src/pages/ai-setup/*",
-        "src/pages/discovery/*",
-        "src/pages/demo/*",
-        "src/pages/help/*",
-        "src/assets/fonts/*"
-      ],
-      "matches": [
-        "*://*.instructure.com/*",
-        "*://*.canvas.com/*",
-        "*://*.moodle.org/*",
-        "*://*.moodlecloud.com/*",
-        "*://classroom.google.com/*",
-        "*://docs.google.com/*"
-      ]
-    },
-    {
-      "resources": [
-        "src/ui/styles/*.css",
-        "public/icons/*",
         "node_modules/pdfjs-dist/build/pdf.worker.min.mjs",
         "assets/*.js",
         "assets/*.css",

@@ -24,68 +24,14 @@ export function hexToRgba(hex, opacity) {
 }
 
 /**
- * Check if toasts are suppressed by minimize clutter setting
- * @returns {Promise<boolean>} True if toasts should be suppressed
+ * The one toast in the extension, re-exported so the callers that import it from here keep
+ * working. There used to be a second implementation in this file: no role, so a screen reader
+ * never heard it, and white on rgba(33, 150, 243, 0.95) at about 3:1, under SC 1.4.3's 4.5:1.
+ * Two toasts meant every fix had to be made twice, and one of them always missed.
+ *
+ * New code should import from src/core/ui/toast.js directly.
  */
-async function isToastSuppressed() {
-  try {
-    const result = await chrome.storage.local.get('featureNotificationsEnabled');
-    // featureNotificationsEnabled is false when minimize_clutter is on
-    return result.featureNotificationsEnabled === false;
-  } catch {
-    // If storage access fails, show toast (fail open)
-    return false;
-  }
-}
-
-/**
- * Show a toast notification
- * @param {string} message - Message to display
- * @param {number} duration - Duration in ms (default: 2000)
- * @param {Object} [options] - Additional options
- * @param {boolean} [options.force=false] - Force show even if minimize clutter is on
- */
-export async function showToast(message, duration = 2000, options = {}) {
-  // Check if toasts are suppressed (unless forced)
-  if (!options.force) {
-    const suppressed = await isToastSuppressed();
-    if (suppressed) {
-      console.log('[Toast] Suppressed (minimize clutter enabled):', message);
-      return;
-    }
-  }
-
-  const existing = document.getElementById('assist-toast');
-  if (existing) {
-    existing.remove();
-  }
-
-  const toast = document.createElement('div');
-  toast.id = 'assist-toast';
-  toast.textContent = message;
-  toast.style.cssText = `
-    position: fixed;
-    bottom: 20px;
-    right: 20px;
-    background: rgba(33, 150, 243, 0.95);
-    color: white;
-    padding: 12px 24px;
-    border-radius: 8px;
-    font-size: 14px;
-    font-weight: 500;
-    z-index: 100400; /* Z.MODAL — see src/utils/z-index.js */
-    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-    font-family: -apple-system, system-ui, sans-serif;
-  `;
-
-  document.body.appendChild(toast);
-
-  setTimeout(() => {
-    toast.style.transition = 'opacity 0.3s';
-    toast.style.opacity = '0';
-    setTimeout(() => toast.remove(), 300);
-  }, duration);
-}
+export { showToast } from '../../core/ui/toast.js';
 
 /**
  * Wait for an element to appear in the DOM

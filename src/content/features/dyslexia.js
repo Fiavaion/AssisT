@@ -5,7 +5,7 @@
 
 import { getSettings, onSettingsChange } from '../utils/storage-utils.js';
 import { showToast } from '../utils/dom-utils.js';
-import { sanitizeHTML } from '../../utils/sanitize.js';
+import { isDarkSurface, parseCssColor } from '../../features/annotations/annotation-colors.js';
 import nlp from 'compromise';
 
 // Dyslexia Mode State (Feature Isolated)
@@ -33,8 +33,140 @@ export function dyslexia_resolveVariant(dmSettings = {}) {
 
   return { bionicReading: false, syllableHighlighting: true, grammarColors: false };
 }
-const dyslexiaMode_originalContent = new Map(); // Store original HTML
+/**
+ * Every text node this feature swapped out, with the nodes put in its place.
+ *
+ * Restoring used to re-serialise each processed element through `innerHTML`, which is
+ * how a single toggle destroyed 358 of Wikipedia's own elements — reference `<cite>`,
+ * `<abbr title>`, `<bdi>`, `<q>`, `<link>`, `<meta>` — along with every listener the page
+ * had bound to them. Nothing but the page's text nodes is ours to touch, so the record
+ * is per text node and restoring puts the original node back where it was.
+ *
+ * @type {Array<{original: Text, inserted: Array<Node>}>}
+ */
+const dyslexiaMode_textReplacements = [];
 const dyslexiaMode_processedElements = new Set(); // Track processed elements
+
+/**
+ * Syllable tints, as opaque colours.
+ *
+ * A translucent wash makes the ratio the page's to decide: at alpha 0.58 the old blue
+ * left a default link, rgb(51, 102, 204), at 3.43:1 and the old yellow at 4.37:1, both
+ * under SC 1.4.3. Opaque tints are a property of these values instead, and every ratio
+ * is asserted in tests/unit/dyslexia/syllable-contrast.test.js.
+ *
+ * There are two pairs for the reason the annotation palette has two: a pale tint behind
+ * the near-white text of a dark theme destroys the words it is meant to group.
+ *
+ * @type {Readonly<{light: ReadonlyArray<string>, dark: ReadonlyArray<string>}>}
+ */
+export const DYSLEXIA_SYLLABLE_TINTS = Object.freeze({
+  light: Object.freeze(['rgb(228, 240, 255)', 'rgb(255, 245, 204)']),
+  dark: Object.freeze(['rgb(23, 42, 71)', 'rgb(61, 45, 10)']),
+});
+
+/**
+ * Pick the tint pair for the page the words are on.
+ *
+ * The background is the better signal because it is what the tint replaces, but it is
+ * not always readable. The page's own text colour answers the same question the other
+ * way round — light text means a dark page — and with neither reading the light pair is
+ * the safe default, since a page that sets no colours at all is a white one.
+ *
+ * @param {{backgroundColor?: string|null, textColor?: string|null}} [surface]
+ * @returns {ReadonlyArray<string>} The two tints, in alternation order.
+ */
+export function dyslexia_resolveSyllableTints(surface = {}) {
+  const background = parseCssColor(surface.backgroundColor);
+  if (background && background.a >= 1) {
+    return isDarkSurface([background.r, background.g, background.b])
+      ? DYSLEXIA_SYLLABLE_TINTS.dark
+      : DYSLEXIA_SYLLABLE_TINTS.light;
+  }
+
+  const text = parseCssColor(surface.textColor);
+  if (text && text.a > 0) {
+    return isDarkSurface([text.r, text.g, text.b])
+      ? DYSLEXIA_SYLLABLE_TINTS.light
+      : DYSLEXIA_SYLLABLE_TINTS.dark;
+  }
+
+  return DYSLEXIA_SYLLABLE_TINTS.light;
+}
+
+/**
+ * Read the page's ground once per apply: the body's background if it paints, else the
+ * root element's, plus the body's text colour as the fallback signal.
+ *
+ * @returns {{backgroundColor: string|null, textColor: string|null}}
+ */
+function dyslexia_readPageSurface() {
+  const view = document.defaultView;
+  if (!view || typeof view.getComputedStyle !== 'function') {
+    return { backgroundColor: null, textColor: null };
+  }
+
+  const opaqueBackground = element => {
+    if (!element) {
+      return null;
+    }
+    const value = view.getComputedStyle(element)?.backgroundColor;
+    const parsed = parseCssColor(value);
+    return parsed && parsed.a >= 1 ? value : null;
+  };
+
+  return {
+    backgroundColor: opaqueBackground(document.body) || opaqueBackground(document.documentElement),
+    textColor: document.body ? view.getComputedStyle(document.body)?.color || null : null,
+  };
+}
+
+/**
+ * Put the styled nodes built from a text node in its place, remembering both sides.
+ *
+ * @param {Text} textNode - The page's own text node.
+ * @param {DocumentFragment} fragment - The nodes that replace it.
+ */
+function dyslexia_swapTextNode(textNode, fragment) {
+  const parent = textNode.parentNode;
+  if (!parent) {
+    return;
+  }
+
+  const inserted = Array.from(fragment.childNodes);
+  parent.replaceChild(fragment, textNode);
+  dyslexiaMode_textReplacements.push({ original: textNode, inserted });
+}
+
+/**
+ * Put every original text node back where its styled nodes are sitting.
+ *
+ * Walked backwards so a node inserted later is undone first, and anchored on the styled
+ * nodes themselves rather than on a remembered index: a page script may have moved or
+ * removed them in the meantime, and one that is gone only costs its own record.
+ *
+ * @returns {{restored: number, orphaned: number}}
+ */
+function dyslexia_restoreTextNodes() {
+  let restored = 0;
+  let orphaned = 0;
+
+  for (let i = dyslexiaMode_textReplacements.length - 1; i >= 0; i--) {
+    const { original, inserted } = dyslexiaMode_textReplacements[i];
+    const anchor = inserted.find(node => node.parentNode);
+    if (!anchor) {
+      orphaned++;
+      continue;
+    }
+
+    anchor.parentNode.insertBefore(original, anchor);
+    inserted.forEach(node => node.parentNode?.removeChild(node));
+    restored++;
+  }
+
+  dyslexiaMode_textReplacements.length = 0;
+  return { restored, orphaned };
+}
 
 /**
  * Tags whose text is code, markup or a control's own value, so it is never re-styled.
@@ -218,7 +350,7 @@ export function dyslexia_applyBionicReading(element) {
       }
     });
 
-    parent.replaceChild(fragment, textNode);
+    dyslexia_swapTextNode(textNode, fragment);
   });
 
   element.dataset.assistDyslexiaProcessed = 'bionic';
@@ -226,8 +358,11 @@ export function dyslexia_applyBionicReading(element) {
 
 /**
  * Syllable Highlighting: Alternate colors between syllables
+ *
+ * @param {Element} element - Element whose text is tinted.
+ * @param {ReadonlyArray<string>} [tints] - The pair to alternate, for this page's ground.
  */
-function dyslexiaMode_applySyllableHighlighting(element) {
+function dyslexiaMode_applySyllableHighlighting(element, tints = DYSLEXIA_SYLLABLE_TINTS.light) {
   if (!element || element.dataset.assistDyslexiaProcessed) {
     return;
   }
@@ -283,9 +418,7 @@ function dyslexiaMode_applySyllableHighlighting(element) {
     textNodes.push(node);
   }
 
-  // Vibrant, visible colors for syllable highlighting
-  const color1 = `rgba(100, 181, 246, 0.58)`; // Vibrant blue
-  const color2 = `rgba(255, 213, 79, 0.58)`; // Vibrant yellow/gold
+  const [color1, color2] = tints || DYSLEXIA_SYLLABLE_TINTS.light;
 
   textNodes.forEach(textNode => {
     const text = textNode.textContent;
@@ -313,7 +446,7 @@ function dyslexiaMode_applySyllableHighlighting(element) {
       }
     });
 
-    parent.replaceChild(fragment, textNode);
+    dyslexia_swapTextNode(textNode, fragment);
   });
 
   element.dataset.assistDyslexiaProcessed = 'syllable';
@@ -408,7 +541,7 @@ function dyslexiaMode_applyGrammarColors(element) {
       }
     });
 
-    parent.replaceChild(fragment, textNode);
+    dyslexia_swapTextNode(textNode, fragment);
   });
 
   element.dataset.assistDyslexiaProcessed = 'grammar';
@@ -478,40 +611,18 @@ async function dyslexiaMode_apply() {
 
   console.log('[DyslexiaMode] Processing', elements.size, 'elements');
 
-  // Store original content for reset
-  let storedCount = 0;
-  let skippedCount = 0;
-  elements.forEach(el => {
-    if (!dyslexiaMode_originalContent.has(el)) {
-      const html = el.innerHTML;
-      dyslexiaMode_originalContent.set(el, html);
-      storedCount++;
-
-      // Debug first stored element
-      if (storedCount === 1) {
-        console.log('[DyslexiaMode] FIRST ELEMENT STORE:');
-        console.log('  - Current HTML:', html.substring(0, 200));
-        console.log('  - Has processed attr?', el.dataset.assistDyslexiaProcessed);
-      }
-    } else {
-      skippedCount++;
-      // This is suspicious - we should have cleared the Map!
-      if (skippedCount === 1) {
-        console.warn('[DyslexiaMode] WARNING: Element already in originalContent Map!');
-        console.warn('  - This should not happen after remove() was called');
-        console.warn('  - Current HTML:', el.innerHTML.substring(0, 200));
-      }
-    }
-  });
-
-  console.log('[DyslexiaMode] Stored', storedCount, 'new, skipped', skippedCount, 'existing');
+  // Read the page's ground once: every element gets the same pair, and a per-element
+  // read of thousands of elements is a layout cost for no gain.
+  const tints = dyslexiaMode_settings.syllableHighlighting
+    ? dyslexia_resolveSyllableTints(dyslexia_readPageSurface())
+    : null;
 
   // Apply selected features
   for (const element of elements) {
     if (dyslexiaMode_settings.bionicReading) {
       dyslexia_applyBionicReading(element);
     } else if (dyslexiaMode_settings.syllableHighlighting) {
-      dyslexiaMode_applySyllableHighlighting(element);
+      dyslexiaMode_applySyllableHighlighting(element, tints);
     } else if (dyslexiaMode_settings.grammarColors) {
       dyslexiaMode_applyGrammarColors(element);
     }
@@ -525,64 +636,23 @@ async function dyslexiaMode_apply() {
 }
 
 /**
- * Remove dyslexia mode (restore original content)
+ * Remove dyslexia mode: put the page's own text nodes back and drop our markers.
  */
 function dyslexiaMode_remove() {
-  console.log(
-    '[DyslexiaMode] REMOVE called - restoring',
-    dyslexiaMode_originalContent.size,
-    'elements'
-  );
+  const { restored, orphaned } = dyslexia_restoreTextNodes();
 
-  // Restore original HTML
-  let restoredCount = 0;
-  let disconnectedCount = 0;
-  dyslexiaMode_originalContent.forEach((originalHTML, element) => {
-    if (element && element.isConnected) {
-      const beforeHTML = element.innerHTML;
-      const sanitized = sanitizeHTML(originalHTML);
-      element.innerHTML = sanitized;
-      delete element.dataset.assistDyslexiaProcessed;
-      restoredCount++;
-
-      // Debug first element in detail
-      if (restoredCount === 1) {
-        console.log('[DyslexiaMode] FIRST ELEMENT RESTORE:');
-        console.log('  - Tag:', element.tagName);
-        console.log('  - Text preview:', element.textContent.substring(0, 100));
-        console.log('  - Original stored:', originalHTML.substring(0, 200));
-        console.log('  - Before restore:', beforeHTML.substring(0, 200));
-      }
-    } else {
-      disconnectedCount++;
-      if (disconnectedCount === 1) {
-        console.warn('[DyslexiaMode] DISCONNECTED ELEMENT - cannot restore!');
-        console.warn('  - Tag:', element?.tagName || 'null');
-        console.warn('  - This suggests nested element selection bug');
-      }
-    }
+  dyslexiaMode_processedElements.forEach(element => {
+    delete element.dataset.assistDyslexiaProcessed;
   });
+  dyslexiaMode_processedElements.clear();
 
   console.log(
     '[DyslexiaMode] Restored',
-    restoredCount,
-    'elements, skipped',
-    disconnectedCount,
-    'disconnected'
+    restored,
+    'text nodes,',
+    orphaned,
+    'no longer in the page'
   );
-
-  if (disconnectedCount > 0) {
-    console.warn(
-      '[DyslexiaMode] WARNING:',
-      disconnectedCount,
-      'elements were disconnected and could not be restored!'
-    );
-    console.warn('[DyslexiaMode] This may cause scrambled text on next mode application');
-  }
-  dyslexiaMode_originalContent.clear();
-  dyslexiaMode_processedElements.clear();
-
-  console.log('[DyslexiaMode] Removed');
   showToast('Dyslexia Mode disabled');
 }
 

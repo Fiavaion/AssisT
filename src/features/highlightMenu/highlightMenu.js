@@ -21,6 +21,8 @@
 
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { captureFromSelection } from '../mindMap/capture.js';
+import { selectionContainer } from '../../utils/dialog-return-focus.js';
+import { showToast } from '../../core/ui/toast.js';
 
 let highlightMenu_toolbar = null;
 let highlightMenu_selectedText = '';
@@ -48,6 +50,7 @@ const highlightMenu_settings = {
   showSocraticTutor: true, // AI Socratic questioning (LLM Edition)
   showKnowledgeGraph: true, // AI knowledge graph visualization
   showSpeedRead: true, // RSVP speed reading (modular system)
+  mindMapEnabled: true, // assist_settings.mindMap.enabled — the student's own switch, default on
   showCitationAnalyzer: true, // AI citation/source analysis
   showMultiDocCompare: true, // Multi-document comparison
   showStudyPath: true, // Study path generator
@@ -342,7 +345,9 @@ function highlightMenu_createToolbar() {
       index: buttonIndex++,
     });
   }
-  if (highlightMenu_settings.showMindMap) {
+  // Offered only while the mind map is switched on: with it off the button used to send the
+  // note into a feature that was not there and the student saw nothing happen at all.
+  if (highlightMenu_settings.showMindMap && highlightMenu_settings.mindMapEnabled) {
     allButtons.push({
       icon: '🧠',
       label: 'Map',
@@ -622,6 +627,39 @@ function highlightMenu_dismiss() {
 }
 
 /**
+ * Say something to the student about an action they just took.
+ *
+ * Forced past the "minimize clutter" setting: these are answers to something the student did,
+ * not feature chatter, and the toast's role="status" is the only way the words are announced.
+ *
+ * @param {string} message - One plain sentence.
+ */
+function highlightMenu_tell(message) {
+  showToast(message, 4000, { force: true });
+}
+
+/**
+ * Hand the selection over to an action that opens a dialog.
+ *
+ * The menu goes first, before the dialog exists: it used to float over the Annotation and
+ * Translation dialogs and Tab walked straight out of the dialog onto its buttons. Hiding the
+ * menu clears the stored selection, so the text and a clone of the range are taken first, and
+ * the element the selection sits in travels with them — that is where the dialog puts focus
+ * back, since the button that opened it is gone by the time the dialog closes.
+ *
+ * @param {(text: string, range: Range|null, returnFocus: HTMLElement|null) => void} action
+ */
+function highlightMenu_openDialog(action) {
+  const text = highlightMenu_selectedText;
+  const range = highlightMenu_selectionRange ? highlightMenu_selectionRange.cloneRange() : null;
+  const returnFocus = selectionContainer(range);
+
+  highlightMenu_dismiss();
+
+  action(text, range, returnFocus);
+}
+
+/**
  * Handles keyboard navigation within the toolbar
  *
  * @param {KeyboardEvent} event - Keyboard event
@@ -724,15 +762,16 @@ function highlightMenu_handleTTS() {
  * Handles Dictionary action
  */
 function highlightMenu_handleDictionary() {
-  // Check if dictionary feature is available
-  if (window.assistFeatures?.dictionary?.lookup) {
-    window.assistFeatures.dictionary.lookup(highlightMenu_selectedText);
-  } else {
-    console.warn('[HighlightMenu] Dictionary feature not loaded');
-    alert('Dictionary feature not available. Please reload the page.');
-  }
-
-  highlightMenu_dismiss();
+  highlightMenu_openDialog((text, range, returnFocus) => {
+    if (window.assistFeatures?.dictionary?.lookup) {
+      window.assistFeatures.dictionary.lookup(text, { returnFocus });
+    } else {
+      console.warn('[HighlightMenu] Dictionary feature not loaded');
+      highlightMenu_tell(
+        'The dictionary is not ready on this page yet. Reload the page and try again.'
+      );
+    }
+  });
 }
 
 /**
@@ -741,16 +780,17 @@ function highlightMenu_handleDictionary() {
 function highlightMenu_handleTranslate() {
   console.log('[HighlightMenu] Translate action triggered');
 
-  // Check if translation UI is available
-  if (window.assistFeatures?.translationUI) {
-    // Pass no explicit language args so translationUI uses last-used pair from storage
-    window.assistFeatures.translationUI.openModal(highlightMenu_selectedText);
-  } else {
-    console.warn('[HighlightMenu] Translation UI not loaded');
-    alert('Translation feature not available. Please reload the page.');
-  }
-
-  highlightMenu_dismiss();
+  highlightMenu_openDialog((text, range, returnFocus) => {
+    if (window.assistFeatures?.translationUI) {
+      // No explicit language args: the dialog uses the pair the student last chose.
+      window.assistFeatures.translationUI.openModal(text, null, null, { returnFocus });
+    } else {
+      console.warn('[HighlightMenu] Translation UI not loaded');
+      highlightMenu_tell(
+        'Translation is not ready on this page yet. Reload the page and try again.'
+      );
+    }
+  });
 }
 
 /**
@@ -759,25 +799,26 @@ function highlightMenu_handleTranslate() {
 function highlightMenu_handleAnnotate() {
   console.log('[HighlightMenu] Annotate action triggered');
 
-  // Check if inline annotations feature is available
-  if (window.assistFeatures?.inlineAnnotations) {
+  highlightMenu_openDialog((text, range) => {
+    if (!window.assistFeatures?.inlineAnnotations) {
+      console.warn('[HighlightMenu] Inline Annotations feature not loaded');
+      highlightMenu_tell(
+        'Annotations are not ready on this page yet. Reload the page and try again.'
+      );
+      return;
+    }
+
     const { openAnnotationModal, getPositionFromRange } = window.assistFeatures.inlineAnnotations;
 
-    // Get position data from current selection
-    if (highlightMenu_selectionRange) {
-      const clonedRange = highlightMenu_selectionRange.cloneRange();
-      const position = getPositionFromRange(clonedRange);
-      openAnnotationModal(null, highlightMenu_selectedText, position, clonedRange);
-    } else {
+    if (!range) {
       console.warn('[HighlightMenu] No selection range available');
-      alert('Please select text again to annotate.');
+      highlightMenu_tell('Select the text again to annotate it.');
+      return;
     }
-  } else {
-    console.warn('[HighlightMenu] Inline Annotations feature not loaded');
-    alert('Annotations feature not available. Please reload the page.');
-  }
 
-  highlightMenu_dismiss();
+    // The dialog derives its own focus return from the range it is handed.
+    openAnnotationModal(null, text, getPositionFromRange(range), range);
+  });
 }
 
 /**
@@ -786,20 +827,20 @@ function highlightMenu_handleAnnotate() {
 function highlightMenu_handleSaveCitation() {
   console.log('[HighlightMenu] Save Citation action triggered');
 
-  if (window.assistFeatures?.citation) {
-    window.assistFeatures.citation
-      .saveCitationFromCurrentPage(highlightMenu_selectedText)
-      .catch(err => {
+  highlightMenu_openDialog(text => {
+    if (window.assistFeatures?.citation) {
+      window.assistFeatures.citation.saveCitationFromCurrentPage(text).catch(err => {
         if (!err.message?.includes('cancelled')) {
           console.error('[HighlightMenu] Citation save error:', err);
         }
       });
-  } else {
-    console.warn('[HighlightMenu] Citation feature not loaded');
-    alert('Citation feature not available. Please reload the page.');
-  }
-
-  highlightMenu_dismiss();
+    } else {
+      console.warn('[HighlightMenu] Citation feature not loaded');
+      highlightMenu_tell(
+        'Citations are not ready on this page yet. Reload the page and try again.'
+      );
+    }
+  });
 }
 
 /**
@@ -825,19 +866,19 @@ function highlightMenu_handleAddToMindMap() {
       title: document.title,
     })
     .then(response => {
-      if (window.showToast) {
-        window.showToast(
-          response?.success
-            ? `Added to ${response.mapTitle || 'your mind map'}`
-            : response?.error || 'Could not add to a mind map.'
-        );
+      // Said in words, every time. The only sign it had worked used to be a console line,
+      // and window.showToast is not there on every page the content script runs on.
+      if (response?.success) {
+        highlightMenu_tell(`Added to your mind map ${response.mapTitle || 'Inbox'}.`);
+      } else {
+        // response.error is the developer's message; the student gets a sentence.
+        console.error('[HighlightMenu] Mind map add failed:', response?.error);
+        highlightMenu_tell('Could not add that to a mind map. Try again.');
       }
     })
     .catch(error => {
       console.error('[HighlightMenu] Mind map add error:', error);
-      if (window.showToast) {
-        window.showToast('Could not add to a mind map.');
-      }
+      highlightMenu_tell('Could not add that to a mind map. Try again.');
     });
 
   highlightMenu_dismiss();
@@ -1077,6 +1118,7 @@ function highlightMenu_init() {
   chrome.storage.local.get(
     [
       'highlightMenuSettings',
+      'assist_settings',
       'aiMode',
       'llmEnabled',
       'cloudModeEnabled',
@@ -1088,6 +1130,8 @@ function highlightMenu_init() {
         Object.assign(highlightMenu_settings, result.highlightMenuSettings);
         console.log('[HighlightMenu] Settings loaded:', highlightMenu_settings);
       }
+
+      highlightMenu_settings.mindMapEnabled = result.assist_settings?.mindMap?.enabled !== false;
 
       // Derive AI enabled states from unified aiMode OR legacy flags
       // This ensures compatibility with both old and new storage patterns
@@ -1124,6 +1168,14 @@ function highlightMenu_init() {
       if (changes.highlightMenuSettings) {
         Object.assign(highlightMenu_settings, changes.highlightMenuSettings.newValue);
         console.log('[HighlightMenu] Settings updated:', highlightMenu_settings);
+      }
+      if (changes.assist_settings) {
+        highlightMenu_settings.mindMapEnabled =
+          changes.assist_settings.newValue?.mindMap?.enabled !== false;
+        // Rebuilt on the next selection, so the item matches the switch straight away.
+        if (highlightMenu_toolbar) {
+          highlightMenu_hide();
+        }
       }
       if (changes.llmEnabled) {
         highlightMenu_settings.llmEnabled = changes.llmEnabled.newValue;

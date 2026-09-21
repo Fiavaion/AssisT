@@ -244,9 +244,14 @@ function removeCustomCursor() {
     cursorHideStyle = null;
   }
 
-  // Restore system cursor
+  // Restore system cursor. Clearing the declaration leaves `style=""` behind on a body
+  // that had no style attribute of its own, which is a leftover the student cannot clear
+  // without reloading — so the emptied attribute goes too, and any the page set stays.
   if (document.body) {
     document.body.style.cursor = '';
+    if (document.body.getAttribute('style') === '') {
+      document.body.removeAttribute('style');
+    }
   }
 }
 

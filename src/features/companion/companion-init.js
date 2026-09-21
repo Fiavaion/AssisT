@@ -52,9 +52,9 @@ export async function companion_initialize() {
 }
 
 /**
- * SPA-navigation hook: tear down every started feature, then re-detect on the new page.
+ * Tear down every started companion feature, leaving nothing of theirs on the page.
  */
-export async function companion_reinit() {
+export function companion_cleanup() {
   for (const mod of loadedModules.values()) {
     try {
       mod.cleanup?.();
@@ -62,6 +62,13 @@ export async function companion_reinit() {
       // A failed cleanup must not block the others
     }
   }
+}
+
+/**
+ * SPA-navigation hook: tear down every started feature, then re-detect on the new page.
+ */
+export async function companion_reinit() {
+  companion_cleanup();
   await companion_initialize();
 }
 

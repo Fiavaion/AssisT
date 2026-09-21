@@ -321,17 +321,15 @@ function mountCaptureBar() {
     document.addEventListener('DOMContentLoaded', mountCaptureBar, { once: true });
     return;
   }
-  if (document.getElementById('assist-citation-capture-host')) {
+  if (_captureButtons) {
     return; // idempotent
   }
-  const host = document.createElement('div');
-  host.id = 'assist-citation-capture-host';
+  // createCaptureButtons() docks the bar itself — the chip dock is its parent, so there is no
+  // host wrapper of our own to append (see src/features/companion/chip-dock.js).
   _captureButtons = createCaptureButtons({
     onCiteSource: () => captureFromSelection(),
     onToggleVoice: () => toggleVoiceCapture(_captureButtons),
   });
-  host.appendChild(_captureButtons.el);
-  document.body.appendChild(host);
 }
 
 /** Remove the capture bar and disarm any live voice trigger (so a disabled feature can't capture). */
@@ -347,10 +345,6 @@ function unmountCaptureBar() {
   if (_captureButtons) {
     _captureButtons.destroy();
     _captureButtons = null;
-  }
-  const host = document.getElementById('assist-citation-capture-host');
-  if (host) {
-    host.remove();
   }
 }
 

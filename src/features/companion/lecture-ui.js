@@ -18,7 +18,7 @@ import {
 } from './companion-ui.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { Z } from '../../utils/z-index.js';
-import { placeInRail, releaseFromRail } from '../../utils/corner-slots.js';
+import { dockChip, undockChip } from './chip-dock.js';
 import { getAIMode, generateWithAI } from '../shared/ai-feature-client.js';
 
 const TOGGLE_ID = 'assist-companion-lecture-toggle';
@@ -380,10 +380,9 @@ function mountToggleButton() {
 
   attachAccessibleHandler(btn, 'Lecture companion toggle', toggleCard);
 
-  document.body.appendChild(btn);
-  // Position comes from the shared corner rail, so the toggle can never land on top of
-  // another feature's floating control (see src/utils/corner-slots.js).
-  placeInRail(btn, 'lecture-toggle');
+  // The chip dock owns where the small chips sit: one collapsible cluster that lifts clear of
+  // the page's own controls (see src/features/companion/chip-dock.js).
+  dockChip('lecture-toggle', btn);
 }
 
 /**
@@ -412,7 +411,7 @@ export async function init() {
  */
 export function cleanup() {
   stopRecognition();
-  releaseFromRail('lecture-toggle');
+  undockChip('lecture-toggle');
   document.getElementById(TOGGLE_ID)?.remove();
   document.getElementById(CARD_ID)?.remove();
   closeCardFn = null;

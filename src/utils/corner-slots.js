@@ -16,6 +16,11 @@
  * corner however many of its neighbours are switched on. Index order is fixed, so a control
  * never swaps places with another between page loads.
  *
+ * Small chips share one slot instead of taking three: the citation capture bar, the writing-history
+ * indicator and the lecture toggle sit inside the chip dock (see
+ * src/features/companion/chip-dock.js), which takes the slot on their behalf and can be collapsed
+ * to a single control. Three chips stacked up the left edge covered the page's own Submit button.
+ *
  * Wide, variable-height surfaces get a lane instead of a slot: they own the rest of their
  * corner and stack themselves inside it (the companion cards, see restackFloatingCards),
  * starting above whatever slots sit below them. A lane still takes a slot entry so nothing
@@ -68,23 +73,11 @@ export const SLOTS = Object.freeze({
     defaultOn: false,
     label: 'Maths tools button',
   },
-  'citation-capture-bar': {
+  'chip-dock': {
     corner: CORNER.BOTTOM_LEFT,
     index: 1,
     defaultOn: true,
-    label: 'Citation capture bar',
-  },
-  'lecture-toggle': {
-    corner: CORNER.BOTTOM_LEFT,
-    index: 2,
-    defaultOn: true,
-    label: 'Lecture companion toggle',
-  },
-  'authorship-indicator': {
-    corner: CORNER.BOTTOM_LEFT,
-    index: 3,
-    defaultOn: true,
-    label: 'Authorship Shield indicator',
+    label: 'AssisT chip dock (citation capture, writing history, lecture)',
   },
   'text-stats-badge': {
     corner: CORNER.BOTTOM_RIGHT,

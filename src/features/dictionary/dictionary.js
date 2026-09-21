@@ -26,11 +26,26 @@ import { registerShortcut } from '../../utils/keyboard-shortcuts.js';
 import { Z } from '../../utils/z-index.js';
 import { sanitizeHTML, sanitizeText } from '../../utils/sanitize.js';
 import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/event-handlers.js';
+import { trapFocus } from '../../utils/focus-trap.js';
+import { returnFocusAfterDialog } from '../../utils/dialog-return-focus.js';
 
 let dictionary_modal = null;
 const dictionary_cache = new Map(); // LRU cache for lookups
 const dictionary_cacheMaxSize = 100;
 let dictionary_currentAudio = null;
+let dictionary_releaseFocus = null;
+let dictionary_returnFocus = null;
+/**
+ * Bumped by every lookup and by closing the dialog, so a slow answer that arrives after the
+ * student has walked away cannot put the dialog back up.
+ */
+let dictionary_lookupId = 0;
+
+/**
+ * A dictionary looks up words. Beyond a short phrase there is nothing for it to find, and the
+ * whole sentence a student had selected was sent to the API and timed out.
+ */
+const DICTIONARY_MAX_WORDS = 3;
 
 const dictionary_settings = {
   enabled: true,
@@ -157,25 +172,7 @@ function dictionary_addToCache(word, data) {
  * @returns {HTMLElement} Modal element
  */
 function dictionary_createModal(word, data) {
-  const modal = document.createElement('div');
-  modal.id = 'assist-dictionary-modal';
-  modal.setAttribute('role', 'dialog');
-  modal.setAttribute('aria-labelledby', 'assist-dictionary-title');
-  modal.setAttribute('aria-modal', 'true');
-
-  modal.style.cssText = `
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: rgba(0, 0, 0, 0.5);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: ${Z.MODAL};
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  `;
+  const modal = dictionary_createShell();
 
   const content = document.createElement('div');
   content.className = 'assist-dictionary-content';
@@ -403,21 +400,13 @@ function dictionary_addModalEventListeners(modal, _data) {
     attachAccessibleHandler(closeBtn, 'Dictionary Close Button', () => dictionary_hide());
   }
 
-  // Click outside to close
+  // Click outside to close. Escape is the focus trap's job, so there is no document-level
+  // key listener here any more — the old one outlived the dialog it belonged to.
   attachInteractiveHandler(modal, 'Dictionary Modal Backdrop', e => {
     if (e.target === modal) {
       dictionary_hide();
     }
   });
-
-  // Escape key to close
-  const escapeHandler = e => {
-    if (e.key === 'Escape') {
-      dictionary_hide();
-      document.removeEventListener('keydown', escapeHandler);
-    }
-  };
-  document.addEventListener('keydown', escapeHandler);
 
   // Audio playback
   const audioBtn = modal.querySelector('.assist-dictionary-play-audio');
@@ -442,31 +431,120 @@ function dictionary_addModalEventListeners(modal, _data) {
  * Shows the dictionary modal with word definition
  *
  * @param {string} word - Word to look up
+ * @param {{returnFocus?: HTMLElement}} [options] - Where focus goes when the dialog closes.
+ *   Omitted by a lookup started from inside the dialog (a synonym), which keeps the target the
+ *   first lookup was given.
  */
-async function dictionary_lookup(word) {
+async function dictionary_lookup(word, options = {}) {
+  if (options.returnFocus) {
+    dictionary_returnFocus = options.returnFocus;
+  }
+
+  const words = dictionary_countWords(word);
+
+  if (words === 0) {
+    console.log('[Dictionary] Nothing to look up');
+    return;
+  }
+
+  if (words > DICTIONARY_MAX_WORDS) {
+    dictionary_showTooLong();
+    return;
+  }
+
   console.log(`[Dictionary] Looking up: ${word}`);
 
-  // Show loading state
+  const lookupId = ++dictionary_lookupId;
   dictionary_showLoading(word);
 
   try {
     const data = await dictionary_fetchDefinition(word);
+    if (lookupId !== dictionary_lookupId) {
+      return; // The student closed the dialog while this was in the air.
+    }
     dictionary_showDefinition(word, data);
   } catch (error) {
+    if (lookupId !== dictionary_lookupId) {
+      return;
+    }
     dictionary_showError(word, error);
   }
 }
 
 /**
- * Shows loading state
+ * How many words a selection holds.
  *
- * @param {string} word - Word being looked up
+ * @param {string} text - The selected text.
+ * @returns {number} Word count.
  */
-function dictionary_showLoading(word) {
-  dictionary_hide(); // Remove existing modal
+function dictionary_countWords(text) {
+  return String(text === null || text === undefined ? '' : text)
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+}
 
+/**
+ * Says that the selection is too long to look up, and asks for less. No request is made: the
+ * API has nothing to say about a sentence, and asking it cost the student a timeout.
+ */
+function dictionary_showTooLong() {
+  const modal = dictionary_createShell();
+
+  modal.innerHTML = sanitizeHTML(`
+    <div style="
+      background: white;
+      border-radius: 12px;
+      padding: 32px;
+      max-width: 400px;
+      text-align: center;
+    ">
+      <div style="font-size: 48px; margin-bottom: 16px;" aria-hidden="true">📖</div>
+      <h2 id="assist-dictionary-title" style="margin: 0 0 12px 0; font-size: 20px; color: #1a1a1a;">
+        That is more than a word
+      </h2>
+      <p style="margin: 0 0 20px 0; color: #4a4a4a; line-height: 1.6;">
+        Select one word or a short phrase and look it up again. The dictionary can define a word
+        or two, but not a whole sentence.
+      </p>
+      <button
+        class="assist-dictionary-close"
+        style="
+          background: #1a73e8;
+          border: none;
+          border-radius: 6px;
+          padding: 10px 24px;
+          min-height: 44px;
+          color: white;
+          font-size: 14px;
+          font-weight: 500;
+          cursor: pointer;
+        "
+      >Close</button>
+    </div>
+  `);
+
+  attachAccessibleHandler(
+    modal.querySelector('.assist-dictionary-close'),
+    'Dictionary Too Long Close',
+    () => dictionary_hide()
+  );
+
+  dictionary_present(modal, '.assist-dictionary-close');
+}
+
+/**
+ * The overlay every dictionary dialog shares: a labelled modal, so a screen reader is told
+ * what it has landed in and the page behind is out of play.
+ *
+ * @returns {HTMLElement} The overlay element.
+ */
+function dictionary_createShell() {
   const modal = document.createElement('div');
   modal.id = 'assist-dictionary-modal';
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+  modal.setAttribute('aria-labelledby', 'assist-dictionary-title');
   modal.style.cssText = `
     position: fixed;
     top: 0;
@@ -480,6 +558,16 @@ function dictionary_showLoading(word) {
     z-index: ${Z.MODAL};
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   `;
+  return modal;
+}
+
+/**
+ * Shows loading state
+ *
+ * @param {string} word - Word being looked up
+ */
+function dictionary_showLoading(word) {
+  const modal = dictionary_createShell();
 
   modal.innerHTML = sanitizeHTML(`
     <div style="
@@ -488,14 +576,35 @@ function dictionary_showLoading(word) {
       padding: 40px;
       text-align: center;
     ">
-      <div style="font-size: 18px; color: #666;">
-        Looking up "<strong>${word}</strong>"...
-      </div>
+      <h2
+        id="assist-dictionary-title"
+        style="margin: 0 0 20px 0; font-size: 18px; font-weight: 400; color: #4a4a4a;"
+      >Looking up &ldquo;${word}&rdquo;&hellip;</h2>
+      <button
+        class="assist-dictionary-close"
+        style="
+          background: transparent;
+          border: 1px solid #767676;
+          border-radius: 6px;
+          padding: 10px 24px;
+          min-height: 44px;
+          color: #1a1a1a;
+          font-size: 14px;
+          font-weight: 500;
+          cursor: pointer;
+        "
+      >Cancel</button>
     </div>
   `);
 
-  document.body.appendChild(modal);
-  dictionary_modal = modal;
+  // A wait with no way out is a trap. Cancel abandons the lookup, and Escape does the same.
+  attachAccessibleHandler(
+    modal.querySelector('.assist-dictionary-close'),
+    'Dictionary Loading Cancel',
+    () => dictionary_hide()
+  );
+
+  dictionary_present(modal, '.assist-dictionary-close');
 }
 
 /**
@@ -505,11 +614,7 @@ function dictionary_showLoading(word) {
  * @param {Object} data - Dictionary data
  */
 function dictionary_showDefinition(word, data) {
-  dictionary_hide(); // Remove loading modal
-
-  const modal = dictionary_createModal(word, data);
-  document.body.appendChild(modal);
-  dictionary_modal = modal;
+  dictionary_present(dictionary_createModal(word, data), '.assist-dictionary-close');
 
   console.log('[Dictionary] Definition displayed');
 }
@@ -521,25 +626,9 @@ function dictionary_showDefinition(word, data) {
  * @param {Error|string} error - the classified failure (see dictionary_failure)
  */
 function dictionary_showError(word, error) {
-  dictionary_hide(); // Remove loading modal
-
   const { kind, detail, unreachable, icon, heading, body } = describeDictionaryFailure(word, error);
 
-  const modal = document.createElement('div');
-  modal.id = 'assist-dictionary-modal';
-  modal.style.cssText = `
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: rgba(0, 0, 0, 0.5);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: ${Z.MODAL};
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  `;
+  const modal = dictionary_createShell();
 
   modal.innerHTML = sanitizeHTML(`
     <div style="
@@ -550,7 +639,7 @@ function dictionary_showError(word, error) {
       text-align: center;
     ">
       <div style="font-size: 48px; margin-bottom: 16px;" aria-hidden="true">${icon}</div>
-      <h2 style="margin: 0 0 12px 0; font-size: 20px; color: #1a1a1a;">${heading}</h2>
+      <h2 id="assist-dictionary-title" style="margin: 0 0 12px 0; font-size: 20px; color: #1a1a1a;">${heading}</h2>
       <p style="margin: 0 0 20px 0; color: #4a4a4a; line-height: 1.6;">
         ${body}
       </p>
@@ -602,22 +691,46 @@ function dictionary_showError(word, error) {
     }
   });
 
-  document.body.appendChild(modal);
-  dictionary_modal = modal;
-
   // Focus the primary action so the modal is operable from the keyboard the moment it opens.
-  const primary = modal.querySelector('.assist-dictionary-retry, .assist-dictionary-close');
-  if (primary) {
-    primary.focus();
-  }
+  dictionary_present(modal, '.assist-dictionary-retry, .assist-dictionary-close');
 
   console.warn(`[Dictionary] ${kind}: ${detail}`);
 }
 
 /**
- * Hides the dictionary modal
+ * Puts a dialog on the page in place of whatever the dictionary was showing, and keeps the
+ * keyboard inside it.
+ *
+ * Every one of these dialogs claims aria-modal="true", so Tab has to stay in and Escape has to
+ * close (SC 2.1.2). Focus is moved explicitly rather than left where it was: the highlight menu
+ * that opened the lookup activates on mousedown and is removed straight away, so there is
+ * nothing for the trap to restore to and focus was dropping to the top of the page.
+ *
+ * @param {HTMLElement} modal - The dialog to show.
+ * @param {string} initialFocusSelector - The control focus lands on inside it.
  */
-function dictionary_hide() {
+function dictionary_present(modal, initialFocusSelector) {
+  dictionary_teardown();
+
+  document.body.appendChild(modal);
+  dictionary_modal = modal;
+
+  dictionary_releaseFocus = trapFocus(modal, {
+    onEscape: () => dictionary_hide(),
+    initialFocus: modal.querySelector(initialFocusSelector),
+  });
+}
+
+/**
+ * Take down whatever is showing, without deciding where focus goes: used when one dictionary
+ * dialog replaces another (loading to definition) and the keyboard never leaves the feature.
+ */
+function dictionary_teardown() {
+  if (dictionary_releaseFocus) {
+    dictionary_releaseFocus();
+    dictionary_releaseFocus = null;
+  }
+
   if (dictionary_modal) {
     dictionary_modal.remove();
     dictionary_modal = null;
@@ -628,6 +741,17 @@ function dictionary_hide() {
     dictionary_currentAudio.pause();
     dictionary_currentAudio = null;
   }
+}
+
+/**
+ * Closes the dictionary for good: the dialog goes, a lookup still in flight is abandoned, and
+ * focus goes back to the words the student had selected.
+ */
+function dictionary_hide() {
+  dictionary_lookupId += 1;
+  dictionary_teardown();
+  returnFocusAfterDialog(dictionary_returnFocus);
+  dictionary_returnFocus = null;
 }
 
 /**

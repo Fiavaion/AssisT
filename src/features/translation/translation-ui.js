@@ -30,8 +30,12 @@
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { Z } from '../../utils/z-index.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { trapFocus } from '../../utils/focus-trap.js';
+import { returnFocusAfterDialog } from '../../utils/dialog-return-focus.js';
 
 let translationUI_modal = null;
+let translationUI_releaseFocus = null;
+let translationUI_returnFocus = null;
 let translationUI_recentLanguages = [];
 let translationUI_currentSourceLang = 'auto';
 let translationUI_currentTargetLang = 'en';
@@ -316,8 +320,25 @@ function translationUI_createModal(originalText, translatedText = '') {
   footer.appendChild(targetContainer);
   footer.appendChild(translateButton);
 
+  /*
+   * Anything that goes wrong is said here, in a sentence, and announced. It used to be painted
+   * into the result box in red - silent to a screen reader, and the student was handed the
+   * provider's own words with "Error:" in front of them.
+   */
+  const message = document.createElement('p');
+  message.id = 'assist-translation-message';
+  message.setAttribute('role', 'alert');
+  message.style.cssText = `
+    margin: 0;
+    padding: 0 20px;
+    color: #b91c1c;
+    font-size: 14px;
+    line-height: 1.5;
+  `;
+
   modalContent.appendChild(header);
   modalContent.appendChild(body);
+  modalContent.appendChild(message);
   modalContent.appendChild(footer);
   modal.appendChild(modalContent);
 
@@ -530,13 +551,15 @@ function translationUI_createLanguageSelector(id, selectedLang, includeAutoDetec
  * @param {string} targetLang - Target language code (default: 'en')
  * @returns {void}
  */
-function translationUI_openModal(selectedText, sourceLang = null, targetLang = null) {
+function translationUI_openModal(selectedText, sourceLang = null, targetLang = null, options = {}) {
   console.log('[TranslationUI] Opening modal');
 
   // Close existing modal if any
   if (translationUI_modal) {
     translationUI_closeModal();
   }
+
+  translationUI_returnFocus = options.returnFocus || null;
 
   // Use persisted last-used languages if no explicit override provided
   translationUI_currentSourceLang = sourceLang || translationUI_currentSourceLang;
@@ -546,13 +569,18 @@ function translationUI_openModal(selectedText, sourceLang = null, targetLang = n
   translationUI_modal = translationUI_createModal(selectedText, '');
   document.body.appendChild(translationUI_modal);
 
-  // Auto-translate if source language is not auto-detect
-  if (sourceLang !== 'auto') {
-    setTimeout(() => translationUI_handleTranslate(), 100);
-  }
+  // aria-modal="true" says the rest of the page is unavailable, so Tab has to stay inside and
+  // Escape has to work from anywhere in the dialog (SC 2.1.2, SC 2.4.3). The highlight menu
+  // that opened this is already gone, so there is no opener to hand focus back to on close -
+  // the element the selection sits in is used instead.
+  translationUI_releaseFocus = trapFocus(translationUI_modal, {
+    onEscape: () => translationUI_closeModal(),
+    initialFocus: translationUI_modal.querySelector('#assist-translation-translate-btn'),
+  });
 
-  // Add keyboard listener for Escape key
-  document.addEventListener('keydown', translationUI_handleKeydown);
+  // Translate straight away. A pair that is already the same language costs nothing: the API
+  // answers it without a request, and the student reads why in the dialog.
+  setTimeout(() => translationUI_handleTranslate(), 100);
 }
 
 /**
@@ -561,27 +589,45 @@ function translationUI_openModal(selectedText, sourceLang = null, targetLang = n
  * @returns {void}
  */
 function translationUI_closeModal() {
-  console.log('[TranslationUI] Closing modal');
-
-  if (translationUI_modal) {
-    translationUI_modal.remove();
-    translationUI_modal = null;
+  if (!translationUI_modal) {
+    return;
   }
 
-  // Remove keyboard listener
-  document.removeEventListener('keydown', translationUI_handleKeydown);
+  console.log('[TranslationUI] Closing modal');
+
+  // Release first: the trap restores focus while the dialog is still there to move away from.
+  if (translationUI_releaseFocus) {
+    translationUI_releaseFocus();
+    translationUI_releaseFocus = null;
+  }
+
+  translationUI_modal.remove();
+  translationUI_modal = null;
+
+  returnFocusAfterDialog(translationUI_returnFocus);
+  translationUI_returnFocus = null;
 }
 
 /**
- * Handles keyboard events in modal
+ * The student-facing name of a language code.
  *
- * @param {KeyboardEvent} event - Keyboard event
+ * @param {string} code - Language code, e.g. 'en'.
+ * @returns {string} Language name, or the code itself if the dialog does not offer it.
+ */
+function translationUI_languageName(code) {
+  return LANGUAGES.find(lang => lang.code === code)?.name || code;
+}
+
+/**
+ * Show or clear the dialog's message.
+ *
+ * @param {string} message - One plain sentence, or '' to clear it.
  * @returns {void}
  */
-function translationUI_handleKeydown(event) {
-  if (event.key === 'Escape') {
-    event.preventDefault();
-    translationUI_closeModal();
+function translationUI_setMessage(message) {
+  const region = document.getElementById('assist-translation-message');
+  if (region) {
+    region.textContent = message;
   }
 }
 
@@ -633,6 +679,7 @@ async function translationUI_handleTranslate() {
   translateButton.style.cursor = 'not-allowed';
   translatedTextEl.textContent = 'Translating...';
   translatedTextEl.style.color = '#3b82f6';
+  translationUI_setMessage('');
 
   try {
     // Call translation API
@@ -643,23 +690,36 @@ async function translationUI_handleTranslate() {
 
     const result = await translationAPI.translate(originalText, targetLang, sourceLang);
 
-    if (result.error) {
-      translatedTextEl.textContent = `Error: ${result.error}`;
-      translatedTextEl.style.color = '#ef4444';
+    if (result.sameLanguage) {
+      // Named, because "two distinct languages" means nothing to someone who chose neither.
+      translationUI_setMessage(
+        `This text is already in ${translationUI_languageName(targetLang)}. ` +
+          'Pick another language to translate it into.'
+      );
+      translatedTextEl.textContent = 'Nothing to translate yet.';
+      translatedTextEl.style.color = '#999';
+    } else if (result.error) {
+      translationUI_setMessage(result.error);
+      translatedTextEl.textContent = 'Nothing to translate yet.';
+      translatedTextEl.style.color = '#999';
     } else if (result.translatedText) {
+      translationUI_setMessage('');
       translatedTextEl.textContent = result.translatedText;
       translatedTextEl.style.color = '#333';
 
       // Add to recent languages
       translationUI_addToRecentLanguages(targetLang);
     } else {
-      translatedTextEl.textContent = 'Translation failed';
-      translatedTextEl.style.color = '#ef4444';
+      translationUI_setMessage('Translation failed. Try again in a moment.');
+      translatedTextEl.textContent = 'Nothing to translate yet.';
+      translatedTextEl.style.color = '#999';
     }
   } catch (error) {
+    // The message on a thrown error is developer text; the student gets a sentence.
     console.error('[TranslationUI] Translation error:', error);
-    translatedTextEl.textContent = `Error: ${error.message}`;
-    translatedTextEl.style.color = '#ef4444';
+    translationUI_setMessage('Translation is not working just now. Try again in a moment.');
+    translatedTextEl.textContent = 'Nothing to translate yet.';
+    translatedTextEl.style.color = '#999';
   } finally {
     // Re-enable button
     translateButton.disabled = false;

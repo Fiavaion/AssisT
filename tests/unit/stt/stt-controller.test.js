@@ -374,7 +374,9 @@ describe('STTController', () => {
     });
 
     it('should handle multiple punctuation commands', () => {
-      const result = controller.processPunctuationCommands('hello period how are you question mark');
+      const result = controller.processPunctuationCommands(
+        'hello period how are you question mark'
+      );
       expect(result).toBe('hello. how are you?');
     });
 
@@ -812,6 +814,102 @@ describe('STTController', () => {
       expect(onError).toHaveBeenCalled();
 
       global.webkitSpeechRecognition = original;
+    });
+  });
+
+  // ==========================================
+  // Pending start / abort and student-facing errors
+  // ==========================================
+
+  describe('Pending start and stop', () => {
+    beforeEach(() => {
+      controller = new STTController();
+    });
+
+    it('reports a pending start until onstart fires', () => {
+      controller.recognition.start = jest.fn(); // never fires onstart
+
+      expect(controller.startListening(mockElement)).toBe(true);
+      expect(controller.isStarting).toBe(true);
+      expect(controller.isRecording).toBe(false);
+    });
+
+    it('aborts a pending start when stopped, and a following start works', () => {
+      const abort = jest.fn();
+      controller.recognition.start = jest.fn();
+      controller.recognition.abort = abort;
+
+      controller.startListening(mockElement);
+      expect(controller.stopListening()).toBe(true);
+      expect(abort).toHaveBeenCalledTimes(1);
+      expect(controller.isStarting).toBe(false);
+
+      expect(controller.startListening(mockElement)).toBe(true);
+      expect(controller.isStarting).toBe(true);
+    });
+
+    it('does not start twice while a start is still pending', () => {
+      const start = jest.fn();
+      controller.recognition.start = start;
+
+      controller.startListening(mockElement);
+      expect(controller.startListening(mockElement)).toBe(false);
+      expect(start).toHaveBeenCalledTimes(1);
+    });
+
+    it('clears the pending flag when recognition errors', () => {
+      controller.recognition.start = jest.fn();
+      controller.startListening(mockElement);
+
+      controller.handleError({ error: 'not-allowed', message: 'x' });
+
+      expect(controller.isStarting).toBe(false);
+    });
+  });
+
+  describe('Student-facing error messages', () => {
+    let onError;
+
+    beforeEach(() => {
+      onError = jest.fn();
+      controller = new STTController({ onError });
+    });
+
+    it('tells the student how to allow the microphone', () => {
+      controller.handleError({ error: 'not-allowed', message: '' });
+
+      const message = onError.mock.calls[0][0].message;
+      expect(message).toMatch(/address bar/i);
+      expect(message).toMatch(/microphone/i);
+    });
+
+    it('never leaks an unknown error code to the student', () => {
+      controller.handleError({ error: 'some-internal-code', message: '' });
+
+      const message = onError.mock.calls[0][0].message;
+      expect(message).not.toMatch(/some-internal-code/);
+      expect(message).toMatch(/voice typing/i);
+    });
+
+    it('stays quiet when recognition was aborted on purpose', () => {
+      controller.handleError({ error: 'aborted', message: '' });
+
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('never surfaces a raw DOMException from start()', () => {
+      controller.recognition.start = jest.fn(() => {
+        const error = new Error(
+          "Failed to execute 'start' on 'SpeechRecognition': recognition has already started."
+        );
+        error.name = 'InvalidStateError';
+        throw error;
+      });
+
+      expect(controller.startListening(mockElement)).toBe(false);
+      if (onError.mock.calls.length > 0) {
+        expect(onError.mock.calls[0][0].message).not.toMatch(/SpeechRecognition|DOMException/);
+      }
     });
   });
 });

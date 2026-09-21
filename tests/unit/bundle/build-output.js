@@ -141,9 +141,107 @@ function unshippedImports(absFile) {
   return broken;
 }
 
+/** Every file the build emitted, as paths relative to .vite with forward slashes. */
+function emittedFiles() {
+  const found = [];
+  const walk = dir => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else {
+        found.push(path.relative(OUT_DIR, full).split(path.sep).join('/'));
+      }
+    }
+  };
+  walk(OUT_DIR);
+  return found;
+}
+
+/** Every script the build emitted — bundled chunks and raw copies alike. */
+function emittedScripts() {
+  return emittedFiles().filter(file => file.endsWith('.js') || file.endsWith('.mjs'));
+}
+
+/** Every page the build emitted. */
+function emittedPages() {
+  return emittedFiles().filter(file => file.endsWith('.html'));
+}
+
+/**
+ * Relative import specifiers in a script, static and dynamic. Only relative ones, because they are
+ * the only ones that name a file the build had to emit: a bare specifier was resolved by the
+ * bundler, and a specifier built at runtime cannot be read off the text at all.
+ */
+function relativeImportSpecifiers(code) {
+  const specifiers = new Set();
+  const pattern = /(?:\bfrom|\bimport)\s*\(?\s*["'](\.[^"']*)["']/g;
+  let match;
+  while ((match = pattern.exec(code)) !== null) {
+    specifiers.add(match[1]);
+  }
+  return [...specifiers];
+}
+
+/**
+ * Script and stylesheet targets a page loads from the extension itself, as paths relative to .vite.
+ * External URLs, in-page anchors and inline data are skipped — only a path the build had to emit
+ * can be missing from it.
+ */
+function pageResourceRefs(pageFile) {
+  const html = fs.readFileSync(path.join(OUT_DIR, pageFile), 'utf-8');
+  const refs = new Set();
+  const pattern = /<(?:script|link|img)\b[^>]*?\b(?:src|href)\s*=\s*"([^"]+)"/gi;
+  let match;
+  while ((match = pattern.exec(html)) !== null) {
+    const ref = match[1].trim();
+    if (ref === '' || /^(?:[a-z]+:|\/\/|#)/i.test(ref)) {
+      continue;
+    }
+    // A root-absolute path is the extension root, which is .vite; anything else is page-relative.
+    const resolved = ref.startsWith('/')
+      ? ref.slice(1)
+      : path.posix.join(path.posix.dirname(pageFile), ref);
+    refs.add(resolved.split('?')[0].split('#')[0]);
+  }
+  return [...refs];
+}
+
+/** Files a web_accessible_resources pattern (`assets/*.js`, `public/icons/*`, a plain path) covers. */
+function filesMatchingResource(pattern, files) {
+  const expression = new RegExp(
+    `^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')}$`
+  );
+  return files.filter(file => expression.test(file));
+}
+
+/** Every path the manifest itself claims the build ships, as paths relative to .vite. */
+function manifestDeclaredFiles() {
+  const manifest = readBuiltManifest();
+  const declared = [
+    manifest.background?.service_worker,
+    manifest.action?.default_popup,
+    manifest.storage?.managed_schema,
+    ...Object.values(manifest.icons || {}),
+    ...Object.values(manifest.action?.default_icon || {}),
+    ...(manifest.content_scripts || []).flatMap(script => [
+      ...(script.js || []),
+      ...(script.css || []),
+    ]),
+  ];
+  return [...new Set(declared.filter(Boolean))];
+}
+
 module.exports = {
   OUT_DIR,
   ASSETS_DIR,
+  emittedFiles,
+  emittedPages,
+  emittedScripts,
+  filesMatchingResource,
+  manifestDeclaredFiles,
+  pageResourceRefs,
+  relativeImportSpecifiers,
   contentScriptEntryChunk,
   readAsset,
   readAssetNames,

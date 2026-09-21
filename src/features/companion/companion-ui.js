@@ -17,6 +17,7 @@ import {
   railExtent,
 } from '../../utils/corner-slots.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { dockExtent } from './chip-dock.js';
 
 const STYLE_ID = 'assist-companion-styles';
 
@@ -24,10 +25,12 @@ export function injectCompanionStyles() {
   if (document.getElementById(STYLE_ID)) {
     return;
   }
-  // Follow the bottom-right rail: when the control below the cards appears or goes away, the
-  // cards move with it instead of covering it or leaving a hole. Registering the same function
-  // twice is a no-op, so this is safe on every re-injection.
+  // Follow the bottom rails: when a control below the cards appears or goes away, the cards move
+  // with it instead of covering it or leaving a hole. A narrow viewport makes a card as wide as the
+  // page, so the chip dock on the left counts as "below" too. Registering the same function twice
+  // is a no-op, so this is safe on every re-injection.
   onRailChange(CORNER.BOTTOM_RIGHT, restackFloatingCards);
+  onRailChange(CORNER.BOTTOM_LEFT, restackFloatingCards);
   const style = document.createElement('style');
   style.id = STYLE_ID;
   style.textContent = `
@@ -55,6 +58,18 @@ export function injectCompanionStyles() {
       margin: 0;
       box-shadow: 0 8px 28px rgba(31, 41, 51, 0.25);
       z-index: ${Z.CONTROLS};
+    }
+    /* A first-run hint has to stay out of the way of the text it is talking about: short enough
+       that it cannot cover the passage a student is reading, even on a 320px-wide screen. */
+    .assist-companion-card--compact {
+      width: min(300px, calc(100vw - ${EDGE_INSET * 2}px));
+      max-height: 25vh;
+      padding: 10px 12px;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .assist-companion-card--compact .assist-companion-card__title {
+      font-size: 14px;
     }
     .assist-companion-card__header {
       display: flex;
@@ -146,7 +161,9 @@ export function injectCompanionStyles() {
  */
 export function restackFloatingCards() {
   const cards = document.querySelectorAll('.assist-companion-card--floating');
-  let bottom = railExtent(CORNER.BOTTOM_RIGHT);
+  // Clear both bottom corners: a card is a wide surface and on a narrow viewport it reaches the
+  // left edge, where the chip dock is.
+  let bottom = Math.max(railExtent(CORNER.BOTTOM_RIGHT), dockExtent());
   for (const card of cards) {
     card.style.bottom = `${bottom}px`;
     bottom += (card.offsetHeight || 0) + SLOT_GAP;
@@ -161,17 +178,29 @@ export function restackFloatingCards() {
  * @param {string} opts.id - Unique DOM id; an existing card with the same id is replaced
  * @param {string} opts.title - Visible title (include the icon in the string)
  * @param {boolean} [opts.floating=false] - Fixed-position bottom-right instead of in-flow
+ * @param {boolean} [opts.compact=false] - Narrow, short card for a hint rather than a panel
+ * @param {boolean} [opts.escapeCloses=false] - Escape closes the card as well as the close button
  * @param {() => void} [opts.onClose]
  * @returns {{root: HTMLElement, body: HTMLElement, close: () => void}}
  */
-export function createCompanionCard({ id, title, floating = false, onClose }) {
+export function createCompanionCard({
+  id,
+  title,
+  floating = false,
+  compact = false,
+  escapeCloses = false,
+  onClose,
+}) {
   injectCompanionStyles();
   document.getElementById(id)?.remove();
 
   const previousFocus = document.activeElement;
   const root = document.createElement('section');
   root.id = id;
-  root.className = `assist-companion-card${floating ? ' assist-companion-card--floating' : ''}`;
+  root.className =
+    'assist-companion-card' +
+    (floating ? ' assist-companion-card--floating' : '') +
+    (compact ? ' assist-companion-card--compact' : '');
   root.setAttribute('aria-label', title);
 
   const header = document.createElement('div');
@@ -189,7 +218,16 @@ export function createCompanionCard({ id, title, floating = false, onClose }) {
 
   const body = document.createElement('div');
 
+  const onKeydown = event => {
+    if (event.key === 'Escape') {
+      close();
+    }
+  };
+
   const close = () => {
+    if (escapeCloses) {
+      document.removeEventListener('keydown', onKeydown);
+    }
     root.remove();
     if (floating) {
       restackFloatingCards();
@@ -202,6 +240,9 @@ export function createCompanionCard({ id, title, floating = false, onClose }) {
     }
   };
   attachAccessibleHandler(closeBtn, `Close ${title}`, close);
+  if (escapeCloses) {
+    document.addEventListener('keydown', onKeydown);
+  }
 
   header.appendChild(heading);
   header.appendChild(closeBtn);

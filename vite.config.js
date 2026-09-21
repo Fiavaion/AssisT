@@ -110,6 +110,17 @@ export default defineConfig({
         // Mind map library and editor. Bundled so it can open the Dexie database and import the
         // Chrome-free core directly; opened in its own tab, so no web_accessible_resources entry.
         'mind-map': 'src/pages/mind-map/mindmap.html',
+        // Feature demo, opened from the discovery quiz. It reached the build only as a raw copy of
+        // its directory, emitted because web_accessible_resources listed `src/pages/demo/*`, and its
+        // one import resolved purely by luck: `src/utils/event-handlers.js` happened to be listed
+        // there too, so a raw copy landed at the path the raw demo.js reached for. Listing it here
+        // emits the page whether or not anything exposes it to a website, and resolves its imports
+        // at build time instead of relying on a sibling copy.
+        demo: 'src/pages/demo/demo.html',
+        // Help page, opened from the popup. Static markup with no script of its own, but it still
+        // has to be emitted — and until now the only thing emitting it was its
+        // web_accessible_resources entry, which exposed the page to every LMS site for no reason.
+        help: 'src/pages/help/help.html',
       },
     }
   },

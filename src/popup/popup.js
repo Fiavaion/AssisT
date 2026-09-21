@@ -37,6 +37,7 @@ import { createControlFinder, mountFlat } from './flat/flat-mount.js';
 import { THEMES, THEME_LABELS, loadAndApplyTheme, setThemePreference } from './theme.js';
 import { createHeaderMenu } from './header-menu.js';
 import { attachAccessibleHandler } from '../utils/event-handlers.js';
+import { trapFocus } from '../utils/focus-trap.js';
 import { INBOX_ID, TARGET_KEY, writeTargetId } from '../features/mindMap/mindmap-keys.js';
 import { showInfoTray } from '../utils/action-tray.js';
 import { exportSettings, importSettingsFromFile } from '../utils/settings-portability.js';
@@ -914,6 +915,63 @@ export class PopupController {
     };
   }
 
+  /**
+   * Turn a backdrop and the panel inside it into a real modal dialog, and show it.
+   *
+   * The popup built its overlays by hand: a `div` with a dark background and no `role`, so a
+   * screen reader announced nothing, Tab walked straight out into the controls behind the
+   * overlay, and Escape worked on one of them and not the other. The trapping and the focus
+   * restore come from the shared `trapFocus` helper the citation, OCR and annotation dialogs
+   * already use — this adds the naming and the ways out, not a third focus trap.
+   *
+   * @param {Object} options
+   * @param {HTMLElement} options.backdrop - the full-screen layer; a press on it closes.
+   * @param {HTMLElement} options.dialog - the panel inside it that becomes the dialog.
+   * @param {string} options.labelledBy - id of the heading that names the dialog.
+   * @param {HTMLElement} [options.opener] - the control the student opened this from.
+   * @param {HTMLElement} [options.initialFocus] - where the keyboard lands.
+   * @returns {() => void} Closes the dialog, once, whoever calls it.
+   */
+  openPopupDialog({ backdrop, dialog, labelledBy, opener, initialFocus }) {
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-labelledby', labelledBy);
+
+    document.body.appendChild(backdrop);
+
+    // trapFocus hands the keyboard back to whatever held it when the trap was set, and a pointer
+    // press on the opener never focused it — the popup's activation helper cancels the default
+    // that would have. Focusing it here is what makes "focus comes back to the button you opened
+    // this from" true on the pointer path as well as the keyboard one.
+    if (opener?.isConnected && typeof opener.focus === 'function') {
+      opener.focus();
+    }
+
+    let closed = false;
+    let release = () => {};
+    const close = () => {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      release(); // restores focus to the opener
+      backdrop.remove();
+    };
+
+    // A press on the backdrop dismisses. Deliberately a plain mousedown listener and not
+    // attachInteractiveHandler: that helper also binds Enter and Space on the element it is given
+    // and calls preventDefault(), and every key pressed inside the dialog bubbles up to here — it
+    // was swallowing the space bar in the Add Custom Word field, so a phrase could not be typed.
+    backdrop.addEventListener('mousedown', e => {
+      if (e.target === backdrop) {
+        close();
+      }
+    });
+
+    release = trapFocus(dialog, { onEscape: close, initialFocus });
+    return close;
+  }
+
   async initialize() {
     console.log('[Popup] Initializing...');
 
@@ -1491,21 +1549,14 @@ export class PopupController {
 
       this.setAccordionState(header, content, isExpanded);
 
-      // Click handler (mousedown to prevent race conditions)
+      // One activation path, pointer and keyboard together: attachInteractiveHandler binds
+      // mousedown AND Enter/Space. A second keydown toggle used to sit here as well, so every
+      // key press toggled twice and cancelled itself out — the sections were mouse-only, and a
+      // keyboard-only student could not reach Speech-to-Text at all.
       this.attachInteractiveHandler(header, `Accordion: ${sectionId}`, () => {
         const currentlyExpanded = header.getAttribute('aria-expanded') === 'true';
         this.setAccordionState(header, content, !currentlyExpanded);
         this.saveAccordionState();
-      });
-
-      // Keyboard handler (keep for accessibility)
-      header.addEventListener('keydown', e => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          const currentlyExpanded = header.getAttribute('aria-expanded') === 'true';
-          this.setAccordionState(header, content, !currentlyExpanded);
-          this.saveAccordionState();
-        }
       });
 
       processedCount++;
@@ -6974,6 +7025,41 @@ export class PopupController {
     );
   }
 
+  /**
+   * Wire the collapsible "Advanced Settings" block inside Speech-to-Text.
+   *
+   * One record of whether it is open: the `hidden` class the markup ships it closed with. The
+   * handler used to read `style.display`, which is empty on first paint, so it read "open",
+   * "closed" it, and the section took two presses to appear. Nothing here writes
+   * `style.display` — an inline display would then outrank the class and the section could never
+   * be hidden again.
+   *
+   * It also used a bare `click`, which the house standard does not allow; the popup's own helper
+   * binds mousedown for the pointer and Enter/Space for the keyboard.
+   */
+  setupSTTAdvancedToggle() {
+    const toggle = document.getElementById('stt-advanced-toggle');
+    const section = document.getElementById('stt-advanced-section');
+    if (!toggle || !section) {
+      return;
+    }
+
+    const arrow = toggle.querySelector('.advanced-arrow');
+    const render = expanded => {
+      section.classList.toggle('hidden', !expanded);
+      toggle.setAttribute('aria-expanded', String(expanded));
+      if (arrow) {
+        arrow.textContent = expanded ? '▼' : '▶';
+      }
+    };
+
+    render(!section.classList.contains('hidden'));
+
+    this.attachInteractiveHandler(toggle, 'STT Advanced Settings Toggle', () => {
+      render(section.classList.contains('hidden'));
+    });
+  }
+
   setupSTT() {
     if (!this.settings.stt) {
       this.settings.stt = {
@@ -7164,20 +7250,7 @@ export class PopupController {
       });
     }
 
-    // Advanced section toggle
-    const advancedToggle = document.getElementById('stt-advanced-toggle');
-    const advancedSection = document.getElementById('stt-advanced-section');
-    if (advancedToggle && advancedSection) {
-      advancedToggle.addEventListener('click', () => {
-        const isOpen = advancedSection.style.display !== 'none';
-        advancedSection.style.display = isOpen ? 'none' : 'block';
-        advancedToggle.setAttribute('aria-expanded', String(!isOpen));
-        const arrow = advancedToggle.querySelector('.advanced-arrow');
-        if (arrow) {
-          arrow.textContent = isOpen ? '▶' : '▼';
-        }
-      });
-    }
+    this.setupSTTAdvancedToggle();
 
     // Confidence Feedback
     const confidenceFeedbackCheckbox = document.getElementById('stt-confidence-feedback');
@@ -7351,7 +7424,7 @@ export class PopupController {
       const showCommandsBtn = document.getElementById('stt-show-commands');
       if (showCommandsBtn) {
         this.attachInteractiveHandler(showCommandsBtn, 'STT Show Commands Button', () => {
-          this.showVoiceCommandsModal();
+          this.showVoiceCommandsModal(showCommandsBtn);
         });
       }
     }
@@ -7460,7 +7533,7 @@ export class PopupController {
     const addWordBtn = document.getElementById('btn-add-vocab-word');
     if (addWordBtn) {
       this.attachInteractiveHandler(addWordBtn, 'Add Vocabulary Word Button', () => {
-        this.showAddVocabularyWordModal();
+        this.showAddVocabularyWordModal(addWordBtn);
       });
     }
 
@@ -7468,7 +7541,7 @@ export class PopupController {
     const manageBtn = document.getElementById('btn-manage-vocabulary');
     if (manageBtn) {
       this.attachInteractiveHandler(manageBtn, 'Manage Vocabulary Button', () => {
-        this.showManageVocabularyModal();
+        this.showManageVocabularyModal(manageBtn);
       });
     }
 
@@ -7549,9 +7622,12 @@ export class PopupController {
   }
 
   /**
-   * Show Add Vocabulary Word Modal
+   * Show the Add Custom Word dialog.
+   *
+   * @param {HTMLElement} [opener] - the control that opened it; the keyboard goes back there on
+   *   every way out, including after a word has been added.
    */
-  showAddVocabularyWordModal() {
+  showAddVocabularyWordModal(opener) {
     const existingModal = document.getElementById('add-vocab-modal');
     if (existingModal) {
       existingModal.remove();
@@ -7574,19 +7650,20 @@ export class PopupController {
 
     // Safe innerHTML: hardcoded modal content (no user input)
     modal.innerHTML = `
-      <div style="background: white; border-radius: 12px; padding: 20px; width: 300px; box-shadow: 0 20px 60px rgba(0,0,0,0.3);">
+      <div id="add-vocab-dialog" style="background: white; border-radius: 12px; padding: 20px; width: 300px; box-shadow: 0 20px 60px rgba(0,0,0,0.3);">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-          <h3 style="margin: 0; font-size: 16px;">Add Custom Word</h3>
-          <button id="close-add-vocab-modal" style="background: none; border: none; font-size: 20px; cursor: pointer;">&times;</button>
+          <h3 id="add-vocab-title" style="margin: 0; font-size: 16px;">Add Custom Word</h3>
+          <button id="close-add-vocab-modal" aria-label="Close add custom word" style="background: none; border: none; font-size: 20px; cursor: pointer;">&times;</button>
         </div>
         <div style="margin-bottom: 12px;">
-          <label style="display: block; font-size: 12px; margin-bottom: 4px; color: #666;">Word or Phrase:</label>
-          <input type="text" id="vocab-word-input" style="width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; box-sizing: border-box;" placeholder="e.g., adenocarcinoma">
+          <label for="vocab-word-input" style="display: block; font-size: 12px; margin-bottom: 4px; color: #666;">Word or Phrase:</label>
+          <input type="text" id="vocab-word-input" aria-describedby="vocab-word-error" style="width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; box-sizing: border-box;" placeholder="e.g., adenocarcinoma">
+          <span id="vocab-word-error" role="alert" style="display: block; margin-top: 4px; font-size: 12px; color: #b3251e;"></span>
           <button id="suggest-pronunciation-btn" style="display: none; margin-top: 6px; padding: 5px 10px; border: 1px solid #4a90d9; border-radius: 6px; background: #f0f7ff; color: #357abd; font-size: 12px; cursor: pointer;">Suggest Pronunciation</button>
           <span id="pronunciation-result" role="status" aria-live="polite" style="display: block; margin-top: 5px; font-size: 12px; color: #555; min-height: 18px;"></span>
         </div>
         <div style="margin-bottom: 16px;">
-          <label style="display: block; font-size: 12px; margin-bottom: 4px; color: #666;">Pronunciation Hint (optional):</label>
+          <label for="vocab-phonetic-input" style="display: block; font-size: 12px; margin-bottom: 4px; color: #666;">Pronunciation Hint (optional):</label>
           <input type="text" id="vocab-phonetic-input" style="width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; box-sizing: border-box;" placeholder="e.g., ad-uh-no-kar-suh-NO-muh">
         </div>
         <div style="display: flex; gap: 8px;">
@@ -7596,88 +7673,107 @@ export class PopupController {
       </div>
     `;
 
-    document.body.appendChild(modal);
+    const wordInput = modal.querySelector('#vocab-word-input');
+    const wordError = modal.querySelector('#vocab-word-error');
 
-    // Focus input
-    const wordInput = document.getElementById('vocab-word-input');
-    setTimeout(() => wordInput.focus(), 100);
+    const closeModal = this.openPopupDialog({
+      backdrop: modal,
+      dialog: modal.querySelector('#add-vocab-dialog'),
+      labelledBy: 'add-vocab-title',
+      opener,
+      initialFocus: wordInput,
+    });
 
-    // Event handlers
-    const closeModal = () => modal.remove();
+    /**
+     * Say what is wrong where the student is working, rather than in a browser alert box.
+     * `role="alert"` on the element means a screen reader reads it as it appears, and the field
+     * points at it with aria-describedby so it is read again on focus (SC 3.3.1).
+     * @param {string} message - empty clears it.
+     */
+    const showWordError = message => {
+      wordError.textContent = message;
+      if (message) {
+        wordInput.setAttribute('aria-invalid', 'true');
+        wordInput.style.borderColor = '#b3251e';
+        wordInput.focus();
+      } else {
+        wordInput.removeAttribute('aria-invalid');
+        wordInput.style.borderColor = '#ddd';
+      }
+    };
 
     this.attachInteractiveHandler(
-      document.getElementById('close-add-vocab-modal'),
+      modal.querySelector('#close-add-vocab-modal'),
       'Close Add Vocab Modal Button',
       closeModal
     );
     this.attachInteractiveHandler(
-      document.getElementById('cancel-add-vocab'),
+      modal.querySelector('#cancel-add-vocab'),
       'Cancel Add Vocab Button',
       closeModal
     );
-    this.attachInteractiveHandler(modal, 'Add Vocab Modal Backdrop', e => {
-      if (e.target === modal) {
-        closeModal();
+
+    const addWord = () => {
+      const word = wordInput.value.trim();
+      const phonetic = modal.querySelector('#vocab-phonetic-input').value.trim();
+
+      if (!word) {
+        showWordError('Enter a word or phrase to add.');
+        return;
       }
-    });
+
+      // Add to settings
+      if (!this.settings.stt.vocabulary.customWords) {
+        this.settings.stt.vocabulary.customWords = [];
+      }
+
+      const exists = this.settings.stt.vocabulary.customWords.some(
+        w => w.word.toLowerCase() === word.toLowerCase()
+      );
+
+      if (exists) {
+        showWordError(`"${word}" is already in your vocabulary.`);
+        return;
+      }
+
+      this.settings.stt.vocabulary.customWords.push({ word, phonetic });
+      this.saveSettings();
+
+      // Send to content script
+      this.sendCommandToTab({
+        command: 'ADD_VOCABULARY_WORD',
+        word,
+        phonetic,
+      });
+
+      this.updateVocabularyStats();
+      closeModal();
+    };
 
     this.attachInteractiveHandler(
-      document.getElementById('confirm-add-vocab'),
+      modal.querySelector('#confirm-add-vocab'),
       'Confirm Add Vocab Button',
-      async () => {
-        const word = wordInput.value.trim();
-        const phonetic = document.getElementById('vocab-phonetic-input').value.trim();
-
-        if (!word) {
-          wordInput.style.borderColor = '#e74c3c';
-          wordInput.focus();
-          return;
-        }
-
-        // Add to settings
-        if (!this.settings.stt.vocabulary.customWords) {
-          this.settings.stt.vocabulary.customWords = [];
-        }
-
-        const exists = this.settings.stt.vocabulary.customWords.some(
-          w => w.word.toLowerCase() === word.toLowerCase()
-        );
-
-        if (exists) {
-          alert('This word is already in your vocabulary.');
-          return;
-        }
-
-        this.settings.stt.vocabulary.customWords.push({ word, phonetic });
-        this.saveSettings();
-
-        // Send to content script
-        this.sendCommandToTab({
-          command: 'ADD_VOCABULARY_WORD',
-          word,
-          phonetic,
-        });
-
-        this.updateVocabularyStats();
-        closeModal();
-      }
+      addWord
     );
 
-    // Enter key to submit
+    // Enter in the field submits. It calls addWord directly: the confirm button answers mousedown
+    // and Enter/Space on itself, so a synthetic .click() on it did nothing at all.
     wordInput.addEventListener('keydown', e => {
       if (e.key === 'Enter') {
-        document.getElementById('confirm-add-vocab').click();
+        e.preventDefault();
+        addWord();
       }
     });
 
     // Show/hide "Suggest Pronunciation" button based on input content
-    const suggestBtn = document.getElementById('suggest-pronunciation-btn');
-    const pronunciationResult = document.getElementById('pronunciation-result');
+    const suggestBtn = modal.querySelector('#suggest-pronunciation-btn');
+    const pronunciationResult = modal.querySelector('#pronunciation-result');
 
     wordInput.addEventListener('input', () => {
       const hasText = wordInput.value.trim().length > 0;
       suggestBtn.style.display = hasText ? 'inline-block' : 'none';
-      // Clear result when input changes
+      // Clear both messages: the student is answering the one they were given.
+      showWordError('');
       pronunciationResult.textContent = '';
       pronunciationResult.style.color = '#555';
     });
@@ -7727,9 +7823,12 @@ export class PopupController {
   }
 
   /**
-   * Show Manage Vocabulary Modal
+   * Show the Manage Custom Words dialog.
+   *
+   * @param {HTMLElement} [opener] - the control that opened it; the keyboard goes back there on
+   *   every way out, including after a word has been deleted and the list redrawn.
    */
-  showManageVocabularyModal() {
+  showManageVocabularyModal(opener) {
     const existingModal = document.getElementById('manage-vocab-modal');
     if (existingModal) {
       existingModal.remove();
@@ -7762,7 +7861,7 @@ export class PopupController {
                 <span style="font-weight: 500;">${sanitizeText(w.word)}</span>
                 ${w.phonetic ? `<span style="font-size: 11px; color: #888; margin-left: 8px;">(${sanitizeText(w.phonetic)})</span>` : ''}
               </div>
-              <button class="delete-vocab-word" data-index="${i}" style="background: #ff4757; color: white; border: none; border-radius: 4px; padding: 4px 8px; cursor: pointer; font-size: 11px;">Delete</button>
+              <button class="delete-vocab-word" data-index="${i}" aria-label="Delete ${sanitizeText(w.word)}" style="background: #ff4757; color: white; border: none; border-radius: 4px; padding: 4px 8px; cursor: pointer; font-size: 11px;">Delete</button>
             </div>
           `
             )
@@ -7771,10 +7870,10 @@ export class PopupController {
 
     // Safe innerHTML: hardcoded modal content (no user input)
     modal.innerHTML = `
-      <div style="background: white; border-radius: 12px; padding: 20px; width: 350px; max-height: 80vh; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,0.3);">
+      <div id="manage-vocab-dialog" style="background: white; border-radius: 12px; padding: 20px; width: 350px; max-height: 80vh; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,0.3);">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-          <h3 style="margin: 0; font-size: 16px;">Manage Custom Words</h3>
-          <button id="close-manage-vocab-modal" style="background: none; border: none; font-size: 20px; cursor: pointer;">&times;</button>
+          <h3 id="manage-vocab-title" style="margin: 0; font-size: 16px;">Manage Custom Words</h3>
+          <button id="close-manage-vocab-modal" aria-label="Close manage custom words" style="background: none; border: none; font-size: 20px; cursor: pointer;">&times;</button>
         </div>
         <div style="flex: 1; overflow-y: auto; max-height: 300px; border: 1px solid #eee; border-radius: 6px;">
           ${wordsList}
@@ -7786,9 +7885,22 @@ export class PopupController {
       </div>
     `;
 
-    document.body.appendChild(modal);
+    const dialog = modal.querySelector('#manage-vocab-dialog');
 
-    const closeModal = () => modal.remove();
+    // The panel itself takes the keyboard: the dialog is announced by its heading and the student
+    // can read the list before Tab reaches anything — and it is never a Delete button that the
+    // keyboard lands on.
+    dialog.tabIndex = -1;
+
+    // openPopupDialog appends it, names it, traps Tab, wires Escape and the backdrop press, and
+    // hands the keyboard back to `opener` on every way out.
+    const closeModal = this.openPopupDialog({
+      backdrop: modal,
+      dialog,
+      labelledBy: 'manage-vocab-title',
+      opener,
+      initialFocus: dialog,
+    });
 
     this.attachInteractiveHandler(
       document.getElementById('close-manage-vocab-modal'),
@@ -7800,11 +7912,6 @@ export class PopupController {
       'Done Manage Vocab Button',
       closeModal
     );
-    this.attachInteractiveHandler(modal, 'Manage Vocab Modal Backdrop', e => {
-      if (e.target === modal) {
-        closeModal();
-      }
-    });
 
     // Delete word buttons
     modal.querySelectorAll('.delete-vocab-word').forEach(btn => {
@@ -7822,7 +7929,9 @@ export class PopupController {
 
         this.updateVocabularyStats();
         closeModal();
-        this.showManageVocabularyModal(); // Refresh modal
+        // Redraw the list with the word gone. The opener is carried through, so the keyboard goes
+        // into the new dialog rather than being dropped on <body> with the button it was on.
+        this.showManageVocabularyModal(opener);
       });
     });
 
@@ -7969,10 +8078,12 @@ export class PopupController {
   }
 
   /**
-   * Show Voice Commands Modal
-   * Displays all available voice editing commands in a modal dialog
+   * Show the voice commands reference in a modal dialog.
+   *
+   * @param {HTMLElement} [opener] - the control that opened it; the keyboard goes back there on
+   *   every way out.
    */
-  showVoiceCommandsModal() {
+  showVoiceCommandsModal(opener) {
     // Remove any existing modal
     const existingModal = document.getElementById('voice-commands-modal');
     if (existingModal) {
@@ -8008,8 +8119,8 @@ export class PopupController {
 
     modalContent.innerHTML = sanitizeHTML(`
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-        <h2 style="margin: 0; font-size: 20px; color: #333;">Voice Commands Reference</h2>
-        <button id="close-voice-commands-modal" style="background: none; border: none; font-size: 24px; cursor: pointer; color: #666;">&times;</button>
+        <h2 id="voice-commands-title" style="margin: 0; font-size: 20px; color: #333;">Voice Commands Reference</h2>
+        <button id="close-voice-commands-modal" aria-label="Close voice commands reference" style="background: none; border: none; font-size: 24px; cursor: pointer; color: #666;">&times;</button>
       </div>
       <p style="color: #666; margin-bottom: 16px; font-size: 14px;">Speak any of these commands while dictating to edit your text by voice.</p>
 
@@ -8079,24 +8190,24 @@ export class PopupController {
     `);
 
     modal.appendChild(modalContent);
-    document.body.appendChild(modal);
 
-    // Close modal handlers
-    const closeBtn = document.getElementById('close-voice-commands-modal');
-    this.attachInteractiveHandler(closeBtn, 'Close Voice Commands Modal Button', () =>
-      modal.remove()
+    // The panel itself takes the keyboard, so the reference is announced by its heading and the
+    // student can scroll the list before Tab reaches the close button.
+    modalContent.tabIndex = -1;
+
+    const closeModal = this.openPopupDialog({
+      backdrop: modal,
+      dialog: modalContent,
+      labelledBy: 'voice-commands-title',
+      opener,
+      initialFocus: modalContent,
+    });
+
+    this.attachInteractiveHandler(
+      modalContent.querySelector('#close-voice-commands-modal'),
+      'Close Voice Commands Modal Button',
+      closeModal
     );
-    this.attachInteractiveHandler(modal, 'Voice Commands Modal Backdrop', e => {
-      if (e.target === modal) {
-        modal.remove();
-      }
-    });
-    document.addEventListener('keydown', function closeOnEsc(e) {
-      if (e.key === 'Escape') {
-        modal.remove();
-        document.removeEventListener('keydown', closeOnEsc);
-      }
-    });
   }
 
   /**
@@ -9435,14 +9546,6 @@ export class PopupController {
         expandIcon.style.transform = 'rotate(0deg)';
         expandText.textContent = 'Show Quick View';
         expandBtn.setAttribute('aria-expanded', 'false');
-      }
-    });
-
-    // Keyboard support
-    expandBtn.addEventListener('keydown', e => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        expandBtn.click();
       }
     });
 

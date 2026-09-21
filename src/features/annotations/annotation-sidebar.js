@@ -228,6 +228,9 @@ function createSidebar() {
           class="assist-sidebar-button"
           aria-label="Export annotations"
           title="Export annotations (Markdown, Plain Text, JSON, CSV)"
+          aria-haspopup="true"
+          aria-expanded="false"
+          aria-controls="export-dropdown-container"
         >
           📥
         </button>
@@ -296,19 +299,33 @@ function createSidebar() {
   const exportBtn = sidebar.querySelector('#sidebar-export-btn');
   attachAccessibleHandler(exportBtn, 'Sidebar Export', handleExportClick);
 
+  // Bound once on the container that survives every re-render of the menu inside it, so showing
+  // the menu again does not stack a second copy of this listener.
+  sidebar
+    .querySelector('#export-dropdown-container')
+    .addEventListener('keydown', handleExportMenuKeydown);
+
   const searchInput = sidebar.querySelector('#sidebar-search-input');
   const searchClearBtn = sidebar.querySelector('#sidebar-search-clear');
 
   searchInput.addEventListener('input', handleSearchInput);
   attachAccessibleHandler(searchClearBtn, 'Search Clear', clearSearch);
 
+  // One Escape policy for the whole panel, innermost thing first: a popup the student has open
+  // closes before the search, and the search before the panel itself. Escape used to shut the
+  // entire sidebar while the export menu was open over it, losing their place.
   sidebar.addEventListener('keydown', e => {
-    if (e.key === 'Escape') {
-      if (currentSearchQuery) {
-        clearSearch();
-      } else {
-        closeSidebar();
-      }
+    if (e.key !== 'Escape') {
+      return;
+    }
+    if (isExportDropdownOpen()) {
+      hideExportDropdown();
+    } else if (isFilterDropdownOpen()) {
+      hideFilterDropdown();
+    } else if (currentSearchQuery) {
+      clearSearch();
+    } else {
+      closeSidebar();
     }
   });
 
@@ -465,21 +482,45 @@ async function loadAvailableTags() {
 }
 
 /**
+ * Whether the filter panel is showing.
+ *
+ * Read from the button's `aria-expanded`, never from the container's inline `style.display`:
+ * the closed state comes from the injected stylesheet, so the inline value starts as the empty
+ * string and `'' !== 'none'` read as OPEN — which made the first press of either header button
+ * take the "hide" branch and do nothing visible. State a screen reader is told is the state the
+ * code decides from, so the two cannot drift apart.
+ *
+ * @returns {boolean}
+ */
+function isFilterDropdownOpen() {
+  return (
+    sidebarElement?.querySelector('#sidebar-filter-btn')?.getAttribute('aria-expanded') === 'true'
+  );
+}
+
+/**
  * Handle filter button click - show/hide filter dropdown
  */
 function handleFilterClick() {
+  if (isFilterDropdownOpen()) {
+    hideFilterDropdown();
+  } else {
+    showFilterDropdown();
+  }
+}
+
+/**
+ * Hide the filter panel, and take the keyboard out of it before it goes.
+ */
+function hideFilterDropdown() {
   const dropdownContainer = sidebarElement.querySelector('#filter-dropdown-container');
-  const isVisible = dropdownContainer.style.display !== 'none';
   const filterBtn = sidebarElement.querySelector('#sidebar-filter-btn');
 
-  if (isVisible) {
-    // Hide dropdown
-    dropdownContainer.style.display = 'none';
-    filterBtn.setAttribute('aria-expanded', 'false');
-  } else {
-    // Show dropdown
-    showFilterDropdown();
-    filterBtn.setAttribute('aria-expanded', 'true');
+  dropdownContainer.style.display = 'none';
+  filterBtn.setAttribute('aria-expanded', 'false');
+
+  if (dropdownContainer.contains(document.activeElement)) {
+    filterBtn.focus();
   }
 }
 
@@ -626,6 +667,7 @@ async function showFilterDropdown() {
   `);
 
   dropdownContainer.style.display = 'block';
+  sidebarElement.querySelector('#sidebar-filter-btn').setAttribute('aria-expanded', 'true');
 
   // Attach event listeners for filter changes
   dropdownContainer.querySelectorAll('input[type="radio"]').forEach(input => {
@@ -845,9 +887,9 @@ function removeFilter(filterType, filterValue) {
     activeFilters.tags = activeFilters.tags.filter(t => t !== filterValue);
   }
 
-  // Update filter dropdown UI
-  const filterDropdown = sidebarElement.querySelector('#filter-dropdown-container');
-  if (filterDropdown.style.display !== 'none') {
+  // Redraw the filter panel only while it is actually open (same inline-style trap as the
+  // toggles: ask the button, not the container).
+  if (isFilterDropdownOpen()) {
     showFilterDropdown();
   }
 
@@ -867,9 +909,9 @@ function clearAllFilters() {
     type: 'all',
   };
 
-  // Update filter dropdown UI
-  const filterDropdown = sidebarElement.querySelector('#filter-dropdown-container');
-  if (filterDropdown.style.display !== 'none') {
+  // Redraw the filter panel only while it is actually open (same inline-style trap as the
+  // toggles: ask the button, not the container).
+  if (isFilterDropdownOpen()) {
     showFilterDropdown();
   }
 
@@ -1441,31 +1483,102 @@ function highlightTemporarily(element) {
 }
 
 /**
+ * Whether the export menu is showing. See isFilterDropdownOpen for why the button, not the
+ * container's inline style, is the authority.
+ *
+ * @returns {boolean}
+ */
+function isExportDropdownOpen() {
+  return (
+    sidebarElement?.querySelector('#sidebar-export-btn')?.getAttribute('aria-expanded') === 'true'
+  );
+}
+
+/**
  * Handle export button click - show dropdown menu
  */
 function handleExportClick() {
-  const dropdownContainer = sidebarElement.querySelector('#export-dropdown-container');
-  const isVisible = dropdownContainer.style.display !== 'none';
-
-  if (isVisible) {
-    // Hide dropdown
-    dropdownContainer.style.display = 'none';
+  if (isExportDropdownOpen()) {
+    hideExportDropdown();
   } else {
-    // Show dropdown
     showExportDropdown();
   }
 }
 
 /**
- * Show export format dropdown menu
+ * The four format buttons, in the order they are offered.
+ * @returns {HTMLElement[]}
+ */
+function exportMenuOptions() {
+  const dropdownContainer = sidebarElement.querySelector('#export-dropdown-container');
+  return Array.from(dropdownContainer.querySelectorAll('.assist-export-option'));
+}
+
+/**
+ * Move the keyboard to one format option, keeping the menu a single tab stop (roving tabindex).
+ *
+ * @param {HTMLElement[]} options
+ * @param {number} index
+ */
+function focusExportOption(options, index) {
+  options.forEach((option, i) => {
+    option.setAttribute('tabindex', i === index ? '0' : '-1');
+  });
+  options[index]?.focus();
+}
+
+/**
+ * Arrow keys, Home and End walk the export menu (SC 2.1.1). Escape is deliberately NOT handled
+ * here: the sidebar's own keydown listener owns the one Escape policy for the whole panel.
+ *
+ * @param {KeyboardEvent} e
+ */
+function handleExportMenuKeydown(e) {
+  const options = exportMenuOptions();
+  if (options.length === 0) {
+    return;
+  }
+
+  const current = options.indexOf(document.activeElement);
+  let next;
+
+  switch (e.key) {
+    case 'ArrowDown':
+      next = current < 0 ? 0 : (current + 1) % options.length;
+      break;
+    case 'ArrowUp':
+      next = current <= 0 ? options.length - 1 : current - 1;
+      break;
+    case 'Home':
+      next = 0;
+      break;
+    case 'End':
+      next = options.length - 1;
+      break;
+    default:
+      return;
+  }
+
+  e.preventDefault();
+  focusExportOption(options, next);
+}
+
+/**
+ * Show export format dropdown menu.
+ *
+ * A menu button, so the keyboard goes into the menu on open and comes back to the button on the
+ * way out; the options carry a roving tabindex and are rendered with exactly one tab stop from
+ * their first paint.
  */
 function showExportDropdown() {
   const dropdownContainer = sidebarElement.querySelector('#export-dropdown-container');
 
   dropdownContainer.innerHTML = sanitizeHTML(`
-    <div class="assist-export-dropdown">
+    <div class="assist-export-dropdown" role="menu" aria-label="Export format">
       <button
         class="assist-export-option"
+        role="menuitem"
+        tabindex="0"
         data-format="md"
         aria-label="Export as Markdown"
       >
@@ -1473,6 +1586,8 @@ function showExportDropdown() {
       </button>
       <button
         class="assist-export-option"
+        role="menuitem"
+        tabindex="-1"
         data-format="txt"
         aria-label="Export as Plain Text"
       >
@@ -1480,6 +1595,8 @@ function showExportDropdown() {
       </button>
       <button
         class="assist-export-option"
+        role="menuitem"
+        tabindex="-1"
         data-format="json"
         aria-label="Export as JSON"
       >
@@ -1487,6 +1604,8 @@ function showExportDropdown() {
       </button>
       <button
         class="assist-export-option"
+        role="menuitem"
+        tabindex="-1"
         data-format="csv"
         aria-label="Export as CSV"
       >
@@ -1496,16 +1615,36 @@ function showExportDropdown() {
   `);
 
   dropdownContainer.style.display = 'block';
+  sidebarElement.querySelector('#sidebar-export-btn').setAttribute('aria-expanded', 'true');
 
-  // Attach click handlers
-  dropdownContainer.querySelectorAll('.assist-export-option').forEach(btn => {
+  // Attach activation handlers
+  const options = exportMenuOptions();
+  options.forEach(btn => {
     attachAccessibleHandler(btn, `Export ${btn.dataset.format}`, () => {
       const format = btn.dataset.format;
       handleExportFormat(format);
     });
   });
 
+  focusExportOption(options, 0);
+
   console.log('[AnnotationSidebar] Export dropdown shown');
+}
+
+/**
+ * Hide the export menu, and take the keyboard back to the button before the options go.
+ */
+function hideExportDropdown() {
+  const dropdownContainer = sidebarElement.querySelector('#export-dropdown-container');
+  const exportBtn = sidebarElement.querySelector('#sidebar-export-btn');
+
+  const hadFocus = dropdownContainer.contains(document.activeElement);
+  dropdownContainer.style.display = 'none';
+  exportBtn.setAttribute('aria-expanded', 'false');
+
+  if (hadFocus) {
+    exportBtn.focus();
+  }
 }
 
 /**
@@ -1534,8 +1673,9 @@ async function handleExportFormat(format) {
     // Perform export
     const result = await exportAnnotations(annotationsToExport, format);
 
-    // Hide dropdown
-    dropdownContainer.style.display = 'none';
+    // Hide the menu — and hand the keyboard back to the export button, since the option that
+    // still holds it is about to be hidden.
+    hideExportDropdown();
 
     // Show result toast
     if (result.success) {

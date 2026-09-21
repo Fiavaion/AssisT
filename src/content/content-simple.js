@@ -49,6 +49,11 @@
  * @see {@link https://github.com/anthropics/claude-code} - Built with Claude Code
  */
 
+// MUST stay the first import: it aborts the whole content script on a document that is itself a
+// writing surface, before any feature module can put UI into the student's essay field.
+// See src/content/editable-document-guard.js for why the check cannot live in this file's body.
+import './editable-document-guard.js';
+import { watchForEditableDocument, removeInjectedAssistUI } from './utils/editable-document.js';
 import DOMPurify from 'dompurify';
 import { showToast } from '../core/ui/toast.js';
 import {
@@ -108,7 +113,7 @@ import '../features/studyPathGenerator/studyPathGenerator.js'; // Self-initializ
 import { initializeCanvasModule, canvas_reinit } from '../features/lms/canvas.js'; // Self-initializing module with Chrome storage listeners
 import { moodle_reinit } from '../features/lms/moodle.js'; // Self-initializing module with Chrome storage listeners
 import { googleClassroom_reinit } from '../features/lms/googleClassroom.js'; // Self-initializing module with Chrome storage listeners
-import { companion_reinit } from '../features/companion/companion-init.js'; // Self-initializing companion features (per-feature toggles)
+import { companion_reinit, companion_cleanup } from '../features/companion/companion-init.js'; // Self-initializing companion features (per-feature toggles)
 
 /**
  * Re-detect the page and re-mount the LMS integrations after an SPA navigation.
@@ -1766,3 +1771,22 @@ window.addEventListener('popstate', () => {
     onLocationChange();
   }
 });
+
+/**
+ * The document became a writing surface after AssisT had already loaded — an editor set
+ * `contenteditable` on the body once its own scripts ran. Everything AssisT put on the page is
+ * now inside the student's essay field, so take it all back off and stop running here.
+ *
+ * Paired with the load-time abort in src/content/editable-document-guard.js: one check, both
+ * orders. The teardown order matters — the features release their own listeners, observers and
+ * storage handles first, then the sweep removes any container they left behind.
+ */
+function teardownForEditableDocument() {
+  console.log('[AssisT] This document became an editor surface — removing AssisT from it');
+  _navObserver.disconnect();
+  cleanupContentScript();
+  companion_cleanup();
+  removeInjectedAssistUI();
+}
+
+watchForEditableDocument(teardownForEditableDocument);

@@ -13,10 +13,21 @@
 
 import { isTextInput } from './validation.js';
 import { showToast } from '../../core/ui/toast.js';
+import { isChord } from '../../utils/event-handlers.js';
 import { initFeatureSettings } from '../../content/utils/storage-utils.js';
 import { STTController } from '../../engines/stt/stt-controller-facade.js';
 import { MicrophoneButton } from '../../ui/components/microphone-button.js';
 import { AmbientDetector } from '../../engines/stt/ambient-detector.js';
+
+/**
+ * How long a failure stays on screen. Long enough to read a two-line instruction, where the
+ * default 2s toast was gone before a student had finished the first line.
+ * @type {number}
+ */
+const ERROR_TOAST_MS = 9000;
+
+/** The keyboard route to dictation. Handled here, in the page, not by a manifest command. */
+const DICTATION_SHORTCUT = 'Alt+Shift+V';
 
 /**
  * Master enable/disable flag for STT feature
@@ -100,6 +111,9 @@ function stt_startAmbientDetection() {
   if (stt_ambientDetector) {
     return;
   } // already running
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    return; // Best-effort feature; no audio input API here
+  }
   stt_ambientDetector = new AmbientDetector();
   stt_ambientDetector.onStateChange = state => {
     stt_typingDetected = state === 'typing';
@@ -139,6 +153,107 @@ function stt_stopAmbientDetection() {
   stt_typingDetected = false;
 }
 
+/**
+ * Create the floating microphone button and wire it to the controller.
+ * One path, used both at startup and when the student turns the button back on mid-page.
+ */
+function stt_createMicButton() {
+  if (stt_micButton) {
+    return;
+  }
+
+  console.log('[STT] Creating microphone button...');
+  stt_micButton = new MicrophoneButton({
+    onStart: targetField => {
+      if (stt_controller) {
+        stt_activeField = targetField;
+        stt_controller.startListening(targetField);
+      }
+    },
+    onStop: () => {
+      if (stt_controller) {
+        stt_controller.stopListening();
+      }
+    },
+    onPause: () => {
+      if (stt_controller) {
+        stt_controller.pauseListening();
+      }
+    },
+    onResume: () => {
+      if (stt_controller) {
+        stt_controller.resumeListening();
+      }
+    },
+    onError: message => {
+      showToast(message, ERROR_TOAST_MS, { force: true });
+    },
+  });
+}
+
+/**
+ * Remove the floating button from the page. Dictation stays reachable with the shortcut, which
+ * is why turning the button off is no longer a dead end.
+ */
+function stt_removeMicButton() {
+  if (!stt_micButton) {
+    return;
+  }
+
+  if (stt_controller && (stt_controller.isRecording || stt_controller.isStarting)) {
+    stt_controller.stopListening();
+  }
+
+  stt_micButton.destroy();
+  stt_micButton = null;
+  console.log('[STT] Microphone button removed (Show Microphone Button is off)');
+}
+
+/**
+ * Start or stop dictation from the keyboard for the field the student is in.
+ * @returns {boolean} True if dictation was started or stopped
+ */
+function stt_toggleDictation() {
+  if (!stt_enabled || !stt_controller) {
+    return false;
+  }
+
+  const focused = document.activeElement;
+  const field = isTextInput(focused) ? focused : stt_activeField;
+
+  if (!field) {
+    showToast(
+      `Put the cursor in a text box first, then press ${DICTATION_SHORTCUT} to dictate.`,
+      5000,
+      { force: true }
+    );
+    return false;
+  }
+
+  stt_activeField = field;
+
+  // With the button on screen, drive the button so its state, tooltip and status bar stay true.
+  if (stt_micButton) {
+    if (stt_micButton.state !== 'idle') {
+      stt_micButton.stopRecording();
+    } else {
+      stt_micButton.show(field);
+      stt_micButton.startRecording();
+    }
+    return true;
+  }
+
+  // Button turned off: the controller is driven directly, and the toast carries the state.
+  if (stt_controller.isRecording || stt_controller.isStarting) {
+    stt_controller.stopListening();
+    showToast('Voice typing stopped.', 4000, { force: true });
+  } else {
+    showToast('Starting voice typing - waiting for the microphone...', 5000, { force: true });
+    stt_controller.startListening(field);
+  }
+  return true;
+}
+
 async function stt_initialize() {
   console.log('[STT] stt_initialize() called, stt_enabled:', stt_enabled);
 
@@ -162,7 +277,10 @@ async function stt_initialize() {
       onStart: () => {
         console.log('[STT] Recording started');
         if (stt_micButton) {
+          // Only here does anything say "Recording" — the button said "starting" until now.
           stt_micButton.updateState({ isRecording: true });
+        } else {
+          showToast('Voice typing is on. Speak now.', 4000, { force: true });
         }
         stt_startAmbientDetection();
       },
@@ -187,8 +305,10 @@ async function stt_initialize() {
         }
       },
       onError: (error, _errorType) => {
+        // The controller already turns every engine code into a plain sentence, so this is safe
+        // to show as it stands. It is shown ONCE: showError only resets the button.
         console.error('[STT] Error:', error.message);
-        showToast('⚠️ ' + error.message);
+        showToast(error.message, ERROR_TOAST_MS, { force: true });
         if (stt_micButton) {
           stt_micButton.showError(error.message);
         }
@@ -198,39 +318,19 @@ async function stt_initialize() {
     // Create microphone button if enabled
     console.log('[STT] floatingButton setting:', stt_settings.floatingButton);
     if (stt_settings.floatingButton) {
-      console.log('[STT] Creating microphone button...');
-      stt_micButton = new MicrophoneButton({
-        onStart: targetField => {
-          if (stt_controller) {
-            stt_activeField = targetField;
-            stt_controller.startListening(targetField);
-          }
-        },
-        onStop: () => {
-          if (stt_controller) {
-            stt_controller.stopListening();
-          }
-        },
-        onPause: () => {
-          if (stt_controller) {
-            stt_controller.pauseListening();
-          }
-        },
-        onResume: () => {
-          if (stt_controller) {
-            stt_controller.resumeListening();
-          }
-        },
-        onError: message => {
-          showToast('⚠️ ' + message);
-        },
-      });
+      stt_createMicButton();
     }
 
     console.log('[STT] Initialized successfully! stt_micButton:', !!stt_micButton);
   } catch (error) {
     console.error('[STT] INITIALIZATION FAILED:', error);
-    showToast('⚠️ STT initialization failed: ' + error.message);
+    showToast(
+      'Voice typing could not start. Please reload the page and try again.',
+      ERROR_TOAST_MS,
+      {
+        force: true,
+      }
+    );
   }
 }
 
@@ -291,20 +391,39 @@ function stt_setupFieldListeners() {
    */
   function showMicForField(field) {
     stt_activeField = field;
-    console.log('[STT] Text field detected, stt_micButton exists:', !!stt_micButton);
     if (stt_micButton) {
-      console.log('[STT] Showing microphone button...');
       stt_micButton.show(field);
-    } else {
-      console.error('[STT] stt_micButton is null! Cannot show button.');
+      return;
     }
+    // Not an error: "Show Microphone Button" can be off, and dictation is then reached with the
+    // keyboard shortcut instead.
+    console.log(`[STT] Floating button off; dictate with ${DICTATION_SHORTCUT}`);
   }
+
+  // The keyboard route to dictation. Held in the page rather than a manifest command, so it
+  // works in the field the student is typing in. Alt+Shift+V is free: it is in neither
+  // DEFAULT_SHORTCUTS (src/utils/keyboard-shortcuts.js) nor CHROME_RESERVED_SHORTCUTS, and
+  // isChord() matches the physical key so Mac layouts that turn Alt+V into a symbol still work.
+  document.addEventListener(
+    'keydown',
+    e => {
+      if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || !isChord(e, 'KeyV', 'v')) {
+        return;
+      }
+      if (!stt_enabled) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      stt_toggleDictation();
+    },
+    true
+  );
 
   // Listen for focus on text fields
   document.addEventListener(
     'focusin',
     e => {
-      console.log('[STT] focusin event:', e.target.tagName, 'isTextInput:', isTextInput(e.target));
       if (stt_enabled && isTextInput(e.target)) {
         showMicForField(e.target);
       }
@@ -361,7 +480,8 @@ function stt_setupFieldListeners() {
         stt_activeField && (e.target === stt_activeField || stt_activeField.contains(e.target));
 
       // Hide button when clicking outside both field and button
-      if (!clickedOnField && stt_activeField && !stt_controller?.isRecording) {
+      const dictating = stt_controller?.isRecording || stt_controller?.isStarting;
+      if (!clickedOnField && stt_activeField && !dictating) {
         stt_micButton.hide();
         stt_activeField = null;
         console.log('[STT] Clicked outside - hiding button');
@@ -392,6 +512,7 @@ function applySettings(settings, isInit = false) {
 
   const wasEnabled = stt_enabled;
   const newEnabled = settings.enabled || false;
+  const hadFloatingButton = stt_settings.floatingButton;
 
   console.log('[STT] wasEnabled:', wasEnabled, 'newEnabled:', newEnabled);
 
@@ -440,6 +561,18 @@ function applySettings(settings, isInit = false) {
       autoCapitalize: stt_settings.autoCapitalize,
       punctuationCommands: stt_settings.punctuationCommands,
     });
+
+    // "Show Microphone Button" takes effect on the page that is already open.
+    if (hadFloatingButton !== stt_settings.floatingButton) {
+      if (stt_settings.floatingButton) {
+        stt_createMicButton();
+        if (stt_activeField) {
+          stt_micButton.show(stt_activeField);
+        }
+      } else {
+        stt_removeMicButton();
+      }
+    }
   }
 
   console.log(`[STT] Settings ${isInit ? 'loaded' : 'changed'}:`, newEnabled, stt_settings);
