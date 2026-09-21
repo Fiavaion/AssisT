@@ -21,6 +21,8 @@ import {
   isReasoningModel,
 } from '../../utils/ollama-models.js';
 import { getCompatibleModels } from './ollama-catalog.js';
+import { ollamaPanelState } from './ollama-status.js';
+import { ensureOllamaPermission } from '../../utils/ollama-url.js';
 import { resolveAiMode } from './setup-mode.js';
 
 // ─── WebLLM Model Data ────────────────────────────────────────────────────────
@@ -225,13 +227,19 @@ async function initScan() {
       memory.ramGB >= 4 ? '✅' : memory.ramGB >= 2 ? '⚠️' : '❌'
     );
 
-    setScanItem(
-      'ollama',
-      ollama.available
-        ? `Running — ${ollama.models.length} model${ollama.models.length !== 1 ? 's' : ''}`
-        : 'Not running',
-      ollama.available ? '✅' : '➖'
-    );
+    if (ollama.available) {
+      setScanItem(
+        'ollama',
+        `Running — ${ollama.models.length} model${ollama.models.length !== 1 ? 's' : ''}`,
+        '✅'
+      );
+    } else if (ollama.needsPermission) {
+      // The scan cannot tell whether Ollama is up until it is allowed to look, so it must not
+      // claim that it is down.
+      setScanItem('ollama', 'Needs your permission to check', '⚠️');
+    } else {
+      setScanItem('ollama', 'Not running', '➖');
+    }
 
     const nanoLabels = {
       ready: 'Available',
@@ -457,9 +465,35 @@ function renderOllamaPanel() {
   const statusEl = document.getElementById('ollama-status-display');
   const modelsSection = document.getElementById('ollama-models-section');
   const installSteps = document.getElementById('ollama-install-steps');
+  const permissionStep = document.getElementById('ollama-permission-step');
   const ollama = state.assessment?.ollama;
 
-  if (ollama?.available && ollama.models.length > 0) {
+  // A missing host permission is its own state. It is not "Ollama is not running", and the two
+  // need opposite actions from the student: one press of Allow here, versus going away to
+  // install and start a server that may well already be running.
+  if (ollamaPanelState(ollama) === 'needs-permission') {
+    if (statusEl) {
+      statusEl.innerHTML =
+        '<span class="status-badge warning">⚠️ AssisT needs permission to reach Ollama</span>';
+    }
+    if (modelsSection) {
+      modelsSection.hidden = true;
+    }
+    if (installSteps) {
+      installSteps.hidden = true;
+    }
+    if (permissionStep) {
+      permissionStep.hidden = false;
+    }
+    renderOllamaModelCatalog([], false);
+    return;
+  }
+
+  if (permissionStep) {
+    permissionStep.hidden = true;
+  }
+
+  if (ollamaPanelState(ollama) === 'ready') {
     if (statusEl) {
       statusEl.innerHTML = `<span class="status-badge success">✅ Ollama is running — ${ollama.models.length} model${ollama.models.length > 1 ? 's' : ''} installed</span>`;
     }
@@ -1195,15 +1229,53 @@ async function recheckOllama() {
     statusEl.innerHTML = '<span class="status-badge checking">⏳ Checking…</span>';
   }
 
+  const permissionResult = document.getElementById('ollama-permission-result');
+
   return new Promise(resolve => {
     chrome.runtime.sendMessage({ action: 'SYSTEM_ASSESS_OLLAMA' }, response => {
-      if (response?.available && state.assessment) {
-        state.assessment.ollama = { available: true, models: response.models || [] };
+      if (state.assessment) {
+        // Record the whole answer, the permission flag included — recording only the happy
+        // case left a stale "not detected" on screen after a student granted access.
+        state.assessment.ollama = {
+          available: response?.available === true,
+          models: response?.models || [],
+          needsPermission: response?.needsPermission === true,
+        };
+      }
+      if (permissionResult && response?.available === true) {
+        permissionResult.textContent = '';
       }
       renderOllamaPanel();
       resolve();
     });
   });
+}
+
+/**
+ * Ask Chrome for the Ollama host permission, then look again.
+ *
+ * Chrome only shows the prompt inside a user gesture, so this runs straight from the button's
+ * handler. A refusal is a normal answer, not an error: say what it means and leave the button
+ * there to try again.
+ *
+ * @returns {Promise<void>}
+ */
+async function requestOllamaAccess() {
+  const resultEl = document.getElementById('ollama-permission-result');
+  const granted = await ensureOllamaPermission();
+
+  if (!granted) {
+    if (resultEl) {
+      resultEl.textContent =
+        'Permission was not given, so AssisT still cannot reach Ollama. You can press Allow again, or pick a different AI option.';
+    }
+    return;
+  }
+
+  if (resultEl) {
+    resultEl.textContent = 'Permission granted. Checking Ollama…';
+  }
+  await recheckOllama();
 }
 
 function initiateModelDownload() {
@@ -1410,6 +1482,7 @@ function wireButtons() {
   );
 
   attachAccessibleHandler($('btn-recheck-ollama'), 'Recheck Ollama', recheckOllama);
+  attachAccessibleHandler($('btn-allow-ollama'), 'Allow AssisT to use Ollama', requestOllamaAccess);
 
   document.querySelectorAll('.answer-option').forEach(btn => {
     attachAccessibleHandler(btn, `Answer ${btn.dataset.group}:${btn.dataset.value}`, () => {

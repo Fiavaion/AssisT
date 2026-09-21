@@ -173,6 +173,9 @@ export const CitationStorage = {
    * @returns {Promise<string>} - Citation ID
    */
   async add(citationData) {
+    // createCitation builds the record from CITATION_FIELDS — the one field list update() merges
+    // over too, so a field a capture fills in cannot be dropped on the way in and then reappear
+    // the first time the student edits the record.
     const citation = createCitation(citationData);
     const validation = validateCitation(citation);
 
@@ -293,6 +296,8 @@ export const CitationStorage = {
       throw new Error(`Citation ${id} not found`);
     }
 
+    // Merging over the stored record means every field of CITATION_FIELDS survives an update
+    // whether the caller mentioned it or not — no second field list to fall behind the first.
     const updated = {
       ...existing,
       ...updates,

@@ -504,81 +504,154 @@ function looksLikeCSL(data) {
 }
 
 /**
- * Import citations from a file
- * @param {File} file - File to import
- * @returns {Promise<number>} Number of imported citations
+ * Read the entries out of an import file. Throws when the content cannot be understood — the caller
+ * turns that into a sentence; nothing here ever reaches a student.
+ * @param {string} content - the file's text
+ * @param {string} filename - lower-cased file name (the format is chosen by its extension)
+ * @returns {Array|null} the entries found, or null when the extension is not one we import
+ */
+function parseImportFile(content, filename) {
+  if (filename.endsWith('.ris')) {
+    return parseRIS(content);
+  }
+  if (filename.endsWith('.bib') || filename.endsWith('.bibtex')) {
+    return parseBibTeX(content);
+  }
+  if (filename.endsWith('.csl') || filename.endsWith('.csl.json')) {
+    return importFromCSL(content);
+  }
+  if (filename.endsWith('.json')) {
+    const data = JSON.parse(content);
+    // A .json file may be AssisT's own export or a CSL-JSON file. CSL items use distinctive
+    // capitalised keys (DOI/URL/ISBN) and CSL-only fields (issued, container-title), so sniff the
+    // first item and route CSL through the adapter; otherwise treat it as the native shape.
+    if (looksLikeCSL(data)) {
+      return importFromCSL(content);
+    }
+    const entries = Array.isArray(data)
+      ? data
+      : data && Array.isArray(data.citations)
+        ? data.citations
+        : null;
+    if (!entries) {
+      // A JSON file of some other shape entirely. Refusing it here is what turns the old
+      // "s.map is not a function" into something a student can be told.
+      throw new Error('This JSON file does not hold a list of citations.');
+    }
+    // Drop internal IDs that would collide with the ids already in this library.
+    return entries.map(entry => {
+      if (!entry || typeof entry !== 'object') {
+        return entry;
+      }
+      const cleaned = { ...entry };
+      delete cleaned._exportedId;
+      delete cleaned.id;
+      cleaned.createdAt = Date.now();
+      return cleaned;
+    });
+  }
+  return null;
+}
+
+/**
+ * Give a DOI-bearing entry a resolvable URL when it has none (RIS/BibTeX often omit it), so the
+ * reference links out. Entries with neither URL nor DOI still validate on their ISBN.
+ * @param {Object} entry
+ * @returns {Object}
+ */
+function withResolvableUrl(entry) {
+  if (entry.url || !entry.doi) {
+    return entry;
+  }
+  return {
+    ...entry,
+    url: `https://doi.org/${String(entry.doi).replace(/^https?:\/\/doi\.org\//i, '')}`,
+  };
+}
+
+/** What to call an entry that could not be saved: its title, or where it sat in the file. */
+function labelForEntry(entry, index) {
+  const title = entry && typeof entry === 'object' ? String(entry.title || '').trim() : '';
+  return title || `entry ${index + 1}`;
+}
+
+/**
+ * What an import attempt actually did, in facts rather than words.
+ *
+ * The surface that started the import owns the wording — this function says nothing to the student
+ * and throws nothing for a bad file. Both used to be true at once (the file-input handler toasted as
+ * well), so every import was announced twice, a refused one was announced as a success, and a
+ * screen reader read out `s.map is not a function`.
+ *
+ * @typedef {Object} ImportOutcome
+ * @property {string} filename - the file the student picked, as they named it
+ * @property {number} added - citations actually saved
+ * @property {number} failed - entries found in the file that could not be saved
+ * @property {string[]} failedLabels - a title, or "entry 3", for each of those, in file order
+ * @property {'unsupported'|'unreadable'|'empty'|null} problem - why nothing could be read, if so
+ */
+
+/**
+ * Import citations from a file. Every entry is saved on its own, so one unusable record can neither
+ * abort the import nor half-write anything.
+ * @param {File} file - the file the student chose
+ * @returns {Promise<ImportOutcome>}
  */
 async function importCitations(file) {
+  const outcome = {
+    filename: (file && file.name) || 'that file',
+    added: 0,
+    failed: 0,
+    failedLabels: [],
+    problem: null,
+  };
+
+  let content;
   try {
-    const content = await file.text();
-    const filename = file.name.toLowerCase();
-    let citations = [];
-
-    if (filename.endsWith('.ris')) {
-      citations = parseRIS(content);
-    } else if (filename.endsWith('.bib') || filename.endsWith('.bibtex')) {
-      citations = parseBibTeX(content);
-    } else if (filename.endsWith('.csl') || filename.endsWith('.csl.json')) {
-      citations = importFromCSL(content);
-    } else if (filename.endsWith('.json')) {
-      const data = JSON.parse(content);
-      // A .json file may be AssisT's own export or a CSL-JSON file. CSL items use distinctive
-      // capitalised keys (DOI/URL/ISBN) and CSL-only fields (issued, container-title), so sniff the
-      // first item and route CSL through the adapter; otherwise treat it as the native shape.
-      if (looksLikeCSL(data)) {
-        citations = importFromCSL(content);
-      } else {
-        citations = data.citations || data;
-        // Clean up imported citations - remove internal IDs that may conflict
-        citations = citations.map(c => {
-          const cleaned = { ...c };
-          delete cleaned._exportedId;
-          delete cleaned.id;
-          cleaned.createdAt = Date.now();
-          return cleaned;
-        });
-      }
-    } else {
-      throw new Error('Unsupported file format. Please use .ris, .bib, .csl, or .json files.');
-    }
-
-    // Give DOI-bearing imports a resolvable URL when they have none (RIS/BibTeX often omit it), so
-    // the reference links out. Citations with neither URL nor DOI still validate via their ISBN.
-    // Normalising here — not in storage — is what stops a foreign record's flat `year`/`journal`
-    // keys being dropped on the way in.
-    citations = citations.map(c =>
-      normalizeCitation(
-        !c.url && c.doi
-          ? { ...c, url: `https://doi.org/${String(c.doi).replace(/^https?:\/\/doi\.org\//i, '')}` }
-          : c
-      )
-    );
-
-    // Save imported citations. Isolate each add so one malformed record (missing
-    // title, bad URL) can't abort the whole import and silently drop the rest.
-    let imported = 0;
-    let failed = 0;
-    for (const citation of citations) {
-      try {
-        await CitationStorage.add(citation);
-        imported++;
-      } catch (addError) {
-        failed++;
-        console.warn('[CitationExport] Skipped an unimportable citation:', addError);
-      }
-    }
-
-    if (failed > 0) {
-      showSuccessToast(`Imported ${imported} citations — ${failed} could not be imported`);
-    } else {
-      showSuccessToast(`Imported ${imported} citations`);
-    }
-    return imported;
+    content = await file.text();
   } catch (error) {
-    console.error('[CitationExport] Import error:', error);
-    showErrorToast(`Import failed: ${error.message}`);
-    throw error;
+    console.warn('[CitationExport] Could not read the chosen file:', error);
+    outcome.problem = 'unreadable';
+    return outcome;
   }
+
+  let entries;
+  try {
+    entries = parseImportFile(content, outcome.filename.toLowerCase());
+  } catch (error) {
+    console.warn('[CitationExport] Could not read the import file:', error);
+    outcome.problem = 'unreadable';
+    return outcome;
+  }
+  if (entries === null) {
+    outcome.problem = 'unsupported';
+    return outcome;
+  }
+  if (!Array.isArray(entries) || entries.length === 0) {
+    outcome.problem = 'empty';
+    return outcome;
+  }
+
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      outcome.failed++;
+      outcome.failedLabels.push(labelForEntry(entry, i));
+      continue;
+    }
+    try {
+      // Normalising here — not in storage — is what stops a foreign record's flat `year`/`journal`
+      // keys being dropped on the way in.
+      await CitationStorage.add(normalizeCitation(withResolvableUrl(entry)));
+      outcome.added++;
+    } catch (addError) {
+      console.warn('[CitationExport] Skipped an entry that could not be saved:', addError);
+      outcome.failed++;
+      outcome.failedLabels.push(labelForEntry(entry, i));
+    }
+  }
+
+  return outcome;
 }
 
 /**

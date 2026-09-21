@@ -26,6 +26,7 @@ import {
   safe,
   isHttpUrl,
   formatLocator,
+  doiUrl,
 } from './shared.js';
 
 // MLA abbreviated months
@@ -101,7 +102,9 @@ function naturalAuthor(raw) {
 function formatAuthors(authors) {
   const list = (authors || []).filter(a => safe(a).trim());
   if (list.length === 0) {
-    return 'Anonymous.';
+    // The same marker this style's in-text citation uses, so a reader can match one to the other
+    // (and so the essay checker, which reads the author field, can too).
+    return 'Anon.';
   }
   const first = firstAuthor(list[0]);
   if (list.length === 1) {
@@ -173,13 +176,22 @@ function website(c, html) {
   return `${authors} ${title}${siteSegment}${dateSegment}${url}${accessed}`;
 }
 
+/**
+ * Book (MLA 9 §5.30): Author. Title. Edition, Publisher, Year.
+ * The edition is part of the entry — dropping it cited the wrong text, since a 2nd edition is
+ * paginated differently from the 1st.
+ */
 function book(c, html) {
-  const authors = formatAuthors(c.authors);
-  const title = italic(c.title, html);
-  const publisher = safe(c.publisher);
-  const year = getYear(c);
-  const pubSegment = publisher ? `${publisher}, ` : '';
-  return endEntry(`${authors} ${title}. ${pubSegment}${year}`);
+  const ex = c.extra || {};
+  const parts = [];
+  if (ex.edition) {
+    parts.push(`${safe(ex.edition)} ed.`);
+  }
+  if (safe(c.publisher)) {
+    parts.push(safe(c.publisher));
+  }
+  parts.push(getYear(c));
+  return endEntry(`${formatAuthors(c.authors)} ${italic(c.title, html)}. ${parts.join(', ')}`);
 }
 
 /**
@@ -253,8 +265,9 @@ function thesis(c, html) {
   const year = endEntry(getYear(c));
   const ref = `${formatAuthors(c.authors)} ${italic(c.title, html)}. ${year} ${tail}.`;
   // A thesis read online carries its location, exactly as an online journal article does.
-  if (c.doi) {
-    return `${ref} ${safe(c.doi)}.`;
+  const doi = doiUrl(c.doi);
+  if (doi) {
+    return `${ref} ${doi}.`;
   }
   return isHttpUrl(c.url) ? `${ref} ${safe(c.url)}.` : ref;
 }
@@ -281,8 +294,10 @@ function journal(c, html) {
     ref += `, pp. ${pages}`;
   }
   ref = endEntry(ref);
-  if (c.doi) {
-    ref += ` ${safe(c.doi)}.`;
+  const doi = doiUrl(c.doi);
+  if (doi) {
+    // MLA 9 §5.93: a DOI is given as a link the reader can follow, not as a bare identifier.
+    ref += ` ${doi}.`;
   } else if (isHttpUrl(c.url)) {
     ref += ` ${safe(c.url)}.`;
   }

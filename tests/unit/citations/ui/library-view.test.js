@@ -1160,3 +1160,255 @@ describe('createLibraryView() — multi-select', () => {
     expect(el.querySelector('.assist-cite-toolbar').hidden).toBe(true);
   });
 });
+
+// ── The storage echo ──────────────────────────────────────────────────────────
+
+/**
+ * The library re-renders twice for every mutation: once for the store's own reload, and again a
+ * moment later when chrome.storage.onChanged echoes the write back. The second render is what took
+ * a keyboard student's place in the list — the reconcile re-inserts every surviving card, and
+ * re-inserting a node that contains document.activeElement blurs it in Chrome.
+ *
+ * jsdom does not model that blur, so these tests install it: `emulateChromeReinsertBlur` wraps the
+ * list's <ul>.appendChild and blurs the active element when it is moved, exactly as the browser does.
+ * Without the view's focus preservation every test in this block fails on <body>.
+ */
+describe('createLibraryView() — focus survives the storage echo', () => {
+  function makeEchoStore(citations = [CITE_A, CITE_B, CITE_C]) {
+    let _subscriber = null;
+    const _state = {
+      citations: [...citations],
+      projects: [],
+      trashed: [],
+      filter: '',
+      activeProjectId: null,
+      style: 'harvard',
+      loading: false,
+      view: 'library',
+    };
+    function _emit() {
+      if (_subscriber) {
+        _subscriber({ ..._state, citations: [..._state.citations] });
+      }
+    }
+    return {
+      subscribe: jest.fn(fn => {
+        _subscriber = fn;
+        return () => {
+          _subscriber = null;
+        };
+      }),
+      getState: jest.fn(() => ({ ..._state })),
+      getVisibleCitations: jest.fn(() =>
+        _state.citations.filter(c =>
+          _state.filter ? c.title.toLowerCase().includes(_state.filter.toLowerCase()) : true
+        )
+      ),
+      setFilter: jest.fn(query => {
+        _state.filter = String(query || '');
+        _emit();
+      }),
+      setStyle: jest.fn(),
+      setView: jest.fn(),
+      setActiveProject: jest.fn(),
+      remove: jest.fn(id => {
+        _state.citations = _state.citations.filter(c => c.id !== id);
+        _emit();
+        return Promise.resolve();
+      }),
+      restore: jest.fn(() => Promise.resolve(true)),
+      refileCitations: jest.fn(() => Promise.resolve()),
+
+      /** The same data, emitted again — what chrome.storage.onChanged causes. */
+      _echo: _emit,
+      /** A citation arriving in the library: a save, or an Undo putting one back. */
+      _add(citation) {
+        _state.citations = [citation, ..._state.citations];
+        _emit();
+      },
+    };
+  }
+
+  /** Blur the active element when the node holding it is re-inserted, as Chrome does. */
+  function emulateChromeReinsertBlur(el) {
+    const ul = el.querySelector('ul.assist-cite-list');
+    const nativeAppend = ul.appendChild.bind(ul);
+    ul.appendChild = node => {
+      const active = document.activeElement;
+      const result = nativeAppend(node);
+      if (active && active !== document.body && node.contains(active)) {
+        active.blur();
+      }
+      return result;
+    };
+  }
+
+  function mount(citations) {
+    const store = makeEchoStore(citations);
+    const view = createLibraryView({ store, onEditCitation: jest.fn() });
+    document.body.appendChild(view.el);
+    emulateChromeReinsertBlur(view.el);
+    return { store, view, el: view.el };
+  }
+
+  const cardsOf = el => [...el.querySelectorAll('.assist-cite-card')];
+  const buttonIn = (card, label) =>
+    [...card.querySelectorAll('button')].find(b => b.textContent === label);
+
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  test('two consecutive renders leave the focus exactly where it was', () => {
+    const { el, store } = mount();
+    const target = buttonIn(cardsOf(el)[1], 'Remove');
+    target.focus();
+
+    store._echo();
+    store._echo();
+
+    expect(document.activeElement).toBe(target);
+  });
+
+  test('Remove lands on the neighbour and the echo does not take it away', async () => {
+    const { el, store } = mount();
+    const removes = cardsOf(el).map(card => buttonIn(card, 'Remove'));
+    removes[0].focus();
+
+    mousedown(removes[0]);
+    await settle();
+    expect(document.activeElement).toBe(removes[1]);
+
+    store._echo();
+
+    expect(document.activeElement).toBe(removes[1]);
+  });
+
+  test('the echo after an edit leaves the focus on that card’s Edit button', () => {
+    const { el, store } = mount();
+    const edit = buttonIn(cardsOf(el)[1], 'Edit');
+    edit.focus();
+
+    store._echo();
+
+    expect(document.activeElement).toBe(edit);
+  });
+
+  test('a saved new citation hands the focus to its card', () => {
+    const { el, store } = mount();
+    const newBtn = [...el.querySelectorAll('button')].find(b => b.textContent === 'New citation');
+    // The wizard gives the focus back to the button that opened it before the store is written.
+    newBtn.focus();
+
+    store._add(makeCitation('new', 'Newly Saved Source'));
+
+    const newCard = cardsOf(el).find(card => /Newly Saved Source/.test(card.textContent));
+    expect(newCard.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  test('a citation brought back by Undo takes the focus from <body>', () => {
+    const { el, store } = mount();
+    // The tray's Undo button is outside the view and goes with the tray, leaving nothing focused.
+    document.body.focus();
+
+    store._add(makeCitation('back', 'Restored Source'));
+
+    const card = cardsOf(el).find(c => /Restored Source/.test(c.textContent));
+    expect(card.contains(document.activeElement)).toBe(true);
+  });
+
+  test('a card already holding the focus keeps it when another citation arrives', () => {
+    const { el, store } = mount();
+    const target = buttonIn(cardsOf(el)[2], 'Remove');
+    target.focus();
+
+    store._add(makeCitation('new', 'Newly Saved Source'));
+
+    expect(document.activeElement).toBe(target);
+  });
+
+  test('a citation arriving while a dialog is open does not pull the focus out of it', () => {
+    const { store } = mount();
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    const inside = document.createElement('button');
+    dialog.appendChild(inside);
+    document.body.appendChild(dialog);
+    inside.focus();
+
+    store._add(makeCitation('new', 'Newly Saved Source'));
+
+    expect(document.activeElement).toBe(inside);
+  });
+
+  test('a search narrowing to one match does not move the focus onto it', () => {
+    const { store } = mount();
+    document.body.focus();
+
+    store.setFilter('Gamma');
+
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
+// ── What a card shows ─────────────────────────────────────────────────────────
+
+/**
+ * The library's cards render the reference the way it will paste. Overnight testing found the
+ * italics existed only in the copied rich flavour (verified <em> on book title, journal name and
+ * volume), so a student could not see what their reference list would look like.
+ */
+describe('createLibraryView() — the reference on a card', () => {
+  function mountWith(citation) {
+    const store = makeFakeStore({ citations: [citation], visibleCitations: [citation] });
+    const view = createLibraryView({ store });
+    document.body.appendChild(view.el);
+    return view.el;
+  }
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  /** Harvard italicises a book's title — the clearest case of something a student must be able to see. */
+  const BOOK = {
+    id: 'bk',
+    type: 'book',
+    title: 'Thinking, Fast and Slow',
+    authors: ['Kahneman, Daniel'],
+    publicationDate: '2011',
+    publisher: 'Farrar, Straus and Giroux',
+    url: 'https://example.com/book',
+  };
+
+  test('shows the parts the style italicises as real italics', () => {
+    const el = mountWith(BOOK);
+
+    const ref = el.querySelector('.assist-cite-card__reference');
+    const italics = [...ref.querySelectorAll('em')].map(node => node.textContent);
+    expect(italics).toContain('Thinking, Fast and Slow');
+  });
+
+  test('the plain reading of the reference is unchanged by the markup', () => {
+    const el = mountWith(BOOK);
+
+    const ref = el.querySelector('.assist-cite-card__reference');
+    expect(ref.textContent).toContain('Thinking, Fast and Slow');
+    expect(ref.textContent).toContain('Kahneman');
+  });
+
+  test('markup smuggled in from a scraped page is shown as text, never rendered', () => {
+    const el = mountWith({
+      ...makeCitation('x', '<img src=x onerror="alert(1)">Scraped Title'),
+      journal: '<script>alert(2)</script>Journal',
+    });
+
+    const ref = el.querySelector('.assist-cite-card__reference');
+    expect(ref.querySelector('img')).toBeNull();
+    expect(ref.querySelector('script')).toBeNull();
+    expect(ref.innerHTML).not.toMatch(/onerror/i);
+  });
+});

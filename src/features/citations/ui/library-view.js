@@ -370,6 +370,65 @@ export function createLibraryView(options = {}) {
   }
 
   /**
+   * Put the focus back where the reconcile found it.
+   *
+   * Re-inserting a node that contains `document.activeElement` drops the focus on <body> in Chrome,
+   * and the list re-appends every surviving card on every reconcile — so the storage echo that
+   * arrives a moment after a Remove, an Undo, a Restore or an Edit save silently took a keyboard
+   * student's place in the list, ~200 ms after the correct element had been focused. jsdom does not
+   * model that blur, which is why the unit tests never saw it.
+   * @param {Element|null} previous - what held the focus before the reconcile, or null
+   */
+  function restoreFocus(previous) {
+    if (
+      previous &&
+      previous.isConnected &&
+      document.activeElement !== previous &&
+      typeof previous.focus === 'function'
+    ) {
+      previous.focus();
+    }
+  }
+
+  /** The control a student should land on when a card is handed the focus. */
+  function firstControlOf(card) {
+    if (!card) {
+      return null;
+    }
+    // A button, not the select checkbox that opens the card: landing on a checkbox invites Space
+    // to tick something the student never asked to select.
+    return card.querySelector('button') || card.querySelector('input, select');
+  }
+
+  /**
+   * Hand the focus to the card for `id` — the citation that has just arrived in the list, so a
+   * keyboard student is put ON their new source rather than back at the top of the library.
+   * @param {string} id
+   * @param {Array} visible - the citations this render drew, in display order
+   */
+  function focusArrivedCard(id, visible) {
+    const index = visible.findIndex(citation => String(citation.id) === id);
+    if (index < 0) {
+      return;
+    }
+    const target = firstControlOf(list.el.querySelectorAll('.assist-cite-card')[index]);
+    if (target && typeof target.focus === 'function') {
+      target.focus();
+    }
+  }
+
+  /**
+   * Ids the list was last drawn with, so a render can tell a citation that has just arrived from
+   * one that was already on screen. Null until the first paint — every card is new then, and the
+   * first paint must never move the focus.
+   * @type {Set<string>|null}
+   */
+  let renderedIds = null;
+
+  /** The search + collection those ids were drawn under; a change means a different list, not news. */
+  let renderedViewKey = null;
+
+  /**
    * Say whether one citation actually came back. `store.restore` answers false when the row is
    * gone — purged in another tab, or by Empty trash inside the undo window — and an Undo that
    * silently does nothing is worse than one that admits it cannot.
@@ -757,6 +816,11 @@ export function createLibraryView(options = {}) {
    * @param {Object} snapshot - from store.getState()
    */
   function render(snapshot) {
+    // Who holds the focus while the list redraws. Captured before anything is touched: the reconcile
+    // moves every surviving card, which in Chrome blurs whatever inside them was focused.
+    const active = document.activeElement;
+    const heldFocus = active && el.contains(active) ? active : null;
+
     // Reflect loading state without touching other DOM content.
     if (snapshot.loading) {
       el.setAttribute('aria-busy', 'true');
@@ -786,6 +850,10 @@ export function createLibraryView(options = {}) {
           'Nothing in Recently removed. Citations you remove from your library wait here ' +
           `for ${TRASH_RETENTION_DAYS} days.`,
       });
+      restoreFocus(heldFocus);
+      // The library list is not on screen, so what it last drew is no longer known.
+      renderedIds = null;
+      renderedViewKey = null;
       return;
     }
 
@@ -812,6 +880,20 @@ export function createLibraryView(options = {}) {
       }
     }
 
+    // Which citations are new to the list this render, and who owns the focus while it redraws.
+    // "New citation saved" hands the focus on: the wizard has just given it back to the button that
+    // opened it, and the student's source is now on screen.
+    // A citation only counts as ARRIVED when the student did not change what they are looking at:
+    // a search or a collection landing on a single match is a different list, not a new source.
+    const viewKey = JSON.stringify([snapshot.filter, snapshot.activeProjectId]);
+    const sameView = viewKey === renderedViewKey;
+    const firstPaint = renderedIds === null;
+    const ids = visible.map(citation => String(citation.id));
+    const arrived = firstPaint || !sameView ? [] : ids.filter(id => !renderedIds.has(id));
+    renderedIds = new Set(ids);
+    renderedViewKey = viewKey;
+    const focusOwner = heldFocus === newBtn ? null : heldFocus;
+
     // Update the diffed list and forward the current style so card references reformat. The empty
     // message is search-aware: "no matches" while filtering must never read as "library is empty".
     list.setCitations(visible, {
@@ -823,6 +905,21 @@ export function createLibraryView(options = {}) {
         ? `No matches for “${snapshot.filter}”. Clear the search to see all your citations.`
         : 'No saved citations yet. Capture a source to get started.',
     });
+
+    // Exactly one new citation, and nobody in the list was using the focus: it belongs on the card
+    // that just arrived — a saved new source, or one brought back by Undo or Restore. An open dialog
+    // keeps it: a citation added in another tab must not yank the focus out of the wizard.
+    const handOver =
+      arrived.length === 1 && !focusOwner && !document.querySelector('[role="dialog"]');
+
+    if (handOver) {
+      focusArrivedCard(arrived[0], visible);
+    } else {
+      // The reconcile moves every surviving card, which in Chrome blurs whatever inside them held
+      // the focus. Put it back before anything else can notice it went. (Not when the focus is being
+      // handed to a new card: restoring it first would announce two elements in a row.)
+      restoreFocus(heldFocus);
+    }
 
     // Re-apply the selection: the list may have created fresh cards for citations that were
     // already ticked, and a card's checkbox only knows what it is told.

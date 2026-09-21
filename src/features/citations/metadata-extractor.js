@@ -20,16 +20,30 @@ import { splitAuthorList } from './author-names.js';
  * @param {Document} doc - DOM document object (defaults to window.document)
  * @returns {ExtractedMetadata}
  */
-export function extractMetadata(doc = document) {
+export function extractMetadata(doc = document, url = pageUrlOf(doc)) {
   return {
     scholarly: extractScholarly(doc),
     openGraph: extractOpenGraph(doc),
     dublinCore: extractDublinCore(doc),
     jsonLD: extractJSONLD(doc),
-    coins: extractCOinS(doc),
+    coins: extractCOinS(doc, url),
     html: extractHTMLMeta(doc),
     doi: extractDOI(doc),
   };
+}
+
+/**
+ * The address of the document being read. A captured snapshot (highlight capture) carries its own
+ * URL, which is why callers may pass one; otherwise the document says where it came from.
+ * @param {Document} doc
+ * @returns {string}
+ */
+function pageUrlOf(doc) {
+  const fromDoc = doc && doc.defaultView && doc.defaultView.location;
+  if (fromDoc && fromDoc.href) {
+    return fromDoc.href;
+  }
+  return typeof window !== 'undefined' && window.location ? window.location.href : '';
 }
 
 /**
@@ -298,24 +312,91 @@ function scoreJSONLDNode(node) {
 }
 
 /**
- * Extract COinS (ContextObjects in Spans) metadata
- * COinS is used by academic sites to embed citation data
+ * Containers whose COinS describes a work the page CITES, not the page itself. Wikipedia wraps
+ * every reference in <cite class="citation"> inside <ol class="references">, and each one carries
+ * its own span.Z3988 — which is how the Dyslexia article came to be saved with the publisher and
+ * date of the first source in its reference list.
+ */
+const COINS_REFERENCE_CONTAINERS = [
+  'cite',
+  '.references',
+  'ol.references',
+  '.reflist',
+  '#references',
+  '.mw-references-wrap',
+  '.bibliography',
+  '.citation',
+  '[role="doc-bibliography"]',
+  '[role="doc-endnotes"]',
+  '[role="doc-biblioentry"]',
+].join(', ');
+
+/**
+ * Does this COinS span say it describes the page being read? A record page states its own address
+ * or DOI in rft_id (or rft.identifier); a cited reference states someone else's.
+ * @param {URLSearchParams} params - the span's parsed title
+ * @param {Array<string>} pageAddresses - this page's URL and canonical URL
+ * @returns {boolean}
+ */
+function coinsNamesPage(params, pageAddresses) {
+  const ids = [...params.getAll('rft_id'), ...params.getAll('rft.identifier')].filter(Boolean);
+  for (const raw of ids) {
+    const id = String(raw).trim();
+    const doi = id.replace(/^info:doi\//i, '').replace(/^https?:\/\/(dx\.)?doi\.org\//i, '');
+    for (const address of pageAddresses) {
+      if (sameResource(id, address)) {
+        return true;
+      }
+      if (/^10\.\d{4,9}\//.test(doi) && address.toLowerCase().includes(doi.toLowerCase())) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Extract COinS (ContextObjects in Spans) metadata — the page's OWN, never a source it cites.
+ *
+ * A span is read only when it names this page (rft_id / rft.identifier matching the URL or the
+ * canonical URL), or when the page carries exactly one span and that span sits outside any
+ * reference list. Anything else is another work's metadata and is ignored: a reference's publisher
+ * and date filed against the article a student is reading is a wrong citation they cannot see.
+ *
  * @param {Document} doc
+ * @param {string} [pageUrl] - the address of this page
  * @returns {Object|null}
  */
-function extractCOinS(doc) {
-  const coinsSpan = doc.querySelector('span.Z3988');
-  if (!coinsSpan) {
+function extractCOinS(doc, pageUrl = '') {
+  const spans = Array.from(doc.querySelectorAll('span.Z3988')).filter(span =>
+    span.getAttribute('title')
+  );
+  if (spans.length === 0) {
     return null;
   }
 
-  const title = coinsSpan.getAttribute('title');
-  if (!title) {
+  const canonical = doc.querySelector('link[rel="canonical"]');
+  const ogUrl = doc.querySelector('meta[property="og:url"]');
+  const pageAddresses = [
+    pageUrl,
+    canonical ? canonical.href : '',
+    ogUrl ? ogUrl.getAttribute('content') : '',
+  ].filter(Boolean);
+
+  const parsed = spans.map(span => ({
+    span,
+    params: new URLSearchParams(span.getAttribute('title')),
+  }));
+  const named = parsed.find(entry => coinsNamesPage(entry.params, pageAddresses));
+  const lone =
+    parsed.length === 1 && !parsed[0].span.closest(COINS_REFERENCE_CONTAINERS) ? parsed[0] : null;
+  const chosen = named || lone;
+  if (!chosen) {
     return null;
   }
 
   const coins = {};
-  const params = new URLSearchParams(title);
+  const params = chosen.params;
 
   // Map COinS fields to our format
   coins.title = params.get('rft.title') || params.get('rft.atitle');

@@ -504,6 +504,11 @@ p {
   color: var(--color-text-muted);
 }
 
+.status-badge.warning {
+  background: var(--color-surface-2);
+  color: var(--color-warning);
+}
+
 /* Model download progress */
 .download-progress {
   margin-top: var(--space-md);

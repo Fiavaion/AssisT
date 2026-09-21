@@ -119,11 +119,7 @@ export async function saveCitationFromCurrentPage(selectedText = '', options = {
     // Duplicate check — NON-blocking: inform and offer to edit, never throw.
     const existingCitations = await CitationStorage.getByURL(citationData.url);
     if (existingCitations.length > 0) {
-      showInfoTray({
-        message: 'Already saved for this page',
-        actionLabel: 'Edit',
-        onAction: () => openEditFor(existingCitations[0]),
-      });
+      offerAlreadySavedTray(existingCitations[0], citationData.quote);
       return existingCitations[0];
     }
 
@@ -149,6 +145,60 @@ export async function saveCitationFromCurrentPage(selectedText = '', options = {
     console.error('[Citation] Save failed:', error);
     showErrorToast(`Failed to save citation: ${error.message}`, 4000);
     throw error;
+  }
+}
+
+/**
+ * The tray for a page that is already in the library.
+ *
+ * With words highlighted, the one action ADDS them to the source that is already saved — pressing
+ * Alt+C with a second quote selected used to say "Already saved for this page" and drop the
+ * selection, which left no way to keep a second quote but retyping it. With nothing highlighted
+ * the action is still Edit.
+ *
+ * Never saves a second source for the same page: the existing record is updated in place.
+ * @param {Object} existing - the citation already stored for this URL
+ * @param {string} [quote] - the words the student had highlighted, if any
+ */
+function offerAlreadySavedTray(existing, quote) {
+  const words = (quote || '').trim();
+  if (!words) {
+    showInfoTray({
+      message: 'Already saved for this page',
+      actionLabel: 'Edit',
+      onAction: () => openEditFor(existing),
+    });
+    return;
+  }
+  showInfoTray({
+    message: 'Already saved for this page',
+    actionLabel: 'Add quote',
+    actionAriaLabel: 'Add the highlighted words to the source already saved',
+    onAction: () => addQuoteToSaved(existing, words),
+  });
+}
+
+/**
+ * Add highlighted words to a saved source as the source's exact words.
+ *
+ * The student's existing quote is kept — a second quote is appended to it, never written over —
+ * and words already held are recognised rather than stored twice.
+ * @param {Object} existing - the stored citation
+ * @param {string} words - the highlighted text, already trimmed
+ */
+async function addQuoteToSaved(existing, words) {
+  const current = (existing.quote || '').trim();
+  if (current.includes(words)) {
+    showInfoTray({ message: 'Those words are already saved with this source' });
+    return;
+  }
+  const quote = current ? `${current}\n\n${words}` : words;
+  try {
+    await CitationStorage.update(existing.id, { quote });
+    showInfoTray({ message: 'Quote added to the source you already saved' });
+  } catch (err) {
+    console.error('[Citation] Adding the quote failed:', err);
+    showErrorToast(`Could not add the quote: ${err.message}`, 3500);
   }
 }
 

@@ -12,7 +12,8 @@
  *
  * Public API:
  *   createWizardStep({ id, legend, help, fields, draft, onChange })
- *     -> { id, el, getControl(key), validate(), refresh(draft), destroy() }
+ *     -> { id, el, getControl(key), hasField(key), showError(key, message), clearErrors(),
+ *          focusField(key), validate(), refresh(draft), destroy() }
  *
  * A field descriptor:
  *   { key, label, type?: 'text'|'textarea'|'select'|'select-other'|'authors'|'names'|'tags',
@@ -304,6 +305,57 @@ export function createWizardStep(options = {}) {
   }
 
   /**
+   * Whether this step holds the field with this key.
+   * @param {string} key
+   * @returns {boolean}
+   */
+  function hasField(key) {
+    return entries.some(e => e.field.key === key);
+  }
+
+  /**
+   * Put a plain sentence beside one field and mark the control invalid — the same treatment
+   * validate() gives a missing required field, so a problem raised at save time reads and
+   * announces exactly like one raised on Next.
+   * @param {string} key
+   * @param {string} message
+   * @returns {boolean} false when this step has no such field
+   */
+  function showError(key, message) {
+    const entry = entries.find(e => e.field.key === key);
+    if (!entry) {
+      return false;
+    }
+    entry.errEl.textContent = message;
+    entry.errEl.hidden = false;
+    entry.control.setAttribute('aria-invalid', 'true');
+    return true;
+  }
+
+  /** Clear every inline error on this step (nothing is invalid until it is checked again). */
+  function clearErrors() {
+    for (const { control, errEl } of entries) {
+      errEl.hidden = true;
+      errEl.textContent = '';
+      control.removeAttribute('aria-invalid');
+    }
+  }
+
+  /**
+   * Move focus to one field's control, so the student lands on the box that fixes the problem.
+   * @param {string} key
+   * @returns {boolean} false when this step has no such field
+   */
+  function focusField(key) {
+    const control = getControl(key);
+    if (!control) {
+      return false;
+    }
+    control.focus();
+    return true;
+  }
+
+  /**
    * Validate required fields. Shows inline errors and focuses the first invalid control.
    * @returns {{ valid: boolean, firstInvalidKey: string|null }}
    */
@@ -398,7 +450,18 @@ export function createWizardStep(options = {}) {
   // wording and visibility settled for the source type it describes.
   refresh(draft);
 
-  return { id, el, getControl, validate, refresh, destroy };
+  return {
+    id,
+    el,
+    getControl,
+    hasField,
+    showError,
+    clearErrors,
+    focusField,
+    validate,
+    refresh,
+    destroy,
+  };
 }
 
 export default { createWizardStep };

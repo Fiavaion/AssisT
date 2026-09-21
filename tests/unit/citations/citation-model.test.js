@@ -4,11 +4,13 @@
 
 import {
   CitationType,
+  CITATION_FIELD_KEYS,
   createCitation,
   validateCitation,
   formatAuthorHarvard,
   extractYear,
 } from '../../../src/features/citations/citation-model.js';
+import { assessCitation } from '../../../src/features/citations/reassurance-engine.js';
 
 describe('Citation Model', () => {
   describe('createCitation', () => {
@@ -46,6 +48,60 @@ describe('Citation Model', () => {
 
       expect(citation1.id).not.toBe(citation2.id);
     });
+
+    // The capture flow's whole point: the exact words a student highlighted, where they live, and
+    // why they kept them. A hand-written field list in here dropped all three on the way in.
+    test('keeps the quote, the locator and the note a capture supplied', () => {
+      const citation = createCitation({
+        title: 'Thinking, Fast and Slow',
+        quote: 'The confidence people have in their beliefs is not a measure of quality.',
+        locator: '402',
+        notes: 'Backs up my point about overconfidence.',
+      });
+
+      expect(citation.quote).toBe(
+        'The confidence people have in their beliefs is not a measure of quality.'
+      );
+      expect(citation.locator).toBe('402');
+      expect(citation.notes).toBe('Backs up my point about overconfidence.');
+    });
+
+    test('carries every field of the schema, so nothing can be silently dropped', () => {
+      const citation = createCitation({ title: 'T' });
+      CITATION_FIELD_KEYS.forEach(key => {
+        expect(citation[key]).toBeDefined();
+      });
+    });
+
+    test('fills every schema field from the data it is given', () => {
+      // One non-empty value per field, so a field missing from the copy shows up as a failure here
+      // rather than as a lost detail in a student's library.
+      const given = {
+        type: 'book',
+        url: 'https://example.com/x',
+        title: 'A Book',
+        authors: ['Okonkwo, A.'],
+        publicationDate: '2019',
+        accessDate: '2026-01-02',
+        publisher: 'Pub House',
+        siteName: 'Example',
+        doi: '10.1234/x',
+        isbn: '978-0-14-103805-8',
+        issn: '1234-5678',
+        quote: 'Exact words.',
+        locator: 'p. 12',
+        notes: 'My reason.',
+        extra: { edition: '2nd' },
+        tags: ['memory'],
+        projectId: '3',
+      };
+
+      const citation = createCitation(given);
+
+      CITATION_FIELD_KEYS.forEach(key => {
+        expect(citation[key]).toEqual(given[key]);
+      });
+    });
   });
 
   describe('validateCitation', () => {
@@ -54,6 +110,7 @@ describe('Citation Model', () => {
         title: 'Test Title',
         authors: ['Smith, J.'],
         url: 'https://example.com',
+        publicationDate: '2019',
         accessDate: '2025-11-24',
       });
 
@@ -73,20 +130,29 @@ describe('Citation Model', () => {
       const result = validateCitation(citation);
 
       expect(result.valid).toBe(false);
-      expect(result.errors).toContain('Title is required');
+      expect(result.problems).toEqual([
+        { field: 'title', message: expect.stringContaining('title') },
+      ]);
     });
 
-    test('should reject a citation with no locator at all (no URL, DOI or ISBN)', () => {
-      const citation = createCitation({
-        title: 'Test',
-        authors: ['Smith, J.'],
+    test('a whitespace-only title is no title', () => {
+      expect(validateCitation(createCitation({ title: '   ' })).valid).toBe(false);
+    });
+
+    // The blocker this rule was relaxed for: five of the ten source types vanished on save when a
+    // student filled the wizard in the way the wizard invites. A printed book with a title and
+    // nothing else is a source a student genuinely has, and refusing to store it lost it outright.
+    test('stores a printed book with nothing but a title', () => {
+      const citation = createCitation({ title: 'On Growth and Form', type: 'book' });
+
+      expect(validateCitation(citation).valid).toBe(true);
+    });
+
+    test('stores a thesis, chapter or other source with no link and no author', () => {
+      ['thesis', 'chapter', 'other', 'pdf'].forEach(type => {
+        const citation = createCitation({ title: 'A source', type });
+        expect(validateCitation(citation).valid).toBe(true);
       });
-      citation.url = '';
-
-      const result = validateCitation(citation);
-
-      expect(result.valid).toBe(false);
-      expect(result.errors).toContain('A URL, DOI, or ISBN is required');
     });
 
     test('accepts a DOI-bearing article with no URL (Zotero-style import)', () => {
@@ -109,16 +175,43 @@ describe('Citation Model', () => {
       expect(validateCitation(citation).valid).toBe(true);
     });
 
-    test('should reject citation without authors', () => {
-      const citation = createCitation({
-        title: 'Test',
-        url: 'https://example.com',
-      });
+    test('a missing author, link or year is not a refusal', () => {
+      expect(
+        validateCitation(createCitation({ title: 'Test', url: 'https://example.com' })).valid
+      ).toBe(true);
+      expect(
+        validateCitation(createCitation({ title: 'Test', authors: ['Smith, J.'] })).valid
+      ).toBe(true);
+    });
 
-      const result = validateCitation(citation);
+    test('never throws on a malformed record', () => {
+      expect(() => validateCitation({})).not.toThrow();
+      expect(() => validateCitation(null)).not.toThrow();
+      expect(validateCitation({ title: 'T', authors: undefined }).valid).toBe(true);
+    });
 
-      expect(result.valid).toBe(false);
-      expect(result.errors).toContain('At least one author is required (use "Anon." if unknown)');
+    // Relaxing the rule must not lose the advice. The missing author, year and link are demoted
+    // from refusals to the "worth a check" verdict that reassurance-engine.js already owns and the
+    // wizard's CHECK step already shows — so they are checked THERE, not restated here.
+    test('a missing author and link are still said, by the reassurance engine', () => {
+      const { level, reasons } = assessCitation(
+        createCitation({ title: 'A Borrowed Book', type: 'book' })
+      );
+
+      expect(level).toBe('amber');
+      expect(reasons.map(r => r.field).sort()).toEqual(['author', 'link']);
+    });
+
+    // The year is the exception, and not because of this change: assessCitation reads a year out of
+    // the access date when there is no publication date, while every formatter deliberately does
+    // not — so the preview prints "no date" and nothing warns about it. Recorded here so the gap is
+    // visible; the fix belongs in reassurance-engine.js, which owns that advice.
+    test('a missing publication year is only flagged when there is no access date either', () => {
+      const withAccessDate = assessCitation(createCitation({ title: 'A Borrowed Book' }));
+      expect(withAccessDate.reasons.map(r => r.field)).not.toContain('year');
+
+      const undated = assessCitation({ ...createCitation({ title: 'A Book' }), accessDate: '' });
+      expect(undated.reasons.map(r => r.field)).toContain('year');
     });
   });
 

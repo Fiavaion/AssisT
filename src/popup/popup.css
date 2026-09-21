@@ -52,6 +52,55 @@ body {
   min-height: 400px;
 }
 
+/*
+ * The popup could not reach its settings.
+ *
+ * At the top, above everything, because the popup underneath it looks completely ordinary and the
+ * student has no other way of knowing why none of it answers. The colours are the ones the rest of
+ * the popup uses for an error, and the text is dark on a pale ground rather than the reverse, so
+ * it clears 4.5:1 at this size (SC 1.4.3).
+ */
+.settings-failure {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm, 8px);
+  padding: 10px 12px;
+  background: #fdecea;
+  border-bottom: 2px solid #b3261e;
+  color: #5f1512;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.settings-failure__text {
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+.settings-failure__retry {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 6px 14px;
+  border: 1px solid #b3261e;
+  border-radius: 6px;
+  background: #b3261e;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.settings-failure__retry:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+body.dark-mode .settings-failure {
+  background: #3a1513;
+  border-bottom-color: #f2b8b5;
+  color: #f9dedc;
+}
+
 /* Header */
 .popup-header {
   background: #223b56;
@@ -2040,6 +2089,18 @@ body {
 
 .accordion-content[data-expanded='true'] {
   max-height: 2000px;
+}
+
+/*
+ * A section that has finished shutting is shut to everything, not only to the eye.
+ *
+ * `inert` on the element does the work in a current browser — no tab stops inside it and nothing
+ * left in the accessibility tree — and this says the same thing to one that has not caught up.
+ * Added by setAccordionState() only once the collapse has run, so the content does not blink out
+ * of sight part-way through the animation.
+ */
+.accordion-content--shut {
+  visibility: hidden;
 }
 
 /* Accordion content padding */

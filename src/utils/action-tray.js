@@ -20,10 +20,52 @@
 
 import { Z } from './z-index.js';
 import { attachAccessibleHandler } from './event-handlers.js';
+import { DEFAULT_SHORTCUTS, loadShortcuts, matchesShortcut } from './keyboard-shortcuts.js';
 
 const STYLE_ID = 'assist-action-tray-styles';
+
+/** Registry key for "move focus into the tray" (see DEFAULT_SHORTCUTS). */
+const TRAY_FOCUS_FEATURE = 'action_tray_focus';
+
+/**
+ * SC 2.2.1: a tray whose action the student may need (Undo above all) gets at least this long.
+ * The tray used to live 8 s while sitting 10-24 Tab presses from the top of the page, which meant
+ * a keyboard-only student had no Undo at all.
+ */
+const MIN_ACTION_DURATION = 20000;
+
 let activeTray = null;
 let activeTimer = null;
+/** Where focus was when the shortcut was pressed, so the same key can hand it straight back. */
+let returnFocusTo = null;
+/** The student's binding for the tray shortcut; the registry default until storage answers. */
+let trayShortcut = DEFAULT_SHORTCUTS[TRAY_FOCUS_FEATURE];
+let shortcutRead = false;
+
+/**
+ * Read the student's own binding for the tray shortcut, once per realm. Deliberately NOT awaited:
+ * a tray must appear the instant a citation is saved, so the first tray of a session may name the
+ * default binding and every tray after it names theirs. Silent on any failure — a realm without
+ * chrome.storage (a plain page in a test) simply keeps the default.
+ */
+function refreshTrayShortcut() {
+  if (shortcutRead) {
+    return;
+  }
+  shortcutRead = true;
+  try {
+    Promise.resolve(loadShortcuts())
+      .then(map => {
+        const binding = map && map[TRAY_FOCUS_FEATURE];
+        if (binding) {
+          trayShortcut = binding;
+        }
+      })
+      .catch(() => {});
+  } catch {
+    /* no storage in this realm — the registry default stands */
+  }
+}
 
 /**
  * Inject the tray stylesheet once.
@@ -86,6 +128,11 @@ function injectStyles() {
       white-space: normal;
       overflow-wrap: anywhere;
     }
+    .assist-action-tray-hint {
+      font-size: 12px;
+      margin-top: 2px;
+      color: #cbd5e1;
+    }
     .assist-action-tray-actions {
       display: flex;
       gap: 6px;
@@ -127,6 +174,90 @@ function injectStyles() {
 }
 
 /**
+ * The control the tray shortcut should land on: Undo if the tray offers it (the action a student
+ * is racing the timer for), otherwise the first action, otherwise the tray itself.
+ * @param {HTMLElement} tray
+ * @returns {HTMLElement}
+ */
+function trayFocusTarget(tray) {
+  const buttons = Array.from(tray.querySelectorAll('.assist-action-tray-btn'));
+  return buttons.find(b => b.dataset.trayAction === 'undo') || buttons[0] || tray;
+}
+
+/**
+ * Hand focus back to whatever held it before the tray took it. Returns false when that element
+ * has gone (a re-rendered list, a closed dialog), so the caller can place focus somewhere real
+ * instead of letting it fall to BODY.
+ * @returns {boolean}
+ */
+function restoreFocus() {
+  const target = returnFocusTo;
+  returnFocusTo = null;
+  if (target && target.isConnected && typeof target.focus === 'function') {
+    target.focus();
+    return document.activeElement === target;
+  }
+  return false;
+}
+
+/**
+ * Last resort when the element focus came from has gone: put focus on the page's main landmark
+ * rather than leave it on BODY, where the next Tab starts again from the top of the document.
+ */
+function focusMainLandmark() {
+  const main = document.querySelector('main, [role="main"]');
+  if (!main) {
+    return;
+  }
+  if (!main.hasAttribute('tabindex')) {
+    main.setAttribute('tabindex', '-1');
+  }
+  main.focus();
+}
+
+/** Move focus out of a tray that is about to be removed, so it never lands on BODY. */
+function releaseFocus(tray) {
+  if (!tray.contains(document.activeElement)) {
+    returnFocusTo = null;
+    return;
+  }
+  if (!restoreFocus()) {
+    focusMainLandmark();
+  }
+}
+
+/**
+ * The tray's own keydown handler, bound on the document so the shortcut works wherever the
+ * student is:
+ *  - the shortcut from outside the tray moves focus in (and remembers where it came from)
+ *  - the shortcut from inside, or Escape, hands focus back and starts the full timer over
+ * @param {KeyboardEvent} e
+ */
+function onTrayKeydown(e) {
+  if (!activeTray) {
+    return;
+  }
+  const inside = activeTray.contains(document.activeElement);
+  const isTrayKey = matchesShortcut(e, trayShortcut);
+  if (!isTrayKey && !(inside && e.key === 'Escape')) {
+    return;
+  }
+  e.preventDefault();
+  e.stopPropagation();
+  if (inside) {
+    if (!restoreFocus()) {
+      focusMainLandmark();
+    }
+    if (typeof activeTray.assistRestartTimer === 'function') {
+      activeTray.assistRestartTimer();
+    }
+    return;
+  }
+  returnFocusTo = document.activeElement;
+  trayFocusTarget(activeTray).focus();
+}
+
+/**
  * Remove the current tray (if any) and clear its timer.
  */
 function clearActive() {
@@ -134,20 +265,26 @@ function clearActive() {
     clearTimeout(activeTimer);
     activeTimer = null;
   }
+  document.removeEventListener('keydown', onTrayKeydown);
   if (activeTray) {
     const tray = activeTray;
     activeTray = null;
+    releaseFocus(tray);
     tray.classList.remove('show');
     setTimeout(() => tray.remove(), 250);
   }
+  returnFocusTo = null;
 }
 
-function makeButton(label, ariaLabel, handler) {
+function makeButton(label, ariaLabel, handler, action) {
   const btn = document.createElement('button');
   btn.className = 'assist-action-tray-btn';
   btn.type = 'button';
   btn.textContent = label;
   btn.setAttribute('aria-label', ariaLabel);
+  if (action) {
+    btn.dataset.trayAction = action;
+  }
   attachAccessibleHandler(btn, `Action Tray ${label}`, handler);
   return btn;
 }
@@ -162,6 +299,9 @@ function buildShell(icon) {
   tray.className = 'assist-action-tray';
   tray.setAttribute('role', 'status');
   tray.setAttribute('aria-live', 'polite');
+  // Focusable by script only: the shortcut can land here when a tray carries no action, and the
+  // tray never joins the tab order, so it still never takes focus from what the student is doing.
+  tray.setAttribute('tabindex', '-1');
 
   const iconEl = document.createElement('span');
   iconEl.className = 'assist-action-tray-icon';
@@ -185,17 +325,36 @@ const LEVEL_ICON = { green: '✓', amber: '!', red: '✕' };
 const LEVEL_COLOR = { green: '#4ade80', amber: '#fbbf24', red: '#f87171' };
 
 function mount(tray, duration) {
+  refreshTrayShortcut();
+  const hasAction = tray.querySelector('.assist-action-tray-btn') !== null;
+  // SC 2.1.1: the tray sits at the end of <body>, so Tab reaches it last if at all. Its own
+  // announcement therefore carries the one keystroke that reaches it, inside the live region so a
+  // screen reader hears it with the "Saved" message instead of having to hunt for the tray.
+  // A student who has cleared the binding in Settings gets no hint promising a key that does
+  // nothing; the tray is still reachable by Tab, and its actions still answer Enter and Space.
+  if (hasAction && trayShortcut) {
+    const hint = document.createElement('div');
+    hint.className = 'assist-action-tray-hint';
+    hint.textContent = `Press ${trayShortcut} to reach ${trayFocusTarget(tray).textContent}`;
+    tray.querySelector('.assist-action-tray-text').appendChild(hint);
+  }
+  // A tray carrying an action is a time limit on that action, so it gets the longer life.
+  const life = hasAction && duration > 0 ? Math.max(duration, MIN_ACTION_DURATION) : duration;
+
   document.body.appendChild(tray);
   requestAnimationFrame(() => tray.classList.add('show'));
   activeTray = tray;
-  if (duration > 0) {
+  document.addEventListener('keydown', onTrayKeydown);
+  if (life > 0) {
     // SC 2.2.1: the tray's Undo/Fix actions are time-limited, so the timer PAUSES while the
     // pointer is over the tray or keyboard focus is inside it, and restarts (full duration) on
     // leave — a keyboard or switch user can take as long as they need.
     const start = () => {
       clearTimeout(activeTimer);
-      activeTimer = setTimeout(() => clearActive(), duration);
+      activeTimer = setTimeout(() => clearActive(), life);
     };
+    // Escape (or the shortcut again) hands focus back and starts the student's time over.
+    tray.assistRestartTimer = start;
     const pause = () => clearTimeout(activeTimer);
     tray.addEventListener('mouseenter', pause);
     tray.addEventListener('focusin', pause);
@@ -267,10 +426,15 @@ export function showSaveTray(opts = {}) {
   }
   if (typeof onUndo === 'function') {
     actions.appendChild(
-      makeButton('Undo', `Undo saving this ${itemNoun}`, () => {
-        clearActive();
-        onUndo();
-      })
+      makeButton(
+        'Undo',
+        `Undo saving this ${itemNoun}`,
+        () => {
+          clearActive();
+          onUndo();
+        },
+        'undo'
+      )
     );
   }
 
@@ -282,12 +446,21 @@ export function showSaveTray(opts = {}) {
  * @param {Object} opts
  * @param {string} opts.message
  * @param {string} [opts.actionLabel]
+ * @param {string} [opts.actionAriaLabel] - accessible name when the label alone is too terse
+ *   out of context ("Add quote" -> "Add the highlighted words to the source already saved")
  * @param {Function} [opts.onAction]
  * @param {'info'|'error'} [opts.variant='info']
  * @param {number} [opts.duration=5000]
  */
 export function showInfoTray(opts = {}) {
-  const { message = '', actionLabel, onAction, variant = 'info', duration = 5000 } = opts;
+  const {
+    message = '',
+    actionLabel,
+    actionAriaLabel,
+    onAction,
+    variant = 'info',
+    duration = 5000,
+  } = opts;
   clearActive();
   const { tray, textWrap, actions } = buildShell(variant === 'error' ? '✕' : 'ℹ');
 
@@ -298,7 +471,7 @@ export function showInfoTray(opts = {}) {
 
   if (actionLabel && typeof onAction === 'function') {
     actions.appendChild(
-      makeButton(actionLabel, actionLabel, () => {
+      makeButton(actionLabel, actionAriaLabel || actionLabel, () => {
         clearActive();
         onAction();
       })

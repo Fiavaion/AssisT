@@ -49,6 +49,9 @@ export const DEFAULT_SHORTCUTS = {
   // Study Tools
   open_mind_map: 'Alt+Shift+M',
 
+  // Confirmation tray (Saved … Undo)
+  action_tray_focus: 'Alt+Shift+U',
+
   // Display Modes
   focus_mode_toggle: 'Alt+F',
   reading_guide_toggle: 'Alt+G',
@@ -82,6 +85,9 @@ export const SHORTCUT_LABELS = {
 
   // Study Tools
   open_mind_map: 'Open Mind Maps',
+
+  // Confirmation tray (Saved … Undo)
+  action_tray_focus: 'Saved tray: Move focus to Undo',
 
   // Display Modes
   focus_mode_toggle: 'Focus Mode: Toggle',

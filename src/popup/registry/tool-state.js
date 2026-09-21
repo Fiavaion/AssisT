@@ -98,8 +98,13 @@ export function isToolAvailable(tool, sources = {}) {
 /**
  * Every tool, with its state resolved.
  *
+ * `value` is the stored state itself, not merely whether it is on. Most tools are a boolean and
+ * the two say the same thing; AI Assist's state is a mode string, and a view that can only ask
+ * "on or off?" has to draw it as a switch that has nothing to switch. It is undefined for an
+ * action-only tool, which has no state to read.
+ *
  * @param {{settings?:Object, local?:Object, visibility?:Object, tools?:Object[]}} [options]
- * @returns {Array<{tool:Object, on:boolean, visible:boolean, available:boolean}>}
+ * @returns {Array<{tool:Object, on:boolean, visible:boolean, available:boolean, value:*}>}
  */
 export function readToolStates({ settings, local, visibility, tools } = {}) {
   const list = Array.isArray(tools) ? tools : TOOLS;
@@ -109,6 +114,7 @@ export function readToolStates({ settings, local, visibility, tools } = {}) {
     on: isToolOn(tool, sources),
     visible: isToolVisible(tool, visibility),
     available: isToolAvailable(tool, sources),
+    value: tool.state ? resolveValue(tool.state, sources) : undefined,
   }));
 }
 

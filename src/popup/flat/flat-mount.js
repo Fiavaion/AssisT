@@ -150,6 +150,31 @@ export function proxyAction(find, action) {
 }
 
 /**
+ * Open the place a tool's state is actually chosen, for a tool that has no switch.
+ *
+ * AI Assist's mode is picked in two places, and which one is right depends on how far the student
+ * has got: "Set up AI →" runs the wizard and is on screen only while the wizard has never been
+ * run, and "Advanced settings →" opens the mode chooser for everyone else. The popup already
+ * decides between them — it shows and hides the CTA itself — so this presses the first of the
+ * tool's declared actions that the popup is currently showing rather than keeping a second copy
+ * of that rule.
+ *
+ * @param {(selector:string) => Element|null} find
+ * @param {Object} tool
+ * @returns {boolean} whether something was pressed
+ */
+export function proxyOpen(find, tool) {
+  for (const action of (tool && tool.actions) || []) {
+    const element = find(`[id="${action.id}"]`);
+    if (element && element.style.display !== 'none') {
+      press(element);
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Mount Flat over the accordion popup.
  *
  * @param {Object} options
@@ -224,6 +249,9 @@ export function mountFlat({ container, find, getSettings, getAiMode, optionsFor,
       return element.value;
     },
     optionsFor,
+    onOpenTool: tool => {
+      proxyOpen(find, tool);
+    },
     onToggleTool: (tool, on) => {
       if (tool.toggleId) {
         proxySwitch(find, tool.toggleId, on);

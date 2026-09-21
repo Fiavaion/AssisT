@@ -64,7 +64,7 @@ document.addEventListener('DOMContentLoaded', init);
 function init() {
   cacheElements();
   bindEvents();
-  showScreen('welcome');
+  showScreen('welcome', { focus: false });
   updateProgress();
 }
 
@@ -213,7 +213,21 @@ function bindEvents() {
   document.addEventListener('keydown', handleKeyboard);
 }
 
-function showScreen(screenName) {
+/**
+ * Swap in a screen and take the student with it.
+ *
+ * The focus half matters as much as the visual half. "Retake quiz" used to drop focus on BODY and
+ * leave the page scrolled to where the results had been, because a heading is not focusable
+ * without `tabindex="-1"` and the `focus()` call here quietly did nothing. The tabindex is set
+ * where the focus is taken, so a screen added later cannot forget it.
+ *
+ * @param {string} screenName
+ * @param {{focus?: boolean}} [options] - focus the new screen's heading. Off for the first paint,
+ *   so loading the page does not skip a keyboard user past the top of it.
+ */
+function showScreen(screenName, options = {}) {
+  const { focus = true } = options;
+
   Object.entries(elements.screens).forEach(([name, element]) => {
     if (element) {
       element.classList.toggle('active', name === screenName);
@@ -222,11 +236,20 @@ function showScreen(screenName) {
   state.currentScreen = screenName;
 
   const activeScreen = elements.screens[screenName];
-  if (activeScreen) {
-    const heading = activeScreen.querySelector('h1, h2');
-    if (heading) {
-      heading.focus();
-    }
+  if (!activeScreen || !focus) {
+    return;
+  }
+
+  const heading = activeScreen.querySelector('h1, h2');
+  if (!heading) {
+    return;
+  }
+  if (!heading.hasAttribute('tabindex')) {
+    heading.setAttribute('tabindex', '-1');
+  }
+  heading.focus();
+  if (typeof activeScreen.scrollIntoView === 'function') {
+    activeScreen.scrollIntoView({ block: 'start' });
   }
 }
 
@@ -274,8 +297,10 @@ function startQuiz() {
   console.log(
     `[Discovery] Starting ${state.quizMode} quiz with ${state.activeQuestions.length} questions`
   );
-  showScreen('questions');
+  // The question goes in before the screen is shown, because showing it moves focus to that
+  // heading and an empty heading announces nothing.
   renderQuestion();
+  showScreen('questions');
   updateProgress();
 }
 

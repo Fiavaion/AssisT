@@ -843,6 +843,25 @@ export function ensureLiveRegion() {
  */
 const popupKeyListeners = new WeakMap();
 
+/**
+ * How long an accordion section takes to shut, in milliseconds.
+ *
+ * It matches the `max-height` transition on `.accordion-content` in popup.css, because that is
+ * what it waits for: the content is only made `inert` once it has finished shrinking, so nothing
+ * disappears from under a student mid-animation. A student who has asked the system for less
+ * movement has no animation to wait for and the wait is skipped entirely.
+ */
+const ACCORDION_COLLAPSE_MS = 300;
+
+/**
+ * How long the popup waits before trying the settings fetch again, in milliseconds.
+ *
+ * A popup opened while the service worker is asleep or restarting gets no answer at all, and the
+ * worker is usually up a moment later. One quiet retry turns the commonest cause of a dead popup
+ * into a pause; a second would only make the banner's own Retry button dishonest.
+ */
+const SETTINGS_RETRY_MS = 1200;
+
 export class PopupController {
   constructor() {
     this.settings = null;
@@ -850,6 +869,13 @@ export class PopupController {
     this.isInitialized = false;
     this.citationPanel = null;
     this.citationPanelExpanded = false;
+    // One pending "now make it inert" per section, so re-opening a section mid-collapse cancels
+    // the shutting rather than racing it.
+    this.accordionCloseTimers = new Map();
+    // The one automatic retry of the settings fetch, and what it disabled while it waited.
+    this.settingsRetryTimer = null;
+    this.settingsRetryUsed = false;
+    this.controlsDisabledByFailure = null;
     this.organizeMode = new OrganizeMode(this);
   }
 
@@ -988,62 +1014,85 @@ export class PopupController {
 
       // Load settings
       console.log('[Popup] Step 2: Loading settings...');
-      await this.loadSettings();
+      if (!(await this.loadSettings())) {
+        // Without settings there is nothing to fill the popup with, and every handler below would
+        // read them. Say so on screen and stop here rather than building a popup that looks alive
+        // and answers nothing.
+        this.enterSettingsFailure();
+        return;
+      }
       console.log('[Popup] Step 2: ✓ Settings loaded');
 
-      // Setup UI
-      console.log('[Popup] Step 3: Setting up event listeners...');
-      this.setupEventListeners();
-      console.log('[Popup] Step 3: ✓ Event listeners setup complete');
-
-      console.log('[Popup] Step 4: Setting up accordions...');
-      this.setupAccordions();
-      console.log('[Popup] Step 4: ✓ Accordions setup complete');
-
-      console.log('[Popup] Step 5: Updating UI...');
-      this.updateUI();
-      console.log('[Popup] Step 5: ✓ UI update complete');
-
-      this.injectShortcutBadges();
-
-      console.log('[Popup] Step 6: Loading voices...');
-      this.loadVoices();
-      console.log('[Popup] Step 6: ✓ Voices loaded');
-
-      // Apply saved layout (section order, visibility, custom titles)
-      console.log('[Popup] Step 7: Applying saved layout...');
-      this.organizeMode.applyLayout();
-      console.log('[Popup] Step 7: ✓ Layout applied');
-
-      // Setup organize mode event listeners
-      console.log('[Popup] Step 8: Setting up organize mode listeners...');
-      this.setupOrganizeModeListeners();
-      console.log('[Popup] Step 8: ✓ Organize mode listeners setup');
-
-      // The Console and the hide-unused filter are both wired back in step 3, before updateUI()
-      // fills the switches and before the saved layout decides which sections are visible.
-      // Programmatic `checked = …` does not fire `change`, so nothing would have told them —
-      // re-run both once the real state is on screen.
-      this.refreshConsole();
-      if (this.refreshHideUnused) {
-        this.refreshHideUnused();
-      }
-
-      // A student who pressed Open Settings on an AI panel asked for a particular screen, and the
-      // worker could only leave a note saying which — this is where that note is honoured.
-      await this.honourPendingOpenRequest();
-
-      this.isInitialized = true;
-      this.updateStatus('Ready');
-      console.log('[Popup] ✓✓✓ INITIALIZATION COMPLETE ✓✓✓');
-
-      // Setup permission banner AFTER initialization (non-blocking)
-      setTimeout(() => this.setupPermissionBanner(), 100);
+      await this.buildPopup();
     } catch (error) {
       console.error('[Popup] ❌ INITIALIZATION FAILED:', error);
       console.error('[Popup] Error stack:', error.stack);
       this.updateStatus(`Initialization failed: ${error.message}`, 'error');
+      // A failure with settings in hand is a bug somewhere further down, and saying "could not
+      // load its settings" about it would send the student to a Retry that cannot help. The
+      // banner is only for the case it describes.
+      if (!this.settings) {
+        this.enterSettingsFailure();
+      }
     }
+  }
+
+  /**
+   * Everything the popup does once it has its settings. Split out of `initialize` so the one
+   * quiet retry after a failed settings fetch can pick up exactly where that left off, rather
+   * than running the tab query and the live region a second time.
+   *
+   * @returns {Promise<void>}
+   */
+  async buildPopup() {
+    // Setup UI
+    console.log('[Popup] Step 3: Setting up event listeners...');
+    this.setupEventListeners();
+    console.log('[Popup] Step 3: ✓ Event listeners setup complete');
+
+    console.log('[Popup] Step 4: Setting up accordions...');
+    this.setupAccordions();
+    console.log('[Popup] Step 4: ✓ Accordions setup complete');
+
+    console.log('[Popup] Step 5: Updating UI...');
+    this.updateUI();
+    console.log('[Popup] Step 5: ✓ UI update complete');
+
+    this.injectShortcutBadges();
+
+    console.log('[Popup] Step 6: Loading voices...');
+    this.loadVoices();
+    console.log('[Popup] Step 6: ✓ Voices loaded');
+
+    // Apply saved layout (section order, visibility, custom titles)
+    console.log('[Popup] Step 7: Applying saved layout...');
+    this.organizeMode.applyLayout();
+    console.log('[Popup] Step 7: ✓ Layout applied');
+
+    // Setup organize mode event listeners
+    console.log('[Popup] Step 8: Setting up organize mode listeners...');
+    this.setupOrganizeModeListeners();
+    console.log('[Popup] Step 8: ✓ Organize mode listeners setup');
+
+    // The Console and the hide-unused filter are both wired back in step 3, before updateUI()
+    // fills the switches and before the saved layout decides which sections are visible.
+    // Programmatic `checked = …` does not fire `change`, so nothing would have told them —
+    // re-run both once the real state is on screen.
+    this.refreshConsole();
+    if (this.refreshHideUnused) {
+      this.refreshHideUnused();
+    }
+
+    // A student who pressed Open Settings on an AI panel asked for a particular screen, and the
+    // worker could only leave a note saying which — this is where that note is honoured.
+    await this.honourPendingOpenRequest();
+
+    this.isInitialized = true;
+    this.updateStatus('Ready');
+    console.log('[Popup] ✓✓✓ INITIALIZATION COMPLETE ✓✓✓');
+
+    // Setup permission banner AFTER initialization (non-blocking)
+    setTimeout(() => this.setupPermissionBanner(), 100);
   }
 
   /**
@@ -1069,8 +1118,7 @@ export class PopupController {
       return;
     }
 
-    this.showAdvancedOptions();
-    this.openModalTab('ai');
+    this.showAdvancedOptions('ai');
   }
 
   /**
@@ -1086,9 +1134,17 @@ export class PopupController {
       return;
     }
 
-    modal.querySelectorAll('.modal-tab').forEach(other => other.classList.remove('active'));
+    modal.querySelectorAll('.modal-tab').forEach(other => {
+      other.classList.remove('active');
+      other.setAttribute('aria-selected', 'false');
+      // Roving tabindex: the strip is one stop in the tab order, and the arrow keys move within
+      // it. Four separate stops made the student Tab past three panels to reach the fourth.
+      other.setAttribute('tabindex', '-1');
+    });
     modal.querySelectorAll('.tab-content').forEach(other => other.classList.remove('active'));
     tab.classList.add('active');
+    tab.setAttribute('aria-selected', 'true');
+    tab.removeAttribute('tabindex');
     content.classList.add('active');
     // The tab is where the student's attention has just been sent, so send the keyboard there too.
     tab.focus();
@@ -1346,6 +1402,17 @@ export class PopupController {
     }
   }
 
+  /**
+   * Fetch the student's settings from the service worker.
+   *
+   * Returns whether it worked rather than throwing. A worker that is asleep, restarting or being
+   * updated rejects the message, and the popup that used to come back from that looked completely
+   * normal and did nothing at all: `this.settings` stayed null, `applyVisibilitySettings` threw
+   * reading `ui_visibility`, and the only trace was one line in the status bar at the bottom.
+   * The caller now has an answer it can act on.
+   *
+   * @returns {Promise<boolean>} true when `this.settings` now holds real settings
+   */
   async loadSettings() {
     try {
       console.log('[Popup][loadSettings] Sending GET_SETTINGS message to background...');
@@ -1354,18 +1421,140 @@ export class PopupController {
       });
       console.log('[Popup][loadSettings] Response received:', response);
 
-      if (response.success) {
+      if (response && response.success && response.data) {
         this.settings = response.data;
         console.log('[Popup][loadSettings] ✓ Settings loaded successfully:', this.settings);
-      } else {
-        console.error('[Popup][loadSettings] ❌ Response indicated failure:', response);
+        return true;
       }
+      console.error('[Popup][loadSettings] ❌ Response indicated failure:', response);
+      return false;
     } catch (error) {
       console.error('[Popup][loadSettings] ❌ Error loading settings:', error);
       console.error('[Popup][loadSettings] Error stack:', error.stack);
-      this.updateStatus('Error loading settings', 'error');
-      throw error; // Re-throw to be caught by initialize()
+      return false;
     }
+  }
+
+  /**
+   * The popup could not get its settings: say so where it can be seen, and stop pretending.
+   *
+   * Every control in the popup reads the settings, so with none of them the switches show nothing
+   * true and pressing one saves nothing. They are disabled for as long as that is the case, which
+   * is the honest state — a live-looking switch that does nothing is worse than a greyed one.
+   *
+   * The message is a `role="alert"` at the TOP of the popup, not the status line at the bottom
+   * where this used to go unseen, and it carries the way out: a Retry button. One retry also runs
+   * on its own after a short pause, because the commonest cause is a service worker that was
+   * asleep when the popup opened and is awake a moment later.
+   */
+  enterSettingsFailure() {
+    this.updateStatus('Could not load settings', 'error');
+    this.showSettingsBanner();
+    this.setControlsDisabled(true);
+
+    if (this.settingsRetryTimer || this.settingsRetryUsed) {
+      return;
+    }
+    this.settingsRetryUsed = true;
+    this.settingsRetryTimer = setTimeout(() => {
+      this.settingsRetryTimer = null;
+      this.retrySettings();
+    }, SETTINGS_RETRY_MS);
+  }
+
+  /**
+   * Try the settings fetch again and, if it works this time, build the popup properly.
+   * @returns {Promise<boolean>} whether the settings arrived
+   */
+  async retrySettings() {
+    const banner = document.getElementById('settings-failure-banner');
+    const retryButton = banner && banner.querySelector('.settings-failure__retry');
+    if (retryButton) {
+      retryButton.disabled = true;
+    }
+
+    const loaded = await this.loadSettings();
+    if (!loaded) {
+      if (retryButton) {
+        retryButton.disabled = false;
+      }
+      return false;
+    }
+
+    if (banner) {
+      banner.remove();
+    }
+    this.setControlsDisabled(false);
+
+    try {
+      await this.buildPopup();
+    } catch (error) {
+      console.error('[Popup] Building the popup after a retry failed:', error);
+      this.updateStatus(`Initialization failed: ${error.message}`, 'error');
+    }
+    return true;
+  }
+
+  /** Put the banner at the top of the popup, once. */
+  showSettingsBanner() {
+    if (document.getElementById('settings-failure-banner')) {
+      return;
+    }
+    const container = document.querySelector('.popup-container');
+    if (!container) {
+      return;
+    }
+
+    const banner = document.createElement('div');
+    banner.id = 'settings-failure-banner';
+    banner.className = 'settings-failure';
+    // Announced the moment it appears: the student has just opened a popup that looks ordinary,
+    // and nothing else on screen says why nothing in it works.
+    banner.setAttribute('role', 'alert');
+
+    const message = document.createElement('p');
+    message.className = 'settings-failure__text';
+    message.textContent = 'AssisT could not load its settings, so nothing here can be changed yet.';
+    banner.appendChild(message);
+
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'settings-failure__retry';
+    retry.textContent = 'Retry';
+    banner.appendChild(retry);
+    this.attachInteractiveHandler(retry, 'Retry loading settings', () => this.retrySettings());
+
+    container.insertBefore(banner, container.firstChild);
+  }
+
+  /**
+   * Disable, or give back, every control in the popup.
+   *
+   * Only the ones this turned off are turned back on: a control the popup disabled for its own
+   * reasons (Save is disabled until a shortcut is recorded) must stay that way.
+   *
+   * @param {boolean} disabled
+   */
+  setControlsDisabled(disabled) {
+    const container = document.querySelector('.popup-container');
+    if (!container) {
+      return;
+    }
+
+    if (!disabled) {
+      (this.controlsDisabledByFailure || []).forEach(control => {
+        control.disabled = false;
+      });
+      this.controlsDisabledByFailure = null;
+      return;
+    }
+
+    this.controlsDisabledByFailure = [
+      ...container.querySelectorAll('input, select, textarea, button'),
+    ].filter(control => !control.disabled && !control.closest('.settings-failure'));
+    this.controlsDisabledByFailure.forEach(control => {
+      control.disabled = true;
+    });
   }
 
   async saveSettings() {
@@ -1547,7 +1736,9 @@ export class PopupController {
       const isExpanded =
         savedState[sectionId] !== undefined ? savedState[sectionId] : sectionId === 'reading';
 
-      this.setAccordionState(header, content, isExpanded);
+      // No animation on the first paint: a section that starts shut has never been open, so there
+      // is nothing to wait for before it is taken out of the tab order.
+      this.setAccordionState(header, content, isExpanded, false);
 
       // One activation path, pointer and keyboard together: attachInteractiveHandler binds
       // mousedown AND Enter/Space. A second keydown toggle used to sit here as well, so every
@@ -1565,9 +1756,61 @@ export class PopupController {
     console.log('[Popup][setupAccordions] ✓ Processed', processedCount, 'accordions');
   }
 
-  setAccordionState(header, content, expanded) {
+  /**
+   * Open or shut one accordion section — to the eye, to the keyboard and to a screen reader.
+   *
+   * A shut section used to be shut to the eye alone: `max-height: 0` with `overflow: hidden` and
+   * nothing else, so about seventy switches, selects and buttons stayed in the tab order inside
+   * boxes with no height. Tab moved focus into a section that was not on screen, no focus ring was
+   * visible anywhere, and Space on the stop it landed on switched Speech-to-Text on with the
+   * section still shut (SC 2.4.3, 2.4.7, 2.4.11). `inert` takes the whole subtree out of the tab
+   * order and out of the accessibility tree; `visibility: hidden` says the same thing to any
+   * browser that has not caught up, and neither touches `max-height`, so the animation is unchanged.
+   *
+   * Making it inert WAITS for the collapse to finish, because the content is still on screen while
+   * it shrinks. Re-opening during that wait cancels it — `content` is the key, so a section opened
+   * and shut repeatedly can only ever have one pending shutting.
+   *
+   * Flat drives these same controls while they are hidden, and that still works: `inert` blocks
+   * focus and real user input, not a dispatched event or a programmatic `.click()`.
+   *
+   * @param {HTMLElement} header
+   * @param {HTMLElement} content
+   * @param {boolean} expanded
+   * @param {boolean} [animate] - false on the first paint, when there is no collapse to wait for
+   */
+  setAccordionState(header, content, expanded, animate = true) {
     header.setAttribute('aria-expanded', expanded.toString());
     content.setAttribute('data-expanded', expanded.toString());
+
+    const pending = this.accordionCloseTimers.get(content);
+    if (pending) {
+      clearTimeout(pending);
+      this.accordionCloseTimers.delete(content);
+    }
+
+    if (expanded) {
+      content.removeAttribute('inert');
+      content.classList.remove('accordion-content--shut');
+      return;
+    }
+
+    const shut = () => {
+      this.accordionCloseTimers.delete(content);
+      content.setAttribute('inert', '');
+      content.classList.add('accordion-content--shut');
+    };
+
+    const reduceMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (!animate || reduceMotion) {
+      shut();
+      return;
+    }
+
+    this.accordionCloseTimers.set(content, setTimeout(shut, ACCORDION_COLLAPSE_MS));
   }
 
   /**
@@ -2797,6 +3040,20 @@ export class PopupController {
       // Text Stats main toggle
       const mainTextStatsToggle = document.getElementById('main-text-stats-toggle');
       if (mainTextStatsToggle) {
+        // First paint, not first opening of Advanced Options. This switch used to take its state
+        // only from loadModalSettings(), which runs when the gear is pressed — so it opened OFF
+        // however it had been left, the badge stayed on the page beside it, and switching it off
+        // took two presses because the first one only brought the switch into line with storage.
+        // The mirror into chrome.storage.local came with it: it is what stops a stale `true` from
+        // a previous install leaving the badge on pages, and it has to happen whether or not the
+        // student ever opens the gear.
+        const uiOverlayAtOpen = this.settings?.ui_overlay || {};
+        mainTextStatsToggle.checked = uiOverlayAtOpen.show_text_stats_badge === true;
+        chrome.storage.local.set({
+          textStatsBadgeVisible: uiOverlayAtOpen.show_text_stats_badge === true,
+          textStatsNotificationsEnabled: uiOverlayAtOpen.show_text_stats_notifications === true,
+        });
+
         // Use 'change' (not attachInteractiveHandler/mousedown) — checkboxes need
         // the change event so .checked reflects the new state, not the pre-click state.
         mainTextStatsToggle.addEventListener('change', () => {
@@ -3280,7 +3537,16 @@ export class PopupController {
     });
   }
 
-  showAdvancedOptions() {
+  /**
+   * Open Advanced Options, optionally on a named tab.
+   *
+   * The tab matters to where the keyboard lands: the dialog's initial focus is the selected tab, so
+   * a caller that opened the panel and THEN switched tabs had its choice undone a tick later when
+   * the trap's own focus landed. Saying which tab up front is one decision instead of two racing.
+   *
+   * @param {string} [tabId] - the `data-tab` value to open on
+   */
+  showAdvancedOptions(tabId = 'features') {
     console.log('[Popup] showAdvancedOptions called');
     // Create modal overlay
     const modal = document.createElement('div');
@@ -3292,20 +3558,24 @@ export class PopupController {
     modal.innerHTML = `
       <div class="modal-content">
         <div class="modal-header">
-          <h2>Advanced Options</h2>
-          <button id="modal-close" class="modal-close-btn" aria-label="Close">&times;</button>
+          <h2 id="advanced-options-title">Advanced Options</h2>
+          <button id="modal-close" type="button" class="modal-close-btn" aria-label="Close">&times;</button>
         </div>
 
-        <div class="modal-tabs">
-          <button class="modal-tab active" data-tab="features">Features</button>
-          <button class="modal-tab" data-tab="keyboard">Keyboard</button>
-          <button class="modal-tab" data-tab="preferences">Preferences</button>
-          <button class="modal-tab" data-tab="ai">AI</button>
+        <div class="modal-tabs" role="tablist" aria-label="Advanced Options sections">
+          <button class="modal-tab active" type="button" role="tab" id="tab-btn-features"
+                  aria-controls="tab-features" aria-selected="true" data-tab="features">Features</button>
+          <button class="modal-tab" type="button" role="tab" id="tab-btn-keyboard" tabindex="-1"
+                  aria-controls="tab-keyboard" aria-selected="false" data-tab="keyboard">Keyboard</button>
+          <button class="modal-tab" type="button" role="tab" id="tab-btn-preferences" tabindex="-1"
+                  aria-controls="tab-preferences" aria-selected="false" data-tab="preferences">Preferences</button>
+          <button class="modal-tab" type="button" role="tab" id="tab-btn-ai" tabindex="-1"
+                  aria-controls="tab-ai" aria-selected="false" data-tab="ai">AI</button>
         </div>
 
         <div class="modal-body">
           <!-- Features Tab -->
-          <div id="tab-features" class="tab-content active">
+          <div id="tab-features" class="tab-content active" role="tabpanel" aria-labelledby="tab-btn-features">
             <h3>Feature Visibility</h3>
             <p class="tab-description">Choose which features appear in the main popup</p>
 
@@ -3664,7 +3934,7 @@ export class PopupController {
           </div>
 
           <!-- Keyboard Tab -->
-          <div id="tab-keyboard" class="tab-content">
+          <div id="tab-keyboard" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-keyboard">
             <div class="tab-header-row">
               <div>
                 <h3>Keyboard Shortcuts</h3>
@@ -3683,7 +3953,7 @@ export class PopupController {
 
           <!-- Appearance Tab -->
           <!-- Preferences Tab (merged Appearance + Profiles) -->
-          <div id="tab-preferences" class="tab-content">
+          <div id="tab-preferences" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-preferences">
             <h3>Preferences</h3>
             <p class="tab-description">Customize appearance and manage profiles</p>
 
@@ -3980,7 +4250,7 @@ export class PopupController {
           </div>
 
           <!-- AI Tab -->
-          <div id="tab-ai" class="tab-content ai-tab-full">
+          <div id="tab-ai" class="tab-content ai-tab-full" role="tabpanel" aria-labelledby="tab-btn-ai">
             <fieldset class="ai-mode-chips" id="modal-ai-mode-chips">
               <legend class="sr-only">Select AI mode</legend>
               <label class="ai-chip" data-mode="off">
@@ -4051,11 +4321,30 @@ export class PopupController {
       </div>
     `;
 
-    document.body.appendChild(modal);
+    // A real dialog, not a div over the popup. Opened by hand it had no role, no name and no
+    // trap: a screen reader announced nothing, fourteen Tab presses walked out into the controls
+    // behind it, and Escape left it open with focus dropped somewhere underneath. The shared
+    // helper names it, traps Tab, closes on Escape and on a press outside, appends it to the
+    // document — which every `document.getElementById` in the loaders below depends on — and hands
+    // the keyboard back to the gear on the way out.
+    const closeModal = this.openPopupDialog({
+      backdrop: modal,
+      dialog: modal.querySelector('.modal-content'),
+      labelledBy: 'advanced-options-title',
+      opener: document.getElementById('btn-options'),
+      initialFocus: modal.querySelector(`#tab-btn-${tabId}`) || modal.querySelector('.modal-tab'),
+    });
+    this.closeAdvancedOptions = () => {
+      this.closeAdvancedOptions = null;
+      closeModal();
+    };
     console.log('[Popup] Modal appended to body');
 
     // Setup tab switching
     this.setupModalTabs(modal);
+    if (tabId !== 'features') {
+      this.openModalTab(tabId);
+    }
     console.log('[Popup] Modal tabs setup complete');
 
     // Setup modal actions
@@ -4481,44 +4770,82 @@ export class PopupController {
     }
   }
 
+  /**
+   * Wire the Advanced Options tabs as a real tablist.
+   *
+   * They were four buttons with a class on the chosen one: nothing said they were tabs, nothing
+   * said which was selected, all four sat in the tab order, and the arrow keys did nothing. The
+   * roles and `aria-selected` are written into the markup; this adds the two behaviours a tablist
+   * has to have — one tab stop for the whole strip, and the arrow keys moving between them.
+   *
+   * Activation follows the arrow key (the ARIA pattern for a tablist whose panels are already in
+   * the document), so a student arrowing along the strip sees each panel as they reach it.
+   *
+   * @param {HTMLElement} modal
+   */
   setupModalTabs(modal) {
-    modal.querySelectorAll('.modal-tab').forEach(tab => {
+    const tabs = [...modal.querySelectorAll('.modal-tab')];
+    const steps = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+
+    tabs.forEach(tab => {
       this.attachInteractiveHandler(tab, 'Modal Tab', () =>
         this.openModalTab(tab.getAttribute('data-tab'))
       );
     });
+
+    const tablist = modal.querySelector('.modal-tabs');
+    if (!tablist) {
+      return;
+    }
+    tablist.addEventListener('keydown', event => {
+      const at = tabs.indexOf(event.target);
+      if (at === -1) {
+        return;
+      }
+      let next = null;
+      if (steps[event.key] !== undefined) {
+        next = tabs[(at + steps[event.key] + tabs.length) % tabs.length];
+      } else if (event.key === 'Home') {
+        next = tabs[0];
+      } else if (event.key === 'End') {
+        next = tabs[tabs.length - 1];
+      }
+      if (!next) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      this.openModalTab(next.getAttribute('data-tab'));
+    });
   }
 
+  /**
+   * The Advanced Options buttons. Every one of them closes through the dialog's own closer, so
+   * focus goes back to the gear whichever way the student left — Escape, Close, Cancel, Save, or
+   * a press on the backdrop, which `openPopupDialog` already owns.
+   *
+   * @param {HTMLElement} modal
+   */
   setupModalActions(modal) {
-    // Close button
-    this.attachInteractiveHandler(modal.querySelector('#modal-close'), 'Modal Close Button', () => {
-      modal.remove();
-    });
+    const close = () => {
+      if (this.closeAdvancedOptions) {
+        this.closeAdvancedOptions();
+      } else {
+        modal.remove();
+      }
+    };
 
-    // Cancel button
+    this.attachInteractiveHandler(modal.querySelector('#modal-close'), 'Modal Close Button', close);
+
     this.attachInteractiveHandler(
       modal.querySelector('#modal-cancel'),
       'Modal Cancel Button',
-      () => {
-        modal.remove();
-      }
+      close
     );
 
-    // Save button
     this.attachInteractiveHandler(modal.querySelector('#modal-save'), 'Modal Save Button', () => {
       this.saveModalSettings();
-      modal.remove();
-    });
-
-    // Click outside to close
-    // NOTE: Use regular addEventListener (not attachInteractiveHandler) to avoid
-    // preventing default behavior on dropdowns/inputs inside the modal
-    modal.addEventListener('click', e => {
-      console.log('[Popup] Modal click event:', e.target);
-      if (e.target === modal) {
-        console.log('[Popup] Click on backdrop - closing modal');
-        modal.remove();
-      }
+      close();
     });
   }
 
@@ -4866,18 +5193,10 @@ export class PopupController {
     // Load UI overlay visibility settings
     const uiOverlay = this.settings.ui_overlay || {};
 
-    // Main popup text stats toggle — default OFF
-    // Also sync to chrome.storage.local so content scripts respect the current setting
-    // (without this, a stale true value from a previous install would keep stats visible)
-    const mainTextStatsToggle = document.getElementById('main-text-stats-toggle');
-    if (mainTextStatsToggle) {
-      const textStatsEnabled = uiOverlay.show_text_stats_badge === true;
-      mainTextStatsToggle.checked = textStatsEnabled;
-      chrome.storage.local.set({
-        textStatsBadgeVisible: textStatsEnabled,
-        textStatsNotificationsEnabled: uiOverlay.show_text_stats_notifications === true,
-      });
-    }
+    // The main popup's own Show Text Stats switch is NOT loaded here. It is on screen from the
+    // moment the popup opens, so it is brought into line with storage at first paint instead —
+    // see setupEventListeners(). Syncing a visible control from a modal's loader is what made it
+    // read OFF whatever had been saved.
 
     const showTextStatsBadge = document.getElementById('show-text-stats-badge');
     if (showTextStatsBadge) {
@@ -9601,6 +9920,27 @@ export class PopupController {
   }
 
   /**
+   * Remember which AI mode is in use, and tell Flat.
+   *
+   * AI Assist is the one support whose state is not a checkbox — it is the top-level `aiMode`
+   * key — so Flat cannot read it off a control the way it reads every other one. It asks this
+   * instead, which is why the value has to be kept current rather than read once and forgotten:
+   * nothing held it before, so Flat's AI row reported the declared default whatever mode the
+   * student was actually in.
+   *
+   * @param {string} mode
+   */
+  setAiMode(mode) {
+    if (this.aiMode === mode) {
+      return;
+    }
+    this.aiMode = mode;
+    if (this.flat) {
+      this.flat.refresh();
+    }
+  }
+
+  /**
    * Set up the AI Assist section — inline mode chips + contextual panel.
    * Users can switch mode without opening the wizard.
    */
@@ -9724,7 +10064,9 @@ export class PopupController {
     // ── Advanced settings link ────────────────────────────────────
     if (advancedBtn) {
       this.attachInteractiveHandler(advancedBtn, 'AI Advanced Settings', () => {
-        this.showAdvancedOptions();
+        // Straight to the AI tab. The button sits in the AI section and says "Advanced settings",
+        // so landing on Feature Visibility left the student to find the mode chooser themselves.
+        this.showAdvancedOptions('ai');
       });
     }
 
@@ -9740,6 +10082,7 @@ export class PopupController {
         }
         chrome.storage.local.set({ aiMode: mode });
       }
+      this.setAiMode(mode);
       selectChip(mode);
       syncBadge(mode);
       // Use renderPending guard: if set already triggered onChanged it will be skipped
@@ -9750,6 +10093,7 @@ export class PopupController {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area === 'local' && changes.aiMode) {
         const newMode = changes.aiMode.newValue || 'off';
+        this.setAiMode(newMode);
         selectChip(newMode);
         syncBadge(newMode);
         renderPanel(newMode);

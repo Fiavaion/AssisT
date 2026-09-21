@@ -24,6 +24,7 @@ import {
   safe,
   isHttpUrl,
   formatLocator,
+  doiUrl,
 } from './shared.js';
 
 // ─── Author formatting ────────────────────────────────────────────────────────
@@ -126,7 +127,7 @@ function journal(c, html) {
   const volume = safe(c.extra && c.extra.volume);
   const issue = safe(c.extra && c.extra.issue);
   const pages = safe(c.extra && c.extra.pages);
-  const doi = safe(c.doi);
+  const doi = doiUrl(c.doi);
 
   let ref = `${authors} ${year}. "${safe(c.title)}." ${italic(journalName, html)}`;
   if (volume) {
@@ -140,17 +141,22 @@ function journal(c, html) {
   }
   ref += '.';
   if (doi) {
-    ref += ` https://doi.org/${doi.replace(/^https?:\/\/doi\.org\//i, '')}`;
+    ref += ` ${doi}`;
   }
   return ref.trimEnd().replace(/\.$/, '') + '.';
 }
 
+/**
+ * Book (CMOS 17 §15.36, author-date): Author. Year. Title. 2nd ed. Place: Publisher.
+ * The edition belongs to the entry — a 2nd edition is a different text from the 1st, so leaving
+ * it out sent the reader to pages that do not hold the quoted passage.
+ */
 function book(c, html) {
-  const authors = formatAuthors(c.authors);
-  const year = getYear(c);
-  const place = c.extra && c.extra.place ? `${c.extra.place}: ` : '';
+  const ex = c.extra || {};
+  const edition = ex.edition ? ` ${safe(ex.edition)} ed.` : '';
+  const place = ex.place ? `${safe(ex.place)}: ` : '';
   const publisher = safe(c.publisher) || 'Publisher unknown';
-  return `${authors} ${year}. ${italic(c.title, html)}. ${place}${publisher}.`;
+  return `${formatAuthors(c.authors)} ${getYear(c)}. ${italic(c.title, html)}.${edition} ${place}${publisher}.`;
 }
 
 /**
@@ -224,9 +230,9 @@ function thesis(c) {
   // needs no `html` flag.
   const ref = `${formatAuthors(c.authors)} ${getYear(c)}. "${safe(c.title)}." ${tail}.`;
   // A thesis read online closes on its location, as every other online source here does.
-  const doi = safe(c.doi);
+  const doi = doiUrl(c.doi);
   if (doi) {
-    return `${ref} https://doi.org/${doi.replace(/^https?:\/\/doi\.org\//i, '')}.`;
+    return `${ref} ${doi}.`;
   }
   return isHttpUrl(c.url) ? `${ref} ${safe(c.url)}.` : ref;
 }

@@ -82,22 +82,29 @@ function detectDeviceMemory() {
 /**
  * Check if Ollama is available (sends message to service worker — the only context
  * that can access localhost without CORS from an extension page)
- * @returns {Promise<{ available: boolean, models: string[] }>}
+ *
+ * `needsPermission` is carried through deliberately. The service worker distinguishes "the host
+ * permission for the Ollama origin was never granted" from "nothing answered on that port", and
+ * dropping that distinction here is what made the setup page tell students with a perfectly
+ * healthy Ollama that it was not running.
+ *
+ * @returns {Promise<{ available: boolean, models: string[], needsPermission: boolean }>}
  */
 async function detectOllamaAvailability() {
   return new Promise(resolve => {
     const timeout = setTimeout(() => {
-      resolve({ available: false, models: [] });
+      resolve({ available: false, models: [], needsPermission: false });
     }, 6000);
 
     chrome.runtime.sendMessage({ action: 'SYSTEM_ASSESS_OLLAMA' }, response => {
       clearTimeout(timeout);
       if (chrome.runtime.lastError || !response) {
-        resolve({ available: false, models: [] });
+        resolve({ available: false, models: [], needsPermission: false });
       } else {
         resolve({
           available: response.available || false,
           models: response.models || [],
+          needsPermission: response.needsPermission === true,
         });
       }
     });
@@ -173,7 +180,9 @@ export async function assess() {
       ? webgpuResult.value
       : { supported: false, gpuName: null, tier: 'none' };
   const ollama =
-    ollamaResult.status === 'fulfilled' ? ollamaResult.value : { available: false, models: [] };
+    ollamaResult.status === 'fulfilled'
+      ? ollamaResult.value
+      : { available: false, models: [], needsPermission: false };
   const nano =
     nanoResult.status === 'fulfilled' ? nanoResult.value : { available: false, status: 'error' };
   const memory = detectDeviceMemory();

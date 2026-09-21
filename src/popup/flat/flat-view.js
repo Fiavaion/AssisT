@@ -83,6 +83,7 @@ function el(tag, className, text) {
  * @param {Object} options
  * @param {Object} options.model - from `createFlatModel`
  * @param {(tool:Object, on:boolean) => void} [options.onToggleTool]
+ * @param {(tool:Object) => void} [options.onOpenTool] - a tool whose state is not a switch
  * @param {(tool:Object, control:Object, value:*) => void} [options.onControlChange]
  * @param {(tool:Object, action:Object) => void} [options.onAction]
  * @param {(control:Object) => *} [options.valueOf] - the current value of a control
@@ -92,6 +93,7 @@ function el(tag, className, text) {
 export function createFlatView({
   model,
   onToggleTool,
+  onOpenTool,
   onControlChange,
   onAction,
   valueOf,
@@ -540,6 +542,46 @@ export function createFlatView({
     }
   }
 
+  /**
+   * A tool's current state said in words, from the values it declares.
+   *
+   * @param {Object} tool
+   * @param {*} value
+   * @returns {string}
+   */
+  function stateInWords(tool, value) {
+    const mode = (tool.modes || []).find(choice => String(choice.value) === String(value));
+    return mode ? mode.label : String(value === undefined || value === null ? '' : value);
+  }
+
+  /**
+   * The control for a support that is not a yes-or-no.
+   *
+   * AI Assist has four states, not two, and no checkbox anywhere in the popup — its state is the
+   * `aiMode` key. Drawn as a switch it slid across under the finger and changed nothing at all, a
+   * control that lies about both what it is and what it did. So it is a button: it says which mode
+   * is in use, in the same words the popup uses for it, and pressing it opens the place that mode
+   * is chosen — the setup wizard while nothing has been set up, the AI settings once it has.
+   *
+   * @param {FlatRow} row
+   * @returns {HTMLElement}
+   */
+  function buildStateButton(row) {
+    const { tool, value } = row;
+    const words = stateInWords(tool, value);
+    const button = el('button', `${CSS}__state`, words);
+    button.type = 'button';
+    // The name says what pressing it does AND where the student is now; the visible text alone
+    // would read as a label rather than a control.
+    button.setAttribute('aria-label', `${tool.name}: ${words}. Choose how ${tool.name} works`);
+    attachAccessibleHandler(button, `Open ${tool.name}`, () => {
+      if (onOpenTool) {
+        onOpenTool(tool);
+      }
+    });
+    return button;
+  }
+
   /** One support's row: what it is, and its switch. The same row nested or at the top level. */
   function buildRow(row) {
     const { tool, on } = row;
@@ -571,6 +613,9 @@ export function createFlatView({
           }
         })
       );
+    } else if (!tool.toggleId) {
+      // State, but no checkbox to carry it. Never a switch — see buildStateButton.
+      line.appendChild(buildStateButton(row));
     } else {
       const box = el('div', `${CSS}__switch`);
       const input = document.createElement('input');
@@ -615,7 +660,10 @@ export function createFlatView({
     rows.set(row.tool.id, node);
     into.appendChild(node);
 
-    if (!row.on) {
+    // A support drawn with a state button has already got its way in, on the row itself. Drawing
+    // its actions again underneath would be a second route to the same screen, differing only in
+    // which of them the popup is currently showing.
+    if (!row.on || (!row.tool.actionOnly && !row.tool.toggleId)) {
       return;
     }
     const settings = buildSettings(row.tool);
@@ -715,7 +763,7 @@ export function createFlatView({
     }
 
     const existing = scroll.querySelector(`[data-settings-for="${toolId}"]`);
-    if (row.on && !existing) {
+    if (row.on && !existing && (row.tool.actionOnly || row.tool.toggleId)) {
       const settings = buildSettings(row.tool);
       if (settings) {
         settings.dataset.settingsFor = toolId;

@@ -9,7 +9,9 @@
  *                                               setSelected(bool), destroy() }
  *
  * Design principles:
- *   - All user-derived strings via textContent only — never innerHTML interpolation (XSS).
+ *   - All user-derived strings via textContent, with ONE exception: the formatted reference,
+ *     which carries the style's italics and goes through sanitizeHTML (<em>/<i> only, no
+ *     attributes) — see renderReference below. Nothing else ever touches innerHTML.
  *   - Every reassurance state pairs colour with an icon + word — never colour alone (SC 1.4.1).
  *   - Interactive elements wired exclusively via attachInteractiveHandler (mousedown-first,
  *     prevents race conditions with document-level listeners — see LESSONS_UI_EVENT_HANDLING.md).
@@ -23,7 +25,25 @@ import { assessCitation } from '../reassurance-engine.js';
 import { parseAuthor, formatLocator } from '../citation-styles/shared.js';
 import { getYear } from '../citation-styles/shared.js';
 import { attachAccessibleHandler } from '../../../utils/event-handlers.js';
+import { sanitizeHTML } from '../../../utils/sanitize.js';
 import { createClaimSentinelBadge } from './claim-sentinel-badge.js';
+
+/**
+ * The card shows the reference the way it will paste: italics and all.
+ *
+ * The formatter's rich flavour marks up the parts a style italicises (book title, journal name,
+ * volume), and the card used to throw that away with textContent — so a student could not see what
+ * their reference list was going to look like, only what the clipboard secretly knew.
+ *
+ * The rich flavour interpolates the record's own metadata, and a record can be scraped off a page,
+ * so it is never trusted: only <em> and <i> survive, with no attributes at all. Anything a page
+ * smuggled into a title comes out as the text it claimed to be.
+ * @param {HTMLElement} target - the reference paragraph
+ * @param {string} refHtml - formatReference(citation, style, { html: true })
+ */
+function renderReference(target, refHtml) {
+  target.innerHTML = sanitizeHTML(refHtml, { ALLOWED_TAGS: ['em', 'i'], ALLOWED_ATTR: [] });
+}
 
 // ── Sentinel helpers ──────────────────────────────────────────────────────────
 
@@ -250,7 +270,7 @@ export function createCitationCard(citation, options = {}) {
   // Formatted reference
   const refEl = document.createElement('p');
   refEl.className = 'assist-cite-card__reference';
-  refEl.textContent = formatReference(c, opts.style);
+  renderReference(refEl, formatReference(c, opts.style, { html: true }));
   el.appendChild(refEl);
 
   // ── Reading capture: the source's words + the student's own note ────────────
@@ -692,7 +712,7 @@ export function createCitationCard(citation, options = {}) {
     // Patch text nodes.
     titleEl.textContent = c.title || '';
     metaEl.textContent = buildMeta(c);
-    refEl.textContent = formatReference(c, opts.style);
+    renderReference(refEl, formatReference(c, opts.style, { html: true }));
     syncReadingCapture();
 
     // Patch the reassurance chip in place.

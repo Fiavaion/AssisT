@@ -37,6 +37,7 @@ import { searchTools } from './flat-search.js';
  * @property {Object} tool
  * @property {boolean} on
  * @property {boolean} available - false while the tool it depends on is off
+ * @property {*} value - the stored state itself, for a tool whose state is not a boolean
  */
 
 /**
@@ -73,16 +74,27 @@ export function createFlatModel(sources = {}) {
         tool: entry.tool,
         on: entry.on,
         available: entry.available,
+        value: entry.value,
       }));
     }
 
-    const onById = new Map(states.map(entry => [entry.tool.id, state.isOn(entry.tool) === true]));
+    // `isOn` answers from the live control, which is the truest answer there is — but only for a
+    // tool that HAS one. AI Assist has no checkbox, so it answers `undefined`, and reading that as
+    // "off" had the row claim AI was off whatever mode the student was in. Where the live read
+    // cannot answer, the settings are still the answer.
+    const onById = new Map(
+      states.map(entry => {
+        const live = state.isOn(entry.tool);
+        return [entry.tool.id, live === undefined ? entry.on : live === true];
+      })
+    );
     return states.map(entry => ({
       tool: entry.tool,
       on: onById.get(entry.tool.id),
       // A support depending on one that is not on screen stays available: there is nothing here
       // saying otherwise, and greying it out on a guess would be worse than leaving it alone.
       available: !entry.tool.dependsOn || onById.get(entry.tool.dependsOn) !== false,
+      value: entry.value,
     }));
   }
 
@@ -131,12 +143,17 @@ export function createFlatModel(sources = {}) {
    * @returns {FlatRow[]}
    */
   function matching(shown) {
-    const hits = new Set(
-      searchTools(
-        queryText,
-        shown.map(row => row.tool)
-      ).map(hit => hit.id)
+    const ranked = searchTools(
+      queryText,
+      shown.map(row => row.tool)
     );
+    const hits = new Set(ranked.map(hit => hit.id));
+    // Where each tool came in the ranking. The search already weighs a hit in a support's NAME
+    // above one in its keywords and a keyword above the group it sits in — "read to me" scores
+    // Read Aloud far above everything with "Reading" in its group — and returning the rows in
+    // registry order threw all of that away. Fifteen supports came back for "read to me" with Show
+    // Text Stats at the top and Read Aloud second.
+    const rank = new Map(ranked.map((hit, at) => [hit.id, at]));
 
     const found = new Set(hits);
     shown.forEach(row => {
@@ -148,7 +165,16 @@ export function createFlatModel(sources = {}) {
       }
     });
 
-    return shown.filter(row => found.has(row.tool.id) && row.available !== false);
+    const order = new Map(shown.map((row, at) => [row.tool.id, at]));
+    return shown
+      .filter(row => found.has(row.tool.id) && row.available !== false)
+      .sort((left, right) => {
+        // A row pulled in by its parent or its child was not itself a hit, and has no rank of its
+        // own; it keeps its place in registry order behind everything the query actually found.
+        const a = rank.has(left.tool.id) ? rank.get(left.tool.id) : Number.MAX_SAFE_INTEGER;
+        const b = rank.has(right.tool.id) ? rank.get(right.tool.id) : Number.MAX_SAFE_INTEGER;
+        return a - b || order.get(left.tool.id) - order.get(right.tool.id);
+      });
   }
 
   return {

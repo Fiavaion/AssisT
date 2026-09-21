@@ -572,6 +572,18 @@ export const CITATION_CSS = `
     border-radius: var(--ac-radius-sm);
     font: inherit;
   }
+  /* A problem is always said in words (never colour alone); the colour only makes it easy to find. */
+  .assist-cite-step__error {
+    margin: 0;
+    font-weight: 600;
+    color: var(--ac-red-text);
+  }
+  .assist-cite-wizard__problems {
+    padding: 8px 10px;
+    border: 1px solid var(--ac-red-border);
+    border-radius: var(--ac-radius-sm);
+    background: var(--ac-red-bg);
+  }
   .assist-cite-step__nav {
     display: flex;
     justify-content: space-between;

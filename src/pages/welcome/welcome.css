@@ -445,6 +445,26 @@ body {
   margin-top: var(--space-xs);
 }
 
+/* Skip and Back. Quiet, but never hidden: they are the only way out of a step a student
+   cannot finish, so they keep a full 44 px target and the page's ordinary focus ring. */
+.hub-step__nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+}
+
+.hub-step__nav .btn {
+  min-height: 44px;
+}
+
+/* A skipped step is finished, but it is not done — the border says so without relying on the
+   colour alone, which the "(skipped)" word in the label carries for everyone else. */
+.hub-step--skipped {
+  border-color: var(--color-border);
+  border-style: dashed;
+}
+
 /* Said before anything is switched off, so it must read as plainly as the step itself. */
 .hub-step__warning {
   padding: var(--space-md);

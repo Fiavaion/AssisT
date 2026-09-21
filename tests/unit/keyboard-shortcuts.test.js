@@ -26,14 +26,16 @@ function storedSettings(settings) {
 
 describe('Keyboard Shortcuts', () => {
   describe('Configuration', () => {
-    test('DEFAULT_SHORTCUTS should contain 17 shortcuts', () => {
+    test('DEFAULT_SHORTCUTS should contain 18 shortcuts', () => {
       // 14 original + citation_save (Alt+C) with the citation manager + open_mind_map
-      // (Alt+Shift+M) with the mind map + stt_dictate (Alt+Shift+V) with voice typing.
+      // (Alt+Shift+M) with the mind map + stt_dictate (Alt+Shift+V) with voice typing
+      // + action_tray_focus (Alt+Shift+U), which reaches the Undo on the confirmation tray.
       const count = Object.keys(DEFAULT_SHORTCUTS).length;
-      expect(count).toBe(17);
+      expect(count).toBe(18);
       expect(DEFAULT_SHORTCUTS).toHaveProperty('citation_save');
       expect(DEFAULT_SHORTCUTS).toHaveProperty('open_mind_map');
       expect(DEFAULT_SHORTCUTS.stt_dictate).toBe('Alt+Shift+V');
+      expect(DEFAULT_SHORTCUTS.action_tray_focus).toBe('Alt+Shift+U');
     });
 
     test('no two features claim the same default binding', () => {

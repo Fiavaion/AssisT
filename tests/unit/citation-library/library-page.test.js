@@ -83,4 +83,15 @@ describe('full-page library bootstrap (jsdom smoke)', () => {
     const main = document.getElementById('assist-lib-main');
     expect(main.querySelector('.assist-cite-library, .assist-cite-toolbar, input')).toBeTruthy();
   });
+
+  it('gives Import one Tab stop: the button, not the hidden input it drives', async () => {
+    await import('../../../src/pages/citation-library/library.js');
+    await waitForMount();
+
+    const fileInput = document.getElementById('assist-lib-import-input');
+    expect(fileInput).toBeTruthy();
+    // Out of the tab order, but still named and still reachable programmatically by the button.
+    expect(fileInput.tabIndex).toBe(-1);
+    expect(fileInput.getAttribute('aria-label')).toMatch(/import citations/i);
+  });
 });

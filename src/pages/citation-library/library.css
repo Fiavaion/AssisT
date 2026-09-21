@@ -22,6 +22,8 @@
  */
 
 :root {
+  color-scheme: light dark;
+
   /* Page palette (sage / warm off-white). */
   --bg: #eef0ea;
   --card: #faf9f4;
@@ -35,9 +37,72 @@
   --accent: #4e6f78; /* darkened from the reference #5d7d86 so white text hits ≥ 4.5:1 */
   --accent-2: #4f6f58; /* gradient partner; also AA with white */
   --accent-soft: rgba(78, 111, 120, 0.12);
+  --on-accent: #ffffff; /* text ON the accent gradient (logo mark, primary button) */
+
+  /* Surfaces that are painted, not tinted: the translucent header and the hero's fade over the
+     painterly image. Tokens, so the dark palette can repaint them rather than leave a light slab. */
+  --header-bg: rgba(250, 249, 244, 0.86);
+  --hero-fade-0: #eef0ea;
+  --hero-fade-1: rgba(238, 240, 234, 0.86);
+  --hero-fade-2: rgba(238, 240, 234, 0.35);
+  --hero-fade-3: rgba(238, 240, 234, 0.06);
 
   --lib-display: 'Sora', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --lib-body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* ── Dark, when the student's system asks for it ──────────────────────────────
+   The citation guide follows prefers-color-scheme and this page did not, so opening the library
+   from the guide threw a full-brightness page at someone who had asked for dark. Only the tokens
+   change: every rule below keeps working, and the component tokens are remapped from these in the
+   page-scoped block underneath.
+
+   Same accessibility budget as the light palette. Every pair below was computed, not eyeballed:
+     - text (SC 1.4.3): --body #d4dcd2 on --bg = 12.6:1 and on --card = 11.2:1; --muted #a7b1a5 on
+       --card = 7.1:1, on --inset = 6.7:1; --strong #eef2ea on --card = 13.8:1, on --field = 12.3:1.
+     - the accent both ways: --on-accent #10201f on --accent #8dc3cf = 8.7:1 and on --accent-2
+       #94c8a4 = 8.9:1 (primary button, logo mark); --accent as text on --card = 8.1:1.
+     - controls (SC 1.4.11): --line2 #7d8a7f is the button border — 4.3:1 on --card, 4.9:1 on --bg;
+       the primary button's own fill sits at 9.1:1 against the page. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141a16;
+    --card: #1e2520;
+    --field: #262e28;
+    --inset: #222a24;
+    --line: #37413a;
+    --line2: #7d8a7f;
+    --strong: #eef2ea;
+    --body: #d4dcd2;
+    --muted: #a7b1a5;
+    --accent: #8dc3cf;
+    --accent-2: #94c8a4;
+    --accent-soft: rgba(141, 195, 207, 0.16);
+    --on-accent: #10201f;
+
+    --header-bg: rgba(30, 37, 32, 0.9);
+    --hero-fade-0: #141a16;
+    --hero-fade-1: rgba(20, 26, 22, 0.92);
+    --hero-fade-2: rgba(20, 26, 22, 0.6);
+    --hero-fade-3: rgba(20, 26, 22, 0.2);
+  }
+
+  /* Two component rules paint a light background from a literal, not a token, so they would put
+     near-white text on near-white in dark: the chosen style in the switcher, and the current step in
+     the wizard breadcrumb. Both take the accent tint instead. */
+  body .assist-cite-root .assist-cite-switcher__option[aria-checked='true'],
+  body .assist-cite-root .assist-cite-breadcrumb__step--current {
+    background: var(--accent-soft);
+  }
+
+  /* The essay-check status lines mark themselves with a literal border colour; these are the dark
+     equivalents, so the marker still reads against the sunken surface (≥ 3:1). */
+  body .assist-cite-root .assist-cite-refcheck__line--good {
+    border-left-color: #57c98a;
+  }
+  body .assist-cite-root .assist-cite-refcheck__line--attention {
+    border-left-color: #e0a94f;
+  }
 }
 
 * {
@@ -64,7 +129,7 @@ body .assist-cite-root {
   --ac-border: var(--line);
   --ac-border-strong: var(--line2);
   --ac-accent: var(--accent);
-  --ac-accent-text: #ffffff;
+  --ac-accent-text: var(--on-accent);
   --ac-focus: var(--accent);
   --ac-radius: 16px;
   --ac-radius-sm: 11px;
@@ -100,7 +165,7 @@ body .assist-cite-root {
   justify-content: space-between;
   gap: 16px;
   padding: 12px 28px;
-  background: rgba(250, 249, 244, 0.86);
+  background: var(--header-bg);
   backdrop-filter: blur(14px) saturate(1.05);
   -webkit-backdrop-filter: blur(14px) saturate(1.05);
   border-bottom: 1px solid var(--line);
@@ -117,7 +182,7 @@ body .assist-cite-root {
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
   display: grid;
   place-items: center;
-  color: #fff;
+  color: var(--on-accent);
   font-family: var(--lib-display);
   font-weight: 700;
   font-size: 26px;
@@ -189,10 +254,10 @@ body .assist-cite-root {
   background-image:
     linear-gradient(
       90deg,
-      #eef0ea 0%,
-      rgba(238, 240, 234, 0.86) 52%,
-      rgba(238, 240, 234, 0.35) 80%,
-      rgba(238, 240, 234, 0.06) 100%
+      var(--hero-fade-0) 0%,
+      var(--hero-fade-1) 52%,
+      var(--hero-fade-2) 80%,
+      var(--hero-fade-3) 100%
     ),
     url('./assets/hero-painterly.webp');
   background-size: cover;
@@ -490,7 +555,7 @@ body .assist-cite-root {
 body .assist-cite-root .assist-cite-btn--primary {
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
   border: none;
-  color: #fff;
+  color: var(--on-accent);
   box-shadow: 0 8px 18px -10px rgba(46, 63, 68, 0.9);
 }
 body .assist-cite-root .assist-cite-btn--primary:hover {

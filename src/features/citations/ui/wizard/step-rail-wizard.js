@@ -21,8 +21,13 @@
  * No confirmation dialogs anywhere: saving just completes (the caller offers an 8-second Undo via
  * the save tray), and Cancel just cancels (SC 3.3.4 — the safety net is undo, not a nag).
  *
+ * Save is judged by `validateCitation` — the one rule the store enforces too, so the wizard cannot
+ * accept a source the store will refuse; and when the caller supplies `onSave`, the record is
+ * written before completion is reported, so a failed write leaves the dialog open with the details
+ * still in it rather than closing on a source that was never stored.
+ *
  * Public API:
- *   createStepRailWizard({ draft, style, onComplete, onCancel })
+ *   createStepRailWizard({ draft, style, projects, initialStep, onComplete, onCancel, onSave })
  *     -> { el, goToStep(id), getDraft(), destroy() }
  */
 
@@ -33,6 +38,7 @@ import { createVerificationBadge } from '../verification-badge.js';
 import { injectCitationStyles } from '../citation-styles.js';
 import { formatReference } from '../../citation-styles/index.js';
 import { normalizeCitation, UI_TYPE_OPTIONS } from '../../citation-types.js';
+import { validateCitation } from '../../citation-model.js';
 import { VERIFIED_FIELD_KEYS } from '../../crossref-api.js';
 import { attachAccessibleHandler } from '../../../../utils/event-handlers.js';
 
@@ -93,6 +99,9 @@ function crossrefProvenance(keys) {
 /** Unique id per wizard, so the badge can point at its own provenance sentence. */
 let provenanceSeq = 0;
 
+/** The Save button's resting label, restored after a save attempt finishes. */
+const SAVE_LABEL = 'Save';
+
 /**
  * The degrees a student is most likely to be citing, worded the way the styles print them: Harvard
  * repeats the words verbatim, and APA/MLA/Chicago read the level out of them. Anything else is
@@ -124,8 +133,22 @@ const TYPE_ONLY_EXTRAS = Object.freeze([
   { key: 'pages', types: ['chapter', 'journal', 'newspaper'] },
 ]);
 
+/**
+ * The source types one `extra` detail belongs to, read out of the table above so the boxes the
+ * wizard offers and the details a save keeps can never disagree.
+ * @param {string} key
+ * @returns {string[]}
+ */
+const typesFor = key => TYPE_ONLY_EXTRAS.find(entry => entry.key === key).types;
+
 /** The types whose references print a page range, and so are asked for one. */
-const PAGED_TYPES = TYPE_ONLY_EXTRAS.find(entry => entry.key === 'pages').types;
+const PAGED_TYPES = typesFor('pages');
+
+/**
+ * The types printed and shelved as books, and so the ones with an ISBN on the back. A student
+ * citing a printed book usually has the ISBN and nothing else to locate it by.
+ */
+const ISBN_TYPES = Object.freeze(['book', 'chapter']);
 
 /** @param {Object} d @returns {boolean} */
 const isChapter = d => d.type === 'chapter';
@@ -133,6 +156,12 @@ const isChapter = d => d.type === 'chapter';
 const isThesis = d => d.type === 'thesis';
 /** @param {Object} d @returns {boolean} */
 const hasPages = d => PAGED_TYPES.includes(d.type);
+/** @param {Object} d @returns {boolean} */
+const hasEdition = d => typesFor('edition').includes(d.type);
+/** @param {Object} d @returns {boolean} */
+const hasPlace = d => typesFor('place').includes(d.type);
+/** @param {Object} d @returns {boolean} */
+const hasIsbn = d => ISBN_TYPES.includes(d.type);
 
 /**
  * Compare a field the way a student would: the same words in the same order, whether the field
@@ -154,13 +183,22 @@ function fieldSignature(value) {
  *        offered on the NOTES step so a source can be filed as it is saved. Omitted (or empty) when
  *        there are none yet, in which case no picker is drawn — an empty menu is not a choice.
  * @param {string} [options.style='harvard'] - style id for the CHECK preview
- * @param {Function} [options.onComplete] - called with the finished citation when the user saves
+ * @param {Function} [options.onComplete] - called with the finished citation once it is saved (and,
+ *        when `onSave` is given, only once that has resolved)
  * @param {Function} [options.onCancel] - called when the user cancels
+ * @param {(citation: Object) => Promise<any>} [options.onSave] - stores the citation. Given one,
+ *        Save awaits it and reports completion only on success; a rejection keeps the wizard open,
+ *        says so in words, and leaves every detail in place. Without one, Save completes straight
+ *        away and the caller stores the citation itself.
  * @returns {{ el: HTMLDivElement, goToStep: Function, getDraft: Function, destroy: Function }}
  */
 export function createStepRailWizard(options = {}) {
-  const { style = 'harvard', onComplete, onCancel } = options;
+  const { style = 'harvard', onComplete, onCancel, onSave } = options;
   const projects = Array.isArray(options.projects) ? options.projects : [];
+
+  // True from the moment Save starts writing until it has finished, so a second press cannot start
+  // a second write of the same source.
+  let saving = false;
 
   injectCitationStyles();
 
@@ -397,6 +435,14 @@ export function createStepRailWizard(options = {}) {
           hint: 'For journal articles, if it has one.',
         },
         {
+          key: 'isbn',
+          label: 'ISBN',
+          type: 'text',
+          placeholder: 'e.g. 978-0-14-103805-8',
+          hint: 'The number by the barcode on the back of the book, if you have it.',
+          showWhen: hasIsbn,
+        },
+        {
           // One box, two questions: for a chapter it is the book the chapter sits in, which is
           // what every style italicises, so it asks for that in as many words.
           key: 'siteName',
@@ -419,7 +465,7 @@ export function createStepRailWizard(options = {}) {
           type: 'text',
           placeholder: 'e.g. 2nd',
           hint: 'Only if the book says one, like 2nd or Revised.',
-          showWhen: isChapter,
+          showWhen: hasEdition,
         },
         {
           key: 'extra.place',
@@ -427,7 +473,7 @@ export function createStepRailWizard(options = {}) {
           type: 'text',
           placeholder: 'e.g. London',
           hint: 'The city printed near the front of the book.',
-          showWhen: isChapter,
+          showWhen: hasPlace,
         },
         {
           key: 'publisher',
@@ -610,13 +656,27 @@ export function createStepRailWizard(options = {}) {
   const saveBtn = document.createElement('button');
   saveBtn.type = 'button';
   saveBtn.className = 'assist-cite-btn assist-cite-btn--primary';
-  saveBtn.textContent = 'Save';
+  saveBtn.textContent = SAVE_LABEL;
 
   rightGroup.appendChild(backBtn);
   rightGroup.appendChild(nextBtn);
   rightGroup.appendChild(saveBtn);
   nav.appendChild(cancelBtn);
   nav.appendChild(rightGroup);
+
+  // ── Why a save did not happen ────────────────────────────────────────────────
+
+  // One live region for a refused save, between the step and the buttons: it never moves with the
+  // rail, and it sits where the student is looking when they press Save. It says what happened;
+  // each field says what to fix, beside the box, tied on with aria-invalid + aria-describedby — so
+  // the two announcements carry different sentences rather than repeating one.
+  const problemSummary = document.createElement('p');
+  problemSummary.className = 'assist-cite-step__error assist-cite-wizard__problems';
+  problemSummary.setAttribute('role', 'alert');
+  problemSummary.tabIndex = -1;
+  problemSummary.hidden = true;
+  el.appendChild(problemSummary);
+
   el.appendChild(nav);
 
   // ── Rendering ────────────────────────────────────────────────────────────────
@@ -690,19 +750,113 @@ export function createStepRailWizard(options = {}) {
     renderCurrentStep();
   }
 
+  /** Clear a refused save: no summary, and nothing left marked invalid. */
+  function clearProblems() {
+    problemSummary.hidden = true;
+    problemSummary.textContent = '';
+    for (const step of Object.values(inputSteps)) {
+      step.clearErrors();
+    }
+  }
+
   /**
-   * Save from any step. The title is the only hard requirement; if it is missing we route to the
-   * WHAT step and surface the error there rather than failing silently.
+   * Refuse a save in a way the student can act on: the sentence for each problem beside the box
+   * that fixes it, a plain statement above the buttons that nothing was saved, and focus on the
+   * first problem — never a closed dialog and a lost source.
+   * @param {Array<{field: string, message: string}>} problems
+   */
+  function showProblems(problems) {
+    clearProblems();
+
+    let first = null;
+    // A problem about a field no step has a box for has nowhere to be shown but the summary —
+    // saying it there is the difference between a message and another silent refusal.
+    const homeless = [];
+    for (const { field, message } of problems) {
+      const owner = STEP_ORDER.find(id => inputSteps[id] && inputSteps[id].hasField(field));
+      if (owner) {
+        inputSteps[owner].showError(field, message);
+        if (!first) {
+          first = { step: owner, field };
+        }
+      } else {
+        homeless.push(message);
+      }
+    }
+
+    const count = problems.length;
+    const lead =
+      count === 1
+        ? 'Not saved yet — there is one thing to fix first.'
+        : `Not saved yet — there are ${count} things to fix first.`;
+    problemSummary.textContent = [lead, ...homeless].join(' ');
+    problemSummary.hidden = false;
+
+    if (first) {
+      goToStep(first.step);
+      inputSteps[first.step].focusField(first.field);
+    } else {
+      problemSummary.focus();
+    }
+  }
+
+  /**
+   * Write the record through the caller's `onSave` and report completion only once it is stored.
+   * Never rejects: a failure is shown here and the wizard stays open with everything still in it.
+   * @param {Object} citation
+   * @returns {Promise<void>}
+   */
+  async function commit(citation) {
+    saving = true;
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Saving…';
+    try {
+      await onSave(citation);
+      if (typeof onComplete === 'function') {
+        onComplete(citation);
+      }
+    } catch (error) {
+      console.error('[step-rail-wizard] could not save the citation:', error);
+      problemSummary.textContent =
+        'Not saved — something went wrong storing this source. Everything you typed is still ' +
+        'here, so you can press Save again.';
+      problemSummary.hidden = false;
+      problemSummary.focus();
+    } finally {
+      saving = false;
+      saveBtn.disabled = false;
+      saveBtn.textContent = SAVE_LABEL;
+    }
+  }
+
+  /**
+   * Save from any step, judged by `validateCitation` — the SAME rule the store enforces, so a
+   * citation the wizard accepts can never be refused after the dialog has closed. A title is all
+   * it asks for; a missing author, year or link is the CHECK step's business to mention, not a
+   * reason to throw a source away.
+   *
+   * When the caller supplies `onSave`, the record is written BEFORE completion is reported, and a
+   * failed write keeps the dialog open: a dialog that closes on a write that did not happen is
+   * exactly the shape of silent data loss this replaced.
    */
   function save() {
-    if (!String(draft.title || '').trim()) {
-      goToStep('what');
-      inputSteps.what.validate();
+    if (saving) {
       return;
     }
-    if (typeof onComplete === 'function') {
-      onComplete(getDraft());
+    const citation = getDraft();
+    const { valid, problems } = validateCitation(citation);
+    if (!valid) {
+      showProblems(problems);
+      return;
     }
+    clearProblems();
+    if (typeof onSave !== 'function') {
+      if (typeof onComplete === 'function') {
+        onComplete(citation);
+      }
+      return;
+    }
+    commit(citation);
   }
 
   function goBack() {
@@ -734,6 +888,8 @@ export function createStepRailWizard(options = {}) {
    */
   function getDraft() {
     const citation = normalizeCitation({ ...draft });
+    // The modal's "this is an edit" marker is the wizard's own bookkeeping, not part of the record.
+    delete citation._isEdit;
     for (const { key, types } of TYPE_ONLY_EXTRAS) {
       if (!types.includes(citation.type)) {
         delete citation.extra[key];

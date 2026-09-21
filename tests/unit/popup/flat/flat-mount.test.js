@@ -422,3 +422,67 @@ describe('the ids Flat draws', () => {
     expect(real.checked).toBe(true);
   });
 });
+
+/**
+ * A shut accordion section is now `inert`, so that its seventy hidden controls are not tab stops
+ * and Space cannot land on one of them. Flat drives those very controls, so every route it uses
+ * has to keep working through it: `inert` blocks focus and real user input, not a dispatched event
+ * or a programmatic `.click()`. If that were ever to change, Flat would go silently dead on one
+ * layout and not the other — which is the one thing the two-faces design must never do.
+ */
+describe('proxying into a section that is shut and inert', () => {
+  /** Shut every accordion section the way setAccordionState does once the collapse has run. */
+  function shutEverySection() {
+    document.querySelectorAll('.accordion-content').forEach(content => {
+      content.setAttribute('data-expanded', 'false');
+      content.setAttribute('inert', '');
+      content.classList.add('accordion-content--shut');
+    });
+  }
+
+  it('still flips a switch inside it', () => {
+    const { find } = setup();
+    shutEverySection();
+    const real = document.getElementById('stt-enabled');
+    const heard = [];
+    real.addEventListener('change', () => heard.push(real.checked));
+
+    expect(proxySwitch(find, 'stt-enabled', true)).toBe(true);
+    expect(heard).toEqual([true]);
+  });
+
+  it('still moves a slider inside it', () => {
+    const { find } = setup();
+    shutEverySection();
+    const control = toolById('tts').controls.find(entry => entry.id === 'rate-slider');
+    const real = document.getElementById('rate-slider');
+    const heard = [];
+    real.addEventListener('input', () => heard.push(real.value));
+
+    expect(proxyControl(find, control, 1.5)).toBe(true);
+    expect(heard).toHaveLength(1);
+  });
+
+  it('still presses a button inside it', () => {
+    const { find } = setup();
+    shutEverySection();
+    const pressed = [];
+    document
+      .getElementById('btn-ai-advanced')
+      .addEventListener('mousedown', () => pressed.push('advanced'));
+
+    expect(proxyAction(find, { id: 'btn-ai-advanced' })).toBe(true);
+    expect(pressed).toEqual(['advanced']);
+  });
+
+  it('still reaches a control the Console clicks directly', () => {
+    setup();
+    shutEverySection();
+    const real = document.getElementById('tts-enabled');
+    const heard = [];
+    real.addEventListener('click', () => heard.push('clicked'));
+
+    real.click();
+    expect(heard).toEqual(['clicked']);
+  });
+});

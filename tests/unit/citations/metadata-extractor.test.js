@@ -252,3 +252,99 @@ describe('author values that are not one person’s name', () => {
     ]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// COinS (span.Z3988) — only when it describes THIS page
+// ---------------------------------------------------------------------------
+
+/**
+ * W5 finding: the Wikipedia "Dyslexia" article saved with the publisher and date of its FIRST
+ * CITED REFERENCE, because every citation in a Wikipedia reference list carries its own
+ * span.Z3988 and the extractor took the first one on the page. A page's own COinS is used only
+ * when it says so (rft_id/rft.identifier pointing at this page) or when there is exactly one and
+ * it sits outside the references.
+ */
+describe('COinS scoping', () => {
+  const REFERENCE_COINS =
+    'ctx_ver=Z39.88-2004&rft.title=Dyslexia+Information+Page&rft.pub=National+Institute+of+Neurological+Disorders+and+Stroke&rft.date=2018-11-02';
+
+  test('COinS inside a reference list is ignored, even when it is the only one', () => {
+    setHead('<link rel="canonical" href="https://en.wikipedia.org/wiki/Dyslexia">');
+    document.body.innerHTML = `
+      <h1>Dyslexia</h1>
+      <ol class="references">
+        <li><cite class="citation web">NINDS. <span title="${REFERENCE_COINS}" class="Z3988"></span></cite></li>
+      </ol>
+    `;
+    const merged = mergeMetadata(
+      extractMetadata(document, 'https://en.wikipedia.org/wiki/Dyslexia'),
+      'https://en.wikipedia.org/wiki/Dyslexia'
+    );
+    expect(merged.publisher).toBe('');
+    expect(merged.publicationDate).toBe('');
+    expect(merged.title).not.toBe('Dyslexia Information Page');
+  });
+
+  test('the FIRST of many reference COinS spans is not treated as the article', () => {
+    document.body.innerHTML = `
+      <div class="reflist">
+        <span title="${REFERENCE_COINS}" class="Z3988"></span>
+        <span title="ctx_ver=Z39.88-2004&rft.title=Another+cited+work&rft.date=1999" class="Z3988"></span>
+      </div>
+    `;
+    const merged = mergeMetadata(
+      extractMetadata(document, 'https://en.wikipedia.org/wiki/Dyslexia'),
+      'https://en.wikipedia.org/wiki/Dyslexia'
+    );
+    expect(merged.publisher).toBe('');
+    expect(merged.publicationDate).toBe('');
+  });
+
+  test('a single record COinS outside any reference list still fills the record', () => {
+    document.body.innerHTML = `
+      <div class="record">
+        <span title="ctx_ver=Z39.88-2004&rft.title=Teaching+reading+to+dyslexic+learners&rft.au=Nolan%2C+Fiona&rft.pub=NCAD+Press&rft.date=2019-04-01" class="Z3988"></span>
+      </div>
+    `;
+    const merged = mergeMetadata(
+      extractMetadata(document, 'https://repository.example/record/42'),
+      'https://repository.example/record/42'
+    );
+    expect(merged.title).toBe('Teaching reading to dyslexic learners');
+    expect(merged.publisher).toBe('NCAD Press');
+    expect(merged.publicationDate).toBe('2019-04-01');
+  });
+
+  test('a COinS naming this page by rft_id wins even among reference COinS spans', () => {
+    document.body.innerHTML = `
+      <span title="ctx_ver=Z39.88-2004&rft_id=https%3A%2F%2Frepository.example%2Frecord%2F42&rft.title=The+record+itself&rft.pub=NCAD+Press" class="Z3988"></span>
+      <ol class="references">
+        <li><span title="${REFERENCE_COINS}" class="Z3988"></span></li>
+      </ol>
+    `;
+    const merged = mergeMetadata(
+      extractMetadata(document, 'https://repository.example/record/42'),
+      'https://repository.example/record/42'
+    );
+    expect(merged.title).toBe('The record itself');
+    expect(merged.publisher).toBe('NCAD Press');
+  });
+
+  test('a COinS whose DOI is this page is used', () => {
+    document.body.innerHTML = `
+      <span title="ctx_ver=Z39.88-2004&rft_id=info%3Adoi%2F10.1038%2Fs41586-020-2649-2&rft.title=Array+programming+with+NumPy&rft.date=2020-09-16" class="Z3988"></span>
+      <ol class="references"><li><span title="${REFERENCE_COINS}" class="Z3988"></span></li></ol>
+    `;
+    const merged = mergeMetadata(
+      extractMetadata(document, 'https://doi.org/10.1038/s41586-020-2649-2'),
+      'https://doi.org/10.1038/s41586-020-2649-2'
+    );
+    expect(merged.title).toBe('Array programming with NumPy');
+    expect(merged.publicationDate).toBe('2020-09-16');
+  });
+
+  test('a page with no COinS is unaffected', () => {
+    document.body.innerHTML = '<p>Nothing to see</p>';
+    expect(extractMetadata(document, 'https://x.example/p').coins).toBeNull();
+  });
+});

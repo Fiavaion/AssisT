@@ -182,24 +182,73 @@ function createStepPanel(step, handlers) {
 }
 
 /**
+ * The way out of a step: skip it, or go back to what came before.
+ *
+ * A student who ticked "import settings" and then found they had no file to import was stuck on
+ * this page — the file input was the only control the step offered, and every guide behind it
+ * said it was waiting. A step with no way past it is a trap, so every step in hand gets both.
+ *
+ * @param {Object} step
+ * @param {{previousLabel?: string|null}} options
+ * @param {{onSkip?: Function, onBack?: Function}} handlers
+ * @returns {HTMLElement}
+ */
+function createStepNav(step, options, handlers) {
+  const nav = document.createElement('div');
+  nav.className = 'hub-step__nav';
+
+  const back = document.createElement('button');
+  back.type = 'button';
+  back.className = 'btn btn-text btn-back-step';
+  back.textContent = 'Back';
+  // Named, because "Back" on its own tells a screen-reader user nothing about where it goes.
+  back.setAttribute(
+    'aria-label',
+    options.previousLabel ? `Back to ${options.previousLabel}` : 'Back to the guide picker'
+  );
+  attachAccessibleHandler(back, back.getAttribute('aria-label'), () => {
+    if (handlers.onBack) {
+      handlers.onBack(step);
+    }
+  });
+  nav.appendChild(back);
+
+  const skip = document.createElement('button');
+  skip.type = 'button';
+  skip.className = 'btn btn-text btn-skip-step';
+  skip.textContent = 'Skip this step';
+  skip.setAttribute('aria-label', `Skip ${step.label}`);
+  attachAccessibleHandler(skip, `Skip ${step.label}`, () => {
+    if (handlers.onSkip) {
+      handlers.onSkip(step);
+    }
+  });
+  nav.appendChild(skip);
+
+  return nav;
+}
+
+/**
  * One row of the checklist.
  *
- * @param {{trackId: string, label: string, kind: string, status: string, url?: string}} step
- * @param {{actionable?: boolean}} [options]
- * @param {{onSetup?: Function, onRunClean?: Function, onChooseFile?: Function}} [handlers]
+ * @param {{trackId: string, label: string, kind: string, status: string, skipped?: boolean, url?: string}} step
+ * @param {{actionable?: boolean, previousLabel?: string|null}} [options]
+ * @param {{onSetup?: Function, onRunClean?: Function, onChooseFile?: Function, onSkip?: Function, onBack?: Function}} [handlers]
  * @returns {HTMLLIElement}
  */
 export function createHubStep(step, options = {}, handlers = {}) {
   const done = step.status === 'done';
+  const skipped = done && step.skipped === true;
   const li = document.createElement('li');
-  li.className = 'hub-step' + (done ? ' hub-step--done' : '');
+  li.className =
+    'hub-step' + (done ? ' hub-step--done' : '') + (skipped ? ' hub-step--skipped' : '');
   li.dataset.trackId = step.trackId;
 
   // Icon and word, never colour alone (SC 1.4.1).
   const icon = document.createElement('span');
   icon.className = 'hub-step__status-icon';
   icon.setAttribute('aria-hidden', 'true');
-  icon.textContent = done ? '✓' : '○';
+  icon.textContent = skipped ? '–' : done ? '✓' : '○';
   li.appendChild(icon);
 
   const body = document.createElement('div');
@@ -211,7 +260,7 @@ export function createHubStep(step, options = {}, handlers = {}) {
   if (done) {
     const srDone = document.createElement('span');
     srDone.className = 'sr-only';
-    srDone.textContent = ' (done)';
+    srDone.textContent = skipped ? ' (skipped)' : ' (done)';
     label.appendChild(srDone);
   }
   body.appendChild(label);
@@ -230,6 +279,7 @@ export function createHubStep(step, options = {}, handlers = {}) {
       if (panel) {
         body.appendChild(panel);
       }
+      body.appendChild(createStepNav(step, options, handlers));
     } else {
       const waiting = document.createElement('p');
       waiting.className = 'hub-step__waiting';
@@ -262,9 +312,16 @@ export function createHubStep(step, options = {}, handlers = {}) {
 export function renderHub(container, queue, handlers = {}) {
   const next = nextStep(queue);
   container.innerHTML = '';
-  queue.forEach(step => {
+  queue.forEach((step, index) => {
     container.appendChild(
-      createHubStep(step, { actionable: !!next && next.trackId === step.trackId }, handlers)
+      createHubStep(
+        step,
+        {
+          actionable: !!next && next.trackId === step.trackId,
+          previousLabel: index > 0 ? queue[index - 1].label : null,
+        },
+        handlers
+      )
     );
   });
 }
@@ -346,9 +403,40 @@ function announceProgress(queue) {
 // Views
 // ---------------------------------------------------------------------------
 
-function showIntentView() {
+/**
+ * Put focus on the heading of a view the page has just swapped in.
+ *
+ * Swapping the picker for the checklist replaced everything that had focus, so focus fell back to
+ * the document: the page silently scrolled away and a keyboard or screen-reader user had to tab
+ * in from the very top to find out what had happened. The heading is not in the tab order
+ * (tabindex -1), so taking focus here costs nothing afterwards.
+ *
+ * @param {string} headingId
+ */
+function focusViewHeading(headingId) {
+  const heading = document.getElementById(headingId);
+  if (!heading || typeof heading.focus !== 'function') {
+    return;
+  }
+  if (!heading.hasAttribute('tabindex')) {
+    heading.setAttribute('tabindex', '-1');
+  }
+  heading.focus();
+  if (typeof heading.scrollIntoView === 'function') {
+    heading.scrollIntoView({ block: 'start' });
+  }
+}
+
+/**
+ * @param {{focus?: boolean}} [options] - focus the heading; off on first paint, because a page
+ *   that grabs focus as it loads skips the student past the skip link.
+ */
+function showIntentView(options = {}) {
   document.getElementById('view-intent')?.removeAttribute('hidden');
   document.getElementById('view-hub')?.setAttribute('hidden', '');
+  if (options.focus) {
+    focusViewHeading('intent-heading');
+  }
 }
 
 /**
@@ -363,15 +451,26 @@ async function showHubView(queue) {
 
   const checklist = document.getElementById('hub-checklist');
   if (checklist) {
-    renderHub(checklist, queue, {
-      onSetup: handleSetupStep,
-      onRunClean: handleRunClean,
-      onChooseFile: handleChooseFile,
-    });
+    renderHub(checklist, queue, hubHandlers());
   }
 
   await refreshCompletion(queue);
+  focusViewHeading('hub-heading');
   announceProgress(queue);
+}
+
+/**
+ * The one set of handlers every render of the checklist uses.
+ * @returns {Object}
+ */
+function hubHandlers() {
+  return {
+    onSetup: handleSetupStep,
+    onRunClean: handleRunClean,
+    onChooseFile: handleChooseFile,
+    onSkip: handleSkipStep,
+    onBack: handleBackStep,
+  };
 }
 
 /**
@@ -411,11 +510,7 @@ async function refreshHub() {
   await saveQueue(currentQueue);
   const checklist = document.getElementById('hub-checklist');
   if (checklist) {
-    renderHub(checklist, currentQueue, {
-      onSetup: handleSetupStep,
-      onRunClean: handleRunClean,
-      onChooseFile: handleChooseFile,
-    });
+    renderHub(checklist, currentQueue, hubHandlers());
   }
   await refreshCompletion(currentQueue);
   focusNextControl();
@@ -430,7 +525,8 @@ function focusNextControl() {
   const target = next
     ? document.querySelector(
         `#hub-checklist li[data-track-id="${next.trackId}"] .hub-step__panel button,` +
-          ` #hub-checklist li[data-track-id="${next.trackId}"] .hub-step__panel input`
+          ` #hub-checklist li[data-track-id="${next.trackId}"] .hub-step__panel input,` +
+          ` #hub-checklist li[data-track-id="${next.trackId}"] .hub-step__nav button`
       )
     : document.getElementById('btn-finish');
   if (target && typeof target.focus === 'function') {
@@ -511,6 +607,70 @@ async function handleUndoImport(result) {
   );
   await refreshHub();
   announce('Import undone. Your settings are back as they were, and you can choose another file.');
+}
+
+/**
+ * Mark a step as deliberately passed over.
+ *
+ * It counts as finished, because the queue's whole job is to decide what is still in the way and
+ * a skipped step is not in the way. It is flagged so the checklist can say "skipped" rather than
+ * claim the student did something they did not.
+ *
+ * @param {Array} queue
+ * @param {string} trackId
+ * @returns {Array}
+ */
+function markStepSkipped(queue, trackId) {
+  return queue.map(step =>
+    step.trackId === trackId ? { ...step, status: 'done', skipped: true } : { ...step }
+  );
+}
+
+/**
+ * Put a step back in the way, so it can be done after all.
+ *
+ * @param {Array} queue
+ * @param {string} trackId
+ * @returns {Array}
+ */
+function reopenStep(queue, trackId) {
+  return queue.map(step =>
+    step.trackId === trackId ? { ...step, status: 'pending', skipped: false } : { ...step }
+  );
+}
+
+/**
+ * Pass over the step in hand and move on to the next one.
+ *
+ * @param {{trackId: string, label: string}} step
+ * @returns {Promise<void>}
+ */
+async function handleSkipStep(step) {
+  currentQueue = markStepSkipped(currentQueue, step.trackId);
+  await refreshHub();
+  announce(`${step.label} skipped. You can do it later from the extension popup.`);
+}
+
+/**
+ * Go back: to the step before this one if there is one, otherwise out to the guide picker.
+ *
+ * @param {{trackId: string}} step
+ * @returns {Promise<void>}
+ */
+async function handleBackStep(step) {
+  const index = currentQueue.findIndex(item => item.trackId === step.trackId);
+
+  if (index <= 0) {
+    await saveQueue(currentQueue);
+    showIntentView({ focus: true });
+    announce('Back to the guides. Change what you picked, then choose Continue.');
+    return;
+  }
+
+  const previous = currentQueue[index - 1];
+  currentQueue = reopenStep(currentQueue, previous.trackId);
+  await refreshHub();
+  announce(`Back to ${previous.label}.`);
 }
 
 // ---------------------------------------------------------------------------

@@ -411,3 +411,38 @@ describe('createFlatModel — the search', () => {
     expect(model.summary()).toBe(`All ${model.counts().total} supports`);
   });
 });
+
+describe('createFlatModel — the order the search hands back', () => {
+  /** @param {string} query @param {Object} [settings] @returns {string[]} */
+  function searchedIds(query, settings = {}) {
+    const model = createFlatModel({ settings });
+    model.setQuery(query);
+    return model.visibleRows().map(row => row.tool.id);
+  }
+
+  it('puts the support the query is about first', () => {
+    // searchTools already scores a hit in a support's NAME far above one in the group it sits in,
+    // and the model threw that away by filtering in registry order: "read to me" came back as
+    // fifteen supports with Show Text Stats at the top and Read Aloud second.
+    expect(searchedIds('read to me')[0]).toBe('tts');
+  });
+
+  it('keeps the ranking for the group the view draws', () => {
+    const model = createFlatModel({ settings: {} });
+    model.setQuery('read to me');
+    expect(model.rowsInGroup('Reading')[0].tool.id).toBe('tts');
+  });
+
+  it('leaves a row pulled in by a relation behind the rows the query found', () => {
+    // "karaoke" names Highlight While Reading alone; Read Aloud comes with it only because the
+    // view has nowhere else to draw its child. The hit stays ahead of the row that carries it.
+    const found = searchedIds('karaoke', settingsWith(['tts', 'highlight']));
+    expect(found).toContain('highlight');
+    expect(found).toContain('tts');
+    expect(found.indexOf('highlight')).toBeLessThan(found.indexOf('tts'));
+  });
+
+  it('is the same list every time, so a query never reorders itself', () => {
+    expect(searchedIds('too bright')).toEqual(searchedIds('too bright'));
+  });
+});

@@ -204,3 +204,19 @@ describe('searchTools — how forgiving it is', () => {
     expect(ids('mint')).not.toContain('mindmap');
   });
 });
+
+describe('searchTools — plain intents that used to find nothing', () => {
+  it('finds the two supports that make a page quiet', () => {
+    // Overnight testing typed "quiet" and got nothing back, with Auto-play Blocking and Reduced
+    // Motion sitting right there. The word was in neither set of keywords — and a support is only
+    // findable by the words written there, so a missing one is a support the student cannot reach.
+    const found = ids('quiet');
+    expect(found).toContain('media-control');
+    expect(found).toContain('reduced-motion');
+  });
+
+  it('still finds them from the fuller sentences a student types', () => {
+    expect(ids('make it quiet')).toContain('media-control');
+    expect(ids('i need the page quiet')).toContain('reduced-motion');
+  });
+});

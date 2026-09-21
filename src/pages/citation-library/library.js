@@ -45,6 +45,7 @@ import {
 import { deriveInstitutionPalette } from '../../features/institution/institution-theme.js';
 import { openOverlay } from '../../features/citations/ui/citation-overlay.js';
 import { createReferenceCheckPanel } from '../../features/citations/ui/reference-check-panel.js';
+import { importReport } from './import-report.js';
 import { createLibrarySidebar } from './library-sidebar.js';
 import { showCollectionDialog } from './collection-dialog.js';
 import { showInfoTray } from '../../utils/action-tray.js';
@@ -231,17 +232,35 @@ function buildHeader(store, branding) {
   fileInput.className = 'assist-cite-sr-only';
   fileInput.id = 'assist-lib-import-input';
   fileInput.setAttribute('aria-label', 'Import citations from a .ris, .bib, .csl or .json file');
+  // One Tab stop for one action: the button opens the picker, so the input it drives must not be a
+  // second stop of its own. It stays programmatically focusable and keeps its name for anything that
+  // reaches it directly.
+  fileInput.tabIndex = -1;
+  // A file input is bound with the native 'change' event — the mousedown-first interactive handler
+  // calls preventDefault(), which would cancel the native picker.
   fileInput.addEventListener('change', async () => {
     const file = fileInput.files && fileInput.files[0];
     if (!file) {
       return;
     }
     try {
-      const n = await importCitations(file);
-      await store.refresh();
-      showSuccessToast(`Imported ${n} citation${n === 1 ? '' : 's'}`, 3000);
+      // importCitations reports facts and says nothing; the words are this page's, said once.
+      const outcome = await importCitations(file);
+      if (outcome.added > 0) {
+        await store.refresh();
+      }
+      const { ok, message } = importReport(outcome);
+      if (ok) {
+        showSuccessToast(message, 5000);
+      } else {
+        showErrorToast(message, 6000);
+      }
     } catch (err) {
-      showErrorToast(`Import failed: ${err?.message || 'unknown error'}`, 4000);
+      console.error('[citation-library] import failed:', err);
+      showErrorToast(
+        `AssisT could not import ${file.name}. Nothing in your library has changed.`,
+        6000
+      );
     } finally {
       fileInput.value = '';
     }

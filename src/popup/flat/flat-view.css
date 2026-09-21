@@ -462,6 +462,30 @@
 }
 
 /*
+ * The control on a row whose support is not a yes-or-no — AI Assist, which has four modes.
+ *
+ * Sized and shaped like the row's switch rather than like a settings button, because it stands
+ * where the switch stands: same 24px minimum on both sides of the target (SC 2.5.8), same right
+ * edge, so a column of rows still reads as a column. It says its state in words, so it is wider
+ * than a switch; `max-width` keeps the longest wording off the support's name.
+ */
+.assist-flat__state {
+  flex: 0 0 auto;
+  min-height: 24px;
+  max-width: 96px;
+  overflow: hidden;
+  padding: 3px 10px;
+  border: 1px solid var(--flat-line);
+  border-radius: 999px;
+  background: var(--flat-surface);
+  color: var(--flat-text);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/*
  * The supports that live inside another one, at the foot of its settings block.
  *
  * Pulled back out of that block's own 34px indent to 22px, and out to the popup's right edge, so
@@ -669,6 +693,7 @@
      to show it by border or text instead. */
   .assist-flat__filter,
   .assist-flat__jump-btn,
+  .assist-flat__state,
   .assist-reg-chip,
   .assist-reg-action,
   .assist-flat__slider,

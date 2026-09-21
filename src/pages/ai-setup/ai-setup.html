@@ -373,6 +373,29 @@
             <!-- Per-task model assignment (shown when models are installed) -->
             <div id="ollama-task-models" hidden></div>
 
+            <!--
+              Shown when Ollama is reachable but AssisT has never been given permission to talk
+              to it. That is not the same as Ollama being switched off, and telling a student to
+              restart a server that is already running wastes their afternoon.
+            -->
+            <div id="ollama-permission-step" hidden>
+              <div class="info-box" role="note">
+                <p>
+                  Ollama may already be running — AssisT just does not have permission to reach it
+                  on this computer yet. Chrome asks you first, and nothing leaves your machine.
+                </p>
+              </div>
+              <button id="btn-allow-ollama" class="btn btn-primary btn-small" type="button">
+                Allow AssisT to use Ollama
+              </button>
+              <p
+                id="ollama-permission-result"
+                class="helper-text"
+                role="status"
+                aria-live="polite"
+              ></p>
+            </div>
+
             <div id="ollama-install-steps" hidden>
               <div class="info-box" role="note">
                 <p><strong>Ollama is not running.</strong> To use local AI:</p>

@@ -6,8 +6,13 @@
  * student saves, or null when they cancel / dismiss. No confirm dialogs — dismissal is always
  * safe (the caller's save tray offers Undo).
  *
+ * Pass `onSave` to have the dialog stay open until the record is actually stored: the overlay
+ * closes only once it has resolved, so a failed write can never take the dialog (and the source
+ * with it) away. Without it the promise resolves as soon as the student saves and storing is the
+ * caller's own next step.
+ *
  * Public API:
- *   showCitationWizard(draft, { style }) -> Promise<Object|null>
+ *   showCitationWizard(draft, { style, projects, initialStep, onSave }) -> Promise<Object|null>
  */
 
 import { openOverlay } from './citation-overlay.js';
@@ -16,8 +21,10 @@ import { createStepRailWizard } from './wizard/step-rail-wizard.js';
 /**
  * Open the capture/edit wizard and resolve with the result.
  * @param {Object} [draft] - prefilled citation (capture result or existing citation to edit)
- * @param {{style?: string, initialStep?: string, projects?: Array}} [options] - `projects` are the
- *        student's collections, offered on the NOTES step so a source can be filed as it is saved.
+ * @param {{style?: string, initialStep?: string, projects?: Array,
+ *          onSave?: (citation: Object) => Promise<any>}} [options] - `projects` are the student's
+ *        collections, offered on the NOTES step so a source can be filed as it is saved; `onSave`
+ *        stores the citation, and the dialog stays open until it succeeds.
  * @returns {Promise<Object|null>} the saved citation, or null if cancelled
  */
 export function showCitationWizard(draft = {}, options = {}) {
@@ -42,6 +49,7 @@ export function showCitationWizard(draft = {}, options = {}) {
       style: options.style,
       initialStep: options.initialStep,
       projects: options.projects,
+      onSave: options.onSave,
       onComplete: citation => finish(citation),
       onCancel: () => finish(null),
     });

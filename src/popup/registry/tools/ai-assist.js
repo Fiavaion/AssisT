@@ -10,6 +10,13 @@
  * chrome.storage.local ('cloud' | 'local' | 'webllm' | 'gemini' | 'off'), not a boolean inside
  * `assist_settings`. Its tool entry below uses `toggleId: null` and `state.store: 'local'`.
  *
+ * `toggleId: null` is not decoration: a view MUST NOT draw this tool as a switch. The Flat view
+ * did, and the switch slid across under the student's finger and changed nothing at all — there
+ * was no checkbox for it to drive, and four modes cannot be told apart by a control with two
+ * positions anyway. It is drawn as a button that says the current mode in words and opens the
+ * place that mode is chosen; `modes` below is where those words come from, and `actions` is where
+ * it goes — the wizard while nothing has been set up, the AI settings once it has.
+ *
  * It is also the last accordion section in popup.html, so everything after it — the footer's
  * "Try the new AssisT" toggle, the profile dialogs, the migration modal — sits outside `<main>`
  * and belongs to no section. The drift test bounds the last section at `</main>` for that reason.

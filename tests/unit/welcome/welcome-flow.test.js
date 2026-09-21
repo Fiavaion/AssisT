@@ -20,6 +20,7 @@ jest.mock('../../../src/utils/settings-portability.js', () => ({
 const PAGE = `
   <div id="welcome-status" role="status" aria-live="polite"></div>
   <section id="view-intent">
+    <h1 id="intent-heading" tabindex="-1">Welcome to AssisT</h1>
     <fieldset>
       <legend>Which guides would you like to complete?</legend>
       <div id="track-choices"></div>
@@ -28,6 +29,7 @@ const PAGE = `
     <button id="btn-continue" type="button">Continue</button>
   </section>
   <section id="view-hub" hidden>
+    <h1 id="hub-heading" tabindex="-1">Your setup checklist</h1>
     <ol id="hub-checklist"></ol>
     <div id="hub-complete" hidden><button id="btn-finish" type="button">Open AssisT</button></div>
   </section>
@@ -369,5 +371,166 @@ describe('working the page without a mouse', () => {
     pressKey(document.getElementById('btn-finish'), 'Enter');
     expect(close).toHaveBeenCalled();
     close.mockRestore();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Skip and Back (WCAG 2.2 SC 2.1.1 / SC 2.4.3 — no step may be a dead end)
+// ---------------------------------------------------------------------------
+
+describe('skipping a step', () => {
+  /** The nav button with this class on a track's row. */
+  const navButton = (trackId, cls) => row(trackId).querySelector(`.${cls}`);
+
+  it('offers a skip on the step in hand', async () => {
+    await mountPage();
+    tick('import');
+    await pressContinue();
+    expect(navButton('import', 'btn-skip-step')).not.toBeNull();
+  });
+
+  it('lets a student with no settings file past the import and on to the next guide', async () => {
+    await mountPage();
+    tick('import');
+    tick('ai-setup');
+    await pressContinue();
+
+    expect(row('ai-setup').textContent).toContain('Available once the step above is finished');
+
+    press(navButton('import', 'btn-skip-step'));
+    await settle();
+
+    expect(row('import').querySelector('input[type="file"]')).toBeNull();
+    expect(row('ai-setup').querySelector('button')).not.toBeNull();
+  });
+
+  it('says the step was skipped rather than done', async () => {
+    await mountPage();
+    tick('import');
+    await pressContinue();
+    press(navButton('import', 'btn-skip-step'));
+    await settle();
+
+    expect(row('import').textContent).toContain('(skipped)');
+    expect(row('import').className).toContain('hub-step--skipped');
+  });
+
+  it('finishes the run when the last remaining step is skipped', async () => {
+    await mountPage();
+    tick('import');
+    await pressContinue();
+    press(navButton('import', 'btn-skip-step'));
+    await settle();
+
+    expect(document.getElementById('hub-complete').hasAttribute('hidden')).toBe(false);
+    expect(lastWrite('onboardingComplete')).toBe(true);
+  });
+
+  it('skips from the keyboard, not the mouse alone', async () => {
+    await mountPage();
+    tick('import');
+    tick('ai-setup');
+    await pressContinue();
+
+    navButton('import', 'btn-skip-step').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    );
+    await settle();
+
+    expect(row('ai-setup').querySelector('button')).not.toBeNull();
+  });
+
+  it('changes no settings — skipping is not importing an empty file', async () => {
+    await mountPage();
+    tick('import');
+    await pressContinue();
+    press(navButton('import', 'btn-skip-step'));
+    await settle();
+
+    expect(mockImportSettingsFromFile).not.toHaveBeenCalled();
+    expect(lastWrite('assist_settings')).toBeUndefined();
+  });
+});
+
+describe('going back', () => {
+  const navButton = (trackId, cls) => row(trackId).querySelector(`.${cls}`);
+
+  it('returns to the picker from the first step', async () => {
+    await mountPage();
+    tick('import');
+    await pressContinue();
+
+    press(navButton('import', 'btn-back-step'));
+    await settle();
+
+    expect(document.getElementById('view-intent').hasAttribute('hidden')).toBe(false);
+    expect(document.getElementById('view-hub').hasAttribute('hidden')).toBe(true);
+  });
+
+  it('re-opens the previous step instead, once there is one', async () => {
+    await mountPage();
+    tick('clean');
+    tick('import');
+    await pressContinue();
+
+    press(row('clean').querySelector('.btn-destructive'));
+    await settle();
+    expect(row('import').querySelector('input[type="file"]')).not.toBeNull();
+
+    press(navButton('import', 'btn-back-step'));
+    await settle();
+
+    expect(row('clean').querySelector('.btn-destructive')).not.toBeNull();
+    expect(row('import').querySelector('input[type="file"]')).toBeNull();
+  });
+
+  it('names where Back goes, so it is not a mystery button', async () => {
+    await mountPage();
+    tick('clean');
+    tick('import');
+    await pressContinue();
+
+    expect(navButton('clean', 'btn-back-step').getAttribute('aria-label')).toContain(
+      'guide picker'
+    );
+
+    press(row('clean').querySelector('.btn-destructive'));
+    await settle();
+    expect(navButton('import', 'btn-back-step').getAttribute('aria-label')).toContain(
+      'Clean setup'
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Focus when the page swaps one view for another (WCAG 2.2 SC 2.4.3)
+// ---------------------------------------------------------------------------
+
+describe('where focus lands when the view changes', () => {
+  it('moves to the checklist heading when the picker is replaced', async () => {
+    await mountPage();
+    tick('import');
+    await pressContinue();
+    expect(document.activeElement).toBe(document.getElementById('hub-heading'));
+  });
+
+  it('moves to the picker heading when Back returns to it', async () => {
+    await mountPage();
+    tick('import');
+    await pressContinue();
+    press(row('import').querySelector('.btn-back-step'));
+    await settle();
+    expect(document.activeElement).toBe(document.getElementById('intent-heading'));
+  });
+
+  it('does not steal focus on first paint', async () => {
+    await mountPage();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('leaves the checklist heading out of the tab order once focused', async () => {
+    await mountPage();
+    await pressContinue();
+    expect(document.getElementById('hub-heading').getAttribute('tabindex')).toBe('-1');
   });
 });

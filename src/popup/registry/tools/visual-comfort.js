@@ -131,8 +131,9 @@ export const VISUAL_COMFORT_TOOLS = [
     state: { store: 'settings', path: 'reducedMotion.enabled', default: false },
     visibilityKey: 'show_reduced_motion',
     keywords:
-      'animation motion sensory vestibular still calm ' +
-      'moving things make me dizzy sick flashing spinning travel sickness stop the movement',
+      'animation motion sensory vestibular still calm quiet ' +
+      'moving things make me dizzy sick flashing spinning travel sickness stop the movement ' +
+      'make it quiet make the page calm down',
     controls: [
       {
         type: 'switch',
@@ -158,8 +159,9 @@ export const VISUAL_COMFORT_TOOLS = [
     state: { store: 'settings', path: 'mediaControl.enabled', default: false },
     visibilityKey: 'show_media_control',
     keywords:
-      'autoplay video videos audio sound mute distraction ' +
-      'videos start playing by themselves stop the noise unexpected sound',
+      'autoplay video videos audio sound mute distraction quiet silence ' +
+      'videos start playing by themselves stop the noise unexpected sound ' +
+      'i need it quiet keep the page quiet',
     controls: [],
     actions: [],
   },

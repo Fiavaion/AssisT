@@ -263,3 +263,120 @@ describe('tray buttons from the keyboard', () => {
     expect(onAction).toHaveBeenCalledTimes(1);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Reaching the tray by keyboard (SC 2.1.1) and its time limit (SC 2.2.1)
+// ---------------------------------------------------------------------------
+
+/**
+ * W5 finding: the tray is appended at the end of <body>, so Undo sat 10-24 Tab presses away and
+ * was gone (8 s) before a keyboard student could reach it. The tray now names a shortcut in its
+ * own announcement, that shortcut moves focus into it, and the same key (or Escape) hands focus
+ * back to whatever the student was using.
+ */
+const TRAY_KEY = { key: 'U', code: 'KeyU', altKey: true, shiftKey: true };
+
+function pressTrayKey(target = document) {
+  target.dispatchEvent(new KeyboardEvent('keydown', { ...TRAY_KEY, bubbles: true, cancelable: true }));
+}
+
+function pressEscape(target = document) {
+  target.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+  );
+}
+
+/** A focusable stand-in for whatever the student was using when the tray appeared. */
+function focusedInput() {
+  const input = document.createElement('input');
+  document.body.appendChild(input);
+  input.focus();
+  return input;
+}
+
+describe('reaching the tray by keyboard', () => {
+  test('the announcement names the shortcut and the action it reaches', () => {
+    showSaveTray({ title: 'T', projectName: 'P', onUndo: jest.fn() });
+    const tray = document.querySelector('.assist-action-tray');
+    expect(tray.textContent).toContain('Alt+Shift+U');
+    expect(tray.textContent).toContain('Undo');
+  });
+
+  test('showing the tray does not steal focus from what the student is typing in', () => {
+    const input = focusedInput();
+    showSaveTray({ title: 'T', projectName: 'P', onUndo: jest.fn() });
+    expect(document.activeElement).toBe(input);
+  });
+
+  test('the shortcut moves focus onto Undo', () => {
+    focusedInput();
+    showSaveTray({ title: 'T', projectName: 'P', onEdit: jest.fn(), onUndo: jest.fn() });
+    pressTrayKey();
+    expect(document.activeElement).toBe(trayButton('Undo'));
+  });
+
+  test('the shortcut reaches the only action when there is no Undo', () => {
+    focusedInput();
+    showInfoTray({ message: 'Already saved', actionLabel: 'Add quote', onAction: jest.fn() });
+    pressTrayKey();
+    expect(document.activeElement).toBe(trayButton('Add quote'));
+  });
+
+  test('pressing the shortcut again returns focus to where it was', () => {
+    const input = focusedInput();
+    showSaveTray({ title: 'T', projectName: 'P', onUndo: jest.fn() });
+    pressTrayKey();
+    pressTrayKey(document.activeElement);
+    expect(document.activeElement).toBe(input);
+  });
+
+  test('Escape inside the tray returns focus to where it was', () => {
+    const input = focusedInput();
+    showSaveTray({ title: 'T', projectName: 'P', onUndo: jest.fn() });
+    pressTrayKey();
+    pressEscape(document.activeElement);
+    expect(document.activeElement).toBe(input);
+  });
+
+  test('the shortcut does nothing once the tray has gone', () => {
+    const input = focusedInput();
+    showSaveTray({ title: 'T', projectName: 'P', onUndo: jest.fn() });
+    hideTray();
+    pressTrayKey();
+    expect(document.activeElement).toBe(input);
+  });
+
+  test('focus is never left on BODY after the tray closes', () => {
+    const input = focusedInput();
+    showSaveTray({ title: 'T', projectName: 'P', onUndo: jest.fn() });
+    pressTrayKey();
+    pressEnter(trayButton('Undo'));
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(input);
+  });
+});
+
+describe('the tray time limit (SC 2.2.1)', () => {
+  test('a tray holding Undo lasts at least 20 seconds even when asked for 8', () => {
+    jest.useFakeTimers();
+    showSaveTray({ title: 'T', projectName: 'P', onUndo: jest.fn(), duration: 8000 });
+    jest.advanceTimersByTime(19000);
+    expect(document.querySelector('.assist-action-tray')).not.toBeNull();
+  });
+
+  test('the timer does not run while focus is inside the tray', () => {
+    focusedInput();
+    showSaveTray({ title: 'T', projectName: 'P', onUndo: jest.fn(), duration: 8000 });
+    jest.useFakeTimers();
+    pressTrayKey();
+    jest.advanceTimersByTime(120000);
+    expect(document.querySelector('.assist-action-tray')).not.toBeNull();
+  });
+
+  test('a tray with no action keeps its short duration', () => {
+    jest.useFakeTimers();
+    showInfoTray({ message: 'Citation removed', duration: 5000 });
+    jest.advanceTimersByTime(5600);
+    expect(document.querySelector('.assist-action-tray')).toBeNull();
+  });
+});
