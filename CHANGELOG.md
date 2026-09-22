@@ -60,6 +60,10 @@ For download links and full release notes see the
   and no way out of the field leaves a node with no name on it. Tab keeps you typing as it indents,
   the canvas no longer redraws itself on every keystroke, a toolbar button that cannot act says why
   instead of going dark, and the node you are working on stays in view when a panel opens over it.
+- A keyboard shortcut, Alt+Shift+V, starts and stops dictation from wherever you are on the page.
+- Alt+Shift+U opens the citation save tray directly, without hunting for it with Tab.
+- Dictation says in plain words when it is starting, recording, paused, or blocked because the
+  microphone is not allowed.
 
 ### Fixed
 
@@ -73,6 +77,30 @@ For download links and full release notes see the
 - Exporting a mind map more than 100 levels deep as Markdown says that Markdown cannot hold levels
   that deep, and which exports can.
 - Every sentence the mind map says while opening a file is announced once rather than twice.
+- Canvas, Moodle and Google Classroom course integrations load again on their pages.
+- Read Aloud no longer leaves a word or paragraph highlighted after navigating within the page
+  while it is speaking.
+- Bionic reading no longer splits emoji into broken characters, and never rewrites AssisT's own
+  panels.
+- Speed Read and the Detailed Statistics dialog behave like proper dialogs: Escape closes them and
+  focus returns to the button that opened them.
+- Popup sections open and close on a single Enter or Space press instead of needing two.
+- A closed popup section and a closed annotations sidebar are no longer reachable by Tab while
+  hidden.
+- Advanced Options in the popup is a proper dialog: focus stays inside it and Escape closes it.
+- Saving a citation with only a title no longer fails silently, and the quote or page/locator you
+  captured now survives when a new source is saved.
+- Focus returns to the right place after removing, undoing, or editing a citation.
+- The citation library's reference cards draw again on every page load.
+- Grammar colour coding, link text under syllable highlighting, and several popup and page badges
+  now meet WCAG AA contrast.
+- The reading guide and the writing-history indicator disappear cleanly when their feature is
+  turned off.
+- AssisT no longer injects its interface into a page's own editable content.
+- The citation capture bar, writing-history indicator, lecture toggle and calculator share one
+  dock instead of overlapping each other or the page's own buttons.
+- The first-run tip card and floating page controls fit small and zoomed screens without covering
+  their own close button.
 
 ## [1.0.0] - 2026-09-13
 
