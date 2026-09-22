@@ -48,7 +48,20 @@ export function degreeKind(thesisType) {
 }
 
 /**
- * Wrap text in an italic marker for HTML output; plain text passes through unchanged.
+ * Private markers for an italic run. A style module marks italics with these instead of writing
+ * <em> itself, so the registry can escape the WHOLE formatted string — every author, title and URL
+ * the record carries — and only then turn the markers into real tags. A record can be scraped off a
+ * page, so no sink in any style module is trusted with raw metadata: a title carrying markup comes
+ * out as the text it claimed to be, and there is nothing to keep in sync per style.
+ *
+ * Control characters, so they cannot collide with anything a student would type; the registry
+ * strips them from the record before formatting, so only `italic` can introduce one.
+ */
+const ITALIC_OPEN = String.fromCharCode(1);
+const ITALIC_CLOSE = String.fromCharCode(2);
+
+/**
+ * Mark text as italic for HTML output; plain text passes through unchanged.
  * @param {string} text
  * @param {boolean} html
  * @returns {string}
@@ -58,7 +71,50 @@ export function italic(text, html) {
   if (!value) {
     return '';
   }
-  return html ? `<em>${value}</em>` : value;
+  return html ? `${ITALIC_OPEN}${value}${ITALIC_CLOSE}` : value;
+}
+
+/**
+ * Escape a plain string for use as HTML text. No formatter output ever lands in an attribute, so
+ * the three structural characters are the whole job.
+ * @param {*} text
+ * @returns {string}
+ */
+export function escapeHtml(text) {
+  return safe(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/**
+ * Turn a marked-up reference into HTML: escape everything, then promote the italic markers to <em>.
+ * In that order — after escaping there is no way for metadata to become markup.
+ * @param {string} marked - a style module's output with `html: true`
+ * @returns {string}
+ */
+export function toReferenceHtml(marked) {
+  return escapeHtml(marked).split(ITALIC_OPEN).join('<em>').split(ITALIC_CLOSE).join('</em>');
+}
+
+/**
+ * Remove the italic markers from every string in a record, so a value that happens to carry one
+ * cannot open an <em> of its own. Shape-preserving and pure; returns a copy.
+ * @param {*} value - a citation, or any part of one
+ * @returns {*}
+ */
+export function stripItalicMarkers(value) {
+  if (typeof value === 'string') {
+    return value.split(ITALIC_OPEN).join('').split(ITALIC_CLOSE).join('');
+  }
+  if (Array.isArray(value)) {
+    return value.map(stripItalicMarkers);
+  }
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const key of Object.keys(value)) {
+      out[key] = stripItalicMarkers(value[key]);
+    }
+    return out;
+  }
+  return value;
 }
 
 /**

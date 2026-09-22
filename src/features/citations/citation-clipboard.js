@@ -12,6 +12,8 @@
  * escaped upstream by the formatters' escapeHtml). Never pass page-derived or AI-derived HTML in.
  */
 
+import { escapeHtml } from './citation-styles/shared.js';
+
 /** Hanging indent used for reference-list entries (APA/MLA/Harvard convention). */
 const HANGING_INDENT = 'margin:0 0 0.6em; padding-left:2em; text-indent:-2em;';
 
@@ -35,13 +37,12 @@ export function bibliographyDocumentHtml(refsHtml) {
 
 /**
  * Escape a PLAIN string for use in the text/html flavour (in-text citations and quotes are plain
- * text from the formatters — they must be escaped before entering an HTML payload).
+ * text from the formatters — they must be escaped before entering an HTML payload). The same
+ * function the formatters escape their own html flavour with, so the two can never diverge.
  * @param {string} text
  * @returns {string}
  */
-export function escapeText(text) {
-  return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
+export const escapeText = escapeHtml;
 
 /**
  * Wrap an inline snippet (in-text citation, quote + citation) — no block styling, flows into the

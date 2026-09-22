@@ -36,7 +36,7 @@ import { createWizardStep } from './wizard-step.js';
 import { createReassurancePanel } from '../reassurance-panel.js';
 import { createVerificationBadge } from '../verification-badge.js';
 import { injectCitationStyles } from '../citation-styles.js';
-import { formatReference } from '../../citation-styles/index.js';
+import { renderReference } from '../reference-html.js';
 import { normalizeCitation, UI_TYPE_OPTIONS } from '../../citation-types.js';
 import { validateCitation } from '../../citation-model.js';
 import { VERIFIED_FIELD_KEYS } from '../../crossref-api.js';
@@ -624,7 +624,9 @@ export function createStepRailWizard(options = {}) {
   /** Refresh the CHECK step from the current draft. */
   function refreshCheck() {
     reassurance.update(draft);
-    previewEl.textContent = formatReference(draft, style);
+    // Italics and all, through the same helper the library card uses: the preview a student
+    // reviews on CHECK is the reference they are about to paste, not a flattened copy of it.
+    renderReference(previewEl, draft, style);
   }
 
   // ── Navigation bar ─────────────────────────────────────────────────────────

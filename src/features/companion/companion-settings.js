@@ -101,6 +101,32 @@ export async function isCompanionEnabled(key) {
 }
 
 /**
+ * Be told, live, whenever the companion toggles change.
+ *
+ * A toggle used to take effect on the next page load, which is not what switching a support off
+ * means to a student: overnight release testing switched every support off and the Authorship
+ * Shield's "history" chip stayed on the page, over the article's own contents list. The
+ * bootstrapper (companion-init.js) uses this to start and stop features as the toggles move.
+ *
+ * @param {(settings: Object<string, boolean>) => void} callback - given the merged settings
+ * @returns {() => void} unsubscribe
+ */
+export function onCompanionSettingsChange(callback) {
+  const onChanged = chrome?.storage?.onChanged;
+  if (!onChanged?.addListener) {
+    return () => {};
+  }
+  const listener = (changes, area) => {
+    if (area !== 'local' || !changes[COMPANION_STORAGE_KEY]) {
+      return;
+    }
+    callback({ ...defaults(), ...(changes[COMPANION_STORAGE_KEY].newValue || {}) });
+  };
+  onChanged.addListener(listener);
+  return () => onChanged.removeListener(listener);
+}
+
+/**
  * @param {string} key - A COMPANION_FEATURES key
  * @param {boolean} enabled
  */

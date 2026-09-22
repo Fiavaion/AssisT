@@ -82,14 +82,17 @@ export function assessCitation(citation) {
     }
   }
 
-  // Year. A non-empty date we can't read a 4-digit year from is a silent-error trap (e.g. "21"
-  // would otherwise fall back to the access year and cite the wrong date).
+  // Year. A non-empty date we can't read a 4-digit year from is a silent-error trap: the styles
+  // print "(no date)" for it, so "21" would reach the reference list as undated without a word.
   const pubRaw = String(c.publicationDate || '').trim();
   const pubYear = extractYear(pubRaw);
   if (pubRaw && !pubYear) {
     add(LEVELS.AMBER, FIELDS.YEAR, `Couldn’t read a year from the date “${pubRaw}”.`);
   }
-  const year = Number(pubYear || extractYear(c.accessDate));
+  // The PUBLICATION year only. The access date used to stand in for it, so a source with no date
+  // was told "looks complete" while every style printed it "(no date)" / "n.d." — the one warning
+  // the student needed, withheld by the one field that is always filled in.
+  const year = Number(pubYear);
   const nextYear = new Date().getFullYear() + 1;
   if (!year) {
     add(LEVELS.AMBER, FIELDS.YEAR, 'No publication year — add one if you can find it.');

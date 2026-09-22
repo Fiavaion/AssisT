@@ -736,7 +736,7 @@ body.dark-mode .settings-failure {
 .popup-container.dark-mode .beta-badge {
   background: rgba(255, 255, 255, 0.08);
   border-color: rgba(255, 255, 255, 0.3);
-  color: var(--dm-text-secondary, #9ba3af);
+  color: var(--dm-chip-text);
 }
 
 /* Keyboard shortcut badge shown inline after feature label text */
@@ -763,7 +763,7 @@ body.dark-mode .settings-failure {
 .popup-container.dark-mode .shortcut-badge {
   background: rgba(255, 255, 255, 0.08);
   border-color: rgba(255, 255, 255, 0.2);
-  color: rgba(255, 255, 255, 0.45);
+  color: var(--dm-chip-text);
 }
 
 .toggle-switch {
@@ -4347,6 +4347,20 @@ body.dark-mode .ai-panel-key-input {
   --dm-border-light: #2a3242;
   --dm-accent: #6b8dd6;
   --dm-accent-light: rgba(107, 141, 214, 0.15);
+  /*
+   * The accent is a light blue because it has to read as text on a near-black surface, and no
+   * single mid colour can also carry white text: white on it measures 3.27:1, which is what
+   * overnight release testing found on every `.active` control in the dark popup. So anything
+   * painted WITH the accent takes this ink instead of white (5.8:1 on the accent), and the accent
+   * itself is only ever text, a border or a fill.
+   */
+  --dm-accent-ink: #0a1020;
+  /*
+   * Text on the small translucent chips (the shortcut hint, "Beta"). A chip's own background is
+   * white at 8% over whichever dark surface is behind it, so the worst case is the lightest of
+   * them: 6.1:1 there, where the old rgba(255,255,255,0.45) came out at 3.67:1 on 9px text.
+   */
+  --dm-chip-text: #b8bfcb;
 }
 
 /* Dark Mode Body & Container */
@@ -4468,7 +4482,7 @@ body.dark-mode {
 .popup-container.dark-mode .control-btn.primary {
   background: var(--dm-accent);
   border-color: var(--dm-accent);
-  color: white;
+  color: var(--dm-accent-ink);
 }
 
 /* Dark Mode Selects & Inputs */
@@ -4520,6 +4534,7 @@ body.dark-mode {
 /* Dark Mode Status Indicator */
 .popup-container.dark-mode .status-indicator {
   background: var(--dm-accent);
+  color: var(--dm-accent-ink);
 }
 
 /* Dark Mode Preset Buttons */
@@ -4537,7 +4552,7 @@ body.dark-mode {
 .popup-container.dark-mode .preset-btn.active {
   background: var(--dm-accent);
   border-color: var(--dm-accent);
-  color: white;
+  color: var(--dm-accent-ink);
 }
 
 /* Dark Mode Quick Start Section */
@@ -4620,6 +4635,20 @@ body.dark-mode {
   --dm-border-light: #2a3242;
   --dm-accent: #6b8dd6;
   --dm-accent-light: rgba(107, 141, 214, 0.15);
+  /*
+   * The accent is a light blue because it has to read as text on a near-black surface, and no
+   * single mid colour can also carry white text: white on it measures 3.27:1, which is what
+   * overnight release testing found on every `.active` control in the dark popup. So anything
+   * painted WITH the accent takes this ink instead of white (5.8:1 on the accent), and the accent
+   * itself is only ever text, a border or a fill.
+   */
+  --dm-accent-ink: #0a1020;
+  /*
+   * Text on the small translucent chips (the shortcut hint, "Beta"). A chip's own background is
+   * white at 8% over whichever dark surface is behind it, so the worst case is the lightest of
+   * them: 6.1:1 there, where the old rgba(255,255,255,0.45) came out at 3.67:1 on 9px text.
+   */
+  --dm-chip-text: #b8bfcb;
 }
 
 /* Modal Overlay */
@@ -4774,6 +4803,7 @@ body.dark-mode .modal-btn-secondary:hover {
 
 body.dark-mode .modal-btn-primary {
   background: var(--dm-accent);
+  color: var(--dm-accent-ink);
 }
 
 body.dark-mode .modal-btn-primary:hover {
@@ -4854,7 +4884,7 @@ body.dark-mode .shortcut-edit-btn {
 
 body.dark-mode .shortcut-edit-btn:hover {
   background: var(--dm-accent);
-  color: white;
+  color: var(--dm-accent-ink);
 }
 
 body.dark-mode .shortcut-clear-btn {
@@ -4906,7 +4936,7 @@ body.dark-mode .modifier-key {
 body.dark-mode .modifier-key.active {
   background: var(--dm-accent);
   border-color: var(--dm-accent);
-  color: white;
+  color: var(--dm-accent-ink);
 }
 
 body.dark-mode .recording-label {
@@ -5000,7 +5030,7 @@ body.dark-mode .ai-mode-option:hover .ai-mode-label {
 body.dark-mode .ai-mode-option input[type='radio']:checked + .ai-mode-label {
   background: var(--dm-accent);
   border-color: var(--dm-accent);
-  color: white;
+  color: var(--dm-accent-ink);
 }
 
 body.dark-mode .dev-badge {
@@ -5078,6 +5108,7 @@ body.dark-mode .local-model-item.is-default .local-model-item-name {
 
 body.dark-mode .local-model-default-chip {
   background: var(--dm-accent);
+  color: var(--dm-accent-ink);
 }
 
 body.dark-mode .local-model-list-empty {

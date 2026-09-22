@@ -72,6 +72,21 @@ function accessedClause(citation) {
   return accessed ? ` (Accessed: ${accessed})` : '';
 }
 
+/**
+ * " Available at: https://… (Accessed: …)." — the clause Cite Them Right closes an online source
+ * with, and NOTHING when there is no link to give. A source saved without a URL used to print
+ * "Available at:  (Accessed: 3 May 2026)." — an empty promise that the marker could follow a link
+ * the student never had. Same isHttpUrl test the other three styles already apply.
+ * @param {Object} citation
+ * @returns {string}
+ */
+function availableClause(citation) {
+  if (!isHttpUrl(citation.url)) {
+    return '';
+  }
+  return ` Available at: ${safe(citation.url)}${accessedClause(citation)}.`;
+}
+
 function socialPlatform(url) {
   const u = safe(url).toLowerCase();
   if (u.includes('twitter.com') || u.includes('x.com')) {
@@ -140,9 +155,7 @@ function website(c, html) {
   const authors = formatAuthors(c.authors);
   const year = pubYear(c);
   const title = italic(c.title, html);
-  const accessed = accessedClause(c);
-  const url = safe(c.url);
-  return `${authors} (${year}) ${title}. Available at: ${url}${accessed}.`;
+  return `${authors} (${year}) ${title}.${availableClause(c)}`;
 }
 
 function book(c, html) {
@@ -221,8 +234,9 @@ function thesis(c, html) {
   if (institution) {
     ref += ` ${institution}.`;
   }
-  if (isHttpUrl(c.url)) {
-    ref += ` Available at: ${safe(c.url)}${accessedClause(c)}.`;
+  const available = availableClause(c);
+  if (available) {
+    ref += available;
   } else if (c.doi) {
     ref += ` doi: ${safe(c.doi)}.`;
   }
@@ -267,17 +281,14 @@ function newspaper(c, html) {
   if (pages) {
     ref += `, ${pages}`;
   }
-  ref += '.';
-  if (isHttpUrl(c.url)) {
-    ref += ` Available at: ${safe(c.url)}${accessedClause(c)}.`;
-  }
+  ref += `.${availableClause(c)}`;
   return ref;
 }
 
 function video(c, html) {
   const authors = formatAuthors(c.authors);
   const year = pubYear(c);
-  return `${authors} (${year}) ${italic(c.title, html)} [Video]. Available at: ${safe(c.url)}${accessedClause(c)}.`;
+  return `${authors} (${year}) ${italic(c.title, html)} [Video].${availableClause(c)}`;
 }
 
 function social(c, html) {
@@ -286,7 +297,7 @@ function social(c, html) {
   const text = safe(c.title);
   const snippet = text.length > 40 ? `${text.substring(0, 40)}…` : text;
   const platform = socialPlatform(c.url);
-  return `${authors} (${year}) ${italic(snippet, html)} [${platform}]. Available at: ${safe(c.url)}${accessedClause(c)}.`;
+  return `${authors} (${year}) ${italic(snippet, html)} [${platform}].${availableClause(c)}`;
 }
 
 export default { formatInText, formatReference };

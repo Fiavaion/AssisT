@@ -143,8 +143,13 @@ function readingGuide_enable() {
  */
 function readingGuide_disable() {
   readingGuide_enabled = false;
+  // Take the line off the page rather than hiding it. A switched-off feature that leaves its own
+  // div in the student's document has not put the page back, and overnight release testing found
+  // exactly that after "switch everything off": a hidden #assist-reading-guide-line still in body.
+  // enable() builds a fresh one, so nothing is lost by dropping this one.
   if (readingGuide_lineElement) {
-    readingGuide_lineElement.style.display = 'none';
+    readingGuide_lineElement.remove();
+    readingGuide_lineElement = null;
   }
 
   // Remove mousemove listener

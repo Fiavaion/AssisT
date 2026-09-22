@@ -77,12 +77,13 @@ test('is a compact card, not a panel over the text', async () => {
   const card = document.getElementById('assist-companion-study-tip');
 
   expect(card.classList.contains('assist-companion-card--compact')).toBe(true);
-  // A quarter of the viewport height at most, and narrow enough for a 320px screen.
+  // A quarter of the viewport height, floored at a height a hint is still readable in, and
+  // narrow enough for a 320px screen.
   const compactRule = document
     .getElementById('assist-companion-styles')
     .textContent.split('.assist-companion-card--compact {')[1]
     .split('}')[0];
-  expect(compactRule).toContain('max-height: 25vh');
+  expect(compactRule).toContain('max-height: max(120px, 25vh)');
   expect(compactRule).toContain('width: min(300px, calc(100vw - 32px))');
 });
 

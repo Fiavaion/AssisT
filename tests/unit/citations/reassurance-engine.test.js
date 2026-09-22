@@ -87,3 +87,31 @@ describe('reassurance-engine', () => {
     expect(r.reasons.length).toBeGreaterThan(1);
   });
 });
+
+// The verdict and the reference list have to agree about the year. The access date — the day the
+// student happened to open the page — used to stand in for a missing publication year, so a source
+// the formatters were about to print as "(no date)" / "n.d." was reported as "looks complete".
+describe('the year the verdict reads is the publication year', () => {
+  it('warns about a missing publication year even when an access date is on record', () => {
+    const r = assessCitation({ ...base, publicationDate: '' });
+    expect(r.level).toBe(LEVELS.AMBER);
+    const year = r.reasons.find(reason => reason.field === FIELDS.YEAR);
+    expect(year.message).toMatch(/no publication year/i);
+  });
+
+  it('does not judge the access date for plausibility', () => {
+    // A mistyped access year is not a citation error: it is not printed as the source's year.
+    const r = assessCitation({ ...base, accessDate: '0021-01-01' });
+    expect(r.level).toBe(LEVELS.GREEN);
+  });
+
+  it('still flags an implausible publication year', () => {
+    const r = assessCitation({ ...base, publicationDate: '1200' });
+    expect(r.level).toBe(LEVELS.RED);
+    expect(r.reasons.some(reason => /1200 looks wrong/.test(reason.message))).toBe(true);
+  });
+
+  it('is green when the publication year is there', () => {
+    expect(assessCitation(base).level).toBe(LEVELS.GREEN);
+  });
+});

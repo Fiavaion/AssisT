@@ -7,6 +7,9 @@
  *  - MLA 9 and Chicago 17 print a book's edition, which Harvard and APA already did.
  *  - Every style survives a record with no author, no date and no link without throwing and
  *    without printing "undefined" / "null" / "NaN" — a title-only book can now be stored.
+ *  - A source with no link prints no "Available at:" clause in ANY style (Harvard used to promise
+ *    a link that was not there).
+ *  - The html flavour escapes the record it was given, so no formatter sink can be unsafe.
  */
 
 import {
@@ -135,5 +138,79 @@ describe('thin records never print placeholder rubbish', () => {
     expect(() =>
       formatBibliography([{ type: 'book', title: 'A' }, {}], 'mla9')
     ).not.toThrow();
+  });
+});
+
+describe('a source with no link makes no promise of one', () => {
+  const NO_LINK = {
+    type: 'website',
+    authors: ['Nolan, Fiona'],
+    title: 'A page saved from a PDF reader',
+    publicationDate: '2024',
+    accessDate: '2026-05-03',
+  };
+
+  // Harvard printed "Available at:  (Accessed: 3 May 2026)." — a marker told to follow a link the
+  // student never had, and a blank where the URL should be. The other three styles already gate the
+  // clause on a real http(s) URL.
+  test.each(['website', 'pdf', 'other', 'video', 'social_media'])(
+    'Harvard drops the whole clause for a %s with no URL',
+    type => {
+      const ref = formatReference({ ...NO_LINK, type }, 'harvard');
+      expect(ref).not.toContain('Available at');
+      expect(ref).not.toContain('Accessed');
+      expect(ref).not.toMatch(/\s{2}/);
+    }
+  );
+
+  test('a URL that is not a link is not printed as one', () => {
+    const ref = formatReference({ ...NO_LINK, url: 'file:///C:/notes.pdf' }, 'harvard');
+    expect(ref).not.toContain('Available at');
+  });
+
+  test('the clause is still there when there IS a link', () => {
+    const ref = formatReference({ ...NO_LINK, url: 'https://example.com/page' }, 'harvard');
+    expect(ref).toContain('Available at: https://example.com/page (Accessed: 3 May 2026).');
+  });
+
+  test('every style survives a linkless source of each of those types', () => {
+    for (const { id } of STYLES) {
+      for (const type of ['website', 'pdf', 'other', 'video', 'social_media']) {
+        const ref = formatReference({ ...NO_LINK, type }, id);
+        expect(ref).not.toMatch(/undefined|null|NaN/);
+        expect(ref).not.toMatch(/Available at:\s*(\(|$)/);
+      }
+    }
+  });
+});
+
+describe('html output cannot be a sink for scraped metadata', () => {
+  const HOSTILE = {
+    type: 'book',
+    authors: ['Nolan, Fiona'],
+    title: '<img src=x onerror="alert(1)"> A Book',
+    publisher: 'Press & Sons',
+    publicationDate: '2024',
+  };
+
+  test.each(['harvard', 'apa7', 'mla9', 'chicago17'])('%s escapes the record it is given', style => {
+    const html = formatReference(HOSTILE, style, { html: true });
+    // The only markup in the output is the italics the style asked for.
+    expect(html.replace(/<\/?em>/g, '')).not.toMatch(/[<>]/);
+    expect(html).toContain(String.raw`&lt;img src=x onerror="alert(1)"&gt;`);
+    expect(html).toContain('Press &amp; Sons');
+    expect(html).toMatch(/<em>.+<\/em>/);
+  });
+
+  test('the plain flavour is left exactly as it was', () => {
+    const plain = formatReference(HOSTILE, 'harvard');
+    expect(plain).toContain('<img src=x onerror="alert(1)"> A Book');
+    expect(plain).toContain('Press & Sons');
+    expect(plain).not.toContain('&amp;');
+  });
+
+  test('a bibliography escapes every entry it joins', () => {
+    const html = formatBibliography([HOSTILE], 'harvard', { html: true });
+    expect(html.replace(/<\/?em>/g, '')).not.toMatch(/[<>]/);
   });
 });

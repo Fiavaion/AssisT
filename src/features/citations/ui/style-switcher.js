@@ -10,8 +10,9 @@
  *   createStyleSwitcher(options) -> { el, setCitation, setStyle, getStyle, destroy }
  *
  * Design principles:
- *   - All user-derived strings rendered via textContent / createTextNode — never innerHTML
- *     with data (XSS prevention).
+ *   - The reference is the one part that is not plain text: it carries the style's italics and is
+ *     painted through the shared reference-html helper (<em>/<i> only, no attributes, and the
+ *     formatter has already escaped the record's own metadata). Every other string is textContent.
  *   - Pointer + Enter/Space activation via attachAccessibleHandler (mousedown-first, race-safe).
  *   - ArrowRight/ArrowLeft/ArrowDown/ArrowUp/Home/End navigation handled with a dedicated
  *     keydown listener on the radiogroup container; stored for removal in destroy().
@@ -22,22 +23,38 @@
  */
 
 import { STYLES, formatReference } from '../citation-styles/index.js';
+import { sanitizeReferenceHtml } from './reference-html.js';
 import { attachAccessibleHandler } from '../../../utils/event-handlers.js';
 
 // ── Diff helpers ──────────────────────────────────────────────────────────────
 
 /**
- * Tokenise a string into an array that alternates between word-runs and whitespace-runs,
+ * Tokenise a reference into an array that alternates between word-runs and whitespace-runs,
  * preserving every character so that the token array can be joined back to the original.
  *
  * e.g. "Smith, J. (2022). Title." → ["Smith,", " ", "J.", " ", "(2022).", " ", "Title."]
  *
- * @param {string} str
+ * An italic run (<em>…</em>) is ONE token however many words it holds, so every diff boundary falls
+ * between whole tags: each fragment the diff hands back is then valid HTML on its own, and a style
+ * change can never split an <em> and drop the italics it was showing.
+ *
+ * @param {string} str - a reference in HTML form
  * @returns {string[]}
  */
 function tokenise(str) {
-  // Split on whitespace boundaries, keeping the separators.
-  return str.split(/(\s+)/).filter(t => t.length > 0);
+  const tokens = [];
+  // The text between italic runs is split on whitespace; each run is kept whole.
+  const italicRun = /<em>[\s\S]*?<\/em>/g;
+  let cursor = 0;
+  let match = italicRun.exec(str);
+  while (match) {
+    tokens.push(...str.slice(cursor, match.index).split(/(\s+)/));
+    tokens.push(match[0]);
+    cursor = match.index + match[0].length;
+    match = italicRun.exec(str);
+  }
+  tokens.push(...str.slice(cursor).split(/(\s+)/));
+  return tokens.filter(t => t.length > 0);
 }
 
 /**
@@ -95,7 +112,23 @@ function computeDiff(prev, next) {
 const PLACEHOLDER = 'Select a source to preview its reference.';
 
 /**
- * Render the preview element from a diff result using only DOM construction — no innerHTML.
+ * One fragment of the diffed reference, sanitised so only its italics survive.
+ * @param {string} html - a fragment of reference HTML
+ * @param {string} [className] - marks the changed region
+ * @returns {HTMLSpanElement}
+ */
+function fragmentSpan(html, className) {
+  const span = document.createElement('span');
+  if (className) {
+    span.className = className;
+  }
+  span.innerHTML = sanitizeReferenceHtml(html);
+  return span;
+}
+
+/**
+ * Render the preview element from a diff result. Each fragment is sanitised reference HTML, so the
+ * student sees the italics their reference list will carry and nothing else can get through.
  *
  * @param {HTMLParagraphElement} previewEl
  * @param {{ prefix: string, changed: string, suffix: string }} diff
@@ -109,18 +142,15 @@ function renderPreview(previewEl, diff) {
   const { prefix, changed, suffix } = diff;
 
   if (prefix) {
-    previewEl.appendChild(document.createTextNode(prefix));
+    previewEl.appendChild(fragmentSpan(prefix));
   }
 
   if (changed) {
-    const span = document.createElement('span');
-    span.className = 'assist-cite-switcher__diff';
-    span.textContent = changed;
-    previewEl.appendChild(span);
+    previewEl.appendChild(fragmentSpan(changed, 'assist-cite-switcher__diff'));
   }
 
   if (suffix) {
-    previewEl.appendChild(document.createTextNode(suffix));
+    previewEl.appendChild(fragmentSpan(suffix));
   }
 }
 
@@ -265,7 +295,7 @@ export function createStyleSwitcher(options = {}) {
       return;
     }
 
-    const next = formatReference(currentCitation, currentStyle);
+    const next = formatReference(currentCitation, currentStyle, { html: true });
     const diff = computeDiff(prevPreviewText, next);
     renderPreview(previewEl, diff);
     prevPreviewText = next;
@@ -322,7 +352,7 @@ export function createStyleSwitcher(options = {}) {
     if (styleId === currentStyle) {
       // Force a re-render with no diff: set prev to the current output so computeDiff returns empty.
       if (currentCitation) {
-        prevPreviewText = formatReference(currentCitation, currentStyle);
+        prevPreviewText = formatReference(currentCitation, currentStyle, { html: true });
       }
       refreshPreview();
       return;

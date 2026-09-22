@@ -193,22 +193,22 @@ describe('Citation Model', () => {
     // Relaxing the rule must not lose the advice. The missing author, year and link are demoted
     // from refusals to the "worth a check" verdict that reassurance-engine.js already owns and the
     // wizard's CHECK step already shows — so they are checked THERE, not restated here.
-    test('a missing author and link are still said, by the reassurance engine', () => {
+    test('a missing author, year and link are still said, by the reassurance engine', () => {
       const { level, reasons } = assessCitation(
         createCitation({ title: 'A Borrowed Book', type: 'book' })
       );
 
       expect(level).toBe('amber');
-      expect(reasons.map(r => r.field).sort()).toEqual(['author', 'link']);
+      expect(reasons.map(r => r.field).sort()).toEqual(['author', 'link', 'year']);
     });
 
-    // The year is the exception, and not because of this change: assessCitation reads a year out of
-    // the access date when there is no publication date, while every formatter deliberately does
-    // not — so the preview prints "no date" and nothing warns about it. Recorded here so the gap is
-    // visible; the fix belongs in reassurance-engine.js, which owns that advice.
-    test('a missing publication year is only flagged when there is no access date either', () => {
+    // The access date is the day the student opened the page, not the year the source was
+    // published: every formatter refuses it as a year and prints "no date", so a verdict that
+    // accepted it said "looks complete" about a reference the student was about to hand in
+    // undated. The publication year is now the only year assessCitation reads.
+    test('a missing publication year is flagged even when an access date was recorded', () => {
       const withAccessDate = assessCitation(createCitation({ title: 'A Borrowed Book' }));
-      expect(withAccessDate.reasons.map(r => r.field)).not.toContain('year');
+      expect(withAccessDate.reasons.map(r => r.field)).toContain('year');
 
       const undated = assessCitation({ ...createCitation({ title: 'A Book' }), accessDate: '' });
       expect(undated.reasons.map(r => r.field)).toContain('year');

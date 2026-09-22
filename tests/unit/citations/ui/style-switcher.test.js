@@ -477,3 +477,56 @@ describe('createStyleSwitcher() — destroy', () => {
     expect(parent.contains(sw.el)).toBe(false);
   });
 });
+
+// ── Italics in the preview ────────────────────────────────────────────────────
+
+describe('createStyleSwitcher() — the preview shows the style’s italics', () => {
+  /** A book, because every style italicises its title. */
+  const BOOK = {
+    id: 'book-001',
+    type: 'book',
+    title: 'Thinking, Fast and Slow',
+    authors: ['Kahneman, Daniel'],
+    publisher: 'Penguin',
+    publicationDate: '2011',
+  };
+
+  test('the italicised part of the reference is rendered as <em>, not as text', () => {
+    const sw = createStyleSwitcher({ citation: BOOK, style: 'harvard' });
+    const italics = [...getPreview(sw.el).querySelectorAll('em')].map(node => node.textContent);
+    expect(italics.join(' ')).toContain('Thinking, Fast and Slow');
+  });
+
+  test('the plain reading is still exactly the formatted reference', () => {
+    const sw = createStyleSwitcher({ citation: BOOK, style: 'harvard' });
+    expect(getPreview(sw.el).textContent).toBe(formatReference(BOOK, 'harvard'));
+  });
+
+  test('switching style keeps the italics AND marks what changed', () => {
+    const sw = createStyleSwitcher({ citation: BOOK, style: 'harvard' });
+    fireMousedown(getOption(sw.el, 'apa7'));
+
+    const preview = getPreview(sw.el);
+    expect(preview.textContent).toBe(formatReference(BOOK, 'apa7'));
+    expect(preview.querySelectorAll('.assist-cite-switcher__diff').length).toBeGreaterThan(0);
+    // An italic run is one token, so a diff boundary can never fall inside it and drop the tag.
+    expect([...preview.querySelectorAll('em')].map(n => n.textContent).join(' ')).toContain(
+      'Thinking, Fast and Slow'
+    );
+  });
+
+  test('a diffed fragment carries no attribute from the record', () => {
+    const sw = createStyleSwitcher({
+      citation: { ...BOOK, title: '<img src=x onerror="alert(1)">Scraped' },
+      style: 'harvard',
+    });
+    sw.setStyle('mla9');
+
+    const preview = getPreview(sw.el);
+    expect(preview.querySelector('img')).toBeNull();
+    expect(preview.textContent).toContain('<img src=x onerror="alert(1)">');
+    for (const node of preview.querySelectorAll('*')) {
+      expect([...node.attributes].every(a => a.name === 'class')).toBe(true);
+    }
+  });
+});

@@ -367,3 +367,44 @@ describe('a title-only source still formats in every style', () => {
     expect(reference).toMatch(/no date|n\.d\./);
   });
 });
+
+// ── The CHECK preview is the reference, not a flattened copy of it ────────────
+
+describe('the CHECK preview shows what the reference will look like', () => {
+  const BOOK = {
+    title: 'Thinking, Fast and Slow',
+    type: 'book',
+    authors: ['Kahneman, Daniel'],
+    publisher: 'Penguin',
+    publicationDate: '2011',
+  };
+
+  /** The preview paragraph on the CHECK step. */
+  function preview(wiz) {
+    wiz.goToStep('check');
+    return wiz.el.querySelector('.assist-cite-card__reference');
+  }
+
+  test('the parts the style italicises are real italics, as on the card', () => {
+    const italics = [...preview(mountWizard({ draft: BOOK })).querySelectorAll('em')].map(
+      node => node.textContent
+    );
+    expect(italics).toContain('Thinking, Fast and Slow');
+  });
+
+  test('the plain reading of the preview is unchanged by the markup', () => {
+    const text = preview(mountWizard({ draft: BOOK })).textContent;
+    expect(text).toBe(formatReference(BOOK, 'harvard'));
+  });
+
+  test('markup in a scraped title is shown as text, never rendered', () => {
+    const el = preview(
+      mountWizard({ draft: { ...BOOK, title: '<img src=x onerror="alert(1)">Scraped' } })
+    );
+    expect(el.querySelector('img')).toBeNull();
+    expect(el.textContent).toContain('<img src=x onerror="alert(1)">');
+    for (const node of el.querySelectorAll('*')) {
+      expect(node.attributes).toHaveLength(0);
+    }
+  });
+});

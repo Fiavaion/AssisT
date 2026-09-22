@@ -55,7 +55,7 @@ describe('the cluster', () => {
 
     const dock = document.getElementById(DOCK_ID);
     expect(dock).not.toBeNull();
-    expect(dock.getAttribute('role')).toBe('group');
+    expect(dock.getAttribute('role')).toBe('region');
     expect(dock.getAttribute('aria-label')).toBe('AssisT controls');
     expect(dock.querySelector(CHIPS).contains(cite)).toBe(true);
     expect(document.querySelectorAll(`#${DOCK_ID}`)).toHaveLength(1);
@@ -69,6 +69,22 @@ describe('the cluster', () => {
 
     const order = [...document.querySelectorAll(`${CHIPS} > *`)];
     expect(order).toEqual([cite, lecture]);
+  });
+
+  test('the tab order through the dock is the order the dock is read in', () => {
+    // On screen the dock is one row: the collapse control, then the chips. Tab follows the document,
+    // so the document order has to be that order - the chips used to be three separate elements
+    // mounted in whatever order their features happened to start in, and Tab visited them in that
+    // order rather than the one on screen (SC 2.4.3).
+    const lecture = chip('lecture', '🎙️ lecture');
+    const history = chip('history', '✍️ history');
+    const cite = chip('cite', 'Cite this source');
+    dockChip('lecture-toggle', lecture);
+    dockChip('authorship-indicator', history);
+    dockChip('citation-capture-bar', cite);
+
+    const focusable = [...document.getElementById(DOCK_ID).querySelectorAll('button')];
+    expect(focusable).toEqual([document.querySelector(TOGGLE), cite, history, lecture]);
   });
 
   test('the dock goes away with the last chip, leaving the corner to the page', () => {

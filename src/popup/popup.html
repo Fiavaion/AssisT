@@ -204,80 +204,88 @@
         </div>
       </header>
 
-      <!-- Text Stats Display Toggle -->
-      <div class="text-stats-bar">
-        <label for="main-text-stats-toggle" class="toggle-label">
-          <span class="label-text">📊 Show Text Stats</span>
-          <div class="toggle-switch">
-            <input
-              type="checkbox"
-              id="main-text-stats-toggle"
-              role="switch"
-              aria-label="Show text statistics overlay on page"
-            />
-            <span class="toggle-slider"></span>
-          </div>
-        </label>
-      </div>
-
-      <!-- Enable All Sites Permission Banner (hidden when permission granted) -->
-      <div id="permission-banner" class="permission-banner hidden">
-        <div class="permission-banner-content">
-          <span class="permission-icon" aria-hidden="true">🌐</span>
-          <div class="permission-text">
-            <strong>Currently active on LMS sites</strong>
-            <span class="permission-desc"
-              >Enable on all websites for full accessibility support anywhere</span
-            >
-            <span class="permission-note"
-              >Note: You'll need to reload open pages after granting permission</span
-            >
-          </div>
+      <!--
+        Everything between the header and <main> - the Text Stats switch and the three banners -
+        sits in one region. Without it this is page content outside every landmark, which is how
+        axe reported it: a screen-reader user moving by landmark skipped the permission banner
+        telling them AssisT is only active on LMS sites.
+      -->
+      <section class="popup-notices" aria-label="Status and quick settings">
+        <!-- Text Stats Display Toggle -->
+        <div class="text-stats-bar">
+          <label for="main-text-stats-toggle" class="toggle-label">
+            <span class="label-text">📊 Show Text Stats</span>
+            <div class="toggle-switch">
+              <input
+                type="checkbox"
+                id="main-text-stats-toggle"
+                role="switch"
+                aria-label="Show text statistics overlay on page"
+              />
+              <span class="toggle-slider"></span>
+            </div>
+          </label>
         </div>
-        <button
-          id="btn-enable-all-sites"
-          class="permission-btn"
-          title="Grant permission to run on all websites - reload pages after"
-          aria-label="Enable AssisT on all websites"
-        >
-          Enable Everywhere
-        </button>
-      </div>
 
-      <!-- File URL Access Banner (shown when on file:// pages without access) -->
-      <div
-        id="file-access-banner"
-        class="permission-banner hidden"
-        style="background: linear-gradient(135deg, #f59e0b22, #f59e0b11); border-color: #f59e0b44"
-      >
-        <div class="permission-banner-content">
-          <span class="permission-icon" aria-hidden="true">📂</span>
-          <div class="permission-text">
-            <strong>Local file detected</strong>
-            <span class="permission-desc"
-              >To use AssisT on local files, enable "Allow access to file URLs" in your extension
-              settings</span
-            >
+        <!-- Enable All Sites Permission Banner (hidden when permission granted) -->
+        <div id="permission-banner" class="permission-banner hidden">
+          <div class="permission-banner-content">
+            <span class="permission-icon" aria-hidden="true">🌐</span>
+            <div class="permission-text">
+              <strong>Currently active on LMS sites</strong>
+              <span class="permission-desc"
+                >Enable on all websites for full accessibility support anywhere</span
+              >
+              <span class="permission-note"
+                >Note: You'll need to reload open pages after granting permission</span
+              >
+            </div>
           </div>
+          <button
+            id="btn-enable-all-sites"
+            class="permission-btn"
+            title="Grant permission to run on all websites - reload pages after"
+            aria-label="Enable AssisT on all websites"
+          >
+            Enable Everywhere
+          </button>
         </div>
-        <button
-          id="btn-open-extension-settings"
-          class="permission-btn"
-          title="Open Chrome extension settings to enable file URL access"
-          aria-label="Open extension settings"
-          style="background: #f59e0b; color: #000"
-        >
-          Open Settings
-        </button>
-      </div>
 
-      <!-- Organize Mode Banner (hidden by default, shown in organize mode) -->
-      <div id="organize-banner" class="organize-banner hidden">
-        <span class="organize-banner-text"
-          >✨ Organize Mode - Drag to reorder, click eye to hide</span
+        <!-- File URL Access Banner (shown when on file:// pages without access) -->
+        <div
+          id="file-access-banner"
+          class="permission-banner hidden"
+          style="background: linear-gradient(135deg, #f59e0b22, #f59e0b11); border-color: #f59e0b44"
         >
-        <button id="btn-organize-done" class="organize-done-btn">Done</button>
-      </div>
+          <div class="permission-banner-content">
+            <span class="permission-icon" aria-hidden="true">📂</span>
+            <div class="permission-text">
+              <strong>Local file detected</strong>
+              <span class="permission-desc"
+                >To use AssisT on local files, enable "Allow access to file URLs" in your extension
+                settings</span
+              >
+            </div>
+          </div>
+          <button
+            id="btn-open-extension-settings"
+            class="permission-btn"
+            title="Open Chrome extension settings to enable file URL access"
+            aria-label="Open extension settings"
+            style="background: #f59e0b; color: #000"
+          >
+            Open Settings
+          </button>
+        </div>
+
+        <!-- Organize Mode Banner (hidden by default, shown in organize mode) -->
+        <div id="organize-banner" class="organize-banner hidden">
+          <span class="organize-banner-text"
+            >✨ Organize Mode - Drag to reorder, click eye to hide</span
+          >
+          <button id="btn-organize-done" class="organize-done-btn">Done</button>
+        </div>
+      </section>
 
       <!-- Main Controls -->
       <main class="popup-main">
@@ -298,7 +306,12 @@
             </span>
             <span class="accordion-icon">▼</span>
           </div>
-          <div id="reading-content" class="accordion-content" role="region">
+          <div
+            id="reading-content"
+            class="accordion-content"
+            role="region"
+            aria-label="Reading Help"
+          >
             <!-- TTS Enable/Disable -->
             <section class="control-section">
               <div class="toggle-control main-toggle">
@@ -1016,7 +1029,12 @@
             </span>
             <span class="accordion-icon">▼</span>
           </div>
-          <div id="writing-content" class="accordion-content" role="region">
+          <div
+            id="writing-content"
+            class="accordion-content"
+            role="region"
+            aria-label="Writing Help"
+          >
             <!-- Speech-to-Text -->
             <section class="control-section" id="stt-section">
               <div class="toggle-control">
@@ -1726,7 +1744,12 @@
             </span>
             <span class="accordion-icon">▼</span>
           </div>
-          <div id="lookup-content" class="accordion-content" role="region">
+          <div
+            id="lookup-content"
+            class="accordion-content"
+            role="region"
+            aria-label="Look Up Words"
+          >
             <!-- Full-Page Translation -->
             <section id="translation-section" class="control-section">
               <p class="feature-description">Translate selected text or entire pages</p>
@@ -2018,7 +2041,12 @@
             </span>
             <span class="accordion-icon">▼</span>
           </div>
-          <div id="reading-aids-content" class="accordion-content" role="region">
+          <div
+            id="reading-aids-content"
+            class="accordion-content"
+            role="region"
+            aria-label="Reading Aids"
+          >
             <!-- Text Customization -->
             <section class="control-section" id="text-customization-section">
               <div class="toggle-control">
@@ -2344,7 +2372,12 @@
             </span>
             <span class="accordion-icon">▼</span>
           </div>
-          <div id="pointer-zoom-content" class="accordion-content" role="region">
+          <div
+            id="pointer-zoom-content"
+            class="accordion-content"
+            role="region"
+            aria-label="Pointer and Zoom"
+          >
             <!-- Custom Cursor -->
             <section class="control-section" id="custom-cursor-section">
               <div class="toggle-control">
@@ -2598,7 +2631,12 @@
             </span>
             <span class="accordion-icon">▼</span>
           </div>
-          <div id="visual-comfort-content" class="accordion-content" role="region">
+          <div
+            id="visual-comfort-content"
+            class="accordion-content"
+            role="region"
+            aria-label="Visual Comfort"
+          >
             <!-- Focus Mode -->
             <section class="control-section" id="focus-mode-section">
               <div class="toggle-control">
@@ -2832,7 +2870,12 @@
             </span>
             <span class="accordion-icon">▼</span>
           </div>
-          <div id="productivity-content" class="accordion-content" role="region">
+          <div
+            id="productivity-content"
+            class="accordion-content"
+            role="region"
+            aria-label="Productivity"
+          >
             <!-- Simplified Interface -->
             <section class="control-section" id="simplify-section">
               <div class="toggle-control">
@@ -3044,7 +3087,12 @@
             </span>
             <span class="accordion-icon">▼</span>
           </div>
-          <div id="school-content" class="accordion-content" role="region">
+          <div
+            id="school-content"
+            class="accordion-content"
+            role="region"
+            aria-label="School Tools"
+          >
             <!-- Citation Feature -->
             <section id="citation-section" class="control-section citation-section">
               <div class="toggle-control main-toggle">
@@ -3607,7 +3655,12 @@
             </span>
             <span class="accordion-icon">▼</span>
           </div>
-          <div id="ai-assist-content" class="accordion-content" role="region">
+          <div
+            id="ai-assist-content"
+            class="accordion-content"
+            role="region"
+            aria-label="AI Assist"
+          >
             <section class="control-section ai-quick-section">
               <!-- Setup wizard CTA — hidden once wizard has been run -->
               <button

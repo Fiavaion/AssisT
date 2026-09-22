@@ -30,13 +30,16 @@ const imageUI_settings = {
   autoReadDescription: false,
 };
 
-// TTS settings - pre-loaded voice object for reliable TTS (same pattern as StickyNotes)
+// TTS settings - the voice object is resolved once, the first time a description is read aloud.
 const imageUI_ttsSettings = {
   voice: null, // SpeechSynthesisVoice object
   rate: 1.0,
   pitch: 1.0,
   volume: 1.0,
 };
+
+/** The in-flight or finished load of the settings above; null until something asks to speak. */
+let imageUI_ttsSettingsLoaded = null;
 
 /**
  * Convert image element to base64
@@ -540,7 +543,7 @@ function imageUI_createPanel() {
   attachAccessibleHandler(
     panel.querySelector('#assist-image-read'),
     'Image Understanding Read Button',
-    () => {
+    async () => {
       console.log('[ImageUnderstanding] Read Aloud clicked');
 
       if (!imageUI_currentDescription) {
@@ -553,7 +556,9 @@ function imageUI_createPanel() {
         window.speechSynthesis.cancel();
       }
 
-      // Create utterance with pre-loaded TTS settings
+      await imageUI_ttsReady();
+
+      // Create utterance with the student's own voice settings
       const utterance = new SpeechSynthesisUtterance(imageUI_currentDescription);
       utterance.rate = imageUI_ttsSettings.rate;
       utterance.pitch = imageUI_ttsSettings.pitch;
@@ -638,7 +643,8 @@ function imageUI_renderResult(description, imageUrl, isAI = true, modelLabel = '
 
   // Auto-read if enabled - uses pre-loaded TTS settings
   if (imageUI_settings.autoReadDescription && isAI) {
-    setTimeout(() => {
+    setTimeout(async () => {
+      await imageUI_ttsReady();
       const utterance = new SpeechSynthesisUtterance(description);
       utterance.rate = imageUI_ttsSettings.rate;
       utterance.pitch = imageUI_ttsSettings.pitch;
@@ -837,11 +843,6 @@ function imageUI_init() {
   // Setup context menu handling
   imageUI_setupContextMenu();
 
-  // Load TTS settings (voice, rate, pitch, volume) - fire and forget with logging
-  imageUI_loadTTSSettings().catch(err => {
-    console.error('[ImageUnderstanding] Failed to load TTS settings:', err);
-  });
-
   // Register to window
   if (!window.assistFeatures) {
     window.assistFeatures = {};
@@ -884,6 +885,25 @@ function imageUI_ensureVoicesLoaded() {
       }, 2000);
     }
   });
+}
+
+/**
+ * Load TTS settings from extension storage, once, the first time this feature is asked to speak.
+ *
+ * It used to run at init, on every page: waiting on the speech engine's voice list and then warning
+ * "[ImageUnderstanding] No suitable voice found in 6 voices" twice per page load on machines whose
+ * voices carry no "female" in their names — console noise about a feature nobody had used, and work
+ * nobody had asked for. Nothing here is needed until a description is read aloud.
+ *
+ * @returns {Promise<void>} resolves once the settings are loaded; the same promise every time
+ */
+function imageUI_ttsReady() {
+  if (!imageUI_ttsSettingsLoaded) {
+    imageUI_ttsSettingsLoaded = imageUI_loadTTSSettings().catch(err => {
+      console.error('[ImageUnderstanding] Failed to load TTS settings:', err);
+    });
+  }
+  return imageUI_ttsSettingsLoaded;
 }
 
 /**

@@ -13,6 +13,7 @@ import {
   contrastRatio,
   darkenToContrast,
   deriveInstitutionPalette,
+  onAccentFor,
   LIBRARY_SURFACES,
 } from '../../../src/features/institution/institution-theme.js';
 
@@ -139,5 +140,32 @@ describe('deriveInstitutionPalette', () => {
   it('emits a 12% alpha soft tint of the SAFE accent for hover washes', () => {
     const palette = deriveInstitutionPalette({ accent: '#4e6f78' });
     expect(palette.accentSoft).toBe('rgba(78, 111, 120, 0.12)');
+  });
+});
+
+// The ink for text ON the accent belongs to the accent, not to the colour scheme. An institution
+// accent is set INLINE on :root, so it outranks both palettes — and the dark palette's own
+// --on-accent is near-black, which the page would then have painted onto a key's dark accent.
+describe('onAccent — the ink that goes with the accent', () => {
+  it('pairs every AA-safe accent with an ink that reads on it', () => {
+    for (const accent of ['#ffee00', '#5d7d86', '#e91e63', '#00ff99', '#123456', '#000000']) {
+      const palette = deriveInstitutionPalette({ accent });
+      expect(contrastRatio(palette.onAccent, palette.accent)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(palette.onAccent, palette.accentSecondary)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('never leaves the near-black dark-mode ink on a dark accent', () => {
+    const palette = deriveInstitutionPalette({ accent: '#123456' });
+    expect(palette.onAccent).toBe('#ffffff');
+  });
+
+  it('is chosen from the accent’s own luminance, not from the colour scheme', () => {
+    // A pale accent takes the dark ink; the light ink would be unreadable on it.
+    expect(onAccentFor(['#ffee00'])).toBe('#10201f');
+    // A dark one takes the light ink — and both accents are weighed, because the primary button and
+    // the logo mark are painted with the gradient of the two. (The palette has already darkened
+    // both to AA against white by then, so in practice the light ink is what a key ends up with.)
+    expect(onAccentFor(['#123456', '#1b3a2a'])).toBe('#ffffff');
   });
 });

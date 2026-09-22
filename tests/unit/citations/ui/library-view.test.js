@@ -1409,6 +1409,11 @@ describe('createLibraryView() — the reference on a card', () => {
     const ref = el.querySelector('.assist-cite-card__reference');
     expect(ref.querySelector('img')).toBeNull();
     expect(ref.querySelector('script')).toBeNull();
-    expect(ref.innerHTML).not.toMatch(/onerror/i);
+    // The formatter escapes the record's metadata, so the tags arrive as the characters they are:
+    // the student sees what the page tried to smuggle in, and no element carries an event handler.
+    expect(ref.textContent).toContain('<img src=x onerror="alert(1)">');
+    for (const node of ref.querySelectorAll('*')) {
+      expect(node.attributes).toHaveLength(0);
+    }
   });
 });

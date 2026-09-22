@@ -25,6 +25,48 @@ import { registerShortcut } from '../../utils/keyboard-shortcuts.js';
 import { trapFocus } from '../../utils/focus-trap.js';
 
 /**
+ * The badge's own colours.
+ *
+ * Every one of these was picked by eye and overnight release testing measured what that costs: the
+ * "Text Stats" heading came out at 3.28:1, "View Details" at 3.29:1, and "⚡ Speed Read" sat on a
+ * gradient whose light end gave white text 3.66:1 - all three under the 4.5:1 that SC 1.4.3 asks of
+ * text this size. The badge is injected into somebody else's page, so it cannot borrow a contrast
+ * from the page's own palette: the ratios have to be a property of these values, which is what
+ * tests/unit/textStats/badge-contrast.test.js grades them on. Any change here has to hold the
+ * heading and both buttons at 4.5:1 on both the light and the dark badge, the gradient at its
+ * lightest stop included.
+ *
+ * `ink` is the text laid on `accent` when accent is the background: a mid blue cannot carry white
+ * text and also read as text on a near-black surface, so the dark badge uses a dark ink on its
+ * accent rather than a second, darker accent.
+ */
+export const BADGE_COLORS = Object.freeze({
+  light: Object.freeze({
+    surface: 'rgba(255, 255, 255, 0.95)',
+    opaqueSurface: '#ffffff',
+    text: '#333333',
+    secondary: '#666666',
+    border: '#15589e',
+    divider: '#e0e0e0',
+    accent: '#15589e',
+    ink: '#ffffff',
+  }),
+  dark: Object.freeze({
+    surface: '#1e2330',
+    opaqueSurface: '#1e2330',
+    text: '#e4e6eb',
+    secondary: '#9ba3af',
+    border: '#3a4353',
+    divider: '#3a4353',
+    accent: '#6b8dd6',
+    ink: '#0a1020',
+  }),
+  /** Both stops carry white text; the lighter one is what the ratio depends on. */
+  speedReadGradient: Object.freeze(['#4c5bd4', '#764ba2']),
+  speedReadInk: '#ffffff',
+});
+
+/**
  * Text Statistics UI Manager
  */
 export class TextStatsUI {
@@ -86,14 +128,16 @@ export class TextStatsUI {
     // Placement comes from the shared corner rail below - see src/utils/corner-slots.js.
     // The badge is the base of the bottom-right rail; the companion cards stack above it
     // rather than over it, which is what used to happen.
+    const palette = isDarkMode ? BADGE_COLORS.dark : BADGE_COLORS.light;
+
     this.badge.style.cssText = `
-      background: ${isDarkMode ? '#1e2330' : 'rgba(255, 255, 255, 0.95)'};
-      border: 2px solid ${isDarkMode ? '#3a4353' : '#4a90e2'};
+      background: ${palette.surface};
+      border: 2px solid ${palette.border};
       border-radius: 8px;
       padding: 12px 16px;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
       font-size: 14px;
-      color: ${isDarkMode ? '#e4e6eb' : '#333'};
+      color: ${palette.text};
       box-shadow: 0 4px 12px rgba(0, 0, 0, ${isDarkMode ? '0.5' : '0.15'});
       cursor: pointer;
       z-index: ${Z.CONTROLS};
@@ -102,9 +146,10 @@ export class TextStatsUI {
       display: ${this.badgeVisible ? 'block' : 'none'};
     `;
 
-    const titleColor = isDarkMode ? '#6b8dd6' : '#4a90e2';
-    const secondaryColor = isDarkMode ? '#9ba3af' : '#666';
-    const borderColor = isDarkMode ? '#3a4353' : '#e0e0e0';
+    const titleColor = palette.accent;
+    const secondaryColor = palette.secondary;
+    const borderColor = palette.divider;
+    const [gradientFrom, gradientTo] = BADGE_COLORS.speedReadGradient;
 
     this.badge.innerHTML = sanitizeHTML(`
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
@@ -126,12 +171,12 @@ export class TextStatsUI {
           <button
             id="assist-textstats-speed-read-badge"
             aria-label="Speed read this text"
-            style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; border-radius: 4px; padding: 6px 12px; cursor: pointer; font-size: 12px; width: 100%; font-weight: 600;"
+            style="background: linear-gradient(135deg, ${gradientFrom} 0%, ${gradientTo} 100%); color: ${BADGE_COLORS.speedReadInk}; border: none; border-radius: 4px; padding: 6px 12px; cursor: pointer; font-size: 12px; width: 100%; font-weight: 600;"
           >⚡ Speed Read</button>
           <button
             id="assist-textstats-details"
             aria-label="View detailed statistics"
-            style="background: ${titleColor}; color: white; border: none; border-radius: 4px; padding: 6px 12px; cursor: pointer; font-size: 12px; width: 100%;"
+            style="background: ${palette.accent}; color: ${palette.ink}; border: none; border-radius: 4px; padding: 6px 12px; cursor: pointer; font-size: 12px; width: 100%;"
           >View Details</button>
         </div>
       </div>
@@ -237,7 +282,7 @@ export class TextStatsUI {
             <button id="assist-textstats-scope-selection" class="scope-btn" data-scope="selection" style="flex: 1; padding: 8px; border: 2px solid #e0e0e0; border-radius: 6px; background: white; cursor: pointer; font-size: 14px;">
               Selected Text
             </button>
-            <button id="assist-textstats-scope-page" class="scope-btn active" data-scope="page" style="flex: 1; padding: 8px; border: 2px solid #4a90e2; border-radius: 6px; background: #e3f2fd; cursor: pointer; font-size: 14px; color: #4a90e2; font-weight: 600;">
+            <button id="assist-textstats-scope-page" class="scope-btn active" data-scope="page" style="flex: 1; padding: 8px; border: 2px solid ${BADGE_COLORS.light.accent}; border-radius: 6px; background: #e3f2fd; cursor: pointer; font-size: 14px; color: ${BADGE_COLORS.light.accent}; font-weight: 600;">
               Current Page
             </button>
             <button id="assist-textstats-scope-document" class="scope-btn" data-scope="document" style="flex: 1; padding: 8px; border: 2px solid #e0e0e0; border-radius: 6px; background: white; cursor: pointer; font-size: 14px;">
@@ -250,7 +295,7 @@ export class TextStatsUI {
         <div id="assist-textstats-progress-container" style="margin-bottom: 24px; display: none;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
             <span style="font-weight: 600; color: #666;">Target Progress</span>
-            <span id="assist-textstats-progress-percentage" style="font-weight: 600; color: #4a90e2;">0%</span>
+            <span id="assist-textstats-progress-percentage" style="font-weight: 600; color: ${BADGE_COLORS.light.accent};">0%</span>
           </div>
           <div style="background: #e0e0e0; height: 12px; border-radius: 6px; overflow: hidden;">
             <div id="assist-textstats-progress-bar" style="height: 100%; width: 0%; background: #4caf50; transition: width 0.3s ease, background 0.3s ease;"></div>
@@ -302,11 +347,11 @@ export class TextStatsUI {
         <div style="display: flex; gap: 12px; margin-bottom: 12px;">
           <button
             id="assist-textstats-speed-read"
-            style="flex: 1; padding: 12px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 600;"
+            style="flex: 1; padding: 12px; background: linear-gradient(135deg, ${BADGE_COLORS.speedReadGradient[0]} 0%, ${BADGE_COLORS.speedReadGradient[1]} 100%); color: ${BADGE_COLORS.speedReadInk}; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 600;"
           >⚡ Speed Read</button>
           <button
             id="assist-textstats-refresh"
-            style="flex: 1; padding: 12px; background: #4a90e2; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 600;"
+            style="flex: 1; padding: 12px; background: ${BADGE_COLORS.light.accent}; color: ${BADGE_COLORS.light.ink}; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 600;"
           >Refresh Stats</button>
         </div>
         <div style="display: flex; gap: 12px;">
@@ -346,9 +391,9 @@ export class TextStatsUI {
           b.style.color = '#333';
           b.style.fontWeight = 'normal';
         });
-        btn.style.border = '2px solid #4a90e2';
+        btn.style.border = `2px solid ${BADGE_COLORS.light.accent}`;
         btn.style.background = '#e3f2fd';
-        btn.style.color = '#4a90e2';
+        btn.style.color = BADGE_COLORS.light.accent;
         btn.style.fontWeight = '600';
         this.updateStats();
       });

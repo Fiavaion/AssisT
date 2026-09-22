@@ -3,13 +3,14 @@
  *
  * Each feature lives in its own module exporting `init()` / `cleanup()` (both idempotent) and is
  * registered here with one loader line, so reverting a feature's commit removes both its file and
- * its registration cleanly. Toggles are read at (re)init — flipping a toggle takes effect on the
- * next page load or SPA navigation.
+ * its registration cleanly. Toggles are read at (re)init AND watched afterwards, so switching a
+ * support off takes its UI off the page there and then: a student who switches everything off and
+ * still sees a chip of ours has not been given their page back.
  *
  * @module features/companion/companion-init
  */
 
-import { getCompanionSettings } from './companion-settings.js';
+import { getCompanionSettings, onCompanionSettingsChange } from './companion-settings.js';
 
 const FEATURE_LOADERS = {
   // One line per feature. LMS-page-specific companions are developed separately — only
@@ -38,7 +39,36 @@ async function startFeature(key) {
   }
 }
 
+/** Take one feature's UI off the page. Safe for a feature that was never started. */
+function stopFeature(key) {
+  try {
+    loadedModules.get(key)?.cleanup?.();
+  } catch (error) {
+    console.error(`[Companion] Feature "${key}" failed to stop:`, error);
+  }
+}
+
+/** True once the toggles are being watched; the watch outlives an SPA re-init. */
+let watchingToggles = false;
+
+function watchToggles() {
+  if (watchingToggles) {
+    return;
+  }
+  watchingToggles = true;
+  onCompanionSettingsChange(settings => {
+    for (const key of Object.keys(FEATURE_LOADERS)) {
+      if (settings[key] === true) {
+        startFeature(key);
+      } else {
+        stopFeature(key);
+      }
+    }
+  });
+}
+
 export async function companion_initialize() {
+  watchToggles();
   try {
     const settings = await getCompanionSettings();
     const enabled = Object.keys(FEATURE_LOADERS).filter(key => settings[key] === true);

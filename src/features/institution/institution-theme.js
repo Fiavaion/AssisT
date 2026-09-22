@@ -21,6 +21,17 @@ export const LIBRARY_SURFACES = Object.freeze(['#ffffff', '#faf9f4', '#eef0ea'])
 const AA_TARGET = 4.5;
 
 /**
+ * The two inks the page has for text sitting ON the accent (primary button, logo mark): the light
+ * one from the light palette's `--on-accent`, the near-black one from the dark palette's.
+ *
+ * Which of them is right depends on the accent, not on the colour scheme — and an institution
+ * accent is applied INLINE on :root, so it outranks both palettes. Dark mode therefore used to pair
+ * a key's dark accent with the dark palette's near-black ink and print black on black. `onAccent`
+ * settles it from the accent's own luminance instead.
+ */
+const ACCENT_INKS = Object.freeze(['#ffffff', '#10201f']);
+
+/**
  * Parse a #rgb / #rrggbb colour to channels.
  * @param {string} hex
  * @returns {{r:number,g:number,b:number}|null}
@@ -173,9 +184,20 @@ export function darkenToContrast(hex, surfaces, target = AA_TARGET) {
 }
 
 /**
+ * The ink for text sitting ON the accent: whichever of the page's two inks reads best against the
+ * accent AND its gradient partner, since the primary button and the logo mark are painted with both.
+ * @param {string[]} accents - the derived accent colours the ink has to sit on
+ * @returns {string} one of ACCENT_INKS
+ */
+export function onAccentFor(accents) {
+  const worst = ink => Math.min(...accents.map(bg => contrastRatio(ink, bg)));
+  return ACCENT_INKS.reduce((best, ink) => (worst(ink) > worst(best) ? ink : best));
+}
+
+/**
  * Derive the AA-safe CSS palette for a verified branding object.
  * @param {{ accent?: string|null, accentSecondary?: string|null }|null} branding
- * @returns {{ accent: string, accentSecondary: string, accentSoft: string }|null}
+ * @returns {{ accent: string, accentSecondary: string, accentSoft: string, onAccent: string }|null}
  *   null when the branding carries no usable accent — the caller leaves the default theme alone.
  */
 export function deriveInstitutionPalette(branding) {
@@ -188,5 +210,10 @@ export function deriveInstitutionPalette(branding) {
     : branding.accent;
   const accentSecondary = darkenToContrast(secondarySource, LIBRARY_SURFACES);
   const { r, g, b } = hexToRgb(accent);
-  return { accent, accentSecondary, accentSoft: `rgba(${r}, ${g}, ${b}, 0.12)` };
+  return {
+    accent,
+    accentSecondary,
+    accentSoft: `rgba(${r}, ${g}, ${b}, 0.12)`,
+    onAccent: onAccentFor([accent, accentSecondary]),
+  };
 }

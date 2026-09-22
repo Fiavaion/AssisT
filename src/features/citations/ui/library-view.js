@@ -6,7 +6,7 @@
  * to a citation store and re-renders on every state change.
  *
  * Public API:
- *   createLibraryView(options) -> { el, destroy() }
+ *   createLibraryView(options) -> { el, focusCitation(id), destroy() }
  *
  * Design principles:
  *   - Composes already-built, already-tested components; never re-implements their logic.
@@ -59,7 +59,7 @@ const RESTORE_FAILED = 'That citation was deleted permanently and cannot be rest
  * @param {Object} [options.analyser]            - AI source analyser { analyse(citation) }. Injected
  *                                                ONLY when AI is available; when absent, cards render
  *                                                no "Analyse with AI" affordance.
- * @returns {{ el: HTMLDivElement, destroy: Function }}
+ * @returns {{ el: HTMLDivElement, focusCitation: Function, destroy: Function }}
  */
 export function createLibraryView(options = {}) {
   const {
@@ -415,6 +415,20 @@ export function createLibraryView(options = {}) {
     if (target && typeof target.focus === 'function') {
       target.focus();
     }
+  }
+
+  /**
+   * Hand the focus to one citation's card on the caller's say-so.
+   *
+   * The render below hands it over by itself when a single citation arrives, but NOT while a dialog
+   * is open — and the wizard now writes the record before it closes, so the card appears while the
+   * student is still inside the dialog and that guard (rightly) declines. The page calls this once
+   * the wizard has closed instead, so a keyboard student lands on the source they just saved rather
+   * than back on the button that opened the wizard.
+   * @param {string} id - the citation to focus
+   */
+  function focusCitation(id) {
+    focusArrivedCard(String(id), visibleNow);
   }
 
   /**
@@ -984,5 +998,5 @@ export function createLibraryView(options = {}) {
 
   // ── Public interface ──────────────────────────────────────────────────────
 
-  return { el, destroy };
+  return { el, focusCitation, destroy };
 }

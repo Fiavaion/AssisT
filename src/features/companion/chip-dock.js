@@ -336,7 +336,12 @@ function mountDock() {
   dock = document.createElement('div');
   dock.id = DOCK_ID;
   dock.className = 'assist-companion-dock';
-  dock.setAttribute('role', 'group');
+  // A named landmark, not a plain group: everything AssisT puts in the corner of the page is
+  // inside it, so a student navigating the host page by landmark can reach our controls and skip
+  // past them, and none of it is content outside every landmark any more (the citation capture bar
+  // was reported that way). The chips follow in the order they are read on screen, so the tab order
+  // through the dock is its visual order (SC 2.4.3).
+  dock.setAttribute('role', 'region');
   dock.setAttribute('aria-label', 'AssisT controls');
 
   toggleBtn = document.createElement('button');

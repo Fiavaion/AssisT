@@ -170,13 +170,118 @@ function measure(el) {
   return Math.max(el.offsetHeight || 0, MIN_SLOT_SIZE);
 }
 
+function measureWidth(el) {
+  return Math.max(el.offsetWidth || 0, MIN_SLOT_SIZE);
+}
+
 /** A control the student cannot see takes no space on its rail. */
 function isHidden(el) {
   return el.hidden === true || el.style.display === 'none';
 }
 
+/** The corner facing this one across the same edge of the screen. */
+function facingCorner(corner) {
+  switch (corner) {
+    case CORNER.BOTTOM_LEFT:
+      return CORNER.BOTTOM_RIGHT;
+    case CORNER.BOTTOM_RIGHT:
+      return CORNER.BOTTOM_LEFT;
+    case CORNER.TOP_LEFT:
+      return CORNER.TOP_RIGHT;
+    default:
+      return CORNER.TOP_LEFT;
+  }
+}
+
 /**
- * Position every member of one rail, nearest the corner first.
+ * Where every control on one edge of the screen goes, as pure arithmetic over measured boxes.
+ *
+ * Two rails on the same edge are laid out together because keeping each corner clear of itself
+ * is not enough. A rail knows nothing about the rail facing it, and on a narrow screen the two
+ * meet in the middle: overnight release testing at 320px found the text statistics badge (236px
+ * wide, bottom-right) sitting on top of the chip dock and the Maths tools button in the
+ * bottom-left, hiding the badge's own figures and half of its Speed Read button. Both rails were
+ * individually correct.
+ *
+ * So when the widest control on each side cannot fit beside the other, the two rails share one
+ * vertical stack: each control keeps the edge it is anchored to, and no two are ever given the
+ * same band of the screen. jsdom reports every box as 0x0, which is exactly where a bug like
+ * that hides, so this takes measurements as arguments and returns rectangles a test can check
+ * for overlap.
+ *
+ * @param {Array<{id: string, corner: string, width: number, height: number}>} controls - the
+ *   visible controls, in any order; each id must be in SLOTS
+ * @param {{width: number, height: number}} viewport
+ * @returns {Object<string, {inline: string, inlineOffset: number, block: string,
+ *   blockOffset: number, rect: {left: number, top: number, right: number, bottom: number,
+ *   width: number, height: number}}>} placement per control id
+ */
+export function planPlacements(controls, viewport) {
+  const byId = new Map(controls.map(control => [control.id, control]));
+  const placements = {};
+
+  for (const block of ['bottom', 'top']) {
+    // Left first, so a shared stack always fills from the same side.
+    const corners = [
+      CORNER.BOTTOM_LEFT,
+      CORNER.BOTTOM_RIGHT,
+      CORNER.TOP_LEFT,
+      CORNER.TOP_RIGHT,
+    ].filter(corner => edgesOf(corner).block === block);
+
+    const onCorner = corner =>
+      slotIdsFor(corner)
+        .map(id => byId.get(id))
+        .filter(Boolean);
+
+    const widest = corner =>
+      onCorner(corner).reduce((max, control) => Math.max(max, control.width), 0);
+
+    const [near, far] = corners;
+    const sideBySide =
+      widest(near) === 0 ||
+      widest(far) === 0 ||
+      widest(near) + widest(far) + EDGE_INSET * 2 + SLOT_GAP <= viewport.width;
+
+    let shared = EDGE_INSET;
+    for (const corner of corners) {
+      const inline = edgesOf(corner).inline;
+      let offset = sideBySide ? EDGE_INSET : shared;
+
+      for (const control of onCorner(corner)) {
+        const left =
+          inline === 'left' ? EDGE_INSET : Math.max(0, viewport.width - EDGE_INSET - control.width);
+        const top =
+          block === 'top' ? offset : Math.max(0, viewport.height - offset - control.height);
+        placements[control.id] = {
+          inline,
+          inlineOffset: EDGE_INSET,
+          block,
+          blockOffset: offset,
+          rect: {
+            left,
+            top,
+            right: left + control.width,
+            bottom: top + control.height,
+            width: control.width,
+            height: control.height,
+          },
+        };
+        offset += control.height + SLOT_GAP;
+      }
+
+      if (!sideBySide) {
+        shared = offset;
+      }
+    }
+  }
+
+  return placements;
+}
+
+/**
+ * Position every member of one rail, nearest the corner first, and the rail facing it when the
+ * two have to share a stack (see planPlacements).
  *
  * A member holds its place until it is released, even if its element has left the page: a
  * feature that forgets to release leaves a gap, never an overlap, and the map is keyed by
@@ -187,25 +292,73 @@ function isHidden(el) {
  * @returns {number} the offset, in px, where the next slot on this rail would start
  */
 export function layoutRail(corner) {
-  const { block, inline } = edgesOf(corner);
-  let offset = EDGE_INSET;
-
-  for (const id of slotIdsFor(corner)) {
-    const el = members.get(id);
-    if (!el) {
+  const controls = [];
+  for (const [id, el] of members) {
+    if (!el || isHidden(el)) {
       continue;
     }
-    if (isHidden(el)) {
-      continue;
-    }
-    el.style.position = 'fixed';
-    el.style[inline] = `${EDGE_INSET}px`;
-    el.style[block] = `${offset}px`;
-    offset += measure(el) + SLOT_GAP;
+    controls.push({
+      id,
+      corner: SLOTS[id].corner,
+      width: measureWidth(el),
+      height: measure(el),
+    });
   }
 
-  notify(corner);
+  const viewport = {
+    width: (typeof window !== 'undefined' && window.innerWidth) || 0,
+    height: (typeof window !== 'undefined' && window.innerHeight) || 0,
+  };
+  const placements = planPlacements(controls, viewport);
+
+  for (const control of controls) {
+    const placement = placements[control.id];
+    const el = members.get(control.id);
+    el.style.position = 'fixed';
+    el.style[placement.inline] = `${placement.inlineOffset}px`;
+    el.style[placement.block] = `${placement.blockOffset}px`;
+  }
+
+  // The extent of a shared stack is where its last control ends, whichever corner that control
+  // belongs to: a panel on either side of a narrow screen has to clear the whole stack.
+  const shared = sharesStack(placements, corner, facingCorner(corner));
+  let offset = EDGE_INSET;
+  for (const control of controls) {
+    if (control.corner !== corner && !(shared && control.corner === facingCorner(corner))) {
+      continue;
+    }
+    offset = Math.max(offset, placements[control.id].blockOffset + control.height + SLOT_GAP);
+  }
+
+  // One layout moves every control on the screen, not only this corner's, so everyone watching a
+  // rail that has just been re-placed hears about it - a control that lifts itself off the offset
+  // it was given (the chip dock steps over the page's own buttons) has to lift again afterwards.
+  const touched = new Set(controls.map(control => control.corner));
+  touched.add(corner);
+  for (const moved of touched) {
+    notify(moved);
+  }
   return offset;
+}
+
+/** True when two corners were laid out as one stack rather than side by side. */
+function sharesStack(placements, corner, other) {
+  if (corner === other) {
+    return true;
+  }
+  if (other !== facingCorner(corner)) {
+    return false;
+  }
+  const mine = slotIdsFor(corner).filter(id => placements[id]);
+  const theirs = slotIdsFor(other).filter(id => placements[id]);
+  if (mine.length === 0 || theirs.length === 0) {
+    return false;
+  }
+  // Side by side, both rails start at the edge inset; sharing, only the first one does.
+  return !(
+    placements[mine[0]].blockOffset === EDGE_INSET &&
+    placements[theirs[0]].blockOffset === EDGE_INSET
+  );
 }
 
 /**

@@ -125,12 +125,17 @@ export async function saveCitationFromCurrentPage(selectedText = '', options = {
 
     // Review mode: confirm/edit before saving.
     if (mode === 'review') {
-      const editedData = await showCitationWizard(citationData);
+      // The wizard stores the record itself, so a write that fails keeps the dialog — and the
+      // source — instead of closing on a save that never happened.
+      let reviewId = null;
+      const editedData = await showCitationWizard(citationData, {
+        onSave: async edited => {
+          reviewId = await CitationStorage.add(normalizeCitation({ ...citationData, ...edited }));
+        },
+      });
       if (!editedData) {
         return null; // user cancelled — not an error
       }
-      const merged = normalizeCitation({ ...citationData, ...editedData });
-      const reviewId = await CitationStorage.add(merged);
       const reviewSaved = await CitationStorage.get(reviewId);
       await showSavedTray(reviewSaved);
       return reviewSaved;
@@ -266,17 +271,18 @@ async function showSavedTray(saved) {
  * @param {string} [step] - wizard step to open at (e.g. the field a "Fix" link targets)
  */
 async function openEditFor(citation, step) {
-  const edited = await showCitationWizard({ ...citation, _isEdit: true }, { initialStep: step });
-  if (!edited) {
-    return;
-  }
-  const merged = normalizeCitation({ ...citation, ...edited });
-  try {
-    await CitationStorage.update(citation.id, merged);
+  // The write happens inside the dialog (`onSave`): a failure is reported there, with the student's
+  // edits still on screen to try again, instead of a closed dialog and a toast about lost work.
+  const edited = await showCitationWizard(
+    { ...citation, _isEdit: true },
+    {
+      initialStep: step,
+      onSave: next =>
+        CitationStorage.update(citation.id, normalizeCitation({ ...citation, ...next })),
+    }
+  );
+  if (edited) {
     showSuccessToast('Citation updated', 2500);
-  } catch (err) {
-    console.error('[Citation] Update failed:', err);
-    showErrorToast(`Update failed: ${err.message}`, 3500);
   }
 }
 
@@ -312,10 +318,9 @@ function draftToPrefill(draft) {
  * @param {Object} draft
  */
 async function openWizardForDraft(draft) {
-  const created = await showCitationWizard(draftToPrefill(draft));
-  if (created) {
-    await getStore().add(created);
-  }
+  await showCitationWizard(draftToPrefill(draft), {
+    onSave: citation => getStore().add(citation),
+  });
 }
 
 /**

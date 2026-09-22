@@ -21,6 +21,13 @@ import { dockExtent } from './chip-dock.js';
 
 const STYLE_ID = 'assist-companion-styles';
 
+/**
+ * Shortest a floating card is ever squeezed to, in px. Below this there is no room for a heading,
+ * a sentence and the button that dismisses it, and a card too short to read is no better than one
+ * off the edge of the screen.
+ */
+const MIN_FLOATING_CARD_HEIGHT = 120;
+
 export function injectCompanionStyles() {
   if (document.getElementById(STYLE_ID)) {
     return;
@@ -48,22 +55,34 @@ export function injectCompanionStyles() {
       line-height: 1.6;
       max-width: 720px;
     }
+    /* A floating card scrolls inside its body, never as a whole: the header carries the close
+       button, and a card whose own header scrolls out of reach is a card a student cannot shut. */
     .assist-companion-card--floating {
       position: fixed;
       right: ${EDGE_INSET}px;
       bottom: ${EDGE_INSET}px;
       width: min(360px, calc(100vw - ${EDGE_INSET * 2}px));
-      max-height: min(70vh, 560px);
-      overflow: auto;
+      max-height: min(70vh, calc(100vh - ${EDGE_INSET * 2}px), 560px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
       margin: 0;
       box-shadow: 0 8px 28px rgba(31, 41, 51, 0.25);
       z-index: ${Z.CONTROLS};
+    }
+    .assist-companion-card--floating .assist-companion-card__header {
+      flex: 0 0 auto;
+    }
+    .assist-companion-card--floating .assist-companion-card__body {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow: auto;
     }
     /* A first-run hint has to stay out of the way of the text it is talking about: short enough
        that it cannot cover the passage a student is reading, even on a 320px-wide screen. */
     .assist-companion-card--compact {
       width: min(300px, calc(100vw - ${EDGE_INSET * 2}px));
-      max-height: 25vh;
+      max-height: max(${MIN_FLOATING_CARD_HEIGHT}px, 25vh);
       padding: 10px 12px;
       font-size: 13px;
       line-height: 1.5;
@@ -164,10 +183,46 @@ export function restackFloatingCards() {
   // Clear both bottom corners: a card is a wide surface and on a narrow viewport it reaches the
   // left edge, where the chip dock is.
   let bottom = Math.max(railExtent(CORNER.BOTTOM_RIGHT), dockExtent());
+  const viewportHeight = (typeof window !== 'undefined' && window.innerHeight) || 0;
+
   for (const card of cards) {
-    card.style.bottom = `${bottom}px`;
-    bottom += (card.offsetHeight || 0) + SLOT_GAP;
+    const fit = fitFloatingCard(bottom, card.offsetHeight || 0, viewportHeight);
+    card.style.maxHeight = fit.maxHeight === null ? '' : `${fit.maxHeight}px`;
+    card.style.bottom = `${fit.bottom}px`;
+    bottom = fit.bottom + fit.height + SLOT_GAP;
   }
+}
+
+/**
+ * Where a floating card sits, and how tall it may be, so that all of it is on screen.
+ *
+ * A fixed card placed above the controls at the bottom of a small window runs off the TOP of the
+ * screen, and nothing can scroll it back: overnight release testing at 640x400 found the first-run
+ * study tip at y = -102 with its heading and its close button unreachable. So the card is capped to
+ * the room actually left above whatever is below it - it scrolls inside its own body instead of
+ * growing - and if it is still too tall for the room, it comes down the screen rather than off it.
+ *
+ * Pure, because the case that matters is the one jsdom cannot produce: real heights in a real
+ * window.
+ *
+ * @param {number} base - offset from the bottom edge the card would like, in px
+ * @param {number} cardHeight - the card's measured height, in px
+ * @param {number} viewportHeight - in px; 0 when nothing can be measured
+ * @returns {{bottom: number, height: number, maxHeight: number|null}} where to put it, the height
+ *   it will end up with, and the cap to apply (null to leave the stylesheet's own cap alone)
+ */
+export function fitFloatingCard(base, cardHeight, viewportHeight) {
+  if (!viewportHeight) {
+    return { bottom: base, height: cardHeight, maxHeight: null };
+  }
+  const room = Math.max(MIN_FLOATING_CARD_HEIGHT, viewportHeight - base - EDGE_INSET);
+  const height = Math.min(cardHeight, room);
+  const highest = Math.max(EDGE_INSET, viewportHeight - height - EDGE_INSET);
+  return {
+    bottom: Math.min(base, highest),
+    height,
+    maxHeight: cardHeight > room ? room : null,
+  };
 }
 
 /**
@@ -217,6 +272,7 @@ export function createCompanionCard({
   closeBtn.setAttribute('aria-label', `Close ${title}`);
 
   const body = document.createElement('div');
+  body.className = 'assist-companion-card__body';
 
   const onKeydown = event => {
     if (event.key === 'Escape') {

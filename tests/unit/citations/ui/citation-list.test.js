@@ -320,3 +320,72 @@ describe('createCitationList() — setSelected()', () => {
     expect(() => list.setSelected(new Set(['a']))).not.toThrow();
   });
 });
+
+// ── The reconcile touches only what moved ─────────────────────────────────────
+
+describe('createCitationList() — a reconcile moves only the cards that moved', () => {
+  /** The card titles in display order. */
+  function titlesOf(list) {
+    return [...list.el.querySelectorAll('.assist-cite-card__title')].map(el => el.textContent);
+  }
+
+  /** Count every DOM move the <ul> is asked to make during `run`. */
+  function countMoves(list, run) {
+    const ul = list.el.querySelector('ul.assist-cite-list');
+    const appendChild = jest.spyOn(ul, 'appendChild');
+    const insertBefore = jest.spyOn(ul, 'insertBefore');
+    run();
+    const moves = appendChild.mock.calls.length + insertBefore.mock.calls.length;
+    appendChild.mockRestore();
+    insertBefore.mockRestore();
+    return moves;
+  }
+
+  // Why this matters far more than the work it saves: re-inserting a node that contains
+  // document.activeElement blurs it to <body> in Chrome, so re-appending every surviving card took
+  // a keyboard student's place in the list on every storage echo. jsdom does not model that blur,
+  // so the defect is only reachable here by counting the moves themselves.
+  test('re-rendering the same order performs no DOM move at all', () => {
+    const list = createCitationList();
+    list.setCitations([A, B, C]);
+
+    expect(countMoves(list, () => list.setCitations([A, B, C]))).toBe(0);
+  });
+
+  test('the same order with changed content still performs no DOM move', () => {
+    const list = createCitationList();
+    list.setCitations([A, B, C]);
+
+    const edited = { ...B, title: 'Beta, revised' };
+    expect(countMoves(list, () => list.setCitations([A, edited, C]))).toBe(0);
+    expect(list.el.querySelectorAll('li')[1].textContent).toContain('Beta, revised');
+  });
+
+  test('a card appended to the end leaves the cards already there untouched', () => {
+    const list = createCitationList();
+    list.setCitations([A, B]);
+
+    expect(countMoves(list, () => list.setCitations([A, B, C]))).toBe(1);
+    expect(titlesOf(list)).toEqual(['Alpha', 'Beta', 'Gamma']);
+  });
+
+  test('a genuine reorder still reorders', () => {
+    const list = createCitationList();
+    list.setCitations([A, B, C]);
+    const first = list.el.querySelectorAll('li')[0];
+
+    list.setCitations([C, B, A]);
+
+    expect(titlesOf(list)).toEqual(['Gamma', 'Beta', 'Alpha']);
+    // Node identity is preserved: the same <li> moved, it was not rebuilt.
+    expect(list.el.querySelectorAll('li')[2]).toBe(first);
+  });
+
+  test('removing the middle card leaves its neighbours where they were', () => {
+    const list = createCitationList();
+    list.setCitations([A, B, C]);
+
+    expect(countMoves(list, () => list.setCitations([A, C]))).toBe(0);
+    expect(titlesOf(list)).toEqual(['Alpha', 'Gamma']);
+  });
+});

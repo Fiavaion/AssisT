@@ -10,11 +10,12 @@
  *   formatBibliography(citations, style, options) -> alphabetised, joined references
  *   STYLES / DEFAULT_STYLE                       -> for the style-picker UI
  *
- * `options.html === true` wraps italic parts in <em> (popup preview); default plain text.
+ * `options.html === true` wraps italic parts in <em> and escapes everything else, so the output is
+ * safe to set as HTML whatever the record carries; default plain text.
  */
 
 import { normalizeCitation } from '../citation-types.js';
-import { sortKey } from './shared.js';
+import { sortKey, toReferenceHtml, stripItalicMarkers } from './shared.js';
 import * as harvard from './harvard.js';
 import * as apa7 from './apa7.js';
 import * as mla9 from './mla9.js';
@@ -37,13 +38,30 @@ function pick(style) {
 }
 
 /**
+ * Render one reference through a style module, and — in HTML mode — do the escaping here rather
+ * than trust every sink in four style modules with metadata that may have been scraped off a page.
+ * The style marks its italics; the record's own markers are stripped first so only the style can
+ * open one; the finished string is escaped and the markers become <em> last.
+ * @param {Object} formatter - a style module
+ * @param {Object} citation - normalised citation
+ * @param {{html?: boolean}} options
+ * @returns {string}
+ */
+function renderReference(formatter, citation, options) {
+  if (options.html !== true) {
+    return formatter.formatReference(citation, options);
+  }
+  return toReferenceHtml(formatter.formatReference(stripItalicMarkers(citation), options));
+}
+
+/**
  * @param {Object} citation
  * @param {string} [style]
  * @param {{html?: boolean}} [options]
  * @returns {string}
  */
 export function formatReference(citation, style = DEFAULT_STYLE, options = {}) {
-  return pick(style).formatReference(normalizeCitation(citation), options);
+  return renderReference(pick(style), normalizeCitation(citation), options);
 }
 
 /**
@@ -76,7 +94,7 @@ export function formatBibliography(citations, style = DEFAULT_STYLE, options = {
   const f = pick(style);
   const normalised = (citations || []).map(normalizeCitation);
   const sorted = [...normalised].sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
-  return sorted.map(c => f.formatReference(c, options)).join('\n\n');
+  return sorted.map(c => renderReference(f, c, options)).join('\n\n');
 }
 
 export default { STYLES, DEFAULT_STYLE, formatReference, formatInText, formatBibliography };

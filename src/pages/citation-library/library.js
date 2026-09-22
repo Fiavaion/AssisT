@@ -144,12 +144,18 @@ function applyInstitutionTheme(branding) {
   const rootStyle = document.documentElement.style;
   const palette = deriveInstitutionPalette(branding);
   if (!palette) {
-    ['--accent', '--accent-2', '--accent-soft'].forEach(v => rootStyle.removeProperty(v));
+    ['--accent', '--accent-2', '--accent-soft', '--on-accent'].forEach(v =>
+      rootStyle.removeProperty(v)
+    );
     return;
   }
   rootStyle.setProperty('--accent', palette.accent);
   rootStyle.setProperty('--accent-2', palette.accentSecondary);
   rootStyle.setProperty('--accent-soft', palette.accentSoft);
+  // The ink goes with the accent, not with the colour scheme: an inline accent outranks both
+  // palettes, so leaving --on-accent to the stylesheet put the dark palette's near-black text on a
+  // key's dark accent.
+  rootStyle.setProperty('--on-accent', palette.onAccent);
 }
 
 /** Re-render every branded surface (subtitle, logo, accent tokens) for a resolved branding. */
@@ -342,10 +348,12 @@ function buildHeader(store, branding) {
       const metadata = await fetchDOIMetadata(doi);
       const created = await showCitationWizard(
         { ...metadata, doi },
-        { projects: store.getState().projects }
+        {
+          projects: store.getState().projects,
+          onSave: citation => store.add(citation),
+        }
       );
       if (created) {
-        await store.add(created);
         showSuccessToast('Citation added from its DOI', 2500);
         doiInput.value = '';
       }
@@ -454,20 +462,32 @@ async function main() {
     analyser: aiAvailable ? { analyse: analyseCitation } : undefined,
     onNewCitation: async () => {
       // The wizard is given the collections so a source can be filed as it is saved, rather than
-      // saved now and hunted down later.
-      const created = await showCitationWizard({}, { projects: store.getState().projects });
-      if (created) {
-        await store.add(created);
+      // saved now and hunted down later. It also does the storing (`onSave`), so the dialog stays
+      // open — with everything the student typed still in it — if the write fails.
+      let newId = null;
+      const created = await showCitationWizard(
+        {},
+        {
+          projects: store.getState().projects,
+          onSave: async citation => {
+            newId = await store.add(citation);
+          },
+        }
+      );
+      // The card was drawn while the dialog still had the focus, so the list could not hand it over
+      // then. Now that the dialog has gone, the student lands on the source they just saved.
+      if (created && newId !== null) {
+        view.focusCitation(newId);
       }
     },
     onEditCitation: async citation => {
-      const edited = await showCitationWizard(
+      await showCitationWizard(
         { ...citation, _isEdit: true },
-        { projects: store.getState().projects }
+        {
+          projects: store.getState().projects,
+          onSave: edited => store.update(citation.id, edited),
+        }
       );
-      if (edited) {
-        await store.update(citation.id, edited);
-      }
     },
     // The selection bar's two clipboard/file actions run the page's own paths: the same
     // dual-flavour bibliography the header copies, and the same exporter the header's menu uses.

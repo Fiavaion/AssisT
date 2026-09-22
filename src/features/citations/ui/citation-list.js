@@ -14,9 +14,10 @@
  *     to a positional key ('__pos_0', '__pos_1', …) so they still render without crash.
  *     Positional keys are NOT stable across re-renders — callers should always provide
  *     a real id if node identity across updates matters.
- *   - appendChild() is used to reorder existing nodes: moving a node that is already
- *     in the DOM does not clone it — the same object shifts position, preserving
- *     event handlers, focus state, and sub-tree references.
+ *   - Reordering moves ONLY the nodes whose position changed: a card already sitting where the
+ *     incoming order wants it is not touched at all, so a reconcile that changes nothing performs
+ *     zero DOM operations. Re-inserting a node blurs anything focused inside it in Chrome, so
+ *     "touch nothing" is what keeps a keyboard student's place in the list.
  *   - Stale cards (ids absent from the next list) are destroyed before reorder so
  *     the map stays clean and destroy() runs their cleanup callbacks.
  *   - The empty state is a sibling <div> inside a wrapper <div>. el is the wrapper,
@@ -110,9 +111,9 @@ export function createCitationList(options = {}) {
    *   3. For each incoming citation: reuse the existing card (card.update) if the
    *      key is already in the map, otherwise create a fresh card and register it.
    *   4. Destroy and deregister any card whose key is absent from the incoming set.
-   *   5. Reorder the <ul>'s children to match the incoming order by calling
-   *      appendChild on each card.el in sequence. appendChild MOVES an already-
-   *      attached node without cloning, so the node reference is unchanged.
+   *   5. Put the <ul>'s children in the incoming order, moving only the nodes whose position
+   *      actually changed (insertBefore MOVES an already-attached node without cloning, so the
+   *      node reference is unchanged).
    *   6. Toggle the empty state.
    *
    * @param {Object[]} citations - ordered array of citation objects to display
@@ -154,11 +155,25 @@ export function createCitationList(options = {}) {
       }
     }
 
-    // 5. Reorder the <ul> children to match the incoming order.
-    //    appendChild moves an existing node — it does not clone — so surviving
-    //    cards keep their exact DOM node identity after this loop.
+    // 5. Put the <ul>'s children in the incoming order, moving ONLY the nodes whose position
+    //    actually changed. `expected` walks the children the list already has: a card that is
+    //    already there is stepped over and never touched, and anything else is inserted in front
+    //    of it. A reconcile that changes no order therefore performs no DOM operation at all.
+    //
+    //    That matters far more than the work it saves. Re-inserting a node that contains
+    //    document.activeElement blurs it to <body> in Chrome, so the old unconditional
+    //    appendChild() loop took a keyboard student's place in the list on every storage echo —
+    //    ~200 ms after the right element had been focused. jsdom does not model that blur, which
+    //    is why it was invisible in the unit tests.
+    let expected = ul.firstChild;
     for (const { key } of incoming) {
-      ul.appendChild(cards.get(key).el);
+      const node = cards.get(key).el;
+      if (node === expected) {
+        expected = expected.nextSibling;
+        continue;
+      }
+      // insertBefore(node, null) appends, which is what a new card at the end needs.
+      ul.insertBefore(node, expected);
     }
 
     // 6. Toggle empty state.
