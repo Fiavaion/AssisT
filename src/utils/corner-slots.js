@@ -11,7 +11,9 @@
  * perfectly correct on its own.
  *
  * The convention: each corner is a rail. A control declares a slot (corner + index) in
- * SLOTS below, then calls placeInRail() once it is in the DOM. The rail stacks its members
+ * SLOTS below, then calls placeInRail() once it is in the DOM. A control that has to fine-tune
+ * the offset it is given - the chip dock steps up over the page's own buttons - passes an
+ * `adjust` function there, and the rail runs it as the last step of every layout. The rail stacks its members
  * in index order, measuring each one, so the control nearest the corner always sits at the
  * corner however many of its neighbours are switched on. Index order is fixed, so a control
  * never swaps places with another between page loads.
@@ -123,6 +125,12 @@ export function slotIdsFor(corner) {
 
 /** Live rail members: slot id -> element. */
 const members = new Map();
+
+/** slot id -> a control's own last word on the offset the rail gave it (see placeInRail). */
+const adjusters = new Map();
+
+/** Guards against an adjuster that re-enters the layout it is part of. */
+let adjusting = false;
 
 /** corner -> listeners told whenever that rail is laid out again. */
 const listeners = new Map();
@@ -319,6 +327,25 @@ export function layoutRail(corner) {
     el.style[placement.block] = `${placement.blockOffset}px`;
   }
 
+  // A control's own adjustment is part of the layout, not a reaction to it. It used to listen on
+  // onRailChange, and that lost the chip dock's step over the page's Submit button on a real page:
+  // a listener that lays the rails out again (the companion cards measure both) re-based the dock,
+  // and the nested notification that would have lifted it again was dropped as re-entrant.
+  if (!adjusting) {
+    adjusting = true;
+    try {
+      for (const control of controls) {
+        try {
+          adjusters.get(control.id)?.();
+        } catch {
+          // A control's own adjustment must never break the layout of the others.
+        }
+      }
+    } finally {
+      adjusting = false;
+    }
+  }
+
   // The extent of a shared stack is where its last control ends, whichever corner that control
   // belongs to: a panel on either side of a narrow screen has to clear the whole stack.
   const shared = sharesStack(placements, corner, facingCorner(corner));
@@ -327,7 +354,11 @@ export function layoutRail(corner) {
     if (control.corner !== corner && !(shared && control.corner === facingCorner(corner))) {
       continue;
     }
-    offset = Math.max(offset, placements[control.id].blockOffset + control.height + SLOT_GAP);
+    // Where the control actually sits: an adjusted control (the chip dock) has moved since it was
+    // offered its place, and a panel above it has to clear where it ended up.
+    const applied = parseFloat(members.get(control.id).style[placements[control.id].block]);
+    const blockOffset = Number.isFinite(applied) ? applied : placements[control.id].blockOffset;
+    offset = Math.max(offset, blockOffset + control.height + SLOT_GAP);
   }
 
   // One layout moves every control on the screen, not only this corner's, so everyone watching a
@@ -366,11 +397,20 @@ function sharesStack(placements, corner, other) {
  *
  * @param {HTMLElement} el - the control
  * @param {string} slotId - a key of SLOTS
+ * @param {{adjust?: () => void}} [options] - `adjust` is the control's own last word on where it
+ *   sits: the rail calls it at the end of every layout, after the element has been given its
+ *   offset, so the control can move itself from there (the chip dock lifts clear of the page's
+ *   own buttons). Placing the same slot again without one drops any previous adjustment.
  * @returns {() => void} a release function, safe to call more than once
  */
-export function placeInRail(el, slotId) {
+export function placeInRail(el, slotId, options = {}) {
   const slot = slotFor(slotId);
   members.set(slotId, el);
+  if (typeof options.adjust === 'function') {
+    adjusters.set(slotId, options.adjust);
+  } else {
+    adjusters.delete(slotId);
+  }
   layoutRail(slot.corner);
   return () => releaseFromRail(slotId);
 }
@@ -381,6 +421,7 @@ export function placeInRail(el, slotId) {
  */
 export function releaseFromRail(slotId) {
   const slot = slotFor(slotId);
+  adjusters.delete(slotId);
   if (members.delete(slotId)) {
     layoutRail(slot.corner);
   }
@@ -401,5 +442,6 @@ export function railExtent(corner) {
 /** Test seam: forget every placed control and everyone listening for a layout. */
 export function resetRails() {
   members.clear();
+  adjusters.clear();
   listeners.clear();
 }

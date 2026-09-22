@@ -130,6 +130,33 @@ describe('the detailed statistics dialog', () => {
     expect(document.activeElement).toBe(trigger());
   });
 
+  test('a press opens it, and Escape still hands the keyboard back to that button', async () => {
+    // The mouse path, which is the one real Chrome failed on: the shared event helper calls
+    // preventDefault() on mousedown, so the browser never focuses the trigger, and trapFocus then
+    // "restored" focus to BODY — the student was dropped at the top of the page (SC 2.4.3).
+    expect(document.activeElement).toBe(document.body);
+    pressPointer(trigger());
+    await settle();
+    expect(modal().style.display).toBe('flex');
+
+    pressKey(document.activeElement, 'Escape');
+
+    expect(modal().style.display).toBe('none');
+    expect(document.activeElement.id).toBe('assist-textstats-details');
+  });
+
+  test('the keyboard goes to the badge when the button it was opened from has gone', async () => {
+    await openFromBadge();
+    // The badge rewrites its own markup as the figures change, so the button the dialog was opened
+    // from may not be the one on screen when it closes — and may not be there at all.
+    document.getElementById('assist-textstats-content').remove();
+
+    pressKey(document.activeElement, 'Escape');
+
+    expect(document.activeElement.id).toBe('assist-textstats-badge');
+    expect(document.activeElement.getAttribute('tabindex')).toBe('-1');
+  });
+
   test('a second open while it is already open does not stack a second focus trap', async () => {
     await openFromBadge();
     ui.showModal();

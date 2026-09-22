@@ -23,6 +23,9 @@ test.describe('Highlight Menu - Core', () => {
     await popupPage.waitForLoadState('domcontentloaded');
     await popupPage.waitForTimeout(500);
 
+    // The switch lives in the closed Look Up section, which is inert until opened.
+    await popupPage.locator('[data-section="lookup"] .accordion-header').dispatchEvent('mousedown');
+    await popupPage.waitForTimeout(400);
     const highlightMenuToggle = popupPage.locator('#highlight-menu-enabled');
     await highlightMenuToggle.scrollIntoViewIfNeeded();
     await expect(highlightMenuToggle).toBeVisible();
@@ -39,6 +42,9 @@ test.describe('Highlight Menu - Core', () => {
     await popupPage.waitForLoadState('domcontentloaded');
     await popupPage.waitForTimeout(500);
 
+    // The switch lives in the closed Look Up section, which is inert until opened.
+    await popupPage.locator('[data-section="lookup"] .accordion-header').dispatchEvent('mousedown');
+    await popupPage.waitForTimeout(400);
     const highlightMenuToggle = popupPage.locator('#highlight-menu-enabled');
     await highlightMenuToggle.scrollIntoViewIfNeeded();
     await setCheckboxState(popupPage, '#highlight-menu-enabled', true);

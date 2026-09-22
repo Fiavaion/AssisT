@@ -1048,6 +1048,9 @@ test.describe('Mind map entry points', () => {
     // without a mouse — and it is also the reliable one here: the popup is deliberately in the
     // background, where Chrome does not guarantee hit testing for a synthesised mouse event, while
     // a key event goes straight to the focused element in the page.
+    // The button sits in the School Tools section, which is inert while closed.
+    await popup.locator('[data-section="school"] .accordion-header').dispatchEvent('mousedown');
+    await popup.waitForTimeout(400);
     await popup.locator('#btn-map-this-page').focus();
     await popup.keyboard.press('Enter');
     const editor = await opened;
@@ -1105,7 +1108,7 @@ test.describe('Mind map entry points', () => {
 
     await expect
       .poll(() => lms.evaluate(() => window.__assistToasts || []), { timeout: 15000 })
-      .toContain('Added to Inbox');
+      .toContain('Added to your mind map Inbox.');
 
     const library = await context.newPage();
     await library.goto(EDITOR(extensionId));

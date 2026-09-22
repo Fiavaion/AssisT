@@ -11,14 +11,21 @@
  * metadata and emits only <em> (see citation-styles/index.js), and this module allows only <em>/<i>
  * with no attributes at all — two independent reasons a scraped title cannot become markup.
  *
+ * DOMPurify is imported here rather than read off `window`. `utils/sanitize.js` takes the global
+ * that `content-simple.js` and `popup.js` install, and THROWS when it is absent — but a card is
+ * also drawn on the full-page citation library, which loads `library.js` and nothing else. Reading
+ * the global there threw inside every card's constructor, so the page rendered an empty library
+ * over a database full of the student's sources. A card must not depend on which entry point
+ * happened to load it.
+ *
  * Public API:
  *   renderReference(target, citation, style) -> paints one reference into `target`
  *   sanitizeReferenceHtml(html)              -> for a caller that already has reference HTML in
  *                                               hand (the style switcher diffs it before painting)
  */
 
+import DOMPurify from 'dompurify';
 import { formatReference } from '../citation-styles/index.js';
-import { sanitizeHTML } from '../../../utils/sanitize.js';
 
 /** Italics and nothing else — no attributes, so there is no sink for an event handler or a URL. */
 const REFERENCE_HTML = Object.freeze({ ALLOWED_TAGS: ['em', 'i'], ALLOWED_ATTR: [] });
@@ -29,7 +36,10 @@ const REFERENCE_HTML = Object.freeze({ ALLOWED_TAGS: ['em', 'i'], ALLOWED_ATTR: 
  * @returns {string}
  */
 export function sanitizeReferenceHtml(html) {
-  return sanitizeHTML(html, REFERENCE_HTML);
+  if (!html || typeof html !== 'string') {
+    return '';
+  }
+  return DOMPurify.sanitize(html, REFERENCE_HTML);
 }
 
 /**

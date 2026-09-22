@@ -637,6 +637,34 @@ export class TextStatsUI {
     if (release) {
       release();
     }
+    this.returnFocusToBadge();
+  }
+
+  /**
+   * Put the keyboard back on the badge's "View Details" button, whichever way the dialog was opened.
+   *
+   * trapFocus hands focus back to whatever held it when the dialog opened, and after a mouse press
+   * that is nothing: the shared event helper calls preventDefault() on mousedown, which is exactly
+   * what cancels the browser's own focus-on-press, so the trigger never held focus and the restore
+   * left the keyboard on BODY - the student was returned to the top of the page (SC 2.4.3). Real
+   * Chrome showed it; jsdom cannot, because it does not focus on a press in the first place.
+   *
+   * The button is looked up now rather than remembered: the badge rewrites its own markup as the
+   * figures change, so a reference taken when the dialog opened can be a detached node.
+   */
+  returnFocusToBadge() {
+    if (!this.badge || this.badge.style.display === 'none') {
+      // The badge went with the dialog - Speed Read hides it - so whatever opens next takes the
+      // keyboard; pulling focus onto something off screen would be worse than leaving it.
+      return;
+    }
+    const target = this.badge.querySelector('#assist-textstats-details') || this.badge;
+    if (target === this.badge && !this.badge.hasAttribute('tabindex')) {
+      // The badge is a status region, not a control: focusable for this hand-back only, never in
+      // the tab order.
+      this.badge.setAttribute('tabindex', '-1');
+    }
+    target.focus();
   }
 
   /**

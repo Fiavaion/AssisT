@@ -216,7 +216,8 @@ test.describe('citation library flows', () => {
       page.once('dialog', d => d.accept());
       await page.getByRole('button', { name: 'Remove duplicates' }).click();
       await page.waitForTimeout(800);
-      await expect(page.getByText('Thinking, fast and slow', { exact: true })).toHaveCount(1);
+      // Titles also appear in italics inside the reference, so count card headings only.
+      await expect(page.getByRole('heading', { name: 'Thinking, fast and slow', exact: true })).toHaveCount(1);
       await expect(page.getByText('Array programming with NumPy', { exact: true })).toHaveCount(1);
       await page.close();
     });

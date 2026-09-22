@@ -48,14 +48,14 @@ test('two quick removals both wait in Recently removed, and Restore brings one b
   await page.getByRole('button', { name: 'Remove', exact: true }).first().click();
   await page.waitForTimeout(600);
 
-  await expect(page.getByText('First source', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('Second source', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'First source', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Second source', exact: true })).toHaveCount(0);
   const trashEntry = page.getByRole('button', { name: /recently removed \(2\)/i });
   await expect(trashEntry).toBeVisible();
 
   await trashEntry.click();
-  await expect(page.getByText('First source', { exact: true })).toBeVisible();
-  await expect(page.getByText('Second source', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'First source', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Second source', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Copy reference' })).toHaveCount(0);
 

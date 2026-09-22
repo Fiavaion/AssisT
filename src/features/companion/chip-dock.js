@@ -18,6 +18,9 @@
  *
  * Placement still comes from the shared rail (src/utils/corner-slots.js) so the dock cannot land
  * on the Maths tools FAB; the rail gives the base offset and this module only ever lifts from it.
+ * The lift is registered with the rail (placeInRail's `adjust`) rather than listening for a layout,
+ * so every layout of that corner - first paint, a chip arriving, a scroll, a resize, or another
+ * control's own re-layout - ends with the dock back off the page's buttons.
  *
  * @module features/companion/chip-dock
  */
@@ -29,7 +32,6 @@ import {
   MIN_SLOT_SIZE,
   SLOT_GAP,
   layoutRail,
-  onRailChange,
   placeInRail,
   releaseFromRail,
 } from '../../utils/corner-slots.js';
@@ -65,7 +67,6 @@ let dock = null;
 let chipRow = null;
 let toggleBtn = null;
 let toggleCleanup = null;
-let unsubscribeRail = null;
 /** The student's remembered choice. */
 let collapsed = false;
 /** Collapsed because there was no room to lift clear — not the student's choice, never stored. */
@@ -366,8 +367,7 @@ function mountDock() {
   });
 
   document.body.appendChild(dock);
-  unsubscribeRail = onRailChange(CORNER.BOTTOM_LEFT, settlePlacement);
-  placeInRail(dock, 'chip-dock');
+  placeInRail(dock, 'chip-dock', { adjust: settlePlacement });
   startViewportWatch();
   loadCollapsed();
 
@@ -445,8 +445,6 @@ export function dockExtent() {
 /** Remove the dock and everything in it. Idempotent. */
 export function unmountDock() {
   stopViewportWatch();
-  unsubscribeRail?.();
-  unsubscribeRail = null;
   toggleCleanup?.();
   toggleCleanup = null;
   releaseFromRail('chip-dock');

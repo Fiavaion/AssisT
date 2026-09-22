@@ -20,7 +20,15 @@ import {
   liftClearOf,
   unmountDock,
 } from '../../../src/features/companion/chip-dock.js';
-import { EDGE_INSET, SLOT_GAP, resetRails } from '../../../src/utils/corner-slots.js';
+import {
+  CORNER,
+  EDGE_INSET,
+  SLOT_GAP,
+  layoutRail,
+  onRailChange,
+  railExtent,
+  resetRails,
+} from '../../../src/utils/corner-slots.js';
 
 const DOCK_ID = 'assist-companion-dock';
 const TOGGLE = '.assist-companion-dock__toggle';
@@ -227,6 +235,85 @@ describe('staying off the page own controls', () => {
 
     expect(result.fits).toBe(false);
     expect(result.offset).toBe(EDGE_INSET);
+  });
+});
+
+describe('staying off them once the dock is on a page', () => {
+  // The rectangles real Chrome reported at 1280x720 on the release-pass fixture: the dock at the
+  // bottom-left corner, and the page's own fixed Submit button underneath it. elementFromPoint at
+  // the centre of Submit returned the dock's collapse toggle, so a real click never reached Submit.
+  const VIEWPORT_HEIGHT = 720;
+  const DOCK_BOX = box(16, 672, 86, 704);
+  const SUBMIT_BOX = box(12, 687, 69, 708);
+  const CLEAR_OF_SUBMIT = VIEWPORT_HEIGHT - SUBMIT_BOX.top + SLOT_GAP;
+
+  let realHeight;
+
+  /** jsdom measures every box as 0x0, so the dock is given the size the browser gave it. */
+  function measureDockAs(el, rect) {
+    el.getBoundingClientRect = () => ({ ...rect });
+    Object.defineProperty(el, 'offsetHeight', { configurable: true, value: rect.height });
+    Object.defineProperty(el, 'offsetWidth', { configurable: true, value: rect.width });
+  }
+
+  function pageSubmitButton() {
+    const submit = document.createElement('button');
+    submit.type = 'button';
+    submit.id = 'bottom';
+    submit.textContent = 'Submit';
+    submit.getBoundingClientRect = () => ({ ...SUBMIT_BOX });
+    document.body.appendChild(submit);
+    return submit;
+  }
+
+  /** A dock mounted on a page whose Submit button is directly underneath it. */
+  function dockOverSubmit() {
+    pageSubmitButton();
+    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    const el = document.getElementById(DOCK_ID);
+    measureDockAs(el, DOCK_BOX);
+    return el;
+  }
+
+  beforeEach(() => {
+    realHeight = window.innerHeight;
+    window.innerHeight = VIEWPORT_HEIGHT;
+  });
+
+  afterEach(() => {
+    window.innerHeight = realHeight;
+  });
+
+  test('the whole dock, toggle included, lifts off a button underneath it', () => {
+    const el = dockOverSubmit();
+
+    layoutRail(CORNER.BOTTOM_LEFT);
+
+    expect(parseFloat(el.style.bottom)).toBe(CLEAR_OF_SUBMIT);
+    // The dock's bottom edge is now above the button's top edge, so a press reaches the button.
+    expect(VIEWPORT_HEIGHT - parseFloat(el.style.bottom)).toBeLessThanOrEqual(SUBMIT_BOX.top);
+  });
+
+  test('another control laying the rails out again cannot put it back on the button', () => {
+    const el = dockOverSubmit();
+    // What the companion cards do: they follow the bottom-left rail and, to place a card, measure
+    // the bottom-right one as well. That re-based the dock, and the notification that would have
+    // lifted it again was dropped as re-entrant — so on a real page the dock sat on Submit.
+    onRailChange(CORNER.BOTTOM_LEFT, () => railExtent(CORNER.BOTTOM_RIGHT));
+
+    layoutRail(CORNER.BOTTOM_LEFT);
+
+    expect(parseFloat(el.style.bottom)).toBe(CLEAR_OF_SUBMIT);
+  });
+
+  test('it settles again when the window is resized', async () => {
+    const el = dockOverSubmit();
+    el.style.bottom = `${EDGE_INSET}px`;
+
+    window.dispatchEvent(new Event('resize'));
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    expect(parseFloat(el.style.bottom)).toBe(CLEAR_OF_SUBMIT);
   });
 });
 
