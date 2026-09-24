@@ -14,6 +14,7 @@ import {
   SLOT_GAP,
   SLOTS,
   layoutRail,
+  onRailChange,
   placeInRail,
   planPlacements,
   railExtent,
@@ -298,5 +299,44 @@ describe('placement across both rails on one edge', () => {
     const right = railExtent(CORNER.BOTTOM_RIGHT);
     expect(left).toBe(right);
     expect(left).toBe(EDGE_INSET + 57 + SLOT_GAP + 179 + SLOT_GAP);
+  });
+});
+
+describe('a broken rail listener', () => {
+  beforeEach(() => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  test('does not stop the next listener, and reaches the console with its corner', () => {
+    const other = jest.fn();
+    onRailChange(CORNER.BOTTOM_LEFT, () => {
+      throw new Error('dock listener blew up');
+    });
+    onRailChange(CORNER.BOTTOM_LEFT, other);
+
+    expect(() => mount('chip-dock', 44)).not.toThrow();
+
+    expect(other).toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalled();
+    expect(console.error.mock.calls[0].join(' ')).toMatch(/bottom-left/);
+  });
+
+  test("a control's broken adjustment does not stop the others, and names the slot", () => {
+    const good = jest.fn();
+    const first = document.createElement('div');
+    document.body.appendChild(first);
+    placeInRail(first, 'chip-dock', {
+      adjust: () => {
+        throw new Error('adjust blew up');
+      },
+    });
+    const second = document.createElement('div');
+    document.body.appendChild(second);
+
+    expect(() => placeInRail(second, 'maths-fab', { adjust: good })).not.toThrow();
+
+    expect(good).toHaveBeenCalled();
+    const reported = console.error.mock.calls.map(call => call.join(' '));
+    expect(reported.some(line => line.includes('chip-dock'))).toBe(true);
   });
 });

@@ -15,6 +15,9 @@ import {
   readOllamaReply,
   tokenBudget,
   buildGenerateBody,
+  matchesModelFamily,
+  MISSING_CHAT_MODEL_MESSAGE,
+  RECOMMENDED_PULL_MODEL,
 } from '../../../src/utils/ollama-models.js';
 
 describe('isEmbeddingModel', () => {
@@ -139,14 +142,18 @@ describe('pickDefaultChatModel', () => {
 
 describe('stripThinking', () => {
   test('removes a closed think block and keeps the answer', () => {
-    const out = stripThinking('<think>Let me consider this.</think>A bibliography is a list of sources.');
+    const out = stripThinking(
+      '<think>Let me consider this.</think>A bibliography is a list of sources.'
+    );
     expect(out).toBe('A bibliography is a list of sources.');
   });
 
   test('removes a think block that never closed, which is what truncation produces', () => {
     // The budget runs out mid-monologue, so no closing tag is ever emitted. This is the case that
     // reached a user: the whole reasoning trace was shown as if it were the answer.
-    const out = stripThinking('<think>Okay, the user wants me to explain what a bibliography is. Wait,');
+    const out = stripThinking(
+      '<think>Okay, the user wants me to explain what a bibliography is. Wait,'
+    );
     expect(out).toBe('');
   });
 
@@ -317,7 +324,12 @@ describe('buildGenerateBody', () => {
   });
 
   test('applies the reasoning headroom to num_predict and honours overrides', () => {
-    const body = buildGenerateBody('qwen3:4b', 'Hello', { maxTokens: 300, temperature: 0.2, num_ctx: 4096 }, profile);
+    const body = buildGenerateBody(
+      'qwen3:4b',
+      'Hello',
+      { maxTokens: 300, temperature: 0.2, num_ctx: 4096 },
+      profile
+    );
     expect(body.options.num_predict).toBe(tokenBudget('qwen3:4b', 300));
     expect(body.options.temperature).toBe(0.2);
     expect(body.options.num_ctx).toBe(4096);
@@ -334,7 +346,8 @@ describe('readOllamaReply — JSON that landed in the thinking field', () => {
   // Captured: qwen3:4b, format:'json', think omitted. done_reason "stop", response "".
   const captured = {
     response: '',
-    thinking: '{\n  "term": "bibliography",\n  "definition": "A list of sources used in the research or writing of a document."\n}',
+    thinking:
+      '{\n  "term": "bibliography",\n  "definition": "A list of sources used in the research or writing of a document."\n}',
     done_reason: 'stop',
   };
 
@@ -351,7 +364,45 @@ describe('readOllamaReply — JSON that landed in the thinking field', () => {
   });
 
   test('still reports a real failure when thinking holds no object', () => {
-    const reply = readOllamaReply({ response: '', thinking: 'Hmm, the user wants' }, { wantJson: true });
+    const reply = readOllamaReply(
+      { response: '', thinking: 'Hmm, the user wants' },
+      { wantJson: true }
+    );
     expect(reply.problem).toBe('reasoned-without-answering');
+  });
+});
+
+describe('matchesModelFamily', () => {
+  test('matches an exact name and a tagged variant of it', () => {
+    expect(matchesModelFamily('llama3.1:8b', 'llama3.1:8b')).toBe(true);
+    expect(matchesModelFamily('llama3.1:8b', 'llama3.1')).toBe(true);
+  });
+
+  test('matches across quantisations of the same family, which is the whole point', () => {
+    // The project's preferred tag is qwen3:8b-q4_K_M; an ordinary machine has qwen3:4b.
+    expect(matchesModelFamily('qwen3:4b', 'qwen3:8b-q4_K_M')).toBe(true);
+  });
+
+  test('does not confuse a neighbouring family with the one asked for', () => {
+    expect(matchesModelFamily('qwen3.5:latest', 'qwen3')).toBe(false);
+    expect(matchesModelFamily('llama3.2:3b', 'llama3.1:8b')).toBe(false);
+  });
+
+  test('is unmoved by junk', () => {
+    expect(matchesModelFamily(null, 'qwen3')).toBe(false);
+    expect(matchesModelFamily('qwen3:4b', '')).toBe(false);
+  });
+});
+
+describe('MISSING_CHAT_MODEL_MESSAGE', () => {
+  test('is one plain sentence naming a real model to pull and where to pull it', () => {
+    expect(MISSING_CHAT_MODEL_MESSAGE).toContain(`ollama pull ${RECOMMENDED_PULL_MODEL}`);
+    expect(MISSING_CHAT_MODEL_MESSAGE).toMatch(/terminal/i);
+    expect(MISSING_CHAT_MODEL_MESSAGE.trim().endsWith('.')).toBe(true);
+    expect(MISSING_CHAT_MODEL_MESSAGE).not.toMatch(/\.\s/); // one sentence, not a paragraph
+  });
+
+  test('recommends a model Ollama can actually generate with', () => {
+    expect(filterChatModels([RECOMMENDED_PULL_MODEL])).toEqual([RECOMMENDED_PULL_MODEL]);
   });
 });

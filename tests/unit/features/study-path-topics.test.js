@@ -13,6 +13,8 @@
  */
 
 jest.mock('../../../src/features/shared/ai-feature-client.js', () => ({
+  // getFailureMessage stays real: it IS the wording under test.
+  ...jest.requireActual('../../../src/features/shared/ai-feature-client.js'),
   getAIMode: jest.fn(),
   checkAIAvailable: jest.fn(),
   generateWithAI: jest.fn(),

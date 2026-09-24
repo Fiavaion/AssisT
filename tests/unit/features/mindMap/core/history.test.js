@@ -669,3 +669,43 @@ describe('createHistory', () => {
     expect(history.canUndo()).toBe(false);
   });
 });
+
+describe('a subscriber that throws', () => {
+  beforeEach(() => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('does not stop the other pane redrawing, and is reported once', () => {
+    const history = createHistory(sampleMap(), { now: () => 0 });
+    const broken = jest.fn(() => {
+      throw new Error('bad node');
+    });
+    const other = jest.fn();
+    history.subscribe(broken);
+    history.subscribe(other);
+
+    expect(() => history.apply('setText', { id: 'n3', text: 'Edited' })).not.toThrow();
+
+    expect(broken).toHaveBeenCalledTimes(1);
+    expect(other).toHaveBeenCalledTimes(1);
+    expect(console.error).toHaveBeenCalledTimes(1);
+    expect(console.error.mock.calls[0].join(' ')).toMatch(/history/i);
+  });
+
+  it('still lets an undo reach the other pane', () => {
+    const history = createHistory(sampleMap(), { now: () => 0 });
+    history.apply('setText', { id: 'n3', text: 'Edited' });
+    history.subscribe(() => {
+      throw new Error('bad node');
+    });
+    const other = jest.fn();
+    history.subscribe(other);
+
+    expect(() => history.undo()).not.toThrow();
+    expect(other).toHaveBeenCalledWith(expect.objectContaining({ nodes: expect.any(Object) }), 'undo');
+
+    other.mockClear();
+    expect(() => history.redo()).not.toThrow();
+    expect(other).toHaveBeenCalledTimes(1);
+  });
+});

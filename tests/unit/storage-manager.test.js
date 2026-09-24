@@ -24,8 +24,10 @@ describe('StorageManager', () => {
   describe('Constants and Defaults', () => {
     test('should have correct storage keys', () => {
       expect(StorageManager.STORAGE_KEYS.SETTINGS).toBe('assist_settings');
-      expect(StorageManager.STORAGE_KEYS.USER_PROFILE).toBe('assist_user_profile');
-      expect(StorageManager.STORAGE_KEYS.LAST_SYNC).toBe('assist_last_sync');
+    });
+
+    test('declares no key it does not read back', () => {
+      expect(Object.keys(StorageManager.STORAGE_KEYS)).toEqual(['SETTINGS']);
     });
 
     test('should have comprehensive default settings', () => {
@@ -69,8 +71,7 @@ describe('StorageManager', () => {
       const result = await StorageManager.initializeDefaults();
 
       expect(chrome.storage.local.set).toHaveBeenCalledWith({
-        assist_settings: StorageManager.DEFAULT_SETTINGS,
-        assist_last_sync: expect.any(Number)
+        assist_settings: StorageManager.DEFAULT_SETTINGS
       });
       expect(result).toEqual(StorageManager.DEFAULT_SETTINGS);
     });
@@ -93,29 +94,26 @@ describe('StorageManager', () => {
       await expect(StorageManager.initializeDefaults()).rejects.toThrow('Storage error');
     });
 
-    test('should set last sync timestamp', async () => {
+    test('writes the settings key and nothing else', async () => {
       chrome.storage.local.get.mockResolvedValue({});
-      const beforeTime = Date.now();
 
       await StorageManager.initializeDefaults();
 
-      const setCall = chrome.storage.local.set.mock.calls[0][0];
-      expect(setCall.assist_last_sync).toBeGreaterThanOrEqual(beforeTime);
-      expect(setCall.assist_last_sync).toBeLessThanOrEqual(Date.now());
+      expect(Object.keys(chrome.storage.local.set.mock.calls[0][0])).toEqual(['assist_settings']);
     });
   });
 
   describe('getSettings()', () => {
     test('should retrieve stored settings', async () => {
-      const mockSettings = { tts: { enabled: true, voice: 'Test Voice' } };
       chrome.storage.local.get.mockResolvedValue({
-        assist_settings: mockSettings
+        assist_settings: { tts: { enabled: true, voice: 'Test Voice' } }
       });
 
       const result = await StorageManager.getSettings();
 
       expect(chrome.storage.local.get).toHaveBeenCalledWith('assist_settings');
-      expect(result).toEqual(mockSettings);
+      expect(result.tts.enabled).toBe(true);
+      expect(result.tts.voice).toBe('Test Voice');
     });
 
     test('should return defaults if no settings found', async () => {
@@ -137,7 +135,7 @@ describe('StorageManager', () => {
 
   describe('updateSetting()', () => {
     test('should update top-level setting', async () => {
-      const currentSettings = { ...StorageManager.DEFAULT_SETTINGS };
+      const currentSettings = structuredClone(StorageManager.DEFAULT_SETTINGS);
       chrome.storage.local.get.mockResolvedValue({
         assist_settings: currentSettings
       });
@@ -146,11 +144,10 @@ describe('StorageManager', () => {
 
       const setCall = chrome.storage.local.set.mock.calls[0][0];
       expect(setCall.assist_settings.tts.enabled).toBe(true);
-      expect(setCall.assist_last_sync).toBeDefined();
     });
 
     test('should update nested setting with dot notation', async () => {
-      const currentSettings = { ...StorageManager.DEFAULT_SETTINGS };
+      const currentSettings = structuredClone(StorageManager.DEFAULT_SETTINGS);
       chrome.storage.local.get.mockResolvedValue({
         assist_settings: currentSettings
       });
@@ -162,7 +159,7 @@ describe('StorageManager', () => {
     });
 
     test('should update deeply nested setting', async () => {
-      const currentSettings = { ...StorageManager.DEFAULT_SETTINGS };
+      const currentSettings = structuredClone(StorageManager.DEFAULT_SETTINGS);
       chrome.storage.local.get.mockResolvedValue({
         assist_settings: currentSettings
       });
@@ -188,20 +185,17 @@ describe('StorageManager', () => {
       expect(setCall.assist_settings.tts.enabled).toBe(true);
       expect(setCall.assist_settings.tts.voice).toBe('Test Voice');
       expect(setCall.assist_settings.tts.rate).toBe(1.5);
-      expect(setCall.assist_settings.stt).toEqual({ enabled: false });
+      expect(setCall.assist_settings.stt.enabled).toBe(false);
     });
 
-    test('should update last sync timestamp', async () => {
-      const currentSettings = { ...StorageManager.DEFAULT_SETTINGS };
+    test('writes only the settings key', async () => {
       chrome.storage.local.get.mockResolvedValue({
-        assist_settings: currentSettings
+        assist_settings: structuredClone(StorageManager.DEFAULT_SETTINGS)
       });
-      const beforeTime = Date.now();
 
       await StorageManager.updateSetting('tts.enabled', true);
 
-      const setCall = chrome.storage.local.set.mock.calls[0][0];
-      expect(setCall.assist_last_sync).toBeGreaterThanOrEqual(beforeTime);
+      expect(Object.keys(chrome.storage.local.set.mock.calls[0][0])).toEqual(['assist_settings']);
     });
 
     test('should throw error if update fails', async () => {
@@ -225,19 +219,15 @@ describe('StorageManager', () => {
       const result = await StorageManager.saveSettings(newSettings);
 
       expect(chrome.storage.local.set).toHaveBeenCalledWith({
-        assist_settings: newSettings,
-        assist_last_sync: expect.any(Number)
+        assist_settings: newSettings
       });
       expect(result).toEqual(newSettings);
     });
 
-    test('should update last sync timestamp', async () => {
-      const beforeTime = Date.now();
-
+    test('writes only the settings key', async () => {
       await StorageManager.saveSettings({ test: 'data' });
 
-      const setCall = chrome.storage.local.set.mock.calls[0][0];
-      expect(setCall.assist_last_sync).toBeGreaterThanOrEqual(beforeTime);
+      expect(Object.keys(chrome.storage.local.set.mock.calls[0][0])).toEqual(['assist_settings']);
     });
 
     test('should throw error if save fails', async () => {
@@ -253,8 +243,7 @@ describe('StorageManager', () => {
       await StorageManager.resetToDefaults();
 
       expect(chrome.storage.local.set).toHaveBeenCalledWith({
-        assist_settings: StorageManager.DEFAULT_SETTINGS,
-        assist_last_sync: expect.any(Number)
+        assist_settings: StorageManager.DEFAULT_SETTINGS
       });
     });
 
@@ -269,6 +258,143 @@ describe('StorageManager', () => {
 
       await expect(StorageManager.resetToDefaults())
         .rejects.toThrow('Reset failed');
+    });
+  });
+
+  describe('getSettings() merges over the defaults', () => {
+    /**
+     * What a 0.9.3 install actually has on disk: the branches that existed then, with the
+     * student's own values in them, and nothing at all for maths, citation or ui_visibility.
+     */
+    const storedFrom093 = () => ({
+      tts: {
+        enabled: true,
+        voice: 'Microsoft Aria Online (Natural) - English (Ireland)',
+        rate: 1.35,
+        pitch: 1.0,
+        volume: 0.8,
+        highlightEnabled: true,
+        highlightColor: '#B3E5FC',
+        highlightOpacity: 0.5,
+        autoStart: false,
+      },
+      stt: { enabled: true, language: 'en-IE' },
+      textCustomization: { enabled: true, fontFamily: 'opendyslexic' },
+      waiAdapt: { textSpacing: { enabled: true, lineHeight: 2.0 } },
+      accessibility: { keyboardShortcuts: true },
+      canvasIntegration: { enabled: true, assignmentReader: true },
+    });
+
+    test('fills in every branch the stored object never had', async () => {
+      chrome.storage.local.get.mockResolvedValue({ assist_settings: storedFrom093() });
+
+      const settings = await StorageManager.getSettings();
+
+      // The three reads that crashed the popup on an upgraded install.
+      expect(settings.maths.enabled).toBe(false);
+      expect(settings.citation.enabled).toBe(true);
+      expect(settings.citation.verifyOnline).toBeUndefined();
+      expect(settings.ui_visibility.show_citations).toBe(true);
+      expect(settings.ocr.enabled).toBe(false);
+      expect(settings.readingGuide.lineThickness).toBe(3);
+      expect(settings.googleClassroomIntegration.enabled).toBe(true);
+    });
+
+    test('every branch of the defaults survives the merge', async () => {
+      chrome.storage.local.get.mockResolvedValue({ assist_settings: storedFrom093() });
+
+      const settings = await StorageManager.getSettings();
+
+      for (const branch of Object.keys(StorageManager.DEFAULT_SETTINGS)) {
+        expect(settings[branch]).toBeDefined();
+      }
+    });
+
+    test('never overwrites a value the student set', async () => {
+      chrome.storage.local.get.mockResolvedValue({ assist_settings: storedFrom093() });
+
+      const settings = await StorageManager.getSettings();
+
+      expect(settings.tts.rate).toBe(1.35);
+      expect(settings.tts.voice).toBe('Microsoft Aria Online (Natural) - English (Ireland)');
+      expect(settings.tts.volume).toBe(0.8);
+      expect(settings.stt.language).toBe('en-IE');
+      expect(settings.textCustomization.fontFamily).toBe('opendyslexic');
+    });
+
+    test('keeps a stored false, which a naive merge would treat as missing', async () => {
+      chrome.storage.local.get.mockResolvedValue({
+        assist_settings: { citation: { enabled: false }, canvasIntegration: { enabled: false } },
+      });
+
+      const settings = await StorageManager.getSettings();
+
+      expect(settings.citation.enabled).toBe(false);
+      expect(settings.canvasIntegration.enabled).toBe(false);
+      // Siblings the student never touched still come from the defaults.
+      expect(settings.canvasIntegration.assignmentReader).toBe(true);
+    });
+
+    test('merges the deep branches, not just the top level', async () => {
+      chrome.storage.local.get.mockResolvedValue({
+        assist_settings: { waiAdapt: { textSpacing: { lineHeight: 2.4 } } },
+      });
+
+      const settings = await StorageManager.getSettings();
+
+      expect(settings.waiAdapt.textSpacing.lineHeight).toBe(2.4);
+      expect(settings.waiAdapt.textSpacing.wordSpacing).toBe(0.16);
+      expect(settings.waiAdapt.colorScheme.mode).toBe('default');
+    });
+
+    test('keeps branches the defaults know nothing about', async () => {
+      chrome.storage.local.get.mockResolvedValue({
+        assist_settings: {
+          appearance: { debug_mode: true },
+          annotations: { storageMode: 'sync' },
+          favouriteTools: ['tts', 'citations'],
+        },
+      });
+
+      const settings = await StorageManager.getSettings();
+
+      expect(settings.appearance.debug_mode).toBe(true);
+      expect(settings.annotations.storageMode).toBe('sync');
+      expect(settings.favouriteTools).toEqual(['tts', 'citations']);
+    });
+
+    test('a stored array replaces the default, it is not merged into it', async () => {
+      chrome.storage.local.get.mockResolvedValue({
+        assist_settings: { maths: { enabled: true } },
+      });
+
+      const settings = await StorageManager.getSettings();
+
+      expect(settings.maths).toEqual({
+        enabled: true,
+        calculator: true,
+        numberFormat: false,
+        placeValue: false,
+      });
+    });
+
+    test('hands back a fresh object, so a caller cannot edit the defaults', async () => {
+      chrome.storage.local.get.mockResolvedValue({ assist_settings: { tts: { rate: 2 } } });
+
+      const settings = await StorageManager.getSettings();
+      settings.tts.voice = 'mutated';
+      settings.maths.enabled = true;
+
+      expect(StorageManager.DEFAULT_SETTINGS.tts.voice).toBe('default');
+      expect(StorageManager.DEFAULT_SETTINGS.maths.enabled).toBe(false);
+    });
+
+    test('a corrupt stored value falls back to the defaults', async () => {
+      chrome.storage.local.get.mockResolvedValue({ assist_settings: 'not an object' });
+
+      const settings = await StorageManager.getSettings();
+
+      expect(settings).toEqual(StorageManager.DEFAULT_SETTINGS);
     });
   });
 

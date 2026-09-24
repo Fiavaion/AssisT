@@ -54,7 +54,11 @@ async function mountQuizHelper(questions) {
 
   const canvas = require('../../../src/features/lms/canvas.js');
   const readText = jest.fn();
-  canvas.initializeCanvasModule(readText, { enabled: true });
+  // All three LMS integrations read aloud through this one injected dependency now; Canvas no longer
+  // owns its own copy of it.
+  require('../../../src/features/lms/lms-read-aloud.js').initializeLmsReadAloud(readText, {
+    enabled: true,
+  });
 
   onInit({ enabled: true, quizHelper: { enabled: true } });
   await settle();

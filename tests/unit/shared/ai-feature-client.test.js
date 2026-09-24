@@ -13,6 +13,7 @@ import {
   extractJsonObject,
   generateWithAI,
   checkAIAvailable,
+  getFailureMessage,
 } from '../../../src/features/shared/ai-feature-client.js';
 
 const CLOUD = { isCloud: true, isWebLLM: false, isGemini: false, isLocal: false, modelKey: 'haiku-4.5' };
@@ -99,5 +100,23 @@ describe('checkAIAvailable — Gemini Nano', () => {
     const result = await checkAIAvailable(GEMINI);
     expect(result.available).toBe(false);
     expect(result.reason).toMatch(/Gemini Nano/);
+  });
+});
+
+describe('getFailureMessage', () => {
+  test('passes through the first line of a plain, actionable sentence', () => {
+    const message = 'No suitable local model is installed. Run: ollama pull qwen3:8b.';
+    expect(getFailureMessage(new Error(`${message}\n    at somewhere`))).toBe(message);
+  });
+
+  test('replaces a DOMException with wording the student can act on', () => {
+    const shown = getFailureMessage(new DOMException('aborted', 'AbortError'));
+    expect(shown).not.toMatch(/aborted/);
+    expect(shown).toMatch(/AI settings/);
+  });
+
+  test('replaces an empty or missing message', () => {
+    expect(getFailureMessage(new Error(''))).toMatch(/AI settings/);
+    expect(getFailureMessage(undefined)).toMatch(/AI settings/);
   });
 });

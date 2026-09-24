@@ -43,6 +43,7 @@ build-output.txt
 tmpclaude-*
 task-agent-config.json
 CLAUDE.md
+notes/
 claude.md
 projectmemory.md
 
@@ -150,3 +151,7 @@ assist-tutorials/
 # === Accidental temp / scratch files ===
 *tmp*js_ref*.txt
 *tmp*html_ids*.txt
+
+# Throwaway probe specs written by exploratory test passes, kept out of the repo.
+tests/e2e/overnight/
+tests/e2e/sweep/

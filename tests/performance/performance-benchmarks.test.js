@@ -10,7 +10,6 @@
  * @module tests/performance
  */
 
-import { TTSController } from '../../src/engines/tts/tts-controller.js';
 import { STTController } from '../../src/engines/stt/stt-controller.js';
 
 // ============================================================================
@@ -116,67 +115,11 @@ function createMockDOM() {
 // Target: <200ms (Feature initialization target)
 // ============================================================================
 
-describe('Performance Benchmark 1: TTS Initialization', () => {
-  let mockDomAdapter;
-  let mockSettings;
-
-  beforeEach(() => {
-    // Mock DOM adapter
-    mockDomAdapter = {
-      getTextNodes: jest.fn(() => [
-        { textContent: 'Hello world' },
-        { textContent: 'This is a test' }
-      ])
-    };
-
-    // Mock settings
-    mockSettings = {
-      enabled: true,
-      rate: 1.0,
-      pitch: 1.0,
-      volume: 1.0,
-      highlightEnabled: true,
-      highlightColor: '#FFEB3B',
-      highlightOpacity: 0.7
-    };
-
-    // Mock Web Speech API
-    global.window = global.window || {};
-    global.window.speechSynthesis = {
-      getVoices: jest.fn(() => [
-        { name: 'Google US English', lang: 'en-US', default: true }
-      ]),
-      speak: jest.fn(),
-      cancel: jest.fn(),
-      pause: jest.fn(),
-      resume: jest.fn()
-    };
-
-    global.SpeechSynthesisUtterance = class {
-      constructor(text) {
-        this.text = text;
-        this.rate = 1.0;
-        this.pitch = 1.0;
-        this.volume = 1.0;
-      }
-    };
-  });
-
-  test('TTS controller initialization meets <200ms target', async () => {
-    const result = await runBenchmark(
-      'TTS Initialization',
-      async () => {
-        const controller = new TTSController(mockDomAdapter, mockSettings);
-        await controller.initialize();
-      },
-      10,
-      200 // Target: 200ms
-    );
-
-    expect(result.passed).toBe(true);
-    expect(result.mean).toBeLessThan(200);
-  });
-});
+// Benchmark 1 measured src/engines/tts/tts-controller.js, a module that nothing imported and that
+// never reached the shipped build. Read aloud is not implemented there: it is done with direct
+// speechSynthesis calls spread across about fifteen files. So this benchmark was timing code no
+// student ever runs, and it has been removed along with the module. If read-aloud start-up is worth
+// timing, time the path the content script actually takes.
 
 // ============================================================================
 // BENCHMARK 2: STT ACTIVATION

@@ -380,3 +380,26 @@ describe('a map that changed under the selection', () => {
     expect(selection.ids()).toEqual(['a1']);
   });
 });
+
+describe('a listener that throws', () => {
+  beforeEach(() => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('does not stop the next listener, and is reported once', () => {
+    const selection = createSelection('a1');
+    const broken = jest.fn(() => {
+      throw new Error('inspector blew up');
+    });
+    const other = jest.fn();
+    selection.subscribe(broken);
+    selection.subscribe(other);
+
+    expect(() => selection.set('a2')).not.toThrow();
+
+    expect(broken).toHaveBeenCalledTimes(1);
+    expect(other).toHaveBeenCalledWith('a2', expect.objectContaining({ source: 'program' }));
+    expect(console.error).toHaveBeenCalledTimes(1);
+    expect(console.error.mock.calls[0].join(' ')).toMatch(/selection/i);
+  });
+});
