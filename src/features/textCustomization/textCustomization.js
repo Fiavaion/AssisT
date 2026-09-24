@@ -354,7 +354,7 @@ function textCustomization_apply() {
   textCustomization_applySpacing();
   textCustomization_watchForNewContent();
 
-  console.log('[TextCustomization] Applied:', textCustomization_settings);
+  console.log('[TextCustomization] Applied:', Object.keys(textCustomization_settings).join(', '));
 }
 
 /**
@@ -476,11 +476,7 @@ function applySettings(settings, isInit = false) {
     }
   }
 
-  console.log(
-    `[TextCustomization] Settings ${isInit ? 'loaded' : 'updated'}:`,
-    newEnabled,
-    textCustomization_settings
-  );
+  console.log(`[TextCustomization] Settings ${isInit ? 'loaded' : 'updated'}:`, newEnabled);
 }
 
 /**

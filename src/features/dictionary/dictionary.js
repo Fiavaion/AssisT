@@ -28,6 +28,7 @@ import { sanitizeHTML, sanitizeText } from '../../utils/sanitize.js';
 import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/event-handlers.js';
 import { trapFocus } from '../../utils/focus-trap.js';
 import { returnFocusAfterDialog } from '../../utils/dialog-return-focus.js';
+import { debugLog } from '../../utils/debug-log.js';
 
 let dictionary_modal = null;
 const dictionary_cache = new Map(); // LRU cache for lookups
@@ -66,11 +67,11 @@ async function dictionary_fetchDefinition(word) {
 
   // Check cache first
   if (dictionary_cache.has(normalizedWord)) {
-    console.log(`[Dictionary] Cache hit for: ${normalizedWord}`);
+    debugLog(`[Dictionary] Cache hit for: ${normalizedWord}`);
     return dictionary_cache.get(normalizedWord);
   }
 
-  console.log(`[Dictionary] Fetching definition for: ${normalizedWord}`);
+  debugLog(`[Dictionary] Fetching definition for: ${normalizedWord}`);
 
   try {
     const response = await fetch(
@@ -161,7 +162,7 @@ function dictionary_addToCache(word, data) {
   }
 
   dictionary_cache.set(word, data);
-  console.log(`[Dictionary] Cached: ${word} (${dictionary_cache.size}/${dictionary_cacheMaxSize})`);
+  console.log(`[Dictionary] Cached a lookup (${dictionary_cache.size}/${dictionary_cacheMaxSize})`);
 }
 
 /**
@@ -452,7 +453,7 @@ async function dictionary_lookup(word, options = {}) {
     return;
   }
 
-  console.log(`[Dictionary] Looking up: ${word}`);
+  debugLog(`[Dictionary] Looking up: ${word}`);
 
   const lookupId = ++dictionary_lookupId;
   dictionary_showLoading(word);
@@ -800,7 +801,7 @@ function dictionary_init() {
   chrome.storage.local.get(['dictionarySettings'], result => {
     if (result.dictionarySettings) {
       Object.assign(dictionary_settings, result.dictionarySettings);
-      console.log('[Dictionary] Settings loaded:', dictionary_settings);
+      console.log('[Dictionary] Settings loaded:', Object.keys(dictionary_settings).join(', '));
     }
   });
 

@@ -21,6 +21,8 @@
  * @module features/translation
  */
 
+import { debugLog } from '../../utils/debug-log.js';
+
 const API_CONFIG = {
   mymemory: {
     baseUrl: 'https://api.mymemory.translated.net',
@@ -62,7 +64,7 @@ async function translation_init() {
 
     if (result.translationSettings) {
       translation_settings = { ...translation_settings, ...result.translationSettings };
-      console.log('[Translation] Settings loaded:', translation_settings);
+      console.log('[Translation] Settings loaded:', Object.keys(translation_settings).join(', '));
     }
 
     if (result.translationCache) {
@@ -261,7 +263,7 @@ function translation_getCacheStats() {
  * @throws {Error} If detection fails
  */
 async function translation_detectLanguage(text) {
-  console.log(`[Translation] Detecting language for: "${text.substring(0, 50)}..."`);
+  console.log(`[Translation] Detecting language for ${text.length} characters`);
 
   try {
     const response = await fetch(
@@ -436,7 +438,7 @@ async function translation_translateChunkWithMyMemory(text, targetLang, sourceLa
   const data = await response.json();
 
   // Debug: Log the full response
-  console.log('[Translation] MyMemory API response:', JSON.stringify(data, null, 2));
+  debugLog('[Translation] MyMemory API response:', JSON.stringify(data, null, 2));
 
   // Check for quota exceeded
   if (data.quotaFinished === true) {
@@ -456,11 +458,12 @@ async function translation_translateChunkWithMyMemory(text, targetLang, sourceLa
   const translatedText = data.translatedText || data.responseData?.translatedText;
 
   if (!translatedText) {
-    console.error('[Translation] No translatedText in response. Full response:', data);
+    console.error('[Translation] No translatedText in response.');
+    debugLog('[Translation] Full response:', data);
     throw new Error('No translated text in response');
   }
 
-  console.log(`[Translation] MyMemory success: ${translatedText.substring(0, 50)}...`);
+  console.log(`[Translation] MyMemory success: ${translatedText.length} characters`);
 
   return {
     translatedText: translatedText,
@@ -554,7 +557,7 @@ async function translation_translate(text, targetLang, sourceLang = 'en') {
   }
 
   console.log(
-    `[Translation] Translating: "${text.substring(0, 50)}..." (${sourceLang} → ${targetLang})`
+    `[Translation] Translating ${text.length} characters (${sourceLang} → ${targetLang})`
   );
 
   // Check cache first
@@ -617,7 +620,7 @@ async function translation_updateSettings(newSettings) {
 
   try {
     await chrome.storage.local.set({ translationSettings: translation_settings });
-    console.log('[Translation] Settings updated:', translation_settings);
+    console.log('[Translation] Settings updated:', Object.keys(translation_settings).join(', '));
   } catch (error) {
     console.error('[Translation] Failed to save settings:', error);
   }

@@ -761,7 +761,7 @@ async function translationUI_addToRecentLanguages(langCode) {
  * @returns {void}
  */
 function translationUI_speakText(text, langCode) {
-  console.log(`[TranslationUI] Speaking text in ${langCode}: "${text.substring(0, 50)}..."`);
+  console.log(`[TranslationUI] Speaking ${text.length} characters in ${langCode}`);
 
   if (!text || text === 'Click Translate to see result...') {
     console.warn('[TranslationUI] No text to speak');

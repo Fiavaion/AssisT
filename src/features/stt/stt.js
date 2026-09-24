@@ -23,6 +23,7 @@ import {
 import { STTController } from '../../engines/stt/stt-controller-facade.js';
 import { MicrophoneButton } from '../../ui/components/microphone-button.js';
 import { AmbientDetector } from '../../engines/stt/ambient-detector.js';
+import { debugLog } from '../../utils/debug-log.js';
 
 /**
  * How long a failure stays on screen. Long enough to read a two-line instruction, where the
@@ -325,7 +326,8 @@ async function stt_initialize() {
         stt_stopAmbientDetection();
       },
       onResult: (text, _fullTranscript) => {
-        console.log('[STT] Result:', text);
+        console.log('[STT] Result:', text?.length ?? 0, 'characters');
+        debugLog('[STT] Result text:', text);
         // Text already inserted by controller
       },
       onInterimResult: text => {
@@ -525,7 +527,7 @@ const DEFAULT_SETTINGS = {
  * @param {boolean} isInit - Whether this is initial load (true) or change (false)
  */
 function applySettings(settings, isInit = false) {
-  console.log('[STT] applySettings() called, isInit:', isInit, 'settings:', settings);
+  console.log('[STT] applySettings() called, isInit:', isInit);
 
   const wasEnabled = stt_enabled;
   const newEnabled = settings.enabled || false;
@@ -592,7 +594,7 @@ function applySettings(settings, isInit = false) {
     }
   }
 
-  console.log(`[STT] Settings ${isInit ? 'loaded' : 'changed'}:`, newEnabled, stt_settings);
+  console.log(`[STT] Settings ${isInit ? 'loaded' : 'changed'}:`, newEnabled);
 }
 
 /**

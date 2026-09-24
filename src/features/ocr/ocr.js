@@ -23,6 +23,7 @@
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { Z } from '../../utils/z-index.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { debugLog } from '../../utils/debug-log.js';
 import { reconstructLayout, linesFromTesseract } from './ocr-layout.js';
 import { renderMarkdownToHtml, stripMarkdownForSpeech } from './ocr-markdown.js';
 import {
@@ -244,7 +245,7 @@ async function ocr_captureVisibleTab() {
  * @returns {Promise<ArrayBuffer>} PDF data as ArrayBuffer
  */
 async function ocr_fetchPDFData(pdfUrl) {
-  console.log(`[OCR] Fetching PDF data from: ${pdfUrl}`);
+  debugLog(`[OCR] Fetching PDF data from: ${pdfUrl}`);
 
   // For file:// URLs (local files), use background script to fetch
   // Content scripts can't access file:// URLs due to CORS
@@ -314,7 +315,7 @@ async function ocr_capturePDFWithPDFJS(pdfInfo) {
       pdfUrl = urlParams.get('url') || pdfInfo.url;
     }
 
-    console.log(`[OCR] Loading PDF from: ${pdfUrl}`);
+    debugLog(`[OCR] Loading PDF from: ${pdfUrl}`);
 
     // Fetch PDF data as ArrayBuffer (handles CORS issues with local files)
     const pdfData = await ocr_fetchPDFData(pdfUrl);
@@ -2414,7 +2415,7 @@ function ocr_saveAsFile(text) {
   a.click();
 
   URL.revokeObjectURL(url);
-  console.log(`[OCR] Text saved as ${filename}`);
+  console.log('[OCR] Text saved');
 }
 
 // Old ocr_readAloud and ocr_stopAudio functions removed - replaced by media player system

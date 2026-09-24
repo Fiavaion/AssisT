@@ -18,6 +18,7 @@ import { showToast } from '../../core/ui/toast.js';
 import { Z } from '../../utils/z-index.js';
 import { sanitizeHTML as _sanitizeHTML, sanitizeURL } from '../../utils/sanitize.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { debugLog } from '../../utils/debug-log.js';
 
 let imageUI_panel = null;
 let imageUI_currentImage = null;
@@ -128,7 +129,7 @@ async function imageUI_getBase64(img) {
 async function imageUI_captureFromUrl(url) {
   // First, try fetching through background script (handles CORS)
   try {
-    console.log('[ImageUnderstanding] Fetching image via background script:', url);
+    console.log('[ImageUnderstanding] Fetching image via background script');
     const response = await chrome.runtime.sendMessage({
       action: 'FETCH_IMAGE',
       url: url,
@@ -805,7 +806,8 @@ function imageUI_setupContextMenu() {
   chrome.runtime?.onMessage?.addListener((message, sender, sendResponse) => {
     // Handle both action and type for compatibility
     if (message.action === 'DESCRIBE_IMAGE' || message.type === 'DESCRIBE_IMAGE') {
-      console.log('[ImageUnderstanding] Received DESCRIBE_IMAGE message', message.imageUrl);
+      console.log('[ImageUnderstanding] Received DESCRIBE_IMAGE message');
+      debugLog('[ImageUnderstanding] imageUrl:', message.imageUrl);
 
       // Try to find the actual <img> element on the page first (avoids fetch issues with file:// URLs)
       let targetImg = window._assistLastRightClickedImage || null;
