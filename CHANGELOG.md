@@ -64,6 +64,12 @@ For download links and full release notes see the
 - Alt+Shift+U opens the citation save tray directly, without hunting for it with Tab.
 - Dictation says in plain words when it is starting, recording, paused, or blocked because the
   microphone is not allowed.
+- You can now see what a learning-profile support has recorded about you, and delete it in one
+  step. Tracking how often you scroll back, how long you linger, how many words you look up, or how
+  often you ask for simpler text is off until you turn it on, and is described in plain words
+  first.
+- Add to Flashcards is now in the highlight menu on every page, not only inside a flashcard panel
+  that only appeared once cards already existed.
 
 ### Fixed
 
@@ -101,6 +107,37 @@ For download links and full release notes see the
   dock instead of overlapping each other or the page's own buttons.
 - The first-run tip card and floating page controls fit small and zoomed screens without covering
   their own close button.
+- Selecting a whole paragraph by triple-clicking and adding a note to it no longer fails silently
+  — the highlight is drawn and the note is saved.
+- AssisT now reliably reaches every page it should, including a page already open when permission
+  is granted, instead of sometimes never loading on an ordinary website.
+- Read Aloud now works on Moodle and Google Classroom, not only on Canvas.
+- The on-device AI now picks a model from what is actually installed, instead of asking for one
+  that may not exist and silently giving a lesser answer.
+- A downloading on-device AI model no longer logs an error on every progress update.
+- The AI panels (tutor, document compare and others) can now be closed with Escape, Tab no longer
+  leaves an open panel for the page behind it, and focus returns to whatever opened the panel.
+- The magnifier and reading guide can now be used from the keyboard: Alt and the arrow keys aim and
+  nudge them, and Escape dismisses them.
+- The magnifier's copy of the page is hidden from screen readers and removed from the tab order,
+  instead of being read and reachable twice.
+- Minimising the study timer no longer removes the only way to bring it back for a keyboard user.
+- Reading mode's appearance settings now take effect; they were saved under one name and read
+  under another.
+- Changing where annotations are stored no longer resets your other settings — citation style,
+  maths support, platform switches and popup visibility — to their defaults.
+- A settings file you export or import can no longer carry consent choices or the developer log
+  switch; those stay on the device you set them on.
+- The console no longer records what you dictate, what an AI feature answers about your own work,
+  or what is being read aloud.
+
+### Changed
+
+- Two supports that track how you read — how often you scroll back, how long you linger, how many
+  words you look up — are off by default, described in plain words, and can be turned off and
+  deleted at any time, instead of running with no control.
+- The popup's description of what leaves your device is now accurate: while personalised AI is on,
+  a short line about how you like things explained travels with your question.
 
 ## [1.0.0] - 2026-09-13
 
