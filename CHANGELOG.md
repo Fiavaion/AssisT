@@ -124,6 +124,12 @@ For download links and full release notes see the
 - Minimising the study timer no longer removes the only way to bring it back for a keyboard user.
 - Reading mode's appearance settings now take effect; they were saved under one name and read
   under another.
+- A note you add to a paragraph is kept. Selecting a paragraph by triple-clicking it, adding an
+  annotation and saving used to close the dialog as though it had worked while the highlight was
+  never drawn and the note was lost, because the selection ends at the start of the next paragraph
+  and that was read as selecting nothing.
+- An empty annotations sidebar now tells you how to make your first note, instead of suggesting you
+  adjust filters you have not set.
 - Changing where annotations are stored no longer resets your other settings — citation style,
   maths support, platform switches and popup visibility — to their defaults.
 - A settings file you export or import can no longer carry consent choices or the developer log
