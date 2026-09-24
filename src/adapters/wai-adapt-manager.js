@@ -57,7 +57,7 @@ export class WAIAdaptManager {
       contentArea.classList.add('assist-adapted-text');
     }
 
-    console.log('[WAI-Adapt] Text spacing applied:', settings);
+    console.log('[WAI-Adapt] Text spacing applied');
   }
 
   /**
@@ -258,7 +258,7 @@ export class WAIAdaptManager {
       contentArea.classList.add('assist-adapted-typography');
     }
 
-    console.log('[WAI-Adapt] Typography applied:', settings);
+    console.log('[WAI-Adapt] Typography applied');
   }
 
   /**

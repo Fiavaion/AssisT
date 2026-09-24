@@ -30,6 +30,7 @@ import {
   ConfidenceLevel,
   DEFAULT_CONFIG as CONFIDENCE_CONFIG,
 } from './confidence-feedback.js';
+import { debugLog } from '../../utils/debug-log.js';
 
 /**
  * What the student is told when recognition fails. Every sentence names the thing to do next, and
@@ -929,7 +930,8 @@ export class STTController {
       }
     }
 
-    console.log(`[STT] Inserted text: "${text}"`);
+    console.log(`[STT] Inserted ${text.length} characters`);
+    debugLog('[STT] Inserted text:', text);
   }
 
   /**
@@ -960,7 +962,7 @@ export class STTController {
       this.commandParser.updateSettings({ enabled: newSettings.voiceCommands });
     }
 
-    console.log('[STT] Settings updated:', this.settings);
+    console.log('[STT] Settings updated:', Object.keys(newSettings).join(', '));
   }
 
   /**
@@ -1188,10 +1190,10 @@ export class STTController {
         autoLearnThreshold: options.autoLearnThreshold || 3,
         enabledCategories: options.enabledCategories || [VocabularyPresets.CUSTOM],
         onWordAdded: entry => {
-          console.log(`[STT] Vocabulary word added: ${entry.word}`);
+          debugLog(`[STT] Vocabulary word added: ${entry.word}`);
         },
         onWordRemoved: entry => {
-          console.log(`[STT] Vocabulary word removed: ${entry.word}`);
+          debugLog(`[STT] Vocabulary word removed: ${entry.word}`);
         },
         onError: error => {
           console.error('[STT] Vocabulary error:', error);
@@ -1449,9 +1451,8 @@ export class STTController {
           this.onConfidenceUpdate(result);
         },
         onLowConfidence: result => {
-          console.log(
-            `[STT] Low confidence warning: "${result.transcript}" (${result.getPercentage()}%)`
-          );
+          console.log(`[STT] Low confidence warning (${result.getPercentage()}%)`);
+          debugLog('[STT] Low confidence transcript:', result.transcript);
           this.onLowConfidence(result);
         },
         onStatsUpdate: stats => {

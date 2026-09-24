@@ -6,6 +6,7 @@
 import DOMPurify from 'dompurify';
 import { MESSAGE_TYPES } from '../config/constants.js';
 import {
+  DEFAULT_SHORTCUTS,
   SHORTCUT_LABELS,
   loadShortcuts,
   saveShortcuts,
@@ -37,8 +38,10 @@ import { createControlFinder, mountFlat } from './flat/flat-mount.js';
 import { THEMES, THEME_LABELS, loadAndApplyTheme, setThemePreference } from './theme.js';
 import { createHeaderMenu } from './header-menu.js';
 import { attachAccessibleHandler } from '../utils/event-handlers.js';
+import { debugLog } from '../utils/debug-log.js';
 import { trapFocus } from '../utils/focus-trap.js';
 import { INBOX_ID, TARGET_KEY, writeTargetId } from '../features/mindMap/mindmap-keys.js';
+import { eraseProfileData } from '../features/cognitiveProfile/profile-storage.js';
 import { showInfoTray } from '../utils/action-tray.js';
 import { exportSettings, importSettingsFromFile } from '../utils/settings-portability.js';
 import { StorageManager } from '../utils/storage-manager.js';
@@ -302,7 +305,7 @@ class OrganizeMode {
       editTitleBtn.className = 'edit-title-btn';
       editTitleBtn.setAttribute('aria-label', 'Edit section title');
       editTitleBtn.innerHTML = sanitizeHTML('✏️');
-      console.log('[OrganizeMode] Edit title button created for section:', sectionId, editTitleBtn);
+      console.log('[OrganizeMode] Edit title button created for section:', sectionId);
       this.attachOrganizeControlHandler(editTitleBtn, 'Edit Title', () => {
         console.log('[OrganizeMode] Edit title clicked for section:', sectionId);
         this.editSectionTitle(sectionId);
@@ -763,7 +766,10 @@ class OrganizeMode {
 
     // Apply custom titles
     if (layout.sectionTitles) {
-      console.log('[OrganizeMode][applyLayout] Applying custom titles:', layout.sectionTitles);
+      console.log(
+        '[OrganizeMode][applyLayout] Applying custom titles:',
+        Object.keys(layout.sectionTitles).length
+      );
       Object.entries(layout.sectionTitles).forEach(([sectionId, title]) => {
         const section = document.querySelector(`[data-section="${sectionId}"]`);
         if (section) {
@@ -861,6 +867,63 @@ const ACCORDION_COLLAPSE_MS = 300;
  * into a pause; a second would only make the banner's own Retry button dishonest.
  */
 const SETTINGS_RETRY_MS = 1200;
+
+/**
+ * The shortcut presets, every one of them covering every key in the registry.
+ *
+ * They used to be three hand-written lists. `action_tray_focus` was added to the registry and the
+ * lists were not, so each of them silently left the tray shortcut on whatever the previous preset
+ * had bound — a preset that does not fully replace the previous one is not a preset. Starting from
+ * the registry keys and laying the preset's own choices on top means a key added to the registry
+ * cannot be missed here again; the test that compares each preset's keys against the registry is
+ * what holds that.
+ *
+ * An empty string means "no shortcut". `action_tray_focus` is never empty: the Undo offered by the
+ * confirmation tray has no other keyboard route, and a preset that removed it would take a student
+ * on the keyboard out of their own undo (WCAG 2.2 SC 2.1.1).
+ */
+const UNBOUND_SHORTCUTS = Object.fromEntries(Object.keys(DEFAULT_SHORTCUTS).map(key => [key, '']));
+
+export const SHORTCUT_PRESETS = {
+  // Balanced modifiers: the registry's own bindings.
+  default: { ...UNBOUND_SHORTCUTS, ...DEFAULT_SHORTCUTS },
+
+  // Essential shortcuts only; everything else is left unbound.
+  minimal: {
+    ...UNBOUND_SHORTCUTS,
+    tts_play_pause: 'Ctrl+Space',
+    reading_mode_toggle: 'Alt+R',
+    reading_mode_exit: 'Escape',
+    // Kept: for a student who cannot type comfortably this is the way in, not an extra.
+    stt_dictate: 'Alt+Shift+V',
+    action_tray_focus: 'Alt+Shift+U',
+    focus_mode_toggle: 'Alt+F',
+    reading_guide_toggle: 'Alt+G',
+  },
+
+  // Left-hand keys with Alt, so the whole set is reachable one-handed.
+  oneHanded: {
+    ...UNBOUND_SHORTCUTS,
+    tts_play_pause: 'Alt+Q',
+    tts_stop: 'Alt+W',
+    ocr_activate: 'Alt+E',
+    reading_mode_toggle: 'Alt+A',
+    reading_mode_exit: 'Escape',
+    dictionary_lookup: 'Alt+S',
+    text_stats_toggle: 'Alt+D',
+    highlight_menu_toggle: 'Alt+F',
+    sticky_note_create: 'Alt+Z',
+    translation_toggle: 'Alt+X',
+    citation_save: 'Alt+C',
+    stt_dictate: 'Alt+Shift+V',
+    open_mind_map: 'Alt+T',
+    action_tray_focus: 'Alt+Shift+A',
+    focus_mode_toggle: 'Alt+V',
+    reading_guide_toggle: 'Alt+R',
+    screen_overlay_toggle: 'Alt+B',
+    dyslexia_mode_toggle: 'Alt+G',
+  },
+};
 
 export class PopupController {
   constructor() {
@@ -1415,22 +1478,21 @@ export class PopupController {
    */
   async loadSettings() {
     try {
-      console.log('[Popup][loadSettings] Sending GET_SETTINGS message to background...');
       const response = await chrome.runtime.sendMessage({
         type: MESSAGE_TYPES.GET_SETTINGS,
       });
-      console.log('[Popup][loadSettings] Response received:', response);
 
       if (response && response.success && response.data) {
         this.settings = response.data;
-        console.log('[Popup][loadSettings] ✓ Settings loaded successfully:', this.settings);
+        // The settings hold the student's chosen voice, their institution and their AI endpoint,
+        // so what is logged is that they arrived, never what they contain.
+        debugLog('[Popup][loadSettings] settings loaded:', this.settings);
         return true;
       }
-      console.error('[Popup][loadSettings] ❌ Response indicated failure:', response);
+      console.error('[Popup][loadSettings] settings fetch failed, success flag not set');
       return false;
     } catch (error) {
-      console.error('[Popup][loadSettings] ❌ Error loading settings:', error);
-      console.error('[Popup][loadSettings] Error stack:', error.stack);
+      console.error('[Popup][loadSettings] settings fetch failed:', error);
       return false;
     }
   }
@@ -1582,7 +1644,7 @@ export class PopupController {
       await chrome.storage.local.set({
         highlightMenuSettings: this.settings.highlightMenu,
       });
-      console.log('[Popup] Highlight Menu settings saved to storage:', this.settings.highlightMenu);
+      debugLog('[Popup] highlight menu settings saved:', this.settings.highlightMenu);
     } catch (error) {
       console.error('[Popup] Error saving highlight menu settings:', error);
     }
@@ -2090,14 +2152,10 @@ export class PopupController {
       const mathsEnabled = document.getElementById('maths-enabled');
       const mathsOptionsContainer = document.getElementById('maths-options-container');
       if (mathsEnabled && mathsOptionsContainer) {
-        if (!this.settings.maths) {
-          this.settings.maths = {
-            enabled: false,
-            calculator: true,
-            numberFormat: false,
-            placeValue: false,
-          };
-        }
+        // A settings object written before 1.0 has no maths branch at all. The defaults live in
+        // StorageManager.DEFAULT_SETTINGS and are merged in on read; all this needs is somewhere to
+        // write, and the reads below already treat an absent key as its default.
+        this.settings.maths ??= {};
 
         const syncMathsVisibility = () => {
           if (mathsEnabled.checked) {
@@ -2686,6 +2744,9 @@ export class PopupController {
         }
       }
 
+      // Also absent from any settings object written before 1.0 — see the maths branch above.
+      this.settings.citation ??= {};
+
       const citationEnabled = document.getElementById('citation-enabled');
       const citationOptionsContainer = document.getElementById('citation-options-container');
 
@@ -2702,9 +2763,6 @@ export class PopupController {
 
         // Handle toggle
         citationEnabled.addEventListener('change', e => {
-          if (!this.settings.citation) {
-            this.settings.citation = { enabled: true };
-          }
           this.settings.citation.enabled = e.target.checked;
           this.saveSettings();
 
@@ -2723,9 +2781,6 @@ export class PopupController {
       if (citationVerifyOnline) {
         citationVerifyOnline.checked = this.settings.citation?.verifyOnline === true;
         citationVerifyOnline.addEventListener('change', async e => {
-          if (!this.settings.citation) {
-            this.settings.citation = { enabled: true };
-          }
           this.settings.citation.verifyOnline = e.target.checked;
           this.saveSettings();
           // Push directly to citationAnalyzerSettings so the feature picks it up immediately
@@ -3003,6 +3058,8 @@ export class PopupController {
       this.setupReadingProgress();
 
       this.setupPomodoro();
+
+      this.setupLearningDataControls();
 
       this.setupMindMap();
 
@@ -4894,21 +4951,13 @@ export class PopupController {
       const currentMode = this.settings.annotations?.storageMode || 'local';
       storageMode.value = currentMode;
 
-      // Attach migration event listener (must happen after modal is created)
-      console.warn('[Popup] Attaching storage mode change listener. Current mode:', currentMode);
-
       // Track the last committed mode
       let committedMode = currentMode;
 
       storageMode.addEventListener('change', async e => {
-        console.warn('[Popup] ⚡ CHANGE EVENT FIRED');
         const newMode = e.target.value;
 
-        console.warn('[Popup] Storage mode change detected:', {
-          committedMode,
-          newMode,
-          willMigrate: newMode !== committedMode,
-        });
+        debugLog('[Popup] annotation storage mode change:', { committedMode, newMode });
 
         // If mode actually changed, trigger migration
         if (newMode !== committedMode) {
@@ -5428,79 +5477,13 @@ export class PopupController {
    * @param {string} preset - Preset name (default, minimal, oneHanded)
    */
   async applyShortcutPreset(preset) {
-    const presets = {
-      // Mirrors DEFAULT_SHORTCUTS — all 17 keys with balanced modifiers
-      default: {
-        tts_play_pause: 'Ctrl+Shift+Space',
-        tts_stop: 'Ctrl+Shift+S',
-        ocr_activate: 'Alt+O',
-        reading_mode_toggle: 'Alt+R',
-        reading_mode_exit: 'Escape',
-        dictionary_lookup: 'Alt+Shift+D',
-        text_stats_toggle: 'Ctrl+Shift+W',
-        highlight_menu_toggle: 'Ctrl+Shift+H',
-        sticky_note_create: 'Alt+N',
-        translation_toggle: 'Alt+T',
-        citation_save: 'Alt+C',
-        stt_dictate: 'Alt+Shift+V',
-        open_mind_map: 'Alt+Shift+M',
-        focus_mode_toggle: 'Alt+F',
-        reading_guide_toggle: 'Alt+G',
-        screen_overlay_toggle: 'Alt+Shift+O',
-        dyslexia_mode_toggle: 'Alt+Y',
-      },
-      // Essential shortcuts only — empty string disables a shortcut
-      minimal: {
-        tts_play_pause: 'Ctrl+Space',
-        tts_stop: '',
-        ocr_activate: '',
-        reading_mode_toggle: 'Alt+R',
-        reading_mode_exit: 'Escape',
-        dictionary_lookup: '',
-        text_stats_toggle: '',
-        highlight_menu_toggle: '',
-        sticky_note_create: '',
-        translation_toggle: '',
-        citation_save: '',
-        // Kept: for a student who cannot type comfortably this is the way in, not an extra.
-        stt_dictate: 'Alt+Shift+V',
-        open_mind_map: '',
-        focus_mode_toggle: 'Alt+F',
-        reading_guide_toggle: 'Alt+G',
-        screen_overlay_toggle: '',
-        dyslexia_mode_toggle: '',
-      },
-      // All Alt+ combos on the left side of the keyboard — usable with one hand
-      oneHanded: {
-        tts_play_pause: 'Alt+Q',
-        tts_stop: 'Alt+W',
-        ocr_activate: 'Alt+E',
-        reading_mode_toggle: 'Alt+A',
-        reading_mode_exit: 'Escape',
-        dictionary_lookup: 'Alt+S',
-        text_stats_toggle: 'Alt+D',
-        highlight_menu_toggle: 'Alt+F',
-        sticky_note_create: 'Alt+Z',
-        translation_toggle: 'Alt+X',
-        citation_save: 'Alt+C',
-        stt_dictate: 'Alt+Shift+V',
-        open_mind_map: 'Alt+T',
-        focus_mode_toggle: 'Alt+V',
-        reading_guide_toggle: 'Alt+R',
-        screen_overlay_toggle: 'Alt+B',
-        dyslexia_mode_toggle: 'Alt+G',
-      },
-    };
-
-    const selectedPreset = presets[preset];
+    const selectedPreset = SHORTCUT_PRESETS[preset];
     if (!selectedPreset) {
       return;
     }
 
-    // Load current shortcuts, merge preset on top, save atomically
-    const current = await loadShortcuts();
-    const merged = { ...current, ...selectedPreset };
-    await saveShortcuts(merged);
+    // A preset covers every registry key, so it replaces the saved set rather than merging into it.
+    await saveShortcuts({ ...selectedPreset });
 
     // Reload the shortcuts display and refresh inline badges
     this.loadKeyboardShortcuts();
@@ -6641,22 +6624,55 @@ export class PopupController {
 
     const systemToggle = document.getElementById('reduced-motion-system');
     systemToggle.checked = this.settings.reducedMotion.respectSystemPreference !== false;
+
+    // The switch always shows the student's own choice and always stays usable. Following the
+    // computer's setting can only ADD to that choice, never replace it, so there is nothing to grey
+    // out and no way to end up looking switched on with no way back. When the computer is asking for
+    // less motion as well, the note says so, because otherwise the student sees motion already
+    // reduced while the switch reads off and reasonably concludes it is broken.
+    const systemPrefers = () => {
+      try {
+        return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      } catch {
+        return false;
+      }
+    };
+
+    const followingNote = document.getElementById('reduced-motion-following-note');
+
+    const paintMotionSwitch = () => {
+      reducedMotionEnabled.checked = this.settings.reducedMotion.enabled || false;
+      const systemAlsoAsks = systemToggle.checked && systemPrefers();
+      if (followingNote) {
+        followingNote.textContent = systemAlsoAsks
+          ? 'Your computer is asking for less motion too, so movement stays reduced even with this off.'
+          : '';
+        followingNote.classList.toggle('hidden', !systemAlsoAsks);
+      }
+    };
+
     systemToggle.addEventListener('change', e => {
       this.settings.reducedMotion.respectSystemPreference = e.target.checked;
       this.saveSettings();
+      paintMotionSwitch();
     });
 
-    console.log('[Popup] Reduced Motion initialized');
+    // The computer's setting can change while the popup is open.
+    try {
+      window
+        .matchMedia('(prefers-reduced-motion: reduce)')
+        .addEventListener('change', paintMotionSwitch);
+    } catch {
+      // An older engine without matchMedia listeners: the switch is still correct on open.
+    }
+
+    paintMotionSwitch();
   }
 
   setupMediaControl() {
     if (!this.settings.mediaControl) {
-      this.settings.mediaControl = {
-        enabled: false,
-        blockVideos: true,
-        blockAudios: true,
-        showIndicator: true,
-      };
+      // One switch covers both video and audio; the three per-type keys were never read.
+      this.settings.mediaControl = { enabled: false };
     }
 
     const mediaControlEnabled = document.getElementById('media-control-enabled');
@@ -6811,6 +6827,157 @@ export class PopupController {
     });
 
     console.log('[Popup] Reading Progress initialized');
+  }
+
+  /**
+   * The two supports that record how a student works: their opt-in, and deleting what was recorded.
+   *
+   * Both live in their own top-level chrome.storage.local keys rather than in `assist_settings`,
+   * because the content script listens for a change on them and stops collecting in the tab the
+   * student is already reading — an opt-out that only took effect on the next page load would not
+   * be an opt-out. Switching the learning profile off says, in the section's status line, that what
+   * was already recorded is still there and which button removes it: withdrawing consent and erasing
+   * what consent produced are two deliberate acts, and neither is asked for in a native dialog.
+   */
+  setupLearningDataControls() {
+    // Spelled out here as they are in storage, as the other top-level keys in this file are. The
+    // profile's own module owns the same two names (`profile-storage.js`), and a unit test pins
+    // this spelling to it so a rename cannot leave the popup writing a key nobody reads.
+    const PROFILE_KEY = 'cognitiveProfileSettings';
+    const STRUGGLE_KEY = 'struggleDetectionSettings';
+
+    /**
+     * Write one opt-in, and say whether it stuck.
+     *
+     * The answer matters most when it is no: if switching recording OFF fails, the checkbox would
+     * sit there unticked while the content script kept collecting, which is the one outcome this
+     * control exists to prevent. The caller puts the control back and says so.
+     *
+     * @param {string} key - the storage key holding that opt-in
+     * @param {boolean} enabled - what the student just asked for
+     * @returns {Promise<boolean>} whether storage now holds it
+     */
+    const writeOptIn = async (key, enabled) => {
+      try {
+        const stored = await chrome.storage.local.get(key);
+        await chrome.storage.local.set({ [key]: { ...(stored?.[key] || {}), enabled } });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const status = document.getElementById('learning-profile-delete-status');
+    const say = message => {
+      if (status) {
+        status.textContent = message;
+      }
+    };
+
+    const deleteRecord = async () => {
+      try {
+        const removed = await eraseProfileData();
+        say(
+          removed.length > 0
+            ? 'Deleted. Nothing about how you work is stored on this device.'
+            : 'There was nothing stored to delete.'
+        );
+      } catch {
+        say('That did not work, so the record is still here. Try again.');
+      }
+    };
+
+    const profileToggle = document.getElementById('learning-profile-enabled');
+    const struggleToggle = document.getElementById('struggle-detection-enabled');
+    const deleteButton = document.getElementById('btn-delete-learning-data');
+
+    chrome.storage.local
+      .get([PROFILE_KEY, STRUGGLE_KEY])
+      .then(stored => {
+        if (profileToggle) {
+          profileToggle.checked = stored?.[PROFILE_KEY]?.enabled === true;
+        }
+        if (struggleToggle) {
+          struggleToggle.checked = stored?.[STRUGGLE_KEY]?.enabled === true;
+        }
+      })
+      .catch(() => {
+        // Both boxes stay as the markup left them, unticked, which is what "off" looks like. Saying
+        // so beats a control that silently claims to know a state it could not read.
+        say('Could not read whether these are on. Reopen the popup to check.');
+      });
+
+    // A checkbox binds `change` directly: the shared handler's preventDefault() on mousedown would
+    // cancel the flip (see CLAUDE.md, event handler standard).
+    profileToggle?.addEventListener('change', async event => {
+      const enabled = event.target.checked;
+      if (!(await writeOptIn(PROFILE_KEY, enabled))) {
+        event.target.checked = !enabled;
+        say(
+          enabled
+            ? 'That did not save, so nothing is being recorded. Try again.'
+            : 'That did not save, so AssisT is still recording. Try again.'
+        );
+        return;
+      }
+      say(
+        enabled
+          ? 'Recording from now on. You can delete it at any time.'
+          : 'Stopped. Nothing new will be recorded. What was recorded before is still here — use ' +
+              'Delete this record to remove it.'
+      );
+    });
+
+    struggleToggle?.addEventListener('change', async event => {
+      const enabled = event.target.checked;
+      if (!(await writeOptIn(STRUGGLE_KEY, enabled))) {
+        event.target.checked = !enabled;
+        say(
+          enabled
+            ? 'That did not save, so help will not be offered. Try again.'
+            : 'That did not save, so AssisT is still watching for this. Try again.'
+        );
+      }
+    });
+
+    if (deleteButton) {
+      // Two presses, not confirm(). A native dialog blocks the window it was opened from, and this
+      // popup traps focus while it is open, so a confirm() here freezes the tab the same way it did
+      // in the profile panel and the annotations editor — both of which moved off it.
+      const deleteLabel = deleteButton.querySelector('span:not(.btn-icon)');
+      const restingLabel = deleteLabel?.textContent.trim() || 'Delete this record';
+      const restingName = deleteButton.getAttribute('aria-label') || restingLabel;
+      let armed = false;
+
+      // The accessible name always starts with the visible words, in both states (SC 2.5.3).
+      const relabel = (visible, name) => {
+        if (deleteLabel) {
+          deleteLabel.textContent = visible;
+        }
+        deleteButton.setAttribute('aria-label', name);
+      };
+
+      const disarm = () => {
+        if (armed) {
+          armed = false;
+          relabel(restingLabel, restingName);
+        }
+      };
+
+      attachAccessibleHandler(deleteButton, 'Delete learning record', async () => {
+        if (!armed) {
+          armed = true;
+          relabel('Press again to delete', 'Press again to delete the record of how I work');
+          say('This cannot be undone. Press again to delete the record, or move away to keep it.');
+          return;
+        }
+        disarm();
+        await deleteRecord();
+      });
+
+      // Moving away is the way out: nothing is deleted unless the second press lands.
+      deleteButton.addEventListener('blur', disarm);
+    }
   }
 
   setupPomodoro() {

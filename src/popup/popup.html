@@ -2802,6 +2802,11 @@
               <p class="feature-description hidden" id="reduced-motion-description">
                 Disables animations for sensory comfort
               </p>
+              <p
+                class="feature-description hidden"
+                id="reduced-motion-following-note"
+                role="status"
+              ></p>
               <div id="reduced-motion-options" class="reduced-motion-options hidden">
                 <div class="control-subsection">
                   <div class="toggle-control">
@@ -2821,7 +2826,7 @@
                     </label>
                   </div>
                   <p class="feature-description" style="margin-top: 4px; font-size: 11px">
-                    Auto-enable when OS prefers reduced motion
+                    Also reduce motion when my computer asks for it
                   </p>
                 </div>
               </div>
@@ -3634,6 +3639,99 @@
                 </div>
               </div>
             </section>
+
+            <!-- Learning profile. Off by default: it records how the student works, so the
+                 description is always visible, not revealed after the switch is flipped. -->
+            <section class="control-section" id="learning-profile-section">
+              <div class="toggle-control">
+                <label for="learning-profile-enabled" class="toggle-label">
+                  <span class="label-text">📓 Keep a record of how I work</span>
+                  <div class="toggle-switch">
+                    <input
+                      type="checkbox"
+                      id="learning-profile-enabled"
+                      data-testid="learning-profile-toggle"
+                      role="switch"
+                      aria-label="Keep a record of how I work"
+                      aria-describedby="learning-profile-description"
+                    />
+                    <span class="toggle-slider"></span>
+                  </div>
+                </label>
+              </div>
+              <p class="feature-description" id="learning-profile-description">
+                Counts how often you use each tool, which reading speed you choose, how many words
+                were read to you, how many days in a row you have used AssisT, whether you said an
+                answer helped or asked for it again, and which kinds of explanation you take — the
+                pictures, the numbered steps, the worked examples. The counts stay on this device.
+                While Personalised AI is on, a short line about how you like things explained is
+                sent with your question to whichever AI you have chosen; nothing you read, typed or
+                dictated goes with it. AssisT uses the counts to pitch answers at the length and
+                wording that suit you. Off unless you turn it on. "See what is recorded" shows every
+                count it holds.
+              </p>
+              <div class="control-subsection">
+                <button
+                  id="btn-see-learning-record"
+                  data-testid="see-learning-record-button"
+                  class="control-btn secondary full-width"
+                  aria-label="See what is recorded about how I work"
+                >
+                  <span class="btn-icon" aria-hidden="true">📓</span>
+                  <span>See what is recorded</span>
+                </button>
+                <button
+                  id="btn-delete-learning-data"
+                  data-testid="delete-learning-data-button"
+                  class="control-btn secondary full-width"
+                  aria-label="Delete this record of how I work"
+                >
+                  <span class="btn-icon" aria-hidden="true">🗑️</span>
+                  <span>Delete this record</span>
+                </button>
+                <!--
+                  The standing warning is ordinary text. It used to sit inside the role="status"
+                  line, where the first message written by the buttons replaced it and nothing ever
+                  put it back. A live region holds what just happened; the rule that always applies
+                  belongs beside it.
+                -->
+                <p class="feature-description" id="learning-profile-delete-note">
+                  Deleting removes it from this device straight away. It cannot be undone.
+                </p>
+                <p
+                  class="feature-description"
+                  id="learning-profile-delete-status"
+                  role="status"
+                ></p>
+              </div>
+            </section>
+
+            <!-- Struggle detection. Off by default, and nothing it measures is saved. -->
+            <section class="control-section" id="struggle-detection-section">
+              <div class="toggle-control">
+                <label for="struggle-detection-enabled" class="toggle-label">
+                  <span class="label-text">🧭 Offer help when reading gets hard</span>
+                  <div class="toggle-switch">
+                    <input
+                      type="checkbox"
+                      id="struggle-detection-enabled"
+                      data-testid="struggle-detection-toggle"
+                      role="switch"
+                      aria-label="Offer help when reading gets hard"
+                      aria-describedby="struggle-detection-description"
+                    />
+                    <span class="toggle-slider"></span>
+                  </div>
+                </label>
+              </div>
+              <p class="feature-description" id="struggle-detection-description">
+                While you read, AssisT watches how often you scroll back, how long you stay on one
+                paragraph, and how often you ask for a definition or simpler wording. When those add
+                up it offers to read the page aloud, simplify it, or break it into steps. It stays
+                in the page you are reading, is never saved and never sent anywhere, and is cleared
+                the moment you turn it off. Off unless you turn it on.
+              </p>
+            </section>
           </div>
         </div>
 
@@ -3925,5 +4023,8 @@
     </div>
 
     <script type="module" src="popup.js"></script>
+    <!-- The "See what is recorded" button only asks the page to open the learning-profile
+         panel, so it is wired beside popup.js rather than inside it. -->
+    <script type="module" src="../features/cognitiveProfile/profile-record-button.js"></script>
   </body>
 </html>

@@ -4,13 +4,46 @@
  * Stores user preferences locally for privacy
  */
 
+/** True for an object literal — not an array, a Date, or null. */
+function isPlainObject(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Returns a new object with `override`'s values laid over `base`, recursing only where both sides
+ * are plain objects. Nothing in either argument is mutated.
+ */
+function deepMerge(base, override) {
+  const merged = {};
+
+  for (const key of Object.keys(base)) {
+    merged[key] = isPlainObject(base[key]) ? deepMerge(base[key], {}) : base[key];
+  }
+
+  for (const key of Object.keys(override)) {
+    const incoming = override[key];
+    merged[key] =
+      isPlainObject(merged[key]) && isPlainObject(incoming)
+        ? deepMerge(merged[key], incoming)
+        : isPlainObject(incoming)
+          ? deepMerge(incoming, {})
+          : incoming;
+  }
+
+  return merged;
+}
+
 export class StorageManager {
   static STORAGE_KEYS = {
     SETTINGS: 'assist_settings',
-    USER_PROFILE: 'assist_user_profile',
-    LAST_SYNC: 'assist_last_sync',
   };
 
+  /**
+   * The shape of the settings, and the value of every branch on a fresh install.
+   *
+   * This is the one place a default lives. Nothing hands this object out or writes into it —
+   * `withDefaults()` copies it — so a caller cannot leave a stale value behind for the next one.
+   */
   static DEFAULT_SETTINGS = {
     tts: {
       enabled: false,
@@ -147,14 +180,13 @@ export class StorageManager {
 
       if (!existing[this.STORAGE_KEYS.SETTINGS]) {
         await chrome.storage.local.set({
-          [this.STORAGE_KEYS.SETTINGS]: this.DEFAULT_SETTINGS,
-          [this.STORAGE_KEYS.LAST_SYNC]: Date.now(),
+          [this.STORAGE_KEYS.SETTINGS]: this.withDefaults(null),
         });
 
         console.log('[Storage] Default settings initialized');
       }
 
-      return this.DEFAULT_SETTINGS;
+      return this.withDefaults(null);
     } catch (error) {
       console.error('[Storage] Failed to initialize defaults:', error);
       throw error;
@@ -162,16 +194,41 @@ export class StorageManager {
   }
 
   /**
-   * Get all user settings
+   * Every setting the student has, with every branch present.
+   *
+   * The stored object is whatever the version that wrote it happened to know about, so an install
+   * upgraded from 0.9.3 has no `maths`, `citation` or `ui_visibility` branch at all. Readers in the
+   * popup dereference those branches, and an undefined one there took the whole popup down with it
+   * — every control on screen and none of them working. Merging the stored object over the defaults
+   * closes that off at the source, and it is also why no version-gated migration is needed: nothing
+   * in the settings shape has ever been renamed or restructured, only added to, and an added branch
+   * is exactly what this merge supplies. If a key is ever renamed, that is the point at which a
+   * migration belongs here — the merge cannot move a value from an old name to a new one.
    */
   static async getSettings() {
     try {
       const result = await chrome.storage.local.get(this.STORAGE_KEYS.SETTINGS);
-      return result[this.STORAGE_KEYS.SETTINGS] || this.DEFAULT_SETTINGS;
+      return this.withDefaults(result[this.STORAGE_KEYS.SETTINGS]);
     } catch (error) {
       console.error('[Storage] Failed to get settings:', error);
-      return this.DEFAULT_SETTINGS;
+      return this.withDefaults(null);
     }
+  }
+
+  /**
+   * Merges a stored settings object over the defaults, deeply.
+   *
+   * The stored value always wins where it has one, including `false` and `0` — those are choices a
+   * student made, not gaps. Only a genuinely absent key takes the default. Branches the defaults do
+   * not describe (appearance, annotations, the AI keys) are carried through untouched, and arrays
+   * and other non-plain values replace rather than merge, so a saved list is never spliced together
+   * with a default one.
+   *
+   * @param {*} stored value read out of chrome.storage, of any shape
+   * @returns {Object} a fresh object safe for the caller to mutate
+   */
+  static withDefaults(stored) {
+    return deepMerge(this.DEFAULT_SETTINGS, isPlainObject(stored) ? stored : {});
   }
 
   /**
@@ -190,10 +247,9 @@ export class StorageManager {
 
       await chrome.storage.local.set({
         [this.STORAGE_KEYS.SETTINGS]: settings,
-        [this.STORAGE_KEYS.LAST_SYNC]: Date.now(),
       });
 
-      console.log('[Storage] Setting updated:', path, value);
+      console.log('[Storage] Setting updated:', path);
       return settings;
     } catch (error) {
       console.error('[Storage] Failed to update setting:', error);
@@ -208,7 +264,6 @@ export class StorageManager {
     try {
       await chrome.storage.local.set({
         [this.STORAGE_KEYS.SETTINGS]: settings,
-        [this.STORAGE_KEYS.LAST_SYNC]: Date.now(),
       });
 
       console.log('[Storage] Settings saved');
@@ -224,13 +279,13 @@ export class StorageManager {
    */
   static async resetToDefaults() {
     try {
+      const defaults = this.withDefaults(null);
       await chrome.storage.local.set({
-        [this.STORAGE_KEYS.SETTINGS]: this.DEFAULT_SETTINGS,
-        [this.STORAGE_KEYS.LAST_SYNC]: Date.now(),
+        [this.STORAGE_KEYS.SETTINGS]: defaults,
       });
 
       console.log('[Storage] Settings reset to defaults');
-      return this.DEFAULT_SETTINGS;
+      return defaults;
     } catch (error) {
       console.error('[Storage] Failed to reset settings:', error);
       throw error;

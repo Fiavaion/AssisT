@@ -19,6 +19,12 @@
  * - Show contextual help
  * - Track difficult concepts for review
  *
+ * CONSENT. Every one of those signals is a measurement of how hard a student is finding the page,
+ * so this is off until they switch it on in the popup. While it is off no listener is attached and
+ * no signal is counted; switching it off in a tab that is already open stops it there and then and
+ * discards what it had gathered. It used to default to on, start itself from the content script,
+ * and have no control anywhere to stop it.
+ *
  * @module features/struggleDetection
  */
 
@@ -33,8 +39,12 @@ let struggle_currentStruggleScore = 0;
 let struggle_lastAssistanceTime = 0;
 let struggle_difficultConcepts = [];
 
+/** The chrome.storage.local key holding the student's opt-in. Absent means off. */
+const STRUGGLE_SETTINGS_KEY = 'struggleDetectionSettings';
+
 const struggle_settings = {
-  enabled: true,
+  // Off until the student asks for it. Nothing here is measured on their behalf.
+  enabled: false,
   sensitivity: 'medium', // 'low' | 'medium' | 'high'
   showNotifications: true,
   assistanceDelay: 30000, // Min time between assistance offers (ms)
@@ -263,6 +273,12 @@ function struggle_trackElementView(element) {
  * @param {HTMLElement} [element] - Related element
  */
 function struggle_trackToolUsage(tool, element = null) {
+  // Not merely "is the feature on": tracking stops the moment consent is withdrawn, and a tool
+  // used after that must leave no trace even though this function is still on the window API.
+  if (!struggle_isTracking) {
+    return;
+  }
+
   switch (tool) {
     case 'simplify':
       struggle_tracking.simplificationRequests++;
@@ -655,7 +671,16 @@ function struggle_showReview() {
   showToast?.(`Concepts to review: ${concepts}`);
 }
 
+let struggle_listenersAttached = false;
+
 function struggle_setupListeners() {
+  // Attached once per page. `struggle_isTracking` is what actually gates them, so switching the
+  // feature off and on again does not leave a second observer behind.
+  if (struggle_listenersAttached) {
+    return;
+  }
+  struggle_listenersAttached = true;
+
   // Scroll tracking
   let scrollTimeout = null;
   window.addEventListener(
@@ -731,6 +756,8 @@ function struggle_startTracking() {
 function struggle_stopTracking() {
   struggle_isTracking = false;
   struggle_dismissPanel();
+  // Consent withdrawn means the signals go too, not just the watching.
+  struggle_reset();
 
   console.log('[StruggleDetection] Tracking stopped');
 }
@@ -767,10 +794,8 @@ function struggle_reset() {
   console.log('[StruggleDetection] Tracking reset');
 }
 
-function struggle_init() {
-  console.log('[StruggleDetection] Initializing...');
-
-  // Register to window
+async function struggle_initialize() {
+  // Registered whether or not the feature is on, so a caller gets a no-op rather than an error.
   if (!window.assistFeatures) {
     window.assistFeatures = {};
   }
@@ -782,43 +807,47 @@ function struggle_init() {
     showReview: struggle_showReview,
     reset: struggle_reset,
     trackToolUsage: struggle_trackToolUsage,
+    isEnabled: () => struggle_settings.enabled,
     settings: struggle_settings,
   };
 
-  // Load settings
-  chrome.storage.local.get(['struggleDetectionSettings'], result => {
-    if (result.struggleDetectionSettings) {
-      Object.assign(struggle_settings, result.struggleDetectionSettings);
-    }
+  try {
+    const stored = await chrome.storage.local.get(STRUGGLE_SETTINGS_KEY);
+    struggle_applySettings(stored?.[STRUGGLE_SETTINGS_KEY]);
+  } catch (error) {
+    // An unreadable store is not consent.
+    console.error('[StruggleDetection] Could not read the opt-in:', error);
+  }
 
-    // Auto-start if enabled
-    if (struggle_settings.enabled) {
-      struggle_startTracking();
-    }
-  });
-
-  // Listen for settings changes
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.struggleDetectionSettings) {
-      Object.assign(struggle_settings, changes.struggleDetectionSettings.newValue);
-
-      if (struggle_settings.enabled && !struggle_isTracking) {
-        struggle_startTracking();
-      } else if (!struggle_settings.enabled && struggle_isTracking) {
-        struggle_stopTracking();
-      }
+    if (area === 'local' && changes[STRUGGLE_SETTINGS_KEY]) {
+      struggle_applySettings(changes[STRUGGLE_SETTINGS_KEY].newValue);
     }
   });
+}
 
-  console.log('[StruggleDetection] Initialized');
+/**
+ * Apply the stored opt-in, in a tab that is already open.
+ * @param {Object} [next] - the stored settings object
+ */
+function struggle_applySettings(next) {
+  Object.assign(struggle_settings, next || {});
+  struggle_settings.enabled = next?.enabled === true;
+
+  if (struggle_settings.enabled && !struggle_isTracking) {
+    struggle_startTracking();
+  } else if (!struggle_settings.enabled && struggle_isTracking) {
+    struggle_stopTracking();
+  }
 }
 
 // Auto-initialize
 if (typeof window !== 'undefined') {
-  struggle_init();
+  struggle_initialize();
 }
 
 export {
+  struggle_initialize,
   struggle_startTracking,
   struggle_stopTracking,
   struggle_getMetrics,

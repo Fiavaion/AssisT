@@ -3,7 +3,7 @@
  *
  * The accordion header calls this section "Look Up Words", but the only two live tools in it are
  * Translation and the highlight-menu ("Quick Actions Menu") toolbar. A third feature this section's
- * `featureOrder` list still names — `dictionary` (see `core/storage/settings-manager.js:97`) — has
+ * `featureOrder` list still names — `dictionary` (a since-deleted settings manager listed it) — has
  * no markup left in popup.html: `toggleSection('dictionary-section', 'show_dictionary')` in
  * popup.js targets an element id that no longer exists. Dead wiring, not something to transcribe.
  *

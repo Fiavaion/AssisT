@@ -86,10 +86,14 @@ export const EXPORTED_KEYS = Object.freeze([
   'knowledgeGraphSettings',
   'assignmentBreakdownSettings',
   'citationAnalyzerSettings',
-  'struggleDetectionSettings',
+  // Deliberately absent: struggleDetectionSettings and cognitiveProfileSettings. Both record how a
+  // student struggles, and both stay off until the student says otherwise. Consent is not the kind
+  // of thing that should travel in a file somebody else wrote.
 
   // Reading and writing surfaces.
-  'readingModeSettings',
+  // 'readingModeSettings' was a top-level key nothing ever wrote: reading mode's appearance lives
+  // in assist_settings.readingMode, which travels inside 'assist_settings' above.
+  // in assist_settings.readingMode, which travels inside 'assist_settings' above.
   'dictionarySettings',
   'highlightMenuSettings',
   'textStatsAutoUpdate',
@@ -224,6 +228,66 @@ export function stripSecrets(value, depth = 0) {
   return cleaned;
 }
 
+/**
+ * Fields that a settings file may never carry, in or out, even though the key holding them is
+ * allowlisted. Written as `<storage key>` → path inside it.
+ *
+ * `assist_settings.appearance.debug_mode` is the only one: it is the switch that lets `debugLog()`
+ * print the student's own words — their dictation, the page being read, an AI answer about their
+ * essay. Every other setting here is a preference, and carrying a preference to a new machine is
+ * the point of the file. This is not a preference; it is consent to have content logged, and an
+ * import is exactly the path where a value arrives without anyone deciding to turn it on. Someone
+ * sharing a "recommended settings" file would switch content logging on for everyone who loaded it.
+ *
+ * So it stays local: the student turns it on in Settings → Preferences on the browser in front of
+ * them, and off when they are done. A second switch was considered and rejected — `debugLog()`
+ * deliberately has one switch, and two would only mean two things to get wrong.
+ */
+const LOCAL_ONLY_FIELDS = Object.freeze({
+  assist_settings: [['appearance', 'debug_mode']],
+});
+
+/**
+ * Remove that key's local-only fields from a copy of its value.
+ *
+ * @param {string} key - the storage key the value belongs to
+ * @param {*} value - the value about to be written or exported
+ * @returns {*} a copy without the local-only fields, or `value` when there are none to remove
+ */
+export function stripLocalOnly(key, value) {
+  const paths = LOCAL_ONLY_FIELDS[key];
+  if (!paths || !value || typeof value !== 'object' || Array.isArray(value)) {
+    return value;
+  }
+  let result = value;
+  for (const path of paths) {
+    let parent = result;
+    const parents = [];
+    for (const step of path.slice(0, -1)) {
+      if (!parent || typeof parent !== 'object' || !(step in parent)) {
+        parent = null;
+        break;
+      }
+      parents.push([parent, step]);
+      parent = parent[step];
+    }
+    const leaf = path[path.length - 1];
+    if (!parent || typeof parent !== 'object' || !(leaf in parent)) {
+      continue;
+    }
+    // Copy only the branch being changed, so the caller's object is never mutated.
+    const copiedLeafParent = { ...parent };
+    delete copiedLeafParent[leaf];
+    let rebuilt = copiedLeafParent;
+    for (let i = parents.length - 1; i >= 0; i -= 1) {
+      const [owner, step] = parents[i];
+      rebuilt = { ...owner, [step]: rebuilt };
+    }
+    result = rebuilt;
+  }
+  return result;
+}
+
 /** The running extension's version, or 'unknown' outside an extension context. */
 function currentExtensionVersion() {
   try {
@@ -248,7 +312,7 @@ export function buildExportPayload(stored, meta = {}) {
     if (source[key] === undefined) {
       continue;
     }
-    const value = stripSecrets(source[key]);
+    const value = stripLocalOnly(key, stripSecrets(source[key]));
     if (value !== undefined) {
       settings[key] = value;
     }
@@ -375,7 +439,7 @@ export function planImport(payload, current = {}) {
       ignored.push(key);
       continue;
     }
-    const cleaned = stripSecrets(raw);
+    const cleaned = stripLocalOnly(key, stripSecrets(raw));
     values[key] = mergeValue(current[key], cleaned);
     if (current[key] === undefined) {
       removeOnUndo.push(key);

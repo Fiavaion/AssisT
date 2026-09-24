@@ -16,8 +16,6 @@ export const CANVAS_DOMAINS = '*://*.instructure.com/*';
 
 export const STORAGE_KEYS = {
   SETTINGS: 'assist_settings',
-  USER_PROFILE: 'assist_user_profile',
-  LAST_SYNC: 'assist_last_sync',
 };
 
 export const CONTENT_TYPES = {

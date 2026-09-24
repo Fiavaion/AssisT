@@ -302,4 +302,50 @@ export const SCHOOL_TOOLS = [
     ],
     actions: [],
   },
+
+  {
+    id: 'learning-profile',
+    icon: '📓',
+    name: 'Keep a record of how I work',
+    description:
+      'Counts which tools you use, your reading speed and your streak, on this device only, to ' +
+      'pitch AI answers at you',
+    section: 'school',
+    group: 'Study',
+    toggleId: 'learning-profile-enabled',
+    // Not a settings path: the content script hears about this through its own local key and stops
+    // recording the moment it changes. `enabled !== true` is off — a missing key is off.
+    state: { store: 'local', path: 'cognitiveProfileSettings.enabled', default: false },
+    visibilityKey: 'show_learning_profile',
+    keywords:
+      'profile record data privacy learning style streak history what you know about me ' +
+      'personalise personalize adapt stop tracking me delete my data',
+    controls: [],
+    actions: [
+      // Seeing it comes before deleting it: a record a student cannot inspect is not one they can
+      // meaningfully consent to. The panel is drawn in the page by the content script, so this
+      // button asks the active tab to open it (profile-record-button.js).
+      { id: 'btn-see-learning-record', label: 'See what is recorded', visibilityKey: null },
+      { id: 'btn-delete-learning-data', label: 'Delete this record', visibilityKey: null },
+    ],
+  },
+
+  {
+    id: 'struggle-detection',
+    icon: '🧭',
+    name: 'Offer help when reading gets hard',
+    description:
+      'Watches your scrolling, how long you stay on a paragraph and how often you look words ' +
+      'up, so it can offer to read aloud or simplify. Nothing is saved',
+    section: 'school',
+    group: 'Study',
+    toggleId: 'struggle-detection-enabled',
+    state: { store: 'local', path: 'struggleDetectionSettings.enabled', default: false },
+    visibilityKey: 'show_struggle_detection',
+    keywords:
+      'stuck struggling reread rereading lost my place cant follow this is hard ' +
+      'offer help proactive suggestions watching how i read',
+    controls: [],
+    actions: [],
+  },
 ];

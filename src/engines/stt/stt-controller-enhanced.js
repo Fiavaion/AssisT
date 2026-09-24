@@ -17,6 +17,7 @@ import { VocabularyManager, VocabularyPresets } from './vocabulary-manager.js';
 import { AutoPunctuator, PunctuationType } from './auto-punctuation.js';
 import { ConfidenceFeedback } from './confidence-feedback.js';
 import { EngineType, EngineStatus, createEngineManager } from './engines/index.js';
+import { debugLog } from '../../utils/debug-log.js';
 
 export class STTControllerEnhanced {
   constructor(options = {}) {
@@ -293,9 +294,10 @@ export class STTControllerEnhanced {
     const { transcript, confidence, alternatives, processingTime, engineType } = result;
 
     console.log(
-      `[STT Enhanced] Result from ${engineType}: "${transcript}" ` +
+      `[STT Enhanced] Result from ${engineType}: ${transcript?.length ?? 0} characters ` +
         `(confidence: ${confidence?.toFixed(2)}, time: ${processingTime}ms)`
     );
+    debugLog('[STT Enhanced] Transcript:', transcript);
 
     if (this.settings.voiceCommands) {
       const commandResult = this.commandParser.parse(transcript);
@@ -528,7 +530,8 @@ export class STTControllerEnhanced {
       }
     }
 
-    console.log(`[STT Enhanced] Inserted: "${text}"`);
+    console.log(`[STT Enhanced] Inserted ${text.length} characters`);
+    debugLog('[STT Enhanced] Inserted text:', text);
   }
 
   /**
@@ -617,9 +620,8 @@ export class STTControllerEnhanced {
         autoLearnEnabled: options.autoLearnEnabled !== false,
         autoLearnThreshold: options.autoLearnThreshold || 3,
         enabledCategories: options.enabledCategories || [VocabularyPresets.CUSTOM],
-        onWordAdded: entry => console.log(`[STT Enhanced] Vocabulary word added: ${entry.word}`),
-        onWordRemoved: entry =>
-          console.log(`[STT Enhanced] Vocabulary word removed: ${entry.word}`),
+        onWordAdded: entry => debugLog(`[STT Enhanced] Vocabulary word added: ${entry.word}`),
+        onWordRemoved: entry => debugLog(`[STT Enhanced] Vocabulary word removed: ${entry.word}`),
         onError: error => console.error('[STT Enhanced] Vocabulary error:', error),
       });
 

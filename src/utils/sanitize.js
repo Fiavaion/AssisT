@@ -344,7 +344,7 @@ export function sanitizeURL(url) {
     trimmedURL.startsWith('data:') ||
     trimmedURL.startsWith('vbscript:')
   ) {
-    console.warn('[Sanitize] Blocked dangerous URL protocol:', url);
+    console.warn('[Sanitize] Blocked dangerous URL protocol');
     return '';
   }
 

@@ -36,19 +36,69 @@ const MIN_ACTION_DURATION = 20000;
 
 let activeTray = null;
 let activeTimer = null;
+/** The storage listener that keeps the binding current, null while no tray is on screen. */
+let trayShortcutListener = null;
 /** Where focus was when the shortcut was pressed, so the same key can hand it straight back. */
 let returnFocusTo = null;
 /** The student's binding for the tray shortcut; the registry default until storage answers. */
 let trayShortcut = DEFAULT_SHORTCUTS[TRAY_FOCUS_FEATURE];
+/** Storage is read once per realm; every later remap arrives through the change listener. */
 let shortcutRead = false;
+/** The hint line of the tray on screen, so a remap can rewrite what it promises. */
+let activeHint = null;
 
 /**
- * Read the student's own binding for the tray shortcut, once per realm. Deliberately NOT awaited:
- * a tray must appear the instant a citation is saved, so the first tray of a session may name the
- * default binding and every tray after it names theirs. Silent on any failure — a realm without
- * chrome.storage (a plain page in a test) simply keeps the default.
+ * Adopt a binding and make the tray on screen agree with it — both the line that names the key and
+ * the key onTrayKeydown matches come from this one value. An empty string is a binding the student
+ * cleared on purpose: the hint goes, and no keystroke claims to reach the tray.
+ * @param {string} binding
  */
-function refreshTrayShortcut() {
+function applyTrayShortcut(binding) {
+  if (typeof binding !== 'string' || binding === trayShortcut) {
+    return;
+  }
+  trayShortcut = binding;
+  renderTrayHint();
+}
+
+/**
+ * The popup writes the whole settings object when a shortcut is remapped, so the new binding is
+ * read straight out of the change rather than by going back to storage.
+ * @param {Object} changes
+ * @param {string} [area]
+ */
+function onShortcutStorageChange(changes, area) {
+  if (area && area !== 'local') {
+    return;
+  }
+  const change = changes && changes.assist_settings;
+  if (!change) {
+    return;
+  }
+  const saved = (change.newValue && change.newValue.keyboardShortcuts) || {};
+  applyTrayShortcut(
+    TRAY_FOCUS_FEATURE in saved ? saved[TRAY_FOCUS_FEATURE] : DEFAULT_SHORTCUTS[TRAY_FOCUS_FEATURE]
+  );
+}
+
+/**
+ * Follow the student's binding while a tray is on screen: storage is read once per realm, and the
+ * change listener lives exactly as long as the tray does, so nothing is left behind when it goes.
+ * The first read is deliberately NOT awaited — a tray must appear the instant a citation is saved,
+ * so the very first tray of a session may name the default binding and every tray after it names
+ * theirs. Silent on any failure: a realm that cannot read storage keeps the registry default and
+ * says the registry default.
+ */
+function watchTrayShortcut() {
+  if (!trayShortcutListener) {
+    try {
+      trayShortcutListener = onShortcutStorageChange;
+      chrome.storage.onChanged.addListener(trayShortcutListener);
+    } catch {
+      trayShortcutListener = null;
+    }
+  }
+
   if (shortcutRead) {
     return;
   }
@@ -56,15 +106,27 @@ function refreshTrayShortcut() {
   try {
     Promise.resolve(loadShortcuts())
       .then(map => {
-        const binding = map && map[TRAY_FOCUS_FEATURE];
-        if (binding) {
-          trayShortcut = binding;
+        if (map && TRAY_FOCUS_FEATURE in map) {
+          applyTrayShortcut(map[TRAY_FOCUS_FEATURE]);
         }
       })
       .catch(() => {});
   } catch {
     /* no storage in this realm — the registry default stands */
   }
+}
+
+/** Stop following the binding when the tray goes, so no listener outlives it. */
+function unwatchTrayShortcut() {
+  if (!trayShortcutListener) {
+    return;
+  }
+  try {
+    chrome.storage.onChanged.removeListener(trayShortcutListener);
+  } catch {
+    /* the realm that could not add one cannot have one to remove */
+  }
+  trayShortcutListener = null;
 }
 
 /**
@@ -185,6 +247,38 @@ function trayFocusTarget(tray) {
 }
 
 /**
+ * Write the hint line that names the one keystroke reaching the tray, and keep it in step with the
+ * binding. SC 2.1.1: the tray sits at the end of <body>, so Tab reaches it last if at all, and the
+ * hint lives inside the live region so a screen reader hears it with the "Saved" message instead of
+ * having to hunt for the tray. A student who has cleared the binding in Settings gets no hint
+ * promising a key that does nothing; the tray is still reachable by Tab, and its actions still
+ * answer Enter and Space. Only the hint's own text changes on a remap, so the tray is not
+ * announced again from the top.
+ */
+function renderTrayHint() {
+  if (!activeTray) {
+    return;
+  }
+  const target = trayFocusTarget(activeTray);
+  if (target === activeTray || !trayShortcut) {
+    if (activeHint) {
+      activeHint.remove();
+      activeHint = null;
+    }
+    return;
+  }
+  if (!activeHint) {
+    activeHint = document.createElement('div');
+    activeHint.className = 'assist-action-tray-hint';
+    activeTray.querySelector('.assist-action-tray-text').appendChild(activeHint);
+  }
+  const text = `Press ${trayShortcut} to reach ${target.textContent}`;
+  if (activeHint.textContent !== text) {
+    activeHint.textContent = text;
+  }
+}
+
+/**
  * Hand focus back to whatever held it before the tray took it. Returns false when that element
  * has gone (a re-rendered list, a closed dialog), so the caller can place focus somewhere real
  * instead of letting it fall to BODY.
@@ -238,7 +332,7 @@ function onTrayKeydown(e) {
     return;
   }
   const inside = activeTray.contains(document.activeElement);
-  const isTrayKey = matchesShortcut(e, trayShortcut);
+  const isTrayKey = Boolean(trayShortcut) && matchesShortcut(e, trayShortcut);
   if (!isTrayKey && !(inside && e.key === 'Escape')) {
     return;
   }
@@ -266,6 +360,8 @@ function clearActive() {
     activeTimer = null;
   }
   document.removeEventListener('keydown', onTrayKeydown);
+  unwatchTrayShortcut();
+  activeHint = null;
   if (activeTray) {
     const tray = activeTray;
     activeTray = null;
@@ -325,25 +421,18 @@ const LEVEL_ICON = { green: '✓', amber: '!', red: '✕' };
 const LEVEL_COLOR = { green: '#4ade80', amber: '#fbbf24', red: '#f87171' };
 
 function mount(tray, duration) {
-  refreshTrayShortcut();
   const hasAction = tray.querySelector('.assist-action-tray-btn') !== null;
-  // SC 2.1.1: the tray sits at the end of <body>, so Tab reaches it last if at all. Its own
-  // announcement therefore carries the one keystroke that reaches it, inside the live region so a
-  // screen reader hears it with the "Saved" message instead of having to hunt for the tray.
-  // A student who has cleared the binding in Settings gets no hint promising a key that does
-  // nothing; the tray is still reachable by Tab, and its actions still answer Enter and Space.
-  if (hasAction && trayShortcut) {
-    const hint = document.createElement('div');
-    hint.className = 'assist-action-tray-hint';
-    hint.textContent = `Press ${trayShortcut} to reach ${trayFocusTarget(tray).textContent}`;
-    tray.querySelector('.assist-action-tray-text').appendChild(hint);
-  }
+  // The tray is the active one before it is in the document, so its hint is written into the live
+  // region before the region arrives: a live region that turns up already changing is often not
+  // announced at all.
+  activeTray = tray;
+  watchTrayShortcut();
+  renderTrayHint();
   // A tray carrying an action is a time limit on that action, so it gets the longer life.
   const life = hasAction && duration > 0 ? Math.max(duration, MIN_ACTION_DURATION) : duration;
 
   document.body.appendChild(tray);
   requestAnimationFrame(() => tray.classList.add('show'));
-  activeTray = tray;
   document.addEventListener('keydown', onTrayKeydown);
   if (life > 0) {
     // SC 2.2.1: the tray's Undo/Fix actions are time-limited, so the timer PAUSES while the
