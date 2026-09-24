@@ -289,14 +289,24 @@ export function mountBranchFocus(host, options = {}) {
     }
     published = view;
     for (const listener of [...viewListeners]) {
-      listener(view, opName);
+      // One pane throwing must not stop the others hearing about the change: a half-drawn editor
+      // with no error in the console is the worst thing this page can do to a student.
+      try {
+        listener(view, opName);
+      } catch (error) {
+        console.error(`[mind map branch focus] view listener failed on ${opName}:`, error);
+      }
     }
     return true;
   }
 
   function publishFocus() {
     for (const listener of [...focusListeners]) {
-      listener();
+      try {
+        listener();
+      } catch (error) {
+        console.error('[mind map branch focus] focus listener failed:', error);
+      }
     }
   }
 

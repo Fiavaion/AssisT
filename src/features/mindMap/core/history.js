@@ -94,9 +94,17 @@ export function createHistory(map, options = {}) {
   let index = 0;
   const listeners = new Set();
 
+  // Both panes render from this one callback, so a listener that throws on a node it cannot draw
+  // used to stop the other pane redrawing for that edit, undo or redo — the editor simply looked
+  // frozen, with nothing in the console. Each listener now fails alone, and says so. A copy, so a
+  // listener that unsubscribes itself while being called cannot cut the round short.
   const announce = opName => {
-    for (const listener of listeners) {
-      listener(entries[index].map, opName);
+    for (const listener of [...listeners]) {
+      try {
+        listener(entries[index].map, opName);
+      } catch (error) {
+        console.error(`[mind map history] subscriber failed on ${opName}:`, error);
+      }
     }
   };
 

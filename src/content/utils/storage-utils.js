@@ -82,7 +82,12 @@ export function onFeatureSettingsChange(featureKey, callback) {
         `[StorageUtils] ${featureKey} settings changed:`,
         changes.assist_settings.newValue[featureKey]
       );
-      callback(changes.assist_settings.newValue[featureKey]);
+      // One feature's callback throwing must not take the others' listeners down with it.
+      try {
+        callback(changes.assist_settings.newValue[featureKey]);
+      } catch (error) {
+        console.error(`[StorageUtils] ${featureKey} change handler failed:`, error);
+      }
     }
   };
 
@@ -112,10 +117,16 @@ export function onFeatureSettingsChange(featureKey, callback) {
  * );
  */
 export function initFeatureSettings(featureKey, defaultSettings, onInit, onChange) {
-  // Load initial settings
-  getFeatureSettings(featureKey).then(settings => {
-    onInit(settings || defaultSettings);
-  });
+  // Load initial settings. About ten features call this at module top level, so a failed read — or
+  // an onInit that throws — used to switch that one feature off for the whole page as an unhandled
+  // rejection: no console line, and a student left with a tool that never appeared.
+  getFeatureSettings(featureKey)
+    .then(settings => {
+      onInit(settings || defaultSettings);
+    })
+    .catch(error => {
+      console.error(`[StorageUtils] ${featureKey} failed to initialise:`, error);
+    });
 
   // Set up change listener
   return onFeatureSettingsChange(featureKey, onChange);

@@ -17,6 +17,44 @@
 export const DEFAULT_CHAT_MODEL = 'qwen3:8b-q4_K_M';
 
 /**
+ * What to tell a student to install when nothing they have can generate text. Small, fast, and
+ * the tag really exists on the Ollama library, which the project default's quantised tag does not
+ * on an ordinary machine.
+ */
+export const RECOMMENDED_PULL_MODEL = 'llama3.2:3b';
+
+/**
+ * Said to the student when Ollama is running but holds no model that can write text, in place of
+ * quietly handing back an extractive answer and a badge. One sentence, naming the command and
+ * where to type it.
+ */
+export const MISSING_CHAT_MODEL_MESSAGE = `Local AI is on, but Ollama has no model installed that can write text, so open a terminal and run "ollama pull ${RECOMMENDED_PULL_MODEL}" (or install a model from AssisT's AI setup page) and try again.`;
+
+/**
+ * True when an installed model is the one wanted, allowing for the tag.
+ *
+ * A wanted name is written with the tag the project measured against (qwen3:8b-q4_K_M), while a
+ * student has whatever size and quantisation they pulled (qwen3:4b). Those are the same model to
+ * everyone except an exact-string comparison, and treating them as different is what sent requests
+ * to a model nobody had. The family name is compared whole, so qwen3.5 is not read as a qwen3.
+ *
+ * @param {string} installed  A name from /api/tags, e.g. "qwen3:4b".
+ * @param {string} wanted     A name the project asks for, with or without a tag.
+ * @returns {boolean}
+ */
+export function matchesModelFamily(installed, wanted) {
+  if (!installed || !wanted || typeof installed !== 'string' || typeof wanted !== 'string') {
+    return false;
+  }
+  const have = installed.toLowerCase();
+  const want = wanted.toLowerCase();
+  if (have === want || have.startsWith(`${want}:`)) {
+    return true;
+  }
+  return have.split(':')[0] === want.split(':')[0];
+}
+
+/**
  * True when a model name denotes an embeddings-only model that cannot generate text.
  * @param {string} name  Ollama model name/tag (e.g. "nomic-embed-text:latest").
  * @returns {boolean}
@@ -251,7 +289,5 @@ export function pickDefaultChatModel(models, preferred = DEFAULT_CHAT_MODEL) {
   if (chat.length === 0) {
     return '';
   }
-  const preferredBase = preferred.split(':')[0];
-  const match = chat.find(m => m === preferred || m.split(':')[0] === preferredBase);
-  return match || chat[0];
+  return chat.find(m => matchesModelFamily(m, preferred)) || chat[0];
 }

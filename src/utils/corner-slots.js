@@ -165,8 +165,11 @@ function notify(corner) {
     for (const fn of fns) {
       try {
         fn();
-      } catch {
-        // A listener must never break the layout of the controls themselves.
+      } catch (error) {
+        // A listener must never break the layout of the controls themselves — but a rail that
+        // silently stops following its corner degrades the layout for the rest of the session, so
+        // the failure has to be findable.
+        console.error(`corner-slots: a ${corner} rail listener failed:`, error);
       }
     }
   } finally {
@@ -337,8 +340,10 @@ export function layoutRail(corner) {
       for (const control of controls) {
         try {
           adjusters.get(control.id)?.();
-        } catch {
-          // A control's own adjustment must never break the layout of the others.
+        } catch (error) {
+          // A control's own adjustment must never break the layout of the others, and must not
+          // leave that control sitting on a neighbour with no trace of why.
+          console.error(`corner-slots: the "${control.id}" adjustment failed:`, error);
         }
       }
     } finally {

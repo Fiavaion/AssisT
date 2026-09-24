@@ -16,6 +16,7 @@ import { showToast } from '../../core/ui/toast.js';
 import { initFeatureSettings } from '../../content/utils/storage-utils.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { isCanvasPage } from '../../adapters/lms-detect.js';
+import { joinForSpeech, readAloud } from './lms-read-aloud.js';
 
 /**
  * Global state for Canvas integration
@@ -38,18 +39,6 @@ export let canvas_fabElement = null;
  * @type {Object|null}
  */
 let CanvasAdapter = null;
-
-/**
- * Reference to the TTS readText function from content-simple.js
- * @type {Function|null}
- */
-let readTextFunction = null;
-
-/**
- * Reference to the settings object from content-simple.js
- * @type {Object|null}
- */
-let settingsObject = null;
 
 /**
  * Loads the Canvas adapter, but only on a Canvas page
@@ -138,7 +127,7 @@ export async function canvas_initializeAssignmentReader() {
     return;
   }
 
-  console.log('[Canvas] Assignment detected:', assignment.title);
+  console.log('[Canvas] Assignment detected');
 
   // Create FAB button
   canvas_fabElement = adapter.createCanvasFAB({
@@ -153,37 +142,22 @@ export async function canvas_initializeAssignmentReader() {
 }
 
 /**
- * Reads assignment content using TTS functionality
+ * Reads assignment content aloud.
  * @function canvas_readAssignment
  * @param {Object} assignment - Assignment data extracted from Canvas page
  * @param {string} assignment.title - Title of the assignment
  * @param {string} assignment.text - Main content text of the assignment
  * @param {HTMLElement} assignment.element - DOM element containing the assignment
- * @returns {void}
- * @description Combines assignment title and content into full text and triggers
- * TTS reading with synchronized highlighting. Validates that TTS is enabled before
- * attempting to read.
+ * @returns {boolean} true if reading started
+ * @description Hands the assignment to the shared read-aloud path, the same one Moodle and Google
+ * Classroom use, so a refusal reads the same on every platform.
  */
 export function canvas_readAssignment(assignment) {
-  if (!settingsObject || !settingsObject.enabled) {
-    showToast('⚠️ Enable TTS in the extension popup first');
-    return;
-  }
-
-  console.log('[Canvas] Reading assignment:', assignment.title);
-  showToast('📖 Reading: ' + assignment.title);
-
-  // Read title first
-  const titleText = assignment.title;
-  const contentText = assignment.text;
-  const fullText = titleText + '. ' + contentText;
-
-  // Use existing TTS functionality
-  if (readTextFunction) {
-    readTextFunction(fullText, assignment.element);
-  } else {
-    console.error('[Canvas] readText function not initialized');
-  }
+  return readAloud({
+    text: joinForSpeech([assignment.title, assignment.text]),
+    element: assignment.element,
+    announcement: `Reading: ${assignment.title || 'this assignment'}`,
+  });
 }
 
 /**
@@ -217,21 +191,6 @@ export function canvas_cleanup() {
 export async function canvas_reinit() {
   canvas_cleanup();
   await canvas_initialize();
-}
-
-/**
- * Initializes the Canvas module with required dependencies
- * @function initializeCanvasModule
- * @param {Function} readText - The TTS readText function from content-simple.js
- * @param {Object} settings - The settings object from content-simple.js
- * @returns {void}
- * @description Must be called by content-simple.js to provide necessary dependencies
- * before Canvas features can be used.
- */
-export function initializeCanvasModule(readText, settings) {
-  readTextFunction = readText;
-  settingsObject = settings;
-  console.log('[Canvas] Module initialized with dependencies');
 }
 
 /**
@@ -366,13 +325,7 @@ function quizHelper_readQuestion(index) {
     return;
   }
 
-  if (!settingsObject || !settingsObject.enabled) {
-    showToast('⚠️ Enable TTS in the extension popup first');
-    return;
-  }
-
   const question = quizHelper_questions[index];
-  quizHelper_currentIndex = index;
 
   // Build text to read
   let textToRead = `Question ${question.number}: ${question.text}`;
@@ -385,22 +338,25 @@ function quizHelper_readQuestion(index) {
     });
   }
 
-  console.log('[QuizHelper] Reading question', question.number);
+  // The highlight and the scroll are only worth doing if reading actually starts, so the shared
+  // path is asked first: it announces the reading, or says plainly why there is none.
+  if (
+    !readAloud({
+      text: textToRead,
+      element: question.element,
+      announcement: `Reading question ${question.number}`,
+    })
+  ) {
+    return;
+  }
 
-  // Highlight question
+  quizHelper_currentIndex = index;
+
   if (quizHelper_settings.highlightQuestion) {
     quizHelper_highlightQuestion(question.element);
   }
 
-  // Scroll to question smoothly
   question.element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-
-  // Read using TTS
-  if (readTextFunction) {
-    readTextFunction(textToRead, question.element);
-  } else {
-    console.error('[QuizHelper] readText function not initialized');
-  }
 }
 
 /**

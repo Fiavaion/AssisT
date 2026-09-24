@@ -9,10 +9,27 @@ import { StorageManager } from '../utils/storage-manager.js';
 import { MessageRouter } from '../utils/message-router.js';
 import { sanitizeError } from '../utils/sanitize-error.js';
 import { getOllamaBaseUrl, hasOllamaPermission } from '../utils/ollama-url.js';
-import { buildGenerateBody, readOllamaReply } from '../utils/ollama-models.js';
+import { buildGenerateBody, readOllamaReply, matchesModelFamily } from '../utils/ollama-models.js';
+import { createOllamaModelChooser } from '../ai/ollama-model-choice.js';
 import { checkGeminiAvailability, generateText as geminiGenerateText } from '../ai/nano-client.js';
 import { handleMindMapMessage } from './mindmap-handlers.js';
 import { handlePopupOpenMessage } from './popup-open-handler.js';
+import { debugLog } from '../utils/debug-log.js';
+
+/**
+ * Tag on broadcasts the service worker sends to every extension context, so that its own listener
+ * can recognise them and stop before the message router. Without it, a download's progress ticks
+ * were logged as unknown message types.
+ */
+const BACKGROUND_BROADCAST_SOURCE = 'assist-background';
+
+/**
+ * Chooses the local model when the student has not picked one, from what Ollama reports installed,
+ * with the list cached briefly. See src/ai/ollama-model-choice.js.
+ */
+const ollamaModelChooser = createOllamaModelChooser({
+  listModels: () => checkOllamaAvailability(),
+});
 
 self.addEventListener('unhandledrejection', event => {
   console.error('[AssisT SW] Unhandled promise rejection:', event.reason);
@@ -256,6 +273,10 @@ chrome.runtime.onInstalled.addListener(async details => {
     }
   }
 
+  // Pages already open at this moment — including the very first page of a brand-new install — never
+  // produced a tab event this worker was listening for, so offer AssisT to them now.
+  await injectIntoOpenTabs(`extension ${details.reason}`);
+
   if (details.reason === 'update') {
     console.log('[AssisT] Extension updated from', details.previousVersion);
 
@@ -314,7 +335,8 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   }
 
   if (info.menuItemId === 'describe-image') {
-    console.log('[AssisT] Context menu "Describe Image" clicked', info.srcUrl);
+    console.log('[AssisT] Context menu "Describe Image" clicked');
+    debugLog('[AssisT] Describe Image srcUrl:', info.srcUrl);
 
     // Send message to content script to describe the image
     try {
@@ -504,7 +526,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
     }
 
-    console.log('[AssisT] Fetching image:', message.url);
+    console.log('[AssisT] Fetching image');
 
     const fetchOptions = isFileUrl
       ? { signal: AbortSignal.timeout(30000) }
@@ -629,7 +651,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
     }
 
-    console.log('[AssisT] Fetching PDF:', message.url);
+    console.log('[AssisT] Fetching PDF');
 
     fetch(message.url, { signal: AbortSignal.timeout(60000) })
       .then(response => {
@@ -696,26 +718,31 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       try {
         let options = message.options || {};
 
-        // User's explicit model preference always wins.
-        // Task routing only runs as a fallback when the user hasn't chosen a model.
+        // The student's explicit choice always wins. With no choice stored, the model is picked
+        // from what Ollama reports installed — asking for a model nobody has is what used to end
+        // in a silent extractive fallback.
         const stored = await chrome.storage.local.get('ollamaModel');
-        if (stored.ollamaModel) {
-          options = { ...options, model: stored.ollamaModel };
-        } else if (message.taskType || options.taskType) {
-          // No user preference — use task routing to find best available model
-          try {
-            const status = await checkOllamaAvailability();
-            if (status.available && status.models.length > 0) {
-              const taskType = message.taskType || options.taskType;
-              const routing = getOptimalModelForTask(taskType, options.level, status.models);
-              options = { ...options, model: routing.model };
-              console.log(
-                `[LLM Generate] Task "${taskType}" → ${routing.model} (${routing.reason})`
-              );
-            }
-          } catch (availErr) {
-            console.warn('[LLM Generate] Model routing skipped:', availErr.message);
-          }
+        const taskType = message.taskType || options.taskType || 'default';
+        let choice;
+        try {
+          choice = await ollamaModelChooser.chooseModel({
+            storedModel: stored.ollamaModel,
+            resolvePreferred: chatModels =>
+              getOptimalModelForTask(taskType, options.level, chatModels).model,
+          });
+        } catch (availErr) {
+          console.warn('[LLM Generate] Model routing skipped:', availErr.message);
+          choice = { model: null };
+        }
+
+        // Nothing installed can generate text. Say so instead of sending a request that fails.
+        if (choice.error) {
+          sendResponse({ success: false, error: choice.error });
+          return;
+        }
+        if (choice.model) {
+          options = { ...options, model: choice.model };
+          console.log(`[LLM Generate] Task "${taskType}" → ${choice.model}`);
         }
 
         const result = await ollamaGenerate(message.prompt, options);
@@ -757,12 +784,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       chrome.runtime
         .sendMessage({
           type: 'LLM_INSTALL_PROGRESS',
+          source: BACKGROUND_BROADCAST_SOURCE,
           modelName: message.modelName,
           progress,
         })
         .catch(() => {}); // Ignore if no listeners
     })
-      .then(() => sendResponse({ success: true }))
+      .then(() => {
+        // A model has just arrived; the cached /api/tags list no longer describes the machine.
+        ollamaModelChooser.forget();
+        sendResponse({ success: true });
+      })
       .catch(error => sendResponse({ success: false, error: sanitizeError(error) }));
     return true;
   }
@@ -927,6 +959,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       pendingCitationRequests.delete(requestId);
       resolve(result);
     }
+    return false;
+  }
+
+  // The service worker's own broadcasts come back to it. A download ticks progress many times a
+  // second, and with no branch here each tick fell through to MessageRouter.route and logged
+  // "Unknown message type". Same shape as the offscreen guard below.
+  if (message.type === 'LLM_INSTALL_PROGRESS' && message.source === BACKGROUND_BROADCAST_SOURCE) {
     return false;
   }
 
@@ -1409,10 +1448,9 @@ function getOptimalModelForTask(taskType, level = null, availableModels = []) {
 
   // Find first matching installed model
   for (const preferredModel of taskConfig.priority) {
-    const match = availableModels.find(
-      m =>
-        m === preferredModel || m.startsWith(`${preferredModel}:`) || m.startsWith(preferredModel)
-    );
+    // Family-aware: the priority lists name the tags the project measured against, and a student
+    // has whatever size and quantisation they pulled.
+    const match = availableModels.find(m => matchesModelFamily(m, preferredModel));
     if (match) {
       return {
         model: match,
@@ -1775,6 +1813,37 @@ function isSystemPage(url) {
 }
 
 /**
+ * Tabs with an injection attempt in flight.
+ *
+ * Every caller that puts the content script into a page goes through `withTabInjectionGuard`, so a
+ * tab finishing loading and a catch-up sweep cannot both reach the same tab at the same moment.
+ * Nothing in the page stops a second evaluation, so a duplicate means two of every listener and two
+ * of every floating control.
+ *
+ * Losing the set to a worker shutdown costs nothing: the worst case is a fresh attempt, and the
+ * first thing an attempt does is ask the page whether the script is already there.
+ */
+const injecting = new Set();
+
+/**
+ * Run one injection attempt for a tab, unless another is already running for it.
+ *
+ * @param {number} tabId
+ * @param {() => Promise<void>} attempt
+ */
+async function withTabInjectionGuard(tabId, attempt) {
+  if (injecting.has(tabId)) {
+    return;
+  }
+  injecting.add(tabId);
+  try {
+    await attempt();
+  } finally {
+    injecting.delete(tabId);
+  }
+}
+
+/**
  * Inject content script into a tab if user has <all_urls> permission
  * and the tab is not an LMS site (which auto-loads via manifest)
  */
@@ -1822,7 +1891,7 @@ async function maybeInjectContentScript(tabId, url) {
 
   // Inject the content script
   try {
-    console.log('[AssisT] Auto-injecting content script into tab:', tabId, 'URL:', url);
+    console.log('[AssisT] Auto-injecting content script into tab:', tabId);
     await chrome.scripting.executeScript({
       target: { tabId },
       files: [contentScriptPath],
@@ -1834,64 +1903,121 @@ async function maybeInjectContentScript(tabId, url) {
 }
 
 /**
- * Tab update listener - automatically inject content script on non-LMS sites
- * when user has <all_urls> permission
+ * Catch up on pages that were already open when something changed.
  *
- * Uses debouncing to prevent rapid-fire injections during bulk tab operations
- * (e.g., session restore with 20+ tabs)
+ * A page only gets AssisT when it loads, so a page already sitting open at the moment of an install,
+ * an update, a browser restart, or the student granting access to all sites has already missed its
+ * chance. Without this, the answer to "I just installed it and nothing happens" is "reload the page",
+ * which is not an answer.
+ *
+ * Two kinds of tab need different treatment, and the difference is the permission:
+ *
+ * - A learning platform page is matched by the manifest, so no permission is needed and none is held
+ *   at install time. `maybeInjectContentScript` deliberately skips these, because normally the
+ *   browser handles them. On an already-open tab nobody has handled them, so they are injected here
+ *   directly. This is the Success Metric path: a student who installs AssisT while looking at a
+ *   Canvas assignment should see the reader without touching the address bar.
+ * - Any other page needs access to all sites, which is optional and, on a fresh install, not yet
+ *   granted. Those go through `maybeInjectContentScript`, which checks the permission, skips system
+ *   pages, and asks the page whether the script is already there before adding it again.
+ *
+ * @param {string} reason - for the log, so a student's console says why this happened.
  */
-const injectionQueue = new Set();
-const injectionTimers = new Map();
-const DEBOUNCE_MS = 100;
+async function injectIntoOpenTabs(reason) {
+  let tabs = [];
+  try {
+    tabs = await chrome.tabs.query({});
+  } catch {
+    return;
+  }
 
+  const candidates = tabs.filter(tab => tab.id && tab.url && !isSystemPage(tab.url));
+  if (candidates.length === 0) {
+    return;
+  }
+
+  const contentScriptPath = chrome.runtime.getManifest().content_scripts?.[0]?.js?.[0];
+  console.log(`[AssisT] Catching up on ${candidates.length} open tabs (${reason})`);
+
+  for (const tab of candidates) {
+    // One at a time, and never a tab someone else is already injecting: each is cheap, and a slow
+    // tab must not hold up the rest.
+    await withTabInjectionGuard(tab.id, async () => {
+      if (isLmsSite(tab.url)) {
+        if (!contentScriptPath) {
+          return;
+        }
+        // Already there? Then leave it alone: a second copy means two of every control.
+        try {
+          const answer = await chrome.tabs.sendMessage(tab.id, { type: 'PING' });
+          if (answer?.loaded || answer?.success) {
+            return;
+          }
+        } catch {
+          // No answer means nothing is listening yet, which is what we are here to fix.
+        }
+        try {
+          await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            files: [contentScriptPath],
+          });
+        } catch (error) {
+          console.log('[AssisT] Could not reach tab', tab.id, ':', error.message);
+        }
+        return;
+      }
+      await maybeInjectContentScript(tab.id, tab.url);
+    });
+  }
+}
+
+// A restart leaves every restored tab without AssisT until it is reloaded, so sweep them.
+chrome.runtime.onStartup.addListener(async () => {
+  await injectIntoOpenTabs('browser started');
+});
+
+/**
+ * Tab update listener: on a site the manifest does not match, AssisT's own script has to be put
+ * into the page from here, once the student has granted access to all sites.
+ *
+ * The work happens INSIDE the listener, awaited, and never on a timer. This worker is not a page:
+ * the browser keeps it alive while an event it handed us is still being awaited, and shuts it down
+ * once we stop. A `setTimeout` is not something it waits for, so a timer armed here and due in
+ * 100ms is simply lost if the shutdown lands first — which it often does, because a page finishing
+ * loading is usually the last thing asked of this worker. That was a real defect, not a theoretical
+ * one: on the same article, injection worked three times and never happened at all twice, with
+ * nothing logged and nothing said to the student, because the timer died with the worker.
+ *
+ * Duplicate suppression is `withTabInjectionGuard`, the one in-flight set every caller shares, so a
+ * catch-up sweep running at the same moment cannot inject this tab a second time.
+ */
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   // Only inject when page has finished loading
   if (changeInfo.status !== 'complete') {
     return;
   }
 
-  // Prevent duplicate injections for the same tab
-  if (injectionQueue.has(tabId)) {
-    console.log('[AssisT] Tab', tabId, 'already queued for injection, skipping');
-    return;
-  }
-
-  // Mark tab as queued
-  injectionQueue.add(tabId);
-
-  // Clear any existing timer for this tab
-  if (injectionTimers.has(tabId)) {
-    clearTimeout(injectionTimers.get(tabId));
-  }
-
-  // Debounce: Wait 100ms before injecting (in case of rapid page changes)
-  const timer = setTimeout(async () => {
+  await withTabInjectionGuard(tabId, async () => {
+    // Re-read the tab: on a fast redirect the url handed to the listener can already be stale,
+    // and injecting against the wrong origin is worse than not injecting.
+    let url = tab?.url;
     try {
-      // Re-fetch the tab's current URL — on a fast redirect/SPA nav the captured
-      // tab.url can be stale, which would inject against the wrong origin.
-      let url = tab.url;
-      try {
-        const fresh = await chrome.tabs.get(tabId);
-        url = fresh?.url || url;
-      } catch {
-        // Tab may have closed before the debounce fired — fall back to captured url.
-      }
-      await maybeInjectContentScript(tabId, url);
-    } finally {
-      // Clean up tracking
-      injectionQueue.delete(tabId);
-      injectionTimers.delete(tabId);
+      const fresh = await chrome.tabs.get(tabId);
+      url = fresh?.url || url;
+    } catch {
+      // Tab closed while we were asking — fall back to the url the event carried.
     }
-  }, DEBOUNCE_MS);
-
-  injectionTimers.set(tabId, timer);
+    await maybeInjectContentScript(tabId, url);
+  });
 });
 
 /**
  * Permission Change Handlers
  *
- * Simple approach: Permission grant just logs success.
- * Content script injection happens on-demand from popup via INJECT_CONTENT_SCRIPT message.
+ * Granting access to all sites catches up every page already open, through the same sweep an
+ * install and a browser restart use — one path, one in-flight guard, so a sweep and a tab that has
+ * just finished loading cannot put the script into the same page twice. The student then sees the
+ * confirmation on the page they are looking at.
  */
 
 // Listen for permission changes, inject content scripts, show toast
@@ -1901,58 +2027,11 @@ chrome.permissions.onAdded.addListener(async permissions => {
     console.log('[AssisT] ✓ All-sites permission granted - injecting content scripts');
 
     try {
-      // Get all open tabs and inject content script into non-LMS sites
-      const allTabs = await chrome.tabs.query({});
+      // Read the active tab before the sweep, so the confirmation lands on the page the student was
+      // looking at when they granted it.
       const activeTab = (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
 
-      // Get content script path from manifest (do once, not per tab)
-      const manifest = chrome.runtime.getManifest();
-      const contentScriptPath = manifest.content_scripts?.[0]?.js?.[0];
-
-      if (!contentScriptPath) {
-        console.error('[AssisT] Content script path not found in manifest');
-        return;
-      }
-
-      // Filter eligible tabs upfront
-      const eligibleTabs = allTabs.filter(
-        tab => tab.id && tab.url && !isSystemPage(tab.url) && !isLmsSite(tab.url)
-      );
-
-      console.log(
-        `[AssisT] Injecting content script into ${eligibleTabs.length} eligible tabs (${allTabs.length} total)`
-      );
-
-      // Inject into all eligible tabs using chunked parallelization
-      // Process 10 tabs at a time to avoid overwhelming Chrome
-      const CHUNK_SIZE = 10;
-      let successCount = 0;
-      let failCount = 0;
-
-      for (let i = 0; i < eligibleTabs.length; i += CHUNK_SIZE) {
-        const chunk = eligibleTabs.slice(i, i + CHUNK_SIZE);
-
-        // Process this chunk in parallel
-        await Promise.all(
-          chunk.map(tab =>
-            chrome.scripting
-              .executeScript({
-                target: { tabId: tab.id },
-                files: [contentScriptPath],
-              })
-              .then(() => {
-                successCount++;
-                console.log('[AssisT] ✓ Content script injected into tab:', tab.id);
-              })
-              .catch(err => {
-                failCount++;
-                console.log('[AssisT] Could not inject into tab', tab.id, ':', err.message);
-              })
-          )
-        );
-      }
-
-      console.log(`[AssisT] Injection complete: ${successCount} success, ${failCount} failed`);
+      await injectIntoOpenTabs('all-sites granted');
 
       // Show success toast on active tab
       if (activeTab?.id) {

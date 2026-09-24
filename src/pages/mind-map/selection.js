@@ -98,8 +98,14 @@ export function createSelection(initialId = null, { history = null } = {}) {
     rememberPath(map);
     const detail = { source: meta.source || 'program', said: Boolean(meta.said) };
     // A copy, so a listener that unsubscribes itself while being called cannot cut the round short.
+    // Each listener fails alone as well: the inspector throwing must not leave the outline
+    // highlighting a node that is no longer selected, silently, for the rest of the session.
     for (const listener of [...listeners]) {
-      listener(primaryId, detail);
+      try {
+        listener(primaryId, detail);
+      } catch (error) {
+        console.error(`[mind map selection] listener failed (source ${detail.source}):`, error);
+      }
     }
   }
 

@@ -34,6 +34,7 @@
 import { showToast } from '../../core/ui/toast.js';
 import { initFeatureSettings } from '../../content/utils/storage-utils.js';
 import { isMoodlePage } from '../../adapters/lms-detect.js';
+import { joinForSpeech, readAloud } from './lms-read-aloud.js';
 
 // === MODULE STATE ===
 
@@ -57,22 +58,6 @@ let moodle_fabElement = null;
  * @private
  */
 let MoodleAdapter = null;
-
-/**
- * Reference to the global settings object from content-simple.js
- * This is accessed via window scope to avoid circular dependencies
- * @type {Object}
- * @private
- */
-let settings = null;
-
-/**
- * Reference to the readText function from content-simple.js
- * This is accessed via window scope to avoid circular dependencies
- * @type {Function}
- * @private
- */
-let readText = null;
 
 // === ADAPTER LOADING ===
 
@@ -169,7 +154,7 @@ export async function moodle_initializeAssignmentReader() {
     return;
   }
 
-  console.log('[Moodle] Assignment detected:', assignment.title);
+  console.log('[Moodle] Assignment detected');
 
   // Create FAB button
   moodle_fabElement = adapter.createMoodleFAB({
@@ -241,7 +226,7 @@ export async function moodle_initializePageReader() {
     return;
   }
 
-  console.log('[Moodle] Page resource detected:', page.title);
+  console.log('[Moodle] Page resource detected');
 
   // Create FAB button
   moodle_fabElement = adapter.createMoodleFAB({
@@ -258,78 +243,43 @@ export async function moodle_initializePageReader() {
 // === READING ACTIONS ===
 
 /**
- * Read Moodle content using TTS
+ * Read Moodle content aloud.
  * @function moodle_readContent
  * @param {Object} content - Content object to read
  * @param {string} content.title - Content title
  * @param {string} content.text - Content body text
  * @param {HTMLElement} content.element - Associated DOM element for highlighting
- * @description
- * - Validates TTS is enabled in extension settings
- * - Combines title and text for natural speech output
- * - Delegates to global readText function for TTS processing
- * @requires settings.enabled - TTS master toggle must be true
+ * @returns {boolean} true if reading started
+ * @description Builds the spoken text from whatever the page supplied and hands it to the shared
+ * read-aloud path, which refuses with a plain reason when read-aloud is off or the page is empty.
  */
 export function moodle_readContent(content) {
-  // Access global settings from content-simple.js
-  if (!settings) {
-    settings = window.assistSettings || { enabled: false };
-  }
-
-  // Access global readText from content-simple.js
-  if (!readText) {
-    readText = window.assistReadText;
-  }
-
-  if (!settings.enabled) {
-    showToast('⚠️ Enable TTS in the extension popup first');
-    return;
-  }
-
-  console.log('[Moodle] Reading content:', content.title);
-  showToast('📖 Reading: ' + content.title);
-
-  const fullText = content.title + '. ' + content.text;
-  readText(fullText, content.element);
+  return readAloud({
+    text: joinForSpeech([content.title, content.text]),
+    element: content.element,
+    announcement: `Reading: ${content.title || 'this page'}`,
+  });
 }
 
 /**
- * Read forum posts using TTS
+ * Read forum posts aloud.
  * @function moodle_readPosts
  * @param {Array<Object>} posts - Array of forum post objects
  * @param {string} posts[].author - Post author name
  * @param {string} posts[].content - Post content text
  * @param {HTMLElement} posts[].element - Associated DOM element for highlighting
- * @description
- * - Validates TTS is enabled in extension settings
- * - Combines multiple posts with author attribution
- * - Adds "Next post" separators for natural speech flow
- * - Delegates to global readText function for TTS processing
- * @requires settings.enabled - TTS master toggle must be true
+ * @returns {boolean} true if reading started
+ * @description Posts with no text of their own are dropped rather than spoken as an empty turn, so a
+ * thread of attachments reports "nothing to read" instead of reciting author names into silence.
  */
 export function moodle_readPosts(posts) {
-  // Access global settings from content-simple.js
-  if (!settings) {
-    settings = window.assistSettings || { enabled: false };
-  }
+  const spoken = (posts || []).filter(post => post && post.content && post.content.trim());
 
-  // Access global readText from content-simple.js
-  if (!readText) {
-    readText = window.assistReadText;
-  }
-
-  if (!settings.enabled) {
-    showToast('⚠️ Enable TTS in the extension popup first');
-    return;
-  }
-
-  console.log('[Moodle] Reading', posts.length, 'forum posts');
-  showToast(`💬 Reading ${posts.length} forum posts`);
-
-  // Combine all posts
-  const fullText = posts.map(post => `${post.author} says: ${post.content}`).join('. Next post. ');
-
-  readText(fullText, posts[0].element);
+  return readAloud({
+    text: spoken.map(post => `${post.author} says: ${post.content.trim()}`).join('. Next post. '),
+    element: spoken.length > 0 ? spoken[0].element : null,
+    announcement: `Reading ${spoken.length} forum ${spoken.length === 1 ? 'post' : 'posts'}`,
+  });
 }
 
 // === CLEANUP ===
@@ -405,12 +355,5 @@ initFeatureSettings(
   settings => applySettings(settings, true),
   settings => applySettings(settings, false)
 );
-
-// === GLOBAL EXPORTS FOR WINDOW SCOPE ===
-// Export key functions to window for access by other modules if needed
-if (typeof window !== 'undefined') {
-  window.moodleInitialize = moodle_initialize;
-  window.moodleRemoveFAB = moodle_removeFAB;
-}
 
 console.log('[Moodle] Module loaded');

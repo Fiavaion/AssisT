@@ -110,7 +110,8 @@ import '../features/struggleDetection/struggleDetection.js'; // Self-initializin
 import '../features/citationAnalyzer/citationAnalyzer.js'; // Self-initializing AI citation analysis for source evaluation
 import '../features/multiDocCompare/multiDocCompare.js'; // Self-initializing multi-document comparison
 import '../features/studyPathGenerator/studyPathGenerator.js'; // Self-initializing study path generator
-import { initializeCanvasModule, canvas_reinit } from '../features/lms/canvas.js'; // Self-initializing module with Chrome storage listeners
+import { initializeLmsReadAloud } from '../features/lms/lms-read-aloud.js'; // The one read-aloud path all three LMS integrations use
+import { canvas_reinit } from '../features/lms/canvas.js'; // Self-initializing module with Chrome storage listeners
 import { moodle_reinit } from '../features/lms/moodle.js'; // Self-initializing module with Chrome storage listeners
 import { googleClassroom_reinit } from '../features/lms/googleClassroom.js'; // Self-initializing module with Chrome storage listeners
 import { companion_reinit, companion_cleanup } from '../features/companion/companion-init.js'; // Self-initializing companion features (per-feature toggles)
@@ -632,7 +633,13 @@ function readText(text, element, leaves) {
 
   // Defensive checks
   if (!text || typeof text !== 'string' || text.trim() === '') {
-    console.error('[AssisT][readText] ❌ INVALID TEXT:', text);
+    console.error(
+      '[AssisT][readText] ❌ INVALID TEXT (type:',
+      typeof text,
+      'length:',
+      text?.length,
+      ')'
+    );
     return;
   }
 
@@ -677,7 +684,7 @@ function readText(text, element, leaves) {
     currentLeaves = Array.isArray(leaves) && leaves.length > 0 ? leaves : null;
     isPaused = false; // Reset pause state
 
-    console.log('[AssisT][readText] Reading:', text.substring(0, 50) + '...');
+    console.log('[AssisT][readText] Reading', text.length, 'characters');
 
     // Add outline
     element.style.outline = '2px solid #2196F3';
@@ -700,7 +707,7 @@ function readText(text, element, leaves) {
     }
 
     console.log('[AssisT][readText] Utterance created:', {
-      text: currentUtterance.text?.substring(0, 30),
+      textLength: currentUtterance.text?.length,
       rate: currentUtterance.rate,
       pitch: currentUtterance.pitch,
       volume: currentUtterance.volume,
@@ -838,10 +845,13 @@ if (typeof readText !== 'function') {
   console.error('[AssisT] readText is not a function - dependency injection will fail');
 }
 
-// Canvas module needs readText function and settings object
-// ⚠️ CRITICAL: If you change readText signature or settings structure,
-// update initializeCanvasModule() in canvas.js accordingly
-initializeCanvasModule(readText, settings);
+// Canvas, Moodle and Google Classroom all read aloud through one injected dependency. Moodle and
+// Classroom used to look for window.assistSettings / window.assistReadText, which nothing set, so
+// read-aloud was dead on both; a content script's window is shared with the host page, so the
+// dependency is handed over here instead of published as a global.
+// ⚠️ CRITICAL: If you change the readText signature or the settings structure, update
+// initializeLmsReadAloud() in features/lms/lms-read-aloud.js accordingly.
+initializeLmsReadAloud(readText, settings);
 
 // CHUNKED READING — splits long texts for Chrome's SpeechSynthesis
 // Chrome silently fails for utterances > ~4000 chars with network voices.
@@ -1442,7 +1452,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         ])
           .then(citation => {
             clearTimeout(_citationTimerId);
-            console.log('[AssisT] Citation saved successfully:', citation);
+            console.log('[AssisT] Citation saved successfully');
             sendResponse({ success: true, citation });
           })
           .catch(error => {

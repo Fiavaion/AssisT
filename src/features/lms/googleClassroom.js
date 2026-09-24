@@ -22,6 +22,7 @@
 import { showToast } from '../../core/ui/toast.js';
 import { initFeatureSettings } from '../../content/utils/storage-utils.js';
 import { isGoogleClassroomPage } from '../../adapters/lms-detect.js';
+import { joinForSpeech, readAloud } from './lms-read-aloud.js';
 
 /**
  * Flag indicating whether Google Classroom integration is enabled
@@ -129,7 +130,7 @@ async function googleClassroom_initializeAssignmentReader() {
     return;
   }
 
-  console.log('[GoogleClassroom] Assignment detected:', assignment.title);
+  console.log('[GoogleClassroom] Assignment detected');
 
   // Create FAB button
   googleClassroom_fabElement = adapter.createGoogleClassroomFAB({
@@ -214,106 +215,69 @@ async function googleClassroom_initializeClassworkReader() {
 }
 
 /**
- * Reads Google Classroom content using TTS
+ * Reads Google Classroom content aloud.
  *
- * Combines title and content text, then passes to the global readText
- * function for TTS processing and synchronized highlighting.
+ * Builds the spoken text from whatever the page supplied and hands it to the shared read-aloud path,
+ * which refuses with a plain reason when read-aloud is off or the page holds nothing to speak.
  *
  * @param {Object} content - Content object from adapter
  * @param {string} content.title - Content title
  * @param {string} content.text - Content body text
  * @param {HTMLElement} content.element - DOM element for highlighting
- * @returns {void}
+ * @returns {boolean} true if reading started
  */
 function googleClassroom_readContent(content) {
-  // Check if TTS is enabled globally (via window.assistSettings from content-simple.js)
-  if (window.assistSettings && !window.assistSettings.enabled) {
-    showToast('⚠️ Enable TTS in the extension popup first');
-    return;
-  }
-
-  console.log('[GoogleClassroom] Reading content:', content.title);
-  showToast('📖 Reading: ' + content.title);
-
-  const fullText = content.title + '. ' + content.text;
-
-  // Call global readText function from content-simple.js (via window.assistReadText)
-  if (window.assistReadText) {
-    window.assistReadText(fullText, content.element);
-  } else {
-    console.error('[GoogleClassroom] readText function not available');
-  }
+  return readAloud({
+    text: joinForSpeech([content.title, content.text]),
+    element: content.element,
+    announcement: `Reading: ${content.title || 'this page'}`,
+  });
 }
 
 /**
- * Reads multiple stream posts using TTS
+ * Reads multiple stream posts aloud.
  *
- * Combines all posts into a single text string with separators,
- * then triggers TTS reading.
+ * Posts with no text of their own are dropped rather than spoken as an empty turn, so a stream of
+ * bare attachments reports "nothing to read" instead of reciting separators into silence.
  *
  * @param {Array<Object>} posts - Array of post objects from adapter
  * @param {string} posts[].title - Post title (optional)
  * @param {string} posts[].content - Post content
  * @param {HTMLElement} posts[].element - DOM element for highlighting
- * @returns {void}
+ * @returns {boolean} true if reading started
  */
 function googleClassroom_readPosts(posts) {
-  // Check if TTS is enabled globally (via window.assistSettings from content-simple.js)
-  if (window.assistSettings && !window.assistSettings.enabled) {
-    showToast('⚠️ Enable TTS in the extension popup first');
-    return;
-  }
+  const spoken = (posts || []).filter(post => post && post.content && post.content.trim());
 
-  console.log('[GoogleClassroom] Reading', posts.length, 'stream posts');
-  showToast(`📢 Reading ${posts.length} posts`);
-
-  // Combine all posts with separators
-  const fullText = posts
-    .map(post => `${post.title || 'Post'}. ${post.content}`)
-    .join('. Next post. ');
-
-  // Call global readText function from content-simple.js (via window.assistReadText)
-  if (window.assistReadText) {
-    window.assistReadText(fullText, posts[0].element);
-  } else {
-    console.error('[GoogleClassroom] readText function not available');
-  }
+  return readAloud({
+    text: spoken
+      .map(post => joinForSpeech([post.title || 'Post', post.content]))
+      .join('. Next post. '),
+    element: spoken.length > 0 ? spoken[0].element : null,
+    announcement: `Reading ${spoken.length} ${spoken.length === 1 ? 'post' : 'posts'}`,
+  });
 }
 
 /**
- * Reads multiple classwork items using TTS
- *
- * Combines all classwork items (type, title, due date) into a single
- * text string, then triggers TTS reading.
+ * Reads multiple classwork items aloud.
  *
  * @param {Array<Object>} items - Array of classwork objects from adapter
  * @param {string} items[].type - Item type (Assignment, Quiz, Material)
  * @param {string} items[].title - Item title
  * @param {string} items[].dueDate - Due date string (optional)
  * @param {HTMLElement} items[].element - DOM element for highlighting
- * @returns {void}
+ * @returns {boolean} true if reading started
  */
 function googleClassroom_readClasswork(items) {
-  // Check if TTS is enabled globally (via window.assistSettings from content-simple.js)
-  if (window.assistSettings && !window.assistSettings.enabled) {
-    showToast('⚠️ Enable TTS in the extension popup first');
-    return;
-  }
+  const spoken = (items || []).filter(item => item && item.title && item.title.trim());
 
-  console.log('[GoogleClassroom] Reading', items.length, 'classwork items');
-  showToast(`📚 Reading ${items.length} classwork items`);
-
-  // Combine all items with type and due date info
-  const fullText = items
-    .map(item => `${item.type}: ${item.title}. Due: ${item.dueDate || 'No due date'}.`)
-    .join(' ');
-
-  // Call global readText function from content-simple.js (via window.assistReadText)
-  if (window.assistReadText) {
-    window.assistReadText(fullText, items[0].element);
-  } else {
-    console.error('[GoogleClassroom] readText function not available');
-  }
+  return readAloud({
+    text: spoken
+      .map(item => `${item.type}: ${item.title.trim()}. Due: ${item.dueDate || 'No due date'}.`)
+      .join(' '),
+    element: spoken.length > 0 ? spoken[0].element : null,
+    announcement: `Reading ${spoken.length} classwork ${spoken.length === 1 ? 'item' : 'items'}`,
+  });
 }
 
 /**

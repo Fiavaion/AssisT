@@ -763,7 +763,7 @@ function dyslexiaMode_handleSettingsChange(newSettings) {
     setTimeout(() => dyslexiaMode_apply(), 100);
   }
 
-  console.log('[DyslexiaMode] Settings updated:', newEnabled, dyslexiaMode_settings);
+  console.log('[DyslexiaMode] Settings updated:', newEnabled);
 }
 
 /**
@@ -790,7 +790,7 @@ export async function dyslexia_initialize() {
       }
     }
 
-    console.log('[DyslexiaMode] Settings loaded:', dyslexiaMode_enabled, dyslexiaMode_settings);
+    console.log('[DyslexiaMode] Settings loaded:', dyslexiaMode_enabled);
   }
 
   // Listen for settings changes
