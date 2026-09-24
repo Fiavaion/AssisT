@@ -162,25 +162,43 @@ function renderCompletion() {
   body.appendChild(footer);
 }
 
-/**
- * Build a highlight-sourced flashcard from the current window selection and save it. Requires at
- * least 8 selected words (mirrors card-generator's own cloze-viability floor).
- * @returns {Promise<{created:boolean, reason?:string}>}
- */
-export async function createCardFromSelection() {
+/** The words the student has selected on the page, or '' where there is no selection. */
+function readPageSelection() {
   const selection =
     typeof window !== 'undefined' && window.getSelection ? window.getSelection() : null;
-  const text = selection ? String(selection.toString()) : '';
+  return selection ? String(selection.toString()) : '';
+}
+
+/**
+ * Build a highlight-sourced flashcard from a text selection and save it. Requires at least 8
+ * selected words (mirrors card-generator's own cloze-viability floor).
+ *
+ * The highlight menu passes its own copy of the selected text: it hides itself before the action
+ * runs, and hiding clears the page selection, so by the time the card is built `getSelection()`
+ * has nothing left in it. With no argument the live selection is read, which is what the floating
+ * review card does.
+ *
+ * `reason` is shown to the student verbatim, by the floating card's status line and by the
+ * highlight menu's toast, so it is a sentence rather than a developer's note.
+ *
+ * @param {string} [selectedText] - the words to make a card from; omit to read the page selection
+ * @returns {Promise<{created:boolean, reason?:string}>}
+ */
+export async function createCardFromSelection(selectedText) {
+  const text = typeof selectedText === 'string' ? selectedText : readPageSelection();
   const trimmed = text.trim();
   const wordCount = trimmed ? trimmed.split(/\s+/).length : 0;
 
   if (wordCount < MIN_SELECTION_WORDS) {
-    return { created: false, reason: `select at least ${MIN_SELECTION_WORDS} words first` };
+    return {
+      created: false,
+      reason: `Select at least ${MIN_SELECTION_WORDS} words, then try again.`,
+    };
   }
 
   const draft = fromHighlight({ text, pageTitle: document.title });
   if (!draft) {
-    return { created: false, reason: 'could not build a card from that selection' };
+    return { created: false, reason: 'Could not make a card from those words.' };
   }
 
   const card = createCard(

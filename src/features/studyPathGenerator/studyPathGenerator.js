@@ -14,6 +14,7 @@
  * @module features/studyPathGenerator
  */
 
+import { showToast } from '../../core/ui/toast.js';
 import { sanitizeHTML, sanitizeText } from '../../utils/sanitize.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { injectAIBadgeStyles } from '../../utils/ai-badge.js';
@@ -23,9 +24,14 @@ import {
   generateWithAI,
   getSuccessStatusMessage,
   getUnavailableStatusMessage,
+  getFailureMessage,
   setAIStatusBar,
 } from '../shared/ai-feature-client.js';
 import { getProfileAddendum } from '../companion/profile-addendum.js';
+import { debugLog } from '../../utils/debug-log.js';
+import { trapFocus } from '../../utils/focus-trap.js';
+import { returnFocusAfterDialog, selectionContainer } from '../../utils/dialog-return-focus.js';
+import { Z } from '../../utils/z-index.js';
 
 const SPG_PANEL_CSS = `
   #assist-spg-panel {
@@ -41,7 +47,7 @@ const SPG_PANEL_CSS = `
     border-radius: 16px;
     box-shadow: 0 20px 60px rgba(0,0,0,0.25);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    z-index: 999998;
+    z-index: ${Z.MODAL};
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -343,6 +349,10 @@ const SPG_PANEL_CSS = `
     margin: 0 auto 20px;
   }
 
+  @media (prefers-reduced-motion: reduce) {
+    .spg-spinner { animation: none; }
+  }
+
   @keyframes spg-spin {
     to { transform: rotate(360deg); }
   }
@@ -481,6 +491,9 @@ function spg_injectStyles() {
 }
 
 let spg_panel = null;
+let spg_releaseFocus = null;
+let spg_returnFocus = null;
+let spg_requestId = 0;
 let spg_isLoading = false;
 let spg_currentPath = null;
 let spg_progress = {};
@@ -490,6 +503,24 @@ const spg_settings = {
   difficultyPreference: 'balanced', // easy-first, hard-first, balanced
   includeReview: true,
 };
+
+/**
+ * Tell the student something in the panel's own status region.
+ *
+ * A native alert() freezes the tab and takes the keyboard outside the dialog's focus trap, so
+ * the panel says it where the panel already says everything else (SC 2.1.2).
+ *
+ * @param {string} message - One plain sentence.
+ */
+function spg_showMessage(message) {
+  const statusBar = spg_panel?.querySelector('#spg-status');
+  if (statusBar) {
+    statusBar.className = 'spg-status visible error';
+    statusBar.textContent = message;
+  } else {
+    showToast(message);
+  }
+}
 
 /**
  * Generate study path from content
@@ -503,10 +534,15 @@ async function spg_generatePath(text) {
 
   spg_isLoading = true;
   spg_updateLoadingState(true);
+  const requestId = ++spg_requestId;
 
   // Get current AI mode
   const modeInfo = await getAIMode('studyPathGenerator');
   const availability = await checkAIAvailable(modeInfo);
+
+  if (requestId !== spg_requestId) {
+    return null;
+  }
 
   if (!availability.available) {
     spg_isLoading = false;
@@ -521,7 +557,7 @@ async function spg_generatePath(text) {
       setAIStatusBar(statusBar, availability, 'spg-status');
     }
     const fallback = spg_heuristicGenerate(text);
-    fallback._generatedBy = `Heuristic (${getUnavailableStatusMessage(availability)})`;
+    fallback._generatedBy = `Built on this device, without AI (${getUnavailableStatusMessage(availability)})`;
     spg_currentPath = fallback;
     spg_displayPath(fallback);
     return fallback;
@@ -591,12 +627,13 @@ Rules:
       }
     );
 
+    if (requestId !== spg_requestId) {
+      return null;
+    }
+
     if (aiResult && aiResult.text) {
       console.log(`[StudyPathGenerator] AI response received (${modeInfo.displayLabel})`);
-      console.log(
-        '[StudyPathGenerator] Raw response (first 500 chars):',
-        aiResult.text?.substring(0, 500)
-      );
+      debugLog('[StudyPathGenerator] Raw response:', aiResult.text);
 
       let rawData = aiResult.text || '';
 
@@ -646,20 +683,33 @@ Rules:
     // Fallback to heuristic generation
     console.log('[StudyPathGenerator] Using heuristic generation');
     const fallback = spg_heuristicGenerate(text);
-    fallback._generatedBy = 'Heuristic (AI unavailable)';
+    fallback._generatedBy = 'Built on this device, without AI';
     spg_currentPath = fallback;
     spg_displayPath(fallback);
     return fallback;
   } catch (error) {
     console.error('[StudyPathGenerator] Generation failed:', error);
+    if (requestId !== spg_requestId) {
+      return null;
+    }
+
+    const reason = getFailureMessage(error);
+    const statusBar = spg_panel?.querySelector('#spg-status');
+    if (statusBar) {
+      statusBar.className = 'spg-status visible error';
+      statusBar.textContent = `⚠️ ${reason}`;
+    }
+
     const fallback = spg_heuristicGenerate(text);
-    fallback._generatedBy = 'Heuristic (AI parse error — retry)';
+    fallback._generatedBy = 'Built on this device, without AI';
     spg_currentPath = fallback;
     spg_displayPath(fallback);
     return fallback;
   } finally {
-    spg_isLoading = false;
-    spg_updateLoadingState(false);
+    if (requestId === spg_requestId) {
+      spg_isLoading = false;
+      spg_updateLoadingState(false);
+    }
   }
 }
 
@@ -739,7 +789,7 @@ function spg_showEmptyState() {
       if (selection && selection.length > 100) {
         spg_generatePath(selection);
       } else {
-        alert('Please select more text (at least 100 characters) to generate a study path.');
+        spg_showMessage('Select more text (at least 100 characters) to generate a study path.');
       }
     });
   }
@@ -934,7 +984,8 @@ function spg_createPanel() {
   const panel = document.createElement('div');
   panel.id = 'assist-spg-panel';
   panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', 'Study Path Generator');
+  panel.setAttribute('aria-modal', 'true');
+  panel.setAttribute('aria-labelledby', 'spg-title');
   panel.tabIndex = -1;
 
   // CSS is injected into document.head via spg_injectStyles()
@@ -942,12 +993,12 @@ function spg_createPanel() {
   panel.innerHTML = `
     <div class="spg-header">
       <div class="spg-header-info">
-        <h3>📚 Study Path</h3>
+        <h3 id="spg-title">📚 Study Path</h3>
         <div class="spg-header-meta" id="spg-header-meta">Generate a personalized learning path</div>
       </div>
       <button class="spg-close" aria-label="Close">&times;</button>
     </div>
-    <div class="spg-status" id="spg-status"></div>
+    <div class="spg-status" id="spg-status" role="status"></div>
     <div class="spg-content">
       <div class="spg-loading" id="spg-loading" style="display: none;">
         <div class="spg-spinner"></div>
@@ -1334,6 +1385,14 @@ function spg_show(text = null) {
     spg_panel.remove();
   }
 
+  // The highlight menu is gone by the time the panel opens and its buttons activate on
+  // mousedown, so there may be nothing for the trap to give the keyboard back to. The words
+  // the student selected are the fallback.
+  const selection = window.getSelection?.();
+  spg_returnFocus = selectionContainer(
+    selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+  );
+
   // Inject CSS into document head (prevents style loss from innerHTML operations)
   spg_injectStyles();
 
@@ -1356,7 +1415,7 @@ function spg_show(text = null) {
       if (selection && selection.length > 100) {
         spg_generatePath(selection);
       } else {
-        alert('Please select more text (at least 100 characters) to generate a study path.');
+        spg_showMessage('Select more text (at least 100 characters) to generate a study path.');
       }
     });
   }
@@ -1366,31 +1425,31 @@ function spg_show(text = null) {
     spg_generatePath(text);
   }
 
-  // Escape to close
-  document.addEventListener('keydown', spg_handleKeydown);
-
-  spg_panel.focus();
+  spg_releaseFocus = trapFocus(spg_panel, {
+    onEscape: spg_hide,
+    initialFocus: spg_panel.querySelector('.spg-close'),
+  });
 }
 
 /**
  * Hide the panel
  */
 function spg_hide() {
+  // Abandon a generation in flight: its path would paint into elements that have gone.
+  spg_requestId += 1;
+  spg_isLoading = false;
+
+  if (spg_releaseFocus) {
+    spg_releaseFocus();
+    spg_releaseFocus = null;
+  }
   if (spg_panel) {
     spg_panel.remove();
     spg_panel = null;
   }
-  document.removeEventListener('keydown', spg_handleKeydown);
-}
 
-/**
- * Handle keyboard events
- * @param {KeyboardEvent} e
- */
-function spg_handleKeydown(e) {
-  if (e.key === 'Escape' && spg_panel) {
-    spg_hide();
-  }
+  returnFocusAfterDialog(spg_returnFocus);
+  spg_returnFocus = null;
 }
 
 /**

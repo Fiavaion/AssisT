@@ -30,11 +30,19 @@ import {
   checkAIAvailable,
   generateWithAI,
   getSuccessStatusMessage,
+  getFailureMessage,
   setAIStatusBar,
 } from '../shared/ai-feature-client.js';
 import { getProfileAddendum } from '../companion/profile-addendum.js';
+import { debugLog } from '../../utils/debug-log.js';
+import { trapFocus } from '../../utils/focus-trap.js';
+import { returnFocusAfterDialog, selectionContainer } from '../../utils/dialog-return-focus.js';
+import { Z } from '../../utils/z-index.js';
 
 let breakdown_panel = null;
+let breakdown_releaseFocus = null;
+let breakdown_returnFocus = null;
+let breakdown_requestId = 0;
 let breakdown_isLoading = false;
 let breakdown_currentText = '';
 let breakdown_currentResult = null;
@@ -119,7 +127,7 @@ RULES:
 
         // Validate the structure has required fields
         if (parsed.title && Array.isArray(parsed.tasks)) {
-          console.log('[AssignmentBreakdown] JSON parsed successfully:', parsed.title);
+          console.log('[AssignmentBreakdown] JSON parsed successfully');
           return { breakdown: parsed };
         } else {
           console.warn('[AssignmentBreakdown] JSON missing required fields');
@@ -127,7 +135,7 @@ RULES:
         }
       } catch (parseError) {
         console.warn('[AssignmentBreakdown] JSON parse failed:', parseError.message);
-        console.log('[AssignmentBreakdown] Raw response:', aiResult.text.substring(0, 500));
+        debugLog('[AssignmentBreakdown] Raw response:', aiResult.text);
 
         // Try to extract meaningful content from the response for a better fallback
         const rawText = aiResult.text;
@@ -429,18 +437,20 @@ async function breakdown_createPanel() {
   const panel = document.createElement('div');
   panel.id = 'assist-breakdown-panel';
   panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', 'Assignment Breakdown');
   panel.setAttribute('aria-modal', 'true');
+  panel.setAttribute('aria-labelledby', 'assist-breakdown-title');
+  // Focusable so the dialog itself can hold the keyboard: `.focus()` on a plain div does nothing.
+  panel.setAttribute('tabindex', '-1');
 
   panel.innerHTML = sanitizeHTML(`
     <div class="assist-breakdown-header">
-      <span class="assist-breakdown-title">📋 Assignment Breakdown</span>
+      <span class="assist-breakdown-title" id="assist-breakdown-title">📋 Assignment Breakdown</span>
       <div class="assist-breakdown-controls">
         <button class="assist-breakdown-close" aria-label="Close" title="Close (Esc)">×</button>
       </div>
     </div>
-    <div class="assist-breakdown-status"></div>
-    <div class="assist-breakdown-content" aria-live="polite">
+    <div class="assist-breakdown-status" role="status"></div>
+    <div class="assist-breakdown-content">
       <p class="assist-breakdown-placeholder">Select assignment text and click breakdown...</p>
     </div>
     <div class="assist-breakdown-actions">
@@ -499,7 +509,7 @@ function breakdown_injectStyles() {
       border: 1px solid #e0e0e0;
       border-radius: 12px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
-      z-index: 999998;
+      z-index: ${Z.MODAL};
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       font-size: 14px;
       display: flex;
@@ -605,6 +615,10 @@ function breakdown_injectStyles() {
       border-top-color: #FF6B6B;
       border-radius: 50%;
       animation: assist-breakdown-spin 0.8s linear infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .assist-breakdown-spinner { animation: none; }
     }
 
     @keyframes assist-breakdown-spin {
@@ -881,17 +895,15 @@ function breakdown_injectStyles() {
       margin-left: 8px;
     }
 
-    .assist-breakdown-fallback-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 8px;
-      background: #ff9800;
-      color: white;
-      font-size: 10px;
-      font-weight: 600;
-      border-radius: 10px;
-      margin-left: 8px;
+    .assist-breakdown-fallback-note {
+      margin: 0 0 8px 0;
+      padding: 8px 10px;
+      background: #fff3e0;
+      color: #8a4b00;
+      border-left: 3px solid #ff9800;
+      border-radius: 4px;
+      font-size: 13px;
+      line-height: 1.5;
     }
 
     /* Dark mode support */
@@ -1065,7 +1077,15 @@ async function breakdown_renderResult(result, isAI, _isCloud = false, _modelName
     ? renderAIBadge(_bkBadgeInfo.mode, _bkBadgeInfo.label)
     : renderAIBadge('fallback', 'Basic');
 
-  let html = `
+  let html = isAI
+    ? ''
+    : `
+    <p class="assist-breakdown-fallback-note">
+      These steps were pulled out of the assignment text on this device, without AI.
+    </p>
+  `;
+
+  html += `
     <div class="assist-breakdown-summary">
       <div class="assist-breakdown-summary-title">${escapeHtml(result.title)} ${badge}</div>
       <div>${escapeHtml(result.summary)}</div>
@@ -1090,11 +1110,12 @@ async function breakdown_renderResult(result, isAI, _isCloud = false, _modelName
                data-task-step="${task.step}"
                role="checkbox"
                aria-checked="${isChecked}"
+               aria-labelledby="assist-breakdown-task-label-${task.step}"
                tabindex="0">
             ${isChecked ? '✓' : ''}
           </div>
           <div class="assist-breakdown-task-content">
-            <div>
+            <div id="assist-breakdown-task-label-${task.step}">
               <span class="assist-breakdown-task-step">Step ${task.step}:</span>
               <span class="assist-breakdown-task-text">${escapeHtml(task.task)}</span>
             </div>
@@ -1132,6 +1153,12 @@ async function breakdown_renderResult(result, isAI, _isCloud = false, _modelName
     `;
   }
 
+  // Every tick re-renders this area, which destroys the checkbox the student is standing on.
+  // Note which step held the keyboard so it can be handed back to the new one (SC 2.4.3).
+  const focusedStep = contentArea.contains(document.activeElement)
+    ? document.activeElement.getAttribute('data-task-step')
+    : null;
+
   contentArea.innerHTML = sanitizeHTML(html);
 
   // Attach event handlers to checkboxes (onclick is stripped by sanitizeHTML)
@@ -1143,6 +1170,13 @@ async function breakdown_renderResult(result, isAI, _isCloud = false, _modelName
       });
     }
   });
+
+  if (focusedStep) {
+    const sameStep = Array.from(
+      contentArea.querySelectorAll('.assist-breakdown-task-checkbox')
+    ).find(checkbox => checkbox.getAttribute('data-task-step') === focusedStep);
+    sameStep?.focus();
+  }
 }
 
 /**
@@ -1174,6 +1208,14 @@ async function breakdown_show(selectionRect = null) {
 
   breakdown_checkedItems.clear();
 
+  // The highlight menu is gone by the time the panel opens and its buttons activate on
+  // mousedown, so there may be nothing for the trap to give the keyboard back to. The words
+  // the student selected are the fallback.
+  const selection = window.getSelection?.();
+  breakdown_returnFocus = selectionContainer(
+    selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+  );
+
   breakdown_panel = await breakdown_createPanel();
   document.body.appendChild(breakdown_panel);
 
@@ -1202,31 +1244,32 @@ async function breakdown_show(selectionRect = null) {
     breakdown_panel.style.right = 'auto';
   }
 
-  document.addEventListener('keydown', breakdown_handleKeydown);
-  breakdown_panel.focus();
+  breakdown_releaseFocus = trapFocus(breakdown_panel, {
+    onEscape: breakdown_hide,
+    initialFocus: breakdown_panel.querySelector('.assist-breakdown-close'),
+  });
 }
 
 /**
  * Hide the breakdown panel
  */
 function breakdown_hide() {
+  // Abandon anything in flight: its result must not paint into a panel the student has closed.
+  breakdown_requestId += 1;
+  breakdown_isLoading = false;
+
+  if (breakdown_releaseFocus) {
+    breakdown_releaseFocus();
+    breakdown_releaseFocus = null;
+  }
+
   if (breakdown_panel) {
     breakdown_panel.remove();
     breakdown_panel = null;
   }
 
-  document.removeEventListener('keydown', breakdown_handleKeydown);
-  breakdown_isLoading = false;
-}
-
-/**
- * Handle keyboard events
- * @param {KeyboardEvent} e - Keyboard event
- */
-function breakdown_handleKeydown(e) {
-  if (e.key === 'Escape') {
-    breakdown_hide();
-  }
+  returnFocusAfterDialog(breakdown_returnFocus);
+  breakdown_returnFocus = null;
 }
 
 /**
@@ -1240,6 +1283,7 @@ async function breakdown_analyze(text) {
 
   breakdown_currentText = text;
   breakdown_isLoading = true;
+  const requestId = ++breakdown_requestId;
 
   const contentArea = breakdown_panel?.querySelector('.assist-breakdown-content');
   const statusBar = breakdown_panel?.querySelector('.assist-breakdown-status');
@@ -1261,6 +1305,10 @@ async function breakdown_analyze(text) {
   const modeInfo = await getAIMode('assignmentBreakdown');
   const availability = await checkAIAvailable(modeInfo);
 
+  if (requestId !== breakdown_requestId) {
+    return;
+  }
+
   try {
     let result;
     let isAI = false;
@@ -1281,6 +1329,10 @@ async function breakdown_analyze(text) {
       }
     } else {
       const response = await breakdown_generate(text, modeInfo);
+
+      if (requestId !== breakdown_requestId) {
+        return;
+      }
       result = response.breakdown;
       isAI = true;
 
@@ -1301,7 +1353,8 @@ async function breakdown_analyze(text) {
 
     if (statusBar) {
       // Check if it's a CORS error and provide helpful guidance
-      const isCorsError = error.message.includes('CORS') || error.message.includes('403');
+      const reason = getFailureMessage(error);
+      const isCorsError = reason.includes('CORS') || reason.includes('403');
       if (isCorsError) {
         statusBar.innerHTML = `
           <div style="padding: 4px 8px;">
@@ -1324,16 +1377,18 @@ async function breakdown_analyze(text) {
           </div>
         `;
       } else {
-        statusBar.textContent = `⚠️ AI unavailable: ${error.message}`;
+        statusBar.textContent = `⚠️ ${reason}`;
       }
       statusBar.className = 'assist-breakdown-status visible error';
     }
   } finally {
-    breakdown_isLoading = false;
+    if (requestId === breakdown_requestId) {
+      breakdown_isLoading = false;
 
-    actionBtns?.forEach(btn => {
-      btn.disabled = false;
-    });
+      actionBtns?.forEach(btn => {
+        btn.disabled = false;
+      });
+    }
   }
 }
 
@@ -1559,7 +1614,10 @@ function breakdown_init() {
   chrome.storage.local.get(['assignmentBreakdownSettings'], result => {
     if (result.assignmentBreakdownSettings) {
       Object.assign(breakdown_settings, result.assignmentBreakdownSettings);
-      console.log('[AssignmentBreakdown] Settings loaded:', breakdown_settings);
+      console.log(
+        '[AssignmentBreakdown] Settings loaded:',
+        Object.keys(breakdown_settings).join(', ')
+      );
     }
   });
 
@@ -1567,7 +1625,10 @@ function breakdown_init() {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.assignmentBreakdownSettings) {
       Object.assign(breakdown_settings, changes.assignmentBreakdownSettings.newValue);
-      console.log('[AssignmentBreakdown] Settings updated:', breakdown_settings);
+      console.log(
+        '[AssignmentBreakdown] Settings updated:',
+        Object.keys(breakdown_settings).join(', ')
+      );
     }
   });
 

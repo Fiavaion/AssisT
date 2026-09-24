@@ -31,6 +31,7 @@ import { exportAnnotations } from './export-manager.js';
 import { getExistingTags } from './tag-manager.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { debugLog } from '../../utils/debug-log.js';
 
 /** @type {BaseStorageAdapter} Current storage adapter instance */
 let storageAdapter = null;
@@ -923,6 +924,38 @@ function clearAllFilters() {
 /**
  * Render filtered annotations in sidebar
  */
+/**
+ * What an empty list should say, and there are two quite different reasons for one.
+ *
+ * Opening the sidebar renders through the filter path even when the student has set no filter, so a
+ * student with no annotations at all used to be told to "try adjusting your filter selections" —
+ * advice about a control they had never touched, instead of the one sentence that tells them how to
+ * make their first note.
+ *
+ * @param {boolean} filtersHidThem - There ARE annotations; the current filter is what emptied the list.
+ * @returns {string} Markup for the empty state.
+ */
+function emptyStateHTML(filtersHidThem) {
+  if (filtersHidThem) {
+    return `
+      <div class="assist-sidebar-empty">
+        <div class="assist-sidebar-empty-icon">🔍</div>
+        <p class="assist-sidebar-empty-text">No annotations match filters</p>
+        <p class="assist-sidebar-empty-hint">Try adjusting your filter selections</p>
+      </div>
+    `;
+  }
+  return `
+      <div class="assist-sidebar-empty">
+        <div class="assist-sidebar-empty-icon">📝</div>
+        <p class="assist-sidebar-empty-text">No annotations on this page</p>
+        <p class="assist-sidebar-empty-hint">
+          Select text and click "Annotate" to add your first note
+        </p>
+      </div>
+    `;
+}
+
 function renderFilteredAnnotations() {
   const content = sidebarElement.querySelector('#sidebar-content');
   const countElement = sidebarElement.querySelector('#sidebar-count');
@@ -930,15 +963,8 @@ function renderFilteredAnnotations() {
   // Update count
   countElement.textContent = filteredAnnotations.length;
 
-  // Empty state
   if (filteredAnnotations.length === 0) {
-    content.innerHTML = sanitizeHTML(`
-      <div class="assist-sidebar-empty">
-        <div class="assist-sidebar-empty-icon">🔍</div>
-        <p class="assist-sidebar-empty-text">No annotations match filters</p>
-        <p class="assist-sidebar-empty-hint">Try adjusting your filter selections</p>
-      </div>
-    `);
+    content.innerHTML = sanitizeHTML(emptyStateHTML(currentAnnotations.length > 0));
     return;
   }
 
@@ -1024,7 +1050,7 @@ function performSearch(query) {
     // Render search results
     renderSearchResults(results);
 
-    console.log(`[AnnotationSidebar] Search found ${results.length} results for "${query}"`);
+    console.log(`[AnnotationSidebar] Search found ${results.length} results`);
   } catch (error) {
     console.error('[AnnotationSidebar] Error performing search:', error);
     resultsRegion.textContent = 'Error searching annotations';
@@ -1257,7 +1283,7 @@ async function scrollToAnnotationFromSearch(annotation) {
       if (window.showToast) {
         window.showToast(`⚠️ This annotation is on a different page. Navigate there to view it.`);
       }
-      console.log(
+      debugLog(
         `[AnnotationSidebar] Annotation ${annotation.id} is on different page: ${annotation.url}`
       );
       return;
@@ -1280,17 +1306,8 @@ function renderAnnotations() {
   // Update count
   countElement.textContent = currentAnnotations.length;
 
-  // Empty state
   if (currentAnnotations.length === 0) {
-    content.innerHTML = sanitizeHTML(`
-      <div class="assist-sidebar-empty">
-        <div class="assist-sidebar-empty-icon">📝</div>
-        <p class="assist-sidebar-empty-text">No annotations on this page</p>
-        <p class="assist-sidebar-empty-hint">
-          Select text and click "Annotate" to add your first note
-        </p>
-      </div>
-    `);
+    content.innerHTML = sanitizeHTML(emptyStateHTML(false));
     return;
   }
 

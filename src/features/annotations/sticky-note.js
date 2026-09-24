@@ -26,6 +26,7 @@ import { createTagInput, renderTagPills } from './tag-manager.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/event-handlers.js';
 import { registerShortcut } from '../../utils/keyboard-shortcuts.js';
+import { debugLog } from '../../utils/debug-log.js';
 
 /** @type {BaseStorageAdapter} Current storage adapter instance */
 let storageAdapter = null;
@@ -668,8 +669,8 @@ function startNoteDictation(noteId, button) {
       }
     }
 
-    console.log('[StickyNotes] STT interim:', interimTranscript);
-    console.log('[StickyNotes] STT final:', finalTranscript);
+    debugLog('[StickyNotes] STT interim:', interimTranscript);
+    debugLog('[StickyNotes] STT final:', finalTranscript);
   };
 
   currentRecognition.onend = () => {

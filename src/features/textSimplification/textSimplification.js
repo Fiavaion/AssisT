@@ -29,12 +29,20 @@ import {
   getAIMode,
   checkAIAvailable,
   getSuccessStatusMessage,
+  getFailureMessage,
   setAIStatusBar,
 } from '../shared/ai-feature-client.js';
 import { getProfileAddendum } from '../companion/profile-addendum.js';
 import { getReadingLevelAddendum } from '../companion/reading-level.js';
+import { debugLog } from '../../utils/debug-log.js';
+import { trapFocus } from '../../utils/focus-trap.js';
+import { returnFocusAfterDialog, selectionContainer } from '../../utils/dialog-return-focus.js';
+import { Z } from '../../utils/z-index.js';
 
 let simplification_panel = null;
+let simplification_releaseFocus = null;
+let simplification_returnFocus = null;
+let simplification_requestId = 0;
 let simplification_isLoading = false;
 let simplification_currentText = '';
 let simplification_currentResult = '';
@@ -192,8 +200,9 @@ IMPROVED VERSION:`,
     model: isCloud ? modelKey : 'local',
     textLength: text.length,
     maxTokens,
-    promptPreview: prompt.substring(0, 150) + '...',
+    promptLength: prompt.length,
   });
+  debugLog('[TextSimplification] Prompt:', prompt);
 
   // TEMPORARILY DISABLED: For local models with complex/long text, use two-stage processing
   // const isComplexText = !isCloud && text.length > 300 && detectComplexity(text) > 0.6;
@@ -248,7 +257,6 @@ IMPROVED VERSION:`,
         hasData: !!response?.data,
         dataType: typeof response?.data,
         error: response?.error,
-        fullResponse: response,
       });
     }
 
@@ -535,12 +543,14 @@ async function simplification_createPanel() {
   const panel = document.createElement('div');
   panel.id = 'assist-simplification-panel';
   panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', 'Text Simplification');
   panel.setAttribute('aria-modal', 'true');
+  panel.setAttribute('aria-labelledby', 'assist-simplify-title');
+  // Focusable so the dialog itself can hold the keyboard: `.focus()` on a plain div does nothing.
+  panel.setAttribute('tabindex', '-1');
 
   panel.innerHTML = sanitizeHTML(`
     <div class="assist-simplify-header">
-      <span class="assist-simplify-title">📝 Simplified Text</span>
+      <span class="assist-simplify-title" id="assist-simplify-title">📝 Simplified Text</span>
       <div class="assist-simplify-controls">
         <select class="assist-simplify-level" aria-label="Simplification level">
           <option value="basic">Basic (Very Simple)</option>
@@ -550,8 +560,8 @@ async function simplification_createPanel() {
         <button class="assist-simplify-close" aria-label="Close" title="Close (Esc)">×</button>
       </div>
     </div>
-    <div class="assist-simplify-status"></div>
-    <div class="assist-simplify-content" aria-live="polite">
+    <div class="assist-simplify-status" role="status"></div>
+    <div class="assist-simplify-content">
       <p class="assist-simplify-placeholder">Select text and click simplify...</p>
     </div>
     <div class="assist-simplify-actions">
@@ -618,7 +628,7 @@ function simplification_injectStyles() {
       border: 1px solid #e0e0e0;
       border-radius: 12px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
-      z-index: 999998;
+      z-index: ${Z.MODAL};
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       font-size: 14px;
       display: flex;
@@ -741,6 +751,10 @@ function simplification_injectStyles() {
       animation: assist-simplify-spin 0.8s linear infinite;
     }
 
+    @media (prefers-reduced-motion: reduce) {
+      .assist-simplify-spinner { animation: none; }
+    }
+
     @keyframes assist-simplify-spin {
       to { transform: rotate(360deg); }
     }
@@ -852,17 +866,15 @@ function simplification_injectStyles() {
       margin-left: 8px;
     }
 
-    .assist-simplify-fallback-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 8px;
-      background: #ff9800;
-      color: white;
-      font-size: 10px;
-      font-weight: 600;
-      border-radius: 10px;
-      margin-left: 8px;
+    .assist-simplify-fallback-note {
+      margin: 0 0 8px 0;
+      padding: 8px 10px;
+      background: #fff3e0;
+      color: #8a4b00;
+      border-left: 3px solid #ff9800;
+      border-radius: 4px;
+      font-size: 13px;
+      line-height: 1.5;
     }
 
     /* Inline definitions styling */
@@ -979,6 +991,14 @@ async function simplification_show(selectionRect = null) {
     simplification_panel.remove();
   }
 
+  // The highlight menu is gone by the time the panel opens and its buttons activate on
+  // mousedown, so there may be nothing for the trap to give the keyboard back to. The words
+  // the student selected are the fallback.
+  const selection = window.getSelection?.();
+  simplification_returnFocus = selectionContainer(
+    selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+  );
+
   simplification_panel = await simplification_createPanel();
   document.body.appendChild(simplification_panel);
 
@@ -1007,24 +1027,29 @@ async function simplification_show(selectionRect = null) {
     simplification_panel.style.right = 'auto';
   }
 
-  document.addEventListener('keydown', simplification_handleKeydown);
-  simplification_panel.focus();
+  simplification_releaseFocus = trapFocus(simplification_panel, {
+    onEscape: simplification_hide,
+    initialFocus: simplification_panel.querySelector('.assist-simplify-close'),
+  });
 }
 
 function simplification_hide() {
+  // Abandon anything in flight: its result must not paint into a panel the student has closed.
+  simplification_requestId += 1;
+  simplification_isLoading = false;
+
+  if (simplification_releaseFocus) {
+    simplification_releaseFocus();
+    simplification_releaseFocus = null;
+  }
+
   if (simplification_panel) {
     simplification_panel.remove();
     simplification_panel = null;
   }
 
-  document.removeEventListener('keydown', simplification_handleKeydown);
-  simplification_isLoading = false;
-}
-
-function simplification_handleKeydown(e) {
-  if (e.key === 'Escape') {
-    simplification_hide();
-  }
+  returnFocusAfterDialog(simplification_returnFocus);
+  simplification_returnFocus = null;
 }
 
 async function simplification_simplify(text, level = 'moderate') {
@@ -1034,6 +1059,7 @@ async function simplification_simplify(text, level = 'moderate') {
 
   simplification_currentText = text;
   simplification_isLoading = true;
+  const requestId = ++simplification_requestId;
 
   const contentArea = simplification_panel?.querySelector('.assist-simplify-content');
   const statusBar = simplification_panel?.querySelector('.assist-simplify-status');
@@ -1062,6 +1088,10 @@ async function simplification_simplify(text, level = 'moderate') {
 
     const availability = await checkAIAvailable(modeInfo);
 
+    if (requestId !== simplification_requestId) {
+      return;
+    }
+
     if (!availability.available) {
       simplification_isLoading = false;
       actionBtns?.forEach(btn => {
@@ -1088,6 +1118,10 @@ async function simplification_simplify(text, level = 'moderate') {
     }
 
     const result = await simplification_generate(text, level, modeInfo.modelKey);
+
+    if (requestId !== simplification_requestId) {
+      return;
+    }
     simplified = result.simplified;
     isAI = true;
 
@@ -1111,24 +1145,29 @@ async function simplification_simplify(text, level = 'moderate') {
   } catch (error) {
     console.error('[TextSimplification] Error:', error);
 
+    const reason = getFailureMessage(error);
     const fallbackResult = simplification_fallback(text, level);
     simplification_currentResult = fallbackResult;
 
     if (contentArea) {
       contentArea.innerHTML = sanitizeHTML(`
+        <p class="assist-simplify-fallback-note">
+          This wording was simplified on this device with word swaps, without AI.
+        </p>
         <p class="assist-simplify-text">${escapeHtml(fallbackResult)}</p>
-        <span class="assist-simplify-fallback-badge">Basic</span>
       `);
     }
     if (statusBar) {
-      statusBar.textContent = `⚠️ AI unavailable: ${error.message}`;
+      statusBar.textContent = `⚠️ ${reason}`;
       statusBar.className = 'assist-simplify-status visible error';
     }
   } finally {
-    simplification_isLoading = false;
-    actionBtns?.forEach(btn => {
-      btn.disabled = false;
-    });
+    if (requestId === simplification_requestId) {
+      simplification_isLoading = false;
+      actionBtns?.forEach(btn => {
+        btn.disabled = false;
+      });
+    }
   }
 }
 
@@ -1270,14 +1309,20 @@ function simplification_init() {
   chrome.storage.local.get(['textSimplificationSettings'], result => {
     if (result.textSimplificationSettings) {
       Object.assign(simplification_settings, result.textSimplificationSettings);
-      console.log('[TextSimplification] Settings loaded:', simplification_settings);
+      console.log(
+        '[TextSimplification] Settings loaded:',
+        Object.keys(simplification_settings).join(', ')
+      );
     }
   });
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.textSimplificationSettings) {
       Object.assign(simplification_settings, changes.textSimplificationSettings.newValue);
-      console.log('[TextSimplification] Settings updated:', simplification_settings);
+      console.log(
+        '[TextSimplification] Settings updated:',
+        Object.keys(simplification_settings).join(', ')
+      );
     }
   });
 

@@ -29,10 +29,18 @@ import {
   checkAIAvailable,
   generateWithAI,
   getSuccessStatusMessage,
+  getFailureMessage,
   setAIStatusBar,
 } from '../shared/ai-feature-client.js';
+import { debugLog } from '../../utils/debug-log.js';
+import { trapFocus } from '../../utils/focus-trap.js';
+import { returnFocusAfterDialog, selectionContainer } from '../../utils/dialog-return-focus.js';
+import { Z } from '../../utils/z-index.js';
 
 let citation_panel = null;
+let citation_releaseFocus = null;
+let citation_returnFocus = null;
+let citation_requestId = 0;
 let citation_isLoading = false;
 let citation_currentText = '';
 let citation_currentAnalysis = null;
@@ -82,7 +90,8 @@ Output ONLY the JSON object, starting with { and ending with }.`;
     });
 
     if (aiResult && aiResult.text) {
-      console.log('[CitationAnalyzer] Raw LLM response:', aiResult.text);
+      console.log('[CitationAnalyzer] LLM response received,', aiResult.text.length, 'characters');
+      debugLog('[CitationAnalyzer] Raw LLM response:', aiResult.text);
 
       // Parse JSON response
       try {
@@ -150,7 +159,7 @@ Output ONLY the JSON object, starting with { and ending with }.`;
         }
       } catch (parseError) {
         console.warn('[CitationAnalyzer] JSON parse error:', parseError.message);
-        console.log('[CitationAnalyzer] Failed to parse:', aiResult.text);
+        debugLog('[CitationAnalyzer] Failed to parse:', aiResult.text);
       }
 
       // If JSON parsing failed, use the heuristic fallback with the original text
@@ -583,12 +592,13 @@ async function citation_createPanel() {
   const panel = document.createElement('div');
   panel.id = 'assist-citation-panel';
   panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', 'Citation Analysis');
+  panel.setAttribute('aria-modal', 'true');
+  panel.setAttribute('aria-labelledby', 'assist-citation-title');
   panel.setAttribute('tabindex', '-1');
 
   panel.innerHTML = sanitizeHTML(`
     <div class="assist-citation-header">
-      <div class="assist-citation-title">
+      <div class="assist-citation-title" id="assist-citation-title">
         <span class="assist-citation-icon">🔍</span>
         <span>Citation Analyzer</span>
       </div>
@@ -596,7 +606,7 @@ async function citation_createPanel() {
         <button class="assist-citation-close" aria-label="Close" title="Close (Esc)">×</button>
       </div>
     </div>
-    <div class="assist-citation-status"></div>
+    <div class="assist-citation-status" role="status"></div>
     <div class="assist-citation-content">
       <div class="assist-citation-placeholder">
         Select text or paste a URL to analyze...
@@ -672,7 +682,7 @@ function citation_injectStyles() {
       color: #333;
       border-radius: 12px;
       box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
-      z-index: 2147483647;
+      z-index: ${Z.MODAL};
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       font-size: 14px;
       display: flex;
@@ -787,6 +797,10 @@ function citation_injectStyles() {
       border-top-color: #2e7d32;
       border-radius: 50%;
       animation: assist-citation-spin 0.8s linear infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .assist-citation-spinner { animation: none; }
     }
 
     @keyframes assist-citation-spin {
@@ -998,17 +1012,15 @@ function citation_injectStyles() {
       margin-left: 8px;
     }
 
-    .assist-citation-fallback-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 8px;
-      background: #ff9800;
-      color: white;
-      font-size: 10px;
-      font-weight: 600;
-      border-radius: 10px;
-      margin-left: 8px;
+    .assist-citation-fallback-note {
+      margin: 0 0 8px 0;
+      padding: 8px 10px;
+      background: #fff3e0;
+      color: #8a4b00;
+      border-left: 3px solid #ff9800;
+      border-radius: 4px;
+      font-size: 13px;
+      line-height: 1.5;
     }
 
     /* Actions */
@@ -1201,7 +1213,17 @@ async function citation_renderResults(analysis, isAI, _isCloud = false, _modelNa
     ? renderAIBadge(_citBadgeInfo.mode, _citBadgeInfo.label)
     : renderAIBadge('fallback', 'Basic');
 
+  const fallbackNote = isAI
+    ? ''
+    : `
+      <p class="assist-citation-fallback-note">
+        This reading of the source was worked out on this device from the text itself,
+        without AI.
+      </p>
+    `;
+
   contentArea.innerHTML = sanitizeHTML(`
+    ${fallbackNote}
     <div class="assist-citation-score">
       <div class="assist-citation-score-circle ${scoreClass}">
         ${analysis.credibilityScore || '?'}
@@ -1295,6 +1317,14 @@ async function citation_show(selectionRect = null) {
     citation_panel.remove();
   }
 
+  // The highlight menu is gone by the time the panel opens and its buttons activate on
+  // mousedown, so there may be nothing for the trap to give the keyboard back to. The words
+  // the student selected are the fallback.
+  const selection = window.getSelection?.();
+  citation_returnFocus = selectionContainer(
+    selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+  );
+
   citation_panel = await citation_createPanel();
   document.body.appendChild(citation_panel);
 
@@ -1325,31 +1355,32 @@ async function citation_show(selectionRect = null) {
     citation_panel.style.right = 'auto';
   }
 
-  document.addEventListener('keydown', citation_handleKeydown);
-  citation_panel.focus();
+  citation_releaseFocus = trapFocus(citation_panel, {
+    onEscape: citation_hide,
+    initialFocus: citation_panel.querySelector('.assist-citation-close'),
+  });
 }
 
 /**
  * Hide the citation analysis panel
  */
 function citation_hide() {
+  // Abandon anything in flight: its result must not paint into a panel the student has closed.
+  citation_requestId += 1;
+  citation_isLoading = false;
+
+  if (citation_releaseFocus) {
+    citation_releaseFocus();
+    citation_releaseFocus = null;
+  }
+
   if (citation_panel) {
     citation_panel.remove();
     citation_panel = null;
   }
 
-  document.removeEventListener('keydown', citation_handleKeydown);
-  citation_isLoading = false;
-}
-
-/**
- * Handle keyboard events
- * @param {KeyboardEvent} e - Keyboard event
- */
-function citation_handleKeydown(e) {
-  if (e.key === 'Escape') {
-    citation_hide();
-  }
+  returnFocusAfterDialog(citation_returnFocus);
+  citation_returnFocus = null;
 }
 
 /**
@@ -1364,6 +1395,7 @@ async function citation_runAnalysis(text, context = {}) {
 
   citation_currentText = text;
   citation_isLoading = true;
+  const requestId = ++citation_requestId;
 
   const contentArea = citation_panel?.querySelector('.assist-citation-content');
   const statusBar = citation_panel?.querySelector('.assist-citation-status');
@@ -1385,6 +1417,10 @@ async function citation_runAnalysis(text, context = {}) {
   // Get AI mode and check availability
   const modeInfo = await getAIMode('citationAnalyzer');
   const availability = await checkAIAvailable(modeInfo);
+
+  if (requestId !== citation_requestId) {
+    return;
+  }
 
   try {
     let analysis;
@@ -1417,6 +1453,9 @@ async function citation_runAnalysis(text, context = {}) {
         citation_analyze(text, context, modeInfo),
         timeoutPromise,
       ]);
+      if (requestId !== citation_requestId) {
+        return;
+      }
       analysis = response.analysis;
       isAI = !analysis.isFallback;
 
@@ -1445,22 +1484,25 @@ async function citation_runAnalysis(text, context = {}) {
     citation_currentAnalysis = fallbackAnalysis;
     citation_renderResults(fallbackAnalysis, false);
 
-    // User-friendly status message — hide raw error details from the user
-    const isTimeout = error.message === 'timeout';
-    const friendlyMsg = isTimeout
-      ? '⚠️ Analysis timed out — showing basic result. Try again or switch AI mode.'
-      : '⚠️ Unable to analyze citation — showing basic result. Please try again.';
+    // The reason the request failed is the student's only route to fixing it, so it is shown
+    // rather than replaced with a generic apology.
+    const reason =
+      error?.message === 'timeout'
+        ? 'The AI request timed out. Try again, or switch AI mode in settings.'
+        : getFailureMessage(error);
 
     if (statusBar) {
-      statusBar.textContent = friendlyMsg;
+      statusBar.textContent = `⚠️ ${reason}`;
       statusBar.className = 'assist-citation-status visible error';
     }
   } finally {
-    citation_isLoading = false;
+    if (requestId === citation_requestId) {
+      citation_isLoading = false;
 
-    actionBtns?.forEach(btn => {
-      btn.disabled = false;
-    });
+      actionBtns?.forEach(btn => {
+        btn.disabled = false;
+      });
+    }
   }
 }
 
@@ -1672,7 +1714,7 @@ function citation_init() {
   chrome.storage.local.get(['citationAnalyzerSettings'], result => {
     if (result.citationAnalyzerSettings) {
       Object.assign(citation_settings, result.citationAnalyzerSettings);
-      console.log('[CitationAnalyzer] Settings loaded:', citation_settings);
+      console.log('[CitationAnalyzer] Settings loaded:', Object.keys(citation_settings).join(', '));
     }
   });
 
@@ -1680,7 +1722,10 @@ function citation_init() {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.citationAnalyzerSettings) {
       Object.assign(citation_settings, changes.citationAnalyzerSettings.newValue);
-      console.log('[CitationAnalyzer] Settings updated:', citation_settings);
+      console.log(
+        '[CitationAnalyzer] Settings updated:',
+        Object.keys(citation_settings).join(', ')
+      );
     }
   });
 

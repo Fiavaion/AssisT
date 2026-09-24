@@ -580,3 +580,26 @@ export function setAIStatusBar(statusBar, availability, baseClass) {
     statusBar.removeAttribute('data-assist-clickable');
   }
 }
+
+/**
+ * The sentence to show the student when an AI request fails.
+ *
+ * The service worker rejects with a plain, actionable sentence — which model to install and
+ * where — and that sentence is the whole reason for showing a failure instead of quietly
+ * dropping to an on-device answer. Anything that is not a plain sentence (a DOMException, a
+ * stack, an empty or missing message) is replaced with wording the student can act on.
+ *
+ * Lives here because all eight AI feature panels need exactly this, and all eight had a
+ * byte-identical private copy of it.
+ *
+ * @param {unknown} error - Whatever the request threw.
+ * @returns {string} One sentence, safe to show.
+ */
+export function getFailureMessage(error) {
+  const message =
+    error && typeof error.message === 'string' && !(error instanceof DOMException)
+      ? error.message.split(/\r?\n/)[0].trim()
+      : '';
+
+  return message || 'The AI request did not finish. Check your AI settings and try again.';
+}

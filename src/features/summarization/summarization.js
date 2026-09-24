@@ -28,12 +28,19 @@ import {
   checkAIAvailable,
   generateWithAI,
   getSuccessStatusMessage,
+  getFailureMessage,
   setAIStatusBar,
 } from '../shared/ai-feature-client.js';
 import { getProfileAddendum } from '../companion/profile-addendum.js';
+import { trapFocus } from '../../utils/focus-trap.js';
+import { returnFocusAfterDialog, selectionContainer } from '../../utils/dialog-return-focus.js';
+import { Z } from '../../utils/z-index.js';
 import { getReadingLevelAddendum } from '../companion/reading-level.js';
 
 let summarization_panel = null;
+let summarization_releaseFocus = null;
+let summarization_returnFocus = null;
+let summarization_requestId = 0;
 let summarization_isLoading = false;
 let summarization_currentText = '';
 let summarization_currentSummary = '';
@@ -197,12 +204,15 @@ function summarization_createPanel() {
   const panel = document.createElement('div');
   panel.id = 'assist-summarization-panel';
   panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', 'Text Summary');
   panel.setAttribute('aria-modal', 'true');
+  panel.setAttribute('aria-labelledby', 'assist-summary-title');
+  // Focusable so the dialog itself can hold the keyboard: `.focus()` on a plain div does
+  // nothing, which is how this panel shipped with Escape unreachable.
+  panel.setAttribute('tabindex', '-1');
 
   panel.innerHTML = sanitizeHTML(`
     <div class="assist-summary-header">
-      <span class="assist-summary-title">Summary</span>
+      <span class="assist-summary-title" id="assist-summary-title">Summary</span>
       <div class="assist-summary-controls">
         <select class="assist-summary-level" aria-label="Summary detail level">
           <option value="brief">Brief</option>
@@ -212,8 +222,8 @@ function summarization_createPanel() {
         <button class="assist-summary-close" aria-label="Close summary" title="Close (Esc)">×</button>
       </div>
     </div>
-    <div class="assist-summary-status"></div>
-    <div class="assist-summary-content" aria-live="polite">
+    <div class="assist-summary-status" role="status"></div>
+    <div class="assist-summary-content">
       <p class="assist-summary-placeholder">Select text and click summarize...</p>
     </div>
     <div class="assist-summary-actions">
@@ -281,7 +291,7 @@ function summarization_injectStyles() {
       border: 1px solid #e0e0e0;
       border-radius: 12px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
-      z-index: 999998;
+      z-index: ${Z.MODAL};
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       font-size: 14px;
       display: flex;
@@ -408,6 +418,10 @@ function summarization_injectStyles() {
       to { transform: rotate(360deg); }
     }
 
+    @media (prefers-reduced-motion: reduce) {
+      .assist-summary-spinner { animation: none; }
+    }
+
     .assist-summary-text {
       margin: 0;
       white-space: pre-wrap;
@@ -465,17 +479,15 @@ function summarization_injectStyles() {
       margin-left: 8px;
     }
 
-    .assist-summary-fallback-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 8px;
-      background: #ff9800;
-      color: white;
-      font-size: 10px;
-      font-weight: 600;
-      border-radius: 10px;
-      margin-left: 8px;
+    .assist-summary-fallback-note {
+      margin: 0 0 8px 0;
+      padding: 8px 10px;
+      background: #fff3e0;
+      color: #8a4b00;
+      border-left: 3px solid #ff9800;
+      border-radius: 4px;
+      font-size: 13px;
+      line-height: 1.5;
     }
 
     .assist-summary-cloud-badge {
@@ -636,6 +648,14 @@ function summarization_show(selectionRect = null) {
     summarization_panel.remove();
   }
 
+  // The highlight menu is gone by the time the panel opens and its buttons activate on
+  // mousedown, so there may be nothing for the trap to give the keyboard back to. The words
+  // the student selected are the fallback.
+  const selection = window.getSelection?.();
+  summarization_returnFocus = selectionContainer(
+    selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+  );
+
   summarization_panel = summarization_createPanel();
   document.body.appendChild(summarization_panel);
 
@@ -666,24 +686,29 @@ function summarization_show(selectionRect = null) {
     summarization_panel.style.right = 'auto';
   }
 
-  document.addEventListener('keydown', summarization_handleKeydown);
-  summarization_panel.focus();
+  summarization_releaseFocus = trapFocus(summarization_panel, {
+    onEscape: summarization_hide,
+    initialFocus: summarization_panel.querySelector('.assist-summary-close'),
+  });
 }
 
 function summarization_hide() {
+  // Abandon anything in flight: its result must not paint into a panel the student has closed.
+  summarization_requestId += 1;
+  summarization_isLoading = false;
+
+  if (summarization_releaseFocus) {
+    summarization_releaseFocus();
+    summarization_releaseFocus = null;
+  }
+
   if (summarization_panel) {
     summarization_panel.remove();
     summarization_panel = null;
   }
 
-  document.removeEventListener('keydown', summarization_handleKeydown);
-  summarization_isLoading = false;
-}
-
-function summarization_handleKeydown(e) {
-  if (e.key === 'Escape') {
-    summarization_hide();
-  }
+  returnFocusAfterDialog(summarization_returnFocus);
+  summarization_returnFocus = null;
 }
 
 async function summarization_summarize(text, level = 'brief') {
@@ -693,6 +718,7 @@ async function summarization_summarize(text, level = 'brief') {
 
   summarization_currentText = text;
   summarization_isLoading = true;
+  const requestId = ++summarization_requestId;
 
   const contentArea = summarization_panel?.querySelector('.assist-summary-content');
   const statusBar = summarization_panel?.querySelector('.assist-summary-status');
@@ -718,6 +744,10 @@ async function summarization_summarize(text, level = 'brief') {
     let isAI = false;
 
     const availability = await checkAIAvailable(modeInfo);
+
+    if (requestId !== summarization_requestId) {
+      return;
+    }
 
     if (!availability.available) {
       summarization_isLoading = false;
@@ -766,6 +796,9 @@ async function summarization_summarize(text, level = 'brief') {
       temperature: 0.5,
       feature: 'summarization',
     });
+    if (requestId !== summarization_requestId) {
+      return;
+    }
     summary = result.text;
     isAI = true;
 
@@ -786,24 +819,29 @@ async function summarization_summarize(text, level = 'brief') {
   } catch (error) {
     console.error('[Summarization] Error:', error);
 
+    const reason = getFailureMessage(error);
     const fallbackSummary = summarization_fallback(text, level);
     summarization_currentSummary = fallbackSummary;
 
     if (contentArea) {
       contentArea.innerHTML = sanitizeHTML(`
+        <p class="assist-summary-fallback-note">
+          This summary was picked out of the text on this device, without AI.
+        </p>
         <p class="assist-summary-text">${escapeHtml(fallbackSummary)}</p>
-        <span class="assist-summary-fallback-badge">Basic</span>
       `);
     }
     if (statusBar) {
-      statusBar.textContent = `⚠️ AI unavailable: ${error.message}`;
+      statusBar.textContent = `⚠️ ${reason}`;
       statusBar.className = 'assist-summary-status visible error';
     }
   } finally {
-    summarization_isLoading = false;
-    actionBtns?.forEach(btn => {
-      btn.disabled = false;
-    });
+    if (requestId === summarization_requestId) {
+      summarization_isLoading = false;
+      actionBtns?.forEach(btn => {
+        btn.disabled = false;
+      });
+    }
   }
 }
 
@@ -944,14 +982,20 @@ function summarization_init() {
   chrome.storage.local.get(['summarizationSettings'], result => {
     if (result.summarizationSettings) {
       Object.assign(summarization_settings, result.summarizationSettings);
-      console.log('[Summarization] Settings loaded:', summarization_settings);
+      console.log(
+        '[Summarization] Settings loaded:',
+        Object.keys(summarization_settings).join(', ')
+      );
     }
   });
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.summarizationSettings) {
       Object.assign(summarization_settings, changes.summarizationSettings.newValue);
-      console.log('[Summarization] Settings updated:', summarization_settings);
+      console.log(
+        '[Summarization] Settings updated:',
+        Object.keys(summarization_settings).join(', ')
+      );
     }
   });
 

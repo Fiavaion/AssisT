@@ -37,6 +37,13 @@ function getFocusable(container) {
 }
 
 /**
+ * Every trap currently held, oldest first. The keydown listener is document-wide, so without
+ * this a dialog opened over another dialog would have both traps answer the same Escape.
+ * @type {object[]}
+ */
+const activeTraps = [];
+
+/**
  * Trap Tab focus inside `container` and (optionally) call `onEscape` on the Escape key.
  * Moves initial focus into the dialog and restores focus on release.
  *
@@ -47,9 +54,15 @@ function getFocusable(container) {
 export function trapFocus(container, options = {}) {
   const { onEscape, initialFocus } = options;
   const previouslyFocused = document.activeElement;
+  const token = {};
   let released = false;
 
   function onKeydown(e) {
+    // The listener is document-wide, so a dialog torn out of the DOM without its release()
+    // being called must not go on swallowing the page's keys.
+    if (!container.isConnected || activeTraps[activeTraps.length - 1] !== token) {
+      return;
+    }
     if (e.key === 'Escape') {
       if (typeof onEscape === 'function') {
         e.preventDefault();
@@ -69,7 +82,16 @@ export function trapFocus(container, options = {}) {
     const last = focusable[focusable.length - 1];
     const active = document.activeElement;
 
-    if (e.shiftKey && (active === first || !container.contains(active))) {
+    // Focus outside the dialog is the case this trap kept missing: a re-render removes the
+    // focused control, focus falls to <body>, and <body> is neither end of the list. Pull it
+    // back in rather than letting the next Tab walk onto the page behind the dialog.
+    if (!container.contains(active)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+      return;
+    }
+
+    if (e.shiftKey && active === first) {
       e.preventDefault();
       last.focus();
     } else if (!e.shiftKey && active === last) {
@@ -78,7 +100,10 @@ export function trapFocus(container, options = {}) {
     }
   }
 
-  container.addEventListener('keydown', onKeydown);
+  // On the document, not the container: keydown from <body> or from a control on the page
+  // behind the dialog never reaches a container listener, which is how Tab escaped.
+  document.addEventListener('keydown', onKeydown);
+  activeTraps.push(token);
 
   // Move focus into the dialog (after the current paint so the node is laid out).
   const target = initialFocus || getFocusable(container)[0] || container;
@@ -96,7 +121,11 @@ export function trapFocus(container, options = {}) {
     // Cancel the pending initial-focus if the dialog closed before it fired,
     // so focus isn't yanked into a now-detached node.
     clearTimeout(focusTimer);
-    container.removeEventListener('keydown', onKeydown);
+    document.removeEventListener('keydown', onKeydown);
+    const held = activeTraps.indexOf(token);
+    if (held !== -1) {
+      activeTraps.splice(held, 1);
+    }
     if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
       try {
         previouslyFocused.focus();

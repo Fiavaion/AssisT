@@ -13,6 +13,7 @@
  * @module features/multiDocCompare
  */
 
+import { showToast } from '../../core/ui/toast.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { injectAIBadgeStyles } from '../../utils/ai-badge.js';
@@ -21,11 +22,19 @@ import {
   checkAIAvailable,
   generateWithAI,
   getSuccessStatusMessage,
+  getFailureMessage,
   setAIStatusBar,
 } from '../shared/ai-feature-client.js';
 import { getProfileAddendum } from '../companion/profile-addendum.js';
+import { debugLog } from '../../utils/debug-log.js';
+import { trapFocus } from '../../utils/focus-trap.js';
+import { returnFocusAfterDialog, selectionContainer } from '../../utils/dialog-return-focus.js';
+import { Z } from '../../utils/z-index.js';
 
 let mdc_panel = null;
+let mdc_releaseFocus = null;
+let mdc_returnFocus = null;
+let mdc_requestId = 0;
 let mdc_documents = [];
 let mdc_dragCleanup = null; // Cleanup fn for drag listeners when panel is closed
 let mdc_isLoading = false; // eslint-disable-line no-unused-vars
@@ -51,7 +60,7 @@ const MDC_PANEL_CSS = `
     border-radius: 12px;
     box-shadow: 0 20px 60px rgba(0,0,0,0.25);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    z-index: 999998;
+    z-index: ${Z.MODAL};
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -293,6 +302,10 @@ const MDC_PANEL_CSS = `
     margin: 0 auto 16px;
   }
 
+  @media (prefers-reduced-motion: reduce) {
+    .mdc-spinner { animation: none; }
+  }
+
   @keyframes mdc-spin {
     to { transform: rotate(360deg); }
   }
@@ -304,6 +317,17 @@ const MDC_PANEL_CSS = `
     font-size: 13px;
     color: #f57f17;
     margin-top: 16px;
+  }
+
+  .mdc-fallback-note {
+    margin: 0 0 12px 0;
+    padding: 8px 10px;
+    background: #fff3e0;
+    color: #8a4b00;
+    border-left: 3px solid #ff9800;
+    border-radius: 4px;
+    font-size: 13px;
+    line-height: 1.5;
   }
 
   .mdc-status {
@@ -386,6 +410,24 @@ function mdc_injectStyles() {
 }
 
 /**
+ * Tell the student something in the panel's own status region.
+ *
+ * A native alert() freezes the tab and takes the keyboard outside the dialog's focus trap, so
+ * the panel says it where the panel already says everything else (SC 2.1.2).
+ *
+ * @param {string} message - One plain sentence.
+ */
+function mdc_showMessage(message) {
+  const statusBar = mdc_panel?.querySelector('#mdc-status');
+  if (statusBar) {
+    statusBar.className = 'mdc-status visible error';
+    statusBar.textContent = message;
+  } else {
+    showToast(message);
+  }
+}
+
+/**
  * Add a document/text selection for comparison
  * @param {string} text - Text content
  * @param {string} title - Optional title/source
@@ -411,7 +453,7 @@ function mdc_addDocument(text, title = null) {
   };
 
   mdc_documents.push(doc);
-  console.log(`[MultiDocCompare] Added document: ${doc.title} (${doc.wordCount} words)`);
+  console.log(`[MultiDocCompare] Added document ${doc.id} (${doc.wordCount} words)`);
 
   // Update panel if visible
   if (mdc_panel) {
@@ -476,12 +518,13 @@ async function mdc_compareDocuments() {
     }
     const fallback = mdc_heuristicCompare();
     mdc_comparisonResult = fallback;
-    mdc_displayResults(fallback);
+    mdc_displayResults(fallback, true);
     return fallback;
   }
 
   mdc_isLoading = true;
   mdc_updateLoadingState(true);
+  const requestId = ++mdc_requestId;
 
   // Prepare documents for comparison
   const docSummaries = mdc_documents
@@ -530,7 +573,14 @@ Rules:
       }
     );
 
-    console.log(`[MultiDocCompare] AI response (${modeInfo.displayLabel}):`, aiResult?.text);
+    console.log(
+      `[MultiDocCompare] AI response (${modeInfo.displayLabel}): ${aiResult?.text?.length ?? 0} characters`
+    );
+    debugLog('[MultiDocCompare] AI response:', aiResult?.text);
+
+    if (requestId !== mdc_requestId) {
+      return null;
+    }
 
     if (aiResult?.json) {
       const parsed = aiResult.json;
@@ -548,17 +598,29 @@ Rules:
     console.log('[MultiDocCompare] Using heuristic comparison');
     const fallback = mdc_heuristicCompare();
     mdc_comparisonResult = fallback;
-    mdc_displayResults(fallback);
+    mdc_displayResults(fallback, true);
     return fallback;
   } catch (error) {
     console.error('[MultiDocCompare] Comparison failed:', error);
+    if (requestId !== mdc_requestId) {
+      return null;
+    }
+
+    const statusBar = mdc_panel?.querySelector('#mdc-status');
+    if (statusBar) {
+      statusBar.className = 'mdc-status visible error';
+      statusBar.textContent = `⚠️ ${getFailureMessage(error)}`;
+    }
+
     const fallback = mdc_heuristicCompare();
     mdc_comparisonResult = fallback;
-    mdc_displayResults(fallback);
+    mdc_displayResults(fallback, true);
     return fallback;
   } finally {
-    mdc_isLoading = false;
-    mdc_updateLoadingState(false);
+    if (requestId === mdc_requestId) {
+      mdc_isLoading = false;
+      mdc_updateLoadingState(false);
+    }
   }
 }
 
@@ -639,17 +701,18 @@ function mdc_createPanel() {
   const panel = document.createElement('div');
   panel.id = 'assist-mdc-panel';
   panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', 'Multi-Document Comparison');
+  panel.setAttribute('aria-modal', 'true');
+  panel.setAttribute('aria-labelledby', 'mdc-title');
   panel.tabIndex = -1;
 
   // CSS is now injected into document.head via mdc_injectStyles()
 
   panel.innerHTML = `
     <div class="mdc-header">
-      <h3>📊 Compare Documents</h3>
+      <h3 id="mdc-title">📊 Compare Documents</h3>
       <button class="mdc-close" aria-label="Close">&times;</button>
     </div>
-    <div class="mdc-status" id="mdc-status"></div>
+    <div class="mdc-status" id="mdc-status" role="status"></div>
     <div class="mdc-content">
       <div class="mdc-doc-list" id="mdc-doc-list">
         <div class="mdc-empty" id="mdc-empty">
@@ -670,6 +733,10 @@ function mdc_createPanel() {
       </div>
 
       <div class="mdc-results" id="mdc-results">
+        <p class="mdc-fallback-note" id="mdc-fallback-note" hidden>
+          This comparison was worked out on this device by matching words between the sources,
+          without AI.
+        </p>
         <div class="mdc-result-section" id="mdc-themes-section">
           <h4>🎯 Common Themes <span class="mdc-agreement" id="mdc-agreement"></span></h4>
           <div class="mdc-result-list" id="mdc-themes"></div>
@@ -785,14 +852,21 @@ function mdc_extractText(item) {
 /**
  * Display comparison results
  * @param {Object} result - Comparison result
+ * @param {boolean} [withoutAI] - True when this comparison was worked out on this device, which
+ *   the student is told in words rather than left to infer from a badge.
  */
-function mdc_displayResults(result) {
+function mdc_displayResults(result, withoutAI = false) {
   const resultsEl = document.getElementById('mdc-results');
   if (!resultsEl) {
     return;
   }
 
   resultsEl.classList.add('visible');
+
+  const fallbackNote = document.getElementById('mdc-fallback-note');
+  if (fallbackNote) {
+    fallbackNote.hidden = !withoutAI;
+  }
   document.getElementById('mdc-tip').style.display = 'none';
 
   // Wire Read All button (idempotent — only attach once via data flag)
@@ -1070,6 +1144,14 @@ function mdc_show(initialText = null) {
     mdc_panel = null;
   }
 
+  // The highlight menu is gone by the time the panel opens and its buttons activate on
+  // mousedown, so there may be nothing for the trap to give the keyboard back to. The words
+  // the student selected are the fallback.
+  const selection = window.getSelection?.();
+  mdc_returnFocus = selectionContainer(
+    selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+  );
+
   // Inject CSS to document.head before creating panel
   mdc_injectStyles();
 
@@ -1096,7 +1178,7 @@ function mdc_show(initialText = null) {
       if (selection) {
         mdc_addDocument(selection);
       } else {
-        alert('Please select some text first');
+        mdc_showMessage('Select some text on the page first, then add it.');
       }
     });
   }
@@ -1174,16 +1256,24 @@ function mdc_show(initialText = null) {
     };
   }
 
-  // Escape to close
-  document.addEventListener('keydown', mdc_handleKeydown);
-
-  mdc_panel.focus();
+  mdc_releaseFocus = trapFocus(mdc_panel, {
+    onEscape: mdc_hide,
+    initialFocus: mdc_panel.querySelector('.mdc-close'),
+  });
 }
 
 /**
  * Hide the panel
  */
 function mdc_hide() {
+  // Abandon a comparison in flight: its results would paint into elements that have gone.
+  mdc_requestId += 1;
+  mdc_isLoading = false;
+
+  if (mdc_releaseFocus) {
+    mdc_releaseFocus();
+    mdc_releaseFocus = null;
+  }
   if (mdc_dragCleanup) {
     mdc_dragCleanup();
   }
@@ -1196,17 +1286,9 @@ function mdc_hide() {
     window.speechSynthesis.cancel();
     mdc_utterance = null;
   }
-  document.removeEventListener('keydown', mdc_handleKeydown);
-}
 
-/**
- * Handle keyboard events
- * @param {KeyboardEvent} e
- */
-function mdc_handleKeydown(e) {
-  if (e.key === 'Escape' && mdc_panel) {
-    mdc_hide();
-  }
+  returnFocusAfterDialog(mdc_returnFocus);
+  mdc_returnFocus = null;
 }
 
 /**

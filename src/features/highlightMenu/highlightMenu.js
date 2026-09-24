@@ -21,6 +21,8 @@
 
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { captureFromSelection } from '../mindMap/capture.js';
+import { createCardFromSelection } from '../flashcards/flashcards-ui.js';
+import { COMPANION_STORAGE_KEY } from '../companion/companion-settings.js';
 import { selectionContainer } from '../../utils/dialog-return-focus.js';
 import { showToast } from '../../core/ui/toast.js';
 
@@ -50,7 +52,9 @@ const highlightMenu_settings = {
   showSocraticTutor: true, // AI Socratic questioning (LLM Edition)
   showKnowledgeGraph: true, // AI knowledge graph visualization
   showSpeedRead: true, // RSVP speed reading (modular system)
+  showFlashcard: true, // Make a spaced-repetition card from the selection
   mindMapEnabled: true, // assist_settings.mindMap.enabled — the student's own switch, default on
+  flashcardsEnabled: true, // companionFeatures.flashcards — the student's own switch, default on
   showCitationAnalyzer: true, // AI citation/source analysis
   showMultiDocCompare: true, // Multi-document comparison
   showStudyPath: true, // Study path generator
@@ -362,6 +366,18 @@ function highlightMenu_createToolbar() {
       label: 'Speed',
       fullLabel: 'Speed Read (RSVP)',
       handler: highlightMenu_handleSpeedRead,
+      index: buttonIndex++,
+    });
+  }
+  // The only route into flashcards for a student who has none yet: the floating "Cards ready"
+  // card mounts only once a card is due, so without this entry a fresh profile could never make
+  // a first card. Offered only while the support is switched on.
+  if (highlightMenu_settings.showFlashcard && highlightMenu_settings.flashcardsEnabled) {
+    allButtons.push({
+      icon: '🃏',
+      label: 'Card',
+      fullLabel: 'Make a flashcard',
+      handler: highlightMenu_handleFlashcard,
       index: buttonIndex++,
     });
   }
@@ -885,6 +901,34 @@ function highlightMenu_handleAddToMindMap() {
 }
 
 /**
+ * Handles Make a flashcard — turns the selected words into a spaced-repetition card.
+ *
+ * The text is taken before the menu goes away: dismissing it clears the page selection, so the
+ * card builder is handed the words rather than left to read a selection that no longer exists.
+ * The answer is said in words either way, because a card lands in storage with nothing on screen
+ * to show for it.
+ */
+function highlightMenu_handleFlashcard() {
+  console.log('[HighlightMenu] Make a flashcard action triggered');
+
+  const text = highlightMenu_selectedText;
+  highlightMenu_dismiss();
+
+  createCardFromSelection(text)
+    .then(result => {
+      highlightMenu_tell(
+        result.created
+          ? 'Card saved — it will come up for review.'
+          : result.reason || 'Could not make a card from those words.'
+      );
+    })
+    .catch(error => {
+      console.error('[HighlightMenu] Flashcard create error:', error);
+      highlightMenu_tell('Could not make a card from those words.');
+    });
+}
+
+/**
  * Handles Summarize action (AI-powered summarization)
  */
 function highlightMenu_handleSummarize() {
@@ -1119,6 +1163,7 @@ function highlightMenu_init() {
     [
       'highlightMenuSettings',
       'assist_settings',
+      COMPANION_STORAGE_KEY,
       'aiMode',
       'llmEnabled',
       'cloudModeEnabled',
@@ -1128,10 +1173,17 @@ function highlightMenu_init() {
     result => {
       if (result.highlightMenuSettings) {
         Object.assign(highlightMenu_settings, result.highlightMenuSettings);
-        console.log('[HighlightMenu] Settings loaded:', highlightMenu_settings);
+        console.log(
+          '[HighlightMenu] Settings loaded:',
+          Object.keys(highlightMenu_settings).join(', ')
+        );
       }
 
       highlightMenu_settings.mindMapEnabled = result.assist_settings?.mindMap?.enabled !== false;
+      // Companion toggles default ON, so an absent key is on — same reading as
+      // companion-settings.js applies when it merges its defaults.
+      highlightMenu_settings.flashcardsEnabled =
+        result[COMPANION_STORAGE_KEY]?.flashcards !== false;
 
       // Derive AI enabled states from unified aiMode OR legacy flags
       // This ensures compatibility with both old and new storage patterns
@@ -1167,11 +1219,22 @@ function highlightMenu_init() {
     if (area === 'local') {
       if (changes.highlightMenuSettings) {
         Object.assign(highlightMenu_settings, changes.highlightMenuSettings.newValue);
-        console.log('[HighlightMenu] Settings updated:', highlightMenu_settings);
+        console.log(
+          '[HighlightMenu] Settings updated:',
+          Object.keys(highlightMenu_settings).join(', ')
+        );
       }
       if (changes.assist_settings) {
         highlightMenu_settings.mindMapEnabled =
           changes.assist_settings.newValue?.mindMap?.enabled !== false;
+        // Rebuilt on the next selection, so the item matches the switch straight away.
+        if (highlightMenu_toolbar) {
+          highlightMenu_hide();
+        }
+      }
+      if (changes[COMPANION_STORAGE_KEY]) {
+        highlightMenu_settings.flashcardsEnabled =
+          changes[COMPANION_STORAGE_KEY].newValue?.flashcards !== false;
         // Rebuilt on the next selection, so the item matches the switch straight away.
         if (highlightMenu_toolbar) {
           highlightMenu_hide();

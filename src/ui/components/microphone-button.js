@@ -7,13 +7,14 @@
  * - Honest state: "starting" until recognition really begins, only then "recording"
  * - A status bar and tooltip that a screen reader announces
  * - One Tab from the field reaches it, Shift+Tab goes back
+ * - The hint names the student's own dictation key, and follows a remap without a page reload
  *
  * @module MicrophoneButton
  */
 
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
-import { DEFAULT_SHORTCUTS } from '../../utils/keyboard-shortcuts.js';
+import { DEFAULT_SHORTCUTS, loadShortcuts } from '../../utils/keyboard-shortcuts.js';
 
 /** How long to wait for recognition to start before telling the student it did not. */
 const START_TIMEOUT_MS = 8000;
@@ -25,12 +26,110 @@ const COMPACT_SIZE = 36;
 /** Distance kept from the field's own edges. */
 const EDGE_GAP = 4;
 
+/** Registry key for "start dictation" (see DEFAULT_SHORTCUTS). */
+const DICTATION_FEATURE = 'stt_dictate';
+
 /**
- * The keyboard route to dictation, named here as the button's own text says it. The binding
- * comes from the shortcut registry so there is one place that decides it; the student's own
- * remapping is shown in the popup's shortcut list, which is where a remap is made.
+ * The keyboard route to dictation as the button's own text says it: the student's saved binding,
+ * with the registry default standing in until storage answers. One value for every button in the
+ * realm, read once and then kept current by the storage listener below, so remapping the key in
+ * Settings changes what the button promises without a page reload — a hint that names a key the
+ * student no longer has is worse than no hint at all.
  */
-const DICTATION_SHORTCUT = DEFAULT_SHORTCUTS.stt_dictate;
+let dictationShortcut = DEFAULT_SHORTCUTS[DICTATION_FEATURE];
+
+/** Buttons wanting to be repainted when the binding changes. */
+const shortcutSubscribers = new Set();
+/** The one storage listener that serves all of them, null while none are showing. */
+let storageListener = null;
+/** Storage is read once per realm; every later change arrives through the listener. */
+let shortcutRead = false;
+
+/**
+ * Adopt a binding and repaint every button that is showing one. An empty string is a binding the
+ * student cleared on purpose, and is kept as such — the hint then names no key.
+ * @param {string} binding
+ */
+function applyDictationShortcut(binding) {
+  if (typeof binding !== 'string' || binding === dictationShortcut) {
+    return;
+  }
+  dictationShortcut = binding;
+  shortcutSubscribers.forEach(repaint => repaint());
+}
+
+/**
+ * The popup writes the whole settings object when a shortcut is remapped, so the new binding is
+ * read straight out of the change rather than by going back to storage.
+ * @param {Object} changes
+ * @param {string} [area]
+ */
+function onShortcutStorageChange(changes, area) {
+  if (area && area !== 'local') {
+    return;
+  }
+  const change = changes && changes.assist_settings;
+  if (!change) {
+    return;
+  }
+  const saved = (change.newValue && change.newValue.keyboardShortcuts) || {};
+  applyDictationShortcut(
+    DICTATION_FEATURE in saved ? saved[DICTATION_FEATURE] : DEFAULT_SHORTCUTS[DICTATION_FEATURE]
+  );
+}
+
+/**
+ * Follow the student's binding for as long as this button exists: one storage read per realm and
+ * one change listener shared by every button. Silent on failure — a realm without chrome.storage
+ * (a plain page in a test) simply keeps the registry default and says the default.
+ * @param {Function} repaint
+ */
+function watchDictationShortcut(repaint) {
+  shortcutSubscribers.add(repaint);
+
+  if (!storageListener) {
+    try {
+      storageListener = onShortcutStorageChange;
+      chrome.storage.onChanged.addListener(storageListener);
+    } catch {
+      storageListener = null;
+    }
+  }
+
+  if (shortcutRead) {
+    return;
+  }
+  shortcutRead = true;
+  try {
+    Promise.resolve(loadShortcuts())
+      .then(map => {
+        if (map && DICTATION_FEATURE in map) {
+          applyDictationShortcut(map[DICTATION_FEATURE]);
+        }
+      })
+      .catch(() => {});
+  } catch {
+    /* no storage in this realm — the registry default stands */
+  }
+}
+
+/**
+ * Stop following the binding, and take the shared listener down with the last button so a
+ * destroyed button leaves nothing behind.
+ * @param {Function} repaint
+ */
+function unwatchDictationShortcut(repaint) {
+  shortcutSubscribers.delete(repaint);
+  if (shortcutSubscribers.size > 0 || !storageListener) {
+    return;
+  }
+  try {
+    chrome.storage.onChanged.removeListener(storageListener);
+  } catch {
+    /* the realm that could not add one cannot have one to remove */
+  }
+  storageListener = null;
+}
 
 /**
  * What the student is told the microphone did not start. Plain language, and the one action
@@ -62,8 +161,6 @@ const PAUSE_ICON = `
 const STATE_TEXT = {
   idle: {
     ariaLabel: 'Start voice typing',
-    title: `Start voice typing (${DICTATION_SHORTCUT})`,
-    tooltip: `Click to start voice typing (${DICTATION_SHORTCUT})`,
     bar: null,
   },
   starting: {
@@ -85,6 +182,26 @@ const STATE_TEXT = {
     bar: '⏸ Paused - click the microphone to carry on',
   },
 };
+
+/**
+ * Everything a state says, with the idle wording finished off from the student's own binding. The
+ * idle title and tooltip are the only text that names a key, so they are the only text built here;
+ * a binding the student has cleared leaves the wording with no key in it at all.
+ * @param {'idle'|'starting'|'recording'|'paused'} state
+ * @returns {{ariaLabel: string, title: string, tooltip: string, bar: ?string}}
+ */
+function stateText(state) {
+  const text = STATE_TEXT[state];
+  if (state !== 'idle') {
+    return text;
+  }
+  const key = dictationShortcut ? ` (${dictationShortcut})` : '';
+  return {
+    ...text,
+    title: `Start voice typing${key}`,
+    tooltip: `Click to start voice typing${key}`,
+  };
+}
 
 /** Elements the browser puts in the tab order, used to find what follows the field. */
 const FOCUSABLE_SELECTOR = [
@@ -122,8 +239,20 @@ export class MicrophoneButton {
     this._fieldKeyHandler = null;
     this._keyField = null;
 
+    /**
+     * Repaint the idle wording when the student remaps the dictation key. Only idle names a key,
+     * and only idle is repainted: rewriting the status bar mid-dictation would announce the state
+     * the student is already in a second time.
+     */
+    this._repaintShortcut = () => {
+      if (this.button && this.state === 'idle') {
+        this._applyState();
+      }
+    };
+
     this.createButton();
     this.injectStyles();
+    watchDictationShortcut(this._repaintShortcut);
   }
 
   /** True only once recognition has actually started. */
@@ -805,7 +934,7 @@ export class MicrophoneButton {
    * Paint the current state onto the button, its icon and the status bar.
    */
   _applyState() {
-    const text = STATE_TEXT[this.state];
+    const text = stateText(this.state);
 
     this.button.classList.toggle('starting', this.state === 'starting');
     this.button.classList.toggle('recording', this.state === 'recording');
@@ -855,7 +984,7 @@ export class MicrophoneButton {
     bar.textContent = message;
 
     requestAnimationFrame(() => {
-      if (bar.parentElement && STATE_TEXT[this.state].bar) {
+      if (bar.parentElement && stateText(this.state).bar) {
         bar.classList.add('visible');
       }
     });
@@ -942,7 +1071,7 @@ export class MicrophoneButton {
       document.body.appendChild(this.tooltip);
     }
 
-    this.tooltip.textContent = STATE_TEXT[this.state].tooltip;
+    this.tooltip.textContent = stateText(this.state).tooltip;
 
     // Fixed box, fixed button: viewport coordinates, no scroll offsets (the old maths sent the
     // tooltip hundreds of pixels away from the button as soon as the page scrolled).
@@ -1027,6 +1156,8 @@ export class MicrophoneButton {
     this._clearStartTimer();
     this.state = 'idle';
 
+    unwatchDictationShortcut(this._repaintShortcut);
+
     this._detachScrollListeners();
     this._detachFieldKeyHandler();
     this.hideTooltip();
@@ -1056,6 +1187,5 @@ export class MicrophoneButton {
 
 /** Exposed so tests and callers share one definition of the wait. */
 MicrophoneButton.START_TIMEOUT_MS = START_TIMEOUT_MS;
-MicrophoneButton.DICTATION_SHORTCUT = DICTATION_SHORTCUT;
 
 export default MicrophoneButton;

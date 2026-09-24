@@ -23,11 +23,18 @@ import {
   checkAIAvailable,
   generateWithAI,
   getSuccessStatusMessage,
+  getFailureMessage,
   setAIStatusBar,
 } from '../shared/ai-feature-client.js';
 import { getProfileAddendum } from '../companion/profile-addendum.js';
+import { debugLog } from '../../utils/debug-log.js';
+import { trapFocus } from '../../utils/focus-trap.js';
+import { returnFocusAfterDialog, selectionContainer } from '../../utils/dialog-return-focus.js';
 
 let tutor_panel = null;
+let tutor_releaseFocus = null;
+let tutor_returnFocus = null;
+let tutor_requestId = 0;
 let tutor_currentText = '';
 let tutor_currentQuestions = null;
 
@@ -109,7 +116,7 @@ RULES:
         throw new Error('Invalid JSON structure');
       } catch (parseError) {
         console.warn('[SocraticTutor] JSON parse failed:', parseError.message);
-        console.log('[SocraticTutor] Raw response:', aiResult.text.substring(0, 300));
+        debugLog('[SocraticTutor] Raw response:', aiResult.text);
         // Return fallback structure
         return { questions: tutor_fallback(text) };
       }
@@ -337,6 +344,10 @@ const TUTOR_PANEL_CSS = `
     margin: 0 auto 16px;
     animation: tutor-spin 1s linear infinite;
   }
+  @media (prefers-reduced-motion: reduce) {
+    .assist-tutor-spinner { animation: none; }
+  }
+
   @keyframes tutor-spin {
     0% { transform: rotate(0deg); }
     100% { transform: rotate(360deg); }
@@ -353,9 +364,15 @@ const TUTOR_PANEL_CSS = `
     background: #43e97b;
     color: white;
   }
-  .assist-tutor-fallback-badge {
-    background: #ff9800;
-    color: white;
+  .assist-tutor-fallback-note {
+    margin: 0 0 12px 0;
+    padding: 8px 10px;
+    background: #fff3e0;
+    color: #8a4b00;
+    border-left: 3px solid #ff9800;
+    border-radius: 4px;
+    font-size: 13px;
+    line-height: 1.5;
   }
   .assist-tutor-cloud-badge {
     background: linear-gradient(135deg, #7c3aed 0%, #2563eb 100%);
@@ -442,18 +459,22 @@ async function tutor_createPanel() {
   const panel = document.createElement('div');
   panel.id = 'assist-socratic-tutor-panel';
   panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', 'Socratic Tutor');
+  panel.setAttribute('aria-modal', 'true');
+  panel.setAttribute('aria-labelledby', 'assist-tutor-title');
+  // Focusable so the dialog itself can hold the keyboard. Escape was bound to this panel while
+  // focus never reached it, so the key never arrived and the dialog could not be closed at all.
+  panel.setAttribute('tabindex', '-1');
 
   // HTML structure only - CSS is injected separately
   panel.innerHTML = sanitizeHTML(`
     <div class="assist-tutor-header">
-      <div class="assist-tutor-title">
+      <div class="assist-tutor-title" id="assist-tutor-title">
         <span>🎓</span>
         <span>Socratic Tutor</span>
       </div>
       <button class="assist-tutor-close" aria-label="Close">&times;</button>
     </div>
-    <div class="assist-tutor-status" id="assist-tutor-status"></div>
+    <div class="assist-tutor-status" id="assist-tutor-status" role="status"></div>
 
     <div class="assist-tutor-content">
       <div class="assist-tutor-loading">
@@ -497,13 +518,6 @@ async function tutor_createPanel() {
     }
   );
 
-  // Close on escape
-  panel.addEventListener('keydown', e => {
-    if (e.key === 'Escape') {
-      tutor_hide();
-    }
-  });
-
   return panel;
 }
 
@@ -546,7 +560,15 @@ async function tutor_renderResult(result, isAI, isCloud = false, modelName = '')
     ? renderAIBadge(_tutorBadgeInfo.mode, _tutorBadgeInfo.label)
     : renderAIBadge('fallback', 'Basic');
 
-  let html = `
+  let html = isAI
+    ? ''
+    : `
+    <p class="assist-tutor-fallback-note">
+      These questions come from a set kept in the extension, written without AI.
+    </p>
+  `;
+
+  html += `
     <div class="assist-tutor-topic">
       <strong>Topic:</strong> ${escapeHtml(result.topic)} ${badge}
     </div>
@@ -652,7 +674,7 @@ async function tutor_copyQuestions() {
 
   try {
     await navigator.clipboard.writeText(text);
-    showToast?.('Questions copied to clipboard!') || alert('Copied!');
+    showToast('Questions copied to clipboard!');
   } catch (e) {
     console.error('[SocraticTutor] Copy failed:', e);
   }
@@ -677,6 +699,14 @@ function escapeHtml(text) {
  */
 async function tutor_show() {
   console.log('[SocraticTutor] tutor_show() called');
+
+  // The highlight menu is gone by the time the panel opens and its buttons activate on
+  // mousedown, so there may be nothing for the trap to give the keyboard back to. The words
+  // the student selected are the fallback.
+  const selection = window.getSelection?.();
+  tutor_returnFocus = selectionContainer(
+    selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+  );
 
   // Remove existing panel and overlay
   if (tutor_panel) {
@@ -730,6 +760,11 @@ async function tutor_show() {
   document.body.appendChild(tutor_panel);
   console.log('[SocraticTutor] Panel appended to body');
 
+  tutor_releaseFocus = trapFocus(tutor_panel, {
+    onEscape: tutor_hide,
+    initialFocus: tutor_panel.querySelector('.assist-tutor-close'),
+  });
+
   // Log computed styles for debugging
   const computedStyle = window.getComputedStyle(tutor_panel);
   console.log(
@@ -751,6 +786,15 @@ async function tutor_show() {
  */
 function tutor_hide() {
   console.log('[SocraticTutor] tutor_hide() called');
+
+  // Abandon anything in flight: its questions must not paint into a closed panel.
+  tutor_requestId += 1;
+
+  if (tutor_releaseFocus) {
+    tutor_releaseFocus();
+    tutor_releaseFocus = null;
+  }
+
   if (tutor_panel) {
     tutor_panel.remove();
     tutor_panel = null;
@@ -759,6 +803,9 @@ function tutor_hide() {
   if (overlay) {
     overlay.remove();
   }
+
+  returnFocusAfterDialog(tutor_returnFocus);
+  tutor_returnFocus = null;
 }
 
 /**
@@ -767,8 +814,7 @@ function tutor_hide() {
  */
 async function tutor_analyze(text) {
   if (!text || text.trim().length < 20) {
-    showToast?.('Please select more text for Socratic questions') ||
-      alert('Please select more text');
+    showToast('Select a little more text for Socratic questions.');
     return;
   }
 
@@ -790,9 +836,15 @@ async function tutor_analyze(text) {
     `);
   }
 
+  const requestId = ++tutor_requestId;
+
   // Get AI mode and check availability
   const modeInfo = await getAIMode('socraticTutor');
   const availability = await checkAIAvailable(modeInfo);
+
+  if (requestId !== tutor_requestId) {
+    return;
+  }
 
   try {
     let result;
@@ -811,6 +863,10 @@ async function tutor_analyze(text) {
       result = tutor_fallback(text);
     } else {
       const response = await tutor_generate(text, modeInfo);
+
+      if (requestId !== tutor_requestId) {
+        return;
+      }
       result = response.questions;
       isAI = true;
     }
@@ -826,6 +882,16 @@ async function tutor_analyze(text) {
     }
   } catch (error) {
     console.error('[SocraticTutor] Error:', error);
+    if (requestId !== tutor_requestId) {
+      return;
+    }
+
+    const statusBar = tutor_panel?.querySelector('#assist-tutor-status');
+    if (statusBar) {
+      statusBar.className = 'assist-tutor-status visible error';
+      statusBar.textContent = `⚠️ ${getFailureMessage(error)}`;
+    }
+
     const fallback = tutor_fallback(text);
     tutor_currentQuestions = fallback;
     tutor_renderResult(fallback, false);

@@ -203,6 +203,65 @@ function edgeTextNode(node, wantLast) {
  * @param {boolean} isStart - Resolve forwards (start) rather than backwards (end).
  * @returns {{node: Text, offset: number}|null} Resolved boundary.
  */
+/**
+ * Step out of a container and keep going, in document order, until text turns up.
+ *
+ * A boundary can sit at the very edge of an element: before its first child, or after its last. The
+ * text it means is then OUTSIDE that element, in whatever comes before or after it, so looking only
+ * among the container's own children finds nothing.
+ *
+ * @param {Node} from - Container to leave.
+ * @param {boolean} backwards - Look before `from` rather than after it.
+ * @returns {Text|null} Nearest wrappable text node, or null when there is genuinely none.
+ */
+function textBeyond(from, backwards) {
+  let node = from;
+  while (node && node !== document.body && node !== document.documentElement) {
+    let sibling = backwards ? node.previousSibling : node.nextSibling;
+    while (sibling) {
+      const found = edgeContentText(sibling, backwards);
+      if (found) {
+        return found;
+      }
+      sibling = backwards ? sibling.previousSibling : sibling.nextSibling;
+    }
+    node = node.parentNode;
+  }
+  return null;
+}
+
+/**
+ * Like `edgeTextNode`, but skips text that is only the whitespace between blocks.
+ *
+ * Markup is usually indented, so two paragraphs have a newline and some spaces between them. Stepping
+ * out of a block to find the text a boundary meant must not stop on that: the student selected words,
+ * not the gap between them. Kept separate from `edgeTextNode`, whose callers scan inside one container
+ * where that whitespace is part of the content.
+ *
+ * @param {Node} node - Subtree root.
+ * @param {boolean} wantLast - Search from the end instead of the start.
+ * @returns {Text|null} Nearest text node holding something other than whitespace.
+ */
+function edgeContentText(node, wantLast) {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return node.data.trim() ? node : null;
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE || !isWrappableElement(node)) {
+    return null;
+  }
+  const children = Array.from(node.childNodes);
+  if (wantLast) {
+    children.reverse();
+  }
+  for (const child of children) {
+    const found = edgeContentText(child, wantLast);
+    if (found) {
+      return found;
+    }
+  }
+  return null;
+}
+
 export function resolveBoundary(container, offset, isStart) {
   if (container.nodeType === Node.TEXT_NODE) {
     return { node: container, offset };
@@ -215,7 +274,9 @@ export function resolveBoundary(container, offset, isStart) {
         return { node, offset: 0 };
       }
     }
-    return null;
+    // Past the last child: the text this boundary means starts after this element.
+    const after = textBeyond(container, false);
+    return after ? { node: after, offset: 0 } : null;
   }
   for (let i = Math.min(offset, children.length) - 1; i >= 0; i--) {
     const node = edgeTextNode(children[i], true);
@@ -223,7 +284,11 @@ export function resolveBoundary(container, offset, isStart) {
       return { node, offset: node.length };
     }
   }
-  return null;
+  // Offset 0, or nothing but empty children before it: the text ends before this element begins.
+  // This is the ordinary shape of a triple-click, which Chrome ends at the start of the NEXT block,
+  // so getting it wrong meant losing the commonest selection a student makes.
+  const before = textBeyond(container, true);
+  return before ? { node: before, offset: before.length } : null;
 }
 
 /**
