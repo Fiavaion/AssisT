@@ -1,9 +1,6 @@
 /**
  * E2E Tests for Popup UI - STREAMLINED
  * Tests core popup functionality only
- *
- * Full test suite backup: tests/e2e-full-suite-backup/popup.test.js
- * Restore with: bash tests/e2e/restore-full-suite.sh
  */
 
 import { test, expect } from './extension-fixture.js';

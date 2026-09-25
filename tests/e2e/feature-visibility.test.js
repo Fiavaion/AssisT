@@ -1,9 +1,6 @@
 /**
  * E2E Tests for Feature Visibility (Sprint 7) - STREAMLINED
  * Tests core feature visibility functionality only
- *
- * Full test suite backup: tests/e2e-full-suite-backup/feature-visibility.test.js
- * Restore with: bash tests/e2e/restore-full-suite.sh
  */
 
 import { test, expect } from './extension-fixture.js';

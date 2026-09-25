@@ -123,7 +123,7 @@ export default [
   // the fixture cannot be renamed to `_popupPage` either — Playwright resolves fixtures by
   // parameter name. Unused *variables* are still errors.
   {
-    files: ['tests/e2e/**/*.js', 'tests/e2e-full-suite-backup/**/*.js'],
+    files: ['tests/e2e/**/*.js'],
     rules: {
       'no-unused-vars': ['error', { args: 'none', varsIgnorePattern: '^_' }]
     }

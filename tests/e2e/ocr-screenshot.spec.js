@@ -2,10 +2,10 @@
  * E2E tests for the OCR / screenshot tool, in real Chrome against the built extension.
  *
  * This file used to carry two popup checks plus five skipped `describe` blocks of eleven empty
- * test bodies. The copy in tests/e2e-full-suite-backup has real bodies for them and they are
- * honest as far as they go — they set each control and read its label back — so the ones that
- * still describe controls that exist have been brought forward here, rewritten against the
- * current ids and against what the settings are for rather than against the slider's own echo.
+ * test bodies. The old copy in tests/e2e-full-suite-backup (removed, and kept in git history)
+ * had real bodies, honest as far as they went: they set each control and read its label back. The
+ * ones that still describe controls that exist have been brought forward here, rewritten against
+ * the current ids and against what the settings are for rather than against the slider's own echo.
  *
  * What each setting then does is proven in jsdom by
  * tests/unit/ocr/ocr-settings-are-honoured.test.js: the language reaches the recognition worker,

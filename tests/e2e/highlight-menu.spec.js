@@ -2,9 +2,10 @@
  * E2E tests for the Highlight Menu, in real Chrome against the built extension.
  *
  * This file used to carry two popup checks plus a skipped "Extended" block of nine empty test
- * bodies. The copy in tests/e2e-full-suite-backup does have real bodies for them, but they check
- * only that the popup's own switches move and that its own labels exist — none of them looks at
- * the menu on the page — and three of them drive controls that no longer exist
+ * bodies. The old copy in tests/e2e-full-suite-backup (removed, and kept in git history) had real
+ * bodies for them, but they checked only that the popup's own switches move and that its own
+ * labels exist - none of them looked at the menu on the page - and three of them drove controls
+ * that no longer exist
  * (`#highlight-menu-show-search` and `#highlight-menu-show-copy` were removed when the menu was
  * reorganised, so restoring that file would fail on selectors, not on behaviour). It was not
  * restored.
