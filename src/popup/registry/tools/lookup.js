@@ -36,7 +36,7 @@ export const LOOKUP_TOOLS = [
     // language, not a switch. Giving this tool a state block would invent a control the student
     // cannot use, so it is declared action-only and the view must not draw it a switch.
     actionOnly: true,
-    visibilityKey: null, // no `toggleSection('translation-section', …)` call exists in popup.js
+    visibilityKey: 'show_translation',
     keywords:
       'translate language foreign page multilingual esl mymemory ' +
       'understand another language english is not my first language ' +

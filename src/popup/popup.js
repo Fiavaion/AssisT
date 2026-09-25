@@ -1729,6 +1729,8 @@ export class PopupController {
     toggleSection('reading-guide-section', 'show_reading_guide');
     toggleSection('focus-mode-section', 'show_focus_mode');
     toggleSection('stt-section', 'show_stt', true);
+    toggleSection('annotations-section', 'show_annotations');
+    toggleSection('translation-section', 'show_translation');
     toggleSection('screen-overlay-section', 'show_screen_overlay');
     toggleSection('canvas-integration-section', 'show_canvas_integration', true); // visible by default from 1.0
     toggleSection('moodle-integration-section', 'show_moodle_integration', true); // visible by default from 1.0
@@ -5650,14 +5652,13 @@ export class PopupController {
       appearance: this.settings.appearance,
     });
 
-    // Check if any visibility changed
-    const visibilityChanged =
-      Object.keys(oldVisibility).some(
-        key => oldVisibility[key] !== this.settings.ui_visibility[key]
-      ) ||
-      Object.keys(this.settings.ui_visibility).some(
-        key => oldVisibility[key] !== this.settings.ui_visibility[key]
-      );
+    // Compare what the student saw, not what was stored: a preference never saved is shown ticked,
+    // so reading it as `undefined` made the first Save on a fresh install count as a change and
+    // reload the popup, dropping a keyboard student's place for nothing.
+    const shown = value => value !== false;
+    const visibilityChanged = [
+      ...new Set([...Object.keys(oldVisibility), ...Object.keys(this.settings.ui_visibility)]),
+    ].some(key => shown(oldVisibility[key]) !== shown(this.settings.ui_visibility[key]));
 
     // Reload popup if visibility changed
     if (visibilityChanged) {
