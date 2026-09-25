@@ -36,6 +36,7 @@
         <div class="header-actions">
           <button
             id="btn-reset"
+            data-action="reset"
             class="header-btn"
             data-testid="reset-button"
             title="Reset all settings to defaults"
@@ -45,6 +46,7 @@
           </button>
           <button
             id="btn-help"
+            data-destination="help"
             class="header-btn"
             data-testid="help-button"
             title="Help and documentation"
@@ -54,6 +56,7 @@
           </button>
           <button
             id="btn-report-bug"
+            data-destination="feedback"
             class="header-btn"
             data-testid="report-bug-button"
             title="Report a bug"
@@ -63,6 +66,7 @@
           </button>
           <button
             id="btn-options"
+            data-action="settings"
             class="header-btn"
             data-testid="settings-button"
             title="Advanced options"
@@ -126,6 +130,7 @@
 
         <button
           id="btn-options-compact"
+          data-action="settings"
           class="popup-header-compact__btn"
           data-testid="settings-button-compact"
           title="Advanced options"
@@ -161,6 +166,7 @@
           <button
             role="menuitem"
             id="menu-help"
+            data-destination="help"
             data-testid="menu-help-button"
             class="header-menu__item"
             type="button"
@@ -171,6 +177,7 @@
           <button
             role="menuitem"
             id="menu-report-bug"
+            data-destination="feedback"
             data-testid="menu-report-bug-button"
             class="header-menu__item"
             type="button"
@@ -194,6 +201,7 @@
           <button
             role="menuitem"
             id="menu-reset"
+            data-action="reset"
             data-testid="menu-reset-button"
             class="header-menu__item header-menu__item--last"
             type="button"
@@ -269,6 +277,7 @@
           </div>
           <button
             id="btn-open-extension-settings"
+            data-action="settings"
             class="permission-btn"
             title="Open Chrome extension settings to enable file URL access"
             aria-label="Open extension settings"
@@ -339,6 +348,7 @@
                 <p class="feature-description">Reads main content, skipping navigation and menus</p>
                 <button
                   id="btn-read-page"
+                  data-action="play"
                   data-testid="read-page-button"
                   class="control-btn primary full-width"
                   aria-label="Read entire page content"
@@ -702,6 +712,7 @@
               <div id="reading-mode-options" class="reading-mode-options hidden">
                 <button
                   id="btn-toggle-reading-mode"
+                  data-action="mode"
                   data-testid="toggle-reading-mode-button"
                   class="control-btn primary full-width"
                   aria-label="Toggle Reading Mode"
@@ -1133,6 +1144,7 @@
                         <input
                           type="checkbox"
                           id="stt-voice-commands"
+                          data-action="voice-commands"
                           data-testid="stt-voice-commands-toggle"
                           role="switch"
                           aria-label="Voice editing commands"
@@ -1635,6 +1647,7 @@
                       <button
                         type="button"
                         id="btn-add-vocab-word"
+                        data-action="add"
                         class="control-btn secondary"
                         style="flex: 1; font-size: 11px; padding: 6px"
                         aria-label="Add custom word"
@@ -1704,6 +1717,7 @@
               <div id="annotations-options" class="annotations-options hidden">
                 <button
                   id="btn-create-sticky-note"
+                  data-action="new"
                   data-testid="create-sticky-note-button"
                   class="control-btn primary full-width"
                   aria-label="Create sticky note"
@@ -1852,6 +1866,7 @@
                 >
                 <select
                   id="translation-target-language"
+                  data-action="language"
                   data-testid="translation-target-language-select"
                   class="voice-select"
                   aria-label="Target language"
@@ -3145,6 +3160,7 @@
                 <p class="feature-description">Save citations from web pages</p>
                 <button
                   id="btn-save-citation"
+                  data-action="save"
                   data-testid="save-citation-button"
                   class="control-btn primary full-width"
                   aria-label="Save citation"
@@ -3164,6 +3180,7 @@
                 </button>
                 <button
                   id="btn-citation-guide"
+                  data-destination="help"
                   data-testid="citation-guide-button"
                   class="control-btn secondary full-width"
                   aria-label="How to use citations — opens a guide in a new tab"
@@ -3174,6 +3191,7 @@
                 </button>
                 <button
                   id="btn-expand-citations"
+                  data-action="expand"
                   data-testid="expand-citations-button"
                   class="control-btn"
                   aria-label="Expand citation panel"
@@ -3682,6 +3700,7 @@
                 </button>
                 <button
                   id="btn-delete-learning-data"
+                  data-action="delete"
                   data-testid="delete-learning-data-button"
                   class="control-btn secondary full-width"
                   aria-label="Delete this record of how I work"
@@ -3763,6 +3782,7 @@
               <!-- Setup wizard CTA — hidden once wizard has been run -->
               <button
                 id="btn-ai-setup-cta"
+                data-action="settings"
                 type="button"
                 class="ai-setup-cta"
                 style="display: none"
@@ -3805,7 +3825,12 @@
               </p>
 
               <!-- Link to full wizard for advanced config -->
-              <button id="btn-ai-advanced" type="button" class="ai-advanced-link">
+              <button
+                id="btn-ai-advanced"
+                type="button"
+                class="ai-advanced-link"
+                data-action="settings"
+              >
                 Advanced settings &#x2192;
               </button>
             </section>
@@ -3842,10 +3867,19 @@
           <span class="status-indicator" id="status-indicator">Ready</span>
         </div>
         <div class="footer-links">
-          <a href="#" id="link-settings" data-testid="footer-settings-link" class="footer-link"
+          <a
+            href="#"
+            id="link-settings"
+            data-testid="footer-settings-link"
+            class="footer-link"
+            data-action="settings"
             >⚙️ Settings</a
           >
-          <a href="https://github.com/Fiavaion/AssisT" target="_blank" class="footer-link"
+          <a
+            href="https://github.com/Fiavaion/AssisT"
+            target="_blank"
+            class="footer-link"
+            data-destination="help"
             >ℹ️ Help</a
           >
           <a
@@ -3854,6 +3888,7 @@
             rel="noopener noreferrer"
             class="footer-link"
             aria-label="Report a bug - opens GitHub Issues in new tab"
+            data-destination="feedback"
             >🐛 Report a Bug</a
           >
         </div>
@@ -3899,6 +3934,7 @@
         <div class="modal-footer">
           <button
             id="btn-cancel-save-profile"
+            data-action="cancel"
             data-testid="profile-save-cancel-button"
             class="modal-btn modal-btn-secondary"
           >
@@ -3906,6 +3942,7 @@
           </button>
           <button
             id="btn-confirm-save-profile"
+            data-action="save"
             data-testid="profile-save-confirm-button"
             class="modal-btn modal-btn-primary"
           >
@@ -3935,6 +3972,7 @@
         <div class="modal-footer">
           <button
             id="btn-cancel-delete-profile"
+            data-action="cancel"
             data-testid="profile-delete-cancel-button"
             class="modal-btn modal-btn-secondary"
           >
@@ -3942,6 +3980,7 @@
           </button>
           <button
             id="btn-confirm-delete-profile"
+            data-action="delete"
             data-testid="profile-delete-confirm-button"
             class="modal-btn modal-btn-danger"
           >
@@ -4013,6 +4052,7 @@
         <div class="modal-actions">
           <button
             id="btn-migration-close"
+            data-action="close"
             class="modal-btn modal-btn-primary"
             style="display: none"
           >

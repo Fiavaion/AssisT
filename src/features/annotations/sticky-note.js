@@ -290,11 +290,18 @@ function renderStickyNote(note) {
   header.setAttribute('aria-label', 'Drag to move note');
   header.setAttribute('tabindex', '0');
 
+  // `data-action` on the three controls below is the WAI-Adapt Content Module vocabulary: the
+  // control says what it does, so tooling a student brings with them can relabel it or swap it
+  // for a symbol they read. Only tokens that draft enumerates are used, and nothing here reads
+  // the attribute back - AssisT declares its own interface and interprets nobody else's.
+  // The dictation microphone is left bare: the nearest token means voice commands, which is a
+  // different feature of this extension.
   const colorBtn = document.createElement('button');
   colorBtn.className = 'assist-sticky-note-color-btn';
   colorBtn.innerHTML = sanitizeHTML('🎨');
   colorBtn.setAttribute('aria-label', 'Change note color');
   colorBtn.setAttribute('title', 'Change color');
+  colorBtn.setAttribute('data-action', 'color');
   attachAccessibleHandler(colorBtn, 'Sticky Note Color', () => {
     toggleColorPicker(note.id, colorBtn);
   });
@@ -304,6 +311,7 @@ function renderStickyNote(note) {
   deleteBtn.innerHTML = sanitizeHTML('×');
   deleteBtn.setAttribute('aria-label', 'Delete note');
   deleteBtn.setAttribute('title', 'Delete note');
+  deleteBtn.setAttribute('data-action', 'delete');
   attachAccessibleHandler(deleteBtn, 'Sticky Note Delete', () => {
     deleteStickyNote(note.id);
   });
@@ -448,6 +456,7 @@ function createRichTextToolbar(noteId) {
   ttsBtn.title = 'Read note aloud';
   ttsBtn.setAttribute('aria-label', 'Read note aloud');
   ttsBtn.setAttribute('type', 'button');
+  ttsBtn.setAttribute('data-action', 'play');
   ttsBtn.dataset.noteId = noteId;
 
   attachAccessibleHandler(ttsBtn, 'Note TTS', () => {
