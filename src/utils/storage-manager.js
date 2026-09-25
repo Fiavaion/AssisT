@@ -35,6 +35,30 @@ function deepMerge(base, override) {
   return merged;
 }
 
+/**
+ * Rewrites values an older version stored in a shape the defaults no longer declare, so the merge
+ * can fill them in. The merge keeps any stored non-object over a default object, which is right for
+ * a student's choice and wrong for an old shape: the value would survive and every reader of its
+ * options would get undefined.
+ *
+ * - `canvasIntegration.quizHelper` was a bare boolean before the quiz helper had options. It
+ *   becomes `{ enabled: <that boolean> }`, so a student who had it on keeps it on and the options
+ *   take their defaults.
+ *
+ * @param {Object} stored the stored settings object; not mutated
+ * @returns {Object} the same object when nothing needed upgrading, otherwise an upgraded copy
+ */
+function upgradeStored(stored) {
+  const quizHelper = stored.canvasIntegration?.quizHelper;
+  if (typeof quizHelper !== 'boolean') {
+    return stored;
+  }
+  return {
+    ...stored,
+    canvasIntegration: { ...stored.canvasIntegration, quizHelper: { enabled: quizHelper } },
+  };
+}
+
 export class StorageManager {
   static STORAGE_KEYS = {
     SETTINGS: 'assist_settings',
@@ -67,6 +91,11 @@ export class StorageManager {
       autoCapitalize: true, // Capitalize first word of sentences
       punctuationCommands: true, // Voice punctuation ("period", "comma")
       floatingButton: true, // Show mic button on text field focus
+      vocabulary: {
+        autoLearn: true, // Learn a word the student keeps correcting
+        enabledPresets: [], // Subject word lists: 'medical' | 'legal' | 'academic' | 'stem'
+        customWords: [], // [{ word, phonetic }] the student added
+      },
     },
     accessibility: {
       keyboardShortcuts: true,
@@ -101,6 +130,7 @@ export class StorageManager {
       filterNoise: true,
       upscaleFactor: 1.5,
       offlineAccuracy: false, // Opt-in image preprocessing (changes recognition output)
+      autoTTS: false, // Read the result aloud unprompted: opt-in, it can talk over a screen reader
     },
     // Maths Support tools — opt-in accommodation set for dyscalculic students
     maths: {
@@ -117,7 +147,14 @@ export class StorageManager {
     canvasIntegration: {
       enabled: true, // Default ON from 1.0
       assignmentReader: true, // Auto-reader for Canvas assignments
-      quizHelper: false, // Future: Quiz content extraction
+      quizHelper: {
+        enabled: false,
+        readAnswers: true, // Read the answer options after the question
+        autoRead: false, // Read each question on arrival by keyboard navigation
+        highlightQuestion: true,
+        highlightColor: '#4A90E2',
+        keyboardNavigation: true,
+      },
       keyboardNav: false, // Future: Keyboard navigation enhancements
     },
     // Sprint 9 Features - Multi-Platform LMS Support
@@ -172,10 +209,8 @@ export class StorageManager {
    * upgraded from 0.9.3 has no `maths`, `citation` or `ui_visibility` branch at all. Readers in the
    * popup dereference those branches, and an undefined one there took the whole popup down with it
    * — every control on screen and none of them working. Merging the stored object over the defaults
-   * closes that off at the source, and it is also why no version-gated migration is needed: nothing
-   * in the settings shape has ever been renamed or restructured, only added to, and an added branch
-   * is exactly what this merge supplies. If a key is ever renamed, that is the point at which a
-   * migration belongs here — the merge cannot move a value from an old name to a new one.
+   * closes that off at the source. An added branch is exactly what the merge supplies; a value whose
+   * shape changed is not, and is upgraded first — see upgradeStored().
    */
   static async getSettings() {
     try {
@@ -200,7 +235,7 @@ export class StorageManager {
    * @returns {Object} a fresh object safe for the caller to mutate
    */
   static withDefaults(stored) {
-    return deepMerge(this.DEFAULT_SETTINGS, isPlainObject(stored) ? stored : {});
+    return deepMerge(this.DEFAULT_SETTINGS, upgradeStored(isPlainObject(stored) ? stored : {}));
   }
 
   /**

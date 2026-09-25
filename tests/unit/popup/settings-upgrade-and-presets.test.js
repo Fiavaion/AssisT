@@ -92,6 +92,58 @@ describe('a popup opened on an install upgraded from 0.9.3', () => {
   });
 });
 
+describe('a Canvas quiz helper stored as a bare boolean by an older version', () => {
+  const legacy = () => ({ canvasIntegration: { enabled: true, quizHelper: false } });
+
+  it.each([
+    ['merged over the defaults', () => StorageManager.withDefaults(legacy())],
+    ['raw, with no merge in front of it', legacy],
+  ])('sets up the quiz helper controls off, with their declared options (%s)', (_name, make) => {
+    const popup = mountPopup();
+    popup.settings = make();
+
+    expect(() => popup.setupEventListeners()).not.toThrow();
+
+    expect(document.getElementById('canvas-quiz-helper').checked).toBe(false);
+    expect(document.getElementById('quiz-helper-options').classList.contains('hidden')).toBe(true);
+    expect(document.getElementById('quiz-read-answers').checked).toBe(true);
+    expect(document.getElementById('quiz-auto-read').checked).toBe(false);
+    expect(document.getElementById('quiz-highlight-color').value).toBe('#4A90E2');
+    expect(popup.settings.canvasIntegration.quizHelper).toEqual(
+      StorageManager.DEFAULT_SETTINGS.canvasIntegration.quizHelper
+    );
+  });
+});
+
+describe('OCR auto-play in the popup', () => {
+  it('shows off for an install that never chose it', () => {
+    const popup = mountPopup();
+    popup.settings = StorageManager.withDefaults(storedFrom093());
+
+    popup.setupEventListeners();
+
+    expect(document.getElementById('ocr-auto-tts').checked).toBe(false);
+  });
+
+  it('shows off for a raw stored object with no ocr branch at all', () => {
+    const popup = mountPopup();
+    popup.settings = storedFrom093();
+
+    popup.setupEventListeners();
+
+    expect(document.getElementById('ocr-auto-tts').checked).toBe(false);
+  });
+
+  it('shows on for a student who switched it on', () => {
+    const popup = mountPopup();
+    popup.settings = StorageManager.withDefaults({ ...storedFrom093(), ocr: { autoTTS: true } });
+
+    popup.setupEventListeners();
+
+    expect(document.getElementById('ocr-auto-tts').checked).toBe(true);
+  });
+});
+
 describe('the shortcut presets', () => {
   const registryKeys = Object.keys(DEFAULT_SHORTCUTS).sort();
   const presetNames = ['default', 'minimal', 'oneHanded'];

@@ -62,6 +62,56 @@ describe('StorageManager', () => {
       expect(spacing.wordSpacing).toBeGreaterThanOrEqual(0.16); // WCAG min
       expect(spacing.paragraphSpacing).toBeGreaterThanOrEqual(2.0); // WCAG min
     });
+
+    test('declares the Canvas quiz helper in the shape canvas.js and the popup read, and off', () => {
+      expect(StorageManager.DEFAULT_SETTINGS.canvasIntegration.quizHelper).toEqual({
+        enabled: false,
+        readAnswers: true,
+        autoRead: false,
+        highlightQuestion: true,
+        highlightColor: '#4A90E2',
+        keyboardNavigation: true,
+      });
+    });
+
+    test('declares the speech-to-text vocabulary branch the popup reads', () => {
+      expect(StorageManager.DEFAULT_SETTINGS.stt.vocabulary).toEqual({
+        autoLearn: true,
+        enabledPresets: [],
+        customWords: [],
+      });
+    });
+  });
+
+  describe('a Canvas quiz helper stored by an older version', () => {
+    // Before the quiz helper had options it was stored as a bare boolean. The merge alone would keep
+    // that boolean over the declared object, and every reader of quizHelper.<option> would get
+    // undefined, so withDefaults() upgrades it first.
+    test('a stored false becomes the declared object, still off', () => {
+      const settings = StorageManager.withDefaults({ canvasIntegration: { quizHelper: false } });
+
+      expect(settings.canvasIntegration.quizHelper).toEqual(
+        StorageManager.DEFAULT_SETTINGS.canvasIntegration.quizHelper
+      );
+      expect(settings.canvasIntegration.quizHelper.enabled).toBe(false);
+    });
+
+    test('a stored true keeps the student’s choice: on, with the declared options', () => {
+      const settings = StorageManager.withDefaults({ canvasIntegration: { quizHelper: true } });
+
+      expect(settings.canvasIntegration.quizHelper).toEqual({
+        ...StorageManager.DEFAULT_SETTINGS.canvasIntegration.quizHelper,
+        enabled: true,
+      });
+    });
+
+    test('the stored object handed in is left as it was', () => {
+      const stored = { canvasIntegration: { enabled: true, quizHelper: false } };
+
+      StorageManager.withDefaults(stored);
+
+      expect(stored).toEqual({ canvasIntegration: { enabled: true, quizHelper: false } });
+    });
   });
 
   describe('initializeDefaults()', () => {
@@ -310,7 +360,8 @@ describe('StorageManager', () => {
       chrome.storage.local.get.mockResolvedValue({
         assist_settings: {
           readingGuide: { lineOpacity: 0.4 },
-          stt: { vocabulary: { autoLearn: true, enabledPresets: ['medical'] } },
+          stt: { vocabulary: { autoLearn: false, enabledPresets: ['medical'] } },
+          canvasIntegration: { quizHelper: { autoRead: true } },
         },
       });
 
@@ -318,9 +369,15 @@ describe('StorageManager', () => {
 
       expect(settings.readingGuide.lineOpacity).toBe(0.4);
       expect(settings.readingGuide.lineThickness).toBe(3);
-      // A branch the student's copy nests deeper than any default survives whole.
+      expect(settings.stt.vocabulary.autoLearn).toBe(false);
       expect(settings.stt.vocabulary.enabledPresets).toEqual(['medical']);
+      expect(settings.stt.vocabulary.customWords).toEqual([]);
       expect(settings.stt.language).toBe('en-US');
+      // Three levels down: the stored option wins, its siblings come from the defaults.
+      expect(settings.canvasIntegration.quizHelper.autoRead).toBe(true);
+      expect(settings.canvasIntegration.quizHelper.highlightColor).toBe('#4A90E2');
+      expect(settings.canvasIntegration.quizHelper.enabled).toBe(false);
+      expect(settings.canvasIntegration.assignmentReader).toBe(true);
     });
 
     test('keeps branches the defaults know nothing about', async () => {

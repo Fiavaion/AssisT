@@ -45,8 +45,11 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 const pressKey = (el, key) =>
   el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 
-/** Load canvas.js fresh, switch the quiz helper on, and return the module plus the TTS spy. */
-async function mountQuizHelper(questions) {
+/**
+ * Load canvas.js fresh, hand it the stored canvasIntegration branch (the quiz helper on, unless the
+ * test says otherwise), and return the module plus the TTS spy.
+ */
+async function mountQuizHelper(questions, stored = { enabled: true, quizHelper: { enabled: true } }) {
   jest.resetModules();
   // The adapter is only imported on a Canvas page, and #application is what Canvas itself renders.
   document.body.innerHTML = '<div id="application"></div>';
@@ -60,7 +63,7 @@ async function mountQuizHelper(questions) {
     enabled: true,
   });
 
-  onInit({ enabled: true, quizHelper: { enabled: true } });
+  onInit(stored);
   await settle();
 
   return { canvas, readText };
@@ -189,5 +192,48 @@ describe('the mouse-only path the button replaced', () => {
     pressKey(question.element.querySelector('.assist-quiz-read-btn'), 'Enter');
 
     expect(question.element.style.border).not.toBe('');
+  });
+});
+
+/**
+ * canvas.js reads the stored branch as it is on disk, so an install from before the quiz helper had
+ * options hands it `quizHelper: false` (or `true`) rather than the declared object.
+ */
+describe('a quiz helper setting stored by an older version', () => {
+  it('stored false: nothing crashes and the quiz helper stays off', async () => {
+    const question = makeQuestion(1, 'Pick one.');
+
+    await mountQuizHelper([question], { enabled: true, quizHelper: false });
+
+    expect(question.element.querySelector('.assist-quiz-read-btn')).toBeNull();
+  });
+
+  it('stored true: the student had it on, and it is on', async () => {
+    const question = makeQuestion(1, 'Pick one.');
+
+    await mountQuizHelper([question], { enabled: true, quizHelper: true });
+
+    expect(question.element.querySelector('.assist-quiz-read-btn')).not.toBeNull();
+  });
+
+  it('an option the stored object lacks takes its declared default', async () => {
+    const question = makeQuestion(1, 'Pick one.');
+    await mountQuizHelper([question], { enabled: true, quizHelper: { enabled: true } });
+
+    pressKey(question.element.querySelector('.assist-quiz-read-btn'), 'Enter');
+
+    expect(question.element.style.border).toBe('3px solid #4a90e2');
+  });
+
+  it('an option the student chose is the one used', async () => {
+    const question = makeQuestion(1, 'Pick one.');
+    await mountQuizHelper([question], {
+      enabled: true,
+      quizHelper: { enabled: true, highlightColor: '#FF6B6B' },
+    });
+
+    pressKey(question.element.querySelector('.assist-quiz-read-btn'), 'Enter');
+
+    expect(question.element.style.border).toBe('3px solid #ff6b6b');
   });
 });

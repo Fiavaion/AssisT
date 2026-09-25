@@ -285,7 +285,7 @@ describe('OCR Feature', () => {
       const ocrSettings = settings.assist_settings?.ocr;
 
       expect(ocrSettings).toBeUndefined();
-      // Implementation should use defaults: eng, 60%, true
+      // Implementation should use defaults: eng, 60%, auto-play off
     });
 
     test('should persist language selection', async () => {

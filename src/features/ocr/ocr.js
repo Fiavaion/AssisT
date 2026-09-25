@@ -1474,6 +1474,9 @@ async function ocr_performOCR(options = {}) {
     let ocrLanguage = 'eng'; // Default language
     let ocrConfidenceThreshold = 60; // Default confidence threshold
     let ocrUpscaleFactor = 1.5; // Default zoom/upscale for capture
+    // Off unless the student chose it: a voice starting unprompted can talk over a screen reader.
+    let shouldAutoPlay = false;
+    let savedRate;
 
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
       const result = await chrome.storage.local.get('assist_settings');
@@ -1484,6 +1487,8 @@ async function ocr_performOCR(options = {}) {
       ocrLanguage = ocrSettings.language || 'eng';
       ocrConfidenceThreshold = ocrSettings.confidenceThreshold ?? 60;
       ocrUpscaleFactor = ocrSettings.upscaleFactor ?? 1.5;
+      shouldAutoPlay = ocrSettings.autoTTS === true;
+      savedRate = result.assist_settings?.tts?.rate;
 
       console.log(
         `[OCR] Settings loaded - Language: ${ocrLanguage}, Confidence: ${ocrConfidenceThreshold}%, Zoom: ${ocrUpscaleFactor}x`
@@ -1594,9 +1599,14 @@ async function ocr_performOCR(options = {}) {
       }
     }
 
-    // Show result modal (use first page image for multi-page PDFs)
+    // Show result modal (use first page image for multi-page PDFs). Auto-play reads through the
+    // dialog's own player, so its pause, stop and close control it; closing stops the voice before
+    // reading mode (if it was entered for the capture) is left below.
     const displayImage = Array.isArray(imageDataUrl) ? imageDataUrl[0] : imageDataUrl;
-    await ocr_showLayoutResultModal(result, displayImage);
+    await ocr_showLayoutResultModal(result, displayImage, {
+      autoPlay: shouldAutoPlay,
+      rate: savedRate,
+    });
 
     // Exit reading mode if we activated it
     if (readingModeWasActivated && window.assistFeatures?.readingMode) {
@@ -1808,9 +1818,13 @@ async function ocr_visionLayout(imageDataUrl) {
  *
  * @param {Object} result - OCR result (uses layoutMarkdown, text, confidence)
  * @param {string} imageDataUrl - original image data URL (collapsible preview)
+ * @param {Object} [player] - read-aloud options
+ * @param {boolean} [player.autoPlay=false] - start reading the text as soon as the dialog opens
+ * @param {number} [player.rate] - the student's saved speaking rate; 1 when absent or invalid
  * @returns {Promise<void>} resolves when the modal closes
  */
-async function ocr_showLayoutResultModal(result, imageDataUrl) {
+async function ocr_showLayoutResultModal(result, imageDataUrl, { autoPlay = false, rate } = {}) {
+  const initialRate = Number.isFinite(rate) && rate > 0 ? rate : 1.0;
   return new Promise(resolve => {
     const previouslyFocused = document.activeElement;
     let releaseTrap = null;
@@ -1985,8 +1999,10 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
       b.type = 'button';
       b.textContent = `${speed}x`;
       b.dataset.speed = String(speed);
-      b.setAttribute('aria-pressed', speed === 1 ? 'true' : 'false');
-      b.style.cssText = `padding:6px 12px;min-height:36px;border-radius:8px;border:1px solid #cbd5e1;cursor:pointer;font-size:13px;font-weight:600;background:${speed === 1 ? '#2c5d8a' : '#f8fafc'};color:${speed === 1 ? '#fff' : '#1a1a1a'};`;
+      // A saved rate between two buttons leaves none pressed rather than claiming the wrong one.
+      const active = speed === initialRate;
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+      b.style.cssText = `padding:6px 12px;min-height:36px;border-radius:8px;border:1px solid #cbd5e1;cursor:pointer;font-size:13px;font-weight:600;background:${active ? '#2c5d8a' : '#f8fafc'};color:${active ? '#fff' : '#1a1a1a'};`;
       speedRow.appendChild(b);
       return b;
     });
@@ -2040,12 +2056,22 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
     attachAccessibleHandler(closeBtn, 'OCR Close', close);
 
     // Read-aloud player wiring.
-    ocrMediaPlayer.rate = 1.0;
+    ocrMediaPlayer.rate = initialRate;
     ocrMediaPlayer.isPlaying = false;
     ocrMediaPlayer.isPaused = false;
     const setPlayGlyph = playing => {
       playBtn.textContent = playing ? '⏸' : '▶';
       playBtn.setAttribute('aria-label', playing ? 'Pause reading' : 'Read aloud');
+    };
+    // Speak plain prose — strip Markdown so the reader never voices "hash hash hash".
+    const readingText = () => stripMarkdownForSpeech(editor.value);
+    const startReading = text => {
+      ocrMediaPlayer.fullText = text;
+      ocrMediaPlayer.chunks = ocr_splitTextIntoChunks(text);
+      ocrMediaPlayer.currentChunkIndex = 0;
+      ocr_playChunk(0, playBtn);
+      setPlayGlyph(true);
+      status.textContent = 'Reading…';
     };
     attachAccessibleHandler(playBtn, 'OCR Read Aloud', () => {
       if (ocrMediaPlayer.isPlaying && !ocrMediaPlayer.isPaused) {
@@ -2059,18 +2085,12 @@ async function ocr_showLayoutResultModal(result, imageDataUrl) {
         setPlayGlyph(true);
         status.textContent = 'Reading…';
       } else {
-        // Speak plain prose — strip Markdown so the reader never voices "hash hash hash".
-        const text = stripMarkdownForSpeech(editor.value);
+        const text = readingText();
         if (!text) {
           status.textContent = 'Nothing to read.';
           return;
         }
-        ocrMediaPlayer.fullText = text;
-        ocrMediaPlayer.chunks = ocr_splitTextIntoChunks(text);
-        ocrMediaPlayer.currentChunkIndex = 0;
-        ocr_playChunk(0, playBtn);
-        setPlayGlyph(true);
-        status.textContent = 'Reading…';
+        startReading(text);
       }
     });
     attachAccessibleHandler(stopBtn, 'OCR Stop Reading', () => {
@@ -2266,6 +2286,14 @@ This is one section of a larger page; do not add an intro or conclusion, and do 
     document.addEventListener('keydown', onKeydown);
     releaseTrap = trapFocus(modal);
     closeBtn.focus();
+
+    // Auto-play starts the same reading the play button does, and only when there is text to read.
+    if (autoPlay) {
+      const text = readingText();
+      if (text) {
+        startReading(text);
+      }
+    }
   });
 }
 

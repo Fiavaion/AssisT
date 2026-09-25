@@ -15,6 +15,7 @@ import { checkGeminiAvailability, generateText as geminiGenerateText } from '../
 import { handleMindMapMessage } from './mindmap-handlers.js';
 import { handlePopupOpenMessage } from './popup-open-handler.js';
 import { debugLog } from '../utils/debug-log.js';
+import { resetUnchosenOcrAutoPlay } from '../utils/settings-migrations.js';
 
 /**
  * Tag on broadcasts the service worker sends to every extension context, so that its own listener
@@ -289,6 +290,14 @@ chrome.runtime.onInstalled.addListener(async details => {
       }
     } catch (err) {
       console.warn('[AssisT] Security initialization skipped:', err.message);
+    }
+
+    try {
+      if (await resetUnchosenOcrAutoPlay()) {
+        console.log('[AssisT] OCR auto-play set to its new default, off');
+      }
+    } catch (err) {
+      console.warn('[AssisT] OCR auto-play default not applied:', err.message);
     }
   }
 

@@ -14,6 +14,7 @@
 
 import { showToast } from '../../core/ui/toast.js';
 import { initFeatureSettings } from '../../content/utils/storage-utils.js';
+import { StorageManager } from '../../utils/storage-manager.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { isCanvasPage } from '../../adapters/lms-detect.js';
 import { joinForSpeech, readAloud } from './lms-read-aloud.js';
@@ -512,17 +513,10 @@ function quizHelper_cleanup() {
   console.log('[QuizHelper] Cleanup complete');
 }
 
-/** @type {Object} Default settings for Canvas integration */
+/** @type {Object} Settings for Canvas integration when nothing is stored */
 const DEFAULT_SETTINGS = {
   enabled: false,
-  quizHelper: {
-    enabled: false,
-    readAnswers: true,
-    autoRead: false,
-    highlightQuestion: true,
-    highlightColor: '#4A90E2',
-    keyboardNavigation: true,
-  },
+  quizHelper: StorageManager.DEFAULT_SETTINGS.canvasIntegration.quizHelper,
 };
 
 /**
@@ -534,18 +528,18 @@ function applySettings(settings, isInit = false) {
   const wasEnabled = canvas_enabled;
   const newEnabled = settings.enabled || false;
 
-  // Load Quiz Helper settings
-  const qhSettings = settings.quizHelper;
+  // The branch arrives as stored, which for an older install can be `quizHelper: false`. The
+  // settings merge upgrades that and fills every option the stored object lacks.
+  const qhSettings = StorageManager.withDefaults({ canvasIntegration: settings }).canvasIntegration
+    .quizHelper;
   const wasQHEnabled = quizHelper_enabled;
 
-  if (typeof qhSettings === 'object') {
-    quizHelper_settings.readAnswers = qhSettings.readAnswers !== false;
-    quizHelper_settings.autoRead = qhSettings.autoRead || false;
-    quizHelper_settings.highlightQuestion = qhSettings.highlightQuestion !== false;
-    quizHelper_settings.highlightColor =
-      qhSettings.highlightColor || DEFAULT_SETTINGS.quizHelper.highlightColor;
-    quizHelper_settings.keyboardNavigation = qhSettings.keyboardNavigation !== false;
-  }
+  quizHelper_settings.readAnswers = qhSettings.readAnswers !== false;
+  quizHelper_settings.autoRead = qhSettings.autoRead === true;
+  quizHelper_settings.highlightQuestion = qhSettings.highlightQuestion !== false;
+  quizHelper_settings.highlightColor =
+    qhSettings.highlightColor || DEFAULT_SETTINGS.quizHelper.highlightColor;
+  quizHelper_settings.keyboardNavigation = qhSettings.keyboardNavigation !== false;
 
   // Handle Canvas integration enable/disable
   if (newEnabled && !wasEnabled) {
@@ -566,9 +560,8 @@ function applySettings(settings, isInit = false) {
   }
 
   // Handle Quiz Helper settings updates (only if Canvas is enabled)
-  if (qhSettings && canvas_enabled) {
-    const newQHEnabled =
-      typeof qhSettings === 'object' ? qhSettings.enabled || false : qhSettings || false;
+  if (canvas_enabled) {
+    const newQHEnabled = qhSettings.enabled === true;
 
     if (newQHEnabled && !wasQHEnabled) {
       quizHelper_enabled = true;
@@ -585,11 +578,7 @@ function applySettings(settings, isInit = false) {
       canvas_initializeQuizHelper();
     }
 
-    if (typeof qhSettings !== 'object') {
-      quizHelper_enabled = qhSettings || false;
-    } else {
-      quizHelper_enabled = newQHEnabled;
-    }
+    quizHelper_enabled = newQHEnabled;
   }
 
   console.log(

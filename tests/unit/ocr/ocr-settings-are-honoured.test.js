@@ -1,11 +1,11 @@
 /**
- * OCR's five settings, tested on what they do rather than on whether their switch clicks.
+ * OCR's settings, tested on what they do rather than on whether their switch clicks.
  *
  * The suite that once covered this area only drove the popup: it set a slider and read the
  * label back. That proves the popup can change its own mind, not that a capture recognises
  * Spanish, discards a word the engine was not sure of, or zooms the image before reading it.
  * This file follows each setting from the store the popup writes into the call the engine
- * receives, and — for one of them — proves nothing reads it at all.
+ * receives, and for auto-play, what the student hears once recognition finishes.
  *
  * Node, not jsdom for the reachability check, and jsdom for the recognition path because
  * ocr_recognizeText builds canvases. Tesseract, Image and canvas are mocked for the same
@@ -30,7 +30,7 @@ jest.mock('tesseract.js', () => ({
   OEM: { LSTM_ONLY: 1 },
 }));
 
-const { ocr_recognizeText } = require('../../../src/features/ocr/ocr.js');
+const { ocr_performOCR, ocr_recognizeText } = require('../../../src/features/ocr/ocr.js');
 
 const SRC = path.join(__dirname, '../../../src');
 const IMAGE = 'data:image/png;base64,ORIGINAL';
@@ -269,14 +269,224 @@ describe('auto-activate reading mode, and auto-TTS', () => {
     expect(ocrFeatureSource()).toMatch(/\bautoActivateReadingMode\b/);
   });
 
-  // DEFECT: "Auto-play TTS" does nothing at all.
-  // The popup writes assist_settings.ocr.autoTTS (src/popup/popup.js:2447, declared at
-  // src/popup/registry/tools/reading.js:334-338, shipped checked in src/popup/popup.html:903-913)
-  // and no file outside src/popup ever reads the key. src/features/ocr/ocr.js:1483-1486 loads
-  // autoActivateReadingMode, language, confidenceThreshold and upscaleFactor from the same object
-  // and stops there. So the switch is on by default and never speaks, and turning it off changes
-  // nothing either.
-  test.skip('autoTTS is read by the capture path (defect: nothing outside the popup reads ocr.autoTTS)', () => {
+  test('autoTTS is read by the capture path, not only written by the popup', () => {
     expect(ocrFeatureSource()).toMatch(/\bautoTTS\b/);
+  });
+});
+
+describe('auto-play of the recognised text', () => {
+  const VOICES = [
+    { name: 'Google UK English Female', lang: 'en-GB' },
+    { name: 'Aria', lang: 'en-US' },
+  ];
+  const SAVED_TTS = { voice: 'Aria', rate: 1.35, pitch: 0.9, volume: 0.8 };
+  const originalSynth = window.speechSynthesis;
+  let stored;
+
+  /** Polls until `check` returns something truthy; the capture flow has real timers in it. */
+  async function waitFor(check, ms = 3000) {
+    const started = Date.now();
+    while (!check()) {
+      if (Date.now() - started > ms) {
+        throw new Error('timed out waiting');
+      }
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    return check();
+  }
+
+  function press(element) {
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  }
+
+  /**
+   * Starts a capture, picks "Visible Area Only" (or Cancel), and waits for the result dialog.
+   *
+   * @returns {Promise<{done: Promise<Object|null>}>}
+   */
+  async function capture({ cancel = false } = {}) {
+    const done = ocr_performOCR();
+    await waitFor(() => document.getElementById('assist-ocr-visible'));
+    if (cancel) {
+      press(document.getElementById('assist-ocr-cancel'));
+      return { done };
+    }
+    press(document.getElementById('assist-ocr-visible'));
+    await waitFor(() => document.getElementById('assist-ocr-layout-modal'));
+    // Give anything the dialog starts on open a chance to run before asserting it did not.
+    await new Promise(resolve => setTimeout(resolve, 50));
+    return { done };
+  }
+
+  function closeDialog() {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  }
+
+  beforeEach(() => {
+    stored = {
+      ocr: { autoTTS: true, autoActivateReadingMode: false, upscaleFactor: 1.0 },
+      tts: { ...SAVED_TTS },
+    };
+    // Both call forms: the capture path awaits the promise, the speech path passes a callback.
+    chrome.storage.local.get.mockImplementation((_keys, callback) => {
+      const result = { assist_settings: stored, aiMode: 'off' };
+      if (typeof callback === 'function') {
+        callback(result);
+        return undefined;
+      }
+      return Promise.resolve(result);
+    });
+    chrome.runtime.sendMessage.mockResolvedValue({ dataUrl: IMAGE });
+    window.speechSynthesis = {
+      speak: jest.fn(),
+      cancel: jest.fn(),
+      pause: jest.fn(),
+      resume: jest.fn(),
+      getVoices: jest.fn(() => VOICES),
+    };
+    global.SpeechSynthesisUtterance = class {
+      constructor(text) {
+        this.text = text;
+      }
+    };
+    window.assistFeatures = window.assistFeatures || {};
+    delete window.assistFeatures.readingMode;
+  });
+
+  afterEach(() => {
+    closeDialog();
+    document.body.innerHTML = '';
+    window.speechSynthesis = originalSynth;
+    delete global.SpeechSynthesisUtterance;
+    delete window.assistFeatures.readingMode;
+  });
+
+  test('with the setting on, the recognised text is read aloud once the dialog opens', async () => {
+    const { done } = await capture();
+
+    expect(window.speechSynthesis.speak).toHaveBeenCalledTimes(1);
+    expect(window.speechSynthesis.speak.mock.calls[0][0].text).toContain('Photosynthesis');
+
+    closeDialog();
+    await done;
+  });
+
+  test('it speaks in the saved voice, rate, pitch and volume', async () => {
+    const { done } = await capture();
+
+    const utterance = window.speechSynthesis.speak.mock.calls[0][0];
+    expect(utterance.voice.name).toBe('Aria');
+    expect(utterance.rate).toBe(1.35);
+    expect(utterance.pitch).toBe(0.9);
+    expect(utterance.volume).toBe(0.8);
+
+    closeDialog();
+    await done;
+  });
+
+  test('with the setting off, nothing is spoken', async () => {
+    stored.ocr.autoTTS = false;
+
+    const { done } = await capture();
+
+    expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
+    closeDialog();
+    await done;
+  });
+
+  test('with the setting never chosen, nothing is spoken: auto-play is off by default', async () => {
+    delete stored.ocr.autoTTS;
+
+    const { done } = await capture();
+
+    expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
+    closeDialog();
+    await done;
+  });
+
+  test('a recognition that found no text says nothing', async () => {
+    mockWorker.recognize.mockResolvedValue({
+      data: { text: '', confidence: 0, words: [], lines: [] },
+    });
+
+    const { done } = await capture();
+
+    expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
+    closeDialog();
+    await done;
+  });
+
+  test('a cancelled capture says nothing and opens no dialog', async () => {
+    const { done } = await capture({ cancel: true });
+
+    await expect(done).resolves.toBeNull();
+    expect(document.getElementById('assist-ocr-layout-modal')).toBeNull();
+    expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
+  });
+
+  test('closing the dialog stops the reading', async () => {
+    const { done } = await capture();
+
+    closeDialog();
+    await done;
+
+    expect(window.speechSynthesis.cancel).toHaveBeenCalled();
+  });
+
+  test('with reading mode also on, it reads over reading mode and stops before leaving it', async () => {
+    // Reading mode is entered for the capture and left when the dialog closes. The voice belongs to
+    // the dialog, so it starts while reading mode is still up and is stopped before reading mode
+    // goes, never the other way round.
+    stored.ocr.autoActivateReadingMode = true;
+    let active = false;
+    window.assistFeatures.readingMode = {
+      isActive: jest.fn(() => active),
+      enter: jest.fn(async () => {
+        active = true;
+      }),
+      exit: jest.fn(() => {
+        active = false;
+      }),
+    };
+
+    const { done } = await capture();
+
+    expect(window.assistFeatures.readingMode.enter).toHaveBeenCalledTimes(1);
+    expect(window.speechSynthesis.speak).toHaveBeenCalledTimes(1);
+    expect(window.assistFeatures.readingMode.exit).not.toHaveBeenCalled();
+
+    closeDialog();
+    await done;
+
+    expect(window.assistFeatures.readingMode.exit).toHaveBeenCalledTimes(1);
+    expect(window.speechSynthesis.cancel.mock.invocationCallOrder[0]).toBeLessThan(
+      window.assistFeatures.readingMode.exit.mock.invocationCallOrder[0]
+    );
+  });
+});
+
+describe('auto-play is off unless the student turns it on', () => {
+  const { StorageManager } = require('../../../src/utils/storage-manager.js');
+
+  test('the settings defaults declare it off', () => {
+    expect(StorageManager.DEFAULT_SETTINGS.ocr.autoTTS).toBe(false);
+  });
+
+  test('the registry declares it off', () => {
+    const { TOOLS } = require('../../../src/popup/registry/tool-registry.js');
+    const control = TOOLS.find(tool => tool.id === 'ocr').controls.find(c => c.id === 'ocr-auto-tts');
+
+    expect(control.default).toBe(false);
+  });
+
+  test('the popup markup ships the switch unchecked', () => {
+    const html = fs.readFileSync(path.join(SRC, 'popup/popup.html'), 'utf8');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+
+    expect(doc.getElementById('ocr-auto-tts').hasAttribute('checked')).toBe(false);
+  });
+
+  test('a student who switched it on keeps it on', () => {
+    expect(StorageManager.withDefaults({ ocr: { autoTTS: true } }).ocr.autoTTS).toBe(true);
   });
 });

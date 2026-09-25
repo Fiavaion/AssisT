@@ -334,7 +334,8 @@ export const READING_TOOLS = [
         id: 'ocr-auto-tts',
         label: 'Auto-play read aloud',
         path: 'ocr.autoTTS',
-        default: true,
+        // Opt-in: a voice starting unprompted can talk over a screen reader.
+        default: false,
       },
       {
         type: 'switch',
