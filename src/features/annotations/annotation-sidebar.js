@@ -1662,6 +1662,12 @@ function hideExportDropdown() {
   if (hadFocus) {
     exportBtn.focus();
   }
+
+  // Take the menu out of the page rather than only hiding its container. A closed menu that is still
+  // in the document is a menu as far as anything else can tell: while this markup stayed behind, the
+  // reading guide and the magnifier both read it as an open menu and stopped answering Escape for the
+  // rest of the session. Hiding a thing and removing a thing are not the same promise.
+  dropdownContainer.innerHTML = '';
 }
 
 /**

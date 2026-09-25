@@ -54,6 +54,7 @@ import {
   reorderedSetSentence,
   selectedEverythingSentence,
 } from './node-edits.js';
+import { matchesBinding } from './shortcut-bindings.js';
 
 /** @param {number} count @returns {string} "1 child" / "2 children" */
 const childWord = count => (count === 1 ? '1 child' : `${count} children`);
@@ -1388,6 +1389,21 @@ export function mountOutlinePane(
     const many = chosen.length > 1;
     const control = event.ctrlKey || event.metaKey;
 
+    // The two keys here that a student can move in Settings, asked of the registry before the switch
+    // so a remapped binding is seen even when it lands on a key the switch also knows. Rename is F2
+    // by default and selecting the siblings is Ctrl+A; everything in the switch below is structural.
+    if (matchesBinding(event, 'mm_rename')) {
+      event.preventDefault();
+      startEdit(id);
+      return;
+    }
+    if (matchesBinding(event, 'mm_select_siblings')) {
+      // Whatever it is bound to, the browser must not be left to select the whole page with it.
+      event.preventDefault();
+      selectSiblingsOrAll(id);
+      return;
+    }
+
     switch (event.key) {
       case 'ArrowDown':
         event.preventDefault();
@@ -1508,10 +1524,6 @@ export function mountOutlinePane(
           toggleDone(id);
         }
         return;
-      case 'F2':
-        event.preventDefault();
-        startEdit(id);
-        return;
       case 'Escape':
         event.preventDefault();
         // A set is what Escape takes away first. Leaving the outline with four rows still marked
@@ -1532,13 +1544,6 @@ export function mountOutlinePane(
         return;
       default:
         break;
-    }
-
-    // Ctrl+A is the set key, so the browser must not be left to select the whole page with it.
-    if (control && !event.altKey && event.key.toLowerCase() === 'a') {
-      event.preventDefault();
-      selectSiblingsOrAll(id);
-      return;
     }
 
     // Typing on a row starts the edit with the character that was typed, the way an outliner does.

@@ -5,8 +5,11 @@
  * either of two channels that both carry the SAME token format (see the 2026-07-01 ADR):
  *   1. chrome.storage.managed — an enterprise policy pushed by any Chrome fleet manager (Google
  *      Workspace, Windows GPO/Intune, macOS MDM, …). Zero-touch for managed institutions. Preferred.
- *   2. chrome.storage.local — a key pasted by a user in Advanced Settings. The universal fallback for
- *      unmanaged installs.
+ *   2. chrome.storage.local — a key already present on this machine. As of 1.0.0 there is no way to
+ *      enter one: the popup ships the removal control only, because the signature gate below had
+ *      never been exercised in CI and an unproven verification is not a path to put in front of a
+ *      student. The read stays so an install that was branded before keeps its colours (and can
+ *      drop them again through Preferences → Institution appearance).
  *
  * A key is applied only if its Ed25519 signature verifies against the bundled public key — the one
  * guardrail we keep (impersonation prevention; the gate is otherwise deliberately cosmetic and
@@ -22,7 +25,7 @@ import {
 } from './institution-config.js';
 import { INSTITUTION_PUBLIC_KEY } from './institution-public-key.js';
 
-/** chrome.storage.local key holding a user-pasted institution token. */
+/** chrome.storage.local key holding an institution token already present on this machine. */
 export const INSTITUTION_KEY_STORAGE = 'institutionKey';
 /** Policy name read from chrome.storage.managed. */
 export const INSTITUTION_MANAGED_KEY = 'institutionKey';
@@ -72,7 +75,7 @@ export async function resolveBrandingFromToken(token, deps = {}) {
 }
 
 /**
- * Resolve the active branding, trying managed policy first, then a stored (pasted) key.
+ * Resolve the active branding, trying managed policy first, then a locally stored key.
  * Fully injectable so the orchestration is unit-testable without chrome/crypto globals.
  * @param {{
  *   getManaged?: () => Promise<string|null>,
@@ -133,7 +136,7 @@ export async function readManagedToken() {
   }
 }
 
-/** Read the user-pasted token from local storage, or null. */
+/** Read the locally stored token, or null. */
 export async function getStoredInstitutionKey() {
   try {
     const result = await chrome.storage.local.get(INSTITUTION_KEY_STORAGE);
@@ -144,18 +147,13 @@ export async function getStoredInstitutionKey() {
   }
 }
 
-/** Persist a user-pasted token. Verification happens at resolve time, not here. */
-export async function saveInstitutionKey(token) {
-  await chrome.storage.local.set({ [INSTITUTION_KEY_STORAGE]: token });
-}
-
-/** Remove any user-pasted token (revert to generic / managed). */
+/** Remove any locally stored token (revert to generic, or to a managed-policy skin). */
 export async function clearInstitutionKey() {
   await chrome.storage.local.remove(INSTITUTION_KEY_STORAGE);
 }
 
 /**
- * Subscribe to institution-key changes across contexts (local paste + managed policy), so an open
+ * Subscribe to institution-key changes across contexts (local + managed policy), so an open
  * surface can re-resolve and re-render live when a key is applied or cleared. Returns an unsubscribe
  * function; a no-op where onChanged is unavailable.
  * @param {() => void} listener
@@ -166,7 +164,7 @@ export function onInstitutionKeyChanged(listener) {
     return () => {};
   }
   const handler = (changes, area) => {
-    // Same key name ('institutionKey') in both areas — cover local (paste) and managed (policy).
+    // Same key name ('institutionKey') in both areas — cover local and managed (policy).
     if ((area === 'local' || area === 'managed') && changes[INSTITUTION_KEY_STORAGE]) {
       listener();
     }

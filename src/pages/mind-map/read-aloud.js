@@ -21,10 +21,12 @@
  */
 
 import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
-import { attachAccessibleHandler, isChord } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 import { inThisBranchSuffix } from './focus-sentences.js';
 import { nameOf } from './node-edits.js';
+import { matchesBinding } from './shortcut-bindings.js';
+import { isTextField } from './text-fields.js';
 
 /**
  * Who this pane says moved the selection.
@@ -345,9 +347,16 @@ export function mountReadAloud(host, options = {}) {
     attachAccessibleHandler(stop, 'Mind map stop reading', () => stopReading('Stopped reading.'))
   );
 
-  // Alt+R rather than a bare letter: the outline treats a plain keystroke as the start of an edit.
+  // The chord is a registry binding (`mm_read_aloud`, Alt+R by default) rather than a comparison
+  // written out here, so a student who cannot reach Alt can move it in Settings. A bare letter was
+  // never an option either way: the outline treats a plain keystroke as the start of an edit.
   const onKeydown = event => {
-    if (!event.altKey || event.ctrlKey || event.metaKey || !isChord(event, 'KeyR', 'r')) {
+    if (!matchesBinding(event, 'mm_read_aloud')) {
+      return;
+    }
+    // Not while a node name is being typed. Reading the whole map aloud over a half-written node is
+    // the loudest way there is for a shortcut to interrupt somebody.
+    if (isTextField(event.target)) {
       return;
     }
     // `removed` covers the student who turned reading aloud off: the controls went, and a key that

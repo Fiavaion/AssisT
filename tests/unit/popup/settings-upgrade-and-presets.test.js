@@ -16,7 +16,12 @@
 
 import fs from 'fs';
 import path from 'path';
-import { DEFAULT_SHORTCUTS } from '../../../src/utils/keyboard-shortcuts.js';
+import {
+  DEFAULT_SHORTCUTS,
+  MIND_MAP_SCOPE,
+  PAGE_SCOPE,
+  shortcutKeysInScope,
+} from '../../../src/utils/keyboard-shortcuts.js';
 import { StorageManager } from '../../../src/utils/storage-manager.js';
 
 const ROOT = path.join(__dirname, '../../..');
@@ -104,9 +109,25 @@ describe('the shortcut presets', () => {
     expect(SHORTCUT_PRESETS[name].action_tray_focus).toBeTruthy();
   });
 
-  it.each(presetNames)('%s binds each combination at most once', name => {
-    const bound = Object.values(SHORTCUT_PRESETS[name]).filter(Boolean);
-    expect(new Set(bound).size).toBe(bound.length);
+  it.each(presetNames)('%s binds each combination at most once, in each scope', name => {
+    // Per scope, because a preset rearranges the page tools while carrying the mind map editor's own
+    // keys through untouched, and the two sets never meet: a content script does not run on the
+    // editor's extension page, so one-handed Alt+R for the reading guide and the editor's Alt+R for
+    // read aloud cannot both be pressed in the same document.
+    for (const scope of [PAGE_SCOPE, MIND_MAP_SCOPE]) {
+      const bound = shortcutKeysInScope(scope)
+        .map(key => SHORTCUT_PRESETS[name][key])
+        .filter(Boolean);
+      expect(new Set(bound).size).toBe(bound.length);
+    }
+  });
+
+  it.each(presetNames)('%s leaves the mind map editor its keyboard', name => {
+    // The outline IS the editor's interface. A preset that blanked these would leave a student in a
+    // document they cannot save, undo or search — which is not a reading preference.
+    for (const key of shortcutKeysInScope(MIND_MAP_SCOPE)) {
+      expect(SHORTCUT_PRESETS[name][key]).toBe(DEFAULT_SHORTCUTS[key]);
+    }
   });
 
   it('replaces the whole saved set, so no key is left on the previous preset', async () => {

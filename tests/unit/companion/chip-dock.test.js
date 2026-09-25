@@ -26,6 +26,8 @@ import {
   SLOT_GAP,
   layoutRail,
   onRailChange,
+  overlapArea,
+  placeInRail,
   railExtent,
   resetRails,
 } from '../../../src/utils/corner-slots.js';
@@ -33,6 +35,8 @@ import {
 const DOCK_ID = 'assist-companion-dock';
 const TOGGLE = '.assist-companion-dock__toggle';
 const CHIPS = '#assist-companion-dock-chips';
+const AWAY = '.assist-companion-dock__away';
+const HANDLE = '.assist-companion-dock__handle';
 
 function chip(id, text) {
   const el = document.createElement('button');
@@ -91,8 +95,16 @@ describe('the cluster', () => {
     dockChip('authorship-indicator', history);
     dockChip('citation-capture-bar', cite);
 
-    const focusable = [...document.getElementById(DOCK_ID).querySelectorAll('button')];
-    expect(focusable).toEqual([document.querySelector(TOGGLE), cite, history, lecture]);
+    const focusable = [
+      ...document.getElementById(DOCK_ID).querySelectorAll('button:not([hidden])'),
+    ];
+    expect(focusable).toEqual([
+      document.querySelector(TOGGLE),
+      cite,
+      history,
+      lecture,
+      document.querySelector(AWAY),
+    ]);
   });
 
   test('the dock goes away with the last chip, leaving the corner to the page', () => {
@@ -321,4 +333,199 @@ test('dockExtent reports 0 with no dock, and a clearance once one is mounted', (
   expect(dockExtent()).toBe(0);
   dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
   expect(dockExtent()).toBeGreaterThan(EDGE_INSET);
+});
+
+describe('staying off the page own content', () => {
+  // What a browser pass over real sites found: the launcher pill on top of English Wikipedia's
+  // Contents column, and cutting a folder name in GitHub's file list down to a fragment. A
+  // navigation column running the full height of the viewport leaves nowhere on that edge to
+  // lift to, so the dock has to leave the edge.
+  const VIEWPORT_HEIGHT = 720;
+  const VIEWPORT_WIDTH = 1280;
+  const PILL = box(16, 672, 86, 704);
+
+  let realHeight;
+  let realWidth;
+
+  function measureDockAs(el, rect) {
+    el.getBoundingClientRect = () => ({ ...rect });
+    Object.defineProperty(el, 'offsetHeight', { configurable: true, value: rect.height });
+    Object.defineProperty(el, 'offsetWidth', { configurable: true, value: rect.width });
+  }
+
+  /** A column of the page's own links down the left of the viewport, as a contents list is. */
+  function contentsColumn() {
+    const column = document.createElement('nav');
+    // Entries tiled the whole height of the viewport, right down to the bottom edge: there is no
+    // offset on this edge the dock can lift to, which is what defeated the lift on Wikipedia.
+    for (let top = 0; top < VIEWPORT_HEIGHT; top += 40) {
+      const link = document.createElement('a');
+      link.href = '#section';
+      link.textContent = `Section ${top}`;
+      const at = top;
+      link.getBoundingClientRect = () => ({ ...box(40, at, 230, at + 36) });
+      column.appendChild(link);
+    }
+    document.body.appendChild(column);
+  }
+
+  beforeEach(() => {
+    realHeight = window.innerHeight;
+    realWidth = window.innerWidth;
+    window.innerHeight = VIEWPORT_HEIGHT;
+    window.innerWidth = VIEWPORT_WIDTH;
+  });
+
+  afterEach(() => {
+    window.innerHeight = realHeight;
+    window.innerWidth = realWidth;
+  });
+
+  test('it leaves an edge it cannot clear and takes the one that is free', () => {
+    contentsColumn();
+    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    const el = document.getElementById(DOCK_ID);
+    measureDockAs(el, PILL);
+
+    layoutRail(CORNER.BOTTOM_LEFT);
+
+    expect(el.style.right).toBe(`${EDGE_INSET}px`);
+    // The edge it left has to be released, or the dock is anchored to both at once.
+    expect(el.style.left).toBe('');
+  });
+
+  test("it does not swap covering the page for covering AssisT's own badge", () => {
+    contentsColumn();
+    // The text statistics badge on the bottom-right rail, where the dock is about to move.
+    const badge = document.createElement('div');
+    badge.id = 'assist-text-stats-badge';
+    badge.getBoundingClientRect = () => ({ ...box(1024, 656, 1264, 704) });
+    Object.defineProperty(badge, 'offsetHeight', { configurable: true, value: 48 });
+    Object.defineProperty(badge, 'offsetWidth', { configurable: true, value: 240 });
+    document.body.appendChild(badge);
+    placeInRail(badge, 'text-stats-badge');
+
+    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    const el = document.getElementById(DOCK_ID);
+    measureDockAs(el, PILL);
+    layoutRail(CORNER.BOTTOM_LEFT);
+
+    const bottom = parseFloat(el.style.bottom);
+    const inlineOffset = parseFloat(el.style.right);
+    expect(el.style.right).not.toBe('');
+    const left = VIEWPORT_WIDTH - inlineOffset - PILL.width;
+    const dockRect = box(left, VIEWPORT_HEIGHT - bottom - PILL.height, left + PILL.width, VIEWPORT_HEIGHT - bottom);
+    expect(overlapArea(dockRect, box(1024, 656, 1264, 704))).toBe(0);
+  });
+
+  test('it shrinks to the pill before it moves, so it asks for as little room as it can', () => {
+    contentsColumn();
+    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    const el = document.getElementById(DOCK_ID);
+    measureDockAs(el, PILL);
+
+    layoutRail(CORNER.BOTTOM_LEFT);
+
+    expect(document.querySelector(CHIPS).hidden).toBe(true);
+  });
+});
+
+describe('putting AssisT away', () => {
+  test('the put-away control is a named, keyboard-operable button with a 24px target', () => {
+    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    const awayBtn = document.querySelector(AWAY);
+
+    expect(awayBtn.tagName).toBe('BUTTON');
+    expect(awayBtn.getAttribute('aria-label')).toBe('Put AssisT away on this site');
+    const styles = document.getElementById('assist-companion-dock-styles').textContent;
+    expect(styles).toContain('.assist-companion-dock__away');
+    // An author-level display:inline-flex beats the UA's [hidden] rule, exactly as it does for
+    // the chip row, so a put-away dock would otherwise keep its controls on screen.
+    expect(styles).toContain('.assist-companion-dock__away[hidden]');
+    expect(styles).toContain('.assist-companion-dock__handle:focus-visible');
+  });
+
+  test('Enter on it leaves only the way back, and moves focus to it', () => {
+    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+
+    document
+      .querySelector(AWAY)
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+
+    const handle = document.querySelector(HANDLE);
+    expect(handle.hidden).toBe(false);
+    expect(document.querySelector(TOGGLE).hidden).toBe(true);
+    expect(document.querySelector(AWAY).hidden).toBe(true);
+    expect(document.querySelector(CHIPS).hidden).toBe(true);
+    expect(document.activeElement).toBe(handle);
+    expect(handle.getAttribute('aria-label')).toBe('Show AssisT controls on this site');
+  });
+
+  test('the choice is remembered against this site, not every site', async () => {
+    chrome.storage.local.get.mockResolvedValue({});
+    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+
+    document
+      .querySelector(AWAY)
+      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    for (let i = 0; i < 4; i++) {
+      await Promise.resolve();
+    }
+
+    expect(chrome.storage.local.set).toHaveBeenCalledWith({
+      companionDockAwaySites: { [location.origin]: true },
+    });
+  });
+
+  test('the way back brings it all back, and forgets the choice', async () => {
+    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    document
+      .querySelector(AWAY)
+      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    chrome.storage.local.get.mockResolvedValue({
+      companionDockAwaySites: { [location.origin]: true, 'https://elsewhere.example': true },
+    });
+
+    document
+      .querySelector(HANDLE)
+      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    for (let i = 0; i < 4; i++) {
+      await Promise.resolve();
+    }
+
+    expect(document.querySelector(HANDLE).hidden).toBe(true);
+    expect(document.querySelector(TOGGLE).hidden).toBe(false);
+    expect(document.activeElement).toBe(document.querySelector(TOGGLE));
+    expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+      companionDockAwaySites: { 'https://elsewhere.example': true },
+    });
+  });
+
+  test('a site the student put AssisT away on starts with only the way back', async () => {
+    chrome.storage.local.get.mockResolvedValue({
+      companionDockAwaySites: { [location.origin]: true },
+    });
+    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+
+    for (let i = 0; i < 4; i++) {
+      await Promise.resolve();
+    }
+
+    expect(document.querySelector(HANDLE).hidden).toBe(false);
+    expect(document.querySelector(TOGGLE).hidden).toBe(true);
+  });
+
+  test('another site is unaffected by a put-away elsewhere', async () => {
+    chrome.storage.local.get.mockResolvedValue({
+      companionDockAwaySites: { 'https://elsewhere.example': true },
+    });
+    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+
+    for (let i = 0; i < 4; i++) {
+      await Promise.resolve();
+    }
+
+    expect(document.querySelector(HANDLE).hidden).toBe(true);
+    expect(document.querySelector(TOGGLE).hidden).toBe(false);
+  });
 });

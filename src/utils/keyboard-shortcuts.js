@@ -57,6 +57,20 @@ export const DEFAULT_SHORTCUTS = {
   reading_guide_toggle: 'Alt+G',
   screen_overlay_toggle: 'Alt+Shift+O',
   dyslexia_mode_toggle: 'Alt+Y',
+
+  // Mind map editor (its own page, so its keys live in the 'mindmap' scope below)
+  mm_undo: 'Ctrl+Z',
+  mm_redo: 'Ctrl+Y',
+  mm_save: 'Ctrl+S',
+  mm_save_as: 'Ctrl+Shift+S',
+  mm_open_map: 'Ctrl+O',
+  mm_find: 'Ctrl+F',
+  mm_focus_branch: 'Alt+Shift+F',
+  mm_move_node: 'Alt+M',
+  mm_read_aloud: 'Alt+R',
+  mm_shortcuts_help: 'Ctrl+/',
+  mm_select_siblings: 'Ctrl+A',
+  mm_rename: 'F2',
 };
 
 /**
@@ -94,7 +108,114 @@ export const SHORTCUT_LABELS = {
   reading_guide_toggle: 'Reading Guide: Toggle',
   screen_overlay_toggle: 'Screen Overlay: Toggle',
   dyslexia_mode_toggle: 'Dyslexia Mode: Toggle',
+
+  // Mind map editor
+  mm_undo: 'Mind map: Undo the last change',
+  mm_redo: 'Mind map: Redo',
+  mm_save: 'Mind map: Save now',
+  mm_save_as: 'Mind map: Save a copy under a new name',
+  mm_open_map: 'Mind map: Open another map',
+  mm_find: 'Mind map: Search this map',
+  mm_focus_branch: 'Mind map: Show just the branch you are on',
+  mm_move_node: 'Mind map: Move this node somewhere else',
+  mm_read_aloud: 'Mind map: Read the map aloud',
+  mm_shortcuts_help: 'Mind map: Open the keyboard shortcuts list',
+  mm_select_siblings: 'Mind map: Select this node and its siblings',
+  mm_rename: 'Mind map: Edit the node text',
 };
+
+/** Shortcuts that fire on a page the student is browsing, through the content script. */
+export const PAGE_SCOPE = 'page';
+
+/** Shortcuts that fire only inside the mind map editor, which is an extension page of its own. */
+export const MIND_MAP_SCOPE = 'mindmap';
+
+/**
+ * Which surface each shortcut belongs to.
+ *
+ * Two shortcuts only collide if they can be pressed in the same place. A content script never runs
+ * on a `chrome-extension://` page, so the mind map editor can keep the keys an editor is expected to
+ * have — Ctrl+S, Ctrl+Z, Ctrl+F — without fighting the reading tools, and the settings grid must not
+ * flag them as clashes. Anything not named here is a page shortcut.
+ *
+ * @type {Readonly<Object<string, string>>}
+ */
+export const SHORTCUT_SCOPES = Object.freeze({
+  mm_undo: MIND_MAP_SCOPE,
+  mm_redo: MIND_MAP_SCOPE,
+  mm_save: MIND_MAP_SCOPE,
+  mm_save_as: MIND_MAP_SCOPE,
+  mm_open_map: MIND_MAP_SCOPE,
+  mm_find: MIND_MAP_SCOPE,
+  mm_focus_branch: MIND_MAP_SCOPE,
+  mm_move_node: MIND_MAP_SCOPE,
+  mm_read_aloud: MIND_MAP_SCOPE,
+  mm_shortcuts_help: MIND_MAP_SCOPE,
+  mm_select_siblings: MIND_MAP_SCOPE,
+  mm_rename: MIND_MAP_SCOPE,
+});
+
+/**
+ * The surface a shortcut belongs to.
+ *
+ * @param {string} featureKey
+ * @returns {string} PAGE_SCOPE or MIND_MAP_SCOPE
+ */
+export function scopeOf(featureKey) {
+  return SHORTCUT_SCOPES[featureKey] || PAGE_SCOPE;
+}
+
+/**
+ * Every registry key in one scope, in registry order.
+ *
+ * @param {string} scope
+ * @returns {string[]}
+ */
+export function shortcutKeysInScope(scope) {
+  return Object.keys(DEFAULT_SHORTCUTS).filter(key => scopeOf(key) === scope);
+}
+
+/**
+ * The chords the browser and the operating system keep for themselves.
+ *
+ * A focused page can claim Ctrl+S or Ctrl+Z by preventing the default — which is exactly what every
+ * text editor on the web does, and what the mind map editor does. It cannot claim these: the
+ * keystroke never reaches the document, so offering one as a binding would offer a key that can
+ * never fire. This is the floor for every scope; the page scope adds the wider
+ * CHROME_RESERVED_SHORTCUTS list on top, because a shortcut that fights Ctrl+C on somebody's
+ * coursework is a bad shortcut even though it would technically work.
+ *
+ * @type {ReadonlyArray<string>}
+ */
+export const BROWSER_OWNED_SHORTCUTS = Object.freeze([
+  'Ctrl+T',
+  'Ctrl+W',
+  'Ctrl+Shift+T',
+  'Ctrl+Tab',
+  'Ctrl+Shift+Tab',
+  'Ctrl+1',
+  'Ctrl+2',
+  'Ctrl+3',
+  'Ctrl+4',
+  'Ctrl+5',
+  'Ctrl+6',
+  'Ctrl+7',
+  'Ctrl+8',
+  'Ctrl+9',
+  'Ctrl+N',
+  'Ctrl+Shift+N',
+  'Alt+F4',
+  'Ctrl+L',
+  'Ctrl+Shift+Delete',
+  'Ctrl+Shift+B',
+  'F12',
+  'Ctrl+Shift+I',
+  'Ctrl+Shift+J',
+  'Ctrl+Shift+C',
+  'Ctrl+Plus',
+  'Ctrl+Minus',
+  'Ctrl+0',
+]);
 
 /**
  * Chrome reserved keyboard shortcuts that cannot be overridden
@@ -306,6 +427,7 @@ export function normalizeShortcut(shortcut) {
  * isValidShortcut('Ctrl+A') // true
  * isValidShortcut('A') // false (no modifier)
  * isValidShortcut('Escape') // true (special case)
+ * isValidShortcut('F2') // true (a function key carries no character to type)
  */
 export function isValidShortcut(shortcut) {
   // Normalize first
@@ -313,6 +435,13 @@ export function isValidShortcut(shortcut) {
 
   // Special case: Escape is always valid
   if (normalized === 'Escape') {
+    return true;
+  }
+
+  // A function key is valid on its own. The modifier rule exists so a shortcut cannot eat a
+  // character the student meant to type, and F1–F12 type nothing — which is why F2 has been the
+  // rename key in every outliner since before the web.
+  if (/^F([1-9]|1[0-2])$/.test(normalized)) {
     return true;
   }
 
@@ -325,15 +454,19 @@ export function isValidShortcut(shortcut) {
  * Checks if a shortcut conflicts with Chrome reserved shortcuts
  *
  * @param {string} shortcut - Shortcut to check
+ * @param {string} [scope=PAGE_SCOPE] - which surface the shortcut fires on. In the mind map editor
+ *   only the chords the browser truly keeps are out of bounds; the editor is allowed the editing
+ *   keys an editor is expected to answer.
  * @returns {Object|null} { shortcut, description } if conflicts, null otherwise
  * @example
  * isConflictWithChrome('Ctrl+T') // { shortcut: 'Ctrl+T', description: 'Open new tab' }
  * isConflictWithChrome('Ctrl+Shift+X') // null
  */
-export function isConflictWithChrome(shortcut) {
+export function isConflictWithChrome(shortcut, scope = PAGE_SCOPE) {
   const normalized = normalizeShortcut(shortcut);
+  const reserved = scope === PAGE_SCOPE ? CHROME_RESERVED_SHORTCUTS : BROWSER_OWNED_SHORTCUTS;
 
-  if (CHROME_RESERVED_SHORTCUTS.includes(normalized)) {
+  if (reserved.includes(normalized)) {
     return {
       shortcut: normalized,
       description: CHROME_SHORTCUT_DESCRIPTIONS[normalized] || 'Chrome system function',
@@ -349,18 +482,22 @@ export function isConflictWithChrome(shortcut) {
  * @param {string} shortcut - Shortcut to check
  * @param {Object} currentShortcuts - Current shortcuts object
  * @param {string} excludeKey - Feature key to exclude from conflict check (when editing)
+ * @param {string} [scope] - the surface to compare within; defaults to the scope of `excludeKey`,
+ *   or the page scope. Two shortcuts on surfaces that can never be on screen together are not in
+ *   each other's way, so the mind map editor's Ctrl+S is not a clash with TTS: Stop.
  * @returns {string|null} Conflicting feature key, or null if no conflict
  * @example
  * const shortcuts = { ocr_activate: 'Alt+O', dictionary_lookup: 'Alt+O' };
  * isConflictWithExtension('Alt+O', shortcuts, 'ocr_activate') // 'dictionary_lookup'
  */
-export function isConflictWithExtension(shortcut, currentShortcuts, excludeKey = null) {
+export function isConflictWithExtension(shortcut, currentShortcuts, excludeKey = null, scope) {
   const normalized = normalizeShortcut(shortcut);
+  const within = scope || (excludeKey ? scopeOf(excludeKey) : PAGE_SCOPE);
 
   for (const [key, value] of Object.entries(currentShortcuts)) {
-    if (key === excludeKey) {
+    if (key === excludeKey || scopeOf(key) !== within) {
       continue;
-    } // Skip the shortcut being edited
+    } // Skip the shortcut being edited, and everything on another surface
     if (normalizeShortcut(value) === normalized) {
       return key; // Return the conflicting feature key
     }
@@ -381,6 +518,8 @@ export function isConflictWithExtension(shortcut, currentShortcuts, excludeKey =
  * validateShortcut('A', {}) // { valid: false, error: 'No modifier key', conflictWith: null }
  */
 export function validateShortcut(shortcut, currentShortcuts = {}, excludeKey = null) {
+  const scope = excludeKey ? scopeOf(excludeKey) : PAGE_SCOPE;
+
   // Check if valid format
   if (!isValidShortcut(shortcut)) {
     return {
@@ -391,7 +530,7 @@ export function validateShortcut(shortcut, currentShortcuts = {}, excludeKey = n
   }
 
   // Check Chrome conflicts
-  const chromeConflict = isConflictWithChrome(shortcut);
+  const chromeConflict = isConflictWithChrome(shortcut, scope);
   if (chromeConflict) {
     return {
       valid: false,
@@ -402,7 +541,7 @@ export function validateShortcut(shortcut, currentShortcuts = {}, excludeKey = n
   }
 
   // Check extension conflicts
-  const conflictKey = isConflictWithExtension(shortcut, currentShortcuts, excludeKey);
+  const conflictKey = isConflictWithExtension(shortcut, currentShortcuts, excludeKey, scope);
   if (conflictKey) {
     return {
       valid: false,
@@ -706,6 +845,12 @@ export default {
   DEFAULT_SHORTCUTS,
   SHORTCUT_LABELS,
   CHROME_RESERVED_SHORTCUTS,
+  BROWSER_OWNED_SHORTCUTS,
+  SHORTCUT_SCOPES,
+  PAGE_SCOPE,
+  MIND_MAP_SCOPE,
+  scopeOf,
+  shortcutKeysInScope,
   parseShortcut,
   normalizeShortcut,
   isValidShortcut,

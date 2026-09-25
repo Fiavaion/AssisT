@@ -4,7 +4,11 @@
 
 import {
   DEFAULT_SHORTCUTS,
+  MIND_MAP_SCOPE,
+  PAGE_SCOPE,
   SHORTCUT_LABELS,
+  scopeOf,
+  shortcutKeysInScope,
   parseShortcut,
   normalizeShortcut,
   isValidShortcut,
@@ -26,23 +30,38 @@ function storedSettings(settings) {
 
 describe('Keyboard Shortcuts', () => {
   describe('Configuration', () => {
-    test('DEFAULT_SHORTCUTS should contain 18 shortcuts', () => {
-      // 14 original + citation_save (Alt+C) with the citation manager + open_mind_map
-      // (Alt+Shift+M) with the mind map + stt_dictate (Alt+Shift+V) with voice typing
-      // + action_tray_focus (Alt+Shift+U), which reaches the Undo on the confirmation tray.
-      const count = Object.keys(DEFAULT_SHORTCUTS).length;
-      expect(count).toBe(18);
+    test('every registry key belongs to a scope, and both scopes are populated', () => {
+      // A hard-coded count sat here and went stale the moment the mind map editor's keys were
+      // registered. What it was really protecting is that every key is accounted for: named, scoped
+      // and bound. So that is what is asserted, key by key, rather than a total.
+      const keys = Object.keys(DEFAULT_SHORTCUTS);
+      expect(keys.length).toBe(
+        shortcutKeysInScope(PAGE_SCOPE).length + shortcutKeysInScope(MIND_MAP_SCOPE).length
+      );
+      expect(shortcutKeysInScope(PAGE_SCOPE).length).toBeGreaterThan(0);
+      expect(shortcutKeysInScope(MIND_MAP_SCOPE).length).toBeGreaterThan(0);
+
+      // The keys each feature that shipped one is entitled to expect to still be there.
       expect(DEFAULT_SHORTCUTS).toHaveProperty('citation_save');
       expect(DEFAULT_SHORTCUTS).toHaveProperty('open_mind_map');
       expect(DEFAULT_SHORTCUTS.stt_dictate).toBe('Alt+Shift+V');
       expect(DEFAULT_SHORTCUTS.action_tray_focus).toBe('Alt+Shift+U');
     });
 
-    test('no two features claim the same default binding', () => {
-      // A clash means whichever handler registered last silently wins.
-      const bindings = Object.values(DEFAULT_SHORTCUTS).filter(Boolean).map(normalizeShortcut);
-      expect(new Set(bindings).size).toBe(bindings.length);
-    });
+    test.each([PAGE_SCOPE, MIND_MAP_SCOPE])(
+      'no two features in the %s scope claim the same default binding',
+      scope => {
+        // A clash means whichever handler registered last silently wins — WITHIN one scope. Across
+        // scopes there is nothing to clash: a content script never runs on the mind map's own
+        // extension page, so Ctrl+Shift+S can be TTS: Stop out on a Canvas page and Save a copy
+        // inside the editor without the two ever being pressed in the same document.
+        const bindings = shortcutKeysInScope(scope)
+          .map(key => DEFAULT_SHORTCUTS[key])
+          .filter(Boolean)
+          .map(normalizeShortcut);
+        expect(new Set(bindings).size).toBe(bindings.length);
+      }
+    );
 
     test('All default shortcuts should have labels', () => {
       for (const key of Object.keys(DEFAULT_SHORTCUTS)) {
@@ -58,8 +77,19 @@ describe('Keyboard Shortcuts', () => {
     });
 
     test('No default shortcuts should conflict with Chrome', () => {
-      for (const shortcut of Object.values(DEFAULT_SHORTCUTS)) {
-        expect(isConflictWithChrome(shortcut)).toBeNull();
+      // Asked in the scope the shortcut actually fires in. On somebody else's page AssisT is a
+      // guest and keeps off every key a browser or a page might want. The mind map editor is a
+      // document editor at its own URL: Ctrl+S, Ctrl+Z, Ctrl+Y, Ctrl+F and Ctrl+A are the keys the
+      // student already knows for save, undo, redo, find and select, and taking them there is what
+      // every editor on the web does. Only the chords Chrome never hands over at all are barred.
+      for (const [key, shortcut] of Object.entries(DEFAULT_SHORTCUTS)) {
+        expect(isConflictWithChrome(shortcut, scopeOf(key))).toBeNull();
+      }
+    });
+
+    test('the editor is still barred from the chords Chrome never hands over', () => {
+      for (const shortcut of ['Ctrl+T', 'Ctrl+W', 'Ctrl+Shift+I', 'Ctrl+0']) {
+        expect(isConflictWithChrome(shortcut, MIND_MAP_SCOPE)).not.toBeNull();
       }
     });
   });

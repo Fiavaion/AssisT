@@ -9,7 +9,7 @@
  * Adding a pane is one import and one line in `mountEditorModules`.
  */
 
-import { attachAccessibleHandler, isChord } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { applySettingWrites } from '../../utils/setting-writes.js';
 import { loadAndApplyTheme } from '../../popup/theme.js';
 import { saveCard } from '../../features/flashcards/flashcards-store.js';
@@ -36,6 +36,13 @@ import { mountStudyMode } from './study-mode.js';
 import { mountLibraryView } from './library-view.js';
 import { mountOutlinePane } from './outline-pane.js';
 import { mountShortcutsDialog } from './shortcuts-dialog.js';
+import { consumesKey, isTextField } from './text-fields.js';
+import {
+  matchesBinding,
+  matchesBindingWithShift,
+  stopWatchingBindings,
+  watchBindings,
+} from './shortcut-bindings.js';
 import { mountCanvasPane } from './canvas-pane.js';
 import { mountInspector } from './inspector.js';
 import { mountFileMenu } from './file-menu.js';
@@ -1138,99 +1145,6 @@ function sendKeyboardTo(id) {
 
 // ── Page-wide wiring ────────────────────────────────────────────────────────
 
-/**
- * The `input` types a character can be typed into, and which therefore carry their own undo.
- *
- * Listed rather than tested by exclusion: a type nobody has thought of yet should behave like a
- * button, which is the safe way round — the page keeps its keys and nothing is silently swallowed.
- * `input.type` is the effective type, lowercased by the DOM, and 'text' when the attribute is
- * missing or names something no browser knows.
- */
-const TEXT_INPUT_TYPES = new Set([
-  'text',
-  'search',
-  'url',
-  'tel',
-  'email',
-  'password',
-  'number',
-  'date',
-  'datetime-local',
-  'month',
-  'week',
-  'time',
-]);
-
-/** The keys a `select` and a slider answer themselves, whatever the page would like them for. */
-const STEPPER_KEYS = new Set([
-  'ArrowUp',
-  'ArrowDown',
-  'ArrowLeft',
-  'ArrowRight',
-  'Home',
-  'End',
-  'PageUp',
-  'PageDown',
-]);
-
-/**
- * A box with text in it, where the browser's own editing keys have to win.
- *
- * Undo is a command history over the map and Ctrl+F is the map's search, so the page claims both
- * everywhere — which is right on the outline rows and the canvas picture, and wrong in every text
- * box on the page. Ctrl+Z in the title box took a step off the map instead of putting back the word
- * the student had just deleted; Ctrl+F in the inspector's notes threw them out of a paragraph they
- * were part way through writing.
- *
- * "Text box" means what it says, and the test is the control's kind rather than its tag. This once
- * read `input, textarea, [contenteditable]`, which counted a colour radio and the Done tick as text:
- * undo, redo, search, Alt+M and every dialog key went dead while the keyboard stood on them — which
- * is precisely where a student stands the moment after changing something and wanting it back. A
- * radio holds no text to undo and no words to search, so the page's meaning is the only meaning
- * those keys have there.
- *
- * The two inline editors (an outline row, a node on the canvas) are not listed because they never
- * reach here: both stop the keystroke at their own input, so text they hold behaves like text.
- *
- * A `select` is not a text box either — there is nothing in it to undo or search. What it does
- * answer for itself is a typed letter and the arrows; that is `consumesKey`, below.
- *
- * @param {EventTarget} target - what the keystroke was aimed at.
- * @returns {boolean}
- */
-function isTextField(target) {
-  const field = target?.closest?.('textarea, input, [contenteditable="true"]');
-  if (!field) {
-    return false;
-  }
-  // A textarea or a contenteditable is text by definition; an input only for the typing types.
-  return field.tagName !== 'INPUT' || TEXT_INPUT_TYPES.has(field.type);
-}
-
-/**
- * Whether the control the keyboard is on answers THIS key itself.
- *
- * Every text box answers every key the page would otherwise claim, so a text box is the whole of the
- * answer for Ctrl+Z, Ctrl+F and the rest. A `select` and a slider are the two controls where it
- * depends on the key: a select jumps to an option on a typed letter and both walk their values with
- * the arrows, so a single-character or arrow shortcut must not be taken out of them — while Ctrl+Z
- * means nothing to either, and the page may have it.
- *
- * @param {EventTarget} target - what the keystroke was aimed at.
- * @param {string} key - the KeyboardEvent key.
- * @returns {boolean}
- */
-function consumesKey(target, key) {
-  if (isTextField(target)) {
-    return true;
-  }
-  const control = target?.closest?.('select, input');
-  if (!control || (control.tagName !== 'SELECT' && control.type !== 'range')) {
-    return false;
-  }
-  return key.length === 1 || STEPPER_KEYS.has(key);
-}
-
 /** True when a modal is already on screen, and `showModal` would stack a second one over it. */
 const modalIsOpen = () => Boolean(document.querySelector('dialog[open]'));
 
@@ -1263,39 +1177,46 @@ function wirePage() {
   });
 
   document.addEventListener('keydown', event => {
-    const control = event.ctrlKey || event.metaKey;
-    const editingKey = control && ['z', 'y', 'f'].includes(event.key.toLowerCase());
+    // Every chord below is the one the STUDENT has bound, asked of the registry rather than spelled
+    // out here, so a remap in Settings reaches this page — and reaches it while it is open.
+    const editingKey =
+      matchesBinding(event, 'mm_undo') ||
+      matchesBindingWithShift(event, 'mm_undo') ||
+      matchesBinding(event, 'mm_redo') ||
+      matchesBinding(event, 'mm_find');
     if (editingKey && isTextField(event.target)) {
       // Let the browser undo the typing, or search the text. Nothing is prevented, so the box
       // behaves as any other box on any other page.
       return;
     }
-    if (control && event.key.toLowerCase() === 'z') {
+    if (matchesBinding(event, 'mm_undo') || matchesBindingWithShift(event, 'mm_undo')) {
       event.preventDefault();
       if (editor) {
+        // Undo's chord with Shift added is the second spelling of Redo, the way every editor has
+        // it. It exists only while Undo's own chord carries no Shift of its own.
         stepHistory(!event.shiftKey);
       }
       return;
     }
-    if (control && event.key.toLowerCase() === 'y') {
+    if (matchesBinding(event, 'mm_redo')) {
       event.preventDefault();
       if (editor) {
         stepHistory(false);
       }
       return;
     }
-    if (control && event.key.toLowerCase() === 's') {
-      if (event.shiftKey) {
-        if (!canOpenDialog(event.target)) {
-          return;
-        }
-        event.preventDefault();
-        editor.panes.saveAsDialog.open(editor.history.current().title);
+    if (matchesBinding(event, 'mm_save_as')) {
+      if (!canOpenDialog(event.target)) {
         return;
       }
-      // Plain Ctrl+S is claimed in text boxes too, unlike Ctrl+Z and Ctrl+F: there is nothing a
-      // browser does with it in a field, and a student part way through naming a node is exactly
-      // who reaches for it.
+      event.preventDefault();
+      editor.panes.saveAsDialog.open(editor.history.current().title);
+      return;
+    }
+    if (matchesBinding(event, 'mm_save')) {
+      // Save is claimed in text boxes too, unlike Undo and Find: there is nothing a browser does
+      // with it in a field, and a student part way through naming a node is exactly who reaches for
+      // it. It is the one deliberate exception to "no chord fires while a node name is being typed".
       event.preventDefault();
       if (!editor) {
         // The library has nothing to write. Taking the key and then doing nothing looks exactly
@@ -1306,7 +1227,7 @@ function wirePage() {
       saveNow();
       return;
     }
-    if (control && event.key.toLowerCase() === 'o') {
+    if (matchesBinding(event, 'mm_open_map')) {
       if (!canOpenDialog(event.target)) {
         return;
       }
@@ -1314,7 +1235,7 @@ function wirePage() {
       editor.panes.openMapDialog.open();
       return;
     }
-    if (control && event.key.toLowerCase() === 'f') {
+    if (matchesBinding(event, 'mm_find')) {
       // One search key, two searches: the map's find box in the editor, the title filter in the
       // library. Bound once here so neither view can claim the key out from under the other.
       event.preventDefault();
@@ -1328,7 +1249,7 @@ function wirePage() {
       libraryHost.querySelector('.assist-mm-library__search')?.focus();
       return;
     }
-    if (event.altKey && !control && isChord(event, 'KeyM', 'm')) {
+    if (matchesBinding(event, 'mm_move_node')) {
       // Every drag on this page has a keyboard alternative in the Details panel (SC 2.5.7), and one
       // a student cannot find is one that is not there. The same guard the dialog keys use: not in
       // the library, which has no node to move; not in a text box, where taking the key would pull
@@ -1348,11 +1269,11 @@ function wirePage() {
       }
       return;
     }
-    if (event.altKey && event.shiftKey && !control && isChord(event, 'KeyF', 'f')) {
-      // Alt+Shift+F: show one branch and nothing else. The same guard the dialog keys and Alt+M use
-      // — not in the library, which has no branch; not in a text box, where changing what is on
-      // screen would take the row being typed in out of the document under the student's caret; and
-      // not under a modal, where the map would change behind something they cannot see past.
+    if (matchesBinding(event, 'mm_focus_branch')) {
+      // Show one branch and nothing else. The same guard the dialog keys and "Move to…" use — not
+      // in the library, which has no branch; not in a text box, where changing what is on screen
+      // would take the row being typed in out of the document under the student's caret; and not
+      // under a modal, where the map would change behind something they cannot see past.
       if (!canOpenDialog(event.target)) {
         return;
       }
@@ -1369,13 +1290,19 @@ function wirePage() {
     // Both spellings of Help are guarded by `modalIsOpen` rather than by `canOpenDialog`: a second
     // modal over the first is the fault being fixed, but the library has no map open and `?` has to
     // keep working there (SC 3.2.6 is about help being in the same place wherever it appears). Help
-    // is not reachable from inside a dialog, and no route is added here to make it so.
-    if (control && event.key === '/' && !modalIsOpen()) {
-      // The same list as `?`, on a key that needs no shift and no US layout to reach.
+    // is not reachable from inside a dialog, and no route is added here to make it so. A text box is
+    // its own guard either way: a modal over a half-written node is one the student did not ask for.
+    if (matchesBinding(event, 'mm_shortcuts_help')) {
+      if (isTextField(event.target) || modalIsOpen()) {
+        return;
+      }
       event.preventDefault();
       shortcuts.open();
       return;
     }
+    // '?' stays bound directly: it carries no modifier, so it cannot be a registry binding, and it
+    // is the spelling every other application uses for "show me the keys". The shortcuts list says
+    // so, so nobody goes looking for it in Settings.
     if (event.key === '?' && !consumesKey(event.target, '?') && !modalIsOpen()) {
       event.preventDefault();
       shortcuts.open();
@@ -1935,6 +1862,7 @@ function teardownEditor() {
     handle?.destroy();
   }
   editor?.selection?.destroy();
+  stopWatchingBindings();
   clearTimeout(findTimer);
   clearTimeout(toastTimer);
   clearTimeout(countTimer);
@@ -2015,6 +1943,10 @@ function wireSeparator() {
 async function start() {
   const theme = await loadAndApplyTheme();
   document.documentElement.dataset.assistMmTheme = theme.theme;
+
+  // The shipped chords are live from the first paint; this reads the student's own over them and
+  // then follows storage, so a remap made in Settings reaches an editor that is already open.
+  watchBindings();
 
   wirePage();
 

@@ -1,21 +1,19 @@
 /**
  * Release-gate E2E checks — the Chrome-only verifications that unit tests cannot cover.
  *
- * Covers: extension boot, the popup's Maths Support + OCR accuracy surfaces, institution
- * branding end-to-end (signed key → subtitle/logo/AA-safe accent, live clear, forged-key
- * rejection), and the on-page maths tools on a real LMS-matched origin.
+ * Covers: extension boot, the popup's Maths Support + OCR accuracy surfaces, and the on-page maths
+ * tools on a real LMS-matched origin.
  *
- * The institution tests need a genuinely signed key. Provide it via the
- * ASSIST_TEST_INSTITUTION_KEY environment variable (issue one with
- * scripts/issue-institution-key.mjs); those tests skip when it is absent so the public
- * repo never carries a signed institutional token.
+ * The institution signature gate used to live here behind ASSIST_TEST_INSTITUTION_KEY, and skipped
+ * whenever that was unset — which is always, in CI and on a fresh clone, so the one property that
+ * stops institution impersonation was never actually checked. It now runs unconditionally in
+ * tests/unit/institution/institution-resolver.test.js against an in-process keypair, with no
+ * environment variable and no real key anywhere near the repo.
  *
  * Run: npx playwright test tests/e2e/release-gates.spec.js  (headed; requires a display)
  */
 
 import { test, expect } from './extension-fixture.js';
-
-const INSTITUTION_KEY = process.env.ASSIST_TEST_INSTITUTION_KEY || '';
 
 async function mergeSettings(page, patch) {
   await page.evaluate(
@@ -95,58 +93,6 @@ test.describe('popup surfaces (this release)', () => {
         )
     );
     expect(stored).toBe(true);
-  });
-});
-
-test.describe('institution branding (signed key)', () => {
-  test.skip(!INSTITUTION_KEY, 'ASSIST_TEST_INSTITUTION_KEY not provided');
-
-  // The security-critical gate: does a genuine key VERIFY, and a forged one FAIL, using the real
-  // bundled Ed25519 public key and the browser's own WebCrypto? This is the property that protects
-  // against institution impersonation. (The full-page subtitle/logo/accent PAINT can't run here —
-  // the library page depends on the offscreen citation store, which does not initialise under
-  // launchPersistentContext headless mode; that visual paint is a documented manual gate. The paint
-  // logic itself is covered by tests/unit/citation-library/library-branding.test.js.)
-  test('a genuine key verifies against the bundled public key; a forged key does not', async ({
-    context,
-    extensionId,
-  }) => {
-    const page = await context.newPage();
-    await page.goto(`chrome-extension://${extensionId}/src/pages/citation-library/library.html`);
-
-    const forged = INSTITUTION_KEY.slice(0, -6) + 'AAAAAA';
-    const result = await page.evaluate(
-      async ({ good, bad }) => {
-        const b64urlToBytes = seg => {
-          const b64 = seg.replace(/-/g, '+').replace(/_/g, '/');
-          const padded = b64.length % 4 === 0 ? b64 : b64 + '='.repeat(4 - (b64.length % 4));
-          const bin = atob(padded);
-          const out = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) {out[i] = bin.charCodeAt(i);}
-          return out;
-        };
-        // The bundled public key — the anti-impersonation anchor shipped in the extension.
-        const rawKey = b64urlToBytes('SogUDaBJy-0ZMGB9tHyc9Kr8oGlkepGZeeKZM9B-sIA');
-        const key = await crypto.subtle.importKey('raw', rawKey, { name: 'Ed25519' }, false, [
-          'verify',
-        ]);
-        const verify = token => {
-          const [payloadSeg, sigSeg] = token.split('.');
-          return crypto.subtle.verify(
-            { name: 'Ed25519' },
-            key,
-            b64urlToBytes(sigSeg),
-            new TextEncoder().encode(payloadSeg)
-          );
-        };
-        return { good: await verify(good), bad: await verify(bad) };
-      },
-      { good: INSTITUTION_KEY, bad: forged }
-    );
-
-    expect(result.good).toBe(true); // genuine institution key accepted
-    expect(result.bad).toBe(false); // tampered key rejected — no impersonation
-    await page.close();
   });
 });
 

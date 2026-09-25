@@ -11,6 +11,10 @@
  */
 
 import { mountReadAloud } from '../../../../src/pages/mind-map/read-aloud.js';
+import {
+  applySavedBindings,
+  stopWatchingBindings,
+} from '../../../../src/pages/mind-map/shortcut-bindings.js';
 import { createSelectionStub, activate, makeHistory, press } from './pane-fixtures.js';
 
 /** Let the mount's settings read settle. */
@@ -118,6 +122,8 @@ describe('read aloud', () => {
   afterEach(() => {
     reader?.destroy();
     host.remove();
+    // The bindings are page-wide state: a remap left behind would decide the next test's keys.
+    stopWatchingBindings();
     Object.defineProperty(window, 'speechSynthesis', { value: realSynth, configurable: true });
     window.SpeechSynthesisUtterance = realUtterance;
   });
@@ -312,6 +318,44 @@ describe('read aloud', () => {
     expect(synth.paused).toBe(true);
   });
 
+  it('moves to the key the student bound instead, and leaves the old one alone', async () => {
+    // The whole point of putting this key in the registry. A student whose screen reader owns Alt+R,
+    // or who cannot reach Alt at all, changes it in Settings and the editor follows.
+    applySavedBindings({ mm_read_aloud: 'Ctrl+Shift+K' });
+    await mount();
+
+    document.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'r', altKey: true, bubbles: true })
+    );
+    expect(synth.spoken.length).toBe(0);
+
+    document.dispatchEvent(
+      new window.KeyboardEvent('keydown', {
+        key: 'K',
+        code: 'KeyK',
+        ctrlKey: true,
+        shiftKey: true,
+        bubbles: true,
+      })
+    );
+    expect(synth.spoken.length).toBe(1);
+  });
+
+  it('stays quiet while a node name is being typed', async () => {
+    await mount();
+    const field = document.createElement('input');
+    field.type = 'text';
+    document.body.appendChild(field);
+
+    field.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'r', altKey: true, bubbles: true })
+    );
+
+    // Reading the whole map aloud over a half-written node is the loudest interruption there is.
+    expect(synth.spoken.length).toBe(0);
+    field.remove();
+  });
+
   it('answers Alt+R on a Mac, where the key types ® rather than r', async () => {
     await mount();
 
@@ -481,6 +525,8 @@ describe('read aloud when the student had chosen several nodes', () => {
   afterEach(() => {
     reader?.destroy();
     host.remove();
+    // The bindings are page-wide state: a remap left behind would decide the next test's keys.
+    stopWatchingBindings();
     Object.defineProperty(window, 'speechSynthesis', { value: realSynth, configurable: true });
     window.SpeechSynthesisUtterance = realUtterance;
   });

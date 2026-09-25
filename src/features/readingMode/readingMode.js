@@ -80,6 +80,102 @@ async function readingMode_extractContent() {
   }
 }
 
+/** Marks the scroll box a wide table, code block or formula is put inside. */
+const READING_MODE_SCROLL_CLASS = 'assist-reading-mode-scroll';
+
+/**
+ * Things an article routinely brings out of a page wider than the column it is read in: a table of
+ * results, a code sample, a MathJax or KaTeX formula. Each one keeps its own size and scrolls inside
+ * its own box, because squeezing a table or wrapping code makes it unreadable.
+ */
+const READING_MODE_SCROLLABLE = 'table, pre, math, .katex-display, .MathJax_Display, mjx-container';
+
+/**
+ * The reflow rules for everything the article brought with it (WCAG 2.2 SC 1.4.10).
+ *
+ * The overlay's own column has a max width, but nothing constrained a single wide DESCENDANT, and a
+ * browser wave on real sites found the usual suspect: a link wrapping an image at its natural size.
+ * One of those puts a horizontal scrollbar across the whole reading view, and at 320px wide a
+ * student is then dragging the page sideways to read a sentence.
+ *
+ * Nothing here hides content. Media is scaled down to the column, long unbroken strings - a URL, a
+ * chemical name, a hash - are allowed to break, and the things that must not be squeezed get a
+ * scroll box of their own, keyboard-reachable so a student who cannot drag can still scroll it.
+ */
+const READING_MODE_REFLOW_CSS = `
+  #assist-reading-mode-content {
+    box-sizing: border-box;
+    /* A long unbroken string is what is left after the media is tamed; let it break rather than
+       push the column wider than the window. */
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  #assist-reading-mode-content * {
+    box-sizing: border-box;
+  }
+  #assist-reading-mode-content img,
+  #assist-reading-mode-content svg,
+  #assist-reading-mode-content video,
+  #assist-reading-mode-content canvas,
+  #assist-reading-mode-content iframe,
+  #assist-reading-mode-content embed,
+  #assist-reading-mode-content object,
+  #assist-reading-mode-content figure,
+  #assist-reading-mode-content blockquote,
+  #assist-reading-mode-content .${READING_MODE_SCROLL_CLASS} {
+    max-width: 100%;
+  }
+  #assist-reading-mode-content img,
+  #assist-reading-mode-content svg,
+  #assist-reading-mode-content video,
+  #assist-reading-mode-content canvas {
+    height: auto;
+  }
+  #assist-reading-mode-content figure,
+  #assist-reading-mode-content blockquote {
+    margin-left: 0;
+    margin-right: 0;
+  }
+  #assist-reading-mode-content .${READING_MODE_SCROLL_CLASS} {
+    overflow-x: auto;
+    /* A scroll box the keyboard can reach and a screen reader can find, per the scrollable-region
+       pattern; without the tab stop this is a region only a mouse can read. */
+    -webkit-overflow-scrolling: touch;
+  }
+  #assist-reading-mode-content pre {
+    /* Wrap where it can, and let the box scroll for the lines that cannot wrap. */
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+`;
+
+/**
+ * Puts each thing that must keep its own width inside a scroll box of its own.
+ *
+ * Done in the DOM rather than in CSS on purpose: `display: block` on a `<table>` would make the
+ * reflow work and take the table's semantics away from a screen reader with it.
+ *
+ * @param {HTMLElement} container - The rendered article body.
+ * @returns {void}
+ */
+function readingMode_wrapWideBlocks(container) {
+  for (const element of Array.from(container.querySelectorAll(READING_MODE_SCROLLABLE))) {
+    if (element.parentElement?.classList.contains(READING_MODE_SCROLL_CLASS)) {
+      continue;
+    }
+    const scroller = document.createElement('div');
+    scroller.className = READING_MODE_SCROLL_CLASS;
+    scroller.setAttribute('role', 'region');
+    scroller.setAttribute('tabindex', '0');
+    scroller.setAttribute(
+      'aria-label',
+      element.tagName === 'TABLE' ? 'Table, scrollable' : 'Scrollable content'
+    );
+    element.parentElement.insertBefore(scroller, element);
+    scroller.appendChild(element);
+  }
+}
+
 /**
  * Creates the reading mode overlay
  *
@@ -111,6 +207,7 @@ function readingMode_createOverlay(article) {
     left: 0;
     width: 100%;
     height: 100%;
+    box-sizing: border-box;
     background: ${readingMode_settings.backgroundColor};
     z-index: ${Z.OVERLAY};
     overflow-y: auto;
@@ -122,6 +219,7 @@ function readingMode_createOverlay(article) {
   content.id = 'assist-reading-mode-content';
   content.style.cssText = `
     max-width: ${readingMode_settings.maxWidth};
+    width: 100%;
     margin: 0 auto;
     font-family: ${readingMode_settings.fontFamily};
     font-size: ${readingMode_settings.fontSize};
@@ -160,6 +258,7 @@ function readingMode_createOverlay(article) {
   articleContent.style.cssText = `
     line-height: inherit;
   `;
+  readingMode_wrapWideBlocks(articleContent);
   content.appendChild(articleContent);
 
   // Add close button
@@ -212,6 +311,12 @@ function readingMode_createOverlay(article) {
     },
     { enableVisualFeedback: false }
   );
+
+  // The reflow rules travel with the overlay, so exiting reading mode takes them off the page.
+  const reflowStyles = document.createElement('style');
+  reflowStyles.id = 'assist-reading-mode-reflow';
+  reflowStyles.textContent = READING_MODE_REFLOW_CSS;
+  overlay.appendChild(reflowStyles);
 
   overlay.appendChild(content);
   overlay.appendChild(closeButton);

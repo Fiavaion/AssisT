@@ -1846,6 +1846,25 @@ describe('the File menu', () => {
     );
   });
 
+  // The page's keys are registry entries, so a student who cannot reach a chord can move it. The
+  // remap is staged through the same module the page reads, which is the module the page got: the
+  // page is imported fresh by `loadPage`, and this import lands in the same registry generation.
+  it('saves on the key the student bound instead, and not on the one they replaced', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const { applySavedBindings, stopWatchingBindings } = await import(
+      '../../../../src/pages/mind-map/shortcut-bindings.js'
+    );
+    applySavedBindings({ mm_save: 'Alt+K' });
+
+    key(document.body, { key: 's', ctrlKey: true });
+    expect(mockRegistry.handles.autosave.saveNow).not.toHaveBeenCalled();
+
+    key(document.body, { key: 'k', code: 'KeyK', altKey: true });
+    expect(mockRegistry.handles.autosave.saveNow).toHaveBeenCalled();
+
+    stopWatchingBindings();
+  });
+
   it('opens the save-as dialog on Ctrl+Shift+S, named after the map on screen', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
     editorHistory().apply('setTitle', { title: 'Photosynthesis' });

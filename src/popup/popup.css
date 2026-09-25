@@ -4100,6 +4100,22 @@ body.dark-mode .ai-panel-key-input {
   letter-spacing: 0.5px;
 }
 
+/* The heading above each group of shortcuts. #475569 on the panel's white is 7.4:1, so it stays
+   readable at this size, and the spacing above it is what actually does the grouping work. */
+.shortcut-group-heading {
+  grid-column: 1 / -1;
+  margin: 14px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+
+.shortcut-group-heading:first-child {
+  margin-top: 0;
+}
+
 /* Shortcut Key Display (kbd) */
 .shortcut-key {
   display: inline-flex;
@@ -4873,7 +4889,8 @@ body.dark-mode .shortcut-name {
   color: var(--dm-text-primary);
 }
 
-body.dark-mode .shortcut-category {
+body.dark-mode .shortcut-category,
+body.dark-mode .shortcut-group-heading {
   color: var(--dm-text-secondary);
 }
 

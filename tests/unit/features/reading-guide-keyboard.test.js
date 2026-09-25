@@ -128,6 +128,74 @@ test('Escape inside a text field is left to the field', () => {
   expect(readingGuide_getEnabled()).toBe(true);
 });
 
+/**
+ * A closed AssisT surface that is still in the page must not keep the Escape key.
+ *
+ * The real case is the annotation sidebar's export menu: it is rendered into a container and then
+ * closed by hiding that container, so the `role="menu"` markup stays in the document for the rest of
+ * the page's life. A guard that only asks about the surface's own computed style reads that as an
+ * open menu, and from the moment a student opens the export menu once, Escape stops dismissing the
+ * guide - which is what a browser wave on real sites saw.
+ */
+describe('Escape and AssisT’s own dialogs', () => {
+  /** The shape the annotation sidebar leaves behind: a menu inside a container it hides. */
+  function assistMenu({ open }) {
+    const container = document.createElement('div');
+    container.id = 'assist-annotation-sidebar';
+    container.innerHTML = '<div class="assist-export-dropdown" role="menu"></div>';
+    container.style.display = open ? 'block' : 'none';
+    document.body.appendChild(container);
+    return container;
+  }
+
+  test('a menu that was opened and then closed does not keep Escape from the guide', () => {
+    assistMenu({ open: false });
+    readingGuide_enable();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+    expect(readingGuide_getEnabled()).toBe(false);
+    expect(line()).toBeNull();
+  });
+
+  test('an open AssisT dialog keeps Escape, so closing a panel does not also put the guide away', () => {
+    const dialog = document.createElement('div');
+    dialog.id = 'assist-citation-overlay';
+    dialog.setAttribute('role', 'dialog');
+    document.body.appendChild(dialog);
+    readingGuide_enable();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+    expect(readingGuide_getEnabled()).toBe(true);
+    expect(line()).not.toBeNull();
+  });
+
+  test('the magnifier’s aria-hidden copy of a dialog does not keep Escape either', () => {
+    const copy = document.createElement('div');
+    copy.id = 'assist-magnifier-copy';
+    copy.setAttribute('aria-hidden', 'true');
+    copy.innerHTML = '<div class="assist-citation-overlay" role="dialog"></div>';
+    document.body.appendChild(copy);
+    readingGuide_enable();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+    expect(readingGuide_getEnabled()).toBe(false);
+  });
+
+  test('a host page’s own dialog is the host page’s business', () => {
+    const hostDialog = document.createElement('div');
+    hostDialog.setAttribute('role', 'dialog');
+    document.body.appendChild(hostDialog);
+    readingGuide_enable();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+    expect(readingGuide_getEnabled()).toBe(false);
+  });
+});
+
 test('switching off drops every keyboard listener it added', () => {
   readingGuide_enable();
   readingGuide_disable();

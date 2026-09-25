@@ -2,9 +2,19 @@
  * Resolver tests: Ed25519 verification + the managed→stored resolution order. A real Ed25519 keypair
  * is minted with Node's Web Crypto so the genuine sign→verify path is exercised (not a stub), and
  * `subtle` is injected so the test does not depend on jsdom exposing SubtleCrypto.
+ *
+ * This is now the ONLY home of the signature gate. The equivalent Chrome check in
+ * tests/e2e/release-gates.spec.js skipped unless ASSIST_TEST_INSTITUTION_KEY was set, which it
+ * never is in CI, so the property that protects against institution impersonation was going
+ * unverified on every run. Nothing here reads the project's private key or any real issued token:
+ * the keypair is minted in-process, so the genuine → verifies / forged → refused pair actually runs.
  */
 import { webcrypto } from 'crypto';
-import { bytesToBase64url } from '../../../src/features/institution/institution-config.js';
+import {
+  bytesToBase64url,
+  base64urlToBytes,
+} from '../../../src/features/institution/institution-config.js';
+import { INSTITUTION_PUBLIC_KEY } from '../../../src/features/institution/institution-public-key.js';
 import {
   verifyKey,
   resolveBrandingFromToken,
@@ -69,6 +79,48 @@ describe('verifyKey', () => {
     expect(await verifyKey(token, null, subtle)).toBe(false);
     expect(await verifyKey(token, publicKey, undefined)).toBe(false);
     expect(await verifyKey('garbage', publicKey, subtle)).toBe(false);
+  });
+
+  test('false, never a throw, for a malformed or truncated public key', async () => {
+    // importKey rejects each of these; the verifier has to swallow that and fail closed rather than
+    // let an exception escape into the caller's render path.
+    const truncated = publicKey.slice(0, 20); // short of Ed25519's 32 raw bytes
+    const overlong = `${publicKey}AAAAAAAA`;
+    const notBase64url = 'not base64url!!';
+    for (const bad of [truncated, overlong, notBase64url, '#', 'AA']) {
+      await expect(verifyKey(token, bad, subtle)).resolves.toBe(false);
+    }
+  });
+
+  test('false, never a throw, for a truncated or re-based signature segment', async () => {
+    const [payloadSeg, sigSeg] = token.split('.');
+    for (const bad of [
+      `${payloadSeg}.${sigSeg.slice(0, -6)}`,
+      `${payloadSeg}.${sigSeg.slice(0, -6)}AAAAAA`,
+      `${payloadSeg}.`,
+      payloadSeg,
+      `${payloadSeg}.${sigSeg}.${sigSeg}`,
+    ]) {
+      await expect(verifyKey(bad, publicKey, subtle)).resolves.toBe(false);
+    }
+  });
+});
+
+describe('the bundled public key', () => {
+  // Proves the shipped anti-impersonation anchor is a well-formed Ed25519 verification key without
+  // reading, printing or needing the private half.
+  test('is a raw 32-byte Ed25519 key the platform will import for verification', async () => {
+    expect(typeof INSTITUTION_PUBLIC_KEY).toBe('string');
+    const raw = base64urlToBytes(INSTITUTION_PUBLIC_KEY);
+    expect(raw).toHaveLength(32);
+    await expect(
+      subtle.importKey('raw', raw, { name: 'Ed25519' }, false, ['verify'])
+    ).resolves.toBeDefined();
+  });
+
+  test('rejects a token minted by any other key', async () => {
+    const foreign = await mintToken(NCAD_PAYLOAD, keyPair.privateKey);
+    expect(await verifyKey(foreign, INSTITUTION_PUBLIC_KEY, subtle)).toBe(false);
   });
 });
 

@@ -38,16 +38,32 @@ function isHidden(element) {
   if (element.closest('[aria-hidden="true"], [inert], [hidden]')) {
     return true;
   }
-  const inline = element.style;
-  if (inline && (inline.display === 'none' || inline.visibility === 'hidden')) {
-    return true;
+  // The walk up the ancestors is the whole point. `getComputedStyle` reports the element's OWN
+  // display, never an ancestor's, so a menu sitting inside a container that was closed with
+  // `display: none` reads as perfectly open. That is not a hypothetical: the annotation sidebar's
+  // export menu is built once and then hidden by its container, and it stays in the page. So from
+  // the first time a student opened that menu, the reading guide and the magnifier believed a menu
+  // was open forever, and stopped answering Escape for the rest of the session.
+  let node = element;
+  while (node && node.nodeType === 1) {
+    if (node.hidden) {
+      return true;
+    }
+    const inline = node.style;
+    if (inline && (inline.display === 'none' || inline.visibility === 'hidden')) {
+      return true;
+    }
+    try {
+      const computed = window.getComputedStyle(node);
+      if (computed.display === 'none' || computed.visibility === 'hidden') {
+        return true;
+      }
+    } catch {
+      // A node we cannot measure is not evidence of anything; keep walking.
+    }
+    node = node.parentElement;
   }
-  try {
-    const computed = window.getComputedStyle(element);
-    return computed.display === 'none' || computed.visibility === 'hidden';
-  } catch {
-    return false;
-  }
+  return false;
 }
 
 /**

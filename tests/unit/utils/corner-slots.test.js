@@ -13,8 +13,10 @@ import {
   MIN_SLOT_SIZE,
   SLOT_GAP,
   SLOTS,
+  findClearSpot,
   layoutRail,
   onRailChange,
+  overlapArea,
   placeInRail,
   planPlacements,
   railExtent,
@@ -23,6 +25,11 @@ import {
   slotFor,
   slotIdsFor,
 } from '../../../src/utils/corner-slots.js';
+
+/** A rectangle in the shape getBoundingClientRect returns. */
+function rect(left, top, right, bottom) {
+  return { left, top, right, bottom, width: right - left, height: bottom - top };
+}
 
 /** Mount a stand-in control of a known height and give it its slot. */
 function mount(slotId, height = 0) {
@@ -338,5 +345,114 @@ describe('a broken rail listener', () => {
     expect(good).toHaveBeenCalled();
     const reported = console.error.mock.calls.map(call => call.join(' '));
     expect(reported.some(line => line.includes('chip-dock'))).toBe(true);
+  });
+});
+
+describe('finding somewhere clear of the page itself', () => {
+  // A browser pass over real sites found AssisT's launcher pill sitting on the host page's own
+  // text: on English Wikipedia it covered a Contents entry, on GitHub it cut a folder name in the
+  // file list down to a fragment. The rails and the dock's lift both only ever considered the
+  // page's focusable controls, and a navigation column running the full height of the viewport
+  // leaves nowhere on that edge to lift to. These are the real rectangles, at 1280x720.
+  const VIEWPORT = { width: 1280, height: 720 };
+  const PILL = { width: 70, height: 32 };
+
+  /** Every candidate spot must still be a spot on the screen. */
+  function isOnScreen(rect) {
+    return rect.left >= 0 && rect.top >= 0 && rect.right <= VIEWPORT.width && rect.bottom <= VIEWPORT.height;
+  }
+
+  test('overlapArea is the area two rectangles share, and 0 when they only touch', () => {
+    expect(overlapArea(rect(0, 0, 100, 100), rect(50, 50, 150, 150))).toBe(2500);
+    expect(overlapArea(rect(0, 0, 100, 100), rect(100, 0, 200, 100))).toBe(0);
+  });
+
+  test('it leaves the control at home when the corner is empty', () => {
+    const spot = findClearSpot(PILL, VIEWPORT, [rect(600, 100, 700, 140)]);
+
+    expect(spot.clear).toBe(true);
+    expect(spot.inline).toBe('left');
+    expect(spot.inlineOffset).toBe(EDGE_INSET);
+    expect(spot.blockOffset).toBe(EDGE_INSET);
+  });
+
+  test('a bottom-left column of text drives it to the clear side of the page', () => {
+    // Wikipedia: the Contents column owns the whole left side down to the bottom edge, the
+    // article fills the middle, and the Appearance panel stops short of the right margin.
+    const contents = rect(40, 250, 230, 720);
+    const article = rect(260, 290, 1000, 720);
+    const appearance = rect(1040, 255, 1200, 690);
+
+    const spot = findClearSpot(PILL, VIEWPORT, [contents, article, appearance]);
+
+    expect(spot.clear).toBe(true);
+    expect(spot.overlap).toBe(0);
+    for (const box of [contents, article, appearance]) {
+      expect(overlapArea(spot.rect, box)).toBe(0);
+    }
+    expect(isOnScreen(spot.rect)).toBe(true);
+  });
+
+  test('on a right-to-left page the corner it moves to is the mirror image', () => {
+    // The same page laid out right-to-left: the navigation column is on the right, so the edge
+    // that is safe is the opposite one, and the search has to start from the mirrored home edge.
+    const contents = rect(1050, 250, 1240, 720);
+    const article = rect(280, 290, 1020, 720);
+    const appearance = rect(80, 255, 240, 690);
+
+    const spot = findClearSpot(PILL, VIEWPORT, [contents, article, appearance], {
+      homeInline: 'right',
+    });
+
+    expect(spot.clear).toBe(true);
+    expect(spot.inline).toBe('left');
+    for (const box of [contents, article, appearance]) {
+      expect(overlapArea(spot.rect, box)).toBe(0);
+    }
+  });
+
+  test('it hugs the margin rather than sitting an inset inside the text', () => {
+    // A column that starts 72px in: there is room for the pill in the margin beside it, and
+    // nowhere else on that edge, however far up the search climbs.
+    const column = rect(72, 0, 400, 720);
+
+    const spot = findClearSpot(PILL, VIEWPORT, [column]);
+
+    expect(spot.clear).toBe(true);
+    expect(spot.inline).toBe('left');
+    expect(spot.inlineOffset).toBe(0);
+  });
+
+  test("it will not climb past halfway up what the student is reading", () => {
+    const column = rect(0, 0, 400, 720);
+
+    const spot = findClearSpot(PILL, VIEWPORT, [column]);
+
+    expect(spot.rect.top).toBeGreaterThanOrEqual(VIEWPORT.height / 2 - PILL.height);
+  });
+
+  test('every corner busy: it reports that, and still names the least covered spot on screen', () => {
+    // Some pages genuinely have no free corner. The caller shrinks to its smallest control and
+    // leaves the student to put it away; the placement still has to be a real place.
+    const wholePage = rect(0, 0, 1280, 720);
+    const extraLeft = rect(0, 400, 300, 720);
+
+    const spot = findClearSpot(PILL, VIEWPORT, [wholePage, extraLeft]);
+
+    expect(spot.clear).toBe(false);
+    expect(spot.overlap).toBeGreaterThan(0);
+    expect(isOnScreen(spot.rect)).toBe(true);
+    // The doubly covered left corner is worse than the singly covered right one, so it moves.
+    expect(spot.inline).toBe('right');
+  });
+
+  test("AssisT's own other floating controls are obstructions too, so it cannot swap one cover for another", () => {
+    const contents = rect(0, 0, 400, 720);
+    // The text statistics badge, bottom-right, where the search would otherwise send the pill.
+    const badge = rect(1024, 656, 1264, 704);
+
+    const spot = findClearSpot(PILL, VIEWPORT, [contents, badge]);
+
+    expect(overlapArea(spot.rect, badge)).toBe(0);
   });
 });

@@ -195,6 +195,105 @@ describe('the article a student gets', () => {
   });
 });
 
+describe('reading it in a window 320px wide (WCAG 2.2 SC 1.4.10)', () => {
+  /** What a real article drags in: media at its natural size, a wide table, an unbreakable string. */
+  const WIDE_ARTICLE = {
+    title: 'Reflow',
+    byline: '',
+    content:
+      '<div>' +
+      '<a href="#"><img id="wide-image" src="x" width="2400" height="1200" alt="A chart"></a>' +
+      '<table id="wide-table"><tr><td>a</td><td>b</td><td>c</td></tr></table>' +
+      '<pre id="wide-code">const aVeryLongLineOfCodeThatWillNotWrapAnywhereAtAll = 1;</pre>' +
+      '<p id="long-string">' +
+      'Pneumonoultramicroscopicsilicovolcanoconiosisandthenrathermoreofthesamewithoutaspace' +
+      '</p>' +
+      '</div>',
+    textContent: 'Reflow',
+  };
+
+  /** 320px is the reflow floor: 1280px at 400% zoom. */
+  function narrowViewport() {
+    window.innerWidth = 320;
+    document.documentElement.style.width = '320px';
+  }
+
+  const overlay = () => document.querySelector(OVERLAY);
+  const styleOf = selector => window.getComputedStyle(document.querySelector(selector));
+
+  test('every wide thing the article brought is constrained to the column', async () => {
+    narrowViewport();
+    mockArticle = { ...WIDE_ARTICLE };
+    await load();
+
+    await enter();
+
+    // The overlay itself: width 100% PLUS 20px of side padding overflowed the window by 40px
+    // before box-sizing was set, which is a sideways scrollbar on every page, not just wide ones.
+    expect(overlay().style.boxSizing).toBe('border-box');
+
+    // An image at its natural size inside a link - the case the browser wave found.
+    expect(styleOf('#wide-image').maxWidth).toBe('100%');
+    expect(styleOf('#wide-image').height).toBe('auto');
+
+    // A long unbroken string is allowed to break rather than widen the column.
+    expect(styleOf(CONTENT).overflowWrap).toBe('anywhere');
+
+    // Code wraps where it can, and scrolls where it cannot.
+    expect(styleOf('#wide-code').whiteSpace).toBe('pre-wrap');
+  });
+
+  test('a wide table scrolls inside its own box, and keeps its table semantics', async () => {
+    narrowViewport();
+    mockArticle = { ...WIDE_ARTICLE };
+    await load();
+
+    await enter();
+
+    const table = document.querySelector('#wide-table');
+    const scroller = table.parentElement;
+    expect(scroller.classList.contains('assist-reading-mode-scroll')).toBe(true);
+    expect(window.getComputedStyle(scroller).overflowX).toBe('auto');
+    expect(window.getComputedStyle(scroller).maxWidth).toBe('100%');
+
+    // `display: block` on the table would reflow it and take its semantics with it.
+    expect(table.style.display).toBe('');
+    expect(table.tagName).toBe('TABLE');
+
+    // A region only a mouse can scroll is not reachable for the student this is built for.
+    expect(scroller.getAttribute('tabindex')).toBe('0');
+    expect(scroller.getAttribute('role')).toBe('region');
+    expect(scroller.getAttribute('aria-label')).toMatch(/table/i);
+  });
+
+  test('nothing wide is hidden: the student can still read all of it', async () => {
+    narrowViewport();
+    mockArticle = { ...WIDE_ARTICLE };
+    await load();
+
+    await enter();
+
+    expect(document.querySelector('#wide-image')).not.toBeNull();
+    expect(overlay().textContent).toContain('Pneumonoultramicroscopic');
+    expect(document.querySelectorAll('#wide-table td')).toHaveLength(3);
+    expect(styleOf(CONTENT).display).not.toBe('none');
+  });
+
+  test('the reflow rules leave the page when the overlay does', async () => {
+    mockArticle = { ...WIDE_ARTICLE };
+    await load();
+    const before = snapshotPage();
+
+    await enter();
+    expect(document.querySelectorAll('#assist-reading-mode-reflow')).toHaveLength(1);
+
+    readingMode.exit();
+
+    expect(document.querySelector('#assist-reading-mode-reflow')).toBeNull();
+    expect(snapshotPage()).toEqual(before);
+  });
+});
+
 describe('the way out', () => {
   test('the exit control has a name a screen reader can read', async () => {
     await load();

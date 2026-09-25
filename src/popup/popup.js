@@ -7,8 +7,11 @@ import DOMPurify from 'dompurify';
 import { MESSAGE_TYPES } from '../config/constants.js';
 import {
   DEFAULT_SHORTCUTS,
+  MIND_MAP_SCOPE,
+  PAGE_SCOPE,
   SHORTCUT_LABELS,
   loadShortcuts,
+  shortcutKeysInScope,
   saveShortcuts,
   validateShortcut,
   eventToShortcut,
@@ -48,7 +51,6 @@ import { StorageManager } from '../utils/storage-manager.js';
 import { getHardcodedFallbackModels } from '../ai/model-registry.js';
 import { takePopupSurfaceRequest, POPUP_SURFACE_AI } from '../utils/popup-open-request.js';
 import {
-  saveInstitutionKey,
   clearInstitutionKey,
   getStoredInstitutionKey,
   resolveBrandingFromToken,
@@ -881,8 +883,20 @@ const SETTINGS_RETRY_MS = 1200;
  * An empty string means "no shortcut". `action_tray_focus` is never empty: the Undo offered by the
  * confirmation tray has no other keyboard route, and a preset that removed it would take a student
  * on the keyboard out of their own undo (WCAG 2.2 SC 2.1.1).
+ *
+ * What a preset REARRANGES is the page scope — the tools that act on the page a student is reading.
+ * The mind map editor's keys are carried through at their defaults instead, because a preset that
+ * blanked them would leave the editor with no keyboard at all: the outline IS its keyboard, and
+ * "minimal" meaning "you can no longer save or undo your map" is not a reading preference. They stay
+ * changeable one at a time in the Keyboard grid, and the editor's own shortcut list prints whatever
+ * the student has.
  */
-const UNBOUND_SHORTCUTS = Object.fromEntries(Object.keys(DEFAULT_SHORTCUTS).map(key => [key, '']));
+const UNBOUND_SHORTCUTS = Object.fromEntries(shortcutKeysInScope(PAGE_SCOPE).map(key => [key, '']));
+
+/** The editor's keys at their shipped chords, carried into every preset unchanged. */
+const EDITOR_SHORTCUTS = Object.fromEntries(
+  shortcutKeysInScope(MIND_MAP_SCOPE).map(key => [key, DEFAULT_SHORTCUTS[key]])
+);
 
 export const SHORTCUT_PRESETS = {
   // Balanced modifiers: the registry's own bindings.
@@ -891,6 +905,7 @@ export const SHORTCUT_PRESETS = {
   // Essential shortcuts only; everything else is left unbound.
   minimal: {
     ...UNBOUND_SHORTCUTS,
+    ...EDITOR_SHORTCUTS,
     tts_play_pause: 'Ctrl+Space',
     reading_mode_toggle: 'Alt+R',
     reading_mode_exit: 'Escape',
@@ -904,6 +919,7 @@ export const SHORTCUT_PRESETS = {
   // Left-hand keys with Alt, so the whole set is reachable one-handed.
   oneHanded: {
     ...UNBOUND_SHORTCUTS,
+    ...EDITOR_SHORTCUTS,
     tts_play_pause: 'Alt+Q',
     tts_stop: 'Alt+W',
     ocr_activate: 'Alt+E',
@@ -3421,68 +3437,61 @@ export class PopupController {
   }
 
   /**
-   * Wire the institution customization key field (Advanced Options → Preferences). Applying a key
-   * verifies it against the bundled public key before saving — an unrecognised or unverified key is
-   * rejected and nothing is stored, so the standard interface is never replaced by an unverified skin.
-   * The key is cosmetic-only (see institution-config.normaliseBranding); it grants no capability.
+   * Wire the institution appearance section (Advanced Options → Preferences).
+   *
+   * There is deliberately no way to ENTER an institution key from the popup. The signature check
+   * that stops one institution impersonating another is the whole security value of the feature,
+   * and it went unexercised in CI, so for 1.0.0 the entry point is not shipped rather than shipped
+   * on an unproven verification. Institutions roll AssisT out through managed policy
+   * (chrome.storage.managed, see institution-resolver.readManagedToken), which is untouched by this
+   * and needs no popup at all.
+   *
+   * What stays is the exit: a machine that already carries a locally stored key keeps its colours,
+   * and this section is how a student gets back to the standard appearance. It renders only when
+   * branding is actually in force from that stored key — no stored key, or a key that verifies to
+   * nothing, means no section at all, so a student never meets a control with nothing behind it.
+   * A managed-policy skin is not removable here because it is not removable at all from this side;
+   * offering the button would be the dead control this avoids.
+   *
    * @param {HTMLElement} modal - The advanced options modal element
    */
-  async setupInstitutionKey(modal) {
-    const input = modal.querySelector('#institution-key-input');
-    const applyBtn = modal.querySelector('#institution-key-apply');
-    const clearBtn = modal.querySelector('#institution-key-clear');
-    const status = modal.querySelector('#institution-key-status');
-    if (!input || !applyBtn || !clearBtn || !status) {
+  async setupInstitutionBranding(modal) {
+    const section = modal.querySelector('#institution-branding');
+    const nameLine = modal.querySelector('#institution-branding-name');
+    const removeBtn = modal.querySelector('#institution-branding-remove');
+    const status = modal.querySelector('#institution-branding-status');
+    if (!section || !nameLine || !removeBtn || !status) {
       return;
     }
-    const setStatus = msg => {
-      status.textContent = msg;
-    };
 
-    // Prefill with any stored key and reflect whether it is currently recognised.
+    let branding = null;
     try {
-      const existing = await getStoredInstitutionKey();
-      if (existing) {
-        input.value = existing;
-        const branding = await resolveBrandingFromToken(existing);
-        setStatus(
-          branding && branding.name
-            ? `Active: ${branding.name}`
-            : 'A saved key was not recognised — the standard interface is in use.'
-        );
-      } else {
-        setStatus('No institution key applied — using the standard interface.');
-      }
+      const stored = await getStoredInstitutionKey();
+      branding = stored ? await resolveBrandingFromToken(stored) : null;
     } catch {
-      // Leave the field/status at their defaults on any read error.
+      branding = null;
+    }
+    // Only a skin that is actually painted earns the section (name, colour or logo in force).
+    if (!branding || !(branding.name || branding.accent || branding.logo)) {
+      return;
     }
 
-    this.attachInteractiveHandler(applyBtn, 'Apply institution key', async () => {
-      const token = (input.value || '').trim();
-      if (!token) {
-        setStatus('Paste a key first.');
-        return;
-      }
-      try {
-        const branding = await resolveBrandingFromToken(token);
-        if (branding && branding.name) {
-          await saveInstitutionKey(token);
-          setStatus(`Applied: ${branding.name}. The Citation Library will show it.`);
-        } else {
-          setStatus('That key was not recognised. Nothing was changed.');
-        }
-      } catch {
-        setStatus('That key could not be read. Check you copied it in full.');
-      }
-    });
+    nameLine.textContent = branding.name
+      ? `AssisT is showing ${branding.name}'s colours on this computer.`
+      : 'AssisT is showing your institution’s colours on this computer.';
+    section.hidden = false;
 
-    this.attachInteractiveHandler(clearBtn, 'Clear institution key', async () => {
+    this.attachInteractiveHandler(removeBtn, 'Use the standard appearance', async () => {
       try {
         await clearInstitutionKey();
-        input.value = '';
-        setStatus('Institution customization cleared — using the standard interface.');
+        // Retire the button rather than the section: hiding the whole block would take the
+        // confirmation away with it, leaving the press with no perceivable outcome. The section is
+        // gone the next time Preferences opens, because nothing is stored any more.
+        removeBtn.hidden = true;
+        nameLine.textContent = 'AssisT is using the standard appearance.';
+        status.textContent = 'Your institution’s colours have been removed.';
       } catch {
-        setStatus('Could not clear the key.');
+        status.textContent = 'That could not be changed just now. Try again.';
       }
     });
   }
@@ -4090,23 +4099,19 @@ export class PopupController {
               </button>
             </div>
 
-            <!-- Institution Customization Section -->
-            <div class="preferences-section" style="margin-top: 24px; padding-top: 24px; border-top: 1px solid #e0e0e0;">
-              <h4>🏛️ Institution</h4>
-              <p style="font-size: 13px; color: #666; margin-bottom: 12px;">
-                If your institution gave you a customization key, paste it here to apply their interface
-                (name and colours). This is cosmetic only — it does not change how the extension works
-                or what it can access.
-              </p>
-              <label for="institution-key-input" class="option-desc" style="display:block; margin-bottom:6px;">Institution key</label>
-              <textarea id="institution-key-input" rows="3" spellcheck="false" autocomplete="off"
-                style="width:100%; box-sizing:border-box; font-family:monospace; font-size:12px; resize:vertical;"
-                placeholder="Paste your institution key…"></textarea>
-              <div style="display:flex; gap:8px; margin-top:8px;">
-                <button id="institution-key-apply" type="button" class="btn-primary">Apply</button>
-                <button id="institution-key-clear" type="button" class="btn-secondary">Clear</button>
-              </div>
-              <p id="institution-key-status" role="status" aria-live="polite" style="font-size:12px; color:#555; margin-top:8px;"></p>
+            <!--
+              Institution appearance — a way OUT of an applied skin, and nothing more. There is no
+              entry point here on purpose (see setupInstitutionBranding); the whole section stays
+              hidden unless this machine is actually showing an institution's colours.
+            -->
+            <div class="preferences-section" id="institution-branding" hidden
+              style="margin-top: 24px; padding-top: 24px; border-top: 1px solid #e0e0e0;">
+              <h4>🏛️ Institution appearance</h4>
+              <p id="institution-branding-name" style="font-size: 13px; color: #666; margin-bottom: 12px;"></p>
+              <button id="institution-branding-remove" type="button" class="modal-btn modal-btn-secondary" style="min-height:44px;">
+                Use the standard appearance
+              </button>
+              <p id="institution-branding-status" role="status" aria-live="polite" style="font-size:12px; color:#555; margin-top:8px;"></p>
             </div>
 
             <!-- Layout Organization Section -->
@@ -4413,8 +4418,8 @@ export class PopupController {
     // Wire the settings backup controls (Preferences tab)
     this.setupSettingsPortability(modal);
 
-    // Wire the institution customization key field (Preferences tab)
-    this.setupInstitutionKey(modal);
+    // Wire the institution appearance section (Preferences tab)
+    this.setupInstitutionBranding(modal);
 
     // Load current settings into modal
     this.loadModalSettings();
@@ -5387,8 +5392,34 @@ export class PopupController {
     // Clear existing cards
     grid.innerHTML = sanitizeHTML('');
 
+    // Gathered under headings, because this list doubled when the mind map editor's own keys joined
+    // the registry. Thirty undifferentiated rows is a worse thing to read than eighteen, and reading
+    // is the whole point of this product. A heading per group also gives a screen reader something to
+    // jump between, instead of thirty rows that all sound alike.
+    const groupOf = key => categories[key] || (key.startsWith('mm_') ? 'Mind map' : 'General');
+    const order = ['TTS Controls', 'Reading', 'Writing', 'Lookup Tools', 'Display', 'Study'];
+    const rank = name => {
+      const at = order.indexOf(name);
+      // Anything unlisted sorts after the known groups; "Mind map" last, as its own page's keys.
+      return at === -1 ? (name === 'Mind map' ? order.length + 1 : order.length) : at;
+    };
+    const entries = Object.entries(shortcuts).sort(
+      ([a], [b]) => rank(groupOf(a)) - rank(groupOf(b))
+    );
+
+    let lastGroup = null;
+
     // Create a card for each shortcut
-    for (const [key, shortcut] of Object.entries(shortcuts)) {
+    for (const [key, shortcut] of entries) {
+      const group = groupOf(key);
+      if (group !== lastGroup) {
+        const heading = document.createElement('h4');
+        heading.className = 'shortcut-group-heading';
+        heading.textContent = group;
+        grid.appendChild(heading);
+        lastGroup = group;
+      }
+
       const card = document.createElement('div');
       card.className = 'shortcut-card';
       card.setAttribute('data-shortcut', key);

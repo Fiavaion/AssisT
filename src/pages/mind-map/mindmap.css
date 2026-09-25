@@ -1078,6 +1078,20 @@ body {
   text-decoration: underline;
 }
 
+/* Which keys Settings cannot move. Muted, because it is context rather than a warning, but not so
+   muted that it drops below AA: `--mm-muted` reads at 4.7:1 on the dialog surface in both themes. */
+.assist-mm-shortcuts__fixed {
+  margin: 0 0 4px;
+  color: var(--mm-muted);
+}
+
+/* "(your setting)" beside a chord the student changed. Italic AND in words, never colour alone
+   (SC 1.4.1): the sentence says it, so nothing here is carried by the styling. */
+.assist-mm-shortcuts__yours {
+  color: var(--mm-muted);
+  font-style: italic;
+}
+
 .assist-mm-shortcuts__group {
   margin: 18px 0 6px;
   color: var(--mm-strong);

@@ -60,6 +60,13 @@ export const SLOT_GAP = 12;
 export const MIN_SLOT_SIZE = 44;
 
 /**
+ * How far up the viewport findClearSpot will climb looking for somewhere clear. Past half the
+ * screen a floating control has stopped being furniture at the edge of the page and become
+ * something in the middle of what the student is reading.
+ */
+export const MAX_SEARCH_RATIO = 0.5;
+
+/**
  * Every persistent floating control AssisT injects into a host page.
  *
  * `defaultOn` means "on screen without the student turning anything on": always-on, or on
@@ -442,6 +449,138 @@ export function releaseFromRail(slotId) {
  */
 export function railExtent(corner) {
   return layoutRail(corner);
+}
+
+/**
+ * Area, in px², where two rectangles overlap. 0 when they do not touch.
+ *
+ * @param {{left: number, top: number, right: number, bottom: number}} a
+ * @param {{left: number, top: number, right: number, bottom: number}} b
+ * @returns {number}
+ */
+export function overlapArea(a, b) {
+  const width = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+  const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  return width > 0 && height > 0 ? width * height : 0;
+}
+
+/**
+ * Find somewhere along the screen edges for one control to sit where it covers none of the
+ * rectangles it is given.
+ *
+ * The rails keep AssisT's controls off each other, and the chip dock lifts itself off the page's
+ * own buttons, but neither considers the page's *text*. A browser pass over real sites found the
+ * consequence: on English Wikipedia the bottom-left corner is the contents column, so every offset
+ * the dock could lift to was still on top of a contents entry; on GitHub the corner is the file
+ * list and the dock cut a folder name down to a fragment. A column of content running the full
+ * height of the viewport is a common layout, and no amount of lifting escapes it.
+ *
+ * So this searches instead of assuming: it walks candidate spots in order of preference - the
+ * control's home edge at its usual inset first, climbing the edge; then hugging the very edge, so
+ * it sits in the page's margin rather than its text; then the facing edge, which on a
+ * right-to-left page is the mirror image and usually the clear one - and takes the first that
+ * covers nothing. When every candidate is covered, because some pages have no free corner at all,
+ * it returns the least-covered one so the caller can put the smallest possible control there and
+ * leave the student to put it away.
+ *
+ * Pure, and takes measured rectangles, because jsdom reports every box as 0x0 and this is exactly
+ * the kind of arithmetic that hides a bug behind a green test suite.
+ *
+ * @param {{width: number, height: number}} size - measured size of the control
+ * @param {{width: number, height: number}} viewport
+ * @param {Array<{left: number, top: number, right: number, bottom: number}>} obstructions -
+ *   everything the control must not cover: the page's controls, the page's text, and AssisT's
+ *   own other floating controls
+ * @param {{block?: string, homeInline?: string, baseBlockOffset?: number,
+ *   maxBlockRatio?: number}} [options] - `homeInline` is the edge the control is anchored to
+ *   ('left' or 'right'); mirror it for a right-to-left page. `maxBlockRatio` caps how far up the
+ *   viewport the search will climb.
+ * @returns {{inline: string, inlineOffset: number, block: string, blockOffset: number,
+ *   rect: {left: number, top: number, right: number, bottom: number, width: number,
+ *   height: number}, overlap: number, clear: boolean}}
+ */
+export function findClearSpot(size, viewport, obstructions, options = {}) {
+  const {
+    block = 'bottom',
+    homeInline = 'left',
+    baseBlockOffset = EDGE_INSET,
+    maxBlockRatio = MAX_SEARCH_RATIO,
+  } = options;
+
+  const step = Math.max(size.height, MIN_SLOT_SIZE) + SLOT_GAP;
+  const ceiling = viewport.height * maxBlockRatio - size.height;
+  const blockOffsets = [];
+  for (let offset = baseBlockOffset; offset <= ceiling; offset += step) {
+    blockOffsets.push(offset);
+  }
+  if (blockOffsets.length === 0) {
+    blockOffsets.push(baseBlockOffset);
+  }
+
+  const inlineEdges = homeInline === 'right' ? ['right', 'left'] : ['left', 'right'];
+  let best = null;
+
+  for (const inline of inlineEdges) {
+    // The usual inset first, then hugging the very edge: a control in the page's margin covers
+    // less of it than one a full inset inside the text.
+    for (const inlineOffset of [EDGE_INSET, 0]) {
+      for (const blockOffset of blockOffsets) {
+        const left =
+          inline === 'left'
+            ? inlineOffset
+            : Math.max(0, viewport.width - inlineOffset - size.width);
+        const top =
+          block === 'top' ? blockOffset : Math.max(0, viewport.height - blockOffset - size.height);
+        const rect = {
+          left,
+          top,
+          right: left + size.width,
+          bottom: top + size.height,
+          width: size.width,
+          height: size.height,
+        };
+        let overlap = 0;
+        for (const box of obstructions) {
+          overlap += overlapArea(rect, box);
+        }
+        const spot = { inline, inlineOffset, block, blockOffset, rect, overlap, clear: false };
+        if (overlap === 0) {
+          spot.clear = true;
+          return spot;
+        }
+        if (!best || overlap < best.overlap) {
+          best = spot;
+        }
+      }
+    }
+  }
+
+  return best;
+}
+
+/**
+ * Measured rectangles of every control currently on a rail except one.
+ *
+ * A control that has to leave its corner (the chip dock, when the page's own content owns that
+ * corner) needs to know where the rest of AssisT's furniture is, or it swaps covering the page
+ * for covering the text statistics badge. Hidden controls take no space, exactly as they take
+ * none on their rail.
+ *
+ * @param {string} [exceptSlotId] - the control asking; left out of the answer
+ * @returns {Array<DOMRect>}
+ */
+export function otherControlBoxes(exceptSlotId) {
+  const boxes = [];
+  for (const [id, el] of members) {
+    if (id === exceptSlotId || !el || isHidden(el)) {
+      continue;
+    }
+    const box = el.getBoundingClientRect?.();
+    if (box && box.width > 0 && box.height > 0) {
+      boxes.push(box);
+    }
+  }
+  return boxes;
 }
 
 /** Test seam: forget every placed control and everyone listening for a layout. */

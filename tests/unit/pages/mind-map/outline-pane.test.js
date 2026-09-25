@@ -15,6 +15,10 @@ import { createHistory } from '../../../../src/features/mindMap/core/history.js'
 import { createSelection } from '../../../../src/pages/mind-map/selection.js';
 import { mountBranchFocus } from '../../../../src/pages/mind-map/branch-focus.js';
 import { mountOutlinePane } from '../../../../src/pages/mind-map/outline-pane.js';
+import {
+  applySavedBindings,
+  stopWatchingBindings,
+} from '../../../../src/pages/mind-map/shortcut-bindings.js';
 
 const PAGE = path.join(__dirname, '../../../../src/pages/mind-map');
 
@@ -453,6 +457,22 @@ describe('inline text editing', () => {
 
     expect(editor().value).toBe('Introduction');
     expect(document.activeElement).toBe(editor());
+  });
+
+  // Rename and "select the siblings" are registry entries, so a student whose keyboard has no F2 —
+  // or whose screen reader owns it — can move them. Everything else the tree answers is structural.
+  it('opens the editor on the key the student bound, and no longer on F2', () => {
+    applySavedBindings({ mm_rename: 'Alt+E' });
+    mount();
+    item('intro').focus();
+
+    press('F2');
+    expect(editor()).toBeNull();
+
+    press('e', { code: 'KeyE', altKey: true });
+    expect(editor().value).toBe('Introduction');
+
+    stopWatchingBindings();
   });
 
   it('starts editing from a printable character, keeping that character', () => {
