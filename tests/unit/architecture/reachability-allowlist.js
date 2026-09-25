@@ -26,4 +26,24 @@ const NO_HANDLER = {
 /** Citation RPC operations no shipped surface calls. */
 const NO_CALLER = {};
 
-module.exports = { NO_SENDER, NO_HANDLER, NO_CALLER };
+/**
+ * Message types whose only sender is a file that also handles them.
+ *
+ * The gate cannot tell a module that deliberately holds both ends of a message across two realms
+ * from one that has become the last thing still talking to itself. Every entry here must name which
+ * realm holds which end, because that is the fact the gate cannot read for itself.
+ */
+const SELF_WIRED = {
+  LLM_INSTALL_PROGRESS:
+    'The service worker broadcasts it to the popup and the AI setup page, which handle it; the ' +
+    'match in the worker is the guard that swallows its own echo, not a handler.',
+  OFFSCREEN_STORAGE_GET:
+    'offscreen-storage.js is one module spanning two realms on purpose: the client half runs in ' +
+    'the offscreen document and sends, the validator half runs in the service worker, which ' +
+    'handles it. Keeping both in one file stops the wire format drifting from its rules.',
+  OFFSCREEN_STORAGE_SET:
+    'Same module and same reason as OFFSCREEN_STORAGE_GET: offscreen document sends, service ' +
+    'worker handles, one file so the wire format and its validation cannot drift apart.',
+};
+
+module.exports = { NO_SENDER, NO_HANDLER, NO_CALLER, SELF_WIRED };

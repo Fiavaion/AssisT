@@ -11,6 +11,7 @@ import {
   localRoots,
   planWrites,
   applySettingWrites,
+  changedSettingWrites,
 } from '../../../src/utils/setting-writes.js';
 
 describe('applyNestedPath()', () => {
@@ -124,5 +125,82 @@ describe('applySettingWrites()', () => {
       applySettingWrites([{ store: 'settings', path: 'tts.enabled', value: false }])
     ).resolves.toBeUndefined();
     global.chrome = saved;
+  });
+});
+
+describe('changedSettingWrites()', () => {
+  it('finds nothing when the two copies match', () => {
+    const settings = { tts: { rate: 1, voice: 'Ada' }, ui_visibility: { show_ocr: true } };
+    expect(changedSettingWrites(settings, structuredClone(settings))).toEqual([]);
+  });
+
+  it('reports the deepest path that changed, not its parent', () => {
+    expect(
+      changedSettingWrites({ tts: { rate: 1, voice: 'Ada' } }, { tts: { rate: 2, voice: 'Ada' } })
+    ).toEqual([{ path: 'tts.rate', value: 2 }]);
+  });
+
+  it('reports a value set back to a falsy default', () => {
+    expect(changedSettingWrites({ tts: { enabled: true } }, { tts: { enabled: false } })).toEqual([
+      { path: 'tts.enabled', value: false },
+    ]);
+    expect(changedSettingWrites({ waiAdapt: { lineHeight: 2 } }, { waiAdapt: { lineHeight: 0 } }))
+      .toEqual([{ path: 'waiAdapt.lineHeight', value: 0 }]);
+    expect(changedSettingWrites({ stt: { language: 'en-IE' } }, { stt: { language: '' } })).toEqual([
+      { path: 'stt.language', value: '' },
+    ]);
+  });
+
+  it('reports a whole branch the pristine copy never had', () => {
+    expect(changedSettingWrites({}, { waiAdapt: { textSpacing: { lineHeight: 2 } } })).toEqual([
+      { path: 'waiAdapt', value: { textSpacing: { lineHeight: 2 } } },
+    ]);
+  });
+
+  it('reports a branch that replaced a plain value', () => {
+    expect(changedSettingWrites({ tts: 'on' }, { tts: { enabled: true } })).toEqual([
+      { path: 'tts', value: { enabled: true } },
+    ]);
+  });
+
+  it('treats an array as a value and writes it whole', () => {
+    expect(changedSettingWrites({ list: ['a', 'b'] }, { list: ['a'] })).toEqual([
+      { path: 'list', value: ['a'] },
+    ]);
+    expect(changedSettingWrites({ list: ['a'] }, { list: [] })).toEqual([
+      { path: 'list', value: [] },
+    ]);
+    expect(changedSettingWrites({ list: ['a'] }, { list: ['a'] })).toEqual([]);
+  });
+
+  it('reports a removed key as a write of undefined', () => {
+    expect(changedSettingWrites({ tts: { rate: 1, voice: 'Ada' } }, { tts: { rate: 1 } })).toEqual([
+      { path: 'tts.voice', value: undefined },
+    ]);
+  });
+
+  it('treats a non-object pristine copy as empty', () => {
+    expect(changedSettingWrites(null, { tts: { rate: 1 } })).toEqual([
+      { path: 'tts', value: { rate: 1 } },
+    ]);
+  });
+
+  it('finds nothing when the current copy is not an object', () => {
+    expect(changedSettingWrites({ tts: { rate: 1 } }, null)).toEqual([]);
+  });
+});
+
+describe('applyNestedPath() removing a key', () => {
+  it('deletes the key when the value is undefined', () => {
+    const target = { tts: { rate: 1, voice: 'Ada' } };
+    applyNestedPath(target, 'tts.voice', undefined);
+    expect('voice' in target.tts).toBe(false);
+    expect(target.tts.rate).toBe(1);
+  });
+
+  it('leaves a branch alone when the key was never there', () => {
+    const target = { tts: { rate: 1 } };
+    applyNestedPath(target, 'stt.language', undefined);
+    expect(target).toEqual({ tts: { rate: 1 }, stt: {} });
   });
 });

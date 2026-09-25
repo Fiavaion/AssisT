@@ -209,35 +209,6 @@ describe('StorageManager', () => {
     });
   });
 
-  describe('saveSettings()', () => {
-    test('should save complete settings object', async () => {
-      const newSettings = {
-        tts: { enabled: true },
-        stt: { enabled: false }
-      };
-
-      const result = await StorageManager.saveSettings(newSettings);
-
-      expect(chrome.storage.local.set).toHaveBeenCalledWith({
-        assist_settings: newSettings
-      });
-      expect(result).toEqual(newSettings);
-    });
-
-    test('writes only the settings key', async () => {
-      await StorageManager.saveSettings({ test: 'data' });
-
-      expect(Object.keys(chrome.storage.local.set.mock.calls[0][0])).toEqual(['assist_settings']);
-    });
-
-    test('should throw error if save fails', async () => {
-      chrome.storage.local.set.mockRejectedValue(new Error('Write failed'));
-
-      await expect(StorageManager.saveSettings({}))
-        .rejects.toThrow('Write failed');
-    });
-  });
-
   describe('resetToDefaults()', () => {
     test('should reset all settings to defaults', async () => {
       await StorageManager.resetToDefaults();
@@ -401,7 +372,7 @@ describe('StorageManager', () => {
   describe('FERPA Compliance', () => {
     test('should only use local storage, never sync storage', async () => {
       await StorageManager.getSettings();
-      await StorageManager.saveSettings({});
+      await StorageManager.updateSetting('tts.enabled', true);
 
       expect(chrome.storage.local.get).toHaveBeenCalled();
       expect(chrome.storage.local.set).toHaveBeenCalled();
@@ -425,7 +396,7 @@ describe('StorageManager', () => {
     test('should handle quota exceeded errors', async () => {
       chrome.storage.local.set.mockRejectedValue(new Error('QuotaExceededError'));
 
-      await expect(StorageManager.saveSettings({}))
+      await expect(StorageManager.updateSetting('tts.enabled', true))
         .rejects.toThrow('QuotaExceededError');
     });
 

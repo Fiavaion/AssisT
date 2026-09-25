@@ -25,7 +25,12 @@ const { MESSAGE_TYPES } = require('../../../src/config/constants.js');
 const citationMessages = require('../../../src/config/citation-messages.js');
 
 const { CIT } = citationMessages;
-const { scanMessages, scanRpcCallers, LIMITS } = require('./reachability-scan.js');
+const {
+  scanMessages,
+  scanRpcCallers,
+  selfWiredMessages,
+  LIMITS,
+} = require('./reachability-scan.js');
 const allowlist = require('./reachability-allowlist.js');
 
 /** The CIT.* ops travel by a different mechanism; the RPC check owns them. */
@@ -42,6 +47,7 @@ const CONSTANT_NAMES = new Set([
 
 const { senders, handlers } = scanMessages(RPC_OPS, CONSTANT_NAMES);
 const { ops, callers } = scanRpcCallers();
+const selfWired = selfWiredMessages(senders, handlers);
 
 const list = files => [...files].sort().join(', ');
 
@@ -68,7 +74,7 @@ describe('reachability — the allowlist itself', () => {
   });
 
   it.each(Object.entries(allowlist))(
-    '%s admits nothing that is already reachable',
+    '%s admits nothing the gate no longer finds',
     (bucket, entries) => {
       const stale = Object.keys(entries).filter(name => {
         if (bucket === 'NO_SENDER') {
@@ -76,6 +82,9 @@ describe('reachability — the allowlist itself', () => {
         }
         if (bucket === 'NO_HANDLER') {
           return handlers.has(name);
+        }
+        if (bucket === 'SELF_WIRED') {
+          return !selfWired.some(finding => finding.name === name);
         }
         return (callers.get(name) || new Set()).size > 0;
       });
@@ -111,6 +120,26 @@ describe('reachability — message types', () => {
       .sort()
       .map(name => `  ${name} — handled in ${list(handlers.get(name))}, sent by nothing`);
     expect(dead.length ? report('Message handlers no code can wake:', dead) : '').toBe('');
+  });
+
+  it('will not let a module be the only thing sending a message it handles', () => {
+    // The sender/handler pair is satisfiable by one module on its own, which is how UPDATE_SETTINGS
+    // survived here after the popup stopped sending it: the background router broadcast it and
+    // carried the `case` for it, so both halves were present and nothing outside reached either.
+    // The gate cannot see which realm a sender aims at, so a legitimate two-realm module has to be
+    // admitted by name with the reason — that is a human judgement, recorded, not a silent pass.
+    const unjudged = selfWired
+      .filter(finding => !(finding.name in allowlist.SELF_WIRED))
+      .map(
+        finding =>
+          `  ${finding.name} — sent only from ${finding.file}, which also handles it` +
+          ` (handled in ${finding.handlers.join(', ')})`
+      );
+    expect(
+      unjudged.length
+        ? report('Messages whose only sender is the module that answers them:', unjudged)
+        : ''
+    ).toBe('');
   });
 
   it('gives every message sender a handler', () => {

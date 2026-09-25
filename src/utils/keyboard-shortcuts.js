@@ -20,6 +20,8 @@
  * @module utils/keyboard-shortcuts
  */
 
+import { applySettingWrites } from './setting-writes.js';
+
 /**
  * Default keyboard shortcuts for all features
  * Format: { featureName: 'Modifier+Key' }
@@ -593,17 +595,8 @@ export async function loadShortcuts() {
  * await saveShortcuts({ ocr_activate: 'Alt+Shift+O' });
  */
 export async function saveShortcuts(shortcuts) {
-  return new Promise(resolve => {
-    chrome.storage.local.get('assist_settings', result => {
-      const settings = result.assist_settings || {};
-      settings.keyboardShortcuts = shortcuts;
-
-      chrome.storage.local.set({ assist_settings: settings }, () => {
-        console.log('[Keyboard Shortcuts] Saved shortcuts:', shortcuts);
-        resolve();
-      });
-    });
-  });
+  await applySettingWrites([{ path: 'keyboardShortcuts', value: shortcuts }]);
+  console.log('[Keyboard Shortcuts] Saved shortcuts:', shortcuts);
 }
 
 /**

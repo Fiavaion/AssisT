@@ -133,10 +133,23 @@ describe('the shortcut presets', () => {
   it('replaces the whole saved set, so no key is left on the previous preset', async () => {
     const popup = mountPopup();
     const stored = { keyboardShortcuts: { tts_play_pause: 'Alt+Q', action_tray_focus: 'Alt+Q' } };
-    chrome.storage.local.get = jest.fn((_key, cb) => cb({ assist_settings: stored }));
+    // Both call forms: the shared settings writer awaits the promise MV3 returns, while the popup's
+    // own reads still pass a callback.
+    chrome.storage.local.get = jest.fn((_key, cb) => {
+      const result = { assist_settings: stored };
+      if (typeof cb === 'function') {
+        cb(result);
+        return undefined;
+      }
+      return Promise.resolve(result);
+    });
     chrome.storage.local.set = jest.fn((items, cb) => {
       Object.assign(stored, items.assist_settings);
-      cb?.();
+      if (typeof cb === 'function') {
+        cb();
+        return undefined;
+      }
+      return Promise.resolve();
     });
     popup.loadKeyboardShortcuts = jest.fn();
     popup.injectShortcutBadges = jest.fn();

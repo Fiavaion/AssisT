@@ -16,6 +16,8 @@
  * Stored under `assist_settings.newExperience.enabled`, mirroring the per-feature settings shape.
  */
 
+import { applySettingWrites } from '../../utils/setting-writes.js';
+
 const SETTINGS_KEY = 'assist_settings';
 
 /** Sub-key under assist_settings holding the toggle. */
@@ -45,19 +47,13 @@ export async function isNewExperienceEnabled() {
 }
 
 /**
- * Persist the toggle, merging into the existing assist_settings object so other feature keys are
- * never clobbered.
+ * Persist the toggle through the shared settings writer, which merges at write time so no other
+ * feature key — or another realm's write — is clobbered.
  * @param {boolean} enabled
  * @returns {Promise<void>}
  */
 export async function setNewExperienceEnabled(enabled) {
-  const result = await chrome.storage.local.get(SETTINGS_KEY);
-  const settings = (result && result[SETTINGS_KEY]) || {};
-  settings[NEW_EXPERIENCE_KEY] = {
-    ...(settings[NEW_EXPERIENCE_KEY] || {}),
-    enabled: enabled === true,
-  };
-  await chrome.storage.local.set({ [SETTINGS_KEY]: settings });
+  await applySettingWrites([{ path: `${NEW_EXPERIENCE_KEY}.enabled`, value: enabled === true }]);
 }
 
 /**

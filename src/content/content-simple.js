@@ -68,6 +68,7 @@ import {
 import { resolveReadingTarget } from '../core/dom/scope-resolver.js';
 import { extractMainContent } from '../core/content/readPage.js';
 import { registerShortcut, reloadShortcuts } from '../utils/keyboard-shortcuts.js';
+import { applySettingWrites } from '../utils/setting-writes.js';
 
 // Make DOMPurify globally available for web_accessible_resources
 window.DOMPurify = DOMPurify;
@@ -1115,18 +1116,20 @@ registerShortcut('tts_stop', () => {
   }
 });
 
-// Toggle storage setting helper — flips a boolean in assist_settings
-function _toggleStorageSetting(featureKey, subKey = 'enabled', label = '') {
-  chrome.storage.local.get('assist_settings', result => {
-    const s = result.assist_settings || {};
-    const feature = s[featureKey] || {};
-    const wasEnabled = feature[subKey] || false;
-    feature[subKey] = !wasEnabled;
-    s[featureKey] = feature;
-    chrome.storage.local.set({ assist_settings: s }, () => {
-      showToast(feature[subKey] ? `✅ ${label} on` : `${label} off`);
-    });
-  });
+// Toggle storage setting helper — flips a boolean in assist_settings. The read decides which way to
+// flip; the write goes through the shared writer, so it merges rather than storing this page's whole
+// snapshot back over whatever the popup saved in the meantime.
+async function _toggleStorageSetting(featureKey, subKey = 'enabled', label = '') {
+  // Nothing awaits this — it is a shortcut handler — so a failed read must not surface as an
+  // unhandled rejection the student sees nothing about.
+  try {
+    const result = await chrome.storage.local.get('assist_settings');
+    const enabled = !(result.assist_settings?.[featureKey]?.[subKey] || false);
+    await applySettingWrites([{ path: `${featureKey}.${subKey}`, value: enabled }]);
+    showToast(enabled ? `✅ ${label} on` : `${label} off`);
+  } catch (error) {
+    console.error(`[AssisT] Could not toggle ${featureKey}.${subKey}:`, error);
+  }
 }
 
 registerShortcut('focus_mode_toggle', () =>
@@ -1653,19 +1656,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         } else {
           sendResponse({ success: false, error: 'STT feature not initialized' });
         }
-      }
-      break;
-
-    case 'UPDATE_SETTINGS':
-      // Handle settings broadcast from message-router (background script)
-      // This is sent when popup updates settings and background broadcasts to content scripts
-      console.log('[AssisT] Settings update received from background');
-      if (message.settings) {
-        // Settings are handled by chrome.storage.onChanged listener
-        // This message is just a notification that settings were updated
-        sendResponse({ success: true });
-      } else {
-        sendResponse({ success: true, note: 'No settings in message' });
       }
       break;
 

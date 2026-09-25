@@ -47,6 +47,7 @@ import { INBOX_ID, TARGET_KEY, writeTargetId } from '../features/mindMap/mindmap
 import { eraseProfileData } from '../features/cognitiveProfile/profile-storage.js';
 import { showInfoTray } from '../utils/action-tray.js';
 import { exportSettings, importSettingsFromFile } from '../utils/settings-portability.js';
+import { applySettingWrites, changedSettingWrites } from '../utils/setting-writes.js';
 import { StorageManager } from '../utils/storage-manager.js';
 import { getHardcodedFallbackModels } from '../ai/model-registry.js';
 import { takePopupSurfaceRequest, POPUP_SURFACE_AI } from '../utils/popup-open-request.js';
@@ -944,6 +945,8 @@ export const SHORTCUT_PRESETS = {
 export class PopupController {
   constructor() {
     this.settings = null;
+    // The settings as they were last read from storage. saveSettings() diffs against it.
+    this.pristineSettings = null;
     this.currentTab = null;
     this.isInitialized = false;
     this.citationPanel = null;
@@ -1500,6 +1503,9 @@ export class PopupController {
 
       if (response && response.success && response.data) {
         this.settings = response.data;
+        // The copy `saveSettings()` diffs against. Taken here and refreshed on every save, so what
+        // gets written is only what the student changed in the popup — see saveSettings().
+        this.pristineSettings = structuredClone(this.settings);
         // The settings hold the student's chosen voice, their institution and their AI endpoint,
         // so what is logged is that they arrived, never what they contain.
         debugLog('[Popup][loadSettings] settings loaded:', this.settings);
@@ -1635,12 +1641,38 @@ export class PopupController {
     });
   }
 
+  /**
+   * Store what the student changed — and nothing else.
+   *
+   * The popup reads the whole settings object when it opens and roughly 160 handlers mutate that
+   * one in-memory copy. Writing the copy back whole, which is what this used to do, discards
+   * everything another realm stored while the popup sat open: a feature switched off from the page,
+   * Escape dismissing the reading guide, the mind map saving a preference. The student never sees it
+   * happen; the setting is simply back to what it was.
+   *
+   * So the popup keeps `this.pristineSettings`, the settings exactly as they were read at open or at
+   * the last save. Saving diffs the live copy against it, and writes only the dotted paths that
+   * actually differ, through `applySettingWrites`, which re-reads and merges at write time. Nothing
+   * outside those paths is written, so nothing outside them can be lost. Then the pristine copy is
+   * refreshed, so the next save starts from what is now on disk.
+   *
+   * There is no `UPDATE_SETTINGS` message any more, and no handler for one. A page learns about a
+   * changed setting from `chrome.storage.onChanged`, which this write fires just the same, and which
+   * is the only route now: the broadcast that used to accompany it never carried anything the page
+   * acted on, and the handler that wrote the whole object alongside it was the second way to lose a
+   * student's settings.
+   *
+   * Callers must not have to think about any of this: the signature is unchanged, and the many
+   * handlers that call it without awaiting still work.
+   */
   async saveSettings() {
     try {
-      await chrome.runtime.sendMessage({
-        type: MESSAGE_TYPES.UPDATE_SETTINGS,
-        data: this.settings,
-      });
+      const writes = changedSettingWrites(this.pristineSettings, this.settings);
+      if (writes.length === 0) {
+        return;
+      }
+      await applySettingWrites(writes);
+      this.pristineSettings = structuredClone(this.settings);
       console.log('[Popup] Settings saved');
     } catch (error) {
       console.error('[Popup] Error saving settings:', error);
@@ -3523,9 +3555,9 @@ export class PopupController {
       showInfoTray({ message, variant, duration: variant === 'error' ? 8000 : 6000 });
     };
 
-    // Storage has changed underneath the open popup. Its in-memory copy of assist_settings is what
-    // the next toggle writes back wholesale, so it must be re-read or the restore is undone by the
-    // first control the student touches.
+    // Storage has changed underneath the open popup. Its in-memory copy of assist_settings, and the
+    // pristine copy saveSettings() diffs against, both predate the restore, so the next control the
+    // student touches would save the difference back and undo it. Re-reading resets both.
     const refreshInMemorySettings = async () => {
       try {
         await this.loadSettings();

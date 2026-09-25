@@ -4,6 +4,8 @@
  * Stores user preferences locally for privacy
  */
 
+import { applySettingWrites } from './setting-writes.js';
+
 /** True for an object literal — not an array, a Date, or null. */
 function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -232,44 +234,20 @@ export class StorageManager {
   }
 
   /**
-   * Update specific setting
+   * Update specific setting at a dotted path.
+   *
+   * The merge and the write belong to the shared settings writer, which re-reads immediately before
+   * it writes: two realms store settings here, and a copy of this merge in every caller is how one
+   * realm's write comes to discard another's. It also creates the branches a path needs, which the
+   * merge that used to live here did not.
    */
   static async updateSetting(path, value) {
     try {
-      const settings = await this.getSettings();
-      const keys = path.split('.');
-
-      let current = settings;
-      for (let i = 0; i < keys.length - 1; i++) {
-        current = current[keys[i]];
-      }
-      current[keys[keys.length - 1]] = value;
-
-      await chrome.storage.local.set({
-        [this.STORAGE_KEYS.SETTINGS]: settings,
-      });
-
+      await applySettingWrites([{ path, value }]);
       console.log('[Storage] Setting updated:', path);
-      return settings;
+      return this.getSettings();
     } catch (error) {
       console.error('[Storage] Failed to update setting:', error);
-      throw error;
-    }
-  }
-
-  /**
-   * Save complete settings object
-   */
-  static async saveSettings(settings) {
-    try {
-      await chrome.storage.local.set({
-        [this.STORAGE_KEYS.SETTINGS]: settings,
-      });
-
-      console.log('[Storage] Settings saved');
-      return settings;
-    } catch (error) {
-      console.error('[Storage] Failed to save settings:', error);
       throw error;
     }
   }

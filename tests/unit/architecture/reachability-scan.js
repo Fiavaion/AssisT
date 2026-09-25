@@ -151,6 +151,41 @@ function scanMessages(ignored = new Set(), constantNames = new Set()) {
 }
 
 /**
+ * Message types whose only sender is a file that also answers them.
+ *
+ * The sender/handler pair is what the rest of this gate checks, and a module that both raises a
+ * message and handles it satisfies that pair on its own: the chain reads as wired while nothing
+ * outside the module ever joins it. `UPDATE_SETTINGS` lived there for a release — the background
+ * router broadcast it and carried the `case` for it, so the gate stayed green after the popup, its
+ * only real sender, stopped sending. What was left was a second, whole-object way to write a
+ * student's settings, waiting to be found and used.
+ *
+ * This cannot tell that shape apart from a module deliberately holding both ends across realms —
+ * `offscreen-storage.js` is exactly that, its client half running in the offscreen document and its
+ * validator half in the service worker. So the pattern is reported, not judged: each hit is either
+ * deleted or admitted in the allowlist's SELF_WIRED bucket with a sentence saying which realm holds
+ * which end.
+ *
+ * @param {Map<string, Set<string>>} senders
+ * @param {Map<string, Set<string>>} handlers
+ * @returns {Array<{name: string, file: string, handlers: string[]}>} sorted by message name
+ */
+function selfWiredMessages(senders, handlers) {
+  const found = [];
+  for (const [name, senderFiles] of senders) {
+    const handlerFiles = handlers.get(name);
+    if (!handlerFiles || senderFiles.size !== 1) {
+      continue;
+    }
+    const [file] = [...senderFiles];
+    if (handlerFiles.has(file)) {
+      found.push({ name, file, handlers: [...handlerFiles].sort() });
+    }
+  }
+  return found.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
  * Map each `CIT.*` operation to the RPC client method that raises it.
  * @returns {Array<{op: string, key: string, object: string, method: string}>}
  */
@@ -260,6 +295,14 @@ const LIMITS = [
   'Messages raised or answered outside src/*.js — HTML inline script, injected page code.',
   'Transitive death: a caller that is itself unreachable still counts as a caller here.',
   'Anything reached only from an E2E spec or an external tool.',
+  'Which realm a sender aims at, so a module holding both ends of a message needs a human reason.',
 ];
 
-module.exports = { scanMessages, scanRpcCallers, rpcOperations, productionFiles, LIMITS };
+module.exports = {
+  scanMessages,
+  scanRpcCallers,
+  rpcOperations,
+  productionFiles,
+  selfWiredMessages,
+  LIMITS,
+};
