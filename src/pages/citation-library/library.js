@@ -204,6 +204,9 @@ async function copyBibliographyOf(store, citations) {
 function buildHeader(store, branding) {
   const header = document.getElementById('assist-lib-header');
   header.classList.add('assist-cite-root');
+  // The page's Help link is static markup and stays last (SC 3.2.6); everything built here goes in
+  // front of it, so the tab order matches what the student sees.
+  const help = header.querySelector('[data-destination="help"]');
 
   // Brand block (left): a quotation-mark logo mark, the product name, and the institution.
   // Not an <h1> — the page's single <h1> is the hero title, so this is a <p> pair.
@@ -225,11 +228,11 @@ function buildHeader(store, branding) {
   brandText.appendChild(brandTitle);
   renderBrandSub(brandText, branding);
   brand.appendChild(brandText);
-  header.appendChild(brand);
+  header.insertBefore(brand, help);
 
   const actions = document.createElement('div');
   actions.className = 'assist-lib-header__actions';
-  header.appendChild(actions);
+  header.insertBefore(actions, help);
 
   // Import (hidden file input + a labelled button).
   const fileInput = document.createElement('input');

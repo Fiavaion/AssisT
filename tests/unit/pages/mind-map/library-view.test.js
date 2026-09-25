@@ -120,7 +120,7 @@ describe('the list', () => {
   it('names each row action for the map it acts on', async () => {
     await mount();
 
-    const open = card('essay').querySelector('[data-action="open"]');
+    const open = card('essay').querySelector('[data-command="open"]');
     expect(open.textContent).toBe('Open');
     expect(open.getAttribute('aria-label')).toBe('Open Essay plan');
   });
@@ -141,7 +141,7 @@ describe('the list', () => {
   it('opens the map the student asked for', async () => {
     await mount();
 
-    activate(card('lecture').querySelector('[data-action="open"]'));
+    activate(card('lecture').querySelector('[data-command="open"]'));
 
     expect(options.onOpen).toHaveBeenCalledWith('lecture');
   });
@@ -149,7 +149,7 @@ describe('the list', () => {
   it('opens a map from the keyboard, not only from a pointer (SC 2.1.1)', async () => {
     await mount();
 
-    pressEnter(card('lecture').querySelector('[data-action="open"]'));
+    pressEnter(card('lecture').querySelector('[data-command="open"]'));
 
     expect(options.onOpen).toHaveBeenCalledWith('lecture');
   });
@@ -258,7 +258,7 @@ describe('delete', () => {
   it('asks before destroying a map, because there is no trash', async () => {
     await mount();
 
-    activate(card('essay').querySelector('[data-action="delete"]'));
+    activate(card('essay').querySelector('[data-command="delete"]'));
 
     expect(dialogNamed('delete').open).toBe(true);
     expect(dialogNamed('delete').textContent).toContain('Essay plan');
@@ -269,8 +269,8 @@ describe('delete', () => {
     await mount();
     options.listMaps.mockResolvedValue([SUMMARIES[1]]);
 
-    activate(card('essay').querySelector('[data-action="delete"]'));
-    activate(dialogNamed('delete').querySelector('[data-action="confirm-delete"]'));
+    activate(card('essay').querySelector('[data-command="delete"]'));
+    activate(dialogNamed('delete').querySelector('[data-command="confirm-delete"]'));
     await flush();
 
     expect(options.deleteMap).toHaveBeenCalledWith('essay');
@@ -282,8 +282,8 @@ describe('delete', () => {
   it('keeps the map when the student backs out', async () => {
     await mount();
 
-    activate(card('essay').querySelector('[data-action="delete"]'));
-    activate(dialogNamed('delete').querySelector('[data-action="cancel"]'));
+    activate(card('essay').querySelector('[data-command="delete"]'));
+    activate(dialogNamed('delete').querySelector('[data-command="cancel"]'));
     await flush();
 
     expect(options.deleteMap).not.toHaveBeenCalled();
@@ -295,7 +295,7 @@ describe('rename', () => {
   it('writes the new title and shows it', async () => {
     await mount();
 
-    activate(card('essay').querySelector('[data-action="rename"]'));
+    activate(card('essay').querySelector('[data-command="rename"]'));
     const form = dialogNamed('rename').querySelector('form');
     form.querySelector('input').value = 'Essay plan, second draft';
     options.listMaps.mockResolvedValue([{ ...SUMMARIES[0], title: 'Essay plan, second draft' }]);
@@ -311,7 +311,7 @@ describe('rename', () => {
   it('refuses an empty title rather than storing one', async () => {
     await mount();
 
-    activate(card('essay').querySelector('[data-action="rename"]'));
+    activate(card('essay').querySelector('[data-command="rename"]'));
     const form = dialogNamed('rename').querySelector('form');
     form.querySelector('input').value = '   ';
     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
@@ -333,7 +333,7 @@ describe('rename', () => {
 describe('the library dialogs', () => {
   it('gives the keyboard back to the card button when Escape closes the rename dialog', async () => {
     await mount();
-    const opener = card('essay').querySelector('[data-action="rename"]');
+    const opener = card('essay').querySelector('[data-command="rename"]');
 
     pressEnter(opener);
     // What Escape does in a browser: the element closes itself and fires `close`.
@@ -344,7 +344,7 @@ describe('the library dialogs', () => {
 
   it('gives the keyboard back to the card button when Escape closes the delete dialog', async () => {
     await mount();
-    const opener = card('essay').querySelector('[data-action="delete"]');
+    const opener = card('essay').querySelector('[data-command="delete"]');
 
     pressEnter(opener);
     dialogNamed('delete').close();
@@ -355,7 +355,7 @@ describe('the library dialogs', () => {
   it('says why an empty title was refused, in a hint the box itself points at', async () => {
     await mount();
 
-    activate(card('essay').querySelector('[data-action="rename"]'));
+    activate(card('essay').querySelector('[data-command="rename"]'));
     const form = dialogNamed('rename').querySelector('form');
     const input = form.querySelector('input');
     input.value = '   ';
@@ -372,11 +372,11 @@ describe('the library dialogs', () => {
   it('carries the map name into the dialog it is about, whichever one is asked for', async () => {
     await mount();
 
-    activate(card('lecture').querySelector('[data-action="rename"]'));
+    activate(card('lecture').querySelector('[data-command="rename"]'));
     expect(dialogNamed('rename').querySelector('input').value).toBe('Lecture notes');
 
     dialogNamed('rename').close();
-    activate(card('lecture').querySelector('[data-action="delete"]'));
+    activate(card('lecture').querySelector('[data-command="delete"]'));
     expect(dialogNamed('delete').textContent).toContain('Lecture notes');
   });
 });
@@ -398,8 +398,8 @@ describe('the error line', () => {
     });
     observer.observe(error, { attributes: true, childList: true, characterData: true });
 
-    activate(card('essay').querySelector('[data-action="delete"]'));
-    activate(dialogNamed('delete').querySelector('[data-action="confirm-delete"]'));
+    activate(card('essay').querySelector('[data-command="delete"]'));
+    activate(dialogNamed('delete').querySelector('[data-command="confirm-delete"]'));
     await flush();
     observer.disconnect();
 

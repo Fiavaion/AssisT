@@ -613,15 +613,15 @@ async function citation_createPanel() {
       </div>
     </div>
     <div class="assist-citation-actions">
-      <button class="assist-citation-btn" data-action="copy" disabled>
+      <button class="assist-citation-btn" data-command="copy" data-action="copy" disabled>
         <span class="assist-citation-btn-icon">📋</span>
         Copy Report
       </button>
-      <button class="assist-citation-btn" data-action="speak" disabled>
+      <button class="assist-citation-btn" data-command="speak" disabled>
         <span class="assist-citation-btn-icon">🔊</span>
         Read Aloud
       </button>
-      <button class="assist-citation-btn" data-action="reanalyze" disabled>
+      <button class="assist-citation-btn" data-command="reanalyze" disabled>
         <span class="assist-citation-btn-icon">🔄</span>
         Reanalyze
       </button>
@@ -636,17 +636,17 @@ async function citation_createPanel() {
   );
 
   attachAccessibleHandler(
-    panel.querySelector('[data-action="copy"]'),
+    panel.querySelector('[data-command="copy"]'),
     'Citation Analyzer Copy Button',
     citation_copy
   );
   attachAccessibleHandler(
-    panel.querySelector('[data-action="speak"]'),
+    panel.querySelector('[data-command="speak"]'),
     'Citation Analyzer Speak Button',
     citation_speak
   );
   attachAccessibleHandler(
-    panel.querySelector('[data-action="reanalyze"]'),
+    panel.querySelector('[data-command="reanalyze"]'),
     'Citation Analyzer Reanalyze Button',
     async () => {
       if (citation_currentText) {

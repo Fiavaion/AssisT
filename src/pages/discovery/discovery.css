@@ -975,3 +975,16 @@ body {
     font-size: 3rem;
   }
 }
+
+/* ============================================================
+   Help — SC 3.2.6 Consistent Help: last in the page header, as in the popup
+   ============================================================ */
+.page-help-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-md);
+}
+
+.page-help {
+  text-decoration: none;
+}

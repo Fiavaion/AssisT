@@ -9,6 +9,8 @@
  * screen reader — but it catches mount-time crashes and wiring/structure regressions.
  */
 
+import fs from 'fs';
+import path from 'path';
 import 'fake-indexeddb/auto';
 import { CitationStorage } from '../../../src/features/citations/citation-storage.js';
 import { EXPORT_FORMATS } from '../../../src/features/citations/citation-export.js';
@@ -82,6 +84,28 @@ describe('full-page library bootstrap (jsdom smoke)', () => {
     // Library view mounted into main.
     const main = document.getElementById('assist-lib-main');
     expect(main.querySelector('.assist-cite-library, .assist-cite-toolbar, input')).toBeTruthy();
+  });
+
+  it('keeps Help as the last thing in the header once the actions are built (SC 3.2.6)', async () => {
+    // The real page markup this time: the Help link is static in the header, and the brand and the
+    // actions are built around it. Appending them after it would put Help first in the tab order
+    // while it still looks last.
+    const page = fs.readFileSync(
+      path.join(__dirname, '../../../src/pages/citation-library/library.html'),
+      'utf8'
+    );
+    document.body.innerHTML = page
+      .slice(page.indexOf('<body>') + 6, page.indexOf('</body>'))
+      .replace(/<script[\s\S]*?<\/script>/g, '');
+
+    await import('../../../src/pages/citation-library/library.js');
+    await waitForMount();
+
+    const header = document.getElementById('assist-lib-header');
+    const help = header.querySelector('[data-destination="help"]');
+    expect(help).toBeTruthy();
+    expect(header.firstElementChild.className).toBe('assist-lib-header__brand');
+    expect(header.lastElementChild).toBe(help);
   });
 
   it('gives Import one Tab stop: the button, not the hidden input it drives', async () => {

@@ -161,7 +161,7 @@ describe('choosing a map', () => {
   it('offers the library as well, for renaming and deleting', async () => {
     await opened();
 
-    pressEnter(element().querySelector('[data-action="library"]'));
+    pressEnter(element().querySelector('[data-command="library"]'));
 
     expect(options.onGoToLibrary).toHaveBeenCalledTimes(1);
   });
@@ -208,7 +208,7 @@ describe('leaving', () => {
     opener.focus();
     await opened();
 
-    pressEnter(element().querySelector('[data-action="cancel"]'));
+    pressEnter(element().querySelector('[data-command="cancel"]'));
 
     expect(element().open).toBe(false);
     expect(document.activeElement).toBe(opener);

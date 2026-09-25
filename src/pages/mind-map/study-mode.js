@@ -102,7 +102,7 @@ export function mountStudyMode(host, options = {}) {
   const enter = document.createElement('button');
   enter.type = 'button';
   enter.className = 'mm-study__enter';
-  enter.dataset.action = 'study';
+  enter.dataset.command = 'study';
   enter.textContent = 'Start practice';
   intro.append(hint, enter);
 
@@ -121,7 +121,7 @@ export function mountStudyMode(host, options = {}) {
   const leave = document.createElement('button');
   leave.type = 'button';
   leave.className = 'mm-study__leave';
-  leave.dataset.action = 'leave';
+  leave.dataset.command = 'leave';
   leave.textContent = 'Leave study mode';
 
   panel.append(progress, body, leave);
@@ -231,7 +231,7 @@ export function mountStudyMode(host, options = {}) {
         if (typeof saveFlashcard === 'function') {
           const make = document.createElement('button');
           make.type = 'button';
-          make.dataset.action = 'make-card';
+          make.dataset.command = 'make-card';
           make.textContent = 'Make a flashcard';
           make.setAttribute('aria-label', `Make a flashcard for ${grade.item.question}`);
           item.appendChild(make);
@@ -281,7 +281,7 @@ export function mountStudyMode(host, options = {}) {
 
     const reveal = document.createElement('button');
     reveal.type = 'button';
-    reveal.dataset.action = 'reveal';
+    reveal.dataset.command = 'reveal';
     reveal.textContent = 'Reveal';
 
     const score = document.createElement('p');
@@ -301,11 +301,11 @@ export function mountStudyMode(host, options = {}) {
 
         const got = document.createElement('button');
         got.type = 'button';
-        got.dataset.action = 'got';
+        got.dataset.command = 'got';
         got.textContent = 'Got it';
         const missedIt = document.createElement('button');
         missedIt.type = 'button';
-        missedIt.dataset.action = 'missed';
+        missedIt.dataset.command = 'missed';
         missedIt.textContent = 'Missed it';
 
         score.before(answerText, got, missedIt);

@@ -176,7 +176,7 @@ describe('leaving', () => {
     opener.focus();
 
     dialog.open('Essay plan');
-    pressEnter(element().querySelector('[data-action="cancel"]'));
+    pressEnter(element().querySelector('[data-command="cancel"]'));
 
     expect(element().open).toBe(false);
     expect(document.activeElement).toBe(opener);

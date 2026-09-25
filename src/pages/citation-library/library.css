@@ -248,6 +248,9 @@ body .assist-cite-root {
 .assist-lib-header .assist-cite-btn {
   border-radius: 11px;
 }
+.assist-lib-header__help {
+  text-decoration: none;
+}
 
 /* ── Hero band ───────────────────────────────────────────────────────────── */
 /* A painterly background image under a left-to-right fade. The fade is near-opaque over the text

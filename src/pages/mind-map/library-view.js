@@ -161,6 +161,7 @@ export function mountLibraryView(host, options = {}) {
   const deleteActions = el('div', 'assist-mm-dialog__actions');
   const deleteCancel = el('button', 'assist-mm-button', 'Keep it');
   deleteCancel.type = 'button';
+  deleteCancel.dataset.command = 'cancel';
   deleteCancel.dataset.action = 'cancel';
   const deleteConfirm = el(
     'button',
@@ -168,7 +169,7 @@ export function mountLibraryView(host, options = {}) {
     'Delete for good'
   );
   deleteConfirm.type = 'button';
-  deleteConfirm.dataset.action = 'confirm-delete';
+  deleteConfirm.dataset.command = 'confirm-delete';
   deleteActions.append(deleteCancel, deleteConfirm);
   deleteShell.element.append(deleteBody, deleteActions);
 
@@ -189,6 +190,7 @@ export function mountLibraryView(host, options = {}) {
   const renameActions = el('div', 'assist-mm-dialog__actions');
   const renameCancel = el('button', 'assist-mm-button', 'Cancel');
   renameCancel.type = 'button';
+  renameCancel.dataset.command = 'cancel';
   renameCancel.dataset.action = 'cancel';
   const renameSave = el('button', 'assist-mm-button assist-mm-button--primary', 'Save title');
   renameSave.type = 'submit';
@@ -257,14 +259,18 @@ export function mountLibraryView(host, options = {}) {
     card.appendChild(meta);
 
     const actions = el('div', 'assist-mm-card__actions');
-    for (const [action, label] of [
-      ['open', 'Open'],
-      ['rename', 'Rename'],
-      ['delete', 'Delete'],
+    // The third column is the WAI-Adapt purpose; Rename has no token in the draft, so it has none.
+    for (const [action, label, purpose] of [
+      ['open', 'Open', 'open'],
+      ['rename', 'Rename', null],
+      ['delete', 'Delete', 'delete'],
     ]) {
       const button = el('button', `assist-mm-button assist-mm-button--${action}`, label);
       button.type = 'button';
-      button.dataset.action = action;
+      button.dataset.command = action;
+      if (purpose) {
+        button.dataset.action = purpose;
+      }
       // The visible word starts the accessible name, so speech input still reaches it (SC 2.5.3).
       button.setAttribute('aria-label', `${label} ${summary.title}`);
       actions.appendChild(button);

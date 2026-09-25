@@ -99,12 +99,12 @@ describe('citation list — keyboard operability (SC 2.1.1)', () => {
 
   /** The Copy button of the first card. */
   function copyButton() {
-    return container.querySelector('.citation-card [data-action="copy"]');
+    return container.querySelector('.citation-card [data-command="copy"]');
   }
 
   /** The Open button of the first card. */
   function openButton() {
-    return container.querySelector('.citation-card [data-action="open"]');
+    return container.querySelector('.citation-card [data-command="open"]');
   }
 
   test('Enter on the Copy button copies the citation', async () => {

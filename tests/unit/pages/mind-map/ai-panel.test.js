@@ -54,7 +54,7 @@ describe('ai panel', () => {
   let ids;
 
   const find = selector => host.querySelector(selector);
-  const action = name => host.querySelector(`[data-action="${name}"]`);
+  const action = name => host.querySelector(`[data-command="${name}"]`);
   /** What the dock does when the AI tab is shown: read the mode, then let the actions answer. */
   const openPanel = async () => {
     await panel.refresh();
@@ -447,7 +447,7 @@ describe('ai panel', () => {
       const boxes = [...host.querySelectorAll('.mm-ai__suggestion input')];
       boxes[0].checked = true;
       boxes[1].checked = false;
-      activate(host.querySelector('[data-action="add-selected"]'));
+      activate(host.querySelector('[data-command="add-selected"]'));
 
       const texts = history.current().nodes.arg.children.map(id => history.current().nodes[id].text);
       expect(texts).toContain('Evidence base');
@@ -486,7 +486,7 @@ describe('ai panel', () => {
 
       activate(action('explain'));
       await settle();
-      activate(host.querySelector('[data-action="confirm-explain"]'));
+      activate(host.querySelector('[data-command="confirm-explain"]'));
 
       expect(generateWithAI.mock.calls[0][0]).toContain('Essay plan');
       expect(history.current().nodes[ROOT_ID].notes).toContain('the claim your essay defends');
@@ -496,7 +496,7 @@ describe('ai panel', () => {
       history.apply('setNotes', { id: 'arg', notes: 'My own note' });
       activate(action('explain'));
       await settle();
-      activate(host.querySelector('[data-action="confirm-explain"]'));
+      activate(host.querySelector('[data-command="confirm-explain"]'));
 
       const notes = history.current().nodes.arg.notes;
       expect(notes.startsWith('My own note')).toBe(true);
@@ -544,7 +544,7 @@ describe('ai panel', () => {
       await settle();
       expect(find('.mm-ai__busy').hidden).toBe(false);
 
-      activate(host.querySelector('[data-action="cancel"]'));
+      activate(host.querySelector('[data-command="cancel"]'));
       expect(find('.mm-ai__busy').hidden).toBe(true);
 
       release();
@@ -574,7 +574,7 @@ describe('ai panel', () => {
       await settle();
 
       expect(action('suggest').disabled).toBe(true);
-      expect(document.activeElement).toBe(host.querySelector('[data-action="cancel"]'));
+      expect(document.activeElement).toBe(host.querySelector('[data-command="cancel"]'));
     });
 
     /*
@@ -624,7 +624,7 @@ describe('ai panel', () => {
       activate(action('explain'));
       await settle();
 
-      activate(host.querySelector('[data-action="cancel"]'));
+      activate(host.querySelector('[data-command="cancel"]'));
       expect(document.activeElement).toBe(action('explain'));
     });
   });

@@ -164,13 +164,13 @@ export function mountReadAloud(host, options = {}) {
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = 'mm-read__toggle';
-  toggle.dataset.action = 'read-toggle';
+  toggle.dataset.command = 'read-toggle';
   toggle.textContent = 'Read aloud';
 
   const stop = document.createElement('button');
   stop.type = 'button';
   stop.className = 'mm-read__stop';
-  stop.dataset.action = 'read-stop';
+  stop.dataset.command = 'read-stop';
   stop.textContent = 'Stop';
   stop.disabled = true;
 

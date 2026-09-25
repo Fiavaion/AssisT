@@ -85,7 +85,7 @@ it('closes from its own button', () => {
   dialog.open();
 
   element()
-    .querySelector('[data-action="close"]')
+    .querySelector('[data-command="close"]')
     .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
 
   expect(element().open).toBe(false);
@@ -93,7 +93,7 @@ it('closes from its own button', () => {
 
 it('closes from the keyboard, which is the only way half its readers can reach it', () => {
   dialog.open();
-  const close = element().querySelector('[data-action="close"]');
+  const close = element().querySelector('[data-command="close"]');
 
   close.focus();
   close.dispatchEvent(

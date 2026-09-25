@@ -179,3 +179,137 @@ describe('the sanitizer keeps these attributes', () => {
     ).toBe('help');
   });
 });
+
+describe('the other extension pages declare their Help link the same way (SC 3.2.6)', () => {
+  test.each([
+    'src/pages/citation-library/library.html',
+    'src/pages/welcome/welcome.html',
+    'src/pages/discovery/discovery.html',
+    'src/pages/ai-setup/ai-setup.html',
+  ])('%s has exactly one help destination, and it goes to the Help page', file => {
+    const help = [...pageOf(file).querySelectorAll('[data-destination]')];
+    expect(help).toHaveLength(1);
+    expect(help[0].getAttribute('data-destination')).toBe('help');
+    expect(help[0].getAttribute('href')).toBe('../help/help.html');
+  });
+});
+
+describe('the mind map library declares the purpose of its card actions', () => {
+  // These are the one place a purpose is written from a variable, so the drift guard below cannot
+  // read the value from the source; it is read here from the rendered cards instead.
+  test('Open and Delete carry their tokens, Rename carries none', async () => {
+    const { mountLibraryView } = await import('../../../src/pages/mind-map/library-view.js');
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    mountLibraryView(host, {
+      listMaps: jest.fn().mockResolvedValue([
+        { id: 'm', title: 'Map', updatedAt: 0, nodeCount: 1, sourceUrl: null },
+      ]),
+      deleteMap: jest.fn(),
+      renameMap: jest.fn(),
+      createFromTemplate: jest.fn(),
+      onImport: jest.fn(),
+      onOpen: jest.fn(),
+      announce: jest.fn(),
+      notify: jest.fn(),
+    });
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    const button = command => host.querySelector(`.assist-mm-card [data-command="${command}"]`);
+    expect(button('open').getAttribute('data-action')).toBe('open');
+    expect(button('delete').getAttribute('data-action')).toBe('delete');
+    expect(button('rename').hasAttribute('data-action')).toBe(false);
+    host.remove();
+  });
+});
+
+/**
+ * One meaning per attribute name. `data-action` is the WAI-Adapt purpose and nothing else; the
+ * extension's own event wiring uses `data-command`. The two used to share `data-action`, which is
+ * harmless until the first page-wide `[data-action]` reader, or a WAI-Adapt consumer, takes the
+ * wiring for a declared purpose. This scan keeps them apart: every `data-action` value written
+ * anywhere in src/ must be a token the Content Module defines.
+ */
+
+/** Files where a purpose is written from a variable, and the test above that reads the result. */
+const DYNAMIC_PURPOSE_WRITES = new Set(['src/pages/mind-map/library-view.js']);
+
+/**
+ * Every `data-action` value a source file writes or selects on, as { value } for a literal and
+ * { dynamic: true } for anything computed.
+ * @param {string} source
+ * @returns {Array<{value?: string, dynamic?: boolean, at: string}>}
+ */
+function dataActionValues(source) {
+  const found = [];
+  const patterns = [
+    // Markup, template strings and selectors: data-action="x", data-action='x', data-action=${x}
+    [/data-action\s*=\s*(?:"([^"]*)"|'([^']*)'|(\$\{))/g, m => m[3]],
+    // setAttribute('data-action', ...)
+    [/setAttribute\(\s*['"`]data-action['"`]\s*,\s*(?:'([^']*)'|"([^"]*)"|([^'"\s)][^)]*))/g, m => m[3]],
+    // dataset.action = ... and dataset['action'] = ... (not a comparison)
+    [/dataset(?:\.action|\[\s*['"]action['"]\s*\])\s*=(?!=)\s*(?:'([^']*)'|"([^"]*)"|([^'"\s;][^;\n]*))/g, m => m[3]],
+  ];
+  for (const [regex, dynamicPart] of patterns) {
+    for (const m of source.matchAll(regex)) {
+      const value = m[1] ?? m[2];
+      if (dynamicPart(m) || value.includes('${')) {
+        found.push({ dynamic: true, at: m[0] });
+      } else {
+        found.push({ value, at: m[0] });
+      }
+    }
+  }
+  return found;
+}
+
+/** @returns {string[]} every .js and .html file under src/, repo-relative with forward slashes */
+function sourceFiles(dir = path.join(ROOT, 'src')) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      return sourceFiles(full);
+    }
+    return /\.(js|html)$/.test(entry.name)
+      ? [path.relative(ROOT, full).split(path.sep).join('/')]
+      : [];
+  });
+}
+
+describe('data-action carries a WAI-Adapt purpose and nothing else', () => {
+  test('the scanner sees every way a value can be written, so it can fail', () => {
+    const planted = [
+      '<button data-action="build-page">',
+      "el.setAttribute('data-action', 'reanalyze');",
+      "el.dataset.action = 'save-first';",
+      "el.dataset['action'] = 'read-toggle';",
+      "list.querySelector('[data-action=\"confirm-delete\"]');",
+      '`<button data-action="${name}">`',
+      'el.dataset.action = name;',
+      "if (el.dataset.action === 'copy') {}",
+    ].join('\n');
+    const values = dataActionValues(planted);
+    expect(values.filter(v => !v.dynamic).map(v => v.value)).toEqual([
+      'build-page',
+      'confirm-delete',
+      'reanalyze',
+      'save-first',
+      'read-toggle',
+    ]);
+    expect(values.filter(v => v.dynamic)).toHaveLength(2);
+  });
+
+  test('every data-action value anywhere in src/ is a token the specification defines', () => {
+    const offenders = [];
+    for (const file of sourceFiles()) {
+      for (const found of dataActionValues(fs.readFileSync(path.join(ROOT, file), 'utf8'))) {
+        if (found.dynamic ? !DYNAMIC_PURPOSE_WRITES.has(file) : !ACTION_TOKENS.has(found.value)) {
+          offenders.push(`${file}: ${found.at}`);
+        }
+      }
+    }
+    // Internal wiring belongs on data-command. A purpose computed at runtime needs its file listed
+    // in DYNAMIC_PURPOSE_WRITES and its values checked from the rendered page above.
+    expect(offenders).toEqual([]);
+  });
+});

@@ -23,7 +23,7 @@ describe('study mode', () => {
   let study;
 
   const find = selector => host.querySelector(selector);
-  const action = name => host.querySelector(`[data-action="${name}"]`);
+  const action = name => host.querySelector(`[data-command="${name}"]`);
   const question = () => find('.mm-study__question').textContent;
   const enter = () => activate(action('study'));
 
@@ -321,7 +321,7 @@ describe('study mode when the student had chosen several nodes', () => {
   let announce;
   let study;
 
-  const enter = () => activate(host.querySelector('[data-action="study"]'));
+  const enter = () => activate(host.querySelector('[data-command="study"]'));
 
   beforeEach(() => {
     host = document.createElement('div');

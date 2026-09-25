@@ -88,6 +88,7 @@ export function mountNewMapDialog(host, { onCreate }) {
   const actions = el('div', 'assist-mm-dialog__actions');
   const cancel = el('button', 'assist-mm-button', 'Cancel');
   cancel.type = 'button';
+  cancel.dataset.command = 'cancel';
   cancel.dataset.action = 'cancel';
   const create = el('button', 'assist-mm-button assist-mm-button--primary', 'Create map');
   create.type = 'submit';

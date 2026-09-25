@@ -72,6 +72,7 @@ export function mountSaveAsDialog(host, { onSaveAs }) {
   const actions = el('div', 'assist-mm-dialog__actions');
   const cancel = el('button', 'assist-mm-button', 'Cancel');
   cancel.type = 'button';
+  cancel.dataset.command = 'cancel';
   cancel.dataset.action = 'cancel';
   const save = el('button', 'assist-mm-button assist-mm-button--primary', 'Save the copy');
   save.type = 'submit';

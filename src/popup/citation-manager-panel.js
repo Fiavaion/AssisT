@@ -228,10 +228,10 @@ export class CitationManagerPanel {
 
         <!-- Quick Actions -->
         <div class="citation-quick-actions">
-          <button class="quick-action-btn" data-action="save" title="Save current page">
+          <button class="quick-action-btn" data-command="save" data-action="save" title="Save current page">
             <span aria-hidden="true">💾</span> Save Page
           </button>
-          <button class="quick-action-btn" data-action="library" title="Open full library">
+          <button class="quick-action-btn" data-command="library" title="Open full library">
             <span aria-hidden="true">📚</span> Library
           </button>
         </div>
@@ -729,7 +729,7 @@ export class CitationManagerPanel {
     const quickActions = this.container.querySelectorAll('.quick-action-btn');
     quickActions.forEach(btn => {
       attachAccessibleHandler(btn, 'Quick Action Button', () => {
-        this.handleQuickAction(btn.dataset.action);
+        this.handleQuickAction(btn.dataset.command);
       });
     });
 
@@ -987,7 +987,7 @@ export class CitationManagerPanel {
         if (target.classList.contains('citation-action-btn')) {
           const id = target.closest('.citation-card')?.dataset.id;
           if (id) {
-            this.handleCitationAction(target.dataset.action, id);
+            this.handleCitationAction(target.dataset.command, id);
           }
           return;
         }
@@ -1034,11 +1034,11 @@ export class CitationManagerPanel {
                only their title to fall back on. aria-label matches the title word for
                word: a visible name and an accessible name that disagree is its own
                failure. -->
-          <button class="citation-action-btn" data-action="copy"
+          <button class="citation-action-btn" data-command="copy" data-action="copy"
                   title="Copy citation" aria-label="Copy citation">
             <span aria-hidden="true">📋</span>
           </button>
-          <button class="citation-action-btn" data-action="open"
+          <button class="citation-action-btn" data-command="open" data-action="open"
                   title="Open URL" aria-label="Open URL">
             <span aria-hidden="true">🔗</span>
           </button>
@@ -1089,7 +1089,7 @@ export class CitationManagerPanel {
         ${
           showSaveBtn
             ? `
-          <button class="citation-empty-action" data-action="save-first">
+          <button class="citation-empty-action" data-command="save-first">
             Save Current Page
           </button>
         `
@@ -1098,7 +1098,7 @@ export class CitationManagerPanel {
       </div>
     `);
 
-    const saveBtn = list.querySelector('[data-action="save-first"]');
+    const saveBtn = list.querySelector('[data-command="save-first"]');
     if (saveBtn) {
       attachAccessibleHandler(saveBtn, 'Save First Action', () => {
         this.handleQuickAction('save');

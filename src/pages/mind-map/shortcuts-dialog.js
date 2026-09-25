@@ -305,6 +305,7 @@ export function mountShortcutsDialog(host, options = {}) {
   const closeButton = doc.createElement('button');
   closeButton.type = 'button';
   closeButton.className = 'assist-mm-button';
+  closeButton.dataset.command = 'close';
   closeButton.dataset.action = 'close';
   closeButton.textContent = 'Close';
   actions.appendChild(closeButton);

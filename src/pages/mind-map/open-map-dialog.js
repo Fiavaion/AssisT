@@ -89,9 +89,10 @@ export function mountOpenMapDialog(host, { listMaps, currentMapId, onOpen, onGoT
   const actions = el('div', 'assist-mm-dialog__actions');
   const library = el('button', 'assist-mm-button', 'Go to the library');
   library.type = 'button';
-  library.dataset.action = 'library';
+  library.dataset.command = 'library';
   const cancel = el('button', 'assist-mm-button', 'Cancel');
   cancel.type = 'button';
+  cancel.dataset.command = 'cancel';
   cancel.dataset.action = 'cancel';
   actions.append(library, cancel);
 

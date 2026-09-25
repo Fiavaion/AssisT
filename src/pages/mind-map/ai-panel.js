@@ -255,7 +255,7 @@ export function mountAiPanel(host, options = {}) {
   const buildFromPage = document.createElement('button');
   buildFromPage.type = 'button';
   buildFromPage.className = 'mm-ai__action';
-  buildFromPage.dataset.action = 'build-page';
+  buildFromPage.dataset.command = 'build-page';
   buildFromPage.textContent = 'Build a map from this page';
   buildFromPage.hidden = !(
     mapSource &&
@@ -266,7 +266,7 @@ export function mountAiPanel(host, options = {}) {
   const buildFromPaste = document.createElement('button');
   buildFromPaste.type = 'button';
   buildFromPaste.className = 'mm-ai__action';
-  buildFromPaste.dataset.action = 'build-paste';
+  buildFromPaste.dataset.command = 'build-paste';
   buildFromPaste.textContent = 'Build a map from the text above';
 
   buildSection.append(buildHeading, pasteLabel, paste, replaceRow, buildFromPage, buildFromPaste);
@@ -282,7 +282,7 @@ export function mountAiPanel(host, options = {}) {
     const element = document.createElement('button');
     element.type = 'button';
     element.className = 'mm-ai__action';
-    element.dataset.action = name;
+    element.dataset.command = name;
     element.textContent = label;
     return element;
   };
@@ -303,6 +303,7 @@ export function mountAiPanel(host, options = {}) {
   busyText.textContent = 'Working…';
   const cancel = document.createElement('button');
   cancel.type = 'button';
+  cancel.dataset.command = 'cancel';
   cancel.dataset.action = 'cancel';
   cancel.textContent = 'Cancel';
   busy.append(busyText, cancel);
@@ -540,11 +541,11 @@ export function mountAiPanel(host, options = {}) {
 
     const add = document.createElement('button');
     add.type = 'button';
-    add.dataset.action = 'add-selected';
+    add.dataset.command = 'add-selected';
     add.textContent = 'Add selected';
     const discard = document.createElement('button');
     discard.type = 'button';
-    discard.dataset.action = 'discard';
+    discard.dataset.command = 'discard';
     discard.textContent = 'Discard';
 
     result.append(heading, listElement, add, discard);
@@ -622,11 +623,11 @@ export function mountAiPanel(host, options = {}) {
     preview.textContent = explanation;
     const confirm = document.createElement('button');
     confirm.type = 'button';
-    confirm.dataset.action = 'confirm-explain';
+    confirm.dataset.command = 'confirm-explain';
     confirm.textContent = 'Add to notes';
     const discard = document.createElement('button');
     discard.type = 'button';
-    discard.dataset.action = 'discard';
+    discard.dataset.command = 'discard';
     discard.textContent = 'Discard';
     result.append(preview, confirm, discard);
 
