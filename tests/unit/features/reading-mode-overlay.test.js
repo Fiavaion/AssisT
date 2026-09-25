@@ -385,11 +385,10 @@ describe('the way out', () => {
   test('toggle opens and closes the same overlay', async () => {
     await load();
 
-    readingMode.toggle();
-    await flush();
+    await readingMode.toggle();
     expect(readingMode.isActive()).toBe(true);
 
-    readingMode.toggle();
+    await readingMode.toggle();
     expect(readingMode.isActive()).toBe(false);
     expect(document.querySelectorAll(OVERLAY)).toHaveLength(0);
   });
@@ -672,5 +671,73 @@ describe('keyboard and screen-reader students', () => {
     readingMode.exit();
 
     expect(document.getElementById('offscreen').getAttribute('aria-hidden')).toBe('true');
+  });
+});
+
+describe('asking whether it is open, while it is opening', () => {
+  // Entering is asynchronous, because extraction is. The content script answers the popup with
+  // isActive() once toggle() has run, so toggle has to finish before that answer is true.
+
+  test('a toggle that has finished reports reading mode as open', async () => {
+    await load();
+
+    await readingMode.toggle();
+
+    expect(readingMode.isActive()).toBe(true);
+    expect(document.querySelectorAll(OVERLAY)).toHaveLength(1);
+  });
+
+  test('a second toggle during opening closes it, and never opens a second overlay', async () => {
+    await load();
+
+    const first = readingMode.toggle();
+    const second = readingMode.toggle();
+    await Promise.all([first, second]);
+    await flush();
+
+    expect(document.querySelectorAll(OVERLAY)).toHaveLength(0);
+    expect(readingMode.isActive()).toBe(false);
+    expect(document.getElementById('page')).not.toBeNull();
+  });
+
+  test('a page it cannot read reports reading mode as closed once the toggle finishes', async () => {
+    mockArticle = null;
+    await load();
+
+    await readingMode.toggle();
+
+    expect(readingMode.isActive()).toBe(false);
+    expect(document.querySelectorAll(OVERLAY)).toHaveLength(0);
+  });
+});
+
+describe('the page underneath while it is open', () => {
+  // The overlay spans the layout viewport, which stops at the page's scrollbar. Unless the page's
+  // own scrolling is locked, that scrollbar stays live beside the article: a second scrollbar,
+  // belonging to the page the student asked to leave.
+
+  afterEach(() => {
+    document.documentElement.style.overflow = '';
+  });
+
+  test('the page cannot scroll behind the overlay, and scrolls again once it closes', async () => {
+    document.documentElement.style.overflow = 'scroll';
+    await load();
+
+    await enter();
+    expect(document.documentElement.style.overflow).toBe('hidden');
+
+    readingMode.exit();
+    expect(document.documentElement.style.overflow).toBe('scroll');
+  });
+
+  test('cleanup gives the page its scrolling back too', async () => {
+    document.documentElement.style.overflow = 'auto';
+    await load();
+
+    await enter();
+    readingMode.cleanup();
+
+    expect(document.documentElement.style.overflow).toBe('auto');
   });
 });

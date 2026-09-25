@@ -1375,8 +1375,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case 'READING_MODE_TOGGLE':
       // Toggle reading mode using the exported function from readingMode module
       if (window.assistFeatures && window.assistFeatures.readingMode) {
-        window.assistFeatures.readingMode.toggle();
-        sendResponse({ success: true, active: window.assistFeatures.readingMode.isActive() });
+        // Answer once the toggle has settled: entering waits on extraction, so asking straight
+        // away reported "closed" while it was opening.
+        const readingMode = window.assistFeatures.readingMode;
+        readingMode
+          .toggle()
+          .then(() => sendResponse({ success: true, active: readingMode.isActive() }));
       } else {
         console.error('[AssisT] Reading Mode feature not available');
         sendResponse({ success: false, error: 'Reading Mode not initialized' });

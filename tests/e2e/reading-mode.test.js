@@ -312,10 +312,18 @@ test.describe('Reading Mode - on a Canvas page', () => {
   test('says how to leave, out loud, in a live region', async ({ context, extensionId }) => {
     const { page } = await openLmsPage(context);
 
-    // The toast removes itself after about two seconds, so the wait starts before the toggle.
-    const announced = page.waitForSelector('#assist-toast', { timeout: 30000 });
+    // The toast removes itself after about two seconds, so the wait starts before the toggle. It
+    // waits for this announcement in particular: other features use the same toast.
+    const announced = page.waitForFunction(
+      () => {
+        const toast = document.getElementById('assist-toast');
+        return toast && /reading mode/i.test(toast.textContent) ? toast : null;
+      },
+      null,
+      { timeout: 30000 }
+    );
     await toggleFromPopupPath(context, extensionId);
-    const toast = await announced;
+    const toast = (await announced).asElement();
 
     // The toast is the extension's only announcement route; it carries role="status".
     expect(await toast.getAttribute('role')).toBe('status');

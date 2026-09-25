@@ -8971,18 +8971,14 @@ export class PopupController {
       }
 
       try {
-        // Send message to content script to toggle reading mode
-        await chrome.tabs.sendMessage(this.currentTab.id, {
+        const reply = await chrome.tabs.sendMessage(this.currentTab.id, {
           type: 'READING_MODE_TOGGLE',
         });
 
-        // Update button text (the content script will handle the actual toggle)
+        // Label from the state the page reports, not a guess: on a page with no readable article
+        // reading mode does not open, and the button must not then offer to exit it.
         const btnText = toggleButton.querySelector('.btn-text');
-        if (btnText.textContent === 'Enter Reading Mode') {
-          btnText.textContent = 'Exit Reading Mode';
-        } else {
-          btnText.textContent = 'Enter Reading Mode';
-        }
+        btnText.textContent = reply?.active ? 'Exit Reading Mode' : 'Enter Reading Mode';
       } catch (error) {
         console.error('[Popup] Error toggling reading mode:', error);
         this.updateStatus('Error: Please reload the page', 'error');

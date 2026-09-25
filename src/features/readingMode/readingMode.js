@@ -33,6 +33,10 @@ let readingMode_originalContent = null;
 let readingMode_opener = null;
 /** @type {number|null} Pending initial-focus timer, cancelled if the overlay closes first. */
 let readingMode_focusTimer = null;
+/** @type {Promise<void>} The toggle in progress; the next toggle waits for it. */
+let readingMode_toggleQueue = Promise.resolve();
+/** @type {string|null} The root element's inline overflow before the page was locked, or null. */
+let readingMode_pageOverflow = null;
 /** @type {Array<{element: HTMLElement, ariaHidden: string|null, inert: boolean}>} Page content hidden while the overlay is up. */
 let readingMode_hiddenSiblings = [];
 /** @type {(() => void)|null} Stops listening for setting changes. */
@@ -354,6 +358,10 @@ function readingMode_announce(message, options = {}) {
  * @returns {void}
  */
 function readingMode_hidePageBehind(overlay) {
+  // The overlay spans the layout viewport, which stops at the page's scrollbar; locking the page
+  // removes that scrollbar instead of leaving a live one beside the article.
+  readingMode_pageOverflow = document.documentElement.style.overflow;
+  document.documentElement.style.overflow = 'hidden';
   readingMode_hiddenSiblings = [];
   for (const element of Array.from(document.body.children)) {
     // AssisT's own in-page tools stay reachable: a student reading through the overlay still needs
@@ -472,6 +480,10 @@ function readingMode_restorePageBehind() {
     }
   }
   readingMode_hiddenSiblings = [];
+  if (readingMode_pageOverflow !== null) {
+    document.documentElement.style.overflow = readingMode_pageOverflow;
+    readingMode_pageOverflow = null;
+  }
 }
 
 /**
@@ -568,11 +580,12 @@ function readingMode_exit() {
  * Toggles reading mode
  */
 function readingMode_toggle() {
-  if (readingMode_isActive) {
-    readingMode_exit();
-  } else {
-    readingMode_enter();
-  }
+  // Entering waits on extraction, so toggles are queued: one arriving mid-entry closes the overlay
+  // once it exists rather than starting a second, and the promise settles on the real state.
+  readingMode_toggleQueue = readingMode_toggleQueue
+    .then(() => (readingMode_isActive ? readingMode_exit() : readingMode_enter()))
+    .catch(error => console.error('[ReadingMode] Toggle failed:', error));
+  return readingMode_toggleQueue;
 }
 
 /**
