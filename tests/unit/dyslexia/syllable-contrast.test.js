@@ -14,7 +14,7 @@
  *
  * Grammar colour-coding tinted the same page text and was worse: translucent washes at
  * alpha 0.48 left that same link at 3.15:1. It is graded here too, and because a pale
- * tint alone can no longer carry four categories, each one also has a 2px underline in a
+ * tint alone can no longer carry four categories, each one also has a 3px underline in a
  * saturated version of its colour — a second cue that survives colour blindness and a
  * monochrome display (SC 1.4.1), and which must itself be visible against its tint
  * (SC 1.4.11).

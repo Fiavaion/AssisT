@@ -7,6 +7,11 @@ import { getSettings, onSettingsChange } from '../utils/storage-utils.js';
 import { showToast } from '../../core/ui/toast.js';
 import { isDarkSurface, parseCssColor } from '../../features/annotations/annotation-colors.js';
 import nlp from 'compromise';
+import {
+  mountGrammarLegend,
+  paintGrammarCue,
+  unmountGrammarLegend,
+} from './dyslexia-grammar-legend.js';
 
 // Dyslexia Mode State (Feature Isolated)
 let dyslexiaMode_enabled = false;
@@ -71,13 +76,13 @@ export const DYSLEXIA_SYLLABLE_TINTS = Object.freeze({
  * The washes this replaces were translucent (alpha 0.48), which left a default link,
  * rgb(51, 102, 204), at 3.15:1 — under SC 1.4.3 on every link in the paragraph. Pale enough
  * to keep the page's own words at 4.5:1 means four tints that are close in luminance, so the
- * category is carried by a 2px underline in a saturated version of the same colour rather
+ * category is carried by a 3px underline in a saturated version of the same colour rather
  * than by the wash alone.
  *
- * The underline style differs per category as well as the colour, because there is no legend
- * anywhere in the UI to read the colours against: a student who cannot separate the hues, or
- * who is reading in monochrome, still sees four distinguishable groups (SC 1.4.1). The accent
- * clears 3:1 against its own tint so the line itself is visible (SC 1.4.11).
+ * The underline style differs per category as well as the colour, so a student who cannot
+ * separate the hues, or who is reading in monochrome, still sees four distinguishable groups
+ * (SC 1.4.1); the grammar colours key (dyslexia-grammar-legend.js) names each style in words.
+ * The accent clears 3:1 against its own tint so the line itself is visible (SC 1.4.11).
  *
  * Two sets, for the reason the syllable tints have two: a pale wash behind the near-white text
  * of a dark theme destroys the words it is meant to group. Every ratio is asserted in
@@ -517,12 +522,89 @@ function dyslexiaMode_applySyllableHighlighting(element, tints = DYSLEXIA_SYLLAB
 }
 
 /**
+ * The part of speech one of compromise's terms was given, as one of the four the feature colours.
+ *
+ * A pronoun carries compromise's Noun tag as well, but it is a part of speech of its own, and
+ * colouring "she" and "they" as nouns would teach the wrong grouping. Verb is checked before
+ * the others because auxiliaries and gerunds carry it alongside a second tag.
+ *
+ * @param {ReadonlyArray<string>} tags - The term's tags, as compromise reports them.
+ * @returns {'noun'|'verb'|'adjective'|'adverb'|null}
+ */
+function dyslexia_categoryOf(tags) {
+  if (tags.includes('Pronoun')) {
+    return null;
+  }
+  if (tags.includes('Verb')) {
+    return 'verb';
+  }
+  if (tags.includes('Adjective')) {
+    return 'adjective';
+  }
+  if (tags.includes('Adverb')) {
+    return 'adverb';
+  }
+  if (tags.includes('Noun')) {
+    return 'noun';
+  }
+  return null;
+}
+
+/**
+ * Tag every word of a text with its part of speech, as character ranges into that text.
+ *
+ * This reads compromise term by term. Its phrase-level helpers (`doc.nouns().out('array')`)
+ * return whole noun and verb phrases in the page's own case ("The quick brown fox",
+ * "quickly jumps"), so looking a single word up in them never found a noun and missed most
+ * verbs. A term carries its own tags and its own offset, which is also what lets the same word
+ * be a verb in one place and a noun in the next ("we record the record").
+ *
+ * The ranges cover the word only: compromise keeps punctuation in a term's pre/post text, so a
+ * full stop or a quote mark is never inside a tinted word. A contraction is one term with an
+ * empty implicit partner ("doesn't" + "not"), and the empty one is skipped.
+ *
+ * @param {string} text - The element's full text, exactly as textContent reports it.
+ * @returns {Array<{start: number, end: number, category: string|null}>} In text order.
+ */
+export function dyslexia_tagWords(text) {
+  const words = [];
+  let cursor = 0;
+
+  for (const sentence of nlp(text).json({ offset: true, terms: { offset: true } })) {
+    for (const term of sentence.terms) {
+      if (!term.text) {
+        continue;
+      }
+      // Trust the offset only when it points at the word itself: compromise normalises some
+      // characters on the way in, and a shifted offset would tint half of one word and half of
+      // the next.
+      let start = term.offset?.start;
+      if (!Number.isInteger(start) || text.slice(start, start + term.text.length) !== term.text) {
+        start = text.indexOf(term.text, cursor);
+        if (start < 0) {
+          continue;
+        }
+      }
+      const end = start + term.text.length;
+      words.push({ start, end, category: dyslexia_categoryOf(term.tags || []) });
+      cursor = end;
+    }
+  }
+
+  return words;
+}
+
+/**
  * Grammar Color-Coding: mark words by part of speech
  *
- * Uses compromise.js NLP library for part-of-speech tagging. Each category gets an opaque tint
- * the page's own text still reads at 4.5:1 on, plus a 2px underline in the category's accent
- * colour and its own line style — see DYSLEXIA_GRAMMAR_STYLES for why the colour alone cannot
- * carry the distinction.
+ * The element's text is tagged once, as a whole, so compromise sees the sentence a word sits
+ * in; the tags are then laid back onto the element's own text nodes by character position.
+ * Text nodes this feature must not touch (code, editable regions, AssisT's UI) still count
+ * towards those positions, which is what keeps every later word lined up with its tag.
+ *
+ * Every tagged word is wrapped; a word in one of the four categories also gets the category's
+ * opaque tint and underline (see DYSLEXIA_GRAMMAR_STYLES). Everything between words (spaces,
+ * punctuation, a hyphen) stays plain page text.
  *
  * @param {HTMLElement} element - A leaf content element.
  * @param {Readonly<Object<string, {tint: string, accent: string, line: string}>>} styles - The
@@ -533,85 +615,87 @@ function dyslexiaMode_applyGrammarColors(element, styles = DYSLEXIA_GRAMMAR_STYL
     return;
   }
 
-  // Get text content
   const text = element.textContent;
   if (!text.trim()) {
     return;
   }
 
-  // Parse with compromise NLP library
-  const doc = nlp(text);
+  const words = dyslexia_tagWords(text);
 
-  // Extract parts of speech
-  const nouns = new Set(doc.nouns().out('array'));
-  const verbs = new Set(doc.verbs().out('array'));
-  const adjectives = new Set(doc.adjectives().out('array'));
-  const adverbs = new Set(doc.adverbs().out('array'));
+  // Where each text node starts inside element.textContent, which is every descendant text node
+  // in document order, excluded ones included.
+  const offsets = new Map();
+  const everyText = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  let position = 0;
+  let node;
+  while ((node = everyText.nextNode())) {
+    offsets.set(node, position);
+    position += node.data.length;
+  }
 
-  // Process text nodes
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
-    acceptNode: node => {
-      const parent = node.parentElement;
+    acceptNode: candidate => {
+      const parent = candidate.parentElement;
       if (!parent || dyslexia_isExcludedElement(parent)) {
         return NodeFilter.FILTER_REJECT;
       }
-      return node.textContent.trim().length > 0
+      return candidate.textContent.trim().length > 0
         ? NodeFilter.FILTER_ACCEPT
         : NodeFilter.FILTER_REJECT;
     },
   });
 
   const textNodes = [];
-  let node;
   while ((node = walker.nextNode())) {
     textNodes.push(node);
   }
 
+  let next = 0;
   textNodes.forEach(textNode => {
-    const text = textNode.textContent;
-    const parent = textNode.parentElement;
-    if (!text.trim() || !parent) {
-      return;
+    const data = textNode.data;
+    const nodeStart = offsets.get(textNode);
+    const nodeEnd = nodeStart + data.length;
+
+    while (next < words.length && words[next].end <= nodeStart) {
+      next++;
     }
 
-    const words = text.split(/(\s+|[,.!?;:])/);
     const fragment = document.createDocumentFragment();
+    let cursor = nodeStart;
+    let wrapped = 0;
 
-    words.forEach(word => {
-      if (!word.trim()) {
-        fragment.appendChild(document.createTextNode(word));
-      } else {
-        const lowerWord = word.toLowerCase();
-        let category = null;
-
-        if (nouns.has(lowerWord)) {
-          category = 'noun';
-        } else if (verbs.has(lowerWord)) {
-          category = 'verb';
-        } else if (adjectives.has(lowerWord)) {
-          category = 'adjective';
-        } else if (adverbs.has(lowerWord)) {
-          category = 'adverb';
-        }
-
-        const span = document.createElement('span');
-        span.classList.add('assist-grammar');
-        span.textContent = word;
-
-        // Words in none of the four categories are left as the page wrote them: an untinted
-        // word is itself information, and tinting everything would group nothing.
-        if (category) {
-          const style = styles[category];
-          span.dataset.assistGrammar = category;
-          span.style.backgroundColor = style.tint;
-          span.style.borderBottom = `2px ${style.line} ${style.accent}`;
-          span.style.padding = '0 2px';
-          span.style.borderRadius = '2px';
-        }
-
-        fragment.appendChild(span);
+    // A word split across two text nodes ("<b>re</b>ad") gets its tag on both halves, so the
+    // pointer only moves past a word once a later node starts beyond its end.
+    for (let i = next; i < words.length && words[i].start < nodeEnd; i++) {
+      const from = Math.max(words[i].start, nodeStart);
+      const to = Math.min(words[i].end, nodeEnd);
+      if (from > cursor) {
+        fragment.appendChild(
+          document.createTextNode(data.slice(cursor - nodeStart, from - nodeStart))
+        );
       }
-    });
+
+      const span = document.createElement('span');
+      span.classList.add('assist-grammar');
+      span.textContent = data.slice(from - nodeStart, to - nodeStart);
+      // Words in none of the four categories are left as the page wrote them: an untinted
+      // word is itself information, and tinting everything would group nothing.
+      const category = words[i].category;
+      if (category) {
+        span.dataset.assistGrammar = category;
+        paintGrammarCue(span, styles[category]);
+      }
+      fragment.appendChild(span);
+      wrapped++;
+      cursor = to;
+    }
+
+    if (wrapped === 0) {
+      return;
+    }
+    if (cursor < nodeEnd) {
+      fragment.appendChild(document.createTextNode(data.slice(cursor - nodeStart)));
+    }
 
     dyslexia_swapTextNode(textNode, fragment);
   });
@@ -692,9 +776,10 @@ async function dyslexiaMode_apply() {
   const tints = dyslexiaMode_settings.syllableHighlighting
     ? dyslexia_resolveSyllableTints(surface)
     : null;
-  const grammarStyles = dyslexiaMode_settings.grammarColors
-    ? dyslexia_resolveGrammarStyles(surface)
+  const grammarVariant = dyslexiaMode_settings.grammarColors
+    ? dyslexia_resolveSurfaceVariant(surface)
     : null;
+  const grammarStyles = grammarVariant ? dyslexia_resolveGrammarStyles(surface) : null;
 
   // Apply selected features
   for (const element of elements) {
@@ -709,6 +794,16 @@ async function dyslexiaMode_apply() {
     dyslexiaMode_processedElements.add(element);
   }
 
+  // The same condition that picked the grammar transform above: the key only names colours
+  // that are actually on the page.
+  if (
+    grammarStyles &&
+    !dyslexiaMode_settings.bionicReading &&
+    !dyslexiaMode_settings.syllableHighlighting
+  ) {
+    mountGrammarLegend({ styles: grammarStyles, variant: grammarVariant });
+  }
+
   const duration = performance.now() - startTime;
   console.log(`[DyslexiaMode] Applied in ${duration.toFixed(1)}ms`);
   showToast(`✨ Dyslexia Mode enabled`);
@@ -718,6 +813,7 @@ async function dyslexiaMode_apply() {
  * Remove dyslexia mode: put the page's own text nodes back and drop our markers.
  */
 function dyslexiaMode_remove() {
+  unmountGrammarLegend();
   const { restored, orphaned } = dyslexia_restoreTextNodes();
 
   dyslexiaMode_processedElements.forEach(element => {

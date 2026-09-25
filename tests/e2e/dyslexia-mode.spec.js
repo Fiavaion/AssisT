@@ -168,8 +168,9 @@ test.describe('Dyslexia Mode - on a Canvas page', () => {
     context,
     extensionId,
   }) => {
-    // Colour alone cannot carry four categories at these luminances and there is no legend, so
-    // each category also gets a 2px underline. Only a browser reports the computed border.
+    // Colour alone cannot carry four categories at these luminances, so each category also gets
+    // a 3px underline: Chrome paints a narrower double border as one solid line, which would make
+    // the verb's cue the noun's. Only a browser reports the computed border.
     const page = await openWith(context, extensionId, 'grammar', '.assist-grammar');
 
     const marked = await page.$$eval('#para2 [data-assist-grammar]', spans =>
@@ -183,10 +184,73 @@ test.describe('Dyslexia Mode - on a Canvas page', () => {
 
     expect(marked.length).toBeGreaterThan(0);
     marked.forEach(cue => {
-      expect(cue.width).toBe('2px');
+      // Chrome snaps borders to whole device pixels, so 3px reads as 2.667px at a 1.5 ratio. More
+      // than 2.5px still tells the 3px rule apart from the old 2px one at any ratio.
+      expect(parseFloat(cue.width)).toBeGreaterThan(2.5);
       expect(['solid', 'double', 'dashed', 'dotted']).toContain(cue.style);
       expect(cue.colour).not.toBe('rgba(0, 0, 0, 0)');
     });
+
+    await page.close();
+  });
+
+  test('grammar colours tint nouns and verbs in a real article and show a named key', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openWith(context, extensionId, 'grammar', '.assist-grammar');
+
+    const categoryOf = async word =>
+      page.$$eval(
+        '#para1 .assist-grammar, #para2 .assist-grammar',
+        (spans, target) =>
+          spans.filter(span => span.textContent === target).map(span => span.dataset.assistGrammar),
+        word
+      );
+
+    // Nouns were never tinted before the tagging read compromise term by term.
+    expect(await categoryOf('alphabet')).toContain('noun');
+    expect(await categoryOf('sentence')).toContain('noun');
+    expect(await categoryOf('remember')).toContain('verb');
+    expect(await page.locator('#para1 [data-assist-grammar="noun"]').count()).toBeGreaterThan(3);
+    expect(await page.locator('#para1 [data-assist-grammar="verb"]').count()).toBeGreaterThan(2);
+
+    // Painted, not merely styled.
+    const nounBackground = await page.$eval('#para1 [data-assist-grammar="noun"]', span =>
+      getComputedStyle(span).backgroundColor
+    );
+    expect(nounBackground).not.toBe('rgba(0, 0, 0, 0)');
+
+    // The article still reads as it was written.
+    expect(await page.locator('#para1').innerText()).toContain('Readers remember the alphabet');
+
+    const key = page.getByRole('region', { name: 'Grammar colours key' });
+    await expect(key).toBeVisible();
+    for (const name of ['Noun', 'Verb', 'Adjective', 'Adverb']) {
+      await expect(key.getByText(name, { exact: true })).toBeVisible();
+    }
+
+    // Folding it leaves the button, and the button brings it back from the keyboard.
+    const button = key.getByRole('button', { name: 'Grammar colours key' });
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    await expect(key.getByText('Noun', { exact: true })).toBeHidden();
+    await page.keyboard.press('Enter');
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+
+    // The key sits in the corner, not on the article.
+    const keyBox = await key.boundingBox();
+    const paraBox = await page.locator('#para1').boundingBox();
+    const overlaps =
+      keyBox.x < paraBox.x + paraBox.width &&
+      paraBox.x < keyBox.x + keyBox.width &&
+      keyBox.y < paraBox.y + paraBox.height &&
+      paraBox.y < keyBox.y + keyBox.height;
+    expect(overlaps).toBe(false);
+
+    await setVariant(context, extensionId, null);
+    await expect(key).toHaveCount(0, { timeout: 15000 });
 
     await page.close();
   });

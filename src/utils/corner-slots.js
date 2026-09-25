@@ -94,9 +94,15 @@ export const SLOTS = Object.freeze({
     defaultOn: true,
     label: 'Text statistics badge',
   },
-  'companion-card-lane': {
+  'grammar-legend': {
     corner: CORNER.BOTTOM_RIGHT,
     index: 1,
+    defaultOn: false,
+    label: 'Grammar colours key (dyslexia mode)',
+  },
+  'companion-card-lane': {
+    corner: CORNER.BOTTOM_RIGHT,
+    index: 2,
     defaultOn: true,
     lane: true,
     label: 'Companion cards',
