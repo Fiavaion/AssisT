@@ -10,10 +10,10 @@
  *
  * Run against a build whose manifest carries `<all_urls>` in host_permissions, which is the state of
  * a student who has granted access to all sites:
- *   ASSIST_EXT_DIR=/c/tmp/assist-verify-allurls npx playwright test tests/e2e/sweep/injection-repeat.spec.js
+ *   ASSIST_EXT_DIR=/c/tmp/assist-verify-allurls npx playwright test tests/e2e/injection-on-any-site.spec.js
  */
 
-import { test, expect } from '../extension-fixture.js';
+import { test, expect } from './extension-fixture.js';
 
 /** A host the manifest does not match, so only the service worker can get AssisT into it. */
 const HOST = 'https://not-a-learning-platform.test';
