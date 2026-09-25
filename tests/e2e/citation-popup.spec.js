@@ -1,0 +1,240 @@
+/**
+ * The popup's citation tools, in real Chrome against the built extension: "Save Citation" on the
+ * page the student is reading, "Citation Library", "How to use citations", and the Quick View list
+ * (listing, search, copy in the style the library has chosen, and how a screen reader meets it).
+ *
+ * The popup reads the active tab once, at start-up. Opening it as a tab takes the foreground, so
+ * the course page is brought back to the front and the popup reloaded against it — the technique
+ * tests/e2e/mind-map.spec.js proved. Controls in a background tab are driven from the keyboard,
+ * which goes straight to the focused element, where a synthesised mouse event is not guaranteed a
+ * hit test.
+ */
+
+import { test, expect } from './extension-fixture.js';
+import {
+  SOURCE,
+  articleHtml,
+  routeLms,
+  routeCrossref,
+  openExtensionPage,
+  allCitations,
+  rpc,
+  record,
+  setConsent,
+  lastClip,
+  settle,
+  captureButton,
+  CLIPBOARD_TAP,
+} from './fixtures/citation-harness.js';
+
+const ORIGIN = 'https://citation-popup.instructure.com';
+const PAGE_URL = `${ORIGIN}/courses/1/pages/working-memory`;
+const POPUP = id => `chrome-extension://${id}/src/popup/popup.html`;
+const LIBRARY = id => `chrome-extension://${id}/src/pages/citation-library/library.html`;
+
+const NUMPY = 'Array programming with NumPy';
+const DEEP = 'Deep learning';
+
+async function popupReady(popup) {
+  await popup.waitForFunction(() => document.documentElement.dataset.popupReady === 'true', null, {
+    timeout: 20000,
+  });
+}
+
+/** Open the School Tools section, which is inert until opened. */
+async function openSchoolTools(popup) {
+  await popup.locator('[data-section="school"] .accordion-header').dispatchEvent('mousedown');
+  await expect(popup.locator('[data-section="school"] .accordion-header')).toHaveAttribute(
+    'aria-expanded',
+    'true'
+  );
+  await expect(popup.locator('#school-content')).not.toHaveAttribute('inert');
+  // A background tab does not run its transitions to completion, so the settle check used in a
+  // foreground page could wait forever here; the proven short pause stands in for it.
+  await popup.waitForTimeout(400);
+}
+
+/** The course page, open and with the content script running. */
+async function openCoursePage(context, extensionId) {
+  await routeCrossref(context);
+  await routeLms(context, ORIGIN, articleHtml());
+  const ext = await openExtensionPage(context, extensionId);
+  await setConsent(ext, 'citations', true);
+  const lms = await context.newPage();
+  await lms.goto(PAGE_URL);
+  await captureButton(lms);
+  return { lms, ext };
+}
+
+/** A popup whose "current tab" is the course page. */
+async function openPopupOn(context, extensionId, lms) {
+  const popup = await context.newPage();
+  await popup.addInitScript(CLIPBOARD_TAP);
+  await popup.goto(POPUP(extensionId));
+  await popupReady(popup);
+  await lms.bringToFront();
+  await popup.reload();
+  await popupReady(popup);
+  await openSchoolTools(popup);
+  return popup;
+}
+
+/** Press a popup control from the keyboard. */
+async function press(popup, selector) {
+  await popup.locator(selector).focus();
+  await popup.keyboard.press('Enter');
+}
+
+/** Seed two records and open Quick View on them. */
+async function openQuickView(context, extensionId) {
+  const { lms, ext } = await openCoursePage(context, extensionId);
+  await rpc(ext, 'CIT_ADD', [record()]);
+  await rpc(ext, 'CIT_ADD', [
+    record({ title: DEEP, authors: ['LeCun, Yann'], doi: '', url: 'https://example.org/deep' }),
+  ]);
+  const popup = await openPopupOn(context, extensionId, lms);
+  await press(popup, '#btn-expand-citations');
+  await expect(popup.locator('#btn-expand-citations')).toHaveAttribute('aria-expanded', 'true');
+  const panel = popup.getByRole('region', { name: 'Citation Manager' });
+  await expect(panel.locator('.citation-card')).toHaveCount(2, { timeout: 15000 });
+  return { lms, ext, popup, panel };
+}
+
+test.beforeEach(() => {
+  test.setTimeout(120000);
+});
+
+test.describe('the popup citation tools', () => {
+  // Fails if: the popup sends the save to the wrong tab, the content script does not answer, the
+  // popup does not report the outcome, or nothing is stored.
+  test('"Save Citation" saves the page in the active tab', async ({ context, extensionId }) => {
+    const { lms, ext } = await openCoursePage(context, extensionId);
+    const popup = await openPopupOn(context, extensionId, lms);
+
+    await press(popup, '#btn-save-citation');
+    await expect(popup.locator('#status-indicator')).toHaveText('Citation saved!', {
+      timeout: 20000,
+    });
+    await expect(lms.locator('.assist-action-tray').last()).toContainText('Saved to Library');
+
+    const stored = await allCitations(ext);
+    expect(stored).toHaveLength(1);
+    expect(stored[0].title).toBe(SOURCE.title);
+    expect(stored[0].doi).toBe(SOURCE.doi);
+  });
+
+  // On a fresh profile the first open offers the store migration choice in the page; a student
+  // answers it and lands in the library. Fails if: the button does nothing, the first-run choice
+  // never resolves, or no library tab opens.
+  test('"Citation Library" opens the library in its own tab', async ({ context, extensionId }) => {
+    const { lms } = await openCoursePage(context, extensionId);
+    const popup = await openPopupOn(context, extensionId, lms);
+
+    const opened = context.waitForEvent('page', { timeout: 30000 });
+    await press(popup, '#btn-citation-manager');
+
+    const prompt = lms.getByRole('dialog', { name: 'Set up your citation library' });
+    await expect(prompt).toBeVisible({ timeout: 15000 });
+    await settle(lms);
+    await prompt.getByRole('button', { name: 'Start fresh' }).click();
+
+    const library = await opened;
+    await library.waitForURL(LIBRARY(extensionId), { timeout: 15000 });
+    await expect(library.getByRole('button', { name: /new collection/i })).toBeVisible({
+      timeout: 15000,
+    });
+  });
+
+  // Fails if: the button is not wired, the service worker does not open the guide, or the guide
+  // page does not render.
+  test('"How to use citations" opens the guide', async ({ popupPage, context }) => {
+    await openSchoolTools(popupPage);
+    const opened = context.waitForEvent('page', { timeout: 20000 });
+    await press(popupPage, '#btn-citation-guide');
+    const guide = await opened;
+    await guide.waitForURL(/\/src\/pages\/citation-guide\/guide\.html$/, { timeout: 15000 });
+    await expect(
+      guide.getByRole('heading', { level: 1, name: 'Saving, writing and checking your sources' })
+    ).toBeVisible();
+  });
+
+  // Fails if: Quick View does not list the library, search does not narrow it or the count does not
+  // follow, or Copy uses Harvard (the default) when the library has chosen APA.
+  test('Quick View lists, searches, and copies in the style the library chose', async ({
+    context,
+    extensionId,
+  }) => {
+    const { popup, panel } = await openQuickView(context, extensionId);
+
+    // The student chose APA in the library.
+    const library = await context.newPage();
+    await library.goto(LIBRARY(extensionId));
+    const apa = library.getByRole('radio', { name: /APA/ });
+    await apa.click({ timeout: 15000 });
+    await expect(apa).toHaveAttribute('aria-checked', 'true');
+    await library.close();
+
+    await expect(panel.locator('.citation-card', { hasText: NUMPY })).toHaveCount(1);
+    await expect(panel.locator('.citation-card', { hasText: DEEP })).toHaveCount(1);
+    await expect(panel.locator('.citation-count')).toHaveText('2 citations');
+
+    const search = panel.getByRole('searchbox', { name: 'Search citations' });
+    await search.fill('numpy');
+    await expect(panel.locator('.citation-card')).toHaveCount(1);
+    await expect(panel.locator('.citation-card')).toContainText(NUMPY);
+    await expect(panel.locator('.citation-count')).toHaveText('1 citation');
+    await search.fill('');
+    await expect(panel.locator('.citation-card')).toHaveCount(2);
+
+    await popup
+      .locator(`.citation-card[data-id]:has-text("${NUMPY}") [data-command="copy"]`)
+      .focus();
+    await popup.keyboard.press('Enter');
+    await expect(popup.locator('#status-indicator')).toHaveText('Copied!');
+    const copied = (await lastClip(popup))?.['text/plain'] || '';
+    expect(copied).toMatch(/Harris, C\. R\., & Millman, K\. J\. \(2020\)/);
+    expect(copied).not.toMatch(/Harris, C\.R\. and Millman/);
+  });
+
+  // SC 4.1.3: a live list would be re-read whole on every search keystroke. Fails if: the list
+  // sits inside a live region, or there is no short status carrying only the count.
+  test('Quick View: the list is not a live region and a short count status is announced', async ({
+    context,
+    extensionId,
+  }) => {
+    const { popup, panel } = await openQuickView(context, extensionId);
+
+    const insideLiveRegion = await popup
+      .locator('.citation-list')
+      .evaluate(el => !!el.closest('[aria-live]'));
+    expect(insideLiveRegion, 'the card list is inside an aria-live region').toBe(false);
+
+    const status = panel
+      .locator('[role="status"], [aria-live="polite"]')
+      .filter({ hasText: /\b2 citations\b/ });
+    await expect(status).toHaveCount(1);
+    expect((await status.textContent()).trim().length).toBeLessThan(60);
+
+    await panel.getByRole('searchbox', { name: 'Search citations' }).fill('numpy');
+    await expect(
+      panel.locator('[role="status"], [aria-live="polite"]').filter({ hasText: /\b1 citation\b/ })
+    ).toHaveCount(1);
+  });
+
+  // SC 4.1.2: a card that opens on Enter must be exposed as operable, not as an inert list item.
+  // Fails if: no card is exposed as a button, link or option named by its title.
+  test('Quick View: each card is exposed with an operable role named by its title', async ({
+    context,
+    extensionId,
+  }) => {
+    const { panel } = await openQuickView(context, extensionId);
+
+    for (const title of [NUMPY, DEEP]) {
+      const operable = panel
+        .getByRole('button', { name: title, exact: true })
+        .or(panel.getByRole('link', { name: title, exact: true }))
+        .or(panel.getByRole('option', { name: title, exact: true }));
+      await expect(operable, `no operable element named "${title}"`).toHaveCount(1);
+    }
+  });
+});

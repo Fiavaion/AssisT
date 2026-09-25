@@ -1,12 +1,22 @@
 /**
  * Capture from a page to the library, the way a student does it: the page carries academic
  * metadata, the student presses Alt+C, and the record is waiting in the library with the right
- * fields. Runs on a live page the content script already covers, with the metadata planted.
+ * fields. The page is served at an instructure.com address (so the manifest injects the content
+ * script) and Crossref is answered from a fixture, so nothing here depends on the network.
  */
 
 import { test, expect } from './extension-fixture.js';
+import {
+  articleHtml,
+  crossrefWork,
+  routeLms,
+  routeCrossref,
+  openExtensionPage,
+  setConsent,
+} from './fixtures/citation-harness.js';
 
-const PAGE = 'https://canvas.instructure.com/login/canvas';
+const ORIGIN = 'https://citation-capture.instructure.com';
+const PAGE = `${ORIGIN}/courses/1/pages/numpy`;
 const LIBRARY = id => `chrome-extension://${id}/src/pages/citation-library/library.html`;
 
 const META = {
@@ -21,27 +31,50 @@ const META = {
   citation_doi: '10.1038/s41586-020-2649-2',
 };
 
+/** What Crossref holds for the same DOI, so an enriched record agrees with the page. */
+const NUMPY_WORK = crossrefWork({
+  title: META.citation_title,
+  authors: [META.citation_author],
+  journal: META.citation_journal_title,
+  date: META.citation_publication_date,
+  volume: META.citation_volume,
+  issue: META.citation_issue,
+  firstpage: META.citation_firstpage,
+  lastpage: META.citation_lastpage,
+  doi: META.citation_doi,
+});
+
 test('Alt+C on a page with academic metadata files a journal record in the library', async ({
   context,
   extensionId,
   popupPage,
 }) => {
+  test.setTimeout(120000);
   await popupPage.waitForTimeout(300);
+
+  await routeCrossref(context, { [META.citation_doi]: NUMPY_WORK });
+  await routeLms(
+    context,
+    ORIGIN,
+    articleHtml({
+      title: 'NumPy - Canvas',
+      heading: META.citation_title,
+      meta: Object.entries(META),
+    })
+  );
+  const ext = await openExtensionPage(context, extensionId);
+  await setConsent(ext, 'citations', true);
 
   const page = await context.newPage();
   await page.goto(PAGE, { waitUntil: 'domcontentloaded' });
-  await page.evaluate(meta => {
-    for (const [name, content] of Object.entries(meta)) {
-      const el = document.createElement('meta');
-      el.name = name;
-      el.content = content;
-      document.head.appendChild(el);
-    }
-  }, META);
-  await page.waitForTimeout(1500);
+  await page
+    .getByRole('button', { name: 'Cite this source' })
+    .waitFor({ state: 'attached', timeout: 30000 });
 
   await page.keyboard.press('Alt+C');
-  await expect(page.locator('.assist-action-tray')).toContainText(/saved|added/i, { timeout: 15000 });
+  await expect(page.locator('.assist-action-tray')).toContainText(/saved|added/i, {
+    timeout: 15000,
+  });
 
   const library = await context.newPage();
   await library.goto(LIBRARY(extensionId));
@@ -51,5 +84,7 @@ test('Alt+C on a page with academic metadata files a journal record in the libra
   await expect(library.getByText(/Nature/).first()).toBeVisible();
 
   await library.reload();
-  await expect(library.getByText('Array programming with NumPy').first()).toBeVisible({ timeout: 15000 });
+  await expect(library.getByText('Array programming with NumPy').first()).toBeVisible({
+    timeout: 15000,
+  });
 });
