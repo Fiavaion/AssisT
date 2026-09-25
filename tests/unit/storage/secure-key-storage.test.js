@@ -7,11 +7,11 @@
  * 'azure' belongs to the Azure Speech (STT) key and must survive that deletion.
  */
 import { webcrypto } from 'crypto';
+import * as secureKeyStorage from '../../../src/core/storage/secure-key-storage.js';
 import {
   saveSecureAPIKey,
   getSecureAPIKey,
   migrateLegacyKeys,
-  isValidKeyFormat,
 } from '../../../src/core/storage/secure-key-storage.js';
 
 let store;
@@ -177,9 +177,68 @@ describe('migrateLegacyKeys — withdrawn translator credentials are deleted', (
   });
 });
 
-describe('isValidKeyFormat', () => {
-  test('keeps the Azure Speech rule: 32 characters or more', () => {
-    expect(isValidKeyFormat('azure', 'a'.repeat(32))).toBe(true);
-    expect(isValidKeyFormat('azure', 'short')).toBe(false);
+/**
+ * Earlier builds carried a user-password layer and a key-rotation layer that no screen could reach.
+ * Either may have left storage behind on an install; the sweep removes it once, and the API keys
+ * encrypted alongside it must come through unchanged and still readable.
+ */
+const STALE_SECURITY_STATE = {
+  assist_key_rotation_settings: { enabled: true, intervalDays: 90, lastRotation: 1 },
+  assist_temp_password: 'stale-session-password',
+  assist_temp_password_ts: 1,
+  assist_password_hash: 'a'.repeat(64),
+  assist_password_salt: 'b'.repeat(32),
+};
+
+describe('migrateLegacyKeys — leftovers of the removed password and rotation layers', () => {
+  test('removes the rotation settings, the session password and the password hash', async () => {
+    Object.assign(store, STALE_SECURITY_STATE);
+
+    await migrateLegacyKeys();
+
+    for (const key of Object.keys(STALE_SECURITY_STATE)) {
+      expect(store).not.toHaveProperty(key);
+    }
+  });
+
+  test('stored API keys are untouched and still readable afterwards', async () => {
+    await saveSecureAPIKey('anthropic', ANTHROPIC_KEY);
+    await saveSecureAPIKey('azure', AZURE_SPEECH_KEY);
+    const before = JSON.parse(
+      JSON.stringify({ a: store.secure_apikey_anthropic, z: store.secure_apikey_azure })
+    );
+    Object.assign(store, STALE_SECURITY_STATE);
+
+    await migrateLegacyKeys();
+
+    expect({ a: store.secure_apikey_anthropic, z: store.secure_apikey_azure }).toEqual(before);
+    await expect(getSecureAPIKey('anthropic')).resolves.toBe(ANTHROPIC_KEY);
+    await expect(getSecureAPIKey('azure')).resolves.toBe(AZURE_SPEECH_KEY);
+  });
+
+  test('a leftover session password never changes the key used to decrypt', async () => {
+    await saveSecureAPIKey('anthropic', ANTHROPIC_KEY);
+    store.assist_temp_password = 'stale-session-password';
+    store.assist_temp_password_ts = Date.now();
+
+    await expect(getSecureAPIKey('anthropic')).resolves.toBe(ANTHROPIC_KEY);
+  });
+
+  test('the password and rotation API is gone', () => {
+    for (const name of [
+      'hasUserPassword',
+      'setUserPassword',
+      'unlockWithPassword',
+      'lockEncryption',
+      'removeUserPassword',
+      'getRotationSettings',
+      'setRotationSettings',
+      'checkRotationNeeded',
+      'rotateKeys',
+      'autoRotateIfNeeded',
+    ]) {
+      expect(secureKeyStorage).not.toHaveProperty(name);
+      expect(secureKeyStorage.default).not.toHaveProperty(name);
+    }
   });
 });

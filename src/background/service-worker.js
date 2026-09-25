@@ -131,11 +131,7 @@ function validateURL(url, options = {}) {
 
 // Cloud AI imports
 import { cloudGenerate, checkCloudAvailability } from '../ai/cloud-router.js';
-import {
-  saveSecureAPIKey,
-  migrateLegacyKeys,
-  autoRotateIfNeeded,
-} from '../core/storage/secure-key-storage.js';
+import { saveSecureAPIKey, migrateLegacyKeys } from '../core/storage/secure-key-storage.js';
 import {
   CITATION_DB_OP,
   CITATION_OFFSCREEN_RESPONSE,
@@ -284,18 +280,12 @@ chrome.runtime.onInstalled.addListener(async details => {
   if (details.reason === 'update') {
     console.log('[AssisT] Extension updated from', details.previousVersion);
 
-    // SECURITY: encrypt legacy plain-text API keys, delete the keys of withdrawn providers, and
-    // auto-rotate if needed. Imported statically: Chrome refuses import() in a service worker.
+    // SECURITY: encrypt legacy plain-text API keys and delete the keys of withdrawn providers.
+    // Imported statically: Chrome refuses import() in a service worker.
     try {
       const stats = await migrateLegacyKeys();
       if (stats.migrated > 0) {
         console.log(`[AssisT] Migrated ${stats.migrated} credentials to encrypted storage`);
-      }
-
-      // Auto-rotate keys if rotation interval has passed
-      const rotationResult = await autoRotateIfNeeded();
-      if (rotationResult.rotated) {
-        console.log(`[AssisT] Auto-rotated ${rotationResult.keysRotated} credentials`);
       }
     } catch (err) {
       console.warn('[AssisT] Security initialization skipped:', err.message);
