@@ -41,7 +41,7 @@ function storedFrom093() {
     tts: { enabled: true, voice: 'Aria', rate: 1.35 },
     stt: { enabled: true, language: 'en-IE' },
     textCustomization: { enabled: true, fontFamily: 'opendyslexic' },
-    waiAdapt: { textSpacing: { enabled: true, lineHeight: 2.0 } },
+    readingGuide: { enabled: true, lineThickness: 4 },
     accessibility: { keyboardShortcuts: true },
     canvasIntegration: { enabled: true },
   };

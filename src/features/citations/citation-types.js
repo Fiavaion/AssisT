@@ -5,7 +5,7 @@
  *   - the data model  (website/book/journal/newspaper/video/social_media/pdf/other)
  *   - the edit-modal <select>  (webpage/bookSection/conferencePaper/report)
  *   - CrossRef's mapper  (journal/book/bookSection/conferencePaper/report/dataset/preprint/webpage)
- *   - the exporter + source-evaluator  (journal-article/book-chapter/news-article/social-media …)
+ *   - the exporter and the credibility weights  (journal-article/book-chapter/news-article …)
  *
  * Because nothing agreed, the formatter funnelled almost everything through `formatWebsite`,
  * export columns came back empty, and credibility scoring defaulted every item to 0.5.
@@ -160,8 +160,8 @@ export function normalizeType(raw) {
 /**
  * Fine-grained credibility weights. Canonical weights come from the type registry; the keys below
  * are academic SUB-types and legacy aliases that carry a different weight from their canonical
- * parent. Used by source-evaluator so a CrossRef `journal-article` or `report` keeps its true
- * weight even though it formats as `journal` / `website`.
+ * parent, so a CrossRef `journal-article` or `report` keeps its true weight even though it
+ * formats as `journal` / `website`.
  */
 const SUBTYPE_WEIGHTS = Object.freeze({
   ...Object.fromEntries(getTypes().map(t => [t.id, t.weight])),

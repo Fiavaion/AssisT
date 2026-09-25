@@ -2,8 +2,9 @@
  * Citation AI Analyser (OPTIONAL enhancement layer)
  *
  * Wraps the shared AI client to provide an on-demand credibility assessment for a SAVED
- * citation's metadata. This is strictly additive: the heuristic source-evaluator
- * (CRAAP + domain rules) is always available and never depends on this module. When no AI
+ * citation's metadata. This is strictly additive: the heuristic scoring in
+ * src/features/citationAnalyzer/citationAnalyzer.js is always available and never depends on
+ * this module. When no AI
  * mode is configured, `getAnalyserAvailability().available` is false and callers simply hide
  * the "Analyse with AI" affordance — nothing breaks.
  *

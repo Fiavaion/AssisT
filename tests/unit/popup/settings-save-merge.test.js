@@ -116,10 +116,10 @@ describe('the popup saving over another realm', () => {
     const data = installStore({ assist_settings: stored });
     const popup = await openedPopup(stored);
 
-    popup.settings.waiAdapt = { textSpacing: { lineHeight: 2 } };
+    popup.settings.stt = { vocabulary: { autoLearn: true } };
     await popup.saveSettings();
 
-    expect(data.assist_settings.waiAdapt.textSpacing.lineHeight).toBe(2);
+    expect(data.assist_settings.stt.vocabulary.autoLearn).toBe(true);
     expect(data.assist_settings.tts.rate).toBe(1);
   });
 

@@ -144,16 +144,17 @@ describe('changedSettingWrites()', () => {
     expect(changedSettingWrites({ tts: { enabled: true } }, { tts: { enabled: false } })).toEqual([
       { path: 'tts.enabled', value: false },
     ]);
-    expect(changedSettingWrites({ waiAdapt: { lineHeight: 2 } }, { waiAdapt: { lineHeight: 0 } }))
-      .toEqual([{ path: 'waiAdapt.lineHeight', value: 0 }]);
+    expect(
+      changedSettingWrites({ readingGuide: { lineOpacity: 0.7 } }, { readingGuide: { lineOpacity: 0 } })
+    ).toEqual([{ path: 'readingGuide.lineOpacity', value: 0 }]);
     expect(changedSettingWrites({ stt: { language: 'en-IE' } }, { stt: { language: '' } })).toEqual([
       { path: 'stt.language', value: '' },
     ]);
   });
 
   it('reports a whole branch the pristine copy never had', () => {
-    expect(changedSettingWrites({}, { waiAdapt: { textSpacing: { lineHeight: 2 } } })).toEqual([
-      { path: 'waiAdapt', value: { textSpacing: { lineHeight: 2 } } },
+    expect(changedSettingWrites({}, { stt: { vocabulary: { autoLearn: true } } })).toEqual([
+      { path: 'stt', value: { vocabulary: { autoLearn: true } } },
     ]);
   });
 

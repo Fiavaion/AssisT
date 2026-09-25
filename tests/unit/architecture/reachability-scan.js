@@ -41,7 +41,7 @@ const relative = file => path.relative(SRC, file).split(path.sep).join('/');
 /**
  * Bodies of every `switch` whose subject reads like a message discriminator.
  *
- * Scoping matters: `citation-export.js` switches on RIS tags and `translation-providers.js` on error
+ * Scoping matters: `citation-export.js` switches on RIS tags and `translation-api.js` on error
  * codes. Both are SCREAMING_SNAKE `case` labels that have nothing to do with messaging, and a naive
  * sweep would report each of them as a handler with no sender.
  */

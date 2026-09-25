@@ -3,7 +3,7 @@
  * simulating the service-worker → offscreen relay in a single jsdom realm.
  *
  * Install this in suites that exercise a module which now talks to the canonical store via
- * citation-rpc.js (citation-store, citation-integration, citation-export, source-evaluator). It makes
+ * citation-rpc.js (citation-store, citation-integration, citation-export). It makes
  * chrome.runtime.sendMessage resolve CITATION_DB_OP envelopes by dispatching to fake-indexeddb-backed
  * storage, so the test can seed via CitationStorage and read back through the module under test.
  *

@@ -68,36 +68,6 @@ export class StorageManager {
       punctuationCommands: true, // Voice punctuation ("period", "comma")
       floatingButton: true, // Show mic button on text field focus
     },
-    waiAdapt: {
-      textSpacing: {
-        enabled: false,
-        lineHeight: 1.5,
-        paragraphSpacing: 2.0,
-        letterSpacing: 0.12,
-        wordSpacing: 0.16,
-      },
-      focusMode: {
-        enabled: false,
-        hideExtraneous: true,
-        simplifyNavigation: true,
-      },
-      numericSimplification: {
-        enabled: false,
-        useText: true,
-        useGraphics: false,
-      },
-      typography: {
-        font: 'system',
-        fontSize: 16,
-        useOpenDyslexic: false,
-      },
-      colorScheme: {
-        mode: 'default',
-        backgroundColor: '#FFFFFF',
-        textColor: '#000000',
-        contrast: 'normal',
-      },
-    },
     accessibility: {
       keyboardShortcuts: true,
       screenReaderOptimized: false,

@@ -143,8 +143,8 @@ describe('the writers that persist a setting', () => {
     const data = installStore({ assist_settings: {} });
     const { StorageManager } = await import('../../../src/utils/storage-manager.js');
 
-    await StorageManager.updateSetting('waiAdapt.textSpacing.lineHeight', 2);
+    await StorageManager.updateSetting('stt.vocabulary.autoLearn', true);
 
-    expect(data.assist_settings.waiAdapt.textSpacing.lineHeight).toBe(2);
+    expect(data.assist_settings.stt.vocabulary.autoLearn).toBe(true);
   });
 });

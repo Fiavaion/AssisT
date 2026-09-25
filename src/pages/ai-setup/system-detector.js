@@ -4,8 +4,8 @@
  * Detects hardware and software capabilities to inform AI mode recommendations.
  * Runs in extension page context (NOT service worker) so navigator.gpu is available.
  *
- * Note: WebGPU detection is implemented directly here (not imported from webllm-client.js)
- * to avoid loading the entire @mlc-ai/web-llm bundle on the setup page.
+ * Note: WebGPU detection is implemented directly here rather than reusing the offscreen
+ * document's WebLLM handler, so the setup page never loads the @mlc-ai/web-llm bundle.
  *
  * @module pages/ai-setup/system-detector
  */

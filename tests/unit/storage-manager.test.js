@@ -35,7 +35,7 @@ describe('StorageManager', () => {
 
       expect(defaults).toHaveProperty('tts');
       expect(defaults).toHaveProperty('stt');
-      expect(defaults).toHaveProperty('waiAdapt');
+      expect(defaults).toHaveProperty('ocr');
       expect(defaults).toHaveProperty('accessibility');
       expect(defaults).toHaveProperty('textCustomization');
       expect(defaults).toHaveProperty('readingGuide');
@@ -164,10 +164,10 @@ describe('StorageManager', () => {
         assist_settings: currentSettings
       });
 
-      await StorageManager.updateSetting('waiAdapt.textSpacing.lineHeight', 2.0);
+      await StorageManager.updateSetting('stt.vocabulary.autoLearn', true);
 
       const setCall = chrome.storage.local.set.mock.calls[0][0];
-      expect(setCall.assist_settings.waiAdapt.textSpacing.lineHeight).toBe(2.0);
+      expect(setCall.assist_settings.stt.vocabulary.autoLearn).toBe(true);
     });
 
     test('should preserve other settings when updating one', async () => {
@@ -251,7 +251,7 @@ describe('StorageManager', () => {
       },
       stt: { enabled: true, language: 'en-IE' },
       textCustomization: { enabled: true, fontFamily: 'opendyslexic' },
-      waiAdapt: { textSpacing: { enabled: true, lineHeight: 2.0 } },
+      focusMode: { enabled: true, boxWidth: 500 },
       accessibility: { keyboardShortcuts: true },
       canvasIntegration: { enabled: true, assignmentReader: true },
     });
@@ -308,14 +308,19 @@ describe('StorageManager', () => {
 
     test('merges the deep branches, not just the top level', async () => {
       chrome.storage.local.get.mockResolvedValue({
-        assist_settings: { waiAdapt: { textSpacing: { lineHeight: 2.4 } } },
+        assist_settings: {
+          readingGuide: { lineOpacity: 0.4 },
+          stt: { vocabulary: { autoLearn: true, enabledPresets: ['medical'] } },
+        },
       });
 
       const settings = await StorageManager.getSettings();
 
-      expect(settings.waiAdapt.textSpacing.lineHeight).toBe(2.4);
-      expect(settings.waiAdapt.textSpacing.wordSpacing).toBe(0.16);
-      expect(settings.waiAdapt.colorScheme.mode).toBe('default');
+      expect(settings.readingGuide.lineOpacity).toBe(0.4);
+      expect(settings.readingGuide.lineThickness).toBe(3);
+      // A branch the student's copy nests deeper than any default survives whole.
+      expect(settings.stt.vocabulary.enabledPresets).toEqual(['medical']);
+      expect(settings.stt.language).toBe('en-US');
     });
 
     test('keeps branches the defaults know nothing about', async () => {
