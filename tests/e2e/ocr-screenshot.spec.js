@@ -21,23 +21,14 @@
 
 import { test, expect } from './extension-fixture.js';
 
-/**
- * Turn OCR on and wait for its options to render.
- *
- * The popup loads settings asynchronously and only then paints this switch from storage and
- * attaches its change listener, so a click that lands before that is overwritten and never saved.
- * The popup exposes no readiness signal, so the click is retried until the switch is on and has
- * stayed on; a switch that genuinely will not stay on still fails here.
- */
+/** Turn OCR on and wait for its options to render. */
 async function enableOcr(popupPage) {
   await popupPage.waitForLoadState('domcontentloaded');
   const toggle = popupPage.locator('#ocr-enabled');
   await toggle.scrollIntoViewIfNeeded();
-  await expect(async () => {
-    if (!(await toggle.isChecked())) await toggle.click({ force: true });
-    await popupPage.waitForTimeout(400);
-    expect(await toggle.isChecked()).toBe(true);
-  }).toPass({ timeout: 10000 });
+  await toggle.check({ force: true });
+  expect(await toggle.isChecked()).toBe(true);
+  await popupPage.waitForTimeout(400);
   await expect(popupPage.locator('#ocr-options-container')).toBeVisible();
 }
 

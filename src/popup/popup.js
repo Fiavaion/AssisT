@@ -1169,12 +1169,18 @@ export class PopupController {
     // worker could only leave a note saying which — this is where that note is honoured.
     await this.honourPendingOpenRequest();
 
+    // Settled before the popup is ready, not after: the banner pushes every control down by about
+    // 160px, and inserted once the popup looked usable it moved the switch a student was reaching
+    // for, so the click landed on whatever slid into its place.
+    try {
+      await this.setupPermissionBanner();
+    } catch (error) {
+      console.error('[Popup] Permission banner setup failed:', error);
+    }
+
     this.isInitialized = true;
     this.updateStatus('Ready');
     console.log('[Popup] ✓✓✓ INITIALIZATION COMPLETE ✓✓✓');
-
-    // Setup permission banner AFTER initialization (non-blocking)
-    setTimeout(() => this.setupPermissionBanner(), 100);
   }
 
   /**
@@ -11147,8 +11153,27 @@ window.addEventListener('error', event => {
 });
 
 // Initialize popup when DOM is ready
+/**
+ * Holds a student's click while the popup is still starting. Setup paints every control from
+ * storage and only then attaches its listener, so a click in that window flipped a switch that the
+ * paint then put back, with nothing yet listening to save it: the choice looked taken and was
+ * silently undone. Only trusted input is held; Flat drives hidden controls with programmatic
+ * clicks, which must still arrive.
+ *
+ * @param {Event} event
+ */
+function holdClickWhileStarting(event) {
+  if (event.isTrusted) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
   console.log('[Popup] DOMContentLoaded fired');
+  const container = document.querySelector('.popup-container');
+  container?.setAttribute('aria-busy', 'true');
+  container?.addEventListener('click', holdClickWhileStarting, true);
   try {
     const popup = new PopupController();
     console.log('[Popup] PopupController created');
@@ -11164,5 +11189,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       statusIndicator.textContent = 'Initialization Error - See Console (F12)';
       statusIndicator.className = 'status-indicator error';
     }
+  } finally {
+    // Released on failure too, so a Retry offered by the failure banner can be pressed.
+    container?.removeEventListener('click', holdClickWhileStarting, true);
+    container?.removeAttribute('aria-busy');
+    document.documentElement.dataset.popupReady = 'true';
   }
 });

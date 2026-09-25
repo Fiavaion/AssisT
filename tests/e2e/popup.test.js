@@ -94,3 +94,23 @@ test.describe('Popup UI - Extended', () => {
     expect(parseFloat(value)).toBeCloseTo(1.5, 1);
   });
 });
+
+test.describe('Popup UI - it holds still once it is ready', () => {
+  // The permission banner used to be inserted a moment after the popup announced itself ready,
+  // pushing every control down by about 160px, so a click aimed at a switch landed on whatever
+  // slid into its place.
+  test('no control moves after the popup says it is ready', async ({ popupPage }) => {
+    await popupPage.waitForFunction(() => document.documentElement.dataset.popupReady === 'true');
+    const tops = () =>
+      popupPage.evaluate(() =>
+        ['ocr-enabled', 'dyslexia-mode-enabled'].map(id =>
+          Math.round(document.getElementById(id).getBoundingClientRect().top)
+        )
+      );
+
+    const atReady = await tops();
+    await popupPage.waitForTimeout(1500);
+
+    expect(await tops()).toEqual(atReady);
+  });
+});
