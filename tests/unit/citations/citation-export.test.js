@@ -230,6 +230,43 @@ describe('Citation Export Module', () => {
       const erCount = (result.match(/ER\s+-\s/g) || []).length;
       expect(erCount).toBe(2);
     });
+
+    describe('a value with line breaks stays on its tag line', () => {
+      // Zotero and EndNote read one tag per physical line; a stray line inside a value is either
+      // dropped or read as garbage, so the rest of that field is lost from the record.
+      const tagLine = /^[A-Z][A-Z0-9] {2}- /;
+      const broken = 'first line\r\nsecond line\nthird line';
+      const cases = [
+        ['title', { title: broken }, 'TI'],
+        ['notes', { notes: broken }, 'N1'],
+        ['container', { journal: broken }, 'JO'],
+        ['publisher', { publisher: broken }, 'PB'],
+        ['place', { place: broken }, 'CY'],
+        ['edition', { edition: broken }, 'ET'],
+        ['author', { authors: ['Smith,\nJohn'] }, 'AU'],
+        ['editor', { editors: ['Doe,\nJane'] }, 'A2'],
+        ['tag', { tags: ['two\nlines'] }, 'KW'],
+      ];
+
+      test.each(cases)('%s', (_name, fields, tag) => {
+        const result = exportAsRIS([{ type: 'book', title: 'A title', ...fields }]);
+        const lines = result.split('\n');
+        lines.forEach(line => expect(line).toMatch(tagLine));
+        const value = lines.find(line => line.startsWith(`${tag}  - `));
+        expect(value).not.toMatch(/[\r\n]/);
+        expect(value).toMatch(/(first line second line third line|Smith, John|Doe, Jane|two lines)$/);
+      });
+    });
+  });
+
+  describe('BibTeX values with line breaks', () => {
+    // A braced BibTeX value may legally span lines, so no text is lost; the round trip proves
+    // that the note comes back whole.
+    test('a multi-line note round-trips through the importer intact', () => {
+      const bib = exportAsBibTeX([{ type: 'book', title: 'A title', notes: 'one\ntwo\n\nthree' }]);
+      const [record] = parseBibTeX(bib);
+      expect(record.notes.replace(/\s+/g, ' ')).toBe('one two three');
+    });
   });
 
   describe('Round-trip export/import', () => {

@@ -18,6 +18,25 @@ function sessionArea() {
   return (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.session) || null;
 }
 
+/**
+ * Every read-modify-write of the buffer runs through this queue, one after another, so two
+ * captures close together, or a capture landing during a flush, cannot both read the same array
+ * and have the later write drop the earlier draft.
+ *
+ * What this does NOT cover: the queue lives in one JavaScript realm. Two realms (a content script
+ * and the popup, say) writing the buffer at the same moment can still interleave, because
+ * chrome.storage has no compare-and-set. A second producer needs one owner that the others
+ * message.
+ */
+let queue = Promise.resolve();
+
+function serialised(task) {
+  const run = queue.then(task);
+  // A failed task rejects for its own caller but must not stall the ones queued behind it.
+  queue = run.catch(() => {});
+  return run;
+}
+
 function genId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -49,24 +68,33 @@ export async function pushDraft(draft) {
   if (!area) {
     return entry;
   }
-  const drafts = await getDrafts();
-  drafts.push(entry);
-  await area.set({ [DRAFTS_KEY]: drafts });
-  return entry;
+  return serialised(async () => {
+    const drafts = await getDrafts();
+    drafts.push(entry);
+    await area.set({ [DRAFTS_KEY]: drafts });
+    return entry;
+  });
 }
 
 /**
- * Return all drafts AND clear the buffer (atomic from the caller's view).
+ * Return all drafts AND clear the buffer. Queued with pushes, so a draft pushed while a flush is
+ * running lands either in this flush's result or in the buffer afterwards, never in neither.
  * @returns {Promise<Array>}
  */
-export async function flushDrafts() {
-  const drafts = await getDrafts();
-  await clearDrafts();
-  return drafts;
+export function flushDrafts() {
+  return serialised(async () => {
+    const drafts = await getDrafts();
+    await emptyBuffer();
+    return drafts;
+  });
 }
 
 /** Empty the draft buffer. */
-export async function clearDrafts() {
+export function clearDrafts() {
+  return serialised(emptyBuffer);
+}
+
+async function emptyBuffer() {
   const area = sessionArea();
   if (area) {
     await area.set({ [DRAFTS_KEY]: [] });

@@ -11,7 +11,7 @@
 
 import 'fake-indexeddb/auto';
 import { CitationStorage } from '../../../src/features/citations/citation-storage.js';
-import { createBackup } from '../../../src/features/citations/citation-export.js';
+import { exportCitations } from '../../../src/features/citations/citation-export.js';
 import { dedupeCitations, findDuplicateGroups } from '../../../src/features/citations/citation-dedupe.js';
 import { buildIndex } from '../../../src/features/citations/citation-index.js';
 import { createMigrationRunner } from '../../../src/features/citations/citation-migration.js';
@@ -38,15 +38,21 @@ function makeCitation(overrides = {}) {
 }
 
 describe('backup and export', () => {
-  it('a backup carries the library, never the trash', async () => {
+  // The JSON export is the student's backup: the guide tells them to restore it through Import.
+  it('the JSON export carries the library, never the trash', async () => {
     await CitationStorage.add(makeCitation({ title: 'Kept Source' }));
     const gone = await CitationStorage.add(makeCitation({ title: 'Removed Source' }));
     await CitationStorage.delete(gone);
 
-    const backup = JSON.parse(await createBackup());
+    await exportCitations('json');
 
-    expect(backup.data.citations.map(c => c.title)).toEqual(['Kept Source']);
-    expect(backup.data.count).toBe(1);
+    const blob = global.URL.createObjectURL.mock.calls[0][0];
+    const written = await new Promise(resolve => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsText(blob);
+    });
+    expect(JSON.parse(written).citations.map(c => c.title)).toEqual(['Kept Source']);
   });
 });
 

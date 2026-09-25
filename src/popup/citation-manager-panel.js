@@ -25,6 +25,8 @@ import {
 import { normalizeCitation } from '../features/citations/citation-types.js';
 import { formatReference } from '../features/citations/citation-styles/index.js';
 
+let panelSequence = 0;
+
 /**
  * Citation Manager Panel Component
  * Renders an inline citation management interface in the popup
@@ -60,6 +62,9 @@ export class CitationManagerPanel {
     // the container element survives, so the old listener has to go before the new one
     // is attached or one Copy would fire once per render.
     this.listCleanup = null;
+
+    // Ids tie the view tabs to their tabpanel; unique per panel instance.
+    this.idPrefix = `citation-panel-${++panelSequence}`;
   }
 
   /**
@@ -170,18 +175,22 @@ export class CitationManagerPanel {
    * Render the main panel structure
    */
   render() {
+    const id = this.idPrefix;
     this.container.innerHTML = sanitizeHTML(`
       <div class="citation-panel" role="region" aria-label="Citation Manager">
         <!-- Panel Header with View Switcher -->
         <div class="citation-panel-header">
-          <div class="citation-view-tabs" role="tablist">
-            <button class="view-tab active" data-view="all" role="tab" aria-selected="true" tabindex="0">
+          <div class="citation-view-tabs" role="tablist" aria-label="Citation views">
+            <button class="view-tab active" id="${id}-tab-all" data-view="all" role="tab"
+                    aria-selected="true" aria-controls="${id}-tabpanel" tabindex="0">
               All
             </button>
-            <button class="view-tab" data-view="projects" role="tab" aria-selected="false" tabindex="-1">
+            <button class="view-tab" id="${id}-tab-projects" data-view="projects" role="tab"
+                    aria-selected="false" aria-controls="${id}-tabpanel" tabindex="-1">
               Projects
             </button>
-            <button class="view-tab" data-view="recent" role="tab" aria-selected="false" tabindex="-1">
+            <button class="view-tab" id="${id}-tab-recent" data-view="recent" role="tab"
+                    aria-selected="false" aria-controls="${id}-tabpanel" tabindex="-1">
               Recent
             </button>
           </div>
@@ -208,22 +217,29 @@ export class CitationManagerPanel {
           </button>
         </div>
 
-        <!-- Project Selector (shown when Projects view active) -->
-        <div class="citation-project-selector hidden">
-          <select class="project-select" aria-label="Select project">
-            <option value="">All Projects</option>
-          </select>
-        </div>
+        <div class="citation-tabpanel" id="${id}-tabpanel" role="tabpanel"
+             aria-labelledby="${id}-tab-all">
+          <!-- Project Selector (shown when Projects view active) -->
+          <div class="citation-project-selector hidden">
+            <select class="project-select" aria-label="Select project">
+              <option value="">All Projects</option>
+            </select>
+          </div>
 
-        <!-- Stats Bar -->
-        <div class="citation-stats-bar">
-          <span class="citation-count">0 citations</span>
-          <span class="citation-page-indicator"></span>
-        </div>
+          <!-- Stats Bar -->
+          <div class="citation-stats-bar">
+            <span class="citation-count">0 citations</span>
+            <span class="citation-page-indicator"></span>
+          </div>
 
-        <!-- Citation List -->
-        <div class="citation-list-container" role="list" aria-live="polite">
-          <div class="citation-list"></div>
+          <!-- The list is NOT a live region: it is rebuilt on every keystroke, and a live list
+               would be read out whole each time. Only the count summary is announced. -->
+          <div class="citation-list-status" role="status"></div>
+
+          <!-- Citation List -->
+          <div class="citation-list-container">
+            <div class="citation-list"></div>
+          </div>
         </div>
 
         <!-- Quick Actions -->
@@ -425,6 +441,19 @@ export class CitationManagerPanel {
         padding: 4px;
       }
 
+      /* Visually hidden, still read by screen readers. */
+      .citation-list-status {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
       .citation-list.gallery {
         display: grid;
         grid-template-columns: repeat(2, 1fr);
@@ -450,7 +479,7 @@ export class CitationManagerPanel {
         background: #fffbeb;
       }
 
-      .citation-card:focus-visible {
+      .citation-open:focus-visible {
         outline: 2px solid #f59e0b;
         outline-offset: 2px;
       }
@@ -473,6 +502,23 @@ export class CitationManagerPanel {
         flex: 1;
         min-width: 0;
         overflow: hidden;
+      }
+
+      /* The card's open control is a real button; it looks like the card text it always was. */
+      .citation-open {
+        background: none;
+        border: 0;
+        padding: 0;
+        margin: 0;
+        font: inherit;
+        color: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .citation-open .citation-title,
+      .citation-open .citation-meta {
+        display: block;
       }
 
       .citation-title {
@@ -645,7 +691,7 @@ export class CitationManagerPanel {
           border-width: 2px;
         }
 
-        .citation-card:focus-visible {
+        .citation-open:focus-visible {
           outline-width: 3px;
         }
 
@@ -781,7 +827,7 @@ export class CitationManagerPanel {
    * Handle keyboard navigation for citation list
    */
   handleListKeyNav(e) {
-    const cards = Array.from(this.container.querySelectorAll('.citation-card'));
+    const cards = Array.from(this.container.querySelectorAll('.citation-open'));
     if (cards.length === 0) {
       return;
     }
@@ -841,12 +887,13 @@ export class CitationManagerPanel {
 
   /**
    * Update focused card visual state
+   * @param {HTMLElement[]} cards - each card's open button, which holds the roving tab stop
    */
   updateFocusedCard(cards) {
     const tabbable = this.tabbableIndex(cards.length);
     cards.forEach((card, i) => {
-      // The focus ring follows the real focus; the tab stop follows the entry point.
-      card.classList.toggle('focused', i === this.focusedIndex);
+      // The highlight follows the real focus; the tab stop follows the entry point.
+      card.closest('.citation-card')?.classList.toggle('focused', i === this.focusedIndex);
       card.setAttribute('tabindex', i === tabbable ? '0' : '-1');
     });
 
@@ -870,6 +917,9 @@ export class CitationManagerPanel {
       tab.classList.toggle('active', isActive);
       tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
       tab.setAttribute('tabindex', isActive ? '0' : '-1');
+      if (isActive) {
+        this.container.querySelector('[role="tabpanel"]')?.setAttribute('aria-labelledby', tab.id);
+      }
     });
 
     // Show/hide project selector
@@ -952,8 +1002,10 @@ export class CitationManagerPanel {
 
     this.listCleanup?.();
     this.listCleanup = null;
+    this.announceCount();
 
     if (this.filteredCitations.length === 0) {
+      list.removeAttribute('role');
       this.renderEmptyState();
       return;
     }
@@ -961,6 +1013,7 @@ export class CitationManagerPanel {
     const visible = this.filteredCitations.slice(0, 20); // Limit for performance
     const tabbable = this.tabbableIndex(visible.length);
 
+    list.setAttribute('role', 'list');
     list.innerHTML = sanitizeHTML(
       visible.map((citation, index) => this.renderCitationCard(citation, index, tabbable)).join('')
     );
@@ -979,9 +1032,11 @@ export class CitationManagerPanel {
     // One delegate for the whole list, so mouse, Enter and Space all reach the same code.
     // The selector list matters: closest() resolves a hit on an action button to the
     // button rather than to the card around it, so Copy never also opens the citation.
+    // A click elsewhere on the card (the favicon, the padding) still opens it; the keyboard
+    // reaches the same action through the card's open button.
     this.listCleanup = attachAccessibleDelegatedHandler(
       list,
-      '.citation-action-btn, .citation-card',
+      '.citation-action-btn, .citation-open, .citation-card',
       'Citation List',
       (e, target) => {
         if (target.classList.contains('citation-action-btn')) {
@@ -992,12 +1047,34 @@ export class CitationManagerPanel {
           return;
         }
 
-        const index = Array.from(list.querySelectorAll('.citation-card')).indexOf(target);
+        const card = target.closest('.citation-card');
+        const index = Array.from(list.querySelectorAll('.citation-card')).indexOf(card);
         if (index >= 0) {
           this.openCitation(this.filteredCitations[index]);
         }
       }
     );
+  }
+
+  /**
+   * Announce the result count through the status element. Written only when the wording
+   * changes, so a keystroke that leaves the count alone says nothing.
+   */
+  announceCount() {
+    const statusEl = this.container.querySelector('.citation-list-status');
+    if (!statusEl) {
+      return;
+    }
+    const total = this.filteredCitations.length;
+    let message;
+    if (total > 0) {
+      message = `${total} citation${total === 1 ? '' : 's'}`;
+    } else {
+      message = this.searchQuery ? 'No citations match your search' : 'No citations';
+    }
+    if (statusEl.textContent !== message) {
+      statusEl.textContent = message;
+    }
   }
 
   /**
@@ -1014,21 +1091,22 @@ export class CitationManagerPanel {
     const authors =
       citation.authors?.length > 0 ? citation.authors.slice(0, 2).join(', ') : 'Unknown author';
     const date = citation.createdAt ? this.formatDate(citation.createdAt) : '';
+    // Named by the title alone, described by the author line, so a screen reader hears
+    // "Deep Residual Learning, button" first and the details after.
+    const cardId = `${this.idPrefix}-card-${index}`;
 
     return `
-      <div class="citation-card"
-           data-id="${citation.id}"
-           role="listitem"
-           tabindex="${index === tabbableIndex ? '0' : '-1'}"
-           aria-label="${this.escapeHtml(citation.title || 'Untitled citation')}">
+      <div class="citation-card" data-id="${this.escapeHtml(String(citation.id))}" role="listitem">
         <img class="citation-favicon"
              src="${this.escapeHtml(faviconUrl)}"
              alt=""
         />
-        <div class="citation-info">
-          <div class="citation-title">${this.escapeHtml(citation.title || 'Untitled')}</div>
-          <div class="citation-meta">${this.escapeHtml(authors)}${date ? ' • ' + date : ''}</div>
-        </div>
+        <button type="button" class="citation-open citation-info"
+                tabindex="${index === tabbableIndex ? '0' : '-1'}"
+                aria-labelledby="${cardId}-title" aria-describedby="${cardId}-meta">
+          <span class="citation-title" id="${cardId}-title">${this.escapeHtml(citation.title || 'Untitled')}</span>
+          <span class="citation-meta" id="${cardId}-meta">${this.escapeHtml(authors)}${date ? ' • ' + date : ''}</span>
+        </button>
         <div class="citation-actions">
           <!-- The glyph is aria-hidden, so without an explicit label these buttons have
                only their title to fall back on. aria-label matches the title word for

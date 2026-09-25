@@ -97,7 +97,6 @@ export const CIT = Object.freeze({
   GET_BY_URL: 'CIT_GET_BY_URL',
   UPDATE: 'CIT_UPDATE',
   DELETE: 'CIT_DELETE',
-  CLEAR: 'CIT_CLEAR',
   EXISTS: 'CIT_EXISTS',
 
   // Trash. DELETE is the soft delete; these are the ways out of the trash — back to the library,

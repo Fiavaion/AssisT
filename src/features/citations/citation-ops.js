@@ -27,7 +27,6 @@ export function createCitationDispatcher({ storage, projects, migration }) {
     [CIT.GET_BY_URL]: a => storage.getByURL(a[0]),
     [CIT.UPDATE]: a => storage.update(a[0], a[1]),
     [CIT.DELETE]: a => storage.delete(a[0]),
-    [CIT.CLEAR]: () => storage.clear(),
     [CIT.EXISTS]: a => storage.exists(a[0]),
 
     // Trash — DELETE above is the soft delete; these are the ways out of it.

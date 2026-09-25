@@ -143,9 +143,9 @@ describe('citation list — keyboard operability (SC 2.1.1)', () => {
     expect(chrome.tabs.create).toHaveBeenLastCalledWith({ url: 'https://example.org/attention' });
   });
 
-  test('Enter on a focused citation card opens it, as a click does', () => {
+  test("Enter on a card's open button opens it, as a click does", () => {
     const spy = jest.spyOn(panel, 'openCitation').mockResolvedValue(undefined);
-    const card = container.querySelectorAll('.citation-card')[1];
+    const card = container.querySelectorAll('.citation-open')[1];
 
     press(card, 'Enter');
     expect(spy).toHaveBeenCalledTimes(1);
@@ -186,7 +186,7 @@ describe('citation list — keyboard operability (SC 2.1.1)', () => {
     expect(panel.focusedIndex).toBe(-1);
 
     const tabindexes = () =>
-      Array.from(container.querySelectorAll('.citation-card')).map(c => c.getAttribute('tabindex'));
+      Array.from(container.querySelectorAll('.citation-open')).map(c => c.getAttribute('tabindex'));
 
     expect(tabindexes()).toEqual(['0', '-1']);
 
@@ -216,7 +216,7 @@ describe('citation list — keyboard operability (SC 2.1.1)', () => {
     search.value = 'Zebra';
     search.dispatchEvent(new window.Event('input', { bubbles: true }));
 
-    const cards = Array.from(container.querySelectorAll('.citation-card'));
+    const cards = Array.from(container.querySelectorAll('.citation-open'));
     expect(cards).toHaveLength(1);
     expect(cards.map(c => c.getAttribute('tabindex'))).toEqual(['0']);
   });
@@ -239,7 +239,7 @@ describe('citation list — keyboard operability (SC 2.1.1)', () => {
     select.value = 'p1';
     select.dispatchEvent(new window.Event('change', { bubbles: true }));
 
-    const cards = Array.from(container.querySelectorAll('.citation-card'));
+    const cards = Array.from(container.querySelectorAll('.citation-open'));
     expect(cards).toHaveLength(1);
     expect(cards.map(c => c.getAttribute('tabindex'))).toEqual(['0']);
   });
@@ -251,7 +251,7 @@ describe('citation list — keyboard operability (SC 2.1.1)', () => {
     expect(panel.focusedIndex).toBe(1);
     panel.renderCitationList();
     expect(
-      Array.from(container.querySelectorAll('.citation-card')).map(c => c.getAttribute('tabindex'))
+      Array.from(container.querySelectorAll('.citation-open')).map(c => c.getAttribute('tabindex'))
     ).toEqual(['-1', '0']);
   });
 
@@ -259,7 +259,7 @@ describe('citation list — keyboard operability (SC 2.1.1)', () => {
     const spy = jest.spyOn(panel, 'openCitation').mockResolvedValue(undefined);
 
     // Tab lands here: no arrow navigation has run at all.
-    const card = container.querySelector('.citation-card[tabindex="0"]');
+    const card = container.querySelector('.citation-open[tabindex="0"]');
     card.focus();
     expect(document.activeElement).toBe(card);
 
@@ -285,7 +285,7 @@ describe('citation list — keyboard operability (SC 2.1.1)', () => {
 
   test('arrow keys still rove focus, and the roving tabindex is unchanged', () => {
     const listContainer = container.querySelector('.citation-list-container');
-    const cards = () => Array.from(container.querySelectorAll('.citation-card'));
+    const cards = () => Array.from(container.querySelectorAll('.citation-open'));
 
     press(listContainer, 'ArrowDown');
 
@@ -294,11 +294,11 @@ describe('citation list — keyboard operability (SC 2.1.1)', () => {
     expect(document.activeElement).toBe(cards()[0]);
   });
 
-  test('the card keeps the aria and role the list depends on', () => {
+  test('the card keeps the role the list depends on, and its open button is named by the title', () => {
     const card = container.querySelector('.citation-card');
 
     expect(card.getAttribute('role')).toBe('listitem');
-    expect(card.getAttribute('aria-label')).toBe('Attention Is All You Need');
-    expect(container.querySelector('.citation-list-container').getAttribute('role')).toBe('list');
+    expect(card.querySelector('.citation-open').textContent).toContain('Attention Is All You Need');
+    expect(container.querySelector('.citation-list').getAttribute('role')).toBe('list');
   });
 });

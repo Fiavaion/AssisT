@@ -367,7 +367,9 @@ function exportAsRIS(citations) {
       // End of record — trailing space required by RIS spec
       lines.push('ER  - ');
 
-      return lines.join('\n');
+      // RIS readers take one tag per physical line, so a line break inside any value (a note
+      // written in paragraphs, a pasted title) would split the field and corrupt the record.
+      return lines.map(line => line.replace(/\s*[\r\n]+\s*/g, ' ')).join('\n');
     })
     .join('\n\n');
 }
@@ -654,82 +656,6 @@ async function importCitations(file) {
   return outcome;
 }
 
-/**
- * Create full backup of all citation data
- * @returns {Promise<string>} Backup data as JSON string
- */
-async function createBackup() {
-  try {
-    const citations = await CitationStorage.getAll();
-
-    const backup = {
-      version: '1.0',
-      type: 'full-backup',
-      createdAt: new Date().toISOString(),
-      source: 'AssisT Extension',
-      data: {
-        citations,
-        count: citations.length,
-      },
-    };
-
-    const content = JSON.stringify(backup, null, 2);
-    const timestamp = new Date().toISOString().split('T')[0];
-    downloadFile(content, `assist-backup-${timestamp}.json`, 'application/json');
-
-    showSuccessToast(`Backup created: ${citations.length} citations`);
-    return content;
-  } catch (error) {
-    console.error('[CitationExport] Backup error:', error);
-    showErrorToast('Failed to create backup');
-    throw error;
-  }
-}
-
-/**
- * Restore from backup file.
- *
- * The MV3 popup context does not support `confirm()` — it always returns false,
- * silently cancelling restores. Instead, the CALLER opts in to replacement via
- * the `replace` option (default: false = non-destructive merge).
- *
- * @param {File} file - Backup file
- * @param {{ replace?: boolean }} [options={}]
- *   replace=false  → merge backup items into existing store (non-destructive)
- *   replace=true   → clear existing citations first, then restore
- * @returns {Promise<Object>} Restore result: { restored, backupDate } or { cancelled: true }
- */
-async function restoreFromBackup(file, { replace = false } = {}) {
-  try {
-    const content = await file.text();
-    const backup = JSON.parse(content);
-
-    if (backup.type !== 'full-backup' || !backup.data?.citations) {
-      throw new Error('Invalid backup file format');
-    }
-
-    if (replace) {
-      // Caller has already confirmed — clear existing store before restoring.
-      await CitationStorage.clear();
-    }
-
-    let restored = 0;
-    for (const citation of backup.data.citations) {
-      const citationCopy = { ...citation };
-      delete citationCopy.id; // Remove internal ID
-      await CitationStorage.add(citationCopy);
-      restored++;
-    }
-
-    showSuccessToast(`Restored ${restored} citations from backup`);
-    return { restored, backupDate: backup.createdAt };
-  } catch (error) {
-    console.error('[CitationExport] Restore error:', error);
-    showErrorToast(`Restore failed: ${error.message}`);
-    throw error;
-  }
-}
-
 export {
   exportAsJSON,
   exportAsCSV,
@@ -738,13 +664,9 @@ export {
   looksLikeCSL,
   exportCitations,
   importCitations,
-  createBackup,
-  restoreFromBackup,
 };
 
 export default {
   exportCitations,
   importCitations,
-  createBackup,
-  restoreFromBackup,
 };

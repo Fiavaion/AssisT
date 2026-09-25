@@ -64,3 +64,48 @@ describe('draft-buffer', () => {
     expect(await getDrafts()).toEqual([]);
   });
 });
+
+describe('draft-buffer — concurrent pushes and flushes in one realm', () => {
+  // Real storage answers on a later task, so a read-modify-write can interleave with another.
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  beforeEach(() => {
+    chrome.storage.session.get = jest.fn(async key => {
+      await tick();
+      return key in sessionStore ? { [key]: [...sessionStore[key]] } : {};
+    });
+    chrome.storage.session.set = jest.fn(async obj => {
+      await tick();
+      Object.assign(sessionStore, obj);
+    });
+  });
+
+  it('loses no draft when several captures land at once', async () => {
+    await Promise.all(['a', 'b', 'c', 'd'].map(q => pushDraft({ quotedText: q })));
+    expect((await getDrafts()).map(d => d.quotedText)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('loses no draft when captures land during a flush', async () => {
+    const results = await Promise.all([
+      pushDraft({ quotedText: 'a' }),
+      pushDraft({ quotedText: 'b' }),
+      flushDrafts(),
+      pushDraft({ quotedText: 'c' }),
+      flushDrafts(),
+      pushDraft({ quotedText: 'd' }),
+    ]);
+    const flushed = [...results[2], ...results[4]].map(d => d.quotedText);
+    const left = (await getDrafts()).map(d => d.quotedText);
+    expect(flushed).toEqual(['a', 'b', 'c']);
+    expect(left).toEqual(['d']);
+  });
+
+  it('keeps working after a storage write fails', async () => {
+    chrome.storage.session.set.mockImplementationOnce(async () => {
+      throw new Error('quota');
+    });
+    await expect(pushDraft({ quotedText: 'lost' })).rejects.toThrow('quota');
+    await pushDraft({ quotedText: 'kept' });
+    expect((await getDrafts()).map(d => d.quotedText)).toEqual(['kept']);
+  });
+});

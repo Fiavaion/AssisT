@@ -218,8 +218,8 @@ describe('findDuplicateGroups', () => {
 // ---------------------------------------------------------------------------
 
 describe('dedupeCitations', () => {
-  it('returns {kept:[],removed:[]} for empty input', () => {
-    expect(dedupeCitations([])).toEqual({ kept: [], removed: [] });
+  it('returns empty kept, removed, merges and conflicts for empty input', () => {
+    expect(dedupeCitations([])).toEqual({ kept: [], removed: [], merges: [], conflicts: [] });
   });
 
   it('keeps all when there are no duplicates', () => {
@@ -275,5 +275,105 @@ describe('dedupeCitations', () => {
     const { kept, removed } = dedupeCitations([base]);
     expect(kept).toHaveLength(1);
     expect(removed).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// dedupeCitations — the student's own work survives
+// ---------------------------------------------------------------------------
+
+describe('dedupeCitations — a copy carrying the student\'s work is never discarded', () => {
+  const url = 'https://example.com/same';
+
+  it('does not remove a later copy that holds a quote and locator the first lacks', () => {
+    const first = { ...base, url, id: 'first' };
+    const later = { ...base, url, id: 'later', quote: 'the exact words', locator: 'p. 24' };
+    const { kept, removed, merges } = dedupeCitations([first, later]);
+    expect(removed).toEqual([]);
+    expect(kept.map(k => k.id)).toEqual(['first', 'later']);
+    expect(merges).toHaveLength(1);
+    expect(merges[0].citation.id).toBe('first');
+    expect(merges[0].citation.quote).toBe('the exact words');
+    expect(merges[0].citation.locator).toBe('p. 24');
+    expect(merges[0].absorbed.map(c => c.id)).toEqual(['later']);
+  });
+
+  it('removes a later copy whose student data the first already holds', () => {
+    const first = { ...base, url, id: 'first', quote: 'q', notes: 'n', tags: ['a', 'b'] };
+    const later = { ...base, url, id: 'later', quote: ' q ', tags: ['b'] };
+    const { kept, removed, merges, conflicts } = dedupeCitations([first, later]);
+    expect(kept.map(k => k.id)).toEqual(['first']);
+    expect(removed.map(r => r.id)).toEqual(['later']);
+    expect(merges).toEqual([]);
+    expect(conflicts).toEqual([]);
+  });
+
+  it('joins two different notes rather than choosing one', () => {
+    const first = { ...base, url, id: 'first', notes: 'Useful for the intro.' };
+    const later = { ...base, url, id: 'later', notes: 'Counter-argument on p. 9.' };
+    const { merges, removed, conflicts } = dedupeCitations([first, later]);
+    expect(removed).toEqual([]);
+    expect(conflicts).toEqual([]);
+    expect(merges[0].citation.notes).toContain('Useful for the intro.');
+    expect(merges[0].citation.notes).toContain('Counter-argument on p. 9.');
+  });
+
+  it('leaves a note that itself contains a rule line as the student wrote it', () => {
+    const first = { ...base, url, id: 'first', notes: 'Part one\n---\nPart two' };
+    const later = { ...base, url, id: 'later', notes: 'Part two' };
+    const other = { ...base, url, id: 'other', notes: 'Something new' };
+    const { merges, removed } = dedupeCitations([first, later, other]);
+    expect(removed.map(r => r.id)).toEqual(['later']);
+    expect(merges[0].citation.notes).toBe('Part one\n---\nPart two\n\n---\n\nSomething new');
+  });
+
+  it('unions tags and takes a collection only one copy was filed in', () => {
+    const first = { ...base, url, id: 'first', tags: ['method'], projectId: null };
+    const later = { ...base, url, id: 'later', tags: ['method', 'ethics'], projectId: 'essay-1' };
+    const { merges } = dedupeCitations([first, later]);
+    expect(merges[0].citation.tags).toEqual(['method', 'ethics']);
+    expect(merges[0].citation.projectId).toBe('essay-1');
+  });
+
+  it('keeps the first copy\'s metadata in the merged record', () => {
+    const first = { ...base, url, id: 'first', title: 'First Title' };
+    const later = { ...base, url, id: 'later', title: 'Later Title', notes: 'mine' };
+    const { merges } = dedupeCitations([first, later]);
+    expect(merges[0].citation.title).toBe('First Title');
+    expect(merges[0].citation.notes).toBe('mine');
+  });
+
+  it('keeps a group apart when two copies hold different quotes', () => {
+    const first = { ...base, url, id: 'first', quote: 'one passage' };
+    const later = { ...base, url, id: 'later', quote: 'another passage' };
+    const { kept, removed, merges, conflicts } = dedupeCitations([first, later]);
+    expect(removed).toEqual([]);
+    expect(merges).toEqual([]);
+    expect(kept.map(k => k.id)).toEqual(['first', 'later']);
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0].fields).toEqual(['quote']);
+    expect(conflicts[0].members.map(m => m.id)).toEqual(['first', 'later']);
+  });
+
+  it('keeps a group apart when the copies are filed in different collections', () => {
+    const first = { ...base, url, id: 'first', projectId: 'essay-1' };
+    const later = { ...base, url, id: 'later', projectId: 'essay-2' };
+    const { removed, conflicts } = dedupeCitations([first, later]);
+    expect(removed).toEqual([]);
+    expect(conflicts[0].fields).toEqual(['projectId']);
+  });
+
+  it('holds kept + removed = input across a mixed library', () => {
+    const citations = [
+      { ...base, url: 'https://example.com/a', id: 'a1' },
+      { ...base, url: 'https://example.com/a', id: 'a2' },
+      { ...base, url: 'https://example.com/b', id: 'b1' },
+      { ...base, url: 'https://example.com/b', id: 'b2', notes: 'mine' },
+      { ...base, url: 'https://example.com/c', id: 'c1', quote: 'x' },
+      { ...base, url: 'https://example.com/c', id: 'c2', quote: 'y' },
+    ];
+    const { kept, removed } = dedupeCitations(citations);
+    expect(kept.length + removed.length).toBe(citations.length);
+    expect(removed.map(r => r.id)).toEqual(['a2']);
   });
 });

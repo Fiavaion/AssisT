@@ -13,8 +13,9 @@
  *     which carries the style's italics and goes through the shared renderReference in
  *     reference-html.js (<em>/<i> only, no attributes). Nothing else ever touches innerHTML.
  *   - Every reassurance state pairs colour with an icon + word — never colour alone (SC 1.4.1).
- *   - Interactive elements wired exclusively via attachInteractiveHandler (mousedown-first,
- *     prevents race conditions with document-level listeners — see LESSONS_UI_EVENT_HANDLING.md).
+ *   - Buttons wired via attachAccessibleHandler (mousedown plus Enter/Space; stopPropagation
+ *     prevents races with document-level listeners — see LESSONS_UI_EVENT_HANDLING.md). The
+ *     selection checkbox and the collection picker bind their native 'change' event instead.
  *   - destroy() runs all cleanup functions and removes el from the DOM.
  *   - update() patches in place — never rebuilds el or sets innerHTML on the whole card.
  */
