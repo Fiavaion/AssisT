@@ -6213,3 +6213,15 @@ body.dark-mode .settings-portability-status {
     border-width: 3px;
   }
 }
+
+/*
+ * Start-up paints the saved state (theme, open sections) in one step. Animated, the default
+ * Reading section was still growing when the popup became usable, so a quick first click on its
+ * switch landed on the section header and closed it. Removed by popup.js once start-up ends.
+ */
+.assist-starting *,
+.assist-starting *::before,
+.assist-starting *::after {
+  transition: none !important;
+  animation: none !important;
+}

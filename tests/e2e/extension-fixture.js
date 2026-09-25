@@ -51,13 +51,12 @@ export const test = base.extend({
   // how the maths and OCR toggle gates each failed about one run in three.
   popupPage: async ({ context, extensionId }, use) => {
     const popupPage = await context.newPage();
-    const ready = popupPage.waitForEvent('console', {
-      predicate: message => message.text().includes('INITIALIZATION COMPLETE'),
+    await popupPage.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
+    // The popup sets this once start-up has finished: settings painted, listeners attached, the
+    // permission banner settled and a student's clicks no longer held. Anything earlier is a race.
+    await popupPage.waitForFunction(() => document.documentElement.dataset.popupReady === 'true', null, {
       timeout: 20000,
     });
-    await popupPage.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
-    await popupPage.waitForLoadState('domcontentloaded');
-    await ready;
 
     await use(popupPage);
     await popupPage.close();

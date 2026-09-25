@@ -11129,6 +11129,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Released on failure too, so a Retry offered by the failure banner can be pressed.
     container?.removeEventListener('click', holdClickWhileStarting, true);
     container?.removeAttribute('aria-busy');
-    document.documentElement.dataset.popupReady = 'true';
+    // Transitions come back only after the saved state has been painted, so nothing animates into
+    // place under a student's pointer; ready is declared once they are back.
+    requestAnimationFrame(() => {
+      document.documentElement.classList.remove('assist-starting');
+      document.documentElement.dataset.popupReady = 'true';
+    });
   }
 });
