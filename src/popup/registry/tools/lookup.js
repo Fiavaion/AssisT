@@ -38,28 +38,10 @@ export const LOOKUP_TOOLS = [
     actionOnly: true,
     visibilityKey: null, // no `toggleSection('translation-section', …)` call exists in popup.js
     keywords:
-      'translate language foreign page multilingual esl deepl azure mymemory ' +
+      'translate language foreign page multilingual esl mymemory ' +
       'understand another language english is not my first language ' +
       'what does this mean in my own words',
     controls: [
-      {
-        type: 'select',
-        id: 'translation-provider',
-        label: 'Translation provider',
-        // A top-level chrome.storage.local key, not assist_settings — popup.js reads/writes
-        // `translationSettings.provider` directly (popup.js:1982-2016).
-        store: 'local',
-        path: 'translationSettings.provider',
-        // popup.js only sets `providerSelect.value` when a stored provider exists
-        // (popup.js:1986-1988); with nothing stored the <select> keeps its own first <option>,
-        // which is "mymemory" in the markup — there is no explicit default in the handler.
-        default: 'mymemory',
-        options: [
-          { value: 'mymemory', label: 'MyMemory (Free, No Key)' },
-          { value: 'deepl', label: 'DeepL (Requires Key)' },
-          { value: 'azure', label: 'Azure Translator (Requires Key)' },
-        ],
-      },
       {
         type: 'select',
         id: 'translation-target-language',
@@ -84,18 +66,8 @@ export const LOOKUP_TOOLS = [
           { value: 'hi', label: '🇮🇳 Hindi' },
         ],
       },
-      // The DeepL/Azure API key inputs (`deepl-api-key`, `azure-api-key`) and the Azure region
-      // field (`azure-region`) are plain text/password inputs, not switch/range/select/radio, so
-      // the schema has no control type for them. They save through `secure-key-storage.js`
-      // (`saveSecureAPIKey('deepl', …)` / `saveSecureAPIKey('azure-translator', …)`, popup.js:2024-
-      // 2053) rather than assist_settings, and the region is a plain string in the top-level
-      // `translationApiKeys` key (popup.js:2056-2066) — noted here, not declared.
     ],
-    actions: [
-      { id: 'btn-translate-page', label: 'Translate Page', visibilityKey: null },
-      { id: 'btn-test-deepl', label: 'Test DeepL Key', visibilityKey: null },
-      { id: 'btn-test-azure', label: 'Test Azure Key', visibilityKey: null },
-    ],
+    actions: [{ id: 'btn-translate-page', label: 'Translate Page', visibilityKey: null }],
   },
 
   {

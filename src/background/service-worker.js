@@ -131,7 +131,11 @@ function validateURL(url, options = {}) {
 
 // Cloud AI imports
 import { cloudGenerate, checkCloudAvailability } from '../ai/cloud-router.js';
-import { saveSecureAPIKey } from '../core/storage/secure-key-storage.js';
+import {
+  saveSecureAPIKey,
+  migrateLegacyKeys,
+  autoRotateIfNeeded,
+} from '../core/storage/secure-key-storage.js';
 import {
   CITATION_DB_OP,
   CITATION_OFFSCREEN_RESPONSE,
@@ -280,14 +284,9 @@ chrome.runtime.onInstalled.addListener(async details => {
   if (details.reason === 'update') {
     console.log('[AssisT] Extension updated from', details.previousVersion);
 
-    // SECURITY: Migrate legacy plain-text API keys and auto-rotate if needed
-    // Note: This is a best-effort operation - may not work in all service worker contexts
+    // SECURITY: encrypt legacy plain-text API keys, delete the keys of withdrawn providers, and
+    // auto-rotate if needed. Imported statically: Chrome refuses import() in a service worker.
     try {
-      const { migrateLegacyKeys, autoRotateIfNeeded } = await import(
-        '../core/storage/secure-key-storage.js'
-      );
-
-      // Migrate any legacy plain-text keys
       const stats = await migrateLegacyKeys();
       if (stats.migrated > 0) {
         console.log(`[AssisT] Migrated ${stats.migrated} credentials to encrypted storage`);
@@ -299,13 +298,7 @@ chrome.runtime.onInstalled.addListener(async details => {
         console.log(`[AssisT] Auto-rotated ${rotationResult.keysRotated} credentials`);
       }
     } catch (err) {
-      // This can fail in service worker context if the module uses browser-only APIs
-      // It's not critical - security features will work when accessed from popup/content scripts
-      if (err.message?.includes('window') || err.message?.includes('document')) {
-        console.log('[AssisT] Security module uses browser APIs - will initialize in page context');
-      } else {
-        console.warn('[AssisT] Security initialization skipped:', err.message);
-      }
+      console.warn('[AssisT] Security initialization skipped:', err.message);
     }
   }
 

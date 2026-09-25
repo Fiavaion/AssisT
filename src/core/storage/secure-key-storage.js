@@ -673,10 +673,7 @@ export function isValidKeyFormat(provider, key) {
       return key.length >= 39;
     case 'perplexity':
       return key.startsWith('pplx-') && key.length > 40;
-    case 'deepl':
-      return key.length > 30 && key.includes('-');
     case 'azure':
-    case 'azure-translator':
       return key.length >= 32;
     default:
       return key.length > 20;
@@ -807,12 +804,26 @@ async function testPerplexityAPI(apiKey) {
 }
 
 /**
- * Migrate from legacy plain-text or CryptoJS storage
+ * Storage left behind by the DeepL and Microsoft (Azure) Translator key fields, which were
+ * withdrawn because nothing in the extension could call either service (ADR 0006). A stored
+ * credential for a service the extension cannot use is deleted, never migrated.
+ */
+const WITHDRAWN_TRANSLATOR_KEYS = [
+  `${STORAGE_PREFIX}deepl`,
+  `${STORAGE_PREFIX}azure-translator`,
+  'translationApiKeys',
+  'deepl_api_key',
+  'apiKey_deepl_encrypted',
+];
+
+/**
+ * Migrate from legacy plain-text or CryptoJS storage, and delete the keys of withdrawn providers.
+ * Runs on every extension update; safe to run any number of times.
  * @returns {Promise<{migrated: number, errors: number}>}
  */
 export async function migrateLegacyKeys() {
   const stats = { migrated: 0, errors: 0 };
-  const providers = ['anthropic', 'openai', 'google', 'perplexity', 'deepl', 'azure'];
+  const providers = ['anthropic', 'openai', 'google', 'perplexity', 'azure'];
 
   try {
     const allData = await chrome.storage.local.get(null);
@@ -837,36 +848,20 @@ export async function migrateLegacyKeys() {
       }
     }
 
-    // Plaintext translator keys stored as one object by older popup builds. The Azure Translator
-    // key gets its own provider slug — 'azure' already belongs to the Azure Speech (STT) key.
-    const translationKeys = allData.translationApiKeys;
-    if (translationKeys && typeof translationKeys === 'object') {
-      const remaining = { ...translationKeys };
-      let changed = false;
+    const withdrawn = WITHDRAWN_TRANSLATOR_KEYS.filter(key => key in allData);
+    if (withdrawn.length > 0) {
+      await chrome.storage.local.remove(withdrawn);
+    }
 
-      for (const [provider, field] of [
-        ['deepl', 'deepl'],
-        ['azure-translator', 'azure'],
-      ]) {
-        const key = translationKeys[field];
-        if (key && typeof key === 'string') {
-          if (await saveSecureAPIKey(provider, key)) {
-            delete remaining[field];
-            changed = true;
-            stats.migrated++;
-          } else {
-            stats.errors++;
-          }
-        }
-      }
-
-      if (changed) {
-        if (Object.keys(remaining).length > 0) {
-          await chrome.storage.local.set({ translationApiKeys: remaining });
-        } else {
-          await chrome.storage.local.remove('translationApiKeys');
-        }
-      }
+    // The provider choice went with them; MyMemory is the only translation service.
+    const translationSettings = allData.translationSettings;
+    if (
+      translationSettings &&
+      typeof translationSettings === 'object' &&
+      'provider' in translationSettings
+    ) {
+      const { provider: _withdrawn, ...kept } = translationSettings;
+      await chrome.storage.local.set({ translationSettings: kept });
     }
   } catch {
     // Silent fail

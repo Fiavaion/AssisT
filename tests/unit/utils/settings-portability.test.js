@@ -70,6 +70,7 @@ function storageWithSecrets() {
     institutionKey: 'eyJhbGciOiJFZDI1NTE5In0.SEKRIT-institution-9999',
     translationApiKeys: { deepl: 'SEKRIT-plaintext-aaaa', azure: 'SEKRIT-plaintext-bbbb' },
     azureRegion: 'northeurope',
+    translationSettings: { provider: 'deepl', cacheEnabled: true },
     assist_machine_id: 'SEKRIT-machineid-cccc',
     assist_static_entropy: 'SEKRIT-entropy-dddd',
     assist_password_hash: 'SEKRIT-pwhash-eeee',
@@ -199,7 +200,7 @@ describe('settings-portability — buildExportPayload', () => {
     expect(payload.settings.aiMode).toBe('cloud');
     expect(payload.settings.assist_settings.tts.rate).toBe(1.2);
     expect(payload.settings.assist_settings.nested.label).toBe('keep me');
-    expect(payload.settings.azureRegion).toBe('northeurope');
+    expect(payload.settings.translationSettings).toEqual({ cacheEnabled: true });
   });
 });
 
@@ -418,5 +419,37 @@ describe('settings-portability — importSettingsFromFile', () => {
       text: () => Promise.reject(new Error('nope')),
     };
     expect((await importSettingsFromFile(broken)).code).toBe('unreadable-file');
+  });
+});
+
+describe('settings-portability — withdrawn translation providers (ADR 0006)', () => {
+  test('the allowlist no longer carries the Azure Translator region', () => {
+    expect(EXPORTED_KEYS).not.toContain('azureRegion');
+  });
+
+  test('an export carries no DeepL or Azure Translator setting', () => {
+    const json = JSON.stringify(buildExportPayload(storageWithSecrets()));
+
+    expect(json).not.toMatch(/deepl|azure|northeurope|translationApiKeys|provider/i);
+    expect(JSON.parse(json).settings.translationSettings).toEqual({ cacheEnabled: true });
+  });
+
+  test('an import from an older file ignores them', async () => {
+    chrome.storage.local.get.mockResolvedValue({});
+    const older = validFile({
+      aiMode: 'off',
+      azureRegion: 'westeurope',
+      translationApiKeys: { deepl: 'SEKRIT', azure: 'SEKRIT', azureRegion: 'westeurope' },
+      'secure_apikey_azure-translator': { encrypted: 'SEKRIT' },
+      secure_apikey_deepl: { encrypted: 'SEKRIT' },
+      translationSettings: { provider: 'azure', cacheEnabled: false },
+    });
+
+    const result = await importSettingsFromText(older);
+
+    expect(result.ok).toBe(true);
+    const written = chrome.storage.local.set.mock.calls[0][0];
+    expect(JSON.stringify(written)).not.toMatch(/deepl|azure|westeurope|SEKRIT|provider/i);
+    expect(written.translationSettings).toEqual({ cacheEnabled: false });
   });
 });

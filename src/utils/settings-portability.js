@@ -13,9 +13,9 @@
  * nothing else is ever read. A denylist would leak the next key somebody adds.
  *
  * Deliberately never exported, and none of them appear in `EXPORTED_KEYS`:
- *   - `secure_apikey_*`      every encrypted API key (cloud AI, Azure Speech, DeepL, Azure translator)
+ *   - `secure_apikey_*`      every encrypted API key (cloud AI, Azure Speech)
  *   - `institutionKey`       the signed institution branding token, pasted or from managed policy
- *   - `translationApiKeys`   the legacy plaintext translator keys
+ *   - `translationApiKeys`   plaintext keys for the withdrawn DeepL / Azure Translator providers
  *   - `assist_machine_id`, `assist_static_entropy`, `assist_password_hash`, `assist_password_salt`,
  *     `assist_temp_password*`, `assist_key_rotation_settings` — the material the encrypted keys are
  *     derived from, which is worth as much as the keys themselves
@@ -102,13 +102,11 @@ export const EXPORTED_KEYS = Object.freeze([
   'textStatsTargetWordCount',
   'textCustomSync',
 
-  // Translation — provider and language choices. The keys themselves are in secure storage and in
-  // `translationApiKeys`; neither is on this list. `azureRegion` is a region name, not a secret.
+  // Translation — language and cache choices. MyMemory is the only service, so there is no provider.
   'translationSettings',
   'translationRecentLanguages',
   'translation_lastSourceLang',
   'translation_lastTargetLang',
-  'azureRegion',
 
   // How citations and annotations behave — never what they hold.
   'citationStyle',
@@ -232,7 +230,7 @@ export function stripSecrets(value, depth = 0) {
  * Fields that a settings file may never carry, in or out, even though the key holding them is
  * allowlisted. Written as `<storage key>` → path inside it.
  *
- * `assist_settings.appearance.debug_mode` is the only one: it is the switch that lets `debugLog()`
+ * `assist_settings.appearance.debug_mode` is the first: it is the switch that lets `debugLog()`
  * print the student's own words — their dictation, the page being read, an AI answer about their
  * essay. Every other setting here is a preference, and carrying a preference to a new machine is
  * the point of the file. This is not a preference; it is consent to have content logged, and an
@@ -242,9 +240,13 @@ export function stripSecrets(value, depth = 0) {
  * So it stays local: the student turns it on in Settings → Preferences on the browser in front of
  * them, and off when they are done. A second switch was considered and rejected — `debugLog()`
  * deliberately has one switch, and two would only mean two things to get wrong.
+ *
+ * `translationSettings.provider` is the other: it chose between MyMemory, DeepL and Azure
+ * Translator, and the last two were withdrawn (ADR 0006). An older file must not write it back.
  */
 const LOCAL_ONLY_FIELDS = Object.freeze({
   assist_settings: [['appearance', 'debug_mode']],
+  translationSettings: [['provider']],
 });
 
 /**
