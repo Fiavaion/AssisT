@@ -50,6 +50,14 @@ describe('verifyCitation()', () => {
   });
 
   describe('unverifiable — CrossRef lookup failures', () => {
+    // The badge checks itself whenever the library draws a card. The student did not ask for
+    // that, so it must never open the consent panel (ADR 0006): unanswered means unverified.
+    it('never asks the student about CrossRef', async () => {
+      fetchDOIMetadata.mockResolvedValue(null);
+      await verifyCitation(BASE_CITATION);
+      expect(fetchDOIMetadata).toHaveBeenCalledWith(BASE_CITATION.doi, { ask: false });
+    });
+
     it('returns unverifiable when CrossRef returns null (404)', async () => {
       fetchDOIMetadata.mockResolvedValue(null);
       const r = await verifyCitation(BASE_CITATION);

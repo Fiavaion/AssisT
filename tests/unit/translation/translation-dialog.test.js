@@ -125,3 +125,55 @@ describe('translation dialog — keyboard and announcements', () => {
     );
   });
 });
+
+describe('translation dialog — after the student said "not now" to MyMemory', () => {
+  const DECLINED = {
+    translatedText: null,
+    consentDeclined: true,
+    error: 'Nothing was sent. You chose not to use MyMemory to translate text.',
+  };
+
+  async function openAndSettle() {
+    openModal('Dyslexia is a learning disability', null, 'es');
+    jest.advanceTimersByTime(200);
+    for (let i = 0; i < 6; i += 1) {
+      await Promise.resolve();
+    }
+  }
+
+  test('says nothing was sent, announced, with Allow in the dialog', async () => {
+    translate.mockResolvedValue(DECLINED);
+    await openAndSettle();
+
+    const notice = modal().querySelector('[data-assist-consent-notice]');
+    expect(notice).not.toBeNull();
+    expect(notice.getAttribute('role')).toBe('alert');
+    expect(notice.textContent).toMatch(/nothing was sent/i);
+    expect(notice.querySelector('button').textContent).toMatch(/Allow MyMemory/);
+    expect(focusables()).toContain(notice.querySelector('button'));
+    // Said once, not twice.
+    expect(document.getElementById('assist-translation-message').textContent).toBe('');
+    expect(document.getElementById('assist-translation-translated-text').textContent).not.toMatch(
+      /Dislexia/
+    );
+  });
+
+  test('a later translation that works takes the message away', async () => {
+    translate.mockResolvedValueOnce(DECLINED);
+    await openAndSettle();
+    expect(modal().querySelector('[data-assist-consent-notice]')).not.toBeNull();
+
+    translate.mockResolvedValue({ translatedText: 'Dislexia', engine: 'mymemory' });
+    document.getElementById('assist-translation-translate-btn').dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    );
+    for (let i = 0; i < 6; i += 1) {
+      await Promise.resolve();
+    }
+
+    expect(modal().querySelector('[data-assist-consent-notice]')).toBeNull();
+    expect(document.getElementById('assist-translation-translated-text').textContent).toBe(
+      'Dislexia'
+    );
+  });
+});

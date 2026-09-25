@@ -13,6 +13,11 @@ const SENTENCE =
 
 let lookup;
 
+/** The worker's reply to a THIRD_PARTY_REQUEST, as the dictionary now receives it. */
+function workerReplies(reply) {
+  chrome.runtime.sendMessage = jest.fn().mockResolvedValue(reply);
+}
+
 function modal() {
   return document.getElementById('assist-dictionary-modal');
 }
@@ -41,10 +46,7 @@ beforeEach(() => {
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   jest.spyOn(console, 'error').mockImplementation(() => {});
   global.fetch = jest.fn();
-  // jsdom has no AbortSignal.timeout; Chrome does, and the lookup passes one to fetch.
-  if (typeof AbortSignal.timeout !== 'function') {
-    AbortSignal.timeout = () => new AbortController().signal;
-  }
+  chrome.runtime.sendMessage = jest.fn();
   document.body.innerHTML = '<p id="para">Dyslexia is a learning disability</p>';
 });
 
@@ -59,6 +61,7 @@ describe('dictionary — a sentence is not a word', () => {
     jest.advanceTimersByTime(200);
 
     expect(global.fetch).not.toHaveBeenCalled();
+    expect(chrome.runtime.sendMessage).not.toHaveBeenCalled();
     expect(modal()).not.toBeNull();
     expect(modal().textContent).toMatch(/one word or a short phrase/i);
   });
@@ -79,34 +82,37 @@ describe('dictionary — a sentence is not a word', () => {
   });
 
   test('a short phrase of three words still gets looked up', async () => {
-    global.fetch.mockResolvedValue({
-      ok: true,
-      json: async () => [{ word: 'working memory', phonetics: [], meanings: [] }],
+    workerReplies({
+      success: true,
+      data: [{ word: 'working memory', phonetics: [], meanings: [] }],
     });
 
     await lookup('working memory span');
 
-    expect(global.fetch).toHaveBeenCalled();
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+      type: 'THIRD_PARTY_REQUEST',
+      destination: 'dictionary',
+      params: { word: 'working memory span' },
+    });
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 
   test('a lookup that times out gets one plain sentence, not a raw error', async () => {
-    const timeout = new Error('signal timed out');
-    timeout.name = 'TimeoutError';
-    global.fetch.mockRejectedValue(timeout);
+    workerReplies({ success: false, code: 'timeout', error: 'Request timed out — try again' });
 
     await lookup('dyslexia');
     jest.advanceTimersByTime(200);
 
     expect(modal().textContent).toMatch(/could not reach the dictionary/i);
-    expect(modal().textContent).not.toMatch(/signal timed out/);
+    expect(modal().textContent).not.toMatch(/timed out/);
     expect(modal().getAttribute('role')).toBe('dialog');
     expect(modal().contains(document.activeElement)).toBe(true);
   });
 
   test('the definition dialog is labelled and traps the keyboard', async () => {
-    global.fetch.mockResolvedValue({
-      ok: true,
-      json: async () => [
+    workerReplies({
+      success: true,
+      data: [
         {
           word: 'dyslexia',
           phonetics: [],

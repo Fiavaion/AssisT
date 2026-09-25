@@ -32,6 +32,7 @@ import { Z } from '../../utils/z-index.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { trapFocus } from '../../utils/focus-trap.js';
 import { returnFocusAfterDialog } from '../../utils/dialog-return-focus.js';
+import { createDeclinedNotice } from '../../utils/consent-panel.js';
 
 let translationUI_modal = null;
 let translationUI_releaseFocus = null;
@@ -629,6 +630,28 @@ function translationUI_setMessage(message) {
   if (region) {
     region.textContent = message;
   }
+  document.getElementById('assist-translation-consent')?.remove();
+}
+
+/**
+ * The student chose not to send text to MyMemory: say that nothing was sent, and offer Allow
+ * right here, which records the yes and runs the same translation again.
+ *
+ * @returns {void}
+ */
+function translationUI_showDeclined() {
+  translationUI_setMessage('');
+  const region = document.getElementById('assist-translation-message');
+  if (!region) {
+    return;
+  }
+  const notice = createDeclinedNotice('translation', {
+    onAllowed: () => translationUI_handleTranslate(),
+  });
+  notice.id = 'assist-translation-consent';
+  notice.setAttribute('role', 'alert');
+  notice.style.cssText = 'padding: 0 20px; color: #1a1a1a; font-size: 14px;';
+  region.after(notice);
 }
 
 /**
@@ -696,6 +719,10 @@ async function translationUI_handleTranslate() {
         `This text is already in ${translationUI_languageName(targetLang)}. ` +
           'Pick another language to translate it into.'
       );
+      translatedTextEl.textContent = 'Nothing to translate yet.';
+      translatedTextEl.style.color = '#999';
+    } else if (result.consentDeclined) {
+      translationUI_showDeclined();
       translatedTextEl.textContent = 'Nothing to translate yet.';
       translatedTextEl.style.color = '#999';
     } else if (result.error) {

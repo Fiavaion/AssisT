@@ -26,7 +26,8 @@ import {
   escapeText,
   copyRich,
 } from '../../features/citations/citation-clipboard.js';
-import { fetchDOIMetadata } from '../../features/citations/crossref-api.js';
+import { lookUpDOI } from '../../features/citations/crossref-api.js';
+import { createDeclinedNotice } from '../../utils/consent-panel.js';
 import { injectCitationStyles } from '../../features/citations/ui/citation-styles.js';
 import {
   EXPORT_FORMATS,
@@ -335,8 +336,12 @@ function buildHeader(store, branding) {
   doiBtn.textContent = 'Add';
   doiForm.appendChild(doiInput);
   doiForm.appendChild(doiBtn);
+  /** The "nothing was looked up" message after a "not now" to CrossRef, while it is showing. */
+  let doiDeclinedNotice = null;
   doiForm.addEventListener('submit', async e => {
     e.preventDefault();
+    doiDeclinedNotice?.remove();
+    doiDeclinedNotice = null;
     const doi = extractDoi(doiInput.value);
     if (!doi) {
       showErrorToast(
@@ -348,7 +353,17 @@ function buildHeader(store, branding) {
     doiBtn.disabled = true;
     doiBtn.textContent = 'Looking up…';
     try {
-      const metadata = await fetchDOIMetadata(doi);
+      const { status, metadata } = await lookUpDOI(doi);
+      if (status === 'declined') {
+        // The student said "not now" to CrossRef: nothing was looked up, and an empty wizard
+        // would read as "CrossRef had nothing". Say so, and offer Allow here.
+        doiDeclinedNotice = createDeclinedNotice('citations', {
+          onAllowed: () => doiForm.requestSubmit(),
+        });
+        doiDeclinedNotice.setAttribute('role', 'alert');
+        doiForm.after(doiDeclinedNotice);
+        return;
+      }
       const created = await showCitationWizard(
         { ...metadata, doi },
         {

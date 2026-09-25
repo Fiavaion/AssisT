@@ -1,55 +1,55 @@
 /**
- * CrossRef API Integration for DOI Metadata Enrichment
+ * CrossRef metadata for a DOI.
  *
- * CrossRef is a free API that provides metadata for academic publications via DOI lookup.
- * No API key required for basic usage (50 requests/second limit).
- *
- * API Documentation: https://api.crossref.org
- * Best Practice: Include mailto in User-Agent for higher rate limits
- *
- * Zero-Barrier Accessibility: Completely free, no signup required
+ * CrossRef is a free service that holds the publisher's own record for academic publications.
+ * The lookup is made by the service worker once the student has allowed CrossRef (ADR 0006); this
+ * module asks for it and turns the record into citation metadata.
  */
 
 import { normalizeType } from './citation-types.js';
+import { requestThirdParty } from '../../utils/third-party-client.js';
+import { cleanDOI, isValidDOI } from '../../utils/doi.js';
 
-const CROSSREF_API_BASE = 'https://api.crossref.org/works/';
-const USER_AGENT = 'AssisT-Extension/0.1.0 (mailto:noreply@example.com)';
+export { isValidDOI };
 
 /**
- * Fetch metadata from CrossRef API using DOI
- * @param {string} doi - Digital Object Identifier (e.g., "10.1000/xyz123")
- * @returns {Promise<Object|null>} - Enriched metadata or null if not found
+ * Look up a DOI and say what happened.
+ *
+ * @param {string} doi - a DOI, with or without a doi.org link prefix
+ * @param {Object} [options]
+ * @param {boolean} [options.ask=true] - false for a lookup the student did not start, which must
+ *   never open the consent panel
+ * @returns {Promise<{status: 'found'|'not-found'|'declined'|'invalid'|'failed', metadata: Object|null}>}
  */
-export async function fetchDOIMetadata(doi) {
-  if (!doi) {
-    return null;
+export async function lookUpDOI(doi, { ask = true } = {}) {
+  if (!isValidDOI(doi)) {
+    return { status: 'invalid', metadata: null };
   }
+  const clean = cleanDOI(doi);
+  const reply = await requestThirdParty('citations', { doi: clean }, { ask, detail: clean });
 
-  // Clean DOI (remove URL prefix if present)
-  const cleanDOI = doi.replace(/^(https?:\/\/)?(dx\.)?doi\.org\//, '');
-
-  try {
-    const response = await fetch(`${CROSSREF_API_BASE}${encodeURIComponent(cleanDOI)}`, {
-      headers: {
-        'User-Agent': USER_AGENT,
-      },
-      signal: AbortSignal.timeout(10000),
-    });
-
-    if (!response.ok) {
-      if (response.status === 404) {
-        console.warn(`[CrossRef] DOI not found: ${cleanDOI}`);
-        return null;
-      }
-      throw new Error(`CrossRef API error: ${response.status}`);
-    }
-
-    const data = await response.json();
-    return parseCrossRefResponse(data);
-  } catch (error) {
-    console.error('[CrossRef] API request failed:', error);
-    return null;
+  if (reply.success) {
+    return { status: 'found', metadata: parseCrossRefResponse({ message: reply.data.work }) };
   }
+  if (reply.code === 'consent-declined' || reply.code === 'consent-unasked') {
+    return { status: 'declined', metadata: null };
+  }
+  if (reply.code === 'not-found') {
+    return { status: 'not-found', metadata: null };
+  }
+  console.error('[CrossRef] Lookup failed:', reply.code, reply.error);
+  return { status: 'failed', metadata: null };
+}
+
+/**
+ * Metadata from CrossRef for a DOI, or null when there is none to be had (not found, not allowed,
+ * or the lookup failed).
+ * @param {string} doi - Digital Object Identifier (e.g., "10.1000/xyz123")
+ * @param {{ask?: boolean}} [options] - see lookUpDOI
+ * @returns {Promise<Object|null>}
+ */
+export async function fetchDOIMetadata(doi, options) {
+  return (await lookUpDOI(doi, options)).metadata;
 }
 
 /**
@@ -249,24 +249,8 @@ export async function enrichMetadataWithDOI(existingMetadata, doi) {
   return merged;
 }
 
-/**
- * Validate DOI format
- * @param {string} doi - DOI string
- * @returns {boolean} - True if valid DOI format
- */
-export function isValidDOI(doi) {
-  if (!doi) {
-    return false;
-  }
-
-  // DOI format: 10.{4+ digits}/{suffix}
-  const doiRegex = /^10\.\d{4,9}\/[-._;()/:A-Z0-9]+$/i;
-  const cleanDOI = doi.replace(/^(https?:\/\/)?(dx\.)?doi\.org\//, '');
-
-  return doiRegex.test(cleanDOI);
-}
-
 export default {
+  lookUpDOI,
   fetchDOIMetadata,
   enrichMetadataWithDOI,
   isValidDOI,

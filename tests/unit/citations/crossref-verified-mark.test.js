@@ -8,7 +8,14 @@
  * record must not be allowed to outlive a fresh lookup.
  */
 
-import { fetchDOIMetadata, enrichMetadataWithDOI } from '../../../src/features/citations/crossref-api.js';
+jest.mock('../../../src/utils/consent-panel.js', () => ({ askForConsent: jest.fn() }));
+
+import {
+  fetchDOIMetadata,
+  enrichMetadataWithDOI,
+  lookUpDOI,
+} from '../../../src/features/citations/crossref-api.js';
+import { askForConsent } from '../../../src/utils/consent-panel.js';
 
 const CROSSREF_WORK = {
   message: {
@@ -24,18 +31,16 @@ const CROSSREF_WORK = {
   },
 };
 
-// jsdom has no AbortSignal.timeout; the request carries one, so give it a real signal.
-beforeAll(() => {
-  if (typeof AbortSignal.timeout !== 'function') {
-    AbortSignal.timeout = () => new AbortController().signal;
-  }
+// The lookup is made by the service worker (ADR 0006); this realm receives its reply.
+beforeEach(() => {
+  global.fetch = jest.fn();
+  askForConsent.mockReset();
 });
 
 function mockCrossRefOk(work = CROSSREF_WORK) {
-  global.fetch = jest.fn().mockResolvedValue({
-    ok: true,
-    status: 200,
-    json: async () => work,
+  chrome.runtime.sendMessage = jest.fn().mockResolvedValue({
+    success: true,
+    data: { work: work.message },
   });
 }
 
@@ -69,7 +74,7 @@ describe('enrichMetadataWithDOI()', () => {
   });
 
   test('leaves the record untouched, and unmarked, when CrossRef has nothing', async () => {
-    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 404 });
+    chrome.runtime.sendMessage = jest.fn().mockResolvedValue({ success: false, code: 'not-found' });
     const original = { title: 'X', extra: { source: 'page' } };
     const enriched = await enrichMetadataWithDOI(original, '10.1000/nope');
     expect(enriched).toBe(original);

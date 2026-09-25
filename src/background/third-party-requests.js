@@ -1,0 +1,324 @@
+/**
+ * The one route off the device (ADR 0006).
+ *
+ * Every request to a third-party service is made here, in the service worker, and nowhere else;
+ * `tests/unit/architecture/third-party-hosts.test.js` fails if any other file in `src/` names one of
+ * these hosts. Content scripts and extension pages send THIRD_PARTY_REQUEST with a destination name
+ * and its parameters, through `utils/third-party-client.js`.
+ *
+ * This is deliberately not a fetch proxy. A caller never supplies a URL, a header or a method: it
+ * names a destination and hands over a word, a text and a language pair, a DOI, or a short title.
+ * The request builder for that destination checks the parameters, builds the exact URL itself, and
+ * picks out of the answer only the fields the caller shows. For every request, in this order:
+ *
+ *   1. unknown destination            -> refused, nothing read, nothing sent
+ *   2. parameters malformed           -> refused, consent not even read
+ *   3. consent not given (read fresh) -> refused with consent-unasked or consent-declined
+ *   4. fetch, then pick
+ *
+ * Replies use the worker's usual shape: { success: true, data } or
+ * { success: false, code, error }, where `error` for a network failure comes from sanitizeError.
+ *
+ * @module background/third-party-requests
+ */
+
+import { getConsent } from '../utils/consent.js';
+import { cleanDOI, isValidDOI } from '../utils/doi.js';
+import { sanitizeError } from '../utils/sanitize-error.js';
+
+export const THIRD_PARTY_REQUEST = 'THIRD_PARTY_REQUEST';
+
+/** A dictionary looks up a word or a short phrase; the content side already stops at three words. */
+const MAX_DICTIONARY_WORDS = 3;
+const MAX_DICTIONARY_CHARS = 64;
+
+/** MyMemory refuses more than 500 characters; the content side splits longer text first. */
+const MAX_TRANSLATION_CHARS = 500;
+
+/** ISO 639 code with an optional region or script, e.g. en, fil, zh-CN, sr-Latn. */
+const LANGUAGE_CODE = /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/;
+
+/** A reference title as the citation analyser extracts it, and how much of it is sent. */
+const MAX_TITLE_CHARS = 300;
+const SENT_TITLE_CHARS = 120;
+
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+
+/** A refusal: carries its own code, so the dispatcher can pass it straight back. */
+class Refusal extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+
+function refuse(code, message) {
+  throw new Refusal(code, message);
+}
+
+function nonEmptyString(value) {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function strings(list) {
+  return Array.isArray(list) ? list.filter(item => typeof item === 'string') : [];
+}
+
+/** An audio link is kept only when it is plain https: it ends up in a play button. */
+function httpsOrEmpty(value) {
+  return typeof value === 'string' && value.startsWith('https://') ? value : '';
+}
+
+async function getJson(url, timeoutMs) {
+  let response;
+  try {
+    response = await fetch(url, {
+      method: 'GET',
+      credentials: 'omit',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    const name = error && error.name;
+    const code = name === 'TimeoutError' || name === 'AbortError' ? 'timeout' : 'network';
+    throw new Refusal(code, sanitizeError(error));
+  }
+  if (response.status === 404) {
+    refuse('not-found', 'Nothing was found');
+  }
+  if (!response.ok) {
+    refuse('http-error', `The service answered ${response.status}`);
+  }
+  try {
+    return await response.json();
+  } catch {
+    return refuse('http-error', 'The service sent an answer that could not be read');
+  }
+}
+
+/**
+ * The fixed allowlist. Each builder validates its own parameters, builds its own URL and picks its
+ * own answer; nothing here takes a URL from a caller.
+ */
+const BUILDERS = Object.freeze({
+  dictionary: {
+    validate(params) {
+      const word = params.word;
+      if (!nonEmptyString(word) || CONTROL_CHARACTERS.test(word)) {
+        refuse('invalid-params', 'A word to look up is required');
+      }
+      const trimmed = word.trim();
+      if (
+        trimmed.length > MAX_DICTIONARY_CHARS ||
+        trimmed.split(/\s+/).length > MAX_DICTIONARY_WORDS
+      ) {
+        refuse('invalid-params', 'That is longer than the dictionary looks up');
+      }
+      return { word: trimmed.toLowerCase() };
+    },
+    async request({ word }) {
+      const entries = await getJson(
+        `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`,
+        8000
+      );
+      if (!Array.isArray(entries) || entries.length === 0) {
+        refuse('not-found', 'Nothing was found');
+      }
+      return entries.map(entry => ({
+        word: String(entry.word || ''),
+        phonetics: (Array.isArray(entry.phonetics) ? entry.phonetics : []).map(p => ({
+          text: typeof p.text === 'string' ? p.text : '',
+          audio: httpsOrEmpty(p.audio),
+        })),
+        meanings: (Array.isArray(entry.meanings) ? entry.meanings : []).map(m => ({
+          partOfSpeech: String(m.partOfSpeech || ''),
+          definitions: (Array.isArray(m.definitions) ? m.definitions : []).map(d => ({
+            definition: String(d.definition || ''),
+            ...(typeof d.example === 'string' ? { example: d.example } : {}),
+          })),
+          synonyms: strings(m.synonyms),
+          antonyms: strings(m.antonyms),
+        })),
+      }));
+    },
+  },
+
+  translation: {
+    validate(params) {
+      const { text, source, target } = params;
+      if (!nonEmptyString(text) || text.length > MAX_TRANSLATION_CHARS) {
+        refuse('invalid-params', 'Text of up to 500 characters is required');
+      }
+      if (
+        typeof source !== 'string' ||
+        typeof target !== 'string' ||
+        !LANGUAGE_CODE.test(source) ||
+        !LANGUAGE_CODE.test(target) ||
+        source === target
+      ) {
+        refuse('invalid-params', 'Two different language codes are required');
+      }
+      return { text, source, target };
+    },
+    async request({ text, source, target }) {
+      const query = new URLSearchParams({ q: text, langpair: `${source}|${target}` });
+      const data = await getJson(`https://api.mymemory.translated.net/get?${query}`, 15000);
+      if (data && data.quotaFinished === true) {
+        refuse('quota-exceeded', 'The daily translation limit has been reached');
+      }
+      if (!data || data.responseStatus !== 200) {
+        // The provider's wording can echo the student's text, so only its status is logged, and
+        // none of it goes into the reply.
+        const status = data ? Number(data.responseStatus) : null;
+        console.warn('[AssisT] Translation service refused, status', status);
+        refuse('provider-error', 'The translation service could not translate that text');
+      }
+      const translatedText = data.translatedText || data.responseData?.translatedText;
+      if (!nonEmptyString(translatedText)) {
+        refuse('provider-error', 'The translation service sent no translation');
+      }
+      return { translatedText };
+    },
+  },
+
+  citations: {
+    validate(params) {
+      if (!isValidDOI(params.doi)) {
+        refuse('invalid-params', 'A DOI is required');
+      }
+      return { doi: cleanDOI(params.doi) };
+    },
+    async request({ doi }) {
+      const data = await getJson(
+        `https://api.crossref.org/works/${encodeURIComponent(doi)}`,
+        10000
+      );
+      const m = data && data.message;
+      if (!m || typeof m !== 'object') {
+        refuse('not-found', 'Nothing was found');
+      }
+      // Crossref's own field names, only the ones a citation is built from.
+      const work = {
+        type: m.type,
+        title: strings(m.title),
+        author: (Array.isArray(m.author) ? m.author : []).map(a => {
+          const person = {};
+          for (const key of ['given', 'family', 'name']) {
+            if (typeof a[key] === 'string') {
+              person[key] = a[key];
+            }
+          }
+          return person;
+        }),
+        'container-title': strings(m['container-title']),
+        publisher: m.publisher,
+        DOI: m.DOI,
+        volume: m.volume,
+        issue: m.issue,
+        page: m.page,
+        published: m.published,
+        'published-online': m['published-online'],
+        ISSN: strings(m.ISSN),
+        ISBN: strings(m.ISBN),
+        URL: m.URL,
+      };
+      return { work };
+    },
+  },
+
+  citationVerification: {
+    validate(params) {
+      const title = params.title;
+      if (typeof title !== 'string' || title.length > MAX_TITLE_CHARS) {
+        refuse('invalid-params', 'A short title is required');
+      }
+      const query = title
+        .substring(0, SENT_TITLE_CHARS)
+        .replace(/[^\w\s]/g, ' ')
+        .trim();
+      if (!query) {
+        refuse('invalid-params', 'A short title is required');
+      }
+      return { query };
+    },
+    async request({ query }) {
+      const search = new URLSearchParams({
+        query,
+        fields: 'title,authors,year,venue,externalIds',
+        limit: '1',
+      });
+      const data = await getJson(
+        `https://api.semanticscholar.org/graph/v1/paper/search?${search}`,
+        10000
+      );
+      const p = data && Array.isArray(data.data) ? data.data[0] : null;
+      if (!p) {
+        refuse('not-found', 'Nothing was found');
+      }
+      return {
+        paper: {
+          paperId: String(p.paperId || ''),
+          title: String(p.title || ''),
+          authors: (Array.isArray(p.authors) ? p.authors : [])
+            .map(a => a && a.name)
+            .filter(name => typeof name === 'string'),
+          year: typeof p.year === 'number' ? p.year : null,
+          venue: String(p.venue || ''),
+          doi: p.externalIds?.DOI || null,
+        },
+      };
+    },
+  },
+});
+
+/**
+ * Make one request to a named destination, if the student has said yes to it.
+ *
+ * @param {string} destination - a key of BUILDERS
+ * @param {Object} params - that destination's parameters
+ * @returns {Promise<{success: true, data: Object} | {success: false, code: string, error: string, destination?: string}>}
+ */
+export async function performThirdPartyRequest(destination, params) {
+  const builder =
+    typeof destination === 'string' && Object.hasOwn(BUILDERS, destination)
+      ? BUILDERS[destination]
+      : null;
+  if (!builder) {
+    return { success: false, code: 'unknown-destination', error: 'Unknown destination' };
+  }
+
+  try {
+    const safe = builder.validate(params && typeof params === 'object' ? params : {});
+
+    const consent = await getConsent(destination);
+    if (consent !== 'granted') {
+      return {
+        success: false,
+        code: consent === 'declined' ? 'consent-declined' : 'consent-unasked',
+        destination,
+        error: 'The student has not allowed this service',
+      };
+    }
+
+    return { success: true, data: await builder.request(safe) };
+  } catch (error) {
+    if (error instanceof Refusal) {
+      return { success: false, code: error.code, error: error.message };
+    }
+    return { success: false, code: 'failed', error: sanitizeError(error) };
+  }
+}
+
+/**
+ * The worker's message handler for THIRD_PARTY_REQUEST.
+ *
+ * @param {Object} message
+ * @param {Function} sendResponse
+ * @returns {boolean} true when the message was this handler's (the reply is asynchronous)
+ */
+export function handleThirdPartyMessage(message, sendResponse) {
+  if (!message || message.type !== 'THIRD_PARTY_REQUEST') {
+    return false;
+  }
+  performThirdPartyRequest(message.destination, message.params).then(sendResponse);
+  return true;
+}

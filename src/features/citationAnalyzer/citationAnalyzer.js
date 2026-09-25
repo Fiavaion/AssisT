@@ -36,6 +36,8 @@ import { debugLog } from '../../utils/debug-log.js';
 import { trapFocus } from '../../utils/focus-trap.js';
 import { returnFocusAfterDialog, selectionContainer } from '../../utils/dialog-return-focus.js';
 import { Z } from '../../utils/z-index.js';
+import { requestThirdParty } from '../../utils/third-party-client.js';
+import { createDeclinedNotice } from '../../utils/consent-panel.js';
 
 let citation_panel = null;
 let citation_releaseFocus = null;
@@ -244,10 +246,77 @@ function citation_extractSearchTitle(text) {
   return stripped.substring(0, 120);
 }
 
+/** True when the worker refused because the student has not allowed the service. */
+function citation_isConsentRefusal(reply) {
+  return reply.code === 'consent-declined' || reply.code === 'consent-unasked';
+}
+
+/**
+ * Look a reference up on CrossRef by its DOI, then on Semantic Scholar by its title when CrossRef
+ * has nothing. Both requests are made by the service worker, behind the student's answer for each
+ * service (ADR 0006); only the DOI or a short title is sent, never the surrounding text.
+ *
+ * @param {string|null} doi
+ * @param {string|null} searchText
+ * @returns {Promise<{result: Object|null, declined: string|null}>} what was found, or the first
+ *   destination the student has not allowed when nothing was found
+ */
+async function citation_lookUpOnline(doi, searchText) {
+  let declined = null;
+
+  if (doi) {
+    const reply = await requestThirdParty('citations', { doi }, { detail: doi });
+    if (reply.success) {
+      const work = reply.data.work;
+      return {
+        declined: null,
+        result: {
+          source: 'crossref',
+          doi: work.DOI,
+          title: work.title[0] || '',
+          authors: work.author.map(a => `${a.given || ''} ${a.family || ''}`.trim()).join(', '),
+          year: work.published?.['date-parts']?.[0]?.[0] ?? null,
+          journal: work['container-title'][0] || '',
+        },
+      };
+    }
+    if (citation_isConsentRefusal(reply)) {
+      declined = 'citations';
+    }
+  }
+
+  if (searchText) {
+    const reply = await requestThirdParty(
+      'citationVerification',
+      { title: searchText },
+      { detail: searchText }
+    );
+    if (reply.success) {
+      const paper = reply.data.paper;
+      return {
+        declined: null,
+        result: {
+          source: 'semanticscholar',
+          doi: paper.doi,
+          title: paper.title,
+          authors: paper.authors.join(', '),
+          year: paper.year,
+          journal: paper.venue,
+        },
+      };
+    }
+    if (citation_isConsentRefusal(reply)) {
+      declined = declined || 'citationVerification';
+    }
+  }
+
+  return { result: null, declined };
+}
+
 /**
  * Verify the citation online via CrossRef (DOI) or Semantic Scholar (title search).
  * Fires after the panel is already rendered — appends a verification section.
- * Non-blocking; errors are swallowed silently.
+ * Non-blocking: a failed lookup reads as "not found", and a refused one says so.
  */
 async function citation_startVerification(text) {
   const contentArea = citation_panel?.querySelector('.assist-citation-content');
@@ -262,58 +331,54 @@ async function citation_startVerification(text) {
   slot.innerHTML =
     '<div class="assist-citation-section-title">' +
     '<span class="assist-citation-section-icon">🌐</span> Online Verification</div>' +
-    '<div class="assist-citation-verify-body" style="font-size:12px;color:#6b7280;padding:4px 0;">' +
+    '<div class="assist-citation-verify-body assist-citation-muted" style="font-size:12px;padding:4px 0;">' +
     'Checking CrossRef &amp; Semantic Scholar…</div>';
   contentArea.appendChild(slot);
 
   const doi = citation_extractDOI(text);
   const searchText = citation_extractSearchTitle(text);
-  let result;
-  try {
-    result = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('timeout')), 8000);
-      chrome.runtime.sendMessage(
-        { action: 'CITATION_VERIFY_ONLINE', doi, searchText },
-        response => {
-          clearTimeout(timer);
-          if (chrome.runtime.lastError) {
-            reject(new Error(chrome.runtime.lastError.message));
-          } else {
-            resolve(response || { found: false });
-          }
-        }
-      );
-    });
-  } catch {
-    result = { found: false };
-  }
+  const { result, declined } = await citation_lookUpOnline(doi, searchText);
 
   const body = slot.querySelector('.assist-citation-verify-body');
   if (!body) {
     return;
   }
 
-  if (result && result.found) {
+  if (!result && declined) {
+    // Nothing was looked up because the student said "not now"; "not found" would be untrue.
+    body.textContent = '';
+    body.appendChild(
+      createDeclinedNotice(declined, {
+        onAllowed: () => {
+          slot.remove();
+          citation_startVerification(text);
+        },
+      })
+    );
+    return;
+  }
+
+  if (result) {
     const sourceName = result.source === 'crossref' ? 'CrossRef' : 'Semantic Scholar';
     const yearStr = result.year ? ` (${result.year})` : '';
     const journalStr = result.journal ? ` — ${escapeHtml(result.journal)}` : '';
     const doiLink = result.doi
-      ? `<div style="margin-top:4px;font-size:11px;color:#6b7280;">` +
+      ? `<div class="assist-citation-muted" style="margin-top:4px;font-size:11px;">` +
         `DOI: <a href="https://doi.org/${escapeHtml(result.doi)}" target="_blank" ` +
-        `rel="noopener noreferrer" style="color:#4f46e5;">${escapeHtml(result.doi)}</a></div>`
+        `rel="noopener noreferrer" class="assist-citation-verify-link">${escapeHtml(result.doi)}</a></div>`
       : '';
     const authorsStr = result.authors
-      ? `<div style="font-size:11px;color:#6b7280;margin-top:2px;">${escapeHtml(result.authors)}</div>`
+      ? `<div class="assist-citation-muted" style="font-size:11px;margin-top:2px;">${escapeHtml(result.authors)}</div>`
       : '';
     body.innerHTML =
       `<div style="display:flex;align-items:flex-start;gap:6px;">` +
-      `<span style="color:#16a34a;font-size:14px;flex-shrink:0;">&#10003;</span>` +
-      `<div><div style="font-size:12px;font-weight:600;color:#15803d;">Found on ${escapeHtml(sourceName)}</div>` +
-      `<div style="font-size:11px;color:#374151;margin-top:2px;">${escapeHtml(result.title)}${yearStr}${journalStr}</div>` +
+      `<span class="assist-citation-verify-found" style="font-size:14px;flex-shrink:0;">&#10003;</span>` +
+      `<div><div class="assist-citation-verify-found" style="font-size:12px;font-weight:600;">Found on ${escapeHtml(sourceName)}</div>` +
+      `<div style="font-size:11px;margin-top:2px;">${escapeHtml(result.title)}${yearStr}${journalStr}</div>` +
       `${authorsStr}${doiLink}</div></div>`;
   } else {
     body.innerHTML =
-      `<div style="display:flex;align-items:center;gap:6px;color:#6b7280;font-size:12px;">` +
+      `<div class="assist-citation-muted" style="display:flex;align-items:center;gap:6px;font-size:12px;">` +
       `<span>—</span><span>Not found in CrossRef or Semantic Scholar</span></div>`;
   }
 }
@@ -677,6 +742,8 @@ function citation_injectStyles() {
       top: 100px;
       right: 20px;
       width: 420px;
+      /* A 320px screen must not need sideways scrolling to read the panel (SC 1.4.10). */
+      max-width: calc(100vw - 32px);
       max-height: 80vh;
       background: white;
       color: #333;
@@ -1062,6 +1129,24 @@ function citation_injectStyles() {
       font-size: 14px;
     }
 
+    /* Message colours live here, not inline, so the dark rules below can reach them. Each
+       reaches 4.5:1 on its theme's panel background (white / #1e1e1e). */
+    .assist-citation-message-title {
+      color: #333;
+    }
+
+    .assist-citation-muted {
+      color: #666;
+    }
+
+    .assist-citation-verify-found {
+      color: #15803d;
+    }
+
+    .assist-citation-verify-link {
+      color: #4f46e5;
+    }
+
     /* Dark mode support */
     @media (prefers-color-scheme: dark) {
       #assist-citation-panel {
@@ -1086,6 +1171,22 @@ function citation_injectStyles() {
 
       .assist-citation-section-title {
         color: #e0e0e0;
+      }
+
+      .assist-citation-message-title {
+        color: #e0e0e0;
+      }
+
+      .assist-citation-muted {
+        color: #b0b0b0;
+      }
+
+      .assist-citation-verify-found {
+        color: #4ade80;
+      }
+
+      .assist-citation-verify-link {
+        color: #a5b4fc;
       }
 
       .assist-citation-list li {
@@ -1600,8 +1701,8 @@ function citation_showApiKeyWarning() {
   contentArea.innerHTML = sanitizeHTML(`
     <div style="text-align: center; padding: 40px 20px;">
       <div style="font-size: 48px; margin-bottom: 16px;">🔑</div>
-      <h3 style="margin: 0 0 12px 0; color: #333;">API Key Required</h3>
-      <p style="color: #666; margin-bottom: 16px; line-height: 1.5;">
+      <h3 class="assist-citation-message-title" style="margin: 0 0 12px 0;">API Key Required</h3>
+      <p class="assist-citation-muted" style="margin-bottom: 16px; line-height: 1.5;">
         Cloud AI mode is enabled but no API key is configured.<br>
         Please add your Anthropic API key to use cloud features.
       </p>
@@ -1625,7 +1726,7 @@ function citation_showApiKeyWarning() {
           cursor: pointer;
         ">💻 Use Local AI Instead</button>
       </div>
-      <p style="color: #999; font-size: 12px; margin-top: 16px;">
+      <p class="assist-citation-muted" style="font-size: 12px; margin-top: 16px;">
         Go to: Extension Popup → Advanced Options → AI tab → Enter API Key
       </p>
     </div>
@@ -1659,7 +1760,7 @@ function citation_showEmptyState() {
   }
 
   contentArea.innerHTML = sanitizeHTML(`
-    <div style="text-align: center; padding: 40px 20px; color: #666;">
+    <div class="assist-citation-muted" style="text-align: center; padding: 40px 20px;">
       <div style="font-size: 48px; margin-bottom: 16px;">🔍</div>
       <p>Select text containing a citation or source to analyze its credibility.</p>
       <p style="font-size: 13px; margin-top: 12px;">Now using Local AI mode.</p>
@@ -1737,4 +1838,11 @@ if (typeof window !== 'undefined') {
   citation_init();
 }
 
-export { citation_start, citation_show, citation_hide, citation_runAnalysis, citation_settings };
+export {
+  citation_start,
+  citation_show,
+  citation_hide,
+  citation_runAnalysis,
+  citation_settings,
+  citation_startVerification,
+};

@@ -51,7 +51,8 @@ export async function verifyCitation(citation) {
 
   let crossrefData;
   try {
-    crossrefData = await fetchDOIMetadata(doi);
+    // Runs on its own when a card is drawn, so it never opens the consent panel (ADR 0006).
+    crossrefData = await fetchDOIMetadata(doi, { ask: false });
   } catch {
     return { status: 'unverifiable', details: { reason: 'network-error' } };
   }

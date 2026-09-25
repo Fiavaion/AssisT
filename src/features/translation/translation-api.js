@@ -21,18 +21,21 @@
  * @module features/translation
  */
 
-import { debugLog } from '../../utils/debug-log.js';
+import { requestThirdParty } from '../../utils/third-party-client.js';
 
+/**
+ * MyMemory is reached through the service worker, once the student has allowed it (ADR 0006);
+ * the worker builds the request, so no address lives here.
+ */
 const API_CONFIG = {
   mymemory: {
-    baseUrl: 'https://api.mymemory.translated.net',
-    endpoints: {
-      translate: '/get',
-    },
     requiresKey: false,
     dailyLimit: 10000, // 10,000 words/day per IP (free)
   },
 };
+
+/** What a student is told when they chose not to send text to MyMemory. */
+const DECLINED_MESSAGE = 'Nothing was sent. You chose not to use MyMemory to translate text.';
 
 let translation_settings = {
   cacheEnabled: true,
@@ -420,53 +423,26 @@ async function translation_translateWithMyMemory(text, targetLang, sourceLang = 
  * @throws {Error} If translation fails
  */
 async function translation_translateChunkWithMyMemory(text, targetLang, sourceLang) {
-  // MyMemory uses "source|target" format for langpair
-  const langpair = `${sourceLang}|${targetLang}`;
+  // The worker keeps the provider's own wording ("PLEASE SELECT TWO DISTINCT LANGUAGES" was once
+  // shown to a student verbatim) in its console and answers with a code; the student gets a
+  // sentence written for them.
+  const reply = await requestThirdParty(
+    'translation',
+    { text, source: sourceLang, target: targetLang },
+    { detail: text }
+  );
 
-  // Build URL with query parameters
-  const url = `${API_CONFIG.mymemory.baseUrl}${API_CONFIG.mymemory.endpoints.translate}?q=${encodeURIComponent(text)}&langpair=${langpair}`;
-
-  const response = await fetch(url, {
-    method: 'GET',
-    signal: AbortSignal.timeout(15000),
-  });
-
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+  if (!reply.success) {
+    const error = new Error(reply.error || reply.code);
+    error.code = reply.code;
+    throw error;
   }
 
-  const data = await response.json();
-
-  // Debug: Log the full response
-  debugLog('[Translation] MyMemory API response:', JSON.stringify(data, null, 2));
-
-  // Check for quota exceeded
-  if (data.quotaFinished === true) {
-    throw new Error('QUOTA_EXCEEDED');
-  }
-
-  // Check response status.
-  //
-  // `responseDetails` is the provider's own wording — "PLEASE SELECT TWO DISTINCT LANGUAGES"
-  // was shown to a student verbatim. It belongs in the console; the student gets a sentence
-  // written for them, so the detail travels as a classified failure, not as display text.
-  if (data.responseStatus !== 200) {
-    throw new Error(data.responseDetails || 'Unknown provider error');
-  }
-
-  // MyMemory returns 'translatedText' field
-  const translatedText = data.translatedText || data.responseData?.translatedText;
-
-  if (!translatedText) {
-    console.error('[Translation] No translatedText in response.');
-    debugLog('[Translation] Full response:', data);
-    throw new Error('No translated text in response');
-  }
-
+  const translatedText = reply.data.translatedText;
   console.log(`[Translation] MyMemory success: ${translatedText.length} characters`);
 
   return {
-    translatedText: translatedText,
+    translatedText,
     engine: 'mymemory',
     fromCache: false,
   };
@@ -580,17 +556,24 @@ async function translation_translate(text, targetLang, sourceLang = 'en') {
 
     return result;
   } catch (error) {
-    console.error(`[Translation] MyMemory translation failed:`, error.message);
+    if (error.code === 'consent-declined' || error.code === 'consent-unasked') {
+      return {
+        translatedText: null,
+        engine: 'mymemory',
+        fromCache: false,
+        consentDeclined: true,
+        error: DECLINED_MESSAGE,
+      };
+    }
+
+    console.error(`[Translation] MyMemory translation failed:`, error.code, error.message);
 
     // Return user-friendly error message
     let errorMessage;
 
-    if (error.message === 'QUOTA_EXCEEDED') {
+    if (error.code === 'quota-exceeded') {
       errorMessage = 'Daily translation limit reached (10,000 words). Please try again tomorrow.';
-    } else if (
-      error.message.includes('NetworkError') ||
-      error.message.includes('Failed to fetch')
-    ) {
+    } else if (error.code === 'network') {
       errorMessage = 'Translation failed. Check your internet connection and try again.';
     } else {
       // One sentence, whatever went wrong. The detail is already in the console above; putting

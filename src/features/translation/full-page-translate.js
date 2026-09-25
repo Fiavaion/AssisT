@@ -300,7 +300,8 @@ function fullPageTranslate_getTextNodes() {
  * @param {Array<Node>} textNodes - Text nodes to translate
  * @param {string} targetLang - Target language code
  * @param {string} sourceLang - Source language code (default: 'auto')
- * @returns {Promise<void>}
+ * @returns {Promise<string|null>} the explanation when the student has not allowed MyMemory and
+ *   nothing was sent, otherwise null
  */
 async function fullPageTranslate_translateNodes(textNodes, targetLang, sourceLang = 'auto') {
   console.log(`[FullPageTranslate] Translating ${textNodes.length} nodes to ${targetLang}`);
@@ -312,6 +313,7 @@ async function fullPageTranslate_translateNodes(textNodes, targetLang, sourceLan
   }
 
   let processedNodes = 0;
+  let declined = null;
 
   // Process each node sequentially to avoid rate limiting (was causing HTTP 429 errors)
   for (let i = 0; i < textNodes.length; i++) {
@@ -336,6 +338,12 @@ async function fullPageTranslate_translateNodes(textNodes, targetLang, sourceLan
 
       // Translate
       const result = await translationAPI.translate(originalText, targetLang, sourceLang);
+
+      // The student said "not now" to MyMemory: one refusal answers for the whole page.
+      if (result.consentDeclined) {
+        declined = result.error;
+        break;
+      }
 
       if (result.error) {
         console.warn(`[FullPageTranslate] Translation error: ${result.error}`);
@@ -367,6 +375,7 @@ async function fullPageTranslate_translateNodes(textNodes, targetLang, sourceLan
   }
 
   console.log('[FullPageTranslate] Translation complete');
+  return declined;
 }
 
 /**
@@ -404,7 +413,14 @@ async function fullPageTranslate_translate(targetLang = 'en', sourceLang = 'auto
     }
 
     // Translate all nodes
-    await fullPageTranslate_translateNodes(textNodes, targetLang, sourceLang);
+    const declined = await fullPageTranslate_translateNodes(textNodes, targetLang, sourceLang);
+    if (declined) {
+      fullPageTranslate_hideProgressModal();
+      if (window.showToast) {
+        window.showToast(declined);
+      }
+      return;
+    }
 
     // Mark as translated
     fullPageTranslate_isTranslated = true;

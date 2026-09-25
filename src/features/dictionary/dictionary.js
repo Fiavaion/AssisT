@@ -4,7 +4,8 @@
  * Provides word definitions, pronunciations, and usage examples using the Free Dictionary API
  *
  * Features:
- * - Free Dictionary API integration (https://dictionaryapi.dev/)
+ * - Free Dictionary API, reached through the service worker once the student has allowed it
+ *   (ADR 0006); this content script never fetches it directly
  * - Modal popup UI with clean design
  * - Definitions grouped by part of speech
  * - IPA pronunciation display
@@ -29,6 +30,8 @@ import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/e
 import { trapFocus } from '../../utils/focus-trap.js';
 import { returnFocusAfterDialog } from '../../utils/dialog-return-focus.js';
 import { debugLog } from '../../utils/debug-log.js';
+import { requestThirdParty } from '../../utils/third-party-client.js';
+import { createDeclinedNotice } from '../../utils/consent-panel.js';
 
 let dictionary_modal = null;
 const dictionary_cache = new Map(); // LRU cache for lookups
@@ -55,9 +58,10 @@ const dictionary_settings = {
 };
 
 /**
- * Fetches word definition from Free Dictionary API
+ * Fetches a word's definition from the Free Dictionary API, through the service worker.
  *
- * API Docs: https://dictionaryapi.dev/
+ * The first lookup asks the student whether the word may be sent; a "not now" comes back as a
+ * 'declined' failure, and nothing is sent.
  *
  * @param {string} word - Word to look up
  * @returns {Promise<Object>} Dictionary data
@@ -73,31 +77,27 @@ async function dictionary_fetchDefinition(word) {
 
   debugLog(`[Dictionary] Fetching definition for: ${normalizedWord}`);
 
-  try {
-    const response = await fetch(
-      `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(normalizedWord)}`,
-      { signal: AbortSignal.timeout(8000) }
-    );
+  const reply = await requestThirdParty(
+    'dictionary',
+    { word: normalizedWord },
+    { detail: normalizedWord, returnFocus: dictionary_returnFocus }
+  );
 
-    if (!response.ok) {
-      if (response.status === 404) {
-        throw dictionary_failure('not-found', `No definition found for "${word}"`);
-      }
-      throw dictionary_failure('unreachable', `Dictionary API returned ${response.status}`);
-    }
-
-    const data = await response.json();
-
-    // Cache the result
-    dictionary_addToCache(normalizedWord, data);
-
-    return data;
-  } catch (error) {
-    console.error('[Dictionary] API error:', error);
-    // A timeout or a dropped connection is NOT a missing word. Anything that is not an explicit
-    // 404 is a reachability problem and has to be reported as one.
-    throw error.kind ? error : dictionary_failure('unreachable', error.message);
+  if (reply.success) {
+    dictionary_addToCache(normalizedWord, reply.data);
+    return reply.data;
   }
+
+  if (reply.code === 'consent-declined' || reply.code === 'consent-unasked') {
+    throw dictionary_failure('declined', 'The student has not allowed the dictionary service');
+  }
+  if (reply.code === 'not-found') {
+    throw dictionary_failure('not-found', `No definition found for "${word}"`);
+  }
+  // A timeout or a dropped connection is NOT a missing word. Anything that is not an explicit
+  // "not found" is a reachability problem and has to be reported as one.
+  console.error('[Dictionary] Lookup failed:', reply.code, reply.error);
+  throw dictionary_failure('unreachable', reply.error || reply.code);
 }
 
 /**
@@ -107,7 +107,7 @@ async function dictionary_fetchDefinition(word) {
  * really the service was unreachable, invites them to doubt spelling that was correct — precisely
  * the wrong failure mode for the people this extension is for.
  *
- * @param {'not-found'|'unreachable'} kind
+ * @param {'not-found'|'unreachable'|'declined'} kind
  * @param {string} message - developer-facing detail, for the console
  * @returns {Error}
  */
@@ -468,8 +468,63 @@ async function dictionary_lookup(word, options = {}) {
     if (lookupId !== dictionary_lookupId) {
       return;
     }
+    if (error.kind === 'declined') {
+      dictionary_showDeclined(word);
+      return;
+    }
     dictionary_showError(word, error);
   }
+}
+
+/**
+ * Says that nothing was looked up because the student chose not to use the dictionary service,
+ * and offers to allow it right here. Allowing runs the same lookup again.
+ *
+ * @param {string} word - The word the student asked about.
+ */
+function dictionary_showDeclined(word) {
+  const modal = dictionary_createShell();
+
+  const content = document.createElement('div');
+  content.style.cssText = `
+    background: white;
+    border-radius: 12px;
+    padding: 32px;
+    max-width: 420px;
+    color: #1a1a1a;
+  `;
+
+  const heading = document.createElement('h2');
+  heading.id = 'assist-dictionary-title';
+  heading.style.cssText = 'margin: 0 0 12px 0; font-size: 20px; color: #1a1a1a;';
+  heading.textContent = 'Not looked up';
+
+  const notice = createDeclinedNotice('dictionary', {
+    onAllowed: () => dictionary_lookup(word),
+  });
+
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'assist-dictionary-close';
+  close.textContent = 'Close';
+  close.style.cssText = `
+    margin-top: 12px;
+    background: transparent;
+    border: 1px solid #767676;
+    border-radius: 6px;
+    padding: 10px 24px;
+    min-height: 44px;
+    color: #1a1a1a;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+  `;
+  attachAccessibleHandler(close, 'Dictionary Declined Close', () => dictionary_hide());
+
+  content.append(heading, notice, close);
+  modal.appendChild(content);
+
+  dictionary_present(modal, '[data-assist-consent-notice] button');
 }
 
 /**
