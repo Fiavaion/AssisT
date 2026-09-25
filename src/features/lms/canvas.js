@@ -551,14 +551,16 @@ function applySettings(settings, isInit = false) {
   if (newEnabled && !wasEnabled) {
     canvas_enabled = true;
     canvas_initialize();
-    if (!isInit) {
+    // Announced only on this platform: the setting is shared, so a change made anywhere reaches
+    // every tab, and a message about another LMS is noise to a student who is not on it.
+    if (!isInit && isCanvasPage()) {
       showToast('🎓 Canvas Integration enabled');
     }
   } else if (!newEnabled && wasEnabled) {
     canvas_enabled = false;
     canvas_removeFAB();
     quizHelper_cleanup();
-    if (!isInit) {
+    if (!isInit && isCanvasPage()) {
       showToast('Canvas Integration disabled');
     }
   }
@@ -574,7 +576,7 @@ function applySettings(settings, isInit = false) {
     } else if (!newQHEnabled && wasQHEnabled) {
       quizHelper_enabled = false;
       quizHelper_cleanup();
-      if (!isInit) {
+      if (!isInit && isCanvasPage()) {
         showToast('Quiz Helper disabled');
       }
     } else if (newQHEnabled && wasQHEnabled && !isInit) {

@@ -343,13 +343,15 @@ function applySettings(settings, isInit = false) {
   if (newEnabled && !wasEnabled) {
     googleClassroom_enabled = true;
     googleClassroom_initialize();
-    if (!isInit) {
+    // Announced only on this platform: the setting is shared, so a change made anywhere reaches
+    // every tab, and a message about another LMS is noise to a student who is not on it.
+    if (!isInit && isGoogleClassroomPage()) {
       showToast('🎒 Google Classroom Integration enabled');
     }
   } else if (!newEnabled && wasEnabled) {
     googleClassroom_enabled = false;
     googleClassroom_removeFAB();
-    if (!isInit) {
+    if (!isInit && isGoogleClassroomPage()) {
       showToast('Google Classroom Integration disabled');
     }
   }
