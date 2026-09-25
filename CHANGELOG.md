@@ -73,6 +73,11 @@ For download links and full release notes see the
 
 ### Fixed
 
+- A setting you change in the popup no longer overwrites one you changed on the page a moment
+  earlier. The popup used to save every setting at once, including the ones it had read before your
+  other change happened; it now saves only what you actually changed.
+- Changing an appearance setting no longer fails on a settings file saved by an older version that
+  never held that setting.
 - Choosing a different mind map layout redraws the canvas straight away instead of waiting for
   the next edit.
 - A mind map file whose first line begins "PK" — a revision outline about PKU, say — opens as the
@@ -136,6 +141,21 @@ For download links and full release notes see the
   switch; those stay on the device you set them on.
 - The console no longer records what you dictate, what an AI feature answers about your own work,
   or what is being read aloud.
+- The reading guide's Escape key dismisses it again. The fix is general: any AssisT dialog that is
+  only hidden by its container, not removed from the page, was being read as still open — the same
+  bug was keeping the magnifier from closing too.
+- Reading mode no longer scrolls sideways on any page. Its width and its padding were being added
+  together instead of the padding coming out of the width; wide images, tables, formulas and long
+  unbroken text are now kept inside it as well.
+- The mind map's own keyboard shortcuts can now be remapped and checked for conflicts, the same as
+  every other AssisT shortcut, and a change takes effect straight away without reloading the map.
+  Reading a node's name aloud no longer starts while you are still typing it.
+- The floating AssisT pill no longer covers a page's own text on sites with a full-height sidebar,
+  and you can now put AssisT away on one site and have it come back on the next.
+- The popup's shortcut list is grouped under headings instead of one long list.
+- The field for pasting an institution branding key is gone from the popup for now. Branding set up
+  through your institution keeps working, and branding already applied keeps working too, with a
+  way to turn it back to the standard appearance.
 
 ### Changed
 
