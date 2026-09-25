@@ -761,6 +761,10 @@ function handleKeyboard(e) {
   if (state.currentScreen !== 'questions') {
     return;
   }
+  // Enter on the Help link opens Help; it must not also move the quiz on.
+  if (e.target instanceof Element && e.target.closest('.page-help-bar')) {
+    return;
+  }
 
   const question = state.activeQuestions[state.currentQuestion];
   const currentAnswer = state.responses.primary[question?.id];
@@ -787,6 +791,11 @@ function handleKeyboard(e) {
       break;
 
     case 'Enter':
+      // A button or link answers Enter itself, with a click. Treating that Enter as "Next" as well
+      // sent Enter on Back forward and then back again, so the student went nowhere.
+      if (e.target instanceof Element && e.target.closest('button, a[href]')) {
+        break;
+      }
       if (!elements.btnNext?.disabled) {
         goNext();
       }
