@@ -311,6 +311,8 @@ function tidy(s) {
  * Chicago 17 author–date in-text citation.
  * Format: (Family Year) — no comma. With a locator: (Family Year, 24) — page numbers
  * follow a comma with NO "p." (CMOS 17 §15.23); non-numeric locators pass through verbatim.
+ * Up to three authors are all named, "(Smith, Doe, and Lee 2023)"; four or more take the first
+ * author plus "et al." (CMOS 17 §15.29).
  * @param {Object} citation - normalised citation
  * @param {{locator?: string}} [options] - locator = page/paragraph/timestamp of the quote
  * @returns {string}
@@ -330,6 +332,9 @@ export function formatInText(citation, options = {}) {
   }
   if (authors.length === 2) {
     return `(${fam(0)} and ${fam(1)} ${year}${suffix})`;
+  }
+  if (authors.length === 3) {
+    return `(${fam(0)}, ${fam(1)}, and ${fam(2)} ${year}${suffix})`;
   }
   return `(${fam(0)} et al. ${year}${suffix})`;
 }

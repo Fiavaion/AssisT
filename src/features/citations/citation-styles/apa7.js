@@ -21,6 +21,7 @@ import {
   safe,
   isHttpUrl,
   formatLocator,
+  doiUrl,
 } from './shared.js';
 
 /**
@@ -67,22 +68,6 @@ function formatAuthors(authors) {
 function monthDay(dateString) {
   const p = dateParts(dateString);
   return p ? `${p.monthLong} ${p.day}` : '';
-}
-
-/**
- * DOI clause: "https://doi.org/10.x/y" — normalises bare DOIs and full URLs.
- * @param {string} doi
- * @returns {string}
- */
-function doiUrl(doi) {
-  const d = safe(doi).trim();
-  if (!d) {
-    return '';
-  }
-  if (/^https?:\/\//i.test(d)) {
-    return d;
-  }
-  return `https://doi.org/${d}`;
 }
 
 /**
@@ -235,10 +220,8 @@ function thesis(c, html) {
     descriptor = safe(ex.thesisType) || 'Thesis';
   }
   const institution = safe(ex.institution) || safe(c.publisher);
-  let link = '';
-  if (c.doi) {
-    link = doiUrl(c.doi);
-  } else if (isHttpUrl(c.url)) {
+  let link = doiUrl(c.doi);
+  if (!link && isHttpUrl(c.url)) {
     link = safe(c.url);
   }
   const head = `${formatAuthors(c.authors)} (${getYear(c)}). ${italic(c.title, html)}`;
@@ -276,8 +259,9 @@ function journal(c, html) {
     ref += `, ${pages}`;
   }
   ref += '.';
-  if (c.doi) {
-    ref += ` ${doiUrl(c.doi)}`;
+  const doi = doiUrl(c.doi);
+  if (doi) {
+    ref += ` ${doi}`;
   }
   return ref;
 }

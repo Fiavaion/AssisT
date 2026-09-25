@@ -44,3 +44,28 @@ describe('createCitationVoiceTrigger()', () => {
     expect(onDraft).not.toHaveBeenCalled();
   });
 });
+
+describe('createCitationVoiceTrigger() as production builds it (no getContext)', () => {
+  afterEach(() => {
+    window.getSelection().removeAllRanges();
+    document.body.innerHTML = '';
+  });
+
+  test('the draft carries the passage the student selected', async () => {
+    document.body.innerHTML = '<p id="p">Spacing improves recall.</p>';
+    const range = document.createRange();
+    range.selectNodeContents(document.getElementById('p'));
+    window.getSelection().addRange(range);
+
+    const onDraft = jest.fn();
+    const { onCitationTrigger } = createCitationVoiceTrigger({ onDraft });
+    expect(onCitationTrigger('cite this')).toBe(true);
+
+    await new Promise(r => setTimeout(r, 0));
+    expect(onDraft).toHaveBeenCalledTimes(1);
+    expect(onDraft.mock.calls[0][0]).toMatchObject({
+      paragraph: 'Spacing improves recall.',
+      passageMissing: false,
+    });
+  });
+});

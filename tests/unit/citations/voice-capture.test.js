@@ -66,3 +66,123 @@ describe('voice-capture', () => {
     expect(b).toBeNull();
   });
 });
+
+describe('voice-capture default reading context (no getContext supplied)', () => {
+  const selectText = (node, start, end) => {
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, end);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  };
+  const placeCaret = (node, offset) => selectText(node, offset, offset);
+
+  beforeEach(() => {
+    window.getSelection().removeAllRanges();
+    if (document.activeElement && document.activeElement !== document.body) {
+      document.activeElement.blur();
+    }
+    document.title = 'Week 3 reading';
+    document.body.innerHTML = '';
+  });
+
+  it('captures the text the student has selected on the page', async () => {
+    document.body.innerHTML =
+      '<article><p id="p1">Working memory   holds about four chunks.</p><p>Other text.</p></article>';
+    const text = document.getElementById('p1').firstChild;
+    selectText(text, 0, 'Working memory   holds'.length);
+
+    const draft = await createVoiceCapture().handleResult('cite this');
+    expect(draft).toMatchObject({
+      source: 'voice',
+      url: window.location.href,
+      title: 'Week 3 reading',
+      paragraph: 'Working memory holds',
+      quotedText: 'Working memory holds',
+      passageMissing: false,
+    });
+  });
+
+  it('captures the paragraph holding the caret when nothing is selected', async () => {
+    document.body.innerHTML =
+      '<section><p>First paragraph.</p><p id="p2">Second <em>paragraph</em> here.</p></section>';
+    placeCaret(document.querySelector('#p2 em').firstChild, 3);
+
+    const draft = await createVoiceCapture().handleResult('cite this');
+    expect(draft.paragraph).toBe('Second paragraph here.');
+    expect(draft.passageMissing).toBe(false);
+  });
+
+  it('captures the paragraph around focused page content when there is no caret', async () => {
+    document.body.innerHTML =
+      '<p>Unrelated.</p><p id="p3">See the <a href="#ref" id="link">original study</a> for details.</p>';
+    document.getElementById('link').focus();
+
+    const draft = await createVoiceCapture().handleResult('cite this');
+    expect(draft.paragraph).toBe('See the original study for details.');
+    expect(draft.passageMissing).toBe(false);
+  });
+
+  it('does not capture the field the student is dictating into (textarea)', async () => {
+    document.body.innerHTML =
+      '<p>Page text the student is not pointing at.</p><textarea id="essay">My essay so far</textarea>';
+    document.getElementById('essay').focus();
+
+    const draft = await createVoiceCapture().handleResult('cite this');
+    expect(draft.paragraph).toBe('');
+    expect(draft.quotedText).toBe('');
+    expect(draft.passageMissing).toBe(true);
+  });
+
+  it('does not capture a contenteditable editor holding the caret', async () => {
+    document.body.innerHTML =
+      '<div contenteditable="true" id="rce"><p id="mine">My own draft sentence.</p></div>';
+    placeCaret(document.getElementById('mine').firstChild, 4);
+
+    const draft = await createVoiceCapture().handleResult('cite this');
+    expect(draft.paragraph).toBe('');
+    expect(draft.passageMissing).toBe(true);
+  });
+
+  it("ignores a selection or focus inside AssisT's own controls", async () => {
+    document.body.innerHTML =
+      '<div class="assist-cite-root assist-cite-capture-bar"><button id="btn">Cite</button></div>';
+    selectText(document.getElementById('btn').firstChild, 0, 4);
+    document.getElementById('btn').focus();
+
+    const draft = await createVoiceCapture().handleResult('cite this');
+    expect(draft.paragraph).toBe('');
+    expect(draft.passageMissing).toBe(true);
+  });
+
+  it('says explicitly that no passage was captured when there is nothing to read', async () => {
+    document.body.innerHTML = '<p>Some page text.</p>';
+
+    const draft = await createVoiceCapture().handleResult('cite this');
+    expect(draft).toMatchObject({ paragraph: '', quotedText: '', passageMissing: true });
+    expect(draft.url).toBe(window.location.href);
+  });
+
+  it('treats page text as data: markup-like text stays literal and no markup is carried', async () => {
+    document.body.innerHTML =
+      '<p id="p4">Type &lt;img src=x onerror=alert(1)&gt; <b>carefully</b>.</p>';
+    placeCaret(document.getElementById('p4').firstChild, 2);
+
+    const draft = await createVoiceCapture().handleResult('cite this');
+    expect(draft.paragraph).toBe('Type <img src=x onerror=alert(1)> carefully.');
+    expect(draft.paragraph).not.toContain('<b>');
+  });
+});
+
+describe('voice-capture passageMissing with a supplied context reader', () => {
+  it('is false when the reader supplies a passage', async () => {
+    const vc = createVoiceCapture({ getContext: () => ({ paragraph: 'A passage.' }) });
+    expect((await vc.handleResult('cite this')).passageMissing).toBe(false);
+  });
+
+  it('is true when the reader supplies no passage', async () => {
+    const vc = createVoiceCapture({ getContext: () => ({ url: 'https://x' }) });
+    expect((await vc.handleResult('cite this')).passageMissing).toBe(true);
+  });
+});

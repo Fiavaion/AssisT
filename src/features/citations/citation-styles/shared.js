@@ -251,6 +251,19 @@ export function formatLocator(locator, opts = {}) {
 }
 
 /**
+ * The bare DOI ("10.1037/abc") however it was stored: bare, a "doi:" form or a doi.org URL.
+ * Returns '' when there is no DOI, so the caller drops the clause entirely.
+ * @param {string} doi
+ * @returns {string}
+ */
+export function bareDoi(doi) {
+  return safe(doi)
+    .trim()
+    .replace(/^https?:\/\/(dx\.)?doi\.org\//i, '')
+    .replace(/^doi:\s*/i, '');
+}
+
+/**
  * A DOI as the resolvable link MLA 9 (§5.93), APA 7 and Chicago 17 all ask for. Accepts a bare
  * DOI, a "doi:" form or one already written as a doi.org URL, and never doubles the prefix.
  * Returns '' when there is no DOI, so the caller drops the clause entirely.
@@ -258,10 +271,7 @@ export function formatLocator(locator, opts = {}) {
  * @returns {string}
  */
 export function doiUrl(doi) {
-  const bare = safe(doi)
-    .trim()
-    .replace(/^https?:\/\/(dx\.)?doi\.org\//i, '')
-    .replace(/^doi:\s*/i, '');
+  const bare = bareDoi(doi);
   return bare ? `https://doi.org/${bare}` : '';
 }
 

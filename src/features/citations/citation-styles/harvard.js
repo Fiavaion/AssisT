@@ -17,6 +17,7 @@ import {
   safe,
   isHttpUrl,
   formatLocator,
+  bareDoi,
 } from './shared.js';
 
 /** Cite Them Right spells an undated source out in full: "(no date)", never "n.d.". */
@@ -235,10 +236,11 @@ function thesis(c, html) {
     ref += ` ${institution}.`;
   }
   const available = availableClause(c);
+  const doi = bareDoi(c.doi);
   if (available) {
     ref += available;
-  } else if (c.doi) {
-    ref += ` doi: ${safe(c.doi)}.`;
+  } else if (doi) {
+    ref += ` doi: ${doi}.`;
   }
   return ref;
 }
@@ -262,8 +264,9 @@ function journal(c, html) {
     ref += `, pp. ${pages}`;
   }
   ref += '.';
-  if (c.doi) {
-    ref += ` doi: ${safe(c.doi)}.`;
+  const doi = bareDoi(c.doi);
+  if (doi) {
+    ref += ` doi: ${doi}.`;
   }
   return ref;
 }

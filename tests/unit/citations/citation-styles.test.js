@@ -331,3 +331,85 @@ describe('newspaper page numbers', () => {
     });
   });
 });
+
+describe('DOI normalisation across styles', () => {
+  const journalWith = doi => ({ ...journalFixture, doi, url: '' });
+  const thesisWith = doi => ({
+    type: 'thesis',
+    authors: ['Roe, Jane'],
+    title: 'On reading',
+    publicationDate: '2019',
+    extra: { thesisType: 'PhD thesis', institution: 'NCAD' },
+    doi,
+  });
+  const stored = [
+    '10.1037/abc',
+    'doi:10.1037/abc',
+    'DOI: 10.1037/abc',
+    'https://doi.org/10.1037/abc',
+    'http://dx.doi.org/10.1037/abc',
+  ];
+
+  test.each(stored)('APA prints a resolvable link for a journal DOI stored as %p', doi => {
+    expect(formatReference(journalWith(doi), 'apa7')).toBe(
+      'Smith, J. M., & Doe, J. (2021). Learning at scale. Journal of EdTech, 12(3), 45-60. https://doi.org/10.1037/abc'
+    );
+  });
+
+  test('APA regression: a "doi:" prefix never lands inside the link', () => {
+    const ref = formatReference(journalWith('doi:10.1037/abc'), 'apa7');
+    expect(ref).not.toContain('doi.org/doi:');
+  });
+
+  test.each(stored)('APA prints a resolvable link for a thesis DOI stored as %p', doi => {
+    expect(formatReference(thesisWith(doi), 'apa7')).toBe(
+      'Roe, J. (2019). On reading [Doctoral dissertation, NCAD]. https://doi.org/10.1037/abc'
+    );
+  });
+
+  test.each(stored)('Harvard prints a clean journal DOI stored as %p', doi => {
+    expect(formatReference(journalWith(doi), 'harvard')).toBe(
+      "Smith, J.M. and Doe, J. (2021) 'Learning at scale', Journal of EdTech, 12(3), pp. 45-60. doi: 10.1037/abc."
+    );
+  });
+
+  test.each(stored)('Harvard prints a clean thesis DOI stored as %p', doi => {
+    expect(formatReference(thesisWith(doi), 'harvard')).toBe(
+      'Roe, J. (2019) On reading. PhD thesis. NCAD. doi: 10.1037/abc.'
+    );
+  });
+
+  test('Harvard regression: a stored "doi:" prefix is never doubled', () => {
+    expect(formatReference(journalWith('doi:10.1037/abc'), 'harvard')).not.toContain('doi: doi:');
+    expect(formatReference(journalWith('https://doi.org/10.1037/abc'), 'harvard')).not.toContain(
+      'doi: https://'
+    );
+  });
+
+  test('a blank DOI adds no DOI clause in APA or Harvard', () => {
+    expect(formatReference(journalWith('  '), 'apa7')).not.toContain('doi');
+    expect(formatReference(journalWith('  '), 'harvard')).not.toContain('doi');
+  });
+});
+
+describe('Chicago 17 in-text author threshold (et al. from four authors)', () => {
+  const withAuthors = authors => ({ type: 'journal', authors, publicationDate: '2023' });
+  const one = withAuthors(['Smith, John']);
+  const two = withAuthors(['Smith, John', 'Doe, Jane']);
+  const three = withAuthors(['Smith, John', 'Doe, Jane', 'Lee, Chris']);
+  const four = withAuthors(['Smith, John', 'Doe, Jane', 'Lee, Chris', 'Park, Min']);
+
+  test.each([
+    [one, '(Smith 2023)', '(Smith 2023, 24)'],
+    [two, '(Smith and Doe 2023)', '(Smith and Doe 2023, 24)'],
+    [three, '(Smith, Doe, and Lee 2023)', '(Smith, Doe, and Lee 2023, 24)'],
+    [four, '(Smith et al. 2023)', '(Smith et al. 2023, 24)'],
+  ])('%#: without and with a locator', (citation, bare, located) => {
+    expect(formatInText(citation, 'chicago17')).toBe(bare);
+    expect(formatInText(citation, 'chicago17', { locator: '24' })).toBe(located);
+  });
+
+  test('regression: three authors are all named, not "et al."', () => {
+    expect(formatInText(three, 'chicago17')).not.toContain('et al.');
+  });
+});
