@@ -46,7 +46,6 @@
  * @requires features/lms/canvas
  * @requires features/lms/moodle
  * @requires features/lms/googleClassroom
- * @see {@link https://github.com/anthropics/claude-code} - Built with Claude Code
  */
 
 // MUST stay the first import: it aborts the whole content script on a document that is itself a
