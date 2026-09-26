@@ -16,6 +16,10 @@ import 'fake-indexeddb/auto';
 import { CitationStorage } from '../../../src/features/citations/citation-storage.js';
 import { installCitationRpcBridge } from '../citations/helpers/rpc-bridge.js';
 
+// The first test imports the whole library page cold, about a second on its own and past jest's
+// 5s default when the full suite runs in parallel. This budgets the harness, not the product.
+jest.setTimeout(20000);
+
 // AI off — keeps the sentinel/analyser (and any network) out of the mount path.
 jest.mock('../../../src/features/shared/ai-feature-client.js', () => ({
   getAIMode: jest.fn(async () => ({ isOff: true })),

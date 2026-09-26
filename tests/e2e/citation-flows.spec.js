@@ -105,7 +105,12 @@ test.describe('citation library flows', () => {
     // The list re-renders once per store emit; let it settle before pressing a card button.
     await page.waitForTimeout(400);
 
-    await page.getByRole('button', { name: 'Copy reference' }).first().click();
+    // The Harris card's own button: the list is newest first, and two records seeded in the same
+    // moment can come back in either order.
+    await page
+      .locator('li.assist-cite-card', { has: page.getByRole('heading', { name: /Array programming/ }) })
+      .getByRole('button', { name: 'Copy reference' })
+      .click();
     await page.waitForTimeout(300);
     const clip = await page.evaluate(() => window.__clip);
     expect(clip.length).toBeGreaterThan(0);
@@ -113,7 +118,10 @@ test.describe('citation library flows', () => {
     expect(last['text/plain']).toMatch(/Harris/);
     expect(last['text/html']).toMatch(/<i>|<em>/);
 
-    await page.getByRole('button', { name: 'Copy in-text' }).first().click();
+    await page
+      .locator('li.assist-cite-card', { has: page.getByRole('heading', { name: /Array programming/ }) })
+      .getByRole('button', { name: 'Copy in-text' })
+      .click();
     await page.waitForTimeout(300);
     const inText = (await page.evaluate(() => window.__clip)).pop();
     expect(inText['text/plain']).toMatch(/Harris/);

@@ -7,11 +7,15 @@
  * focus, what paints, and above all that a click the PAGE manufactures cannot say yes, because
  * only real input is trusted by the browser.
  *
- * Every request leaves from the service worker, so the worker's own fetch is wrapped here: it
- * records each call and answers for the two services, which also keeps the run off the network.
+ * Every request leaves from the service worker. The services are answered with context.route, which
+ * sees worker requests when PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS is set, and records each
+ * call here. A fetch wrapped inside the worker would not do: Chrome stops an idle worker, and the
+ * wrapper dies with it.
  */
 
 import { test, expect } from './extension-fixture.js';
+
+process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS = '1';
 
 const LMS_ORIGIN = 'https://consent.instructure.com';
 const PAGE_URL = `${LMS_ORIGIN}/courses/1/pages/reading`;
@@ -33,39 +37,29 @@ const DEFINITION = [
   },
 ];
 
-async function worker(context) {
-  const [existing] = context.serviceWorkers();
-  return existing || context.waitForEvent('serviceworker');
-}
+/** Calls each context's third-party routes answered, in order. */
+const callsByContext = new WeakMap();
 
-/** Wrap the worker's fetch: record every call, answer the dictionary and translation services. */
-async function stubWorkerFetch(context) {
-  const sw = await worker(context);
-  await sw.evaluate(definition => {
-    self.__thirdPartyCalls = [];
-    const realFetch = self.fetch.bind(self);
-    self.fetch = (input, init) => {
-      const url = String(input && input.url ? input.url : input);
-      if (/dictionaryapi|mymemory|crossref|semanticscholar/.test(url)) {
-        self.__thirdPartyCalls.push(url);
-        const body = url.includes('dictionaryapi')
-          ? definition
-          : { responseStatus: 200, responseData: { translatedText: 'Bonjour à toute la classe.' } };
-        return Promise.resolve(
-          new Response(JSON.stringify(body), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          })
-        );
-      }
-      return realFetch(input, init);
-    };
-  }, DEFINITION);
+/** Answer the four services from here, record every call, and keep the run off the network. */
+async function routeThirdParty(context) {
+  const calls = [];
+  callsByContext.set(context, calls);
+  await context.route(/dictionaryapi|mymemory|crossref|semanticscholar/, route => {
+    const url = route.request().url();
+    calls.push(url);
+    const body = url.includes('dictionaryapi')
+      ? DEFINITION
+      : { responseStatus: 200, responseData: { translatedText: 'Bonjour à toute la classe.' } };
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(body),
+    });
+  });
 }
 
 async function thirdPartyCalls(context) {
-  const sw = await worker(context);
-  return sw.evaluate(() => self.__thirdPartyCalls || []);
+  return callsByContext.get(context) || [];
 }
 
 async function storedConsent(context, extensionId) {
@@ -82,7 +76,7 @@ async function openPage(context) {
   await context.route(`${LMS_ORIGIN}/**`, route =>
     route.fulfill({ status: 200, contentType: 'text/html', body: PAGE_HTML })
   );
-  await stubWorkerFetch(context);
+  await routeThirdParty(context);
   const page = await context.newPage();
   await page.goto(PAGE_URL);
   await page.waitForSelector('#assist-annotation-sidebar', { state: 'attached', timeout: 30000 });
@@ -92,7 +86,7 @@ async function openPage(context) {
 
 async function define(page) {
   await page.locator('#word').dblclick();
-  await page.locator('#assist-highlight-menu button[aria-label="Define"]').click();
+  await page.locator('#assist-highlight-menu button[aria-label="Dictionary Lookup"]').click();
 }
 
 const panel = page => page.getByRole('dialog', { name: 'Use Free Dictionary?' });
@@ -250,6 +244,11 @@ test.describe('Consent before a lookup leaves the device', () => {
     await page.locator('#assist-highlight-menu button[aria-label="Translate"]').click();
     const modal = page.locator('#assist-translation-modal');
     await expect(modal).toBeVisible();
+    // The dialog translates on its own 100ms after opening, into the last language used (English
+    // here, so nothing is sent). Choosing French before that settles would hand French to that
+    // first pass instead of to the button.
+    await expect(modal.locator('#assist-translation-message')).toContainText('already in English');
+    await expect(modal.locator('#assist-translation-translate-btn')).toBeEnabled();
     await modal.locator('#assist-translation-target-lang').selectOption('fr');
     await modal.locator('#assist-translation-translate-btn').click();
 
