@@ -60,6 +60,7 @@
 import { normalizeCitation } from './citation-types.js';
 import { parseAuthor, getYear, shortTitle, LEADING_ARTICLE } from './citation-styles/shared.js';
 import { assignYearLetters, collectionOf } from './citation-styles/reference-set.js';
+import { listRulesFor } from './citation-styles/index.js';
 
 /** Lowercase surname particles that may precede the capitalised family word. */
 const PARTICLES = new Set([
@@ -134,6 +135,8 @@ const PREFIX_RE =
 const CITED_IN_RE = /,?\s+(?:as\s+)?cited\s+in\s+/iu;
 
 const CAP_WORD_RE = /^[\p{Lu}][\p{L}'’.-]*$/u;
+/** Initials alone, each with its full stop: "J.", "J. M", "J.M." — never an acronym ("NHS"). */
+const INITIALS_RE = /^\p{Lu}\.(?:\s?\p{Lu}\.?)*$/u;
 const APOS_WORD_RE = /^[dDlLoO]['’][\p{Lu}][\p{L}'’.-]*$/u;
 
 /**
@@ -192,10 +195,18 @@ function parseAuthorPart(text) {
   if (!s) {
     return null;
   }
-  const families = s
+  const families = [];
+  for (const token of s
     .split(/\s*(?:,|&|\band\b)\s*/iu)
     .map(cleanToken)
-    .filter(Boolean);
+    .filter(Boolean)) {
+    // Cite Them Right tells two Smiths apart with initials after the surname: "Smith, J.".
+    if (families.length > 0 && INITIALS_RE.test(token)) {
+      families.push(`${token} ${families.pop()}`);
+    } else {
+      families.push(token);
+    }
+  }
   if (families.length === 0 || !families.every(isFamilyName)) {
     return null;
   }
@@ -290,8 +301,7 @@ function parseSegmentText(text, knownFamilies, knownTitles) {
   const parsed = parseAuthorPart(authorsText);
   // A work with no author is cited by its title; a known title wins over a lookalike family.
   const title = knownTitle(authorsText, knownTitles);
-  const isKnownFamily =
-    parsed && knownFamilies && knownFamilies.has(parsed.families[0].toLowerCase());
+  const isKnownFamily = parsed && isKnown(parsed.families[0], knownFamilies);
   if (title && !isKnownFamily) {
     return { families: [], title, titleText: authorsText.replace(/["“”,]/gu, ''), year };
   }
@@ -323,7 +333,7 @@ function parseMlaSegment(s, knownFamilies, knownTitles) {
   if (comma > 0 && knownFamilies) {
     const who = parseAuthorPart(head.slice(0, comma));
     const named = knownTitle(head.slice(comma + 1), knownTitles);
-    if (who && named && knownFamilies.has(who.families[0].toLowerCase())) {
+    if (who && named && isKnown(who.families[0], knownFamilies)) {
       return { families: who.families, title: named, year: null };
     }
   }
@@ -337,10 +347,25 @@ function parseMlaSegment(s, knownFamilies, knownTitles) {
   if (!parsed || parsed.families.length !== 1) {
     return null;
   }
-  if (!knownFamilies.has(parsed.families[0].toLowerCase())) {
+  if (!isKnown(parsed.families[0], knownFamilies)) {
     return null;
   }
   return { families: parsed.families, year: null };
+}
+
+/**
+ * True when a cited name is a family the library holds, alone or after a given name or initials
+ * that tell two people with that surname apart: "Smith", "J. Smith", "John Smith".
+ * @param {string} name
+ * @param {Set<string>|null} knownFamilies - lowercase
+ * @returns {boolean}
+ */
+function isKnown(name, knownFamilies) {
+  if (!knownFamilies) {
+    return false;
+  }
+  const key = name.toLowerCase();
+  return knownFamilies.has(key) || [...knownFamilies].some(f => key.endsWith(` ${f}`));
 }
 
 /**
@@ -474,6 +499,34 @@ function familiesMatch(a, b) {
 }
 
 /**
+ * True when the given names or initials a citation puts before the family ("J. Smith", "John
+ * Smith") could be the record's first author's: an initial agrees with a name it begins, a name
+ * with the same name. Particles ("van der") are part of the family, not a given name, and a record
+ * with no given name recorded agrees with anything.
+ * @param {string} cited - lowercase, as cited ("j. smith")
+ * @param {{key: string, given: string[]}} record - lowercase family and given names
+ * @returns {boolean}
+ */
+function givenAgrees(cited, record) {
+  if (!cited.endsWith(` ${record.key}`)) {
+    return true;
+  }
+  const said = cited
+    .slice(0, -(record.key.length + 1))
+    .split(/[\s.]+/u)
+    .filter(word => word && !PARTICLES.has(word));
+  return said.every((word, i) => {
+    const known = record.given[i];
+    if (!known) {
+      return true;
+    }
+    return word.length === 1 || known.length === 1
+      ? word.charAt(0) === known.charAt(0)
+      : word === known;
+  });
+}
+
+/**
  * Split a canonical year token into its year and letter: "2023a" → 2023 + a, "n.d.b" → n.d. + b.
  * @param {string} token
  * @returns {{base: string, letter: string}}
@@ -549,6 +602,8 @@ function isEditDistanceOne(a, b) {
  *
  * @param {string} essayText
  * @param {Object[]} citations - citation records (normalised defensively here)
+ * @param {string} [style] - the student's citation style; its rules decide the year letters, so
+ *   they equal the ones the reference list prints (unknown or absent: the default style)
  * @returns {{
  *   citedAndListed: Array<{inText: Object, citation: Object}>,
  *   citedNotListed: Array<{raw: string, families: string[], year: string|null,
@@ -557,13 +612,14 @@ function isEditDistanceOne(a, b) {
  *   counts: {inText: number, matched: number, problems: number}
  * }}
  */
-export function checkReferences(essayText, citations) {
+export function checkReferences(essayText, citations, style) {
   const records = Array.isArray(citations)
     ? citations.map(normalizeCitation).filter(c => c && typeof c === 'object')
     : [];
   // Year letters are the formatter's: assigned within each collection, which is the reference
   // list a card is copied in, so "(Smith, 2020b)" points at the record the student copied as b.
   const letters = new Array(records.length).fill('');
+  const rules = listRulesFor(style);
   const byCollection = new Map();
   records.forEach((citation, i) => {
     const home = collectionOf(citation);
@@ -573,18 +629,26 @@ export function checkReferences(essayText, citations) {
     byCollection.get(home).push(i);
   });
   for (const members of byCollection.values()) {
-    const assigned = assignYearLetters(members.map(i => records[i]));
+    const assigned = assignYearLetters(
+      members.map(i => records[i]),
+      rules
+    );
     members.forEach((i, n) => {
       letters[i] = assigned[n];
     });
   }
 
   const library = records.map((citation, i) => {
-    const family = parseAuthor((citation.authors && citation.authors[0]) || '').family.trim();
+    const first = parseAuthor((citation.authors && citation.authors[0]) || '');
+    const family = first.family.trim();
     return {
       citation,
       family,
       key: family.toLowerCase(),
+      given: first.given
+        .toLowerCase()
+        .split(/[\s.]+/u)
+        .filter(Boolean),
       year: getYear(citation),
       letter: letters[i],
       titleKeys: titleKeysOf(citation.title),
@@ -606,7 +670,7 @@ export function checkReferences(essayText, citations) {
     const candidates = library.filter(e =>
       entry.title
         ? e.titleKeys.has(entry.title) && (!fam || (e.key && familiesMatch(fam, e.key)))
-        : e.key && familiesMatch(fam, e.key)
+        : e.key && familiesMatch(fam, e.key) && givenAgrees(fam, e)
     );
     const matches = candidates.filter(e => yearsMatch(entry.year, e));
     const match = matches.find(e => !e.cited) || matches[0];

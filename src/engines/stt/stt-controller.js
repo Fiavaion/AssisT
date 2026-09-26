@@ -32,6 +32,15 @@ import {
 } from './confidence-feedback.js';
 import { debugLog } from '../../utils/debug-log.js';
 import { allowDictation, onDictationWithdrawn } from '../../utils/dictation-consent.js';
+import { showToast } from '../../core/ui/toast.js';
+
+/**
+ * What a no to the dictation question is answered with: the same words the floating microphone
+ * and the shortcut use, naming both ways this controller is started so the student knows how to
+ * be asked again.
+ */
+const DECLINED_NOTICE =
+  'Nothing was recorded or sent. Press the microphone or the voice typing shortcut to be asked again.';
 
 /**
  * What the student is told when recognition fails. Every sentence names the thing to do next, and
@@ -257,9 +266,11 @@ export class STTController {
           return;
         }
         if (!allowed) {
-          // Nothing was started and nothing was sent; the button goes back to rest.
+          // Nothing was started and nothing was sent; the button goes back to rest, and the
+          // student is told so in a live region rather than left with silence.
           this.isStarting = false;
           this.onEnd();
+          showToast(DECLINED_NOTICE, 6000, { force: true });
           return;
         }
         this.beginRecognition();

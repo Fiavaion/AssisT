@@ -49,6 +49,18 @@ export function yearLetter(citation) {
 }
 
 /**
+ * The works in the list being output whose first author is someone else with this work's
+ * first-author surname, as the registry found them (`namesakesOf` in reference-set.js), or [].
+ * Each style decides from them how its in-text citation tells the two people apart.
+ * @param {Object} citation
+ * @returns {Array<{sameInitials: boolean, sameFirstInitial: boolean, sameYear: boolean}>}
+ */
+export function namesakes(citation) {
+  const marks = citation && citation.listMarks;
+  return marks && Array.isArray(marks.namesakes) ? marks.namesakes : [];
+}
+
+/**
  * Classify a recorded degree ("PhD thesis", "MA dissertation") so each style can print its own
  * descriptor — APA "Doctoral dissertation", MLA "PhD dissertation", Chicago "PhD diss.".
  * Returns '' when the degree is unrecorded or unrecognised, so the caller can fall back to the

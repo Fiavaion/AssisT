@@ -189,6 +189,61 @@ export function authorIdentities(list, rules = {}) {
   );
 }
 
+/**
+ * The surname of the first author the style prints, lower case; '' when it prints none.
+ * @param {Object} citation - normalised citation
+ * @param {{dropAnonymous?: boolean}} [rules]
+ * @returns {string}
+ */
+export function leadFamily(citation, rules = {}) {
+  const [first] = printedAuthors(citation, rules);
+  return first ? nameForm(first).family : '';
+}
+
+/**
+ * The works in a list whose first author is a DIFFERENT person with the same surname as the first
+ * author of `list[0]` — John Smith beside Jane or Mary Smith. Each style decides from these how it
+ * tells the two apart in the text (STYLE-RULES.md, "Same surname, different people").
+ *
+ * Who is the same person is decided as `authorIdentities` decides it, over first authors alone: an
+ * initial that can only mean John is John. A name with no given name recorded is not counted on
+ * either side, since nothing says it is someone else and there is nothing to add to it.
+ * @param {Object[]} list - normalised citations; list[0] is the work being formatted
+ * @param {{dropAnonymous?: boolean}} [rules]
+ * @returns {Array<{sameInitials: boolean, sameFirstInitial: boolean, sameYear: boolean}>} one
+ *   entry per namesake work: whether its first author's initials, and first initial, match, and
+ *   whether it has the same year as list[0]
+ */
+export function namesakesOf(list, rules = {}) {
+  const firsts = list.map(c => printedAuthors(c, rules).slice(0, 1));
+  const who = authorIdentities(firsts.map(authors => ({ authors })));
+  const forms = firsts.map(([first]) => (first ? nameForm(first) : null));
+  const [target] = forms;
+  if (!target || !target.family || target.given.length === 0) {
+    return [];
+  }
+  const initialsOf = form => form.given.map(g => g.charAt(0)).join('');
+  const year = extractYear(list[0].publicationDate);
+  const namesakes = [];
+  forms.forEach((form, i) => {
+    if (
+      i === 0 ||
+      !form ||
+      form.family !== target.family ||
+      form.given.length === 0 ||
+      who[i] === who[0]
+    ) {
+      return;
+    }
+    namesakes.push({
+      sameInitials: initialsOf(form) === initialsOf(target),
+      sameFirstInitial: form.given[0].charAt(0) === target.given[0].charAt(0),
+      sameYear: extractYear(list[i].publicationDate) === year,
+    });
+  });
+  return namesakes;
+}
+
 /** Stable last resort, so two identical titles still get the same letter every time. */
 function byTitleThenId(a, b) {
   return (

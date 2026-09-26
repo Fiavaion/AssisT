@@ -170,6 +170,22 @@ describe('the dictation controller (mic button, shortcut, voice commands, citati
     expect(stt.onEnd).toHaveBeenCalled();
   });
 
+  it('a no is answered in words a screen reader announces, never with silence', async () => {
+    document.getElementById('assist-toast')?.remove();
+    askForConsent.mockResolvedValue('declined');
+    const stt = controller();
+
+    stt.startListening(document.body);
+    await flush();
+
+    const notice = document.getElementById('assist-toast');
+    expect(notice).not.toBeNull();
+    expect(notice.getAttribute('role')).toBe('status');
+    expect(notice.textContent).toBe(
+      'Nothing was recorded or sent. Press the microphone or the voice typing shortcut to be asked again.'
+    );
+  });
+
   it('starts once the student says yes', async () => {
     askForConsent.mockResolvedValue('granted');
     const stt = controller();

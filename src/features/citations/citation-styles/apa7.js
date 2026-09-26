@@ -13,6 +13,10 @@
  *   - No author: the title moves into the author position, italic where the title is normally
  *     italic; in text, the short title (in quotation marks when the title is roman).
  *   - A DOI is https://doi.org/…, last, with no full stop after it.
+ *   - A different first author with the same surname (§8.20): different initials put the first
+ *     author's initials in every in-text citation, whatever the years (J. Smith, 2020); the same
+ *     initials keep the standard citation in text and add the given name in square brackets in
+ *     the reference list: Smith, J. [Jane].
  */
 
 import {
@@ -27,6 +31,7 @@ import {
   formatLocator,
   linkFor,
   shortTitle,
+  namesakes,
 } from './shared.js';
 
 /** APA 7 names every author up to this many in the reference list. */
@@ -39,16 +44,33 @@ const ROMAN_TITLE_TYPES = new Set(['journal', 'newspaper', 'chapter']);
 
 /**
  * Family + spaced initials, APA 7 style: "Smith, J. M." (single token kept verbatim,
- * a generational suffix trailing the initials: "King, M. L., Jr.").
+ * a generational suffix trailing the initials: "King, M. L., Jr."). With `bracketGiven`, a
+ * written-out given name follows in square brackets: "Smith, J. [Jane]".
  * @param {string} raw
+ * @param {boolean} [bracketGiven]
  * @returns {string}
  */
-function authorName(raw) {
+function authorName(raw, bracketGiven = false) {
   const { family, given, suffix } = parseAuthor(raw);
   if (!family) {
     return '';
   }
-  return withSuffix(given ? `${family}, ${initials(given, { spaced: true })}` : family, suffix);
+  if (!given) {
+    return withSuffix(family, suffix);
+  }
+  const written = bracketGiven && given.split(/[\s.]+/).some(name => name.length > 1);
+  const bracket = written ? ` [${given.trim()}]` : '';
+  return withSuffix(`${family}, ${initials(given, { spaced: true })}${bracket}`, suffix);
+}
+
+/**
+ * True when another person with the first author's surname AND initials is in the list, so the
+ * reference entry gives the first author's given name in brackets (APA 7 §9.8).
+ * @param {Object} c
+ * @returns {boolean}
+ */
+function sharesInitials(c) {
+  return namesakes(c).some(n => n.sameInitials);
 }
 
 /**
@@ -60,8 +82,10 @@ function authorName(raw) {
  * @param {string[]} authors
  * @returns {string}
  */
-function formatAuthors(authors) {
-  const list = (authors || []).map(authorName).filter(Boolean);
+function formatAuthors(authors, bracketFirst = false) {
+  const list = (authors || [])
+    .map((author, i) => authorName(author, bracketFirst && i === 0))
+    .filter(Boolean);
   if (list.length === 1) {
     return list[0];
   }
@@ -91,7 +115,7 @@ function lead(c, title, dated = getYear(c)) {
   if (c.authors.length === 0) {
     return `${closed(title)} (${dated}).`;
   }
-  return `${closed(formatAuthors(c.authors))} (${dated}). ${closed(title)}`;
+  return `${closed(formatAuthors(c.authors, sharesInitials(c)))} (${dated}). ${closed(title)}`;
 }
 
 /**
@@ -132,13 +156,21 @@ export function formatInText(citation, options = {}) {
       ? `("${short}," ${year}${suffix})`
       : `(${italic(short, options.html === true)}, ${year}${suffix})`;
   }
+  // A namesake with other initials: the first author is named with initials, "J. Smith".
+  const first = namesakes(citation).some(n => !n.sameInitials) ? initialled(authors[0]) : fam(0);
   if (authors.length === 1) {
-    return `(${fam(0)}, ${year}${suffix})`;
+    return `(${first}, ${year}${suffix})`;
   }
   if (authors.length === 2) {
-    return `(${fam(0)} & ${fam(1)}, ${year}${suffix})`;
+    return `(${first} & ${fam(1)}, ${year}${suffix})`;
   }
-  return `(${fam(0)} et al., ${year}${suffix})`;
+  return `(${first} et al., ${year}${suffix})`;
+}
+
+/** @returns {string} an author as the text names them with initials: "J. M. Smith" */
+function initialled(raw) {
+  const { family, given } = parseAuthor(raw);
+  return given ? `${initials(given, { spaced: true })} ${family}` : family || safe(raw);
 }
 
 /**
@@ -166,8 +198,8 @@ function linkTail(c) {
 }
 
 /**
- * The date in parentheses, with the month and day where recorded: "2020, June 5" (a web page or a
- * newspaper article, APA 7 §9.14), or the year alone.
+ * The date in parentheses, with the month and day where recorded: "2020, June 5" (a web page, a
+ * newspaper article, a video or a social-media post, APA 7 §9.14), or the year alone.
  * @param {Object} c
  * @returns {string}
  */
@@ -322,13 +354,13 @@ function newspaper(c, html) {
 }
 
 function video(c, html) {
-  return `${lead(c, `${italic(c.title, html)} [Video]`)}${linkTail(c)}`;
+  return `${lead(c, `${italic(c.title, html)} [Video]`, fullDated(c))}${linkTail(c)}`;
 }
 
 function social(c, html) {
   const text = safe(c.title);
   const snippet = text.length > 40 ? `${text.substring(0, 40)}…` : text;
-  return `${lead(c, `${italic(snippet, html)} [Post]`)}${linkTail(c)}`;
+  return `${lead(c, `${italic(snippet, html)} [Post]`, fullDated(c))}${linkTail(c)}`;
 }
 
 export default { formatInText, formatReference };

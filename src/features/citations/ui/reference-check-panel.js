@@ -7,7 +7,7 @@
  * never leaves the page (deterministic, offline, AI-off).
  *
  * Public API:
- *   createReferenceCheckPanel({ getCitations }) -> { el, destroy() }
+ *   createReferenceCheckPanel({ getCitations, getStyle }) -> { el, destroy() }
  */
 
 import { checkReferences, describeCheckResult } from '../reference-check.js';
@@ -17,10 +17,12 @@ import { injectCitationStyles } from './citation-styles.js';
 /**
  * @param {Object} options
  * @param {() => Array<Object>} options.getCitations - returns the CURRENT library records
+ * @param {() => string} [options.getStyle] - returns the student's CURRENT citation style, whose
+ *   year letters the essay is checked against
  * @returns {{ el: HTMLDivElement, destroy: Function }}
  */
 export function createReferenceCheckPanel(options = {}) {
-  const { getCitations = () => [] } = options;
+  const { getCitations = () => [], getStyle = () => undefined } = options;
 
   injectCitationStyles();
 
@@ -85,7 +87,7 @@ export function createReferenceCheckPanel(options = {}) {
       return;
     }
 
-    const outcome = checkReferences(essay, getCitations());
+    const outcome = checkReferences(essay, getCitations(), getStyle());
 
     // Headline sentences from the checker (already plain-language and non-blaming).
     for (const line of describeCheckResult(outcome)) {

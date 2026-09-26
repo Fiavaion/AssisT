@@ -14,6 +14,8 @@
  *   - Undated: "no date", never "n.d.".
  *   - A DOI is given as "Available at: https://doi.org/…" with no accessed date; a URL without a
  *     DOI keeps its "(Accessed: …)".
+ *   - A different first author with the same surname and a work in the same year: initials after
+ *     the surname in text, (Smith, J., 2020).
  */
 
 import {
@@ -29,6 +31,7 @@ import {
   doiUrl,
   shortTitle,
   withoutAnonymous,
+  namesakes,
 } from './shared.js';
 
 /** Cite Them Right spells an undated source out in full: "(no date)", never "n.d.". */
@@ -186,17 +189,21 @@ export function formatInText(citation, options = {}) {
     const title = italic(shortTitle(citation.title), options.html === true);
     return title ? `(${title}, ${year}${suffix})` : `(${year}${suffix})`;
   }
+  // Someone else with the same surname and a work in the same year: the first author's initials
+  // follow the surname, (Williams, A., 2009).
+  const namesake = namesakes(citation).some(n => n.sameYear && !n.sameInitials);
+  const first = namesake ? authorName(authors[0]) : fam(0);
   if (authors.length === 1) {
-    return `(${fam(0)}, ${year}${suffix})`;
+    return `(${first}, ${year}${suffix})`;
   }
   if (authors.length === 2) {
-    return `(${fam(0)} and ${fam(1)}, ${year}${suffix})`;
+    return `(${first} and ${fam(1)}, ${year}${suffix})`;
   }
   // Cite Them Right names up to three authors in the text, and shortens to et al. from four.
   if (authors.length === 3) {
-    return `(${fam(0)}, ${fam(1)} and ${fam(2)}, ${year}${suffix})`;
+    return `(${first}, ${fam(1)} and ${fam(2)}, ${year}${suffix})`;
   }
-  return `(${fam(0)} et al., ${year}${suffix})`;
+  return `(${first} et al., ${year}${suffix})`;
 }
 
 /**

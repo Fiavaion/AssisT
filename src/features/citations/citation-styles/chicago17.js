@@ -31,6 +31,8 @@ import {
   doiUrl,
   linkFor,
   shortTitle,
+  initials,
+  namesakes,
 } from './shared.js';
 
 /** CMOS 17 lists every author up to this many; past it, the first LISTED_BEFORE_ET_AL then et al. */
@@ -332,27 +334,42 @@ export function formatInText(citation, options = {}) {
   const fam = i => parseAuthor(authors[i]).family || safe(authors[i]);
   const locator = formatLocator(options.locator);
   const suffix = locator ? `, ${locator}` : '';
+  const short = shortTitle(citation.title);
+  const italicTitle = ITALIC_TITLE_TYPES.has(citation.type);
 
   if (authors.length === 0) {
-    const short = shortTitle(citation.title);
     if (!short) {
       return `(${dated}${suffix})`;
     }
-    const title = ITALIC_TITLE_TYPES.has(citation.type)
-      ? italic(short, options.html === true)
-      : `"${short}"`;
+    const title = italicTitle ? italic(short, options.html === true) : `"${short}"`;
     return `(${title} ${dated}${suffix})`;
   }
+  const others = namesakes(citation);
+  // A namesake with other initials: the first author is named with initials, "J. Smith".
+  const first = others.some(n => !n.sameInitials) ? initialled(authors[0]) : fam(0);
+  let who;
   if (authors.length === 1) {
-    return `(${fam(0)} ${dated}${suffix})`;
+    who = first;
+  } else if (authors.length === 2) {
+    who = `${first} and ${fam(1)}`;
+  } else if (authors.length === 3) {
+    who = `${first}, ${fam(1)}, and ${fam(2)}`;
+  } else {
+    who = `${first} et al.`;
   }
-  if (authors.length === 2) {
-    return `(${fam(0)} and ${fam(1)} ${dated}${suffix})`;
+  // The same initials in the same year: a short title tells the two apart,
+  // (Jones, Big Book, 2000) / (Jones, "Little Article," 2000).
+  if (short && others.some(n => n.sameInitials && n.sameYear)) {
+    const title = italicTitle ? `${italic(short, options.html === true)},` : `"${short},"`;
+    return `(${who}, ${title} ${dated}${suffix})`;
   }
-  if (authors.length === 3) {
-    return `(${fam(0)}, ${fam(1)}, and ${fam(2)} ${dated}${suffix})`;
-  }
-  return `(${fam(0)} et al. ${dated}${suffix})`;
+  return `(${who} ${dated}${suffix})`;
+}
+
+/** @returns {string} an author as the text names them with initials: "J. M. Smith" */
+function initialled(raw) {
+  const { family, given } = parseAuthor(raw);
+  return given ? `${initials(given, { spaced: true })} ${family}` : family || safe(raw);
 }
 
 /**

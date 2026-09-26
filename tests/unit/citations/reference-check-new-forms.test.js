@@ -167,3 +167,32 @@ describe('MLA 9: the author and a short title', () => {
     expect(entry).toMatchObject({ families: ['Morrison'], year: null });
   });
 });
+
+describe('the checker letters with the chosen style’s rules', () => {
+  // Cite Them Right never prints "Anonymous": a signed-Anonymous work is filed by its title, so
+  // the two Beowulfs are 2010a and 2010b and Aardvark is unlettered. APA's rules would letter the
+  // two Anonymous works instead, and the essay's 2010a would be matched to the wrong Beowulf.
+  const signed = (id, title) => ({
+    id,
+    type: 'book',
+    authors: ['Anonymous'],
+    title,
+    publisher: 'Pub',
+    publicationDate: '2010',
+  });
+  const AARDVARK = signed('n1', 'Aardvark');
+  const SIGNED_BEOWULF = signed('n2', 'Beowulf');
+  const UNSIGNED_BEOWULF = { ...signed('n3', 'Beowulf'), authors: [] };
+  const LIST = [AARDVARK, SIGNED_BEOWULF, UNSIGNED_BEOWULF];
+
+  test('Harvard: each lettered Beowulf marks its own record', () => {
+    const result = checkReferences(essayCiting(LIST, 'harvard'), LIST, 'harvard');
+    allCited(result);
+    for (const { inText, citation } of result.citedAndListed) {
+      const record = LIST.find(r => r.id === citation.id);
+      expect(inText.raw).toContain(
+        formatInText(record, 'harvard', { set: LIST, locator: '5' }).slice(1, -1)
+      );
+    }
+  });
+});

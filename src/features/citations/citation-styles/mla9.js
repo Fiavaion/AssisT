@@ -32,6 +32,7 @@ import {
   linkFor,
   doiUrl,
   shortTitle,
+  namesakes,
 } from './shared.js';
 import { extractYear } from '../citation-model.js';
 
@@ -165,6 +166,25 @@ function titleInText(c, html) {
 }
 
 /**
+ * The first author as the text names them. Beside someone else with the same last name in the
+ * works-cited list, MLA adds the first initial, or the full first name when the initials also
+ * match (MLA Handbook, 9th ed., p. 55): (J. Smith 45), (Jane Smith 45).
+ * @param {Object} c - normalised citation with at least one author
+ * @returns {string}
+ */
+function firstInText(c) {
+  const { family, given } = parseAuthor(c.authors[0]);
+  const others = namesakes(c);
+  if (!family || !given || others.length === 0) {
+    return family || safe(c.authors[0]);
+  }
+  if (others.some(n => n.sameFirstInitial)) {
+    return `${given.trim()} ${family}`;
+  }
+  return `${given.trim().charAt(0).toUpperCase()}. ${family}`;
+}
+
+/**
  * MLA in-text citation: (Family) / (Family and Family) / (Family et al.), with a short title when
  * the list holds more than one work by the author — (Morrison, Beloved 27) — and the short title
  * alone when there is no author: ("Mystery Page" 4).
@@ -187,12 +207,13 @@ export function formatInText(citation, options = {}) {
     return `(${[titleInText(citation, html), pages].filter(Boolean).join(' ')})`;
   }
   let who;
+  const first = firstInText(citation);
   if (authors.length === 1) {
-    who = fam(0);
+    who = first;
   } else if (authors.length === 2) {
-    who = `${fam(0)} and ${fam(1)}`;
+    who = `${first} and ${fam(1)}`;
   } else {
-    who = `${fam(0)} et al.`;
+    who = `${first} et al.`;
   }
   const namesWork = citation.listMarks && citation.listMarks.namesWork;
   return namesWork ? `(${who}, ${titleInText(citation, html)}${suffix})` : `(${who}${suffix})`;

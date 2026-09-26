@@ -31,6 +31,8 @@ import {
   sameAuthorCounts,
   authorIdentities,
   groupKey,
+  leadFamily,
+  namesakesOf,
   referenceOrder,
   collectionOf,
 } from './reference-set.js';
@@ -72,6 +74,16 @@ function styleId(style) {
 }
 
 /**
+ * The list rules of a style (what it prints in the author position, how it orders its list), for
+ * code outside the formatters that must letter a list exactly as the style does.
+ * @param {string} [style] - unknown ids fall back to the default
+ * @returns {Object}
+ */
+export function listRulesFor(style) {
+  return LIST_RULES[styleId(style)];
+}
+
+/**
  * What membership of the list changes about each citation, aligned with the list.
  * @param {string} id - style id
  * @param {Object[]} list - normalised citations
@@ -109,65 +121,104 @@ function normalisedMember(raw) {
 }
 
 /**
- * The marks one citation carries in its set. Only works that share its group key (the same author
- * list up to initials, or the same stand-in title) can change them, so only those are compared,
- * every year included, because who an initial names is read from all of them. The target's own
- * copy in the set is replaced by the one being formatted (a wizard draft carries edits the stored
- * copy has not seen yet), and a citation not in the set counts as a member of it.
- * @param {string} id - style id
+ * The set's members that share `key` under `keyOf`, the target's own copy in the set replaced by
+ * the one being formatted (a wizard draft carries edits the stored copy has not seen yet); a
+ * citation not in the set counts as a member of it. The target comes first.
  * @param {Object} target - the normalised citation being formatted
  * @param {Object} raw - the citation as the caller passed it
  * @param {Object[]} [set]
- * @returns {{letter: string, namesWork: boolean}}
+ * @param {Object} rules - a LIST_RULES entry
+ * @param {Function} keyOf - groupKey or leadFamily
+ * @param {string} key - the target's key under keyOf
+ * @returns {Object[]} normalised citations
  */
-function marksInSet(id, target, raw, set) {
-  const rules = LIST_RULES[id];
-  const key = groupKey(target, rules);
-  if (!key) {
-    return { letter: '', namesWork: false };
-  }
+function peersIn(target, raw, set, rules, keyOf, key) {
   const hasId = target.id !== undefined && target.id !== null && target.id !== '';
   const targetId = hasId ? String(target.id) : null;
   // normalizeCitation keeps a record's id as it is, so the raw id is the one to compare.
   const isTarget = member => (hasId ? String(member.id) === targetId : member === raw);
   const peers = [target];
-  for (const member of groupsOf(set, rules).get(key) || []) {
+  for (const member of indexOf(set, rules, keyOf).get(key) || []) {
     if (!isTarget(member)) {
       peers.push(normalisedMember(member));
     }
   }
-  return listMarks(id, peers)[0];
+  return peers;
 }
 
 /**
- * A set's members grouped by group key, built once per set array and per style's rules. Every
- * card in a collection is handed the same array for a render (referenceSetFor caches it per pool),
- * so each card looks up its own group instead of scanning the collection. Sets are read as they
- * stand: the store and the pages build a new array whenever the library changes, and none is
- * edited in place.
- * @type {WeakMap<Object[], Map<Object, Map<string, Object[]>>>}
+ * The marks one citation carries in its set.
+ *
+ * Letters (and MLA's short title): only works that share its group key (the same author list up
+ * to initials, or the same stand-in title) can change them, so only those are compared, every
+ * year included, because who an initial names is read from all of them.
+ *
+ * Namesakes: the works whose first author is someone else with the same surname, which each style
+ * tells apart in its own way (see `namesakesOf`).
+ * @param {string} id - style id
+ * @param {Object} target - the normalised citation being formatted
+ * @param {Object} raw - the citation as the caller passed it
+ * @param {Object[]} [set]
+ * @returns {{letter: string, namesWork: boolean, namesakes: Object[]}}
+ */
+function marksInSet(id, target, raw, set) {
+  return { ...lettersInSet(id, target, raw, set), namesakes: namesakesInSet(id, target, raw, set) };
+}
+
+/** @returns {{letter: string, namesWork: boolean}} see marksInSet */
+function lettersInSet(id, target, raw, set) {
+  const rules = LIST_RULES[id];
+  const key = groupKey(target, rules);
+  if (!key) {
+    return { letter: '', namesWork: false };
+  }
+  return listMarks(id, peersIn(target, raw, set, rules, groupKey, key))[0];
+}
+
+/** @returns {Object[]} see marksInSet */
+function namesakesInSet(id, target, raw, set) {
+  const rules = LIST_RULES[id];
+  const family = leadFamily(target, rules);
+  if (!family) {
+    return [];
+  }
+  return namesakesOf(peersIn(target, raw, set, rules, leadFamily, family), rules);
+}
+
+/**
+ * A set's members indexed by a key (group key, or first author's surname), built once per set
+ * array, key and style's rules. Every card in a collection is handed the same array for a render
+ * (referenceSetFor caches it per pool), so each card looks up its own group instead of scanning
+ * the collection. Sets are read as they stand: the store and the pages build a new array whenever
+ * the library changes, and none is edited in place.
+ * @type {WeakMap<Object[], Map<Function, Map<Object, Map<string, Object[]>>>>}
  */
 const SET_INDEX = new WeakMap();
 
 /**
  * @param {Object[]} [set]
  * @param {Object} rules - a LIST_RULES entry
- * @returns {Map<string, Object[]>} group key → members
+ * @param {Function} keyOf - (citation, rules) => key; '' leaves a member out
+ * @returns {Map<string, Object[]>} key → members
  */
-function groupsOf(set, rules) {
+function indexOf(set, rules, keyOf) {
   if (!Array.isArray(set)) {
     return new Map();
   }
   if (!SET_INDEX.has(set)) {
     SET_INDEX.set(set, new Map());
   }
-  const byRules = SET_INDEX.get(set);
+  const byKey = SET_INDEX.get(set);
+  if (!byKey.has(keyOf)) {
+    byKey.set(keyOf, new Map());
+  }
+  const byRules = byKey.get(keyOf);
   let index = byRules.get(rules);
   if (!index) {
     index = new Map();
     for (const member of set) {
       if (member && typeof member === 'object') {
-        const key = groupKey(normalisedMember(member), rules);
+        const key = keyOf(normalisedMember(member), rules);
         if (key) {
           if (!index.has(key)) {
             index.set(key, []);
@@ -315,7 +366,10 @@ export function formatBibliography(citations, style = DEFAULT_STYLE, options = {
   const list = raws.map(normalizeCitation);
   const marks = Array.isArray(options.pool)
     ? list.map((c, i) => marksInSet(id, c, raws[i], referenceSetFor(raws[i], options.pool)))
-    : listMarks(id, list);
+    : listMarks(id, list).map((m, i) => ({
+        ...m,
+        namesakes: namesakesInSet(id, list[i], raws[i], raws),
+      }));
   const who = authorIdentities(list, rules);
   const order = referenceOrder(list, rules);
   return order

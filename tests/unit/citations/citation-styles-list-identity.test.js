@@ -40,17 +40,18 @@ describe('same author means the same person', () => {
   test('John Smith and Jane Smith are not lettered in APA, Harvard or Chicago', () => {
     expect(formatInText(JOHN, 'apa7', { set: PAIR })).toBe('(Smith, 2020)');
     expect(formatInText(JANE, 'harvard', { set: PAIR })).toBe('(Smith, 2020)');
-    expect(formatInText(JANE, 'chicago17', { set: PAIR })).toBe('(Smith 2020)');
+    // Not lettered: told apart as namesakes instead (citation-styles-namesakes.test.js).
+    expect(formatInText(JANE, 'chicago17', { set: PAIR })).toBe('(Smith, Beta, 2020)');
     for (const style of ['apa7', 'harvard', 'chicago17']) {
       expect(formatBibliography(PAIR, style)).not.toMatch(/2020[ab]/);
     }
   });
 
-  test('MLA does not print "---." for a different Smith, nor name the work in text', () => {
+  test('MLA does not print "---." for a different Smith, and names the person, not the work', () => {
     expect(formatBibliography(PAIR, 'mla9')).toBe(
       'Smith, Jane. Beta. Pub, 2020.\n\nSmith, John. Alpha. Pub, 2020.'
     );
-    expect(formatInText(JOHN, 'mla9', { set: PAIR })).toBe('(Smith)');
+    expect(formatInText(JOHN, 'mla9', { set: PAIR })).toBe('(John Smith)');
   });
 
   test('initials match a full name when they agree and nobody else could be meant', () => {
@@ -243,6 +244,27 @@ describe('dates and pages the styles print', () => {
     expect(formatReference(page, 'apa7')).toBe(
       'Smith, J. (2020, June 5). Page. Site. https://example.test/p'
     );
+  });
+
+  test('APA 7 video and social-media post carry their full date, as APA’s examples do', () => {
+    const video = {
+      type: 'video',
+      authors: ['Whitesides, George'],
+      title: 'Soft robotic gripper for jellyfish',
+      publicationDate: '2019-08-28',
+      url: 'https://www.youtube.com/watch?v=guRoWTYfxMs',
+    };
+    const post = {
+      type: 'social_media',
+      authors: ['Gates, Bill'],
+      title: 'Today is a great day',
+      publicationDate: '2019-09-07',
+      url: 'https://twitter.com/BillGates/status/1',
+    };
+    expect(formatReference(video, 'apa7')).toMatch(/^Whitesides, G\. \(2019, August 28\)\. /);
+    expect(formatReference(post, 'apa7')).toMatch(/^Gates, B\. \(2019, September 7\)\. /);
+    // The in-text citation keeps the year alone.
+    expect(formatInText(video, 'apa7')).toBe('(Whitesides, 2019)');
   });
 
   test('MLA 9 journal keeps a recorded month', () => {

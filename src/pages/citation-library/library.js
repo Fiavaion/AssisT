@@ -570,6 +570,7 @@ function buildHeader(store, branding) {
   attachAccessibleHandler(checkEssayBtn, 'Check your essay', () => {
     const panel = createReferenceCheckPanel({
       getCitations: () => store.getState().citations,
+      getStyle: () => store.getState().style,
     });
     openOverlay({
       content: panel.el,
