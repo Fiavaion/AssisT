@@ -212,7 +212,9 @@ function cardSet(store, citation) {
  * Copy a bibliography of exactly these citations — alphabetised, with italics and a hanging indent
  * for rich editors and plain text for bare textareas. The header copies everything on screen and
  * the selection bar copies the ticked records; both come through here, so a bibliography of a
- * selection is formatted and announced identically to a bibliography of the whole library.
+ * selection is formatted and announced identically to a bibliography of the whole library. Each
+ * entry keeps the year letter of its own collection, the one its card copies: a search or a
+ * selection changes which entries are copied, never their letters.
  * @param {object} store
  * @param {Array} citations
  */
@@ -221,10 +223,10 @@ async function copyBibliographyOf(store, citations) {
     showErrorToast('Nothing to copy yet — save a source first', 3000);
     return;
   }
-  const style = store.getState().style;
-  const text = formatBibliography(citations, style);
+  const { style, citations: pool } = store.getState();
+  const text = formatBibliography(citations, style, { pool });
   const html = bibliographyDocumentHtml(
-    formatBibliography(citations, style, { html: true }).split('\n\n')
+    formatBibliography(citations, style, { html: true, pool }).split('\n\n')
   );
   const { ok, rich } = await copyRich({ html, text });
   if (ok) {
@@ -458,7 +460,7 @@ function buildHeader(store, branding) {
       return;
     }
     const { citations, style } = store.getState();
-    await exportCitations(format, citations, style);
+    await exportCitations(format, citations, style, { pool: citations });
     exportSelect.value = '';
   });
   exportLabel.appendChild(exportText);
@@ -664,7 +666,10 @@ async function main() {
     // The selection bar's two clipboard/file actions run the page's own paths: the same
     // dual-flavour bibliography the header copies, and the same exporter the header's menu uses.
     onCopyBibliography: chosen => copyBibliographyOf(store, chosen),
-    onExportCitations: (format, chosen) => exportCitations(format, chosen, store.getState().style),
+    onExportCitations: (format, chosen) => {
+      const { style, citations: pool } = store.getState();
+      return exportCitations(format, chosen, style, { pool });
+    },
     onAssignProject: async (citation, projectId) => {
       // Filing from the card: a source is usually saved while reading, before the student knows
       // which essay it belongs to, so this has to work long after capture and in one step.
@@ -699,10 +704,13 @@ async function main() {
     onCopyInText: async citation => {
       // The in-text citation for the sentence being written, with the captured page when there is
       // a quote on record: (Smith, 2023, p. 24).
+      // The rich flavour keeps the italics of a title named in the citation: (Morrison, Beloved 27).
       const style = store.getState().style;
       const locator = String(citation.quote || '').trim() ? citation.locator : '';
-      const text = formatInText(citation, style, { locator, set: cardSet(store, citation) });
-      const { ok } = await copyRich({ html: inlineHtml(escapeText(text)), text });
+      const options = { locator, set: cardSet(store, citation) };
+      const text = formatInText(citation, style, options);
+      const html = inlineHtml(formatInText(citation, style, { ...options, html: true }));
+      const { ok } = await copyRich({ html, text });
       if (ok) {
         showSuccessToast(`${text} copied — paste it after your sentence`, 2500);
       } else {
@@ -714,12 +722,11 @@ async function main() {
       // so quoted words can never land in an essay unmarked.
       const style = store.getState().style;
       const quote = String(citation.quote || '').trim();
-      const inText = formatInText(citation, style, {
-        locator: citation.locator,
-        set: cardSet(store, citation),
-      });
-      const text = `“${quote}” ${inText}`;
-      const { ok } = await copyRich({ html: inlineHtml(escapeText(text)), text });
+      const options = { locator: citation.locator, set: cardSet(store, citation) };
+      const text = `“${quote}” ${formatInText(citation, style, options)}`;
+      const inTextHtml = formatInText(citation, style, { ...options, html: true });
+      const html = inlineHtml(`“${escapeText(quote)}” ${inTextHtml}`);
+      const { ok } = await copyRich({ html, text });
       if (ok) {
         showSuccessToast('Quote + citation copied — quote marks included', 2500);
       } else {

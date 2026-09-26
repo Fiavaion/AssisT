@@ -14,6 +14,7 @@
 
 import { canonicalName, splitAuthorList, isOrganisation } from './author-names.js';
 import { splitQuoteNote } from './citation-quote-note.js';
+import { todayLocal } from './citation-model.js';
 
 /* ─────────────────────────── shared record shape ─────────────────────────── */
 
@@ -52,7 +53,7 @@ function toRecord(parts) {
     title: parts.title || '',
     authors: parts.authors || [],
     publicationDate: parts.publicationDate || '',
-    accessDate: parts.accessDate || today(),
+    accessDate: parts.accessDate || todayLocal(),
     publisher: parts.publisher || '',
     siteName: parts.siteName || '',
     url: parts.url || '',
@@ -65,11 +66,6 @@ function toRecord(parts) {
     extra,
     createdAt: Date.now(),
   };
-}
-
-/** @returns {string} today as YYYY-MM-DD — the access date for a record that states none */
-function today() {
-  return new Date().toISOString().split('T')[0];
 }
 
 /** Month names and abbreviations as BibTeX and bibliographies write them. */

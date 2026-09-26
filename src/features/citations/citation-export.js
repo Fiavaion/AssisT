@@ -35,6 +35,7 @@ export const EXPORT_FORMATS = [
   ['csl', 'CSL-JSON (.json)'],
   ['csv', 'CSV (.csv)'],
   ['json', 'AssisT JSON (.json)'],
+  ['txt', 'Reference list, plain text (.txt)'],
 ];
 
 /**
@@ -419,8 +420,10 @@ function downloadFile(content, filename, mimeType) {
  * @param {Array} citations - Optional specific citations (defaults to all)
  * @param {string} [style] - the student's chosen citation style, which the plain-text
  *   bibliography is formatted in; the other formats carry data, not a formatted reference
+ * @param {{pool?: Array}} [options] - pool: the whole library, so each entry in the plain-text
+ *   bibliography carries the year letter of its own collection, the one its card copies
  */
-async function exportCitations(format, citations = null, style = undefined) {
+async function exportCitations(format, citations = null, style = undefined, { pool } = {}) {
   try {
     const data = citations || (await CitationStorage.getAll());
 
@@ -466,7 +469,7 @@ async function exportCitations(format, citations = null, style = undefined) {
 
       case 'txt':
       case 'text':
-        content = formatBibliography(data, style);
+        content = formatBibliography(data, style, { pool });
         filename = 'bibliography.txt';
         mimeType = 'text/plain';
         break;

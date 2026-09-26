@@ -124,8 +124,8 @@ describe('book chapter — in-text', () => {
   test('APA 7 with a locator', () => {
     expect(formatInText(chapterFixture, 'apa7', { locator: '14' })).toBe('(Roe, 2015, p. 14)');
   });
-  test('MLA 9 falls back to the chapter page range', () => {
-    expect(formatInText(chapterFixture, 'mla9')).toBe('(Roe 10-20)');
+  test('MLA 9 gives no page without a locator: the chapter range is not where the words are', () => {
+    expect(formatInText(chapterFixture, 'mla9')).toBe('(Roe)');
   });
   test('Chicago 17 omits the comma before the year', () => {
     expect(formatInText(chapterFixture, 'chicago17')).toBe('(Roe 2015)');

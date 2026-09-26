@@ -106,25 +106,13 @@ function monthDay(dateString) {
 }
 
 /**
- * The work's title as it stands in for an author in text: short, in quotation marks when APA sets
- * the title roman (articles, chapters, web pages in a site), bare when it is set in italics.
- * @param {Object} c
- * @returns {string}
- */
-function titleInText(c) {
-  const short = shortTitle(c.title);
-  if (!short) {
-    return '';
-  }
-  return ROMAN_TITLE_TYPES.has(c.type) ? `"${short},"` : short;
-}
-
-/**
  * In-text citation: (Smith, 2023) / (Smith & Doe, 2023) / (Smith et al., 2023) /
- * ("Article title," 2023) / (Book Title, 2023). With a locator: (Smith, 2023, p. 24) — "p."
- * single page, "pp." range (APA 7 §8.13).
+ * ("Article title," 2023) / (Book Title, 2023). With no author the short title stands in: in
+ * quotation marks when APA sets the title roman (articles, chapters), in italics otherwise. With a
+ * locator: (Smith, 2023, p. 24) — "p." single page, "pp." range (APA 7 §8.13).
  * @param {Object} citation
- * @param {{locator?: string}} [options] - locator = page/paragraph/timestamp of the quote
+ * @param {{locator?: string, html?: boolean}} [options] - locator = page/paragraph/timestamp of
+ *   the quote; html marks the italic title for <em>
  * @returns {string}
  */
 export function formatInText(citation, options = {}) {
@@ -135,12 +123,14 @@ export function formatInText(citation, options = {}) {
   const suffix = locator ? `, ${locator}` : '';
 
   if (authors.length === 0) {
-    const title = titleInText(citation);
-    if (!title) {
+    const short = shortTitle(citation.title);
+    if (!short) {
       return `(${year}${suffix})`;
     }
     // A quoted title carries its own comma inside the closing quotation mark.
-    return title.endsWith(',"') ? `(${title} ${year}${suffix})` : `(${title}, ${year}${suffix})`;
+    return ROMAN_TITLE_TYPES.has(citation.type)
+      ? `("${short}," ${year}${suffix})`
+      : `(${italic(short, options.html === true)}, ${year}${suffix})`;
   }
   if (authors.length === 1) {
     return `(${fam(0)}, ${year}${suffix})`;
@@ -175,9 +165,20 @@ function linkTail(c) {
   return link ? ` ${link}` : '';
 }
 
+/**
+ * The date in parentheses, with the month and day where recorded: "2020, June 5" (a web page or a
+ * newspaper article, APA 7 §9.14), or the year alone.
+ * @param {Object} c
+ * @returns {string}
+ */
+function fullDated(c) {
+  const md = monthDay(c.publicationDate);
+  return md ? `${getYear(c)}, ${md}` : getYear(c);
+}
+
 function website(c, html) {
   const site = safe(c.siteName);
-  return `${lead(c, italic(c.title, html))}${site ? ` ${site}.` : ''}${linkTail(c)}`;
+  return `${lead(c, italic(c.title, html), fullDated(c))}${site ? ` ${site}.` : ''}${linkTail(c)}`;
 }
 
 function book(c, html) {
@@ -314,12 +315,10 @@ function journal(c, html) {
 
 function newspaper(c, html) {
   const paper = safe(c.siteName) || 'Newspaper name unknown';
-  const md = monthDay(c.publicationDate);
-  const dated = md ? `${getYear(c)}, ${md}` : getYear(c);
   // A print edition carries a page number; APA sets it after the newspaper's own title.
   const pages = formatLocator(c.extra && c.extra.pages, { pageLabels: true });
   const pageSuffix = pages ? `, ${pages}` : '';
-  return `${lead(c, safe(c.title), dated)} ${italic(paper, html)}${pageSuffix}.${linkTail(c)}`;
+  return `${lead(c, safe(c.title), fullDated(c))} ${italic(paper, html)}${pageSuffix}.${linkTail(c)}`;
 }
 
 function video(c, html) {

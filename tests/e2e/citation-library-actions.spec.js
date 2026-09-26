@@ -498,6 +498,18 @@ test.describe('citation library actions', () => {
         expect(book).toMatchObject({ type: 'book', isbn: '9780374275631', authors: ['Kahneman, Daniel'] });
       },
     },
+    {
+      label: 'Reference list, plain text (.txt)',
+      file: 'bibliography.txt',
+      check: text => {
+        // The chosen style's reference list: one entry per source, a blank line between them.
+        const entries = text.trim().split(/\n\s*\n/);
+        expect(entries).toHaveLength(2);
+        expect(text).toMatch(/Harris, C/);
+        expect(text).toMatch(/Kahneman, D/);
+        expect(text).toContain('https://doi.org/' + NUMPY.doi);
+      },
+    },
   ];
 
   for (const { label, file, check } of EXPORTS) {

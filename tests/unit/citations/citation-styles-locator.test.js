@@ -142,11 +142,11 @@ describe('MLA 9 in-text locator', () => {
   test('timestamp passes through', () => {
     expect(formatInText(one, 'mla9', { locator: '03:12' })).toBe('(Smith 03:12)');
   });
-  test('absent/empty locator → unchanged (incl. existing extra.pages behaviour)', () => {
+  test('absent/empty locator → no page, not even the article’s own page range', () => {
     expect(formatInText(one, 'mla9')).toBe('(Smith)');
     expect(formatInText(one, 'mla9', { locator: '' })).toBe('(Smith)');
     const withPages = { ...one, extra: { pages: '45-60' } };
-    expect(formatInText(withPages, 'mla9')).toBe('(Smith 45-60)');
+    expect(formatInText(withPages, 'mla9')).toBe('(Smith)');
   });
   test('locator takes precedence over extra.pages (quote-specific page wins)', () => {
     const withPages = { ...one, extra: { pages: '45-60' } };

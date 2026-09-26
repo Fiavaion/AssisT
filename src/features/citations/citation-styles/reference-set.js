@@ -7,16 +7,19 @@
  * document, so the in-text citation and the list entry must be computed over the same set.
  * STYLE-RULES.md (2026-09-26) holds the verified rules.
  *
- * The set is always passed in by the caller. Nothing here reads a store: a bibliography or an
- * export uses exactly the citations being output, and a single card uses its collection
- * (`referenceSetFor` in index.js, keyed by `collectionOf`), so an essay's collection behaves as one
- * reference list.
+ * The set is always passed in by the caller. Nothing here reads a store: every output letters an
+ * entry within its own collection (`referenceSetFor` in index.js, keyed by `collectionOf`), so an
+ * essay's collection behaves as one reference list whichever way it leaves the library.
+ *
+ * Every key here is built from what the style PRINTS in the author position, described by the
+ * `rules` each function takes: `{dropAnonymous}` is true for Cite Them Right, which never prints
+ * "Anonymous" and moves the title into the author position instead.
  *
  * Pure functions over normalised citations: no DOM, no Chrome APIs.
  */
 
 import { extractYear } from '../citation-model.js';
-import { parseAuthor, initials, safe, LEADING_ARTICLE } from './shared.js';
+import { parseAuthor, safe, withoutAnonymous, LEADING_ARTICLE } from './shared.js';
 
 /**
  * A title as the styles alphabetise it: lower case, leading quotation marks and an initial
@@ -33,21 +36,157 @@ export function titleSortKey(title) {
 }
 
 /**
- * Who a work is by, as a comparable key: each author's family name, initials and any suffix, in
- * the order given. "Smith, John" and "John Smith" and "Smith, J." are the same author; a
- * different list, or the same names in a different order, is not. '' when there is no author.
+ * The authors the style prints in the author position.
  * @param {Object} citation - normalised citation
+ * @param {{dropAnonymous?: boolean}} [rules]
+ * @returns {string[]}
+ */
+function printedAuthors(citation, rules = {}) {
+  const authors = citation && Array.isArray(citation.authors) ? citation.authors : [];
+  return rules.dropAnonymous === true ? withoutAnonymous(authors) : authors;
+}
+
+/**
+ * One author as comparable parts: family name, suffix and each given name, lower case, with the
+ * full stops of initials gone ("Smith, J. M." → given ['j', 'm']).
+ * @param {string} raw
+ * @returns {{family: string, suffix: string, given: string[]}}
+ */
+function nameForm(raw) {
+  const { family, given, suffix } = parseAuthor(raw);
+  return {
+    family: family.trim().toLowerCase(),
+    suffix: safe(suffix).trim().toLowerCase(),
+    given: safe(given)
+      .toLowerCase()
+      .split(/[\s.]+/)
+      .filter(Boolean),
+  };
+}
+
+/** @returns {string} what two forms of one person always share: family, initials, suffix */
+function formBucket(form) {
+  return [form.family, form.given.map(g => g.charAt(0)).join(''), form.suffix]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/**
+ * True when two given-name lists could name one person: the same number of names, each the same
+ * or an initial of the other ("J." and "John"). "John" and "Jane" never can.
+ */
+function compatible(a, b) {
+  return (
+    a.length === b.length &&
+    a.every((name, i) => {
+      const other = b[i];
+      return (
+        name === other ||
+        (name.length === 1 && other.charAt(0) === name) ||
+        (other.length === 1 && name.charAt(0) === other)
+      );
+    })
+  );
+}
+
+/** True when `fuller` spells out at least one name `given` gives only as an initial. */
+function spellsOut(fuller, given) {
+  return (
+    compatible(fuller, given) &&
+    given.every((name, i) => name.length === 1 || fuller[i] === name) &&
+    given.some((name, i) => name.length === 1 && fuller[i].length > 1)
+  );
+}
+
+/**
+ * The fullest form of a name the list gives for the same person. "J. Smith" is John Smith when
+ * John is the only Smith with that initial in the list; beside both John and Jane it could be
+ * either, so it stays "J. Smith" and is matched with neither.
+ * @param {string[]} given
+ * @param {string[][]} known - every given-name list recorded for this family and initials
+ * @returns {string[]}
+ */
+function resolveGiven(given, known) {
+  const candidates = known.filter(other => compatible(other, given));
+  const fullest = candidates.filter(c => !candidates.some(other => spellsOut(other, c)));
+  return fullest.length === 1 ? fullest[0] : given;
+}
+
+/**
+ * Who a work is by, as a coarse comparable key: each printed author's family name, initials and
+ * any suffix, in the order given. Two works by the same author list always share it; two that
+ * share it may still be different people (John and Jane Smith), which `authorIdentities` decides.
+ * '' when the style prints no author.
+ * @param {Object} citation - normalised citation
+ * @param {{dropAnonymous?: boolean}} [rules]
  * @returns {string}
  */
-export function authorKey(citation) {
-  const authors = citation && Array.isArray(citation.authors) ? citation.authors : [];
-  return authors
-    .map(raw => {
-      const { family, given, suffix } = parseAuthor(raw);
-      return [family, initials(given), suffix].filter(Boolean).join(' ').toLowerCase();
-    })
+export function authorKey(citation, rules = {}) {
+  return printedAuthors(citation, rules)
+    .map(raw => formBucket(nameForm(raw)))
     .filter(Boolean)
     .join('|');
+}
+
+/**
+ * The key a work is grouped and lettered by: its author key, or — when the style prints no
+ * author — the title that stands in the author position, so two authorless works share a key only
+ * when they share that title. '' when there is neither.
+ * @param {Object} citation - normalised citation
+ * @param {{dropAnonymous?: boolean}} [rules]
+ * @returns {string}
+ */
+export function groupKey(citation, rules = {}) {
+  const who = authorKey(citation, rules);
+  if (who) {
+    return who;
+  }
+  const title = safe(citation && citation.title)
+    .trim()
+    .toLowerCase();
+  return title ? `\u0001${title}` : '';
+}
+
+/**
+ * Who each work in a list is by: the same string for the same author list, the same person in
+ * the same order. Full given names are compared as written; an initial matches a full name only
+ * when it agrees and nobody else could be meant. '' for a work with no printed author.
+ *
+ * A name is resolved only against the works that share its `authorKey`, the same author list up
+ * to initials, and at the same place in that list. So one work's identity depends on those works
+ * alone, and a card formatted against its peers reads exactly as it does in the full list.
+ * @param {Object[]} list - normalised citations
+ * @param {{dropAnonymous?: boolean}} [rules]
+ * @returns {string[]}
+ */
+export function authorIdentities(list, rules = {}) {
+  const forms = list.map(c =>
+    printedAuthors(c, rules)
+      .map(nameForm)
+      .filter(f => f.family)
+  );
+  const slot = (authorForms, position) =>
+    `${authorForms.map(formBucket).join('|')}\u0000${position}`;
+  const known = new Map();
+  for (const authorForms of forms) {
+    authorForms.forEach((form, position) => {
+      const key = slot(authorForms, position);
+      if (!known.has(key)) {
+        known.set(key, new Map());
+      }
+      known.get(key).set(form.given.join(' '), form.given);
+    });
+  }
+  return forms.map(authorForms =>
+    authorForms
+      .map((form, position) => {
+        const given = resolveGiven(form.given, [
+          ...known.get(slot(authorForms, position)).values(),
+        ]);
+        return [form.family, given.join(' '), form.suffix].filter(Boolean).join(' ');
+      })
+      .join('|')
+  );
 }
 
 /** Stable last resort, so two identical titles still get the same letter every time. */
@@ -76,17 +215,19 @@ function letterAt(n) {
 }
 
 /**
- * Year letters for every citation in a list: same author list + same year (or both undated) and
- * more than one such work → a, b, c by title, the initial article ignored. Works with no author
- * are never lettered — their titles already tell them apart.
+ * Year letters for every citation in a list: the same author list (or, with no printed author,
+ * the same title in the author position) + the same year (or both undated) and more than one such
+ * work → a, b, c by title, the initial article ignored.
  * @param {Object[]} list - normalised citations
+ * @param {{dropAnonymous?: boolean}} [rules]
  * @returns {string[]} one letter (or '') per citation, in list order
  */
-export function assignYearLetters(list) {
+export function assignYearLetters(list, rules = {}) {
+  const identities = authorIdentities(list, rules);
   const letters = list.map(() => '');
   const groups = new Map();
   list.forEach((citation, index) => {
-    const who = authorKey(citation);
+    const who = identities[index] || groupKey(citation, rules);
     if (!who) {
       return;
     }
@@ -117,35 +258,42 @@ export function assignYearLetters(list) {
  * @returns {number[]}
  */
 export function sameAuthorCounts(list) {
-  const keys = list.map(authorKey);
+  const identities = authorIdentities(list);
   const counts = new Map();
-  for (const key of keys) {
-    if (key) {
-      counts.set(key, (counts.get(key) || 0) + 1);
+  for (const who of identities) {
+    if (who) {
+      counts.set(who, (counts.get(who) || 0) + 1);
     }
   }
-  return keys.map(key => (key ? counts.get(key) : 0));
+  return identities.map(who => (who ? counts.get(who) : 0));
 }
 
 /**
- * Reference-list order. Alphabetical by the author list (the title, initial article ignored, when
- * there is no author); then, except in MLA, earliest year first; then by title, which is also the
- * order the year letters follow.
+ * Reference-list order, as indices into the list. Alphabetical by what leads each entry: the
+ * author list, or the title (initial article ignored) when the style prints no author; then,
+ * except in MLA, earliest year first; then by title, which is also the order the year letters
+ * follow.
  *
  * An undated work among one author's dated works: APA 7 puts "n.d." first (§9.46); Harvard and
  * Chicago, whose guides do not say, keep it after the dated ones.
- * @param {{byYear: boolean, undatedFirst?: boolean}} rules - byYear is false for MLA 9, which
- *   orders one author's works by title; undatedFirst is true for APA 7
- * @returns {(a: Object, b: Object) => number}
+ * @param {Object[]} list - normalised citations
+ * @param {{byYear: boolean, undatedFirst?: boolean, dropAnonymous?: boolean}} rules - byYear is
+ *   false for MLA 9, which orders one author's works by title; undatedFirst is true for APA 7
+ * @returns {number[]}
  */
-export function compareEntries({ byYear, undatedFirst = false }) {
-  const undated = undatedFirst ? '0000' : '9999';
-  const lead = c => authorKey(c) || titleSortKey(c.title);
+export function referenceOrder(list, rules) {
+  const identities = authorIdentities(list, rules);
+  const lead = list.map((c, i) => identities[i] || titleSortKey(c.title));
+  const undated = rules.undatedFirst === true ? '0000' : '9999';
   const year = c => extractYear(c.publicationDate) || undated;
-  return (a, b) =>
-    lead(a).localeCompare(lead(b)) ||
-    (byYear ? year(a).localeCompare(year(b)) : 0) ||
-    byTitleThenId(a, b);
+  return list
+    .map((_, i) => i)
+    .sort(
+      (i, j) =>
+        lead[i].localeCompare(lead[j]) ||
+        (rules.byYear ? year(list[i]).localeCompare(year(list[j])) : 0) ||
+        byTitleThenId(list[i], list[j])
+    );
 }
 
 /**

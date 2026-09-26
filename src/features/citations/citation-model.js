@@ -86,7 +86,7 @@ export const CITATION_FIELDS = Object.freeze({
   title: () => '',
   authors: () => [],
   publicationDate: () => '',
-  accessDate: () => new Date().toISOString().split('T')[0],
+  accessDate: () => todayLocal(),
   publisher: () => '',
   siteName: () => '',
   doi: () => '',
@@ -213,6 +213,18 @@ export function formatAuthorHarvard(authorName) {
 }
 
 /**
+ * Today on the student's own calendar, as YYYY-MM-DD: the access date a source is stamped with.
+ * Not the UTC day, which east of Greenwich after midnight (or west of it in the evening) is a day
+ * the student did not read the source on.
+ * @returns {string}
+ */
+export function todayLocal() {
+  const now = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/**
  * Extract year from publication date
  * @param {string} dateString - ISO date or year string
  * @returns {string} - Year (YYYY) or empty string
@@ -234,4 +246,5 @@ export default {
   validateCitation,
   formatAuthorHarvard,
   extractYear,
+  todayLocal,
 };

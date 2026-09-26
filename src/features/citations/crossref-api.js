@@ -7,6 +7,7 @@
  */
 
 import { normalizeType } from './citation-types.js';
+import { todayLocal } from './citation-model.js';
 import { requestThirdParty } from '../../utils/third-party-client.js';
 import { cleanDOI, isValidDOI } from '../../utils/doi.js';
 
@@ -123,7 +124,7 @@ function parseCrossRefResponse(data) {
 
   // Fallback to access date if no publication date
   if (!metadata.publicationDate) {
-    metadata.accessDate = new Date().toISOString().split('T')[0];
+    metadata.accessDate = todayLocal();
   }
 
   return metadata;

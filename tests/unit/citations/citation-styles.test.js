@@ -60,7 +60,7 @@ describe('reference output — journal across all styles', () => {
   test('MLA 9', () => {
     // MLA 9 §5.93 gives a DOI as a link the reader can follow, not as a bare identifier.
     expect(formatReference(journalFixture, 'mla9')).toBe(
-      'Smith, John Michael, and Jane Doe. "Learning at scale." Journal of EdTech, vol. 12, no. 3, 2021, pp. 45-60. https://doi.org/10.1/x.'
+      'Smith, John Michael, and Jane Doe. "Learning at scale." Journal of EdTech, vol. 12, no. 3, 4 Mar. 2021, pp. 45-60. https://doi.org/10.1/x.'
     );
   });
   test('Chicago 17', () => {

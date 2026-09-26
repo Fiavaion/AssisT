@@ -28,6 +28,7 @@ import {
   formatLocator,
   doiUrl,
   shortTitle,
+  withoutAnonymous,
 } from './shared.js';
 
 /** Cite Them Right spells an undated source out in full: "(no date)", never "n.d.". */
@@ -47,7 +48,7 @@ function pubYear(citation) {
  * @returns {string[]}
  */
 function authorsOf(citation) {
-  return citation.authors.filter(a => !/^anonymous$/i.test(safe(a).trim()));
+  return withoutAnonymous(citation.authors);
 }
 
 /**
@@ -166,10 +167,12 @@ function socialPlatform(url) {
 
 /**
  * In-text citation: (Smith, 2023) / (Smith and Doe, 2023) / (Smith, Doe and Lee, 2023) /
- * (Smith et al., 2023) from four authors / (Short title, 2023) with no author.
- * With a locator: (Smith, 2023, p. 24) — "p." single page, "pp." range (Cite Them Right).
+ * (Smith et al., 2023) from four authors / (Short title, 2023) with no author, the title in
+ * italics as it leads the reference. With a locator: (Smith, 2023, p. 24) — "p." single page,
+ * "pp." range (Cite Them Right).
  * @param {Object} citation
- * @param {{locator?: string}} [options] - locator = page/paragraph/timestamp of the quote
+ * @param {{locator?: string, html?: boolean}} [options] - locator = page/paragraph/timestamp of
+ *   the quote; html marks the italic title for <em>
  * @returns {string}
  */
 export function formatInText(citation, options = {}) {
@@ -180,7 +183,7 @@ export function formatInText(citation, options = {}) {
   const suffix = locator ? `, ${locator}` : '';
 
   if (authors.length === 0) {
-    const title = shortTitle(citation.title);
+    const title = italic(shortTitle(citation.title), options.html === true);
     return title ? `(${title}, ${year}${suffix})` : `(${year}${suffix})`;
   }
   if (authors.length === 1) {

@@ -153,13 +153,67 @@ const MONTH_NAMES = [
 ];
 
 /**
+ * The month a word names ("June", "Jun", "Jun.", "Sept") as 1-12, or 0 when the word is not a
+ * month. Whole words only: "Marching" and "Mayor" name no month.
+ * @param {string} word
+ * @returns {number}
+ */
+function monthNamed(word) {
+  const w = word.replace(/\.$/, '').toLowerCase();
+  if (w === 'sept') {
+    return 9;
+  }
+  return MONTH_NAMES.findIndex(m => m.toLowerCase() === w || m.slice(0, 3).toLowerCase() === w) + 1;
+}
+
+/**
+ * True when the browser writes a numeric date month first (03/04/2020 is 4 March in en-US), read
+ * from the browser's own date format rather than a list of locales. Day first when it cannot say.
+ * @returns {boolean}
+ */
+function monthFirstLocale() {
+  try {
+    const language = typeof navigator !== 'undefined' ? navigator.language : undefined;
+    const order = new Intl.DateTimeFormat(language)
+      .formatToParts(new Date(2020, 11, 31))
+      .map(part => part.type)
+      .filter(type => type === 'month' || type === 'day');
+    return order[0] === 'month';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Day and month from the first two parts of a typed numeric date ("15/01", "01/15", "03/04"). A
+ * part above 12 can only be the day; when both could be either, the browser's own order decides.
+ * @param {number} a
+ * @param {number} b
+ * @returns {{month: number, day: number}} both 0 when neither reading is a date
+ */
+function dayAndMonth(a, b) {
+  if (a > 12 && b > 12) {
+    return { month: 0, day: 0 };
+  }
+  if (a > 12) {
+    return { day: a, month: b };
+  }
+  if (b > 12) {
+    return { month: a, day: b };
+  }
+  return monthFirstLocale() ? { month: a, day: b } : { day: a, month: b };
+}
+
+/**
  * Break a stored date into display parts, keeping only the precision it was recorded with.
  *
- * Records hold "2020", "2020-03" or "2020-03-04" (and a student may type "March 2020" or
- * "4 March 2020"). Handing those to `new Date` turned a bare year into 1 January and a month into
- * its first day — a day the student never claimed — and read an ISO date as UTC midnight, which is
- * the previous day west of Greenwich. So the parts are read straight from the text: `month` and
- * `day` are 0 when the date does not state them, and each style prints only what is there.
+ * Records hold "2020", "2020-03" or "2020-03-04", and a student may type "March 2020",
+ * "4 March 2020", "June 5, 2020", "Published June 2020", "15/01/2020" or "06/2020". Handing those
+ * to `new Date` turned a bare year into 1 January and a month into its first day — a day the
+ * student never claimed — and read an ISO date as UTC midnight, which is the previous day west of
+ * Greenwich. So the parts are read straight from the text: `month` and `day` are 0 when the date
+ * does not state them, and each style prints only what is there. Nothing is guessed: a date that
+ * cannot be read keeps its year alone.
  *
  * @param {string} dateString
  * @returns {{year:number, month:number, day:number, monthLong:string}|null} month 1-12 or 0,
@@ -171,27 +225,30 @@ export function dateParts(dateString) {
   let month = 0;
   let day = 0;
 
-  const numeric = raw.match(/^(\d{4})(?:[-/](\d{1,2})(?:[-/](\d{1,2}))?)?(?!\d)/);
+  const yearFirst = raw.match(/^(\d{4})(?:[-/](\d{1,2})(?:[-/](\d{1,2}))?)?(?!\d)/);
+  const yearLast = raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  const monthYear = raw.match(/^(\d{1,2})[-/.](\d{4})$/);
   // "2020 Sep 16" leads with its year but names the month in words.
-  if (numeric && (numeric[2] || !/[A-Za-z]{3,}/.test(raw))) {
-    year = Number(numeric[1]);
-    month = Number(numeric[2] || 0);
-    day = Number(numeric[3] || 0);
+  if (yearFirst && (yearFirst[2] || !/[A-Za-z]{3,}/.test(raw))) {
+    year = Number(yearFirst[1]);
+    month = Number(yearFirst[2] || 0);
+    day = Number(yearFirst[3] || 0);
+  } else if (yearLast) {
+    year = Number(yearLast[3]);
+    ({ month, day } = dayAndMonth(Number(yearLast[1]), Number(yearLast[2])));
+  } else if (monthYear) {
+    year = Number(monthYear[2]);
+    month = Number(monthYear[1]);
   } else {
     const yearMatch = raw.match(/\b(\d{4})\b/);
     if (!yearMatch) {
       return null;
     }
     year = Number(yearMatch[1]);
-    const named = raw.match(/[A-Za-z]{3,}/);
-    const index = named
-      ? MONTH_NAMES.findIndex(
-          m => m.slice(0, 3).toLowerCase() === named[0].slice(0, 3).toLowerCase()
-        )
-      : -1;
-    if (index >= 0) {
-      month = index + 1;
-      const dayMatch = raw.replace(yearMatch[0], '').match(/\b(\d{1,2})\b/);
+    const words = raw.match(/[A-Za-z]+\.?/g) || [];
+    month = words.map(monthNamed).find(Boolean) || 0;
+    if (month) {
+      const dayMatch = raw.replace(yearMatch[0], '').match(/\b(\d{1,2})(?:st|nd|rd|th)?\b/);
       day = dayMatch ? Number(dayMatch[1]) : 0;
     }
   }
@@ -231,6 +288,16 @@ export function parseAuthor(raw) {
   }
   const family = words.pop();
   return { family, given: words.join(' '), suffix };
+}
+
+/**
+ * The authors a style prints when it never says "Anonymous" (Cite Them Right): a work signed
+ * Anonymous is treated as having no author, so its title takes the author position.
+ * @param {string[]} authors
+ * @returns {string[]}
+ */
+export function withoutAnonymous(authors) {
+  return (authors || []).filter(a => !/^anonymous$/i.test(safe(a).trim()));
 }
 
 /**
@@ -358,16 +425,43 @@ export function linkFor(citation) {
   return doiUrl(citation.doi) || (isHttpUrl(citation.url) ? safe(citation.url) : '');
 }
 
-/** Little words a shortened title never ends on. */
-const TRAILING_LITTLE_WORD = /\s+(?:a|an|the|of|and|or|in|on|for|to|at|by|with|from)$/i;
+/**
+ * Words a short title stops before: prepositions and conjunctions, where one noun phrase ends and
+ * the next part of the title begins.
+ */
+const BREAK_WORDS = new Set(
+  (
+    'of in on for to at by with from about into onto over under through between among across ' +
+    'after before during within without towards toward against beyond since via versus vs and ' +
+    'or but nor yet because while'
+  ).split(' ')
+);
+
+/** Words a short title never ends on: the break words, articles and possessive determiners. */
+const DANGLING_WORDS = new Set([
+  ...BREAK_WORDS,
+  ...'a an the my your his her its our their whose'.split(' '),
+]);
+
+/** A main title this many words long or shorter is its own short title; none is longer. */
+const SHORT_TITLE_WORDS = 6;
+
+/** @param {string} word @returns {boolean} true when a short title cannot end on it */
+function dangles(word) {
+  const w = word.toLowerCase().replace(/[,.;:]+$/, '');
+  return DANGLING_WORDS.has(w) || /['’]s?$/.test(w);
+}
 
 /** An initial article, which every style ignores when it alphabetises a title. */
 export const LEADING_ARTICLE = /^(?:a|an|the)\s+/i;
 
 /**
- * The short form of a title for an in-text citation: the main title (before any subtitle), cut to
- * four words, never ending on a little word. "Reading support in the modern classroom: a review"
- * → "Reading support". Nothing is recapitalised; the student's own capitals are kept.
+ * The short form of a title for an in-text citation: the main title (before any subtitle), whole
+ * when it is six words or fewer. A longer one is cut where a noun phrase ends, before a
+ * preposition or conjunction and as late as six words allow, so it never ends on an article,
+ * preposition, conjunction or possessive, nor splits the words of a compound: "A history of the
+ * teaching of reading in English primary schools" → "A history of the teaching". Nothing is
+ * recapitalised; the student's own capitals are kept.
  * @param {string} title
  * @param {{dropArticle?: boolean}} [opts] - MLA begins a short title with the word the title is
  *   alphabetised by, so it drops an initial A/An/The (and capitalises the word that then leads)
@@ -382,9 +476,22 @@ export function shortTitle(title, opts = {}) {
     main = main.replace(LEADING_ARTICLE, '');
     main = main.charAt(0).toUpperCase() + main.slice(1);
   }
-  let short = main.split(/\s+/).slice(0, 4).join(' ');
-  while (TRAILING_LITTLE_WORD.test(short)) {
-    short = short.replace(TRAILING_LITTLE_WORD, '');
+  const words = main.split(/\s+/).filter(Boolean);
+  let keep = words.length;
+  if (words.length > SHORT_TITLE_WORDS) {
+    keep = SHORT_TITLE_WORDS;
+    for (let i = SHORT_TITLE_WORDS; i >= 1; i--) {
+      if (BREAK_WORDS.has(words[i].toLowerCase()) && !dangles(words[i - 1])) {
+        keep = i;
+        break;
+      }
+    }
+    while (keep > 1 && dangles(words[keep - 1])) {
+      keep--;
+    }
   }
-  return short.replace(/[\s,.;:]+$/, '');
+  return words
+    .slice(0, keep)
+    .join(' ')
+    .replace(/[\s,.;:]+$/, '');
 }

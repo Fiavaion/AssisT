@@ -322,7 +322,8 @@ function tidy(s) {
  * Up to three authors are all named, "(Smith, Doe, and Lee 2023)"; four or more take the first
  * author plus "et al." (CMOS 17 §15.29).
  * @param {Object} citation - normalised citation
- * @param {{locator?: string}} [options] - locator = page/paragraph/timestamp of the quote
+ * @param {{locator?: string, html?: boolean}} [options] - locator = page/paragraph/timestamp of
+ *   the quote; html marks an italic title for <em>
  * @returns {string}
  */
 export function formatInText(citation, options = {}) {
@@ -337,7 +338,9 @@ export function formatInText(citation, options = {}) {
     if (!short) {
       return `(${dated}${suffix})`;
     }
-    const title = ITALIC_TITLE_TYPES.has(citation.type) ? short : `"${short}"`;
+    const title = ITALIC_TITLE_TYPES.has(citation.type)
+      ? italic(short, options.html === true)
+      : `"${short}"`;
     return `(${title} ${dated}${suffix})`;
   }
   if (authors.length === 1) {

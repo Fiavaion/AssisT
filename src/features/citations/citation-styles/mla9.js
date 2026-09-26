@@ -151,38 +151,40 @@ function accessedClause(citation) {
 
 /**
  * The short title as MLA names a work in text: in the work's own styling, beginning with the
- * word it is alphabetised by — Beloved, "Education Reform".
+ * word it is alphabetised by — Beloved (italic), "Education Reform".
  * @param {Object} c
+ * @param {boolean} html
  * @returns {string}
  */
-function titleInText(c) {
+function titleInText(c, html) {
   const short = shortTitle(c.title, { dropArticle: true });
   if (!short) {
     return '';
   }
-  return ITALIC_TITLE_TYPES.has(c.type) ? short : `"${short}"`;
+  return ITALIC_TITLE_TYPES.has(c.type) ? italic(short, html) : `"${short}"`;
 }
 
 /**
  * MLA in-text citation: (Family) / (Family and Family) / (Family et al.), with a short title when
  * the list holds more than one work by the author — (Morrison, Beloved 27) — and the short title
  * alone when there is no author: ("Mystery Page" 4).
- * Appends page numbers when extra.pages is present. When `options.locator` is given,
- * the quote-specific locator takes precedence over extra.pages and renders MLA-style:
- * bare number(s), no "p.", no year — e.g. (Smith 24).
+ * The page is the quote's own locator, rendered MLA-style: bare number(s), no "p.", no year —
+ * (Smith 24). Without one there is no page: an article's page range says where the article is,
+ * not where the words cited are.
  * @param {Object} citation - normalised citation
- * @param {{locator?: string}} [options] - locator = page/paragraph/timestamp of the quote
+ * @param {{locator?: string, html?: boolean}} [options] - locator = page/paragraph/timestamp of
+ *   the quote; html marks an italic title for <em>
  * @returns {string}
  */
 export function formatInText(citation, options = {}) {
+  const html = options.html === true;
   const authors = citation.authors;
   const fam = i => parseAuthor(authors[i]).family || safe(authors[i]);
-  const locator = formatLocator(options.locator);
-  const pages = locator || safe(citation.extra && citation.extra.pages);
+  const pages = formatLocator(options.locator);
   const suffix = pages ? ` ${pages}` : '';
 
   if (authors.length === 0) {
-    return `(${[titleInText(citation), pages].filter(Boolean).join(' ')})`;
+    return `(${[titleInText(citation, html), pages].filter(Boolean).join(' ')})`;
   }
   let who;
   if (authors.length === 1) {
@@ -193,7 +195,7 @@ export function formatInText(citation, options = {}) {
     who = `${fam(0)} et al.`;
   }
   const namesWork = citation.listMarks && citation.listMarks.namesWork;
-  return namesWork ? `(${who}, ${titleInText(citation)}${suffix})` : `(${who}${suffix})`;
+  return namesWork ? `(${who}, ${titleInText(citation, html)}${suffix})` : `(${who}${suffix})`;
 }
 
 /** " https://doi.org/…." / " https://….", the entry's closing location, or ''. */
@@ -329,8 +331,10 @@ function journal(c, html) {
   if (issue) {
     ref += `, no. ${issue}`;
   }
-  if (mlaYear(c)) {
-    ref += `, ${mlaYear(c)}`;
+  // The issue's date as recorded: "June 2020", "5 June 2020" or "2020".
+  const published = mlaDate(c.publicationDate);
+  if (published) {
+    ref += `, ${published}`;
   }
   if (pages) {
     ref += `, pp. ${pages}`;

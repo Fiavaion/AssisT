@@ -188,9 +188,12 @@ describe('no author: the title takes the author position', () => {
   };
 
   test('APA 7: the title leads the reference; in text, the title', () => {
-    expect(formatReference(PAGE, 'apa7')).toBe('Mystery page. (2020). Site. https://x.example');
+    // A web page carries its full date (APA 7 §9.14).
+    expect(formatReference(PAGE, 'apa7')).toBe(
+      'Mystery page. (2020, May 1). Site. https://x.example'
+    );
     expect(formatReference(PAGE, 'apa7', { html: true })).toBe(
-      '<em>Mystery page</em>. (2020). Site. https://x.example'
+      '<em>Mystery page</em>. (2020, May 1). Site. https://x.example'
     );
     expect(formatInText(PAGE, 'apa7')).toBe('(Mystery page, 2020)');
     expect(formatReference(ARTICLE, 'apa7')).toBe('Climate and health. (2021). The Lancet, 5.');
@@ -220,9 +223,12 @@ describe('no author: the title takes the author position', () => {
     expect(formatInText(PAGE, 'chicago17')).toBe('("Mystery page" 2020)');
   });
   test('a long title is shortened in the text', () => {
-    const long = { ...PAGE, title: 'Reading support in the modern classroom: a review' };
-    // The main title, cut to four words, never ending on a little word like "in the".
-    expect(formatInText(long, 'apa7')).toBe('(Reading support, 2020)');
+    const long = {
+      ...PAGE,
+      title: 'Reading support for dyslexic learners in the modern classroom: a review',
+    };
+    // The main title, cut where a noun phrase ends, never on a little word like "in the".
+    expect(formatInText(long, 'apa7')).toBe('(Reading support for dyslexic learners, 2020)');
   });
   test('with neither author nor title, the in-text citation is the date alone, never stray quotes', () => {
     const bare = { type: 'journal', authors: [], publicationDate: '2023' };
@@ -242,7 +248,7 @@ describe('no author: the title takes the author position', () => {
     const signed = { ...PAGE, authors: ['Anonymous'] };
     expect(formatInText(signed, 'apa7')).toBe('(Anonymous, 2020)');
     expect(formatReference(signed, 'apa7')).toBe(
-      'Anonymous. (2020). Mystery page. Site. https://x.example'
+      'Anonymous. (2020, May 1). Mystery page. Site. https://x.example'
     );
     expect(formatInText(signed, 'chicago17')).toBe('(Anonymous 2020)');
     expect(formatReference(signed, 'mla9')).toMatch(/^Anonymous\. "Mystery page\."/);
