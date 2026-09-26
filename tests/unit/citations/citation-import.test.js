@@ -147,6 +147,19 @@ describe('importCitations() — what came back', () => {
     expect(CitationStorageRPC.add).toHaveBeenCalledTimes(1);
   });
 
+  test('a BibTeX entry with no title is counted and named by its place, not dropped in silence', async () => {
+    const bib = [
+      '@article{titled, title = {Titled record}, author = {Doe, Jane}, year = {2021}}',
+      '@article{untitled, author = {Roe, Richard}, year = {2019}, doi = {10.1000/untitled}}',
+    ].join('\n');
+
+    const outcome = await importCitations(fileOf('two-records.bib', bib));
+
+    expect(outcome).toMatchObject({ added: 1, failed: 1, problem: null });
+    expect(outcome.failedLabels).toEqual(['entry 2']);
+    expect(CitationStorageRPC.add).toHaveBeenCalledTimes(1);
+  });
+
   test('a file we do not import says so without guessing at its contents', async () => {
     const outcome = await importCitations(fileOf('notes.txt', 'Smith, J. (2020) Something.'));
 

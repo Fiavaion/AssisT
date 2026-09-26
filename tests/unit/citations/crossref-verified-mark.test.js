@@ -10,11 +10,7 @@
 
 jest.mock('../../../src/utils/consent-panel.js', () => ({ askForConsent: jest.fn() }));
 
-import {
-  fetchDOIMetadata,
-  enrichMetadataWithDOI,
-  lookUpDOI,
-} from '../../../src/features/citations/crossref-api.js';
+import { fetchDOIMetadata, enrichMetadataWithDOI } from '../../../src/features/citations/crossref-api.js';
 import { askForConsent } from '../../../src/utils/consent-panel.js';
 
 const CROSSREF_WORK = {

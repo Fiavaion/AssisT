@@ -462,7 +462,8 @@ function bibtexNames(raw) {
  * Entries are read with a balanced-brace scanner rather than a regular expression, because Zotero
  * protects capitals with braces ("{NumPy}") and any `[^}]+` match stops at the first one — which is
  * why such files used to import as nothing at all. `@comment`, `@preamble` and free text between
- * entries are skipped; `@string` macros are resolved; an entry without a title is skipped.
+ * entries are skipped; `@string` macros are resolved; an entry with fields but no title comes back with an empty
+ * title, for the importer to report, and an entry with no fields at all is skipped.
  *
  * @param {string} text - the file's contents
  * @returns {Array<Object>} records in the citation-model shape
@@ -511,9 +512,11 @@ export function parseBibTeX(text) {
       continue;
     }
 
-    const record = bibtexRecord(entryType, readFields(body, macros));
-    if (record) {
-      records.push(record);
+    // An entry with no fields holds nothing to lose; one with fields but no title is kept, so the
+    // importer can say it could not be read.
+    const fields = readFields(body, macros);
+    if (Object.keys(fields).length > 0) {
+      records.push(bibtexRecord(entryType, fields));
     }
   }
 
@@ -524,7 +527,7 @@ export function parseBibTeX(text) {
  * Turn one parsed BibTeX entry into a record.
  * @param {string} entryType - e.g. "article", "incollection"
  * @param {Object<string, string>} raw - field values as written
- * @returns {Object|null} the record, or null when there is no title to cite
+ * @returns {Object} the record; its title is empty when the file gave none
  */
 function bibtexRecord(entryType, raw) {
   const field = (...names) => {
@@ -537,10 +540,9 @@ function bibtexRecord(entryType, raw) {
   };
   const verbatim = name => (raw[name] ? decodeLatex(raw[name], { keepPunctuation: true }) : '');
 
+  // An untitled entry is still returned, title empty: the importer counts it and names it by its
+  // place in the file, where dropping it here would lose it without a word.
   const title = field('title');
-  if (!title) {
-    return null;
-  }
 
   const type = BIBTEX_TYPES[entryType] || 'website';
   const stated = field('date', 'issued');

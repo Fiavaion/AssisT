@@ -108,9 +108,10 @@ describe('BibTeX edge cases', () => {
     expect(r.authors).toEqual(['Doe, Jane', 'World Health Organization', 'van Beethoven, Ludwig']);
   });
 
-  test('an entry without a title is skipped, and the rest still import', () => {
+  test('an entry without a title comes back untitled for the importer to report, and the rest still import', () => {
     const records = parseBibTeX(`@misc{a, author = {A, B}, year = {2020}}\n@misc{b, title = {Second}, author = {C, D}, year = {2021}, url = {https://example.org}}`);
-    expect(records.map(r => r.title)).toEqual(['Second']);
+    expect(records.map(r => r.title)).toEqual(['', 'Second']);
+    expect(records[0].authors).toEqual(['A, B']);
   });
 });
 
