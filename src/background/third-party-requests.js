@@ -14,7 +14,8 @@
  *   1. unknown destination            -> refused, nothing read, nothing sent
  *   2. parameters malformed           -> refused, consent not even read
  *   3. consent not given (read fresh) -> refused with consent-unasked or consent-declined
- *   4. fetch, then pick
+ *   4. optional host permission not held (Semantic Scholar) -> refused with permission-missing
+ *   5. fetch, then pick
  *
  * Replies use the worker's usual shape: { success: true, data } or
  * { success: false, code, error }, where `error` for a network failure comes from sanitizeError.
@@ -43,6 +44,35 @@ const MAX_TITLE_CHARS = 300;
 const SENT_TITLE_CHARS = 120;
 
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+
+/**
+ * The destinations whose host is an OPTIONAL host permission in the manifest, and its origins.
+ * Listed here because this is the only module allowed to name a third-party host; the wizard, the
+ * popup and the Verify citations online switch ask Chrome for these through utils/host-permissions.
+ * The other destinations are required host permissions and need no request.
+ */
+export const OPTIONAL_HOST_ORIGINS = Object.freeze({
+  citationVerification: Object.freeze(['https://api.semanticscholar.org/*']),
+});
+
+/**
+ * Whether Chrome holds the optional host permission a destination needs. Unreadable is a no.
+ * @param {string} destination
+ * @returns {Promise<boolean>}
+ */
+async function holdsHostPermission(destination) {
+  const origins = Object.hasOwn(OPTIONAL_HOST_ORIGINS, destination)
+    ? OPTIONAL_HOST_ORIGINS[destination]
+    : null;
+  if (!origins) {
+    return true;
+  }
+  try {
+    return (await chrome.permissions.contains({ origins: [...origins] })) === true;
+  } catch {
+    return false;
+  }
+}
 
 /** A refusal: carries its own code, so the dispatcher can pass it straight back. */
 class Refusal extends Error {
@@ -296,6 +326,17 @@ export async function performThirdPartyRequest(destination, params) {
         code: consent === 'declined' ? 'consent-declined' : 'consent-unasked',
         destination,
         error: 'The student has not allowed this service',
+      };
+    }
+
+    // A destination behind an optional host permission (Semantic Scholar) also needs Chrome to
+    // hold it, so the manifest's "optional" means the request does not happen without it.
+    if (!(await holdsHostPermission(destination))) {
+      return {
+        success: false,
+        code: 'permission-missing',
+        destination,
+        error: 'AssisT has not been given access to this service',
       };
     }
 

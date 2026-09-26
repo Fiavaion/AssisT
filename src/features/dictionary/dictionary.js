@@ -771,10 +771,18 @@ function dictionary_present(modal, initialFocusSelector) {
   document.body.appendChild(modal);
   dictionary_modal = modal;
 
+  const initialFocus = modal.querySelector(initialFocusSelector);
   dictionary_releaseFocus = trapFocus(modal, {
     onEscape: () => dictionary_hide(),
-    initialFocus: modal.querySelector(initialFocusSelector),
+    initialFocus,
   });
+  // Now, not on the trap's next tick. One dictionary dialog replaces another (waiting, then the
+  // definition), and in between focus sat on the page behind: a consent panel opened over the
+  // waiting dialog remembered the page as the place to go back to, and the definition could be on
+  // screen with focus still outside it.
+  if (initialFocus) {
+    initialFocus.focus();
+  }
 }
 
 /**

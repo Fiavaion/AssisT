@@ -4,7 +4,8 @@
  * It asks one question, "which guides would you like to complete?", and then runs the ones the
  * student picked, in order, one at a time. Two of the four are carried out here (clean setup and
  * import); the other two are existing pages that leave and come back through the resume protocol
- * in `onboarding-queue.js`.
+ * in `onboarding-queue.js`. Every queue then ends with one more step, not a guide the student
+ * picks: what AssisT may send to online services (`consent-step.js`, ADR 0006).
  *
  * TWO THINGS ARE DELIBERATE AND EASY TO UNDO BY ACCIDENT:
  *
@@ -38,9 +39,23 @@ import {
 import { applyCleanSetup } from '../onboarding/clean-setup.js';
 import { importSettingsFromFile } from '../../utils/settings-portability.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import {
+  CONSENT_STEP_ID,
+  withConsentStep,
+  loadConsentChoices,
+  createConsentPanel,
+  confirmConsentChoices,
+  describeConsentResult,
+} from './consent-step.js';
 
 /** The queue this page is currently working through. */
 let currentQueue = [];
+
+/**
+ * The services the consent step lists, read from storage before each render of the checklist:
+ * the steps before it change what is switched on, so it is worked out when it is reached.
+ */
+let consentChoices = [];
 
 // ---------------------------------------------------------------------------
 // The picker
@@ -106,16 +121,30 @@ export function getSelectedTrackIds(container) {
 // ---------------------------------------------------------------------------
 
 /**
- * The panel a pending step offers: a button to leave for an external guide, the consent step for
- * clean setup, or the file chooser for import.
+ * The panel a pending step offers: a button to leave for an external guide, the confirmation for
+ * clean setup, the file chooser for import, or the questions about online services.
  *
  * @param {Object} step
  * @param {Object} handlers
+ * @param {{consentChoices?: Array}} [options]
  * @returns {HTMLElement|null}
  */
-function createStepPanel(step, handlers) {
+function createStepPanel(step, handlers, options = {}) {
   const panel = document.createElement('div');
   panel.className = 'hub-step__panel';
+
+  if (step.trackId === CONSENT_STEP_ID) {
+    panel.appendChild(
+      createConsentPanel(options.consentChoices || [], {
+        onSave: answers => {
+          if (handlers.onSaveConsent) {
+            handlers.onSaveConsent(answers, step);
+          }
+        },
+      })
+    );
+    return panel;
+  }
 
   if (step.kind === 'external') {
     const button = document.createElement('button');
@@ -232,8 +261,8 @@ function createStepNav(step, options, handlers) {
  * One row of the checklist.
  *
  * @param {{trackId: string, label: string, kind: string, status: string, skipped?: boolean, url?: string}} step
- * @param {{actionable?: boolean, previousLabel?: string|null}} [options]
- * @param {{onSetup?: Function, onRunClean?: Function, onChooseFile?: Function, onSkip?: Function, onBack?: Function}} [handlers]
+ * @param {{actionable?: boolean, previousLabel?: string|null, consentChoices?: Array}} [options]
+ * @param {{onSetup?: Function, onRunClean?: Function, onChooseFile?: Function, onSaveConsent?: Function, onSkip?: Function, onBack?: Function}} [handlers]
  * @returns {HTMLLIElement}
  */
 export function createHubStep(step, options = {}, handlers = {}) {
@@ -275,7 +304,7 @@ export function createHubStep(step, options = {}, handlers = {}) {
 
   if (!done) {
     if (options.actionable) {
-      const panel = createStepPanel(step, handlers);
+      const panel = createStepPanel(step, handlers, options);
       if (panel) {
         body.appendChild(panel);
       }
@@ -308,8 +337,9 @@ export function createHubStep(step, options = {}, handlers = {}) {
  * @param {HTMLElement} container
  * @param {Array} queue
  * @param {Object} handlers
+ * @param {{consentChoices?: Array}} [extras] - what the consent step lists
  */
-export function renderHub(container, queue, handlers = {}) {
+export function renderHub(container, queue, handlers = {}, extras = {}) {
   const next = nextStep(queue);
   container.innerHTML = '';
   queue.forEach((step, index) => {
@@ -319,6 +349,7 @@ export function renderHub(container, queue, handlers = {}) {
         {
           actionable: !!next && next.trackId === step.trackId,
           previousLabel: index > 0 ? queue[index - 1].label : null,
+          consentChoices: extras.consentChoices,
         },
         handlers
       )
@@ -451,7 +482,8 @@ async function showHubView(queue) {
 
   const checklist = document.getElementById('hub-checklist');
   if (checklist) {
-    renderHub(checklist, queue, hubHandlers());
+    await refreshConsentChoices();
+    renderHub(checklist, queue, hubHandlers(), { consentChoices });
   }
 
   await refreshCompletion(queue);
@@ -468,6 +500,7 @@ function hubHandlers() {
     onSetup: handleSetupStep,
     onRunClean: handleRunClean,
     onChooseFile: handleChooseFile,
+    onSaveConsent: handleSaveConsent,
     onSkip: handleSkipStep,
     onBack: handleBackStep,
   };
@@ -510,7 +543,8 @@ async function refreshHub() {
   await saveQueue(currentQueue);
   const checklist = document.getElementById('hub-checklist');
   if (checklist) {
-    renderHub(checklist, currentQueue, hubHandlers());
+    await refreshConsentChoices();
+    renderHub(checklist, currentQueue, hubHandlers(), { consentChoices });
   }
   await refreshCompletion(currentQueue);
   focusNextControl();
@@ -531,6 +565,24 @@ function focusNextControl() {
     : document.getElementById('btn-finish');
   if (target && typeof target.focus === 'function') {
     target.focus();
+  }
+}
+
+/**
+ * Work out what the consent step lists, when it is the step in hand. Earlier steps change what is
+ * switched on, so it is read at the moment the step is reached, not when the queue was built.
+ * @returns {Promise<void>}
+ */
+async function refreshConsentChoices() {
+  const next = nextStep(currentQueue);
+  if (!next || next.trackId !== CONSENT_STEP_ID) {
+    return;
+  }
+  try {
+    consentChoices = await loadConsentChoices();
+  } catch (error) {
+    console.error('[AssisT] Could not read what to ask about:', error);
+    consentChoices = [];
   }
 }
 
@@ -593,6 +645,25 @@ async function handleChooseFile(file, step) {
     renderImportResult(after, result, handleUndoImport);
   }
   announce(`Your settings were restored — ${result.applied.length} applied.`);
+}
+
+/**
+ * Save the answers to the consent step, then move on.
+ *
+ * Not async on purpose: `confirmConsentChoices` makes the one Chrome permission request before it
+ * returns, and it has to, because Chrome only shows its prompt inside the click's user gesture.
+ * Nothing may be awaited ahead of it.
+ *
+ * @param {Object<string, boolean>} answers
+ * @param {{trackId: string}} step
+ * @returns {Promise<void>}
+ */
+function handleSaveConsent(answers, step) {
+  return confirmConsentChoices(answers).then(async result => {
+    currentQueue = markDone(currentQueue, step.trackId);
+    await refreshHub();
+    announce(describeConsentResult(result));
+  });
 }
 
 /**
@@ -721,13 +792,14 @@ function mountPicker() {
 
 /**
  * Build the queue from what is ticked and start working through it. Ticking nothing is a valid
- * answer: it produces an empty queue, which is complete on arrival.
+ * answer: the queue then holds only the consent step, which every student is asked (ADR 0006) and
+ * which tells a student with nothing to be asked about that nothing leaves the computer.
  *
  * @returns {Promise<void>}
  */
 async function handleContinue() {
   const group = document.getElementById('track-choices');
-  const queue = buildQueue(group ? getSelectedTrackIds(group) : []);
+  const queue = withConsentStep(buildQueue(group ? getSelectedTrackIds(group) : []));
   await saveQueue(queue);
   await showHubView(queue);
 }
@@ -782,6 +854,8 @@ async function handleResume() {
     showIntentView();
     return;
   }
+  // A queue saved before the consent step existed still ends with it.
+  queue = withConsentStep(queue);
 
   const doneId = params.get('done');
   if (doneId) {

@@ -6225,3 +6225,246 @@ body.dark-mode .settings-portability-status {
   transition: none !important;
   animation: none !important;
 }
+
+/* ============================================================
+   Your data (Advanced Options tab) and its remove-key question (ADR 0006).
+   Own colour tokens, AA in light and dark. No fixed heights, so text spacing can grow (SC 1.4.12).
+   ============================================================ */
+.your-data,
+.your-data-confirm__dialog {
+  --yd-bg: #ffffff;
+  --yd-surface: #f8fafc;
+  --yd-text: #1a1a1a;
+  --yd-muted: #4b5563;
+  --yd-border: #6b7280;
+  --yd-focus: #1a56db;
+  --yd-danger: #b91c1c;
+  --yd-danger-ink: #ffffff;
+}
+
+body.dark-mode .your-data,
+body.dark-mode .your-data-confirm__dialog {
+  --yd-bg: #1e2330;
+  --yd-surface: #242938;
+  --yd-text: #e4e6eb;
+  --yd-muted: #b8bfca;
+  --yd-border: #8b93a1;
+  --yd-focus: #93c5fd;
+  --yd-danger: #fca5a5;
+  --yd-danger-ink: #1a1f2e;
+}
+
+.your-data {
+  color: var(--yd-text);
+  line-height: 1.5;
+}
+
+.your-data__status:empty {
+  display: none;
+}
+
+.your-data__status {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--yd-focus);
+  background: var(--yd-surface);
+  font-size: 13px;
+}
+
+.your-data__section {
+  margin-top: 16px;
+}
+
+.your-data__heading {
+  margin: 0 0 6px;
+  font-size: 14px;
+  color: var(--yd-text);
+}
+
+.your-data__intro,
+.your-data__empty {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--yd-muted);
+}
+
+.your-data__service {
+  margin: 0 0 10px;
+  padding: 8px 12px 10px;
+  min-width: 0;
+  border: 1px solid var(--yd-border);
+  border-radius: 8px;
+  background: var(--yd-surface);
+}
+
+.your-data__service-name {
+  padding: 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--yd-text);
+}
+
+.your-data__what,
+.your-data__state {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: var(--yd-muted);
+}
+
+.your-data__state {
+  font-weight: 600;
+  color: var(--yd-text);
+}
+
+.your-data__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+
+.your-data__option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.your-data__option input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.your-data__option-label {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  font-size: 14px;
+  color: var(--yd-text);
+  cursor: pointer;
+}
+
+.your-data__keys {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.your-data__key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--yd-border);
+  border-radius: 8px;
+  background: var(--yd-surface);
+}
+
+.your-data__key-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.your-data__key-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.your-data__key-date {
+  font-size: 12px;
+  color: var(--yd-muted);
+}
+
+.your-data__btn {
+  min-height: 36px;
+  min-width: 44px;
+  padding: 6px 14px;
+  border: 2px solid var(--yd-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--yd-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.your-data__btn--danger {
+  border-color: var(--yd-danger);
+  background: var(--yd-danger);
+  color: var(--yd-danger-ink);
+}
+
+.your-data__btn:focus-visible,
+.your-data__option input:focus-visible {
+  outline: 3px solid var(--yd-focus);
+  outline-offset: 2px;
+}
+
+.your-data-confirm {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.your-data-confirm__dialog {
+  width: min(26em, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 18px;
+  border-radius: 12px;
+  background: var(--yd-bg);
+  color: var(--yd-text);
+  font-size: 14px;
+  line-height: 1.5;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+}
+
+.your-data-confirm__title {
+  margin: 0 0 10px;
+  font-size: 17px;
+  line-height: 1.4;
+  color: var(--yd-text);
+}
+
+.your-data-confirm__dialog p {
+  margin: 0 0 10px;
+  color: var(--yd-text);
+}
+
+.your-data-confirm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+@media (forced-colors: active) {
+  .your-data__service,
+  .your-data__key,
+  .your-data__btn {
+    border: 1px solid ButtonText;
+  }
+}
+
+/* The sentence beside a cloud AI key: which provider the text goes to (ADR 0006). */
+.ai-panel-consent-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+body.dark-mode .ai-panel-consent-note {
+  color: var(--dm-text-secondary);
+}

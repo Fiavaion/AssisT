@@ -24,6 +24,7 @@ import { getCompatibleModels } from './ollama-catalog.js';
 import { ollamaPanelState } from './ollama-status.js';
 import { ensureOllamaPermission } from '../../utils/ollama-url.js';
 import { resolveAiMode } from './setup-mode.js';
+import { describeCloudConsent, recordConsent } from '../../utils/consent.js';
 
 // ─── WebLLM Model Data ────────────────────────────────────────────────────────
 // Inlined here: ai-setup is a web_accessible_resource (files copied verbatim,
@@ -419,6 +420,10 @@ function updateApiKeyLink(provider) {
   const link = document.getElementById('api-key-link');
   if (link) {
     link.href = links[provider] || '#';
+  }
+  const note = document.getElementById('cloud-consent-note');
+  if (note) {
+    note.textContent = describeCloudConsent(provider);
   }
   renderCloudModelOptions(provider);
 }
@@ -1158,12 +1163,17 @@ async function saveSettings() {
       // Save via service worker so it uses encrypted storage (secure_apikey_{provider})
       // ai-setup is a web_accessible_resource and cannot import secure-key-storage directly
       // MUST await the response — key must be written before runAITest() reads it
-      await new Promise(resolve => {
+      const saved = await new Promise(resolve => {
         chrome.runtime.sendMessage(
           { action: 'SAVE_API_KEY', provider: settings.aiProvider, apiKey: keyEl.value.trim() },
           resolve
         );
       });
+      // Saving the key, beside the wording that names the provider, is the student's yes to it
+      // (ADR 0006); the cloud router sends nothing to a provider without one.
+      if (saved?.success) {
+        await recordConsent(settings.aiProvider, true);
+      }
     }
   }
 

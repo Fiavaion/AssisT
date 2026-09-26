@@ -51,6 +51,13 @@ import { applySettingWrites, changedSettingWrites } from '../utils/setting-write
 import { StorageManager } from '../utils/storage-manager.js';
 import { getHardcodedFallbackModels } from '../ai/model-registry.js';
 import { takePopupSurfaceRequest, POPUP_SURFACE_AI } from '../utils/popup-open-request.js';
+import { renderYourData } from './your-data.js';
+import { describeCloudConsent, recordConsent } from '../utils/consent.js';
+import {
+  originsFor,
+  requestHostPermissions,
+  releaseHostPermissions,
+} from '../utils/host-permissions.js';
 import {
   clearInstitutionKey,
   getStoredInstitutionKey,
@@ -2612,14 +2619,31 @@ export class PopupController {
       const citationVerifyOnline = document.getElementById('citation-verify-online');
       if (citationVerifyOnline) {
         citationVerifyOnline.checked = this.settings.citation?.verifyOnline === true;
-        citationVerifyOnline.addEventListener('change', async e => {
-          this.settings.citation.verifyOnline = e.target.checked;
-          this.saveSettings();
-          // Push directly to citationAnalyzerSettings so the feature picks it up immediately
-          const stored = await chrome.storage.local.get('citationAnalyzerSettings');
-          const existing = stored.citationAnalyzerSettings || {};
-          chrome.storage.local.set({
-            citationAnalyzerSettings: { ...existing, verifyOnline: e.target.checked },
+        // Semantic Scholar is an optional host permission (ADR 0006). Switching on asks Chrome for
+        // it here, synchronously, because the prompt shows only inside this change's user gesture;
+        // a refusal leaves the switch off. Switching off gives the permission back.
+        citationVerifyOnline.addEventListener('change', e => {
+          const input = e.target;
+          const origins = originsFor(['citationVerification']);
+          const decided = input.checked
+            ? requestHostPermissions(origins)
+            : releaseHostPermissions(['citationVerification']).then(() => false);
+          const asked = input.checked;
+          decided.then(async on => {
+            input.checked = on;
+            if (asked && !on) {
+              // Chrome said no: the switch was off before and stays off, so nothing changes.
+              return;
+            }
+            this.settings.citation = this.settings.citation || {};
+            this.settings.citation.verifyOnline = on;
+            this.saveSettings();
+            // Push directly to citationAnalyzerSettings so the feature picks it up immediately
+            const stored = await chrome.storage.local.get('citationAnalyzerSettings');
+            const existing = stored.citationAnalyzerSettings || {};
+            chrome.storage.local.set({
+              citationAnalyzerSettings: { ...existing, verifyOnline: on },
+            });
           });
         });
       }
@@ -3453,6 +3477,8 @@ export class PopupController {
                   aria-controls="tab-preferences" aria-selected="false" data-tab="preferences">Preferences</button>
           <button class="modal-tab" type="button" role="tab" id="tab-btn-ai" tabindex="-1"
                   aria-controls="tab-ai" aria-selected="false" data-tab="ai">AI</button>
+          <button class="modal-tab" type="button" role="tab" id="tab-btn-your-data" tabindex="-1"
+                  aria-controls="tab-your-data" aria-selected="false" data-tab="your-data">Your data</button>
         </div>
 
         <div class="modal-body">
@@ -4158,6 +4184,9 @@ export class PopupController {
               Full setup wizard &#x2192;
             </button>
           </div>
+
+          <!-- Your data Tab: filled by your-data.js -->
+          <div id="tab-your-data" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-your-data"></div>
         </div>
 
         <!-- Shortcut Recording Overlay -->
@@ -4250,6 +4279,34 @@ export class PopupController {
     console.log('[Popup] About to call setupAITab');
     this.setupAITab(modal);
     console.log('[Popup] setupAITab complete');
+
+    this.setupYourDataTab(modal);
+  }
+
+  /**
+   * The Your data tab: what AssisT may send to online services, and the stored AI keys.
+   *
+   * A removed key must not linger in an AI panel already on screen, where Save would put it
+   * straight back, so any panel showing that provider has its key field emptied.
+   *
+   * @param {HTMLElement} modal
+   */
+  setupYourDataTab(modal) {
+    const panel = modal.querySelector('#tab-your-data');
+    if (!panel) {
+      return;
+    }
+    renderYourData(panel, {
+      onKeyRemoved: provider => {
+        document.querySelectorAll('.ai-panel-key-input').forEach(input => {
+          const scope = input.closest('.ai-panel-row')?.parentElement;
+          const select = scope?.querySelector('select[aria-label="Cloud AI provider"]');
+          if (select && select.value === provider) {
+            input.value = '';
+          }
+        });
+      },
+    }).catch(error => console.error('[Popup] Your data could not be shown:', error));
   }
 
   /**
@@ -10121,6 +10178,16 @@ export class PopupController {
     keyRow.appendChild(keyWrap);
     container.appendChild(keyRow);
 
+    // What saving the key means (ADR 0006): which provider the text goes to. Saving is the yes.
+    const consentNote = document.createElement('p');
+    consentNote.className = 'ai-panel-consent-note';
+    consentNote.setAttribute('data-cloud-consent-note', '');
+    consentNote.textContent = describeCloudConsent(currentProvider);
+    // The panel can be drawn twice at once (the popup and Advanced Options), so the id is its own.
+    consentNote.id = `ai-panel-consent-note-${_isModal ? 'modal' : 'popup'}`;
+    keyInput.setAttribute('aria-describedby', consentNote.id);
+    container.appendChild(consentNote);
+
     // Status line
     const statusLine = document.createElement('div');
     statusLine.className = 'ai-panel-status';
@@ -10207,6 +10274,7 @@ export class PopupController {
     provSel.addEventListener('change', async () => {
       const p = provSel.value;
       chrome.storage.local.set({ cloudProvider: p });
+      consentNote.textContent = describeCloudConsent(p);
       await loadKey(p);
       await populateModels(p);
     });
@@ -10226,7 +10294,12 @@ export class PopupController {
       }
       try {
         const { saveSecureAPIKey } = await import('../core/storage/secure-key-storage.js');
-        await saveSecureAPIKey(provSel.value, key);
+        const provider = provSel.value;
+        if (!(await saveSecureAPIKey(provider, key))) {
+          throw new Error('The key could not be stored');
+        }
+        // Saving the key, beside the wording above, is the student's yes to this provider.
+        await recordConsent(provider, true);
         dot.className = 'ai-status-dot online';
         statusText.textContent = 'Key saved ✓';
         // Populate models after saving key

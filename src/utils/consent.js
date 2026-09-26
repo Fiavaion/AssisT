@@ -17,13 +17,28 @@
  *   - The key is local to the device. It is absent from the settings-export allowlist
  *     (`settings-portability.js`), and `consent-does-not-travel.test.js` keeps it absent.
  *
- * A new destination (a cloud AI provider, say) is one entry in DESTINATIONS, plus its request
- * builder in the worker.
+ * A new third-party service is one entry in DESTINATIONS, plus its request builder in the worker.
+ * The cloud AI providers are destinations too, but their prompts are arbitrary text, so they have
+ * no request builder: the cloud router checks `hasConsent(provider)` itself before any request.
+ *
+ * A destination whose host is an OPTIONAL host permission in the manifest has its origins listed
+ * beside its request builder, in the worker's request module (the only file that may name a
+ * third-party host), and `utils/host-permissions.js` asks Chrome for exactly those.
  *
  * @module utils/consent
  */
 
 export const CONSENT_STORAGE_KEY = 'assist_consent';
+
+/** A cloud AI provider, described the same way for each. */
+function cloudAI(service) {
+  return Object.freeze({
+    service,
+    feature: 'Cloud AI',
+    sends: 'the text you ask about and your question',
+    action: 'answer with cloud AI',
+  });
+}
 
 /**
  * Every destination a student can be asked about, described in the words the panel and the wizard
@@ -55,7 +70,33 @@ export const DESTINATIONS = Object.freeze({
     sends: 'the first few words of the title of the source',
     action: 'check a reference by its title',
   }),
+  anthropic: cloudAI('Anthropic (Claude)'),
+  openai: cloudAI('OpenAI (ChatGPT)'),
+  google: cloudAI('Google Gemini'),
+  perplexity: cloudAI('Perplexity'),
 });
+
+/** The cloud AI providers, by the ids the cloud router and `cloudProvider` use. */
+export const CLOUD_AI_DESTINATIONS = Object.freeze(['anthropic', 'openai', 'google', 'perplexity']);
+
+/**
+ * The words shown beside a cloud AI key field: which provider, what is sent, and that saving the
+ * key is the yes. Saving the key is where consent to a provider is recorded.
+ *
+ * @param {string} provider - one of CLOUD_AI_DESTINATIONS
+ * @returns {string}
+ */
+export function describeCloudConsent(provider) {
+  const description = DESTINATIONS[provider];
+  if (!CLOUD_AI_DESTINATIONS.includes(provider) || !description) {
+    return '';
+  }
+  return (
+    `When you use AI, AssisT sends ${description.sends} to ${description.service}. ` +
+    'Saving your key allows this. You can stop it at any time in the AssisT popup: ' +
+    'Settings, then Your data.'
+  );
+}
 
 /** @typedef {'granted'|'declined'|'unasked'} ConsentState */
 

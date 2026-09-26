@@ -7,6 +7,11 @@
  * All features send CLOUD_LLM_GENERATE → service worker → this router.
  * The router reads cloudProvider from storage and dispatches accordingly.
  *
+ * Nothing is sent to a provider the student has not allowed (ADR 0006). The consent check is here,
+ * in the one place every cloud request passes, read fresh from storage on every request, so a
+ * withdrawal in the popup stops the very next one. Consent is recorded where the student saves a
+ * key (the popup's AI panel and the AI setup page), beside wording that names the provider.
+ *
  * @module ai/cloud-router
  */
 
@@ -16,6 +21,7 @@ import { geminiGenerate, fetchGeminiModels } from './google-client.js';
 import { perplexityGenerate, fetchPerplexityModels } from './perplexity-client.js';
 import { getSecureAPIKey } from '../core/storage/secure-key-storage.js';
 import { resolveModel, getHardcodedFallbackModels } from './model-registry.js';
+import { DESTINATIONS, hasConsent } from '../utils/consent.js';
 
 const MODELS_CACHE_VERSION = 2;
 
@@ -60,6 +66,8 @@ export async function cloudGenerate(prompt, options = {}) {
     );
   }
 
+  await assertConsent(provider);
+
   console.log(
     `[CloudRouter] Routing to ${providerConfig.name} (model: ${options.model || 'default'})`
   );
@@ -79,13 +87,45 @@ export async function cloudGenerate(prompt, options = {}) {
 export async function checkCloudAvailability() {
   const provider = await getActiveProvider();
   const hasKey = await getSecureAPIKey(provider);
+  const allowed = await hasConsent(provider);
+
+  let reason = null;
+  if (!hasKey) {
+    reason = 'API key not configured';
+  } else if (!allowed) {
+    reason = notAllowedMessage(provider);
+  }
 
   return {
-    available: !!hasKey,
+    available: !!hasKey && allowed,
     provider,
     providerName: PROVIDERS[provider]?.name || provider,
-    reason: hasKey ? null : 'API key not configured',
+    reason,
   };
+}
+
+/**
+ * What a student is told when a provider has not been allowed, and where to allow it.
+ * @param {string} provider
+ * @returns {string}
+ */
+function notAllowedMessage(provider) {
+  const service = DESTINATIONS[provider]?.service || provider;
+  return (
+    `You have not allowed AssisT to send text to ${service}. ` +
+    'Save your key again, or allow it in the AssisT popup: Settings, then Your data.'
+  );
+}
+
+/**
+ * Refuse, before anything is sent, a provider the student has not allowed.
+ * @param {string} provider
+ * @returns {Promise<void>}
+ */
+async function assertConsent(provider) {
+  if (!(await hasConsent(provider))) {
+    throw new Error(notAllowedMessage(provider));
+  }
 }
 
 /**
@@ -100,6 +140,8 @@ export async function cloudFetchModels(provider, apiKey = null) {
   if (!providerConfig) {
     throw new Error(`Unknown provider: ${provider}`);
   }
+
+  await assertConsent(provider);
 
   const key = apiKey || (await getSecureAPIKey(provider));
   if (!key) {

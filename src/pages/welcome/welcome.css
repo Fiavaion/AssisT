@@ -75,7 +75,8 @@
   .btn-destructive {
     border: 2px solid ButtonText;
   }
-  .hub-step {
+  .hub-step,
+  .consent-choice {
     border: 1px solid ButtonText;
   }
   .track-warning,
@@ -510,6 +511,80 @@ body {
 .btn-setup {
   font-size: var(--font-size-sm);
   padding: var(--space-sm) var(--space-md);
+}
+
+/* ============================================================
+   The consent step: one question per online service (ADR 0006).
+   No fixed heights anywhere, so text spacing can grow (SC 1.4.12).
+   ============================================================ */
+.consent-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  width: 100%;
+}
+
+.consent-step__intro {
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--color-text);
+}
+
+.consent-choice {
+  margin: 0;
+  padding: var(--space-md) var(--space-lg);
+  min-width: 0;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.consent-choice:focus-within {
+  border-color: var(--color-primary);
+}
+
+.consent-choice__name {
+  padding: 0 var(--space-xs);
+  font-weight: 600;
+  font-size: var(--font-size-base);
+  color: var(--color-text);
+}
+
+.consent-choice__what {
+  margin: 0 0 var(--space-sm);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.consent-choice__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-lg);
+}
+
+.consent-choice__option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+/* A native radio, drawn large enough to hit; the label carries the 44 px target (SC 2.5.8). */
+.consent-choice__option input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.consent-choice__label {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: var(--font-size-base);
+  color: var(--color-text);
+  cursor: pointer;
 }
 
 /* ============================================================

@@ -323,7 +323,14 @@ describe('citations (Crossref)', () => {
 });
 
 describe('citation verification (Semantic Scholar)', () => {
-  beforeEach(() => grant('citationVerification'));
+  beforeEach(() => {
+    grant('citationVerification');
+    // Its host is an optional permission; semantic-scholar-permission.test.js covers it missing.
+    chrome.permissions = { contains: jest.fn().mockResolvedValue(true) };
+  });
+  afterEach(() => {
+    delete chrome.permissions;
+  });
 
   it('searches by a short, punctuation-free title and returns the first paper', async () => {
     respondWith({

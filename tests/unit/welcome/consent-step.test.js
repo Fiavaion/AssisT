@@ -1,0 +1,256 @@
+/**
+ * @jest-environment jsdom
+ *
+ * The wizard's consent step (ADR 0006): the one place a student who goes through the welcome page
+ * is asked about sending anything off the device.
+ *
+ * What it must get right:
+ *   - it lists only the services the student's choices would actually reach, by then;
+ *   - each is allowed or declined on its own, and one left alone stays "not asked";
+ *   - where a service needs an optional Chrome permission, every one of them is requested in ONE
+ *     call, in the same tick as the click that confirmed the step (Chrome only prompts inside a
+ *     user gesture), and a refused prompt is recorded as a no;
+ *   - confirming sends nothing anywhere; it only records answers.
+ */
+
+import {
+  CONSENT_STEP_ID,
+  withConsentStep,
+  destinationsForChoices,
+  createConsentPanel,
+  confirmConsentChoices,
+} from '../../../src/pages/welcome/consent-step.js';
+import { cleanWrites } from '../../../src/pages/onboarding/clean-setup.js';
+import { planWrites } from '../../../src/utils/setting-writes.js';
+import { CONSENT_STORAGE_KEY, DESTINATIONS, getConsent } from '../../../src/utils/consent.js';
+
+let stored;
+
+beforeEach(() => {
+  stored = {};
+  chrome.storage.local.get = jest.fn(async key => {
+    const keys = key === null ? Object.keys(stored) : Array.isArray(key) ? key : [key];
+    const out = {};
+    for (const k of keys) {
+      if (k in stored) {
+        out[k] = JSON.parse(JSON.stringify(stored[k]));
+      }
+    }
+    return out;
+  });
+  chrome.storage.local.set = jest.fn(async values => {
+    Object.assign(stored, JSON.parse(JSON.stringify(values)));
+  });
+  chrome.permissions = {
+    request: jest.fn().mockResolvedValue(true),
+    remove: jest.fn().mockResolvedValue(true),
+    contains: jest.fn().mockResolvedValue(true),
+  };
+  global.fetch = jest.fn();
+});
+
+afterAll(() => {
+  delete chrome.permissions;
+});
+
+describe('the step in the queue', () => {
+  it('comes last, after every guide that could change what is switched on', () => {
+    const queue = withConsentStep([
+      { trackId: 'ai-setup', status: 'pending' },
+      { trackId: 'discover', status: 'pending' },
+    ]);
+    expect(queue.map(step => step.trackId)).toEqual(['ai-setup', 'discover', CONSENT_STEP_ID]);
+    expect(queue[2]).toMatchObject({ kind: 'inline', status: 'pending' });
+  });
+
+  it('is there even when no guide was picked, and never twice', () => {
+    expect(withConsentStep([]).map(step => step.trackId)).toEqual([CONSENT_STEP_ID]);
+    expect(withConsentStep(withConsentStep([])).length).toBe(1);
+  });
+});
+
+describe('which services the step asks about', () => {
+  it('asks a default install about the dictionary, translation and Crossref, and nothing else', () => {
+    expect(destinationsForChoices({ settings: {}, local: {} })).toEqual([
+      'dictionary',
+      'translation',
+      'citations',
+    ]);
+  });
+
+  it('adds Semantic Scholar only when online citation checking is on', () => {
+    const on = destinationsForChoices({ settings: { citation: { verifyOnline: true } } });
+    expect(on).toContain('citationVerification');
+    const off = destinationsForChoices({ settings: { citation: { verifyOnline: false } } });
+    expect(off).not.toContain('citationVerification');
+  });
+
+  it('adds the cloud AI provider the student chose, and only that one', () => {
+    const chosen = destinationsForChoices({
+      settings: {},
+      local: { aiMode: 'cloud', cloudProvider: 'openai' },
+    });
+    expect(chosen).toContain('openai');
+    expect(chosen).not.toContain('anthropic');
+  });
+
+  it('uses the router default provider when cloud AI is on and none was chosen', () => {
+    expect(destinationsForChoices({ local: { aiMode: 'cloud' } })).toContain('anthropic');
+  });
+
+  it('asks about no cloud AI when AI runs on the device or is off', () => {
+    for (const aiMode of ['off', 'local', 'webllm']) {
+      const list = destinationsForChoices({ local: { aiMode, cloudProvider: 'anthropic' } });
+      expect(list).not.toContain('anthropic');
+    }
+  });
+
+  it('drops the dictionary when its button is switched off', () => {
+    const list = destinationsForChoices({ settings: { highlightMenu: { showDictionary: false } } });
+    expect(list).not.toContain('dictionary');
+  });
+
+  it('after a clean setup asks only about Translate Page, which stays a button in the popup', () => {
+    const { assist_settings: settings, ...local } = planWrites(cleanWrites(), {});
+    expect(destinationsForChoices({ settings, local })).toEqual(['translation']);
+  });
+
+  it('asks about nothing when nothing switched on sends anything', () => {
+    const { assist_settings: settings, ...local } = planWrites(cleanWrites(), {});
+    settings.ui_visibility = { show_translation: false };
+    expect(destinationsForChoices({ settings, local })).toEqual([]);
+  });
+});
+
+/** @param {string[]} destinations */
+function choicesFor(destinations) {
+  return destinations.map(destination => ({
+    destination,
+    state: 'unasked',
+    ...DESTINATIONS[destination],
+  }));
+}
+
+function choose(panel, destination, allow) {
+  const radio = panel.querySelector(
+    `input[type="radio"][name="consent-${destination}"][value="${allow ? 'allow' : 'decline'}"]`
+  );
+  radio.checked = true;
+  radio.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+describe('the panel', () => {
+  it('names each service and says what is sent, one group per service', () => {
+    const panel = createConsentPanel(choicesFor(['dictionary', 'openai']), {});
+    const groups = [...panel.querySelectorAll('fieldset')];
+    expect(groups).toHaveLength(2);
+    expect(groups[0].querySelector('legend').textContent).toContain('Free Dictionary');
+    expect(groups[0].textContent).toContain(DESTINATIONS.dictionary.sends);
+    expect(groups[1].querySelector('legend').textContent).toContain('OpenAI');
+  });
+
+  it('offers Allow and Don’t allow for each service, with neither chosen for one never asked', () => {
+    const panel = createConsentPanel(choicesFor(['dictionary']), {});
+    const radios = [...panel.querySelectorAll('input[type="radio"]')];
+    expect(radios.map(r => r.labels[0].textContent)).toEqual(['Allow', 'Don’t allow']);
+    expect(radios.some(r => r.checked)).toBe(false);
+  });
+
+  it('shows an answer already given as already chosen', () => {
+    const [choice] = choicesFor(['dictionary']);
+    const panel = createConsentPanel([{ ...choice, state: 'declined' }], {});
+    expect(panel.querySelector('input[value="decline"]').checked).toBe(true);
+    expect(panel.querySelector('input[value="allow"]').checked).toBe(false);
+  });
+
+  it('has no control that allows everything at once', () => {
+    const panel = createConsentPanel(choicesFor(['dictionary', 'translation']), {});
+    const buttons = [...panel.querySelectorAll('button')];
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].textContent).not.toMatch(/all/i);
+  });
+
+  it('hands the answers given, and only those, to onSave', () => {
+    const onSave = jest.fn();
+    const panel = createConsentPanel(choicesFor(['dictionary', 'translation', 'citations']), {
+      onSave,
+    });
+    choose(panel, 'dictionary', true);
+    choose(panel, 'translation', false);
+    panel
+      .querySelector('button')
+      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(onSave).toHaveBeenCalledWith({ dictionary: true, translation: false });
+  });
+
+  it('is operable from the keyboard: Enter on the save button saves', () => {
+    const onSave = jest.fn();
+    const panel = createConsentPanel(choicesFor(['dictionary']), { onSave });
+    choose(panel, 'dictionary', true);
+    panel
+      .querySelector('button')
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(onSave).toHaveBeenCalledWith({ dictionary: true });
+  });
+
+  it('says plainly that nothing is sent when there is nothing to ask', () => {
+    const onSave = jest.fn();
+    const panel = createConsentPanel([], { onSave });
+    expect(panel.textContent).toMatch(/nothing you have switched on sends anything/i);
+    expect(panel.querySelectorAll('fieldset')).toHaveLength(0);
+    panel
+      .querySelector('button')
+      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(onSave).toHaveBeenCalledWith({});
+  });
+});
+
+describe('confirming the step', () => {
+  it('records each answer, and leaves a service with no answer unasked', async () => {
+    await confirmConsentChoices({ dictionary: true, translation: false });
+    await expect(getConsent('dictionary')).resolves.toBe('granted');
+    await expect(getConsent('translation')).resolves.toBe('declined');
+    await expect(getConsent('citations')).resolves.toBe('unasked');
+  });
+
+  it('shows no Chrome prompt when nothing allowed needs an optional permission', async () => {
+    await confirmConsentChoices({ dictionary: true, anthropic: true });
+    expect(chrome.permissions.request).not.toHaveBeenCalled();
+  });
+
+  it('asks Chrome once, in the same tick, for exactly the optional hosts of the allowed services', async () => {
+    const done = confirmConsentChoices({
+      dictionary: true,
+      citationVerification: true,
+      anthropic: true,
+    });
+    // Before anything is awaited: a later call would have lost the click's user gesture.
+    expect(chrome.permissions.request).toHaveBeenCalledTimes(1);
+    expect(chrome.permissions.request).toHaveBeenCalledWith({
+      origins: ['https://api.semanticscholar.org/*'],
+    });
+    await done;
+    await expect(getConsent('citationVerification')).resolves.toBe('granted');
+  });
+
+  it('does not ask Chrome for the host of a service the student declined', async () => {
+    await confirmConsentChoices({ citationVerification: false });
+    expect(chrome.permissions.request).not.toHaveBeenCalled();
+    await expect(getConsent('citationVerification')).resolves.toBe('declined');
+  });
+
+  it('records a no for the service whose Chrome prompt was refused, and keeps the other answers', async () => {
+    chrome.permissions.request.mockResolvedValue(false);
+    const result = await confirmConsentChoices({ dictionary: true, citationVerification: true });
+    await expect(getConsent('citationVerification')).resolves.toBe('declined');
+    await expect(getConsent('dictionary')).resolves.toBe('granted');
+    expect(result.permissionRefused).toBe(true);
+  });
+
+  it('sends nothing anywhere: confirming only records answers', async () => {
+    await confirmConsentChoices({ dictionary: true, translation: true });
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(chrome.runtime.sendMessage).not.toHaveBeenCalled();
+    expect(Object.keys(stored)).toEqual([CONSENT_STORAGE_KEY]);
+  });
+});

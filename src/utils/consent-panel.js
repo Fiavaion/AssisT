@@ -134,6 +134,19 @@ function shorten(text) {
   return flat.length > DETAIL_MAX_CHARS ? `${flat.slice(0, DETAIL_MAX_CHARS - 1)}…` : flat;
 }
 
+/**
+ * The feature dialog still open under the panel, if any: the last modal dialog in the document
+ * that is not hidden. (returnFocusAfterDialog does nothing once focus is somewhere, so the
+ * selection after it is only a fallback.)
+ * @returns {HTMLElement|null}
+ */
+function openDialogBeneath() {
+  const open = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].filter(
+    dialog => !dialog.closest('[hidden]')
+  );
+  return open.length ? open[open.length - 1] : null;
+}
+
 function makeButton(label, primary) {
   const node = element(
     'button',
@@ -228,6 +241,12 @@ export function askForConsent(destination, options = {}) {
       cleanups.forEach(cleanup => cleanup());
       release();
       backdrop.remove();
+      // The request this panel gated usually belongs to a feature dialog that is still open (the
+      // dictionary's "Looking up" box, the translation dialog) and goes on to show its answer
+      // there. If going back to what had focus did not work (it was disabled, or gone), focus
+      // belongs in that dialog, not out on the page behind it; the selection is only the place
+      // to go when nothing is left open.
+      returnFocusAfterDialog(openDialogBeneath());
       returnFocusAfterDialog(returnFocus);
       pending.delete(destination);
       try {

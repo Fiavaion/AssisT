@@ -127,10 +127,18 @@ describe('picking nothing', () => {
     expect(document.getElementById('btn-continue').disabled).toBe(false);
   });
 
-  it('finishes cleanly: no steps, the all-done panel, onboarding recorded', async () => {
+  it('leaves one step, the question about online services, and finishes once it is answered', async () => {
     await mountPage();
     await pressContinue();
-    expect(document.querySelectorAll('#hub-checklist li').length).toBe(0);
+    const ids = Array.from(document.querySelectorAll('#hub-checklist li')).map(
+      li => li.dataset.trackId
+    );
+    expect(ids).toEqual(['consent']);
+    expect(document.getElementById('hub-complete').hasAttribute('hidden')).toBe(true);
+
+    press(row('consent').querySelector('.btn-save-consent'));
+    await settle();
+    await settle();
     expect(document.getElementById('hub-complete').hasAttribute('hidden')).toBe(false);
     expect(lastWrite('onboardingComplete')).toBe(true);
   });
@@ -259,7 +267,7 @@ describe('the order steps run in', () => {
     const ids = Array.from(document.querySelectorAll('#hub-checklist li')).map(
       li => li.dataset.trackId
     );
-    expect(ids).toEqual(['clean', 'import']);
+    expect(ids).toEqual(['clean', 'import', 'consent']);
     expect(row('import').querySelector('input[type="file"]')).toBeNull();
     expect(row('import').textContent).toContain('Available once the step above is finished');
 
@@ -354,6 +362,15 @@ describe('working the page without a mouse', () => {
     pressKey(document.getElementById('btn-continue'), 'Enter');
     await settle();
     expect(document.getElementById('view-hub').hasAttribute('hidden')).toBe(false);
+    expect(row('consent')).not.toBeNull();
+  });
+
+  it('saves the answers about online services with Enter', async () => {
+    await mountPage();
+    await pressContinue();
+    pressKey(row('consent').querySelector('.btn-save-consent'), 'Enter');
+    await settle();
+    await settle();
     expect(lastWrite('onboardingComplete')).toBe(true);
   });
 
@@ -420,6 +437,10 @@ describe('skipping a step', () => {
     tick('import');
     await pressContinue();
     press(navButton('import', 'btn-skip-step'));
+    await settle();
+    expect(document.getElementById('hub-complete').hasAttribute('hidden')).toBe(true);
+
+    press(navButton('consent', 'btn-skip-step'));
     await settle();
 
     expect(document.getElementById('hub-complete').hasAttribute('hidden')).toBe(false);
@@ -532,5 +553,132 @@ describe('where focus lands when the view changes', () => {
     await mountPage();
     await pressContinue();
     expect(document.getElementById('hub-heading').getAttribute('tabindex')).toBe('-1');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The question about online services (ADR 0006)
+// ---------------------------------------------------------------------------
+
+describe('the step that asks about online services', () => {
+  let stored;
+
+  beforeEach(() => {
+    stored = {};
+    chrome.storage.local.get.mockImplementation(async key => {
+      const keys = Array.isArray(key) ? key : [key];
+      const out = {};
+      for (const k of keys) {
+        if (k in stored) {
+          out[k] = JSON.parse(JSON.stringify(stored[k]));
+        }
+      }
+      return out;
+    });
+    chrome.storage.local.set.mockImplementation(async values => {
+      Object.assign(stored, JSON.parse(JSON.stringify(values)));
+    });
+    chrome.permissions = {
+      request: jest.fn().mockResolvedValue(true),
+      remove: jest.fn().mockResolvedValue(true),
+      contains: jest.fn().mockResolvedValue(true),
+    };
+  });
+
+  afterEach(() => {
+    delete chrome.permissions;
+  });
+
+  const services = () =>
+    Array.from(row('consent').querySelectorAll('fieldset')).map(f => f.dataset.destination);
+
+  function choose(destination, allow) {
+    const input = row('consent').querySelector(
+      `input[name="consent-${destination}"][value="${allow ? 'allow' : 'decline'}"]`
+    );
+    input.checked = true;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  it('lists only what a default install would reach', async () => {
+    await mountPage();
+    await pressContinue();
+    expect(services()).toEqual(['dictionary', 'translation', 'citations']);
+  });
+
+  it('works the list out when it is reached, after the steps before it changed things', async () => {
+    await mountPage();
+    tick('clean');
+    await pressContinue();
+    expect(row('consent').querySelector('fieldset')).toBeNull();
+
+    press(row('clean').querySelector('button'));
+    await settle();
+    // Clean setup switched the dictionary, the menu and citations off; Translate Page stays.
+    expect(services()).toEqual(['translation']);
+  });
+
+  it('adds the cloud AI provider AI setup chose', async () => {
+    stored.aiMode = 'cloud';
+    stored.cloudProvider = 'google';
+    await mountPage();
+    await pressContinue();
+    expect(services()).toEqual(['dictionary', 'translation', 'citations', 'google']);
+  });
+
+  it('records the ones allowed and the ones declined, and leaves the rest unasked', async () => {
+    await mountPage();
+    await pressContinue();
+    choose('dictionary', true);
+    choose('translation', false);
+    press(row('consent').querySelector('.btn-save-consent'));
+    await settle();
+    await settle();
+
+    const answers = stored.assist_consent;
+    expect(answers.dictionary.granted).toBe(true);
+    expect(answers.translation.granted).toBe(false);
+    expect(answers.citations).toBeUndefined();
+    expect(row('consent').className).toContain('hub-step--done');
+    expect(chrome.permissions.request).not.toHaveBeenCalled();
+  });
+
+  it('asks Chrome once for Semantic Scholar, from the save press itself', async () => {
+    stored.assist_settings = { citation: { verifyOnline: true } };
+    await mountPage();
+    await pressContinue();
+    choose('citationVerification', true);
+    choose('dictionary', true);
+    press(row('consent').querySelector('.btn-save-consent'));
+
+    expect(chrome.permissions.request).toHaveBeenCalledTimes(1);
+    expect(chrome.permissions.request).toHaveBeenCalledWith({
+      origins: ['https://api.semanticscholar.org/*'],
+    });
+    await settle();
+    await settle();
+    expect(stored.assist_consent.citationVerification.granted).toBe(true);
+  });
+
+  it('records nothing when skipped, so the first-use question takes over', async () => {
+    await mountPage();
+    await pressContinue();
+    choose('dictionary', true);
+    press(row('consent').querySelector('.btn-skip-step'));
+    await settle();
+
+    expect(stored.assist_consent).toBeUndefined();
+    expect(row('consent').className).toContain('hub-step--skipped');
+  });
+
+  it('puts the keyboard on the first question when it becomes the step in hand', async () => {
+    await mountPage();
+    tick('import');
+    await pressContinue();
+    press(row('import').querySelector('.btn-skip-step'));
+    await settle();
+    expect(document.activeElement).toBe(
+      row('consent').querySelector('input[name="consent-dictionary"]')
+    );
   });
 });

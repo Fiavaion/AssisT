@@ -133,6 +133,7 @@ function validateURL(url, options = {}) {
 
 // Cloud AI imports
 import { cloudGenerate, checkCloudAvailability } from '../ai/cloud-router.js';
+import { carryOverCloudConsent } from '../ai/cloud-consent.js';
 import { saveSecureAPIKey, migrateLegacyKeys } from '../core/storage/secure-key-storage.js';
 import {
   CITATION_DB_OP,
@@ -291,6 +292,18 @@ chrome.runtime.onInstalled.addListener(async details => {
       }
     } catch (err) {
       console.warn('[AssisT] Security initialization skipped:', err.message);
+    }
+
+    // Cloud AI now needs the student's recorded yes (ADR 0006). A key already saved for the
+    // provider in use, with cloud AI chosen, is carried over as that yes, so an update does not
+    // silently break a working setup. See ai/cloud-consent.js for what is and is not inferred.
+    try {
+      const provider = await carryOverCloudConsent();
+      if (provider) {
+        console.log(`[AssisT] Existing cloud AI setup carried over for ${provider}`);
+      }
+    } catch (err) {
+      console.warn('[AssisT] Cloud AI consent carry-over skipped:', err.message);
     }
 
     try {
@@ -741,7 +754,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return false;
     }
     saveSecureAPIKey(provider, apiKey)
-      .then(() => sendResponse({ success: true }))
+      .then(saved =>
+        sendResponse(
+          saved ? { success: true } : { success: false, error: 'The key could not be stored' }
+        )
+      )
       .catch(error => sendResponse({ success: false, error: sanitizeError(error) }));
     return true;
   }
