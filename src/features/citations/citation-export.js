@@ -151,12 +151,16 @@ function exportAsBibTeX(citations) {
     return str.replace(/[{}&%$#_^~\\]/g, char => `\\${char}`);
   };
 
-  const formatAuthorBibTeX = names => {
+  const formatAuthorBibTeX = (names, organisations = []) => {
     if (!Array.isArray(names) || names.length === 0) {
       return '';
     }
     return names
       .map(name => {
+        // An organisation goes in its own braces, BibTeX's literal, so no reader inverts it.
+        if (organisations.includes(name.trim())) {
+          return `{${escapeBibTeX(name.trim())}}`;
+        }
         // If already "Last, First" form, keep it; otherwise convert "First Last" -> "Last, First"
         if (name.includes(',')) {
           return escapeBibTeX(name.trim());
@@ -202,7 +206,7 @@ function exportAsBibTeX(citations) {
         }
       };
 
-      add('author', formatAuthorBibTeX(c.authors));
+      add('author', formatAuthorBibTeX(c.authors, ex.organisationAuthors));
       add('editor', formatAuthorBibTeX(ex.editors));
       add('title', escapeBibTeX(c.title));
       add('year', year);
@@ -255,11 +259,15 @@ function exportAsRIS(citations) {
 
       lines.push(`TY  - ${type}`);
 
-      // Authors (AU tag for each author)
+      // Authors (AU tag for each author). An organisation is written whole, with no comma, which
+      // is how RIS readers (and our own importer) tell it from a person.
+      const organisations = c.extra.organisationAuthors || [];
       if (c.authors.length > 0) {
         c.authors.forEach(author => {
-          // If already "Last, First", emit as-is; otherwise convert
-          if (author.includes(',')) {
+          if (organisations.includes(author.trim())) {
+            lines.push(`AU  - ${author.trim()}`);
+          } else if (author.includes(',')) {
+            // Already "Last, First": emit as-is; otherwise convert
             lines.push(`AU  - ${author.trim()}`);
           } else {
             const parts = author.trim().split(' ');

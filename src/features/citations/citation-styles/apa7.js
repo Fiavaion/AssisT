@@ -17,6 +17,11 @@
  *     author's initials in every in-text citation, whatever the years (J. Smith, 2020); the same
  *     initials keep the standard citation in text and add the given name in square brackets in
  *     the reference list: Smith, J. [Jane].
+ *   - A group author is spelled out whole and never inverted; when it is also the publisher or
+ *     the site, the publisher or site name is left out.
+ *   - A video names its platform after the description; a post gives the account's handle after
+ *     the name, its first 20 words as the title, "[Post]" and the platform (apastyle.apa.org
+ *     YouTube and X reference examples).
  */
 
 import {
@@ -32,7 +37,11 @@ import {
   linkFor,
   shortTitle,
   namesakes,
+  soleOrganisationIs,
 } from './shared.js';
+
+/** APA 7 uses this many words of a social-media post as its title. */
+const POST_TITLE_WORDS = 20;
 
 /** APA 7 names every author up to this many in the reference list. */
 const MAX_LISTED = 20;
@@ -74,7 +83,8 @@ function sharesInitials(c) {
 }
 
 /**
- * Reference-list author list:
+ * Reference-list author list, a post's account handle after the first name ("Gates, B.
+ * [@BillGates]"):
  *   1     → "Smith, J. M."
  *   2     → "Smith, J. M., & Doe, A. B."
  *   3–20  → "Smith, J. M., Doe, A. B., & Lee, C."
@@ -82,10 +92,13 @@ function sharesInitials(c) {
  * @param {string[]} authors
  * @returns {string}
  */
-function formatAuthors(authors, bracketFirst = false) {
+function formatAuthors(authors, bracketFirst = false, handle = '') {
   const list = (authors || [])
     .map((author, i) => authorName(author, bracketFirst && i === 0))
     .filter(Boolean);
+  if (handle && list.length > 0) {
+    list[0] = `${list[0]} [${handle}]`;
+  }
   if (list.length === 1) {
     return list[0];
   }
@@ -109,13 +122,15 @@ function closed(text) {
  * @param {Object} c - normalised citation
  * @param {string} title - the title element as it prints (styled, with any bracket description)
  * @param {string} [dated] - the parenthesised date, when it is more than the year
+ * @param {string} [handle] - a post's account handle, "@BillGates"
  * @returns {string}
  */
-function lead(c, title, dated = getYear(c)) {
+function lead(c, title, dated = getYear(c), handle = '') {
   if (c.authors.length === 0) {
     return `${closed(title)} (${dated}).`;
   }
-  return `${closed(formatAuthors(c.authors, sharesInitials(c)))} (${dated}). ${closed(title)}`;
+  const authors = formatAuthors(c.authors, sharesInitials(c), handle);
+  return `${closed(authors)} (${dated}). ${closed(title)}`;
 }
 
 /**
@@ -209,14 +224,19 @@ function fullDated(c) {
 }
 
 function website(c, html) {
-  const site = safe(c.siteName);
+  // A group author that is also the site is not named twice.
+  const site = soleOrganisationIs(c, c.siteName) ? '' : safe(c.siteName);
   return `${lead(c, italic(c.title, html), fullDated(c))}${site ? ` ${site}.` : ''}${linkTail(c)}`;
 }
 
 function book(c, html) {
   const edition = c.extra && c.extra.edition ? ` (${c.extra.edition} ed.)` : '';
-  const publisher = safe(c.publisher) || 'Publisher unknown';
-  return `${lead(c, `${italic(c.title, html)}${edition}`)} ${publisher}.${doiTail(c)}`;
+  const head = lead(c, `${italic(c.title, html)}${edition}`);
+  // A group author that is also the publisher is not named twice.
+  if (soleOrganisationIs(c, c.publisher)) {
+    return `${head}${doiTail(c)}`;
+  }
+  return `${head} ${safe(c.publisher) || 'Publisher unknown'}.${doiTail(c)}`;
 }
 
 /** A DOI (and only a DOI) closing a print type: a book or chapter found by its DOI. */
@@ -353,14 +373,32 @@ function newspaper(c, html) {
   return `${lead(c, safe(c.title), fullDated(c))} ${italic(paper, html)}${pageSuffix}.${linkTail(c)}`;
 }
 
+/** " YouTube." — the platform or site a video or post is on, or ''. */
+function platform(c) {
+  const site = safe(c.siteName).trim();
+  return site ? ` ${closed(site)}` : '';
+}
+
 function video(c, html) {
-  return `${lead(c, `${italic(c.title, html)} [Video]`, fullDated(c))}${linkTail(c)}`;
+  return `${lead(c, `${italic(c.title, html)} [Video]`, fullDated(c))}${platform(c)}${linkTail(c)}`;
+}
+
+/** The account handle as APA prints it, with its "@": "BillGates" and "@BillGates" alike. */
+function handleOf(c) {
+  const handle = safe(c.extra && c.extra.handle)
+    .trim()
+    .replace(/^@+/, '');
+  return handle ? `@${handle}` : '';
+}
+
+/** A post's title: its first 20 words, as written. */
+function postTitle(text) {
+  return safe(text).trim().split(/\s+/).slice(0, POST_TITLE_WORDS).join(' ');
 }
 
 function social(c, html) {
-  const text = safe(c.title);
-  const snippet = text.length > 40 ? `${text.substring(0, 40)}…` : text;
-  return `${lead(c, `${italic(snippet, html)} [Post]`, fullDated(c))}${linkTail(c)}`;
+  const title = `${italic(postTitle(c.title), html)} [Post]`;
+  return `${lead(c, title, fullDated(c), handleOf(c))}${platform(c)}${linkTail(c)}`;
 }
 
 export default { formatInText, formatReference };

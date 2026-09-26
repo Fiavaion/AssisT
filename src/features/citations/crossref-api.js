@@ -105,6 +105,13 @@ function parseCrossRefResponse(data) {
         return '';
       })
       .filter(name => name.length > 0);
+    // CrossRef gives an organisation as `name` alone, where a person has family and given names.
+    const organisations = message.author
+      .filter(author => author.name && !author.family)
+      .map(author => author.name);
+    if (organisations.length) {
+      metadata.extra.organisationAuthors = organisations;
+    }
   }
 
   // Parse publication date (CrossRef uses date-parts array)
@@ -243,6 +250,15 @@ export async function enrichMetadataWithDOI(existingMetadata, doi) {
     ...(existingMetadata.extra || {}),
     verified: { ...(crossrefData.extra?.verified || {}), fields },
   };
+  // Which authors are organisations goes with the authors: when CrossRef's list replaced the
+  // page's, the page's say on it describes names that are no longer there.
+  if (fields.includes('authors')) {
+    if (crossrefData.extra?.organisationAuthors) {
+      merged.extra.organisationAuthors = crossrefData.extra.organisationAuthors;
+    } else {
+      delete merged.extra.organisationAuthors;
+    }
+  }
 
   // Always keep the DOI that was looked up, even if the record itself omitted one.
   merged.doi = merged.doi || doi;

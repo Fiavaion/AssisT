@@ -20,7 +20,7 @@
 
 import { CitationStorage, onCitationsChanged } from './citation-storage.js';
 import { normalizeCitation } from './citation-types.js';
-import { getYear, parseAuthor } from './citation-styles/shared.js';
+import { getYear, parseAuthor, markOrganisations } from './citation-styles/shared.js';
 
 /** chrome.storage.local key holding the projection array. */
 export const INDEX_KEY = 'citationIndex';
@@ -63,10 +63,12 @@ function storage() {
 export function projectCitation(record) {
   const c = normalizeCitation(record) || {};
   const first = (c.authors && c.authors[0]) || '';
+  // An organisation author reads whole ("World Health Organization"), as the styles print it.
+  const marked = c.authors ? markOrganisations(c).authors[0] : '';
   return {
     id: record && record.id !== undefined && record.id !== null ? String(record.id) : '',
     title: c.title || '',
-    firstAuthor: parseAuthor(first).family || first || '',
+    firstAuthor: parseAuthor(marked).family || first || '',
     // Undated is "n.d.", exactly as the styles print it — never the year the student read it.
     year: getYear(c),
     assistType: c.type,

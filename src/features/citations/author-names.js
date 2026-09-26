@@ -124,6 +124,17 @@ export function isOrganisation(raw) {
 }
 
 /**
+ * The names in a canonical author list that `canonicalName` kept in reading order because they
+ * name an organisation — the guess this module already makes about what a page or a file said. Only
+ * ever applied to names that arrived from a source (a page, a file), never to a name a student typed.
+ * @param {Array<string>} names - canonical names
+ * @returns {Array<string>}
+ */
+export function organisationsAmong(names) {
+  return (names || []).filter(name => !name.includes(',') && isOrganisation(name));
+}
+
+/**
  * Canonicalise one author name to "Family, Given".
  *
  * Already-canonical names ("Smith, J.") pass through with their spacing tidied; organisations and
@@ -266,4 +277,10 @@ function isCompleteOrganisation(text) {
   return isOrganisation(text) && !OPEN_ENDED_ORG.test(text);
 }
 
-export default { canonicalName, isOrganisation, isNameSuffix, splitAuthorList };
+export default {
+  canonicalName,
+  isOrganisation,
+  isNameSuffix,
+  organisationsAmong,
+  splitAuthorList,
+};

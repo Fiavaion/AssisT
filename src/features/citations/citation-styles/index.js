@@ -25,7 +25,7 @@
  */
 
 import { normalizeCitation } from '../citation-types.js';
-import { toReferenceHtml, stripItalicMarkers } from './shared.js';
+import { toReferenceHtml, stripItalicMarkers, markOrganisations } from './shared.js';
 import {
   assignYearLetters,
   sameAuthorCounts,
@@ -58,13 +58,14 @@ const MLA = 'mla9';
 
 /**
  * What each style prints in the author position and how it orders its list (see reference-set.js).
- * Cite Them Right never prints "Anonymous"; MLA orders one author's works by title alone; APA 7
- * puts an undated work before the same author's dated ones.
+ * Cite Them Right never prints "Anonymous"; MLA orders one author's works by title alone, and
+ * leads with the title when the only author is the organisation that also published the work;
+ * APA 7 puts an undated work before the same author's dated ones.
  */
 const LIST_RULES = {
   harvard: { dropAnonymous: true, byYear: true },
   apa7: { byYear: true, undatedFirst: true },
-  mla9: { byYear: false },
+  mla9: { byYear: false, dropPublishingOrganisation: true },
   chicago17: { byYear: true },
 };
 
@@ -91,14 +92,27 @@ export function listRulesFor(style) {
  */
 function listMarks(id, list) {
   if (id === MLA) {
-    return sameAuthorCounts(list).map(count => ({ letter: '', namesWork: count > 1 }));
+    return sameAuthorCounts(list, LIST_RULES[id]).map(count => ({
+      letter: '',
+      namesWork: count > 1,
+    }));
   }
   return assignYearLetters(list, LIST_RULES[id]).map(letter => ({ letter, namesWork: false }));
 }
 
-/** @returns {Object} the citation normalised; anything that is not an object formats as empty */
+/**
+ * A record as every style and the list ordering read it: normalised, with the authors it names as
+ * organisations marked so they print whole (see `markOrganisations`).
+ * @param {Object} raw
+ * @returns {Object}
+ */
+function forStyles(raw) {
+  return markOrganisations(normalizeCitation(raw));
+}
+
+/** @returns {Object} the citation ready for a style; anything that is not an object formats as empty */
 function asCitation(citation) {
-  return normalizeCitation(citation && typeof citation === 'object' ? citation : {});
+  return forStyles(citation && typeof citation === 'object' ? citation : {});
 }
 
 /**
@@ -114,7 +128,7 @@ const MEMBER_CITATIONS = new WeakMap();
 function normalisedMember(raw) {
   let citation = MEMBER_CITATIONS.get(raw);
   if (!citation) {
-    citation = normalizeCitation(raw);
+    citation = forStyles(raw);
     MEMBER_CITATIONS.set(raw, citation);
   }
   return citation;
@@ -363,7 +377,7 @@ export function formatBibliography(citations, style = DEFAULT_STYLE, options = {
   const id = styleId(style);
   const rules = LIST_RULES[id];
   const raws = (citations || []).filter(c => c && typeof c === 'object');
-  const list = raws.map(normalizeCitation);
+  const list = raws.map(forStyles);
   const marks = Array.isArray(options.pool)
     ? list.map((c, i) => marksInSet(id, c, raws[i], referenceSetFor(raws[i], options.pool)))
     : listMarks(id, list).map((m, i) => ({

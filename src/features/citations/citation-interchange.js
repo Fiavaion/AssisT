@@ -5,14 +5,21 @@
  * importing is that nothing has to be retyped. So both parsers here return records already in the
  * citation model's shape — canonical `type`, "Family, Given" authors, container on `siteName`,
  * volume/issue/pages/place/edition/editors on `extra` — rather than the flat `year`/`journal` keys
- * the storage layer would silently drop.
+ * the storage layer would silently drop. An author the file names as an organisation (BibTeX
+ * braces, an RIS name without a comma) is listed on `extra.organisationAuthors`, so every style
+ * prints it whole.
  *
  * Pure string functions: no DOM, no Chrome APIs, no I/O, so the citation core stays portable.
  *
  * @module features/citations/citation-interchange
  */
 
-import { canonicalName, splitAuthorList, isOrganisation } from './author-names.js';
+import {
+  canonicalName,
+  splitAuthorList,
+  isOrganisation,
+  organisationsAmong,
+} from './author-names.js';
 import { splitQuoteNote } from './citation-quote-note.js';
 import { todayLocal } from './citation-model.js';
 
@@ -37,6 +44,7 @@ function toRecord(parts) {
     'thesisType',
     'chapter',
     'subtype',
+    'organisationAuthors',
   ]) {
     const value = parts[key];
     if (Array.isArray(value) ? value.length > 0 : value) {
@@ -448,7 +456,33 @@ function splitBibTeXNames(raw) {
 }
 
 /**
- * The names in a BibTeX author/editor field, canonicalised to "Family, Given".
+ * The authors in a BibTeX author field, and which of them are organisations. A name in its own
+ * braces ("{{World Health Organization}}") is a literal, which is how BibTeX and Zotero write an
+ * organisation: it is kept whole. Any other name is canonicalised to "Family, Given".
+ * @param {string} raw
+ * @returns {{authors: Array<string>, organisationAuthors: Array<string>}}
+ */
+function bibtexAuthors(raw) {
+  const authors = [];
+  const organisationAuthors = [];
+  for (const piece of splitBibTeXNames(String(raw || ''))) {
+    if (piece.protected) {
+      const name = decodeLatex(piece.text);
+      if (name) {
+        authors.push(name);
+        organisationAuthors.push(name);
+      }
+      continue;
+    }
+    const names = toNames(decodeLatex(piece.text));
+    authors.push(...names);
+    organisationAuthors.push(...organisationsAmong(names));
+  }
+  return { authors, organisationAuthors };
+}
+
+/**
+ * The names in a BibTeX editor field, canonicalised to "Family, Given".
  * @param {string} raw
  * @returns {Array<string>}
  */
@@ -561,7 +595,7 @@ function bibtexRecord(entryType, raw) {
     type,
     subtype: BIBTEX_SUBTYPES[entryType] || '',
     title,
-    authors: bibtexNames(raw.author),
+    ...bibtexAuthors(raw.author),
     editors: bibtexNames(raw.editor),
     publicationDate,
     accessDate: isoDate(field('urldate', 'accessed')) || undefined,
@@ -684,6 +718,30 @@ export function parseRIS(text) {
 }
 
 /**
+ * The authors of an RIS record, and which of them are organisations. RIS writes a person
+ * "Family, Given"; a name with no comma is an organisation's, kept whole, as Zotero reads it.
+ * @param {Array<string>} values - the AU and A1 values
+ * @returns {{authors: Array<string>, organisationAuthors: Array<string>}}
+ */
+function risAuthors(values) {
+  const authors = [];
+  const organisationAuthors = [];
+  for (const value of values) {
+    const name = value.replace(/\s+/g, ' ').trim();
+    if (!name) {
+      continue;
+    }
+    if (name.includes(',')) {
+      authors.push(...toNames(name, true));
+    } else {
+      authors.push(name);
+      organisationAuthors.push(name);
+    }
+  }
+  return { authors, organisationAuthors };
+}
+
+/**
  * Turn one parsed RIS record into a citation record.
  * @param {Map<string, Array<string>>} fields
  * @returns {Object} the record; its title is empty when the file gave none
@@ -717,12 +775,13 @@ function risRecord(fields) {
   const serial = one('SN');
   const notes = [...all('N1'), ...all('AB')].filter(Boolean).join('\n');
   const publisher = one('PB');
+  const authors = risAuthors([...all('AU'), ...all('A1')]);
 
   return toRecord({
     type,
     subtype: RIS_SUBTYPES[risType] || '',
     title,
-    authors: [...all('AU'), ...all('A1')].flatMap(name => toNames(name, true)),
+    ...authors,
     editors: all('A2').flatMap(name => toNames(name, true)),
     publicationDate,
     accessDate: isoDate(one('Y2')) || undefined,

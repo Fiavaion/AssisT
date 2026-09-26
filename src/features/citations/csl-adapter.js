@@ -45,13 +45,15 @@ const safeString = v => (v === null || v === undefined ? '' : String(v));
 /**
  * Flat name strings → CSL name objects ({family, given, suffix} or {literal} for organisations
  * and single tokens). Used for both `author` and `editor`.
+ * @param {Array<string>} names
+ * @param {Array<string>} [organisations] - the names the record says are organisations
  */
-function namesToCSL(names) {
+function namesToCSL(names, organisations = []) {
   return (names || [])
     .filter(a => typeof a === 'string' && a.trim())
     .map(a => {
       const { family, given, suffix } = parseAuthor(a);
-      if (!given) {
+      if (!given || organisations.includes(a.trim())) {
         return { literal: a.trim() };
       }
       return suffix ? { family, given, suffix } : { family, given };
@@ -149,7 +151,7 @@ export function toCSL(flat) {
   if (publisher) {
     csl.publisher = publisher;
   }
-  const authors = namesToCSL(c.authors);
+  const authors = namesToCSL(c.authors, extra.organisationAuthors);
   if (authors.length) {
     csl.author = authors;
   }
@@ -261,6 +263,13 @@ export function fromCSL(csl) {
     }
     if (type === 'thesis' && csl.publisher) {
       extra.institution = String(csl.publisher);
+    }
+    // CSL writes an organisation as a `literal` name, which is never split or inverted.
+    const organisations = (Array.isArray(csl.author) ? csl.author : [])
+      .filter(a => a && typeof a === 'object' && a.literal)
+      .map(a => String(a.literal));
+    if (organisations.length) {
+      extra.organisationAuthors = organisations;
     }
   }
 

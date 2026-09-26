@@ -326,6 +326,21 @@ export function normalizeCitation(c) {
   }
   authors = authors.filter(a => !ANON_PLACEHOLDER.test(a.trim()));
 
+  // Which authors are organisations, by name exactly as it stands in `authors`, so the styles
+  // print "World Health Organization" whole rather than as "Organization, W. H.". A name that is no
+  // longer among the authors has nothing to describe, and an empty list is no list.
+  if (extra.organisationAuthors !== undefined) {
+    const named = new Set(authors.map(a => a.trim()));
+    const organisations = Array.isArray(extra.organisationAuthors)
+      ? extra.organisationAuthors.filter(o => typeof o === 'string' && named.has(o.trim()))
+      : [];
+    if (organisations.length > 0) {
+      extra.organisationAuthors = [...new Set(organisations.map(o => o.trim()))];
+    } else {
+      delete extra.organisationAuthors;
+    }
+  }
+
   const tags = Array.isArray(c.tags)
     ? c.tags.filter(t => typeof t === 'string' && t.trim().length > 0)
     : [];

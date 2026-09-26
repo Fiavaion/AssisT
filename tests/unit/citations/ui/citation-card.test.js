@@ -741,3 +741,15 @@ describe('createCitationCard() — selection checkbox', () => {
     expect(onToggleSelect).not.toHaveBeenCalled();
   });
 });
+
+describe('an organisation author on the card', () => {
+  test('the meta line names the organisation whole', () => {
+    const card = createCitationCard({
+      ...COMPLETE,
+      authors: ['World Health Organization'],
+      extra: { organisationAuthors: ['World Health Organization'] },
+    });
+    const meta = card.el.querySelector('.assist-cite-card__meta');
+    expect(meta.textContent.startsWith('World Health Organization · ')).toBe(true);
+  });
+});

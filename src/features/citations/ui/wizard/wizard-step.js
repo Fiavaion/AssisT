@@ -18,11 +18,14 @@
  * A field descriptor:
  *   { key, label, type?: 'text'|'textarea'|'select'|'select-other'|'authors'|'names'|'tags',
  *     placeholder?, hint?, required?, options?, showWhen?, otherLabel?, otherFieldLabel?,
- *     otherPlaceholder? }
+ *     otherPlaceholder?, organisationsKey? }
  *   - `key` is a path into the draft, so 'extra.edition' reads and writes draft.extra.edition.
  *   - 'authors' renders a textarea (one name per line) and reads/writes an array of the lines
  *     exactly as typed; 'names' does the same but canonicalises each line to "Family, Given",
- *     accepting "Smith, A. and Jones, B." on one line as two names.
+ *     accepting "Smith, A. and Jones, B." on one line as two names. An 'authors' field with an
+ *     `organisationsKey` also shows one labelled checkbox per name, in a group of its own, for
+ *     saying which of them are organisations; the ticked names are written to that key. A box is
+ *     ticked only from the draft (what a capture or lookup said), never guessed from a typed name.
  *   - 'tags' renders a one-line input of comma-separated tags and reads/writes an array.
  *   - 'select' uses `options: [{ value, label }]`; 'select-other' adds a final "something else"
  *     option that reveals a labelled text box, so one stored value covers both the list and an
@@ -128,6 +131,75 @@ function writeValue(field, entry, draft) {
     return;
   }
   control.value = text;
+}
+
+/**
+ * The "which of these are organisations?" group under an authors box: one native checkbox per
+ * author line, each labelled with the name, so it is reached with Tab and toggled with Space like
+ * any form control. Rebuilt from the box's lines whenever they change; a name keeps its tick while
+ * it stays in the list.
+ * @param {Object} options
+ * @param {string} options.idBase - unique id prefix for the checkboxes
+ * @param {() => string[]} options.readNames - the author names now in the box
+ * @param {(names: string[]) => void} options.onPick - called with the ticked names
+ * @returns {{ el: HTMLFieldSetElement, render: (ticked: string[]) => void, ticked: () => string[],
+ *            destroy: () => void }}
+ */
+function createOrganisationPicker({ idBase, readNames, onPick }) {
+  const el = document.createElement('fieldset');
+  el.className = 'assist-cite-step__organisations';
+
+  const legend = document.createElement('legend');
+  legend.className = 'assist-cite-step__label';
+  legend.textContent = 'Which authors are organisations?';
+  el.appendChild(legend);
+
+  const help = document.createElement('p');
+  help.className = 'assist-cite-step__hint';
+  help.textContent =
+    'Tick a university, company, news outlet or channel, so its name is printed whole.';
+  el.appendChild(help);
+
+  const list = document.createElement('div');
+  list.className = 'assist-cite-step__organisation-list';
+  el.appendChild(list);
+
+  const ticked = () => [...list.querySelectorAll('input:checked')].map(box => box.value);
+
+  /** @param {string[]} organisations - the names to show ticked */
+  function render(organisations) {
+    const chosen = new Set(organisations);
+    const names = [...new Set(readNames())];
+    list.replaceChildren(
+      ...names.map((name, i) => {
+        const row = document.createElement('div');
+        row.className = 'assist-cite-step__organisation';
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.id = `${idBase}-org${i}`;
+        box.value = name;
+        box.checked = chosen.has(name);
+        const label = document.createElement('label');
+        label.setAttribute('for', box.id);
+        label.textContent = name;
+        row.append(box, label);
+        return row;
+      })
+    );
+    el.hidden = names.length === 0;
+  }
+
+  // Checkboxes bind `change` (the shared mousedown helper would cancel the tick); one listener on
+  // the group serves every box, however often the list is rebuilt.
+  const onChange = () => onPick(ticked());
+  el.addEventListener('change', onChange);
+
+  return {
+    el,
+    render,
+    ticked,
+    destroy: () => el.removeEventListener('change', onChange),
+  };
 }
 
 /** True when a field's value counts as empty (for required-field validation). */
@@ -237,6 +309,20 @@ export function createWizardStep(options = {}) {
 
     wrap.appendChild(control);
 
+    let organisations = null;
+    if (field.type === 'authors' && field.organisationsKey) {
+      organisations = createOrganisationPicker({
+        idBase: fieldId,
+        readNames: () => readValue(field, { control }),
+        onPick: names => {
+          if (typeof onChange === 'function') {
+            onChange(field.organisationsKey, names);
+          }
+        },
+      });
+      wrap.appendChild(organisations.el);
+    }
+
     // The "something else" answer gets its own labelled box rather than a placeholder standing in
     // for a label (SC 3.3.2), in its own row so it can be hidden without hiding the list.
     let otherControl = null;
@@ -266,7 +352,17 @@ export function createWizardStep(options = {}) {
     wrap.appendChild(errEl);
     el.appendChild(wrap);
 
-    const entry = { field, control, otherControl, wrap, otherWrap, label, hintEl, errEl };
+    const entry = {
+      field,
+      control,
+      otherControl,
+      wrap,
+      otherWrap,
+      label,
+      hintEl,
+      errEl,
+      organisations,
+    };
 
     const listener = () => {
       // Clear a previous error as soon as the user starts fixing the field.
@@ -277,6 +373,13 @@ export function createWizardStep(options = {}) {
       }
       if (typeof onChange === 'function') {
         onChange(field.key, readValue(field, entry));
+      }
+      // A name edited or removed from the authors box takes its tick with it.
+      if (organisations) {
+        organisations.render(organisations.ticked());
+        if (typeof onChange === 'function') {
+          onChange(field.organisationsKey, organisations.ticked());
+        }
       }
       // The draft the step is showing is the one the wizard edits, so a change that decides
       // whether another field applies takes effect the moment it is made.
@@ -434,14 +537,21 @@ export function createWizardStep(options = {}) {
     shownDraft = d;
     for (const entry of entries) {
       writeValue(entry.field, entry, d);
+      if (entry.organisations) {
+        const recorded = readAt(d, entry.field.organisationsKey);
+        entry.organisations.render(Array.isArray(recorded) ? recorded : []);
+      }
     }
     applyWording(d);
     applyVisibility(d);
   }
 
   function destroy() {
-    for (const { bindings } of entries) {
+    for (const { bindings, organisations } of entries) {
       bindings.forEach(b => b.target.removeEventListener(b.evt, b.listener));
+      if (organisations) {
+        organisations.destroy();
+      }
     }
     entries.length = 0;
   }

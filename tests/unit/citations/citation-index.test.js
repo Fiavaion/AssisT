@@ -140,3 +140,15 @@ describe('configureIndexStorage — the injected adapter', () => {
     expect(adapter.get).toHaveBeenCalledWith(INDEX_KEY);
   });
 });
+
+describe('projectCitation — an organisation author', () => {
+  test('the popup list names the organisation whole', () => {
+    const p = projectCitation({
+      id: 'who',
+      title: 'World health statistics 2020',
+      authors: ['World Health Organization'],
+      extra: { organisationAuthors: ['World Health Organization'] },
+    });
+    expect(p.firstAuthor).toBe('World Health Organization');
+  });
+});

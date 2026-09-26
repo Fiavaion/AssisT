@@ -275,14 +275,82 @@ export function dateParts(dateString) {
 }
 
 /**
+ * Private marker for an author the record names as an organisation (`extra.organisationAuthors`).
+ * The registry puts it in front of such a name before a style sees the record (see
+ * `markOrganisations`), so `parseAuthor` — which every style, and the list ordering, reads names
+ * through — can hand the whole name back as the family with no given name: "World Health
+ * Organization" is never inverted into "Organization, W. H.". A control character, like the
+ * italic markers, and removed from every name first so a record cannot mark itself.
+ */
+const ORGANISATION = String.fromCharCode(3);
+
+/**
+ * True when a name has been marked as an organisation's by `markOrganisations`.
+ * @param {string} raw
+ * @returns {boolean}
+ */
+export function isOrganisationAuthor(raw) {
+  return typeof raw === 'string' && raw.startsWith(ORGANISATION);
+}
+
+/**
+ * The citation as the styles read it: each author named in `extra.organisationAuthors` marked as
+ * an organisation. Pure; returns a copy. A record without the list keeps its names as they are.
+ * @param {Object} citation - normalised citation
+ * @returns {Object}
+ */
+export function markOrganisations(citation) {
+  const organisations = new Set((citation.extra && citation.extra.organisationAuthors) || []);
+  const authors = citation.authors.map(raw => {
+    const name = raw.split(ORGANISATION).join('');
+    return organisations.has(name.trim()) ? `${ORGANISATION}${name.trim()}` : name;
+  });
+  return { ...citation, authors };
+}
+
+/**
+ * Two names for the same body, as a reader would judge it: case, spacing and an initial "The"
+ * ignored ("The Royal Society" is the Royal Society).
+ * @param {string} a
+ * @param {string} b
+ * @returns {boolean}
+ */
+function sameBody(a, b) {
+  const key = text =>
+    safe(text).replace(/\s+/g, ' ').trim().replace(LEADING_ARTICLE, '').toLowerCase();
+  return key(a) !== '' && key(a) === key(b);
+}
+
+/**
+ * True when the work's only author is an organisation that is also the named `body` — its
+ * publisher or its site. APA 7 then leaves the repeated publisher or site name out, and MLA 9
+ * leaves the author out and names the organisation only as publisher.
+ * @param {Object} citation - citation as the styles read it (organisations marked)
+ * @param {string} body - the publisher or site name to compare with
+ * @returns {boolean}
+ */
+export function soleOrganisationIs(citation, body) {
+  const authors = citation.authors || [];
+  return (
+    authors.length === 1 &&
+    isOrganisationAuthor(authors[0]) &&
+    sameBody(parseAuthor(authors[0]).family, body)
+  );
+}
+
+/**
  * Parse an author token into family + given parts, with any generational suffix ("Jr.", "III")
  * held separately: it is neither name, and read as a family name it yields "Jr., M." — an author
  * no reader could look up. Handles "Family, Given, Jr." and "Given Family Jr.".
- * A single token (e.g. an organisation) is treated as the family name with empty given.
+ * A single token is treated as the family name with empty given; so is a name marked as an
+ * organisation's (see `markOrganisations`), whole, commas and all.
  * @param {string} raw
  * @returns {{family:string, given:string, suffix:string}}
  */
 export function parseAuthor(raw) {
+  if (isOrganisationAuthor(raw)) {
+    return { family: raw.slice(ORGANISATION.length).trim(), given: '', suffix: '' };
+  }
   const name = safe(raw).trim();
   if (!name) {
     return { family: '', given: '', suffix: '' };
@@ -310,6 +378,21 @@ export function parseAuthor(raw) {
  */
 export function withoutAnonymous(authors) {
   return (authors || []).filter(a => !/^anonymous$/i.test(safe(a).trim()));
+}
+
+/**
+ * The authors MLA 9 prints: "When a work is published by an organization that is also its author,
+ * begin the entry with the title, skipping the author element, and list the organization only as
+ * publisher" (MLA Handbook, 9th ed., p. 25). A web page's publisher is usually the site itself, so
+ * an organisation that is the site's name counts too.
+ * @param {Object} citation - citation as the styles read it (organisations marked)
+ * @returns {string[]}
+ */
+export function withoutPublishingOrganisation(citation) {
+  const publishes =
+    soleOrganisationIs(citation, citation.publisher) ||
+    soleOrganisationIs(citation, citation.siteName);
+  return publishes ? [] : citation.authors || [];
 }
 
 /**

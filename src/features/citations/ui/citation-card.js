@@ -22,7 +22,7 @@
 
 import { normalizeCitation, TYPE_LABELS } from '../citation-types.js';
 import { assessCitation, FIELDS, LEVELS } from '../reassurance-engine.js';
-import { parseAuthor, formatLocator } from '../citation-styles/shared.js';
+import { parseAuthor, formatLocator, markOrganisations } from '../citation-styles/shared.js';
 import { getYear } from '../citation-styles/shared.js';
 import { attachAccessibleHandler } from '../../../utils/event-handlers.js';
 import { renderReference } from './reference-html.js';
@@ -94,7 +94,8 @@ function analysisSignature(c) {
  * @returns {string}
  */
 function buildMeta(c) {
-  const firstAuthor = c.authors && c.authors.length > 0 ? c.authors[0] : '';
+  // An organisation author reads whole ("World Health Organization"), as the styles print it.
+  const firstAuthor = c.authors && c.authors.length > 0 ? markOrganisations(c).authors[0] : '';
   const family = firstAuthor ? parseAuthor(firstAuthor).family : '';
   const year = getYear(c, 'no date');
   const typeLabel = TYPE_LABELS[c.type] || '';

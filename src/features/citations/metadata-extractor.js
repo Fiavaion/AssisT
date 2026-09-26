@@ -13,7 +13,7 @@
  * Designed to run in Chrome extension content script context.
  */
 
-import { splitAuthorList } from './author-names.js';
+import { splitAuthorList, organisationsAmong } from './author-names.js';
 
 /**
  * Extract all available metadata from current page
@@ -525,6 +525,18 @@ export function mergeMetadata(metadata, url = window.location.href) {
     coins.author,
     html.author,
   ]);
+  // Which of those names are organisations: the ones the page itself types as one in JSON-LD, and
+  // the ones the author parser already kept in reading order because they read as one. The styles
+  // print these whole; the wizard shows them ticked, for the student to untick.
+  const declared = new Set(
+    [ld.author, ld.creator].flatMap(organisationNodes).flatMap(organisationName)
+  );
+  const organisations = citation.authors.filter(
+    name => declared.has(name) || organisationsAmong([name]).length > 0
+  );
+  if (organisations.length > 0) {
+    citation.extra.organisationAuthors = organisations;
+  }
 
   // Publication, never modification: a page that was edited this morning was not published today.
   citation.publicationDate = toIsoDate(
@@ -707,6 +719,35 @@ function pickAuthors(sources) {
 }
 
 /**
+ * The Schema.org author nodes that are organisations (Organization, NewsMediaOrganization,
+ * EducationalOrganization, Corporation, …) rather than people.
+ * @param {*} value - a JSON-LD author or creator: a node, a list, or a plain name
+ * @returns {Array<Object>}
+ */
+function organisationNodes(value) {
+  if (Array.isArray(value)) {
+    return value.flatMap(organisationNodes);
+  }
+  if (!value || typeof value !== 'object') {
+    return [];
+  }
+  const types = Array.isArray(value['@type']) ? value['@type'] : [value['@type']];
+  return types.some(type => /organi[sz]ation$|corporation$/i.test(String(type || '')))
+    ? [value]
+    : [];
+}
+
+/**
+ * An organisation node's name, whole, or nothing when it has none.
+ * @param {Object} node
+ * @returns {Array<string>}
+ */
+function organisationName(node) {
+  const name = typeof node.name === 'string' ? decodeEntities(node.name).trim() : '';
+  return name ? [name] : [];
+}
+
+/**
  * Turn whatever a page offers as an author — a string, a list, a Schema.org Person, a profile
  * URL — into canonical names, discarding what is not a name at all.
  * @param {*} value
@@ -720,6 +761,10 @@ function toAuthorNames(value) {
     return value.flatMap(toAuthorNames);
   }
   if (typeof value === 'object') {
+    // An organisation's name is one name in reading order: "BBC News", never "News, BBC".
+    if (organisationNodes(value).length > 0) {
+      return organisationName(value);
+    }
     return toAuthorNames(value.name);
   }
   if (typeof value !== 'string') {

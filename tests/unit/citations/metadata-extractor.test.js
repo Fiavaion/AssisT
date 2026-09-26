@@ -349,3 +349,33 @@ describe('COinS scoping', () => {
     expect(extractMetadata(document, 'https://x.example/p').coins).toBeNull();
   });
 });
+
+describe('organisation authors a page states', () => {
+  test('a JSON-LD author typed as an Organization is marked, whatever its name', () => {
+    setHead(`
+      <script type="application/ld+json">
+        {"@context":"https://schema.org","@type":"NewsArticle","headline":"Rates rise",
+         "author":{"@type":"Organization","name":"BBC News"},"datePublished":"2024-02-01"}
+      </script>
+    `);
+    const merged = mergeMetadata(extractMetadata(document), 'https://www.bbc.co.uk/news/x');
+    expect(merged.authors).toEqual(['BBC News']);
+    expect(merged.extra.organisationAuthors).toEqual(['BBC News']);
+  });
+
+  test('a name the extractor already reads as an organisation is marked; a person is not', () => {
+    setHead(`
+      <meta name="author" content="World Health Organization; Jane Doe">
+      <meta property="og:title" content="Report">
+    `);
+    const merged = mergeMetadata(extractMetadata(document), 'https://example.org/r');
+    expect(merged.authors).toEqual(['World Health Organization', 'Doe, Jane']);
+    expect(merged.extra.organisationAuthors).toEqual(['World Health Organization']);
+  });
+
+  test('a page naming only people carries no list', () => {
+    setHead(`<meta name="author" content="Jane Doe">`);
+    const merged = mergeMetadata(extractMetadata(document), 'https://example.org/p');
+    expect(merged.extra.organisationAuthors).toBeUndefined();
+  });
+});

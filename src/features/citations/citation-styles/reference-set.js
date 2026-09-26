@@ -13,13 +13,22 @@
  *
  * Every key here is built from what the style PRINTS in the author position, described by the
  * `rules` each function takes: `{dropAnonymous}` is true for Cite Them Right, which never prints
- * "Anonymous" and moves the title into the author position instead.
+ * "Anonymous" and moves the title into the author position instead; `{dropPublishingOrganisation}`
+ * is true for MLA 9, which leads with the title when the only author is the organisation that
+ * also published the work.
  *
  * Pure functions over normalised citations: no DOM, no Chrome APIs.
  */
 
 import { extractYear } from '../citation-model.js';
-import { parseAuthor, safe, withoutAnonymous, LEADING_ARTICLE } from './shared.js';
+import {
+  parseAuthor,
+  safe,
+  withoutAnonymous,
+  withoutPublishingOrganisation,
+  isOrganisationAuthor,
+  LEADING_ARTICLE,
+} from './shared.js';
 
 /**
  * A title as the styles alphabetise it: lower case, leading quotation marks and an initial
@@ -38,12 +47,17 @@ export function titleSortKey(title) {
 /**
  * The authors the style prints in the author position.
  * @param {Object} citation - normalised citation
- * @param {{dropAnonymous?: boolean}} [rules]
+ * @param {{dropAnonymous?: boolean, dropPublishingOrganisation?: boolean}} [rules]
  * @returns {string[]}
  */
 function printedAuthors(citation, rules = {}) {
-  const authors = citation && Array.isArray(citation.authors) ? citation.authors : [];
-  return rules.dropAnonymous === true ? withoutAnonymous(authors) : authors;
+  if (!citation || !Array.isArray(citation.authors)) {
+    return [];
+  }
+  if (rules.dropPublishingOrganisation === true) {
+    return withoutPublishingOrganisation(citation);
+  }
+  return rules.dropAnonymous === true ? withoutAnonymous(citation.authors) : citation.authors;
 }
 
 /**
@@ -54,8 +68,10 @@ function printedAuthors(citation, rules = {}) {
  */
 function nameForm(raw) {
   const { family, given, suffix } = parseAuthor(raw);
+  // An organisation is alphabetised by its first significant word: "The Royal Society" under R.
+  const sorted = isOrganisationAuthor(raw) ? family.replace(LEADING_ARTICLE, '') : family;
   return {
-    family: family.trim().toLowerCase(),
+    family: sorted.trim().toLowerCase(),
     suffix: safe(suffix).trim().toLowerCase(),
     given: safe(given)
       .toLowerCase()
@@ -310,10 +326,11 @@ export function assignYearLetters(list, rules = {}) {
  * How many works in the list share each citation's author list (0 for an authorless work) — MLA 9
  * names the work in the text only when the author has more than one in the list.
  * @param {Object[]} list - normalised citations
+ * @param {{dropPublishingOrganisation?: boolean}} [rules]
  * @returns {number[]}
  */
-export function sameAuthorCounts(list) {
-  const identities = authorIdentities(list);
+export function sameAuthorCounts(list, rules = {}) {
+  const identities = authorIdentities(list, rules);
   const counts = new Map();
   for (const who of identities) {
     if (who) {

@@ -132,6 +132,7 @@ const TYPE_ONLY_EXTRAS = Object.freeze([
   { key: 'institution', types: ['thesis'] },
   { key: 'thesisType', types: ['thesis'] },
   { key: 'pages', types: ['chapter', 'journal', 'newspaper'] },
+  { key: 'handle', types: ['social_media'] },
 ]);
 
 /**
@@ -163,6 +164,8 @@ const hasEdition = d => typesFor('edition').includes(d.type);
 const hasPlace = d => typesFor('place').includes(d.type);
 /** @param {Object} d @returns {boolean} */
 const hasIsbn = d => ISBN_TYPES.includes(d.type);
+/** @param {Object} d @returns {boolean} */
+const hasHandle = d => typesFor('handle').includes(d.type);
 
 /**
  * Compare a field the way a student would: the same words in the same order, whether the field
@@ -419,6 +422,14 @@ export function createStepRailWizard(options = {}) {
           type: 'authors',
           placeholder: 'e.g. Darwin, Charles',
           hint: 'One author per line.',
+          organisationsKey: 'extra.organisationAuthors',
+        },
+        {
+          key: 'extra.handle',
+          label: 'Account handle',
+          placeholder: 'e.g. @BillGates',
+          hint: 'The @name the post was made from.',
+          showWhen: hasHandle,
         },
       ],
     }),

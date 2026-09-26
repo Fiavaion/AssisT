@@ -13,6 +13,8 @@
  *    with a short title — (Morrison, Beloved 27) — and in the works-cited list the second and
  *    later entries open with "---." (the registry sets `repeatsAuthor`).
  *  - No author: the entry starts with the title; the in-text citation uses the short title.
+ *  - An organisation that is both author and publisher: no author; the entry starts with the title
+ *    and the organisation is named only as publisher (MLA Handbook, 9th ed., p. 25).
  *  - No date: no placeholder at all; a web source keeps its access date.
  *  - Titles of short works (articles, posts, pages) in quotation marks; books, theses and
  *    containers (journals, sites, platforms) in italics.
@@ -33,6 +35,8 @@ import {
   doiUrl,
   shortTitle,
   namesakes,
+  withoutPublishingOrganisation,
+  soleOrganisationIs,
 } from './shared.js';
 import { extractYear } from '../citation-model.js';
 
@@ -76,6 +80,31 @@ function mlaYear(citation) {
 }
 
 /**
+ * The authors MLA prints: none when the only author is the organisation that also published the
+ * work (see `withoutPublishingOrganisation`).
+ * @param {Object} c
+ * @returns {string[]}
+ */
+function authorsOf(c) {
+  return withoutPublishingOrganisation(c);
+}
+
+/**
+ * The publisher element of a web source, " Publisher,", given only when the organisation left out
+ * of the author position is named nowhere else: a page on the WHO's own site already names it as
+ * the site. MLA omits a web page's publisher otherwise, as this formatter always has.
+ * @param {Object} c
+ * @returns {string}
+ */
+function publishingOrganisation(c) {
+  const dropped = c.authors.length > 0 && authorsOf(c).length === 0;
+  if (!dropped || soleOrganisationIs(c, c.siteName)) {
+    return '';
+  }
+  return ` ${safe(c.publisher)},`;
+}
+
+/**
  * First author in inverted form: "Family, Given" (full given name, not initials).
  * A single-token name (organisation) is returned verbatim.
  * @param {string} raw
@@ -114,7 +143,7 @@ function naturalAuthor(raw) {
  * @returns {string}
  */
 function authorBlock(c) {
-  const list = c.authors;
+  const list = authorsOf(c);
   if (list.length === 0) {
     return '';
   }
@@ -173,10 +202,11 @@ function titleInText(c, html) {
  * @returns {string}
  */
 function firstInText(c) {
-  const { family, given } = parseAuthor(c.authors[0]);
+  const [lead] = authorsOf(c);
+  const { family, given } = parseAuthor(lead);
   const others = namesakes(c);
   if (!family || !given || others.length === 0) {
-    return family || safe(c.authors[0]);
+    return family || safe(lead);
   }
   if (others.some(n => n.sameFirstInitial)) {
     return `${given.trim()} ${family}`;
@@ -198,7 +228,7 @@ function firstInText(c) {
  */
 export function formatInText(citation, options = {}) {
   const html = options.html === true;
-  const authors = citation.authors;
+  const authors = authorsOf(citation);
   const fam = i => parseAuthor(authors[i]).family || safe(authors[i]);
   const pages = formatLocator(options.locator);
   const suffix = pages ? ` ${pages}` : '';
@@ -231,7 +261,7 @@ function website(c, html) {
   const siteSegment = site ? ` ${italic(site, html)},` : '';
   const pubDate = mlaDate(c.publicationDate);
   const dateSegment = pubDate ? ` ${pubDate},` : '';
-  const ref = `${authorBlock(c)}${title}${siteSegment}${dateSegment}${linkTail(c)}`;
+  const ref = `${authorBlock(c)}${title}${siteSegment}${publishingOrganisation(c)}${dateSegment}${linkTail(c)}`;
   return `${ref.replace(/,$/, '.')}${accessedClause(c)}`;
 }
 
@@ -381,7 +411,7 @@ function video(c, html) {
   const siteSegment = site ? ` ${italic(site, html)},` : '';
   const pubDate = mlaDate(c.publicationDate);
   const dateSegment = pubDate ? ` ${pubDate},` : '';
-  const ref = `${authorBlock(c)}${title}${siteSegment}${dateSegment}${linkTail(c)}`;
+  const ref = `${authorBlock(c)}${title}${siteSegment}${publishingOrganisation(c)}${dateSegment}${linkTail(c)}`;
   return ref.replace(/,$/, '.');
 }
 
@@ -393,7 +423,7 @@ function social(c, html) {
   const platformSegment = platform ? ` ${italic(platform, html)},` : '';
   const pubDate = mlaDate(c.publicationDate);
   const dateSegment = pubDate ? ` ${pubDate},` : '';
-  const ref = `${authorBlock(c)}${title}${platformSegment}${dateSegment}${linkTail(c)}`;
+  const ref = `${authorBlock(c)}${title}${platformSegment}${publishingOrganisation(c)}${dateSegment}${linkTail(c)}`;
   return ref.replace(/,$/, '.');
 }
 

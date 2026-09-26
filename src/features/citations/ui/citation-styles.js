@@ -578,6 +578,31 @@ export const CITATION_CSS = `
     font-weight: 600;
     color: var(--ac-red-text);
   }
+  /* "Which authors are organisations?" — one checkbox per author under the authors box. No fixed
+     heights, so a student's own line and letter spacing (SC 1.4.12) never clips a long name. */
+  .assist-cite-step__organisations {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 4px 0 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .assist-cite-step__organisations[hidden] { display: none; }
+  .assist-cite-step__organisation {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .assist-cite-step__organisation input {
+    width: 24px;
+    height: 24px;
+    margin: 0;
+    flex: 0 0 auto;
+    accent-color: var(--ac-accent);
+  }
+  .assist-cite-step__organisation label { overflow-wrap: anywhere; }
   .assist-cite-wizard__problems {
     padding: 8px 10px;
     border: 1px solid var(--ac-red-border);
