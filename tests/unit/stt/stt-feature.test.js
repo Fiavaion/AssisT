@@ -11,8 +11,12 @@
  */
 
 let mockDictationAnswer = true;
+const mockConsentAsked = [];
 jest.mock('../../../src/utils/dictation-consent.js', () => ({
-  allowDictation: () => Promise.resolve(mockDictationAnswer),
+  allowDictation: options => {
+    mockConsentAsked.push(options);
+    return Promise.resolve(mockDictationAnswer);
+  },
   onDictationWithdrawn: () => () => {},
 }));
 
@@ -273,5 +277,173 @@ describe('STT feature wiring', () => {
 
     expect(startSpy).toHaveBeenCalledWith(field);
     errorSpy.mockRestore();
+  });
+});
+
+describe("STT in Canvas's Rich Content Editor (a same-origin editor iframe)", () => {
+  /** The TinyMCE shape: an iframe whose body is the student's essay. */
+  function addEditor() {
+    const frame = document.createElement('iframe');
+    frame.title = 'Rich Content Editor';
+    document.body.appendChild(frame);
+    const body = frame.contentDocument.body;
+    body.className = 'mce-content-body';
+    body.setAttribute('contenteditable', 'true');
+    frame.getBoundingClientRect = () => ({
+      left: 20,
+      top: 200,
+      width: 600,
+      height: 300,
+      right: 620,
+      bottom: 500,
+      x: 20,
+      y: 200,
+      toJSON: () => {},
+    });
+    return { frame, body, doc: frame.contentDocument };
+  }
+
+  function focusEditor({ doc, body }) {
+    body.dispatchEvent(new doc.defaultView.FocusEvent('focusin', { bubbles: true }));
+  }
+
+  function shortcutIn(doc) {
+    const event = new doc.defaultView.KeyboardEvent('keydown', {
+      key: 'V',
+      code: 'KeyV',
+      altKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    doc.body.dispatchEvent(event);
+    return event;
+  }
+
+  afterEach(() => {
+    if (window.assistFeatures && window.assistFeatures.stt) {
+      window.assistFeatures.stt.cleanup();
+    }
+    delete global.webkitSpeechRecognition;
+  });
+
+  it('shows the microphone for the editor when the student clicks into it', async () => {
+    await loadStt({ enabled: true, floatingButton: true });
+    const editor = addEditor();
+    await answered();
+
+    focusEditor(editor);
+
+    expect(micElement()).not.toBeNull();
+    expect(micElement().ownerDocument).toBe(document);
+    expect(window.assistFeatures.stt.micButton.targetField).toBe(editor.body);
+  });
+
+  it('moves the microphone from a textarea to the editor, and back', async () => {
+    await loadStt({ enabled: true, floatingButton: true });
+    const field = addTextarea();
+    const editor = addEditor();
+    await answered();
+
+    field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    expect(window.assistFeatures.stt.micButton.targetField).toBe(field);
+
+    focusEditor(editor);
+    expect(window.assistFeatures.stt.micButton.targetField).toBe(editor.body);
+
+    field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    expect(window.assistFeatures.stt.micButton.targetField).toBe(field);
+  });
+
+  it('starts dictation into the editor from the shortcut pressed inside it', async () => {
+    await loadStt({ enabled: true, floatingButton: true });
+    addTextarea();
+    const editor = addEditor();
+    await answered();
+
+    const controller = window.assistFeatures.stt.controller;
+    const startSpy = jest.spyOn(controller, 'startListening');
+    const event = shortcutIn(editor.doc);
+    await answered();
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(startSpy).toHaveBeenCalledWith(editor.body);
+  });
+
+  it('starts dictation into the editor from the shortcut when the button is off', async () => {
+    await loadStt({ enabled: true, floatingButton: false });
+    const editor = addEditor();
+    await answered();
+
+    const controller = window.assistFeatures.stt.controller;
+    const startSpy = jest.spyOn(controller, 'startListening');
+    shortcutIn(editor.doc);
+    await answered();
+
+    expect(startSpy).toHaveBeenCalledWith(editor.body);
+  });
+
+  it('serves an editor Canvas mounts after the page has loaded', async () => {
+    await loadStt({ enabled: true, floatingButton: true });
+    const editor = addEditor();
+    await answered();
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    focusEditor(editor);
+
+    expect(window.assistFeatures.stt.micButton.targetField).toBe(editor.body);
+  });
+
+  it('lets the editor go when voice typing is turned off', async () => {
+    await loadStt({ enabled: true, floatingButton: true });
+    const editor = addEditor();
+    await answered();
+    const controller = window.assistFeatures.stt.controller;
+    const startSpy = jest.spyOn(controller, 'startListening');
+
+    window.assistFeatures.stt.cleanup();
+    const event = shortcutIn(editor.doc);
+    await answered();
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(startSpy).not.toHaveBeenCalled();
+  });
+
+  it('takes the microphone away when the editor leaves the page', async () => {
+    await loadStt({ enabled: true, floatingButton: true });
+    const editor = addEditor();
+    await answered();
+    focusEditor(editor);
+    expect(window.assistFeatures.stt.micButton.targetField).toBe(editor.body);
+
+    editor.frame.remove();
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(window.assistFeatures.stt.micButton.targetField).toBeNull();
+  });
+
+  it('returns focus through the iframe after the dictation question, the part of it in this page', async () => {
+    await loadStt({ enabled: true, floatingButton: true });
+    const editor = addEditor();
+    await answered();
+    mockConsentAsked.length = 0;
+
+    shortcutIn(editor.doc);
+    await answered();
+
+    expect(mockConsentAsked[0].returnFocus).toBe(editor.frame);
+  });
+
+  it('puts nothing into the editor document', async () => {
+    await loadStt({ enabled: true, floatingButton: true });
+    const editor = addEditor();
+    await answered();
+
+    focusEditor(editor);
+    shortcutIn(editor.doc);
+    await answered();
+
+    expect(editor.doc.querySelector('[id^="assist-"], [class*="assist-"]')).toBeNull();
+    expect(editor.body.innerHTML).toBe('');
   });
 });

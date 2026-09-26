@@ -801,37 +801,39 @@ export class STTController {
       return;
     }
 
-    // Execute rich text formatting using execCommand
+    // Execute rich text formatting using execCommand, in the field's own document: an editor's
+    // iframe (Canvas's Rich Content Editor) has a selection of its own, which the page's does not see.
+    const doc = element.ownerDocument || document;
     switch (params.format) {
       case 'bold':
-        document.execCommand('bold', false, null);
+        doc.execCommand('bold', false, null);
         break;
       case 'italic':
-        document.execCommand('italic', false, null);
+        doc.execCommand('italic', false, null);
         break;
       case 'underline':
-        document.execCommand('underline', false, null);
+        doc.execCommand('underline', false, null);
         break;
       case 'paragraph':
-        document.execCommand('insertParagraph', false, null);
+        doc.execCommand('insertParagraph', false, null);
         break;
       case 'newline':
-        document.execCommand('insertLineBreak', false, null);
+        doc.execCommand('insertLineBreak', false, null);
         break;
       case 'bulletList':
-        document.execCommand('insertUnorderedList', false, null);
+        doc.execCommand('insertUnorderedList', false, null);
         break;
       case 'numberedList':
-        document.execCommand('insertOrderedList', false, null);
+        doc.execCommand('insertOrderedList', false, null);
         break;
       case 'heading':
         if (params.level >= 1 && params.level <= 6) {
-          document.execCommand('formatBlock', false, `h${params.level}`);
+          doc.execCommand('formatBlock', false, `h${params.level}`);
         }
         break;
       case 'quote':
       case 'blockquote':
-        document.execCommand('formatBlock', false, 'blockquote');
+        doc.execCommand('formatBlock', false, 'blockquote');
         break;
     }
 
@@ -960,14 +962,29 @@ export class STTController {
       element.dispatchEvent(new Event('input', { bubbles: true }));
       element.dispatchEvent(new Event('change', { bubbles: true }));
     } else if (element.contentEditable === 'true' || element.isContentEditable) {
-      // ContentEditable element
-      const selection = window.getSelection();
+      // ContentEditable element. Everything is done in the element's own document: the body of an
+      // editor's iframe (Canvas's Rich Content Editor) has its own selection and makes its own nodes.
+      const doc = element.ownerDocument || document;
+      const selection = (doc.defaultView || window).getSelection();
+      const caretInElement =
+        selection.rangeCount > 0 &&
+        typeof element.contains === 'function' &&
+        element.contains(selection.anchorNode);
 
-      if (selection.rangeCount > 0) {
+      // The browser's own typing path first: the editor sees a real input event, its undo history
+      // holds the words, and what it saves includes them.
+      const typed =
+        caretInElement &&
+        typeof doc.execCommand === 'function' &&
+        doc.execCommand('insertText', false, textToInsert);
+
+      if (typed) {
+        // Nothing more to do: the browser inserted the words and told the editor.
+      } else if (selection.rangeCount > 0) {
         const range = selection.getRangeAt(0);
         range.deleteContents();
 
-        const textNode = document.createTextNode(textToInsert);
+        const textNode = doc.createTextNode(textToInsert);
         range.insertNode(textNode);
 
         // Move cursor to end of inserted text

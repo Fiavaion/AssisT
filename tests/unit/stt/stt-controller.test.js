@@ -459,6 +459,84 @@ describe('STTController', () => {
   });
 
   // ==========================================
+  // Canvas's Rich Content Editor: a same-origin iframe whose body is the essay
+  // ==========================================
+
+  describe('Insertion into an editor iframe', () => {
+    let frame;
+    let doc;
+    let body;
+
+    beforeEach(() => {
+      controller = new STTController();
+      frame = document.createElement('iframe');
+      document.body.appendChild(frame);
+      doc = frame.contentDocument;
+      body = doc.body;
+      body.className = 'mce-content-body';
+      body.setAttribute('contenteditable', 'true');
+      // jsdom does not reflect contenteditable into these; Chrome does.
+      body.contentEditable = 'true';
+      body.isContentEditable = true;
+      body.appendChild(doc.createTextNode('Essay start. '));
+
+      // The caret sits at the end of what the student wrote, in the EDITOR's own selection.
+      const selection = frame.contentWindow.getSelection();
+      const range = doc.createRange();
+      range.setStart(body.firstChild, body.firstChild.length);
+      range.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    });
+
+    afterEach(() => {
+      frame.remove();
+      delete document.execCommand;
+    });
+
+    it("goes in through the editor document's own insertText, so its undo and saved copy include it", () => {
+      doc.execCommand = jest.fn(() => true);
+      document.execCommand = jest.fn(() => true);
+
+      controller.insertText(body, 'hello there');
+
+      expect(doc.execCommand).toHaveBeenCalledWith('insertText', false, 'hello there');
+      expect(document.execCommand).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the caret in the editor's document when insertText is refused", () => {
+      doc.execCommand = jest.fn(() => false);
+      const inputs = [];
+      body.addEventListener('input', e => inputs.push(e));
+
+      controller.insertText(body, 'hello there');
+
+      expect(body.textContent).toBe('Essay start. hello there');
+      expect(inputs).toHaveLength(1);
+    });
+
+    it('inserts at the editor caret with nodes of the editor document when there is no insertText', () => {
+      controller.insertText(body, 'hello there');
+
+      expect(body.textContent).toBe('Essay start. hello there');
+      // Only the student's words: no wrapper, no marker, nothing of AssisT's.
+      expect(body.children).toHaveLength(0);
+      body.childNodes.forEach(node => expect(node.ownerDocument).toBe(doc));
+    });
+
+    it("applies a spoken format command to the editor's document, not the page's", () => {
+      doc.execCommand = jest.fn(() => true);
+      document.execCommand = jest.fn(() => true);
+      controller.targetElement = body;
+
+      controller.executeFormat({ format: 'bold' });
+
+      expect(doc.execCommand).toHaveBeenCalledWith('bold', false, null);
+      expect(document.execCommand).not.toHaveBeenCalled();
+    });
+  });
+
+  // ==========================================
   // Settings Update Tests
   // ==========================================
 

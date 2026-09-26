@@ -12,11 +12,13 @@
  */
 
 import { isTextInput } from './validation.js';
+import { editorBodyOf, frameHolding, watchEditorFrames } from './editor-frames.js';
 import { showToast } from '../../core/ui/toast.js';
 import { initFeatureSettings } from '../../content/utils/storage-utils.js';
 import {
   DEFAULT_SHORTCUTS,
   loadShortcuts,
+  matchesShortcut,
   registerShortcut,
   unregisterShortcut,
 } from '../../utils/keyboard-shortcuts.js';
@@ -70,6 +72,16 @@ let stt_micButton = null;
  * @type {HTMLElement|null}
  */
 let stt_activeField = null;
+
+/**
+ * The editor iframe holding the active field, when the field is the body of one (Canvas's Rich
+ * Content Editor), else null.
+ * @type {HTMLIFrameElement|null}
+ */
+let stt_activeFrame = null;
+
+/** Stops watching the page's editor iframes; set while voice typing is on. */
+let stt_stopEditorFrames = null;
 
 /** Ambient detector instance — classifies background sound during recording */
 let stt_ambientDetector = null;
@@ -185,7 +197,8 @@ function stt_createMicButton() {
     // Dictation sends the voice to Google: the question comes before the button starts anything,
     // and a no is answered in words, never with silence.
     confirmStart: async field => {
-      const allowed = await allowDictation({ returnFocus: field });
+      // An editor iframe's body is refocused through its iframe, the only part of it in this page.
+      const allowed = await allowDictation({ returnFocus: frameHolding(field) || field });
       if (!allowed) {
         showToast('Nothing was recorded or sent. Press the microphone to be asked again.', 6000, {
           force: true,
@@ -247,8 +260,13 @@ function stt_toggleDictation() {
     return false;
   }
 
+  // With the caret in an editor's iframe, this page's active element is the iframe itself.
   const focused = document.activeElement;
-  const field = isTextInput(focused) ? focused : stt_activeField;
+  const editorBody = editorBodyOf(focused);
+  const field = isTextInput(focused) ? focused : editorBody || stt_activeField;
+  if (field !== stt_activeField) {
+    stt_activeFrame = editorBody ? focused : null;
+  }
 
   if (!field) {
     showToast(
@@ -278,7 +296,7 @@ function stt_toggleDictation() {
     showToast('Voice typing stopped.', 4000, { force: true });
   } else {
     // Asked first, so the toast does not say the microphone is coming while a question is open.
-    allowDictation({ returnFocus: field }).then(allowed => {
+    allowDictation({ returnFocus: frameHolding(field) || field }).then(allowed => {
       if (!allowed) {
         showToast(
           'Nothing was recorded or sent. Press the voice typing shortcut to be asked again.',
@@ -380,6 +398,10 @@ async function stt_initialize() {
     }
 
     await stt_registerDictationShortcut();
+    // Voice typing may have been turned off while the shortcut was being read.
+    if (stt_enabled) {
+      stt_watchEditorFrames();
+    }
 
     console.log('[STT] Initialized successfully! stt_micButton:', !!stt_micButton);
   } catch (error) {
@@ -408,6 +430,8 @@ async function stt_initialize() {
  */
 function stt_cleanup() {
   unregisterShortcut(DICTATION_SHORTCUT_KEY);
+  stt_stopEditorFrames?.();
+  stt_stopEditorFrames = null;
 
   if (stt_controller) {
     stt_controller.destroy();
@@ -421,7 +445,76 @@ function stt_cleanup() {
 
   stt_stopAmbientDetection();
   stt_activeField = null;
+  stt_activeFrame = null;
   console.log('[STT] Cleanup complete');
+}
+
+/**
+ * Make a field the one dictation serves, and show the microphone beside it.
+ * @param {HTMLElement} field - The text input element (or an editor iframe's body)
+ * @param {HTMLIFrameElement|null} [frame] - The editor iframe holding the field, if any
+ */
+function stt_showMicForField(field, frame = null) {
+  stt_activeField = field;
+  stt_activeFrame = frame;
+  if (stt_micButton) {
+    stt_micButton.show(field);
+    return;
+  }
+  // Not an error: "Show Microphone Button" can be off, and dictation is then reached with the
+  // keyboard shortcut instead.
+  console.log(`[STT] Floating button off; dictate with ${stt_dictationShortcut}`);
+}
+
+/**
+ * Serve the rich-text editors that live in their own iframe (Canvas's Rich Content Editor).
+ *
+ * The content script injects nothing into such an editor's document, and focus and keys inside it
+ * never reach this page's listeners, so the page listens to the editor's document instead: focus
+ * there brings the microphone to the iframe, and the dictation shortcut works with the caret in
+ * the essay. Only listeners are added to the editor's document, never nodes.
+ */
+function stt_watchEditorFrames() {
+  stt_stopEditorFrames?.();
+  stt_stopEditorFrames = watchEditorFrames({
+    onFocus: (body, frame) => {
+      if (stt_enabled) {
+        stt_showMicForField(body, frame);
+      }
+    },
+    onKeydown: (event, body, frame) => {
+      if (
+        !stt_enabled ||
+        !stt_dictationShortcut ||
+        !matchesShortcut(event, stt_dictationShortcut)
+      ) {
+        return;
+      }
+      // As the page's own shortcut handler does, so the editor does not also act on the key.
+      event.preventDefault();
+      event.stopPropagation();
+      stt_activeField = body;
+      stt_activeFrame = frame;
+      stt_toggleDictation();
+    },
+    onGone: frame => {
+      if (frame !== stt_activeFrame) {
+        return;
+      }
+      // The editor was taken off the page (a route change, a remount): nothing may go on being
+      // typed into a document the student can no longer see.
+      if (stt_micButton) {
+        if (stt_micButton.state !== 'idle') {
+          stt_micButton.stopRecording();
+        }
+        stt_micButton.hide();
+      } else if (stt_controller && (stt_controller.isRecording || stt_controller.isStarting)) {
+        stt_controller.stopListening();
+      }
+      stt_activeField = null;
+      stt_activeFrame = null;
+    },
+  });
 }
 
 /**
@@ -447,27 +540,12 @@ function stt_setupFieldListeners() {
     stt_settings.floatingButton
   );
 
-  /**
-   * Show mic button for a detected text field
-   * @param {HTMLElement} field - The text input element
-   */
-  function showMicForField(field) {
-    stt_activeField = field;
-    if (stt_micButton) {
-      stt_micButton.show(field);
-      return;
-    }
-    // Not an error: "Show Microphone Button" can be off, and dictation is then reached with the
-    // keyboard shortcut instead.
-    console.log(`[STT] Floating button off; dictate with ${stt_dictationShortcut}`);
-  }
-
   // Listen for focus on text fields
   document.addEventListener(
     'focusin',
     e => {
       if (stt_enabled && isTextInput(e.target)) {
-        showMicForField(e.target);
+        stt_showMicForField(e.target);
       }
     },
     true
@@ -513,7 +591,7 @@ function stt_setupFieldListeners() {
           document.querySelector('[role="document"][contenteditable]') ||
           richEditor;
         console.log('[STT] Rich editor click detected');
-        showMicForField(editorArea);
+        stt_showMicForField(editorArea);
         return;
       }
 
@@ -526,6 +604,7 @@ function stt_setupFieldListeners() {
       if (!clickedOnField && stt_activeField && !dictating) {
         stt_micButton.hide();
         stt_activeField = null;
+        stt_activeFrame = null;
         console.log('[STT] Clicked outside - hiding button');
       }
     },

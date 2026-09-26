@@ -15,6 +15,7 @@
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { DEFAULT_SHORTCUTS, loadShortcuts } from '../../utils/keyboard-shortcuts.js';
+import { frameHolding } from '../../features/stt/editor-frames.js';
 
 /** How long to wait for recognition to start before telling the student it did not. */
 const START_TIMEOUT_MS = 8000;
@@ -667,7 +668,8 @@ export class MicrophoneButton {
    * @param {HTMLElement} field - The target text field
    */
   positionButton(field) {
-    const rect = field.getBoundingClientRect();
+    // A field in an editor's iframe reports its rectangle in the iframe's own coordinates.
+    const rect = (frameHolding(field) || field).getBoundingClientRect();
 
     // The field has scrolled out of view: take the button with it.
     if (this._isFieldOffScreen(rect)) {
@@ -791,6 +793,10 @@ export class MicrophoneButton {
       if (e.key !== 'Tab' || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) {
         return;
       }
+      // The field used Tab itself (a rich editor indenting a list item): leave it alone.
+      if (e.defaultPrevented) {
+        return;
+      }
       if (!this.button || !this.button.parentElement || this._offscreen) {
         return;
       }
@@ -830,7 +836,7 @@ export class MicrophoneButton {
       return style.display !== 'none' && style.visibility !== 'hidden';
     });
 
-    const index = candidates.indexOf(this.targetField);
+    const index = candidates.indexOf(frameHolding(this.targetField) || this.targetField);
     if (index === -1) {
       return null;
     }

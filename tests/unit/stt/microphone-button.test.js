@@ -315,4 +315,92 @@ describe('MicrophoneButton', () => {
       expect(tab.defaultPrevented).toBe(false);
     });
   });
+
+  // ------------------------------------------------------------------
+  // Canvas's Rich Content Editor: the field is the body of a same-origin iframe
+  // ------------------------------------------------------------------
+  describe('a field inside an editor iframe', () => {
+    let frame;
+    let body;
+
+    beforeEach(() => {
+      frame = document.createElement('iframe');
+      document.body.appendChild(frame);
+      stubRect(frame, { left: 600, top: 450, width: 400, height: 250 });
+      body = frame.contentDocument.body;
+      body.className = 'mce-content-body';
+      body.setAttribute('contenteditable', 'true');
+      // The body's own rectangle is in the iframe's coordinates, which mean nothing out here.
+      stubRect(body, { left: 0, top: 0, width: 400, height: 250 });
+    });
+
+    it('goes in the page, beside the iframe, and never into the editor document', () => {
+      mic.show(body);
+
+      expect(mic.button.ownerDocument).toBe(document);
+      expect(mic.button.parentElement).toBe(document.body);
+      const left = parseFloat(mic.button.style.left);
+      const top = parseFloat(mic.button.style.top);
+      expect(left).toBeGreaterThanOrEqual(600);
+      expect(left + 56).toBeLessThanOrEqual(1000);
+      expect(top).toBeGreaterThanOrEqual(450);
+      expect(top + 56).toBeLessThanOrEqual(700);
+      expect(frame.contentDocument.querySelector('[class*="assist-"], [id^="assist-"]')).toBeNull();
+    });
+
+    it('is one Tab away from the editor', () => {
+      mic.show(body);
+
+      const View = frame.contentWindow;
+      const tab = new View.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+      body.dispatchEvent(tab);
+
+      expect(tab.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(mic.button);
+    });
+
+    it('leaves Tab to the editor when the editor has used it (indenting a list item)', () => {
+      // The editor binds its keys at start-up, long before any microphone appears.
+      body.addEventListener('keydown', e => e.preventDefault(), { once: true });
+      mic.show(body);
+
+      const View = frame.contentWindow;
+      const tab = new View.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+      const focusSpy = jest.spyOn(mic.button, 'focus');
+      body.dispatchEvent(tab);
+
+      expect(focusSpy).not.toHaveBeenCalled();
+    });
+
+    it('moves on to the control after the iframe on Tab', () => {
+      const next = document.createElement('button');
+      next.textContent = 'Submit';
+      document.body.appendChild(next);
+      mic.show(body);
+      mic.button.focus();
+
+      const forward = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+      mic.button.dispatchEvent(forward);
+
+      expect(forward.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(next);
+    });
+
+    it('goes back to the editor on Shift+Tab', () => {
+      mic.show(body);
+      mic.button.focus();
+      const focusSpy = jest.spyOn(body, 'focus');
+
+      const back = new KeyboardEvent('keydown', {
+        key: 'Tab',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      mic.button.dispatchEvent(back);
+
+      expect(back.defaultPrevented).toBe(true);
+      expect(focusSpy).toHaveBeenCalled();
+    });
+  });
 });
