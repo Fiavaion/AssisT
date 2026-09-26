@@ -79,10 +79,14 @@ async function openPopupOn(context, extensionId, lms) {
   return popup;
 }
 
-/** Press a popup control from the keyboard. */
+/**
+ * Press a popup control. The popup stays a background tab here (the course page is brought to the
+ * front so the popup treats it as the current tab), and Chrome gives a background tab no keyboard
+ * focus, so Enter would go nowhere. It is clicked instead; these buttons' keyboard operation is
+ * proven where the popup is in front (tests/e2e/popup.test.js and the popup unit tests).
+ */
 async function press(popup, selector) {
-  await popup.locator(selector).focus();
-  await popup.keyboard.press('Enter');
+  await popup.locator(selector).click();
 }
 
 /** Seed two records and open Quick View on them. */

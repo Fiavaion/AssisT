@@ -278,14 +278,20 @@ test.describe('Feature Visibility Modal Interaction', () => {
     await expect(featureBox(dialog, 'Reading Guide')).toBeChecked();
   });
 
-  test('Advanced Options has four tabs, and choosing one shows its panel alone', async ({
+  test('Advanced Options has five tabs, and choosing one shows its panel alone', async ({
     popupPage,
   }) => {
     const dialog = await openAdvancedOptions(popupPage);
     const features = dialog.getByRole('tab', { name: 'Features', exact: true });
     const preferences = dialog.getByRole('tab', { name: 'Preferences', exact: true });
 
-    await expect(dialog.getByRole('tab')).toHaveText(['Features', 'Keyboard', 'Preferences', 'AI']);
+    await expect(dialog.getByRole('tab')).toHaveText([
+      'Features',
+      'Keyboard',
+      'Preferences',
+      'AI',
+      'Your data',
+    ]);
     await expect(features).toHaveAttribute('aria-selected', 'true');
     await expect(dialog.locator('#tab-features')).toBeVisible();
 
