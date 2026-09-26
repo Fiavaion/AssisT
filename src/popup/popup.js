@@ -66,9 +66,9 @@ import {
 } from '../features/institution/institution-resolver.js';
 
 /**
- * The models each cloud provider offers when no live list is available, straight from the model
- * registry. There is deliberately no list of models in this file: two hand-kept copies drifted
- * from the registry and went on offering retired ids.
+ * The models each cloud provider offers, straight from the model registry. There is
+ * deliberately no list of models in this file: two hand-kept copies drifted from the registry
+ * and went on offering retired ids.
  * @returns {Record<string, Array<{id: string, name: string, description: string}>>}
  */
 function cloudFallbackModels() {
@@ -10061,7 +10061,8 @@ export class PopupController {
     const toggleBtn = document.createElement('button');
     toggleBtn.type = 'button';
     toggleBtn.className = 'ai-panel-key-toggle';
-    toggleBtn.setAttribute('aria-label', 'Show or hide API key');
+    toggleBtn.setAttribute('aria-label', 'Show API key');
+    toggleBtn.setAttribute('aria-pressed', 'false');
     toggleBtn.textContent = '👁';
     const saveBtn = document.createElement('button');
     saveBtn.type = 'button';
@@ -10119,22 +10120,9 @@ export class PopupController {
     // ── Populate model dropdown ───────────────────────────────────
     const FALLBACK_MODELS = cloudFallbackModels();
 
-    const populateModels = async provider => {
+    const populateModels = provider => {
       modelSel.innerHTML = '';
-      let models = null;
-      try {
-        const cacheKey = `cloudModels_${provider}`;
-        const cached = await chrome.storage.local.get(cacheKey);
-        if (cached[cacheKey]?.models?.length > 0) {
-          models = cached[cacheKey].models;
-        }
-      } catch {
-        /* use fallback */
-      }
-      if (!models) {
-        models = FALLBACK_MODELS[provider] || [];
-      }
-      models.forEach(m => {
+      (FALLBACK_MODELS[provider] || []).forEach(m => {
         const opt = document.createElement('option');
         opt.value = m.id;
         opt.textContent = m.name || m.id;
@@ -10143,7 +10131,7 @@ export class PopupController {
       });
     };
 
-    await populateModels(currentProvider);
+    populateModels(currentProvider);
 
     // ── Load current API key ──────────────────────────────────────
     const loadKey = async provider => {
@@ -10191,8 +10179,7 @@ export class PopupController {
     });
 
     // Show/hide toggle
-    toggleBtn.addEventListener('mousedown', e => {
-      e.preventDefault();
+    this.attachInteractiveHandler(toggleBtn, 'Show API key', () => {
       keyInput.type = keyInput.type === 'password' ? 'text' : 'password';
       toggleBtn.setAttribute('aria-pressed', String(keyInput.type === 'text'));
     });
@@ -10203,7 +10190,7 @@ export class PopupController {
       chrome.storage.local.set({ cloudProvider: p });
       consentNote.textContent = describeCloudConsent(p);
       await loadKey(p);
-      await populateModels(p);
+      populateModels(p);
     });
 
     // Model change
@@ -10238,8 +10225,6 @@ export class PopupController {
           allowBtn.hidden = true;
           dot.className = 'ai-status-dot online';
           statusText.textContent = 'Key saved ✓';
-          // Populate models after saving key
-          await populateModels(provider);
         } catch (err) {
           dot.className = 'ai-status-dot offline';
           statusText.textContent = 'Save failed — try wizard';

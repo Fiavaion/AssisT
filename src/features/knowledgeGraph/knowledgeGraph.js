@@ -30,6 +30,7 @@ import {
   getSuccessStatusMessage,
   getFailureMessage,
   setAIStatusBar,
+  missingKeyMessage,
 } from '../shared/ai-feature-client.js';
 import * as d3Force from 'd3-force';
 import * as d3Selection from 'd3-selection';
@@ -1394,7 +1395,7 @@ async function graph_build(text) {
 
   if (!availability.available) {
     if (availability.needsApiKey) {
-      graph_showApiKeyWarning();
+      graph_showApiKeyWarning(availability.provider);
     } else {
       const statusBar = graph_panel?.querySelector('#kg-status');
       if (statusBar) {
@@ -1503,7 +1504,7 @@ async function graph_build(text) {
 /**
  * Show API key warning when cloud mode is enabled but no key is configured
  */
-function graph_showApiKeyWarning() {
+function graph_showApiKeyWarning(provider) {
   const empty = graph_panel?.querySelector('#kg-empty');
   const loading = graph_panel?.querySelector('#kg-loading');
 
@@ -1518,7 +1519,7 @@ function graph_showApiKeyWarning() {
       <h3 style="margin: 0 0 12px 0; color: #333;">API Key Required</h3>
       <p style="color: #666; margin-bottom: 16px; line-height: 1.5;">
         Cloud AI mode is enabled but no API key is configured.<br>
-        Please add your Anthropic API key to use cloud features.
+        ${missingKeyMessage(provider)}
       </p>
       <div style="display: flex; flex-direction: column; gap: 12px; align-items: center;">
         <button class="graph-open-settings" style="

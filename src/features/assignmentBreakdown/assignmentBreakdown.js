@@ -32,6 +32,7 @@ import {
   getSuccessStatusMessage,
   getFailureMessage,
   setAIStatusBar,
+  missingKeyMessage,
 } from '../shared/ai-feature-client.js';
 import { getProfileAddendum } from '../companion/profile-addendum.js';
 import { debugLog } from '../../utils/debug-log.js';
@@ -1325,7 +1326,7 @@ async function breakdown_analyze(text) {
         actionBtns?.forEach(btn => {
           btn.disabled = false;
         });
-        breakdown_showApiKeyWarning();
+        breakdown_showApiKeyWarning(availability.provider);
         return;
       }
       result = breakdown_fallback(text);
@@ -1505,7 +1506,7 @@ function escapeHtml(text) {
 /**
  * Show API key warning when cloud mode is enabled but no key is configured
  */
-function breakdown_showApiKeyWarning() {
+function breakdown_showApiKeyWarning(provider) {
   const contentArea = breakdown_panel?.querySelector('.assist-breakdown-content');
   if (!contentArea) {
     return;
@@ -1517,7 +1518,7 @@ function breakdown_showApiKeyWarning() {
       <h3 style="margin: 0 0 12px 0; color: #333;">API Key Required</h3>
       <p style="color: #666; margin-bottom: 16px; line-height: 1.5;">
         Cloud AI mode is enabled but no API key is configured.<br>
-        Please add your Anthropic API key to use cloud features.
+        ${missingKeyMessage(provider)}
       </p>
       <div style="display: flex; flex-direction: column; gap: 12px; align-items: center;">
         <button class="breakdown-open-settings" style="

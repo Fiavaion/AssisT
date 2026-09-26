@@ -21,7 +21,7 @@ import {
 
 const NEEDS_SETUP = {
   available: false,
-  reason: 'Browser AI model not loaded — tap to open AI settings and load a model.',
+  reason: 'Browser AI model not loaded. Open AI settings to finish setting up.',
   needsApiKey: false,
   needsOllama: false,
   needsWebLLMInit: true,

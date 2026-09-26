@@ -25,6 +25,7 @@ import {
   getSuccessStatusMessage,
   getFailureMessage,
   setAIStatusBar,
+  missingKeyMessage,
 } from '../shared/ai-feature-client.js';
 import { getProfileAddendum } from '../companion/profile-addendum.js';
 import { debugLog } from '../../utils/debug-log.js';
@@ -855,7 +856,7 @@ async function tutor_analyze(text) {
 
     if (!availability.available) {
       if (availability.needsApiKey) {
-        tutor_showApiKeyWarning();
+        tutor_showApiKeyWarning(availability.provider);
         return;
       }
       // Show status bar and fall back to template-based questions
@@ -904,7 +905,7 @@ async function tutor_analyze(text) {
 /**
  * Show API key warning when cloud mode is enabled but no key is configured
  */
-function tutor_showApiKeyWarning() {
+function tutor_showApiKeyWarning(provider) {
   const contentArea = tutor_panel?.querySelector('.assist-tutor-content');
   if (!contentArea) {
     return;
@@ -916,7 +917,7 @@ function tutor_showApiKeyWarning() {
       <h3 style="margin: 0 0 12px 0; color: #333;">API Key Required</h3>
       <p style="color: #666; margin-bottom: 16px; line-height: 1.5;">
         Cloud AI mode is enabled but no API key is configured.<br>
-        Please add your Anthropic API key to use cloud features.
+        ${missingKeyMessage(provider)}
       </p>
       <div style="display: flex; flex-direction: column; gap: 12px; align-items: center;">
         <button class="tutor-open-settings" style="

@@ -94,7 +94,6 @@ export const EXPORTED_KEYS = Object.freeze([
   // Reading and writing surfaces.
   // 'readingModeSettings' was a top-level key nothing ever wrote: reading mode's appearance lives
   // in assist_settings.readingMode, which travels inside 'assist_settings' above.
-  // in assist_settings.readingMode, which travels inside 'assist_settings' above.
   'dictionarySettings',
   'highlightMenuSettings',
   'textStatsAutoUpdate',

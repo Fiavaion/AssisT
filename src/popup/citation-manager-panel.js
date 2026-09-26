@@ -1002,6 +1002,7 @@ export class CitationManagerPanel {
 
     this.listCleanup?.();
     this.listCleanup = null;
+    this.updateVisibleCount();
     this.announceCount();
 
     if (this.filteredCitations.length === 0) {
@@ -1054,6 +1055,21 @@ export class CitationManagerPanel {
         }
       }
     );
+  }
+
+  /**
+   * Show how many citations are on screen. While a search or view narrows the list it reads
+   * "1 of 2 citations", so the number agrees with the cards the student can see.
+   */
+  updateVisibleCount() {
+    const countEl = this.container.querySelector('.citation-count');
+    if (!countEl) {
+      return;
+    }
+    const shown = this.filteredCitations.length;
+    const total = this.citations.length;
+    const noun = `citation${total === 1 ? '' : 's'}`;
+    countEl.textContent = shown === total ? `${total} ${noun}` : `${shown} of ${total} ${noun}`;
   }
 
   /**
@@ -1207,13 +1223,7 @@ export class CitationManagerPanel {
    * Update statistics display
    */
   updateStats() {
-    const countEl = this.container.querySelector('.citation-count');
     const pageIndicator = this.container.querySelector('.citation-page-indicator');
-
-    if (countEl) {
-      const total = this.filteredCitations.length;
-      countEl.textContent = `${total} citation${total === 1 ? '' : 's'}`;
-    }
 
     if (pageIndicator) {
       const currentPage = this.checkCurrentPageCitation();

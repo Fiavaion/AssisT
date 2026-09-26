@@ -186,9 +186,10 @@ test.describe('the popup citation tools', () => {
     await search.fill('numpy');
     await expect(panel.locator('.citation-card')).toHaveCount(1);
     await expect(panel.locator('.citation-card')).toContainText(NUMPY);
-    await expect(panel.locator('.citation-count')).toHaveText('1 citation');
+    await expect(panel.locator('.citation-count')).toHaveText('1 of 2 citations');
     await search.fill('');
     await expect(panel.locator('.citation-card')).toHaveCount(2);
+    await expect(panel.locator('.citation-count')).toHaveText('2 citations');
 
     await popup
       .locator(`.citation-card[data-id]:has-text("${NUMPY}") [data-command="copy"]`)

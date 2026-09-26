@@ -18,6 +18,7 @@
 import { REGISTRY, getFeatureDefault } from '../../ai/model-registry.js';
 import { stripThinking } from '../../utils/ollama-models.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { CLOUD_AI_DESTINATIONS, DESTINATIONS } from '../../utils/consent.js';
 
 const WEBLLM_KEYS = new Set(Object.keys(REGISTRY.webllm.models));
 
@@ -178,7 +179,21 @@ export async function getAIMode(featureName = 'summarization') {
  * @property {boolean} needsApiKey    - True if a cloud API key must be configured
  * @property {boolean} needsOllama    - True if Ollama must be started
  * @property {boolean} needsWebLLMInit - True if the WebLLM model must be initialised
+ * @property {string}  [provider]     - The cloud provider, when a key is missing
  */
+
+/**
+ * The sentence an "API Key Required" screen shows, naming the provider the student chose.
+ *
+ * @param {string} [provider] - Cloud provider id from `availability.provider`
+ * @returns {string}
+ */
+export function missingKeyMessage(provider) {
+  if (CLOUD_AI_DESTINATIONS.includes(provider)) {
+    return `Please add your ${DESTINATIONS[provider].service} API key to use cloud features.`;
+  }
+  return 'Please add an API key for your AI provider to use cloud features.';
+}
 
 /**
  * Check whether the current AI mode is available and ready to use.
@@ -228,6 +243,7 @@ export async function checkAIAvailable(modeInfo) {
         needsApiKey: true,
         needsOllama: false,
         needsWebLLMInit: false,
+        provider: modeInfo.provider,
       };
     } catch {
       return {
@@ -236,6 +252,7 @@ export async function checkAIAvailable(modeInfo) {
         needsApiKey: true,
         needsOllama: false,
         needsWebLLMInit: false,
+        provider: modeInfo.provider,
       };
     }
   }
@@ -254,7 +271,7 @@ export async function checkAIAvailable(modeInfo) {
       }
       return {
         available: false,
-        reason: 'Browser AI model not loaded — tap to open AI settings and load a model.',
+        reason: 'Browser AI model not loaded. Open AI settings to finish setting up.',
         needsApiKey: false,
         needsOllama: false,
         needsWebLLMInit: true,
@@ -262,7 +279,7 @@ export async function checkAIAvailable(modeInfo) {
     } catch {
       return {
         available: false,
-        reason: 'Browser AI not ready — tap to open AI settings and load a model.',
+        reason: 'Browser AI not ready. Open AI settings to finish setting up.',
         needsApiKey: false,
         needsOllama: false,
         needsWebLLMInit: true,

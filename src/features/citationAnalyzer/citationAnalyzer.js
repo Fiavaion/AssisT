@@ -31,6 +31,7 @@ import {
   getSuccessStatusMessage,
   getFailureMessage,
   setAIStatusBar,
+  missingKeyMessage,
 } from '../shared/ai-feature-client.js';
 import { debugLog } from '../../utils/debug-log.js';
 import { trapFocus } from '../../utils/focus-trap.js';
@@ -1539,7 +1540,7 @@ async function citation_runAnalysis(text, context = {}) {
         actionBtns?.forEach(btn => {
           btn.disabled = false;
         });
-        citation_showApiKeyWarning();
+        citation_showApiKeyWarning(availability.provider);
         return;
       }
       // Fall back to heuristic analysis
@@ -1698,7 +1699,7 @@ function escapeHtml(text) {
 /**
  * Show API key warning when cloud mode is enabled but no key is configured
  */
-function citation_showApiKeyWarning() {
+function citation_showApiKeyWarning(provider) {
   const contentArea = citation_panel?.querySelector('.assist-citation-content');
   if (!contentArea) {
     return;
@@ -1710,7 +1711,7 @@ function citation_showApiKeyWarning() {
       <h3 class="assist-citation-message-title" style="margin: 0 0 12px 0;">API Key Required</h3>
       <p class="assist-citation-muted" style="margin-bottom: 16px; line-height: 1.5;">
         Cloud AI mode is enabled but no API key is configured.<br>
-        Please add your Anthropic API key to use cloud features.
+        ${missingKeyMessage(provider)}
       </p>
       <div style="display: flex; flex-direction: column; gap: 12px; align-items: center;">
         <button class="citation-open-settings" style="

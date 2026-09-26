@@ -31,6 +31,7 @@ import {
   getSuccessStatusMessage,
   getFailureMessage,
   setAIStatusBar,
+  missingKeyMessage,
 } from '../shared/ai-feature-client.js';
 import { getProfileAddendum } from '../companion/profile-addendum.js';
 import { getReadingLevelAddendum } from '../companion/reading-level.js';
@@ -1105,7 +1106,7 @@ async function simplification_simplify(text, level = 'moderate') {
       });
 
       if (availability.needsApiKey) {
-        simplification_showApiKeyWarning();
+        simplification_showApiKeyWarning(availability.provider);
         return;
       }
 
@@ -1213,7 +1214,7 @@ function escapeHtml(text) {
   return div.innerHTML;
 }
 
-function simplification_showApiKeyWarning() {
+function simplification_showApiKeyWarning(provider) {
   const contentArea = simplification_panel?.querySelector('.assist-simplify-content');
   if (!contentArea) {
     return;
@@ -1225,7 +1226,7 @@ function simplification_showApiKeyWarning() {
       <h3 style="margin: 0 0 12px 0; color: #333;">API Key Required</h3>
       <p style="color: #666; margin-bottom: 16px; line-height: 1.5;">
         Cloud AI mode is enabled but no API key is configured.<br>
-        Please add your Anthropic API key to use cloud features.
+        ${missingKeyMessage(provider)}
       </p>
       <div style="display: flex; flex-direction: column; gap: 12px; align-items: center;">
         <button class="simplify-open-settings" style="

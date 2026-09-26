@@ -26,6 +26,7 @@ import {
   getUnavailableStatusMessage,
   getFailureMessage,
   setAIStatusBar,
+  missingKeyMessage,
 } from '../shared/ai-feature-client.js';
 import { getProfileAddendum } from '../companion/profile-addendum.js';
 import { debugLog } from '../../utils/debug-log.js';
@@ -554,7 +555,7 @@ async function spg_generatePath(text) {
     spg_isLoading = false;
     spg_updateLoadingState(false);
     if (availability.needsApiKey) {
-      spg_showApiKeyWarning();
+      spg_showApiKeyWarning(availability.provider);
       return null;
     }
     // Show status bar and fall back to heuristic
@@ -722,7 +723,7 @@ Rules:
 /**
  * Show warning when cloud mode is selected but no API key is configured
  */
-function spg_showApiKeyWarning() {
+function spg_showApiKeyWarning(provider) {
   const contentArea = spg_panel?.querySelector('.spg-content');
   if (!contentArea) {
     return;
@@ -734,7 +735,7 @@ function spg_showApiKeyWarning() {
       <h3 style="margin: 0 0 12px 0; color: #333;">API Key Required</h3>
       <p style="color: #666; margin-bottom: 16px; line-height: 1.5;">
         Cloud AI mode is enabled but no API key is configured.<br>
-        Please add your Anthropic API key to use cloud features.
+        ${missingKeyMessage(provider)}
       </p>
       <div style="display: flex; flex-direction: column; gap: 12px; align-items: center;">
         <button class="spg-generate-btn" id="spg-open-settings" style="background: linear-gradient(135deg, #7c3aed 0%, #2563eb 100%);">

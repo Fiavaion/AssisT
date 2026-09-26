@@ -24,6 +24,7 @@ import {
   getSuccessStatusMessage,
   getFailureMessage,
   setAIStatusBar,
+  missingKeyMessage,
 } from '../shared/ai-feature-client.js';
 import { getProfileAddendum } from '../companion/profile-addendum.js';
 import { debugLog } from '../../utils/debug-log.js';
@@ -514,7 +515,7 @@ async function mdc_compareDocuments() {
 
   if (!availability.available) {
     if (availability.needsApiKey) {
-      mdc_showApiKeyWarning();
+      mdc_showApiKeyWarning(availability.provider);
       return null;
     }
     // AI unavailable — show status bar and fall back to heuristic
@@ -1300,7 +1301,7 @@ function mdc_hide() {
 /**
  * Show API key warning when cloud mode is enabled but no key is configured
  */
-function mdc_showApiKeyWarning() {
+function mdc_showApiKeyWarning(provider) {
   const resultsDiv = mdc_panel?.querySelector('.mdc-results');
   const emptyDiv = mdc_panel?.querySelector('.mdc-empty');
 
@@ -1311,7 +1312,7 @@ function mdc_showApiKeyWarning() {
       <h3 style="margin: 0 0 12px 0; color: #333;">API Key Required</h3>
       <p style="color: #666; margin-bottom: 16px; line-height: 1.5;">
         Cloud AI mode is enabled but no API key is configured.<br>
-        Please add your Anthropic API key to use cloud features.
+        ${missingKeyMessage(provider)}
       </p>
       <div style="display: flex; flex-direction: column; gap: 12px; align-items: center;">
         <button class="mdc-open-settings" style="
