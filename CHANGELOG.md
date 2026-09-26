@@ -70,6 +70,15 @@ For download links and full release notes see the
   first.
 - Add to Flashcards is now in the highlight menu on every page, not only inside a flashcard panel
   that only appeared once cards already existed.
+- AssisT now asks before it sends anything to an outside service, one question per service.
+  Dictionary lookups, translation, checking a citation online, and each cloud AI provider ask
+  once, name exactly what would be sent, and remember the answer. First-run setup has a new step
+  listing only the services your own choices would use, and Advanced Options has a new Your data
+  tab that lists every service's answer and every saved AI key, with a Remove button and a way to
+  change your mind at any time.
+- AssisT's own controls (popup buttons, the mind map's help button, a sticky note's colour,
+  delete and read-aloud buttons) now declare their purpose using WAI-Adapt attributes, for
+  assistive tools that show symbols instead of words.
 
 ### Fixed
 
@@ -156,6 +165,54 @@ For download links and full release notes see the
 - The field for pasting an institution branding key is gone from the popup for now. Branding set up
   through your institution keeps working, and branding already applied keeps working too, with a
   way to turn it back to the standard appearance.
+- Read Aloud now defaults to a voice that runs on your device, instead of an online Google voice.
+  Online voices are still available and say in the voice picker that they send your text to
+  Google. Dictation, which uses Chrome's own speech recognition, a Google service, now asks
+  before it starts and remembers your answer. Translate Page has its own separate question,
+  since it can send the whole visible page rather than just a selection, and it now skips hidden
+  text and AssisT's own controls.
+- The consent question no longer ignores a fast press on Allow, right after it opens.
+- The source check on a citation now shows a plain rating (Looks reliable, Check before you use
+  it, Hard to tell) with the reasons behind it, instead of a numeric score a couple of keyword
+  matches could swing by 35 points.
+- Font and spacing settings are properly remembered again. They used to reset unless "Apply to
+  all windows" was on, and that shipped off.
+- The Azure Speech option, which nothing in AssisT could reach, is removed from the popup and
+  Your data, and a stored choice of it falls back to automatic.
+- Saving a key for Anthropic, OpenAI or Perplexity now asks Chrome for permission to reach that
+  provider in the same step, and access can be granted from the popup if it was missed earlier.
+- The DeepL and Microsoft Translator options, which nothing in AssisT could actually call, are
+  removed from the popup. Any key already saved for them is deleted.
+- Each AI panel's "API key required" screen now names your actual provider, instead of always
+  asking for an Anthropic key.
+- Quick View's citation count now updates correctly while a search is narrowing the list.
+- A BibTeX entry with no title is now reported during import instead of dropped without a word.
+- Removing duplicate citations now keeps every quote, page, note and tag from the copies being
+  merged, instead of keeping only whichever copy came first and losing the rest to the trash.
+- Voice capture for a citation now reaches the capture wizard. Previously nothing read what was
+  recorded and the wizard never opened.
+- RIS export no longer breaks a note or title across two lines, which could corrupt the file for
+  other reference managers.
+- Hiding Annotations & Sticky Notes or Translation Features in Advanced Options now actually
+  hides them.
+- The popup opens without a distracting animation running under the pointer.
+- OCR's Auto-play TTS setting now works: a scanned page is read aloud when it is switched on, and
+  stays silent when it is not.
+- Canvas, Moodle and Google Classroom integrations now announce themselves only on a page that
+  belongs to them, instead of all three announcing on a fresh install regardless of which page
+  you are on.
+- Reading mode now reports its real open or closed state to the popup, and no longer opens a
+  second copy of itself if it is toggled again while the first is still loading.
+- Grammar colours now tag every word correctly. Roughly half of verbs were being missed before,
+  because whole-phrase matching could not match against the page's own capitalisation.
+- In Discover quizzes, pressing Enter on a Back or Next button no longer also submits an answer.
+- Side panels (citation analyser, assignment breakdown, summary, simplification, the grammar
+  colour key, the tool dock, the maths panel) now fit a 320px-wide screen without a sliver
+  running off the edge.
+- A setting turned on right after a fresh install no longer gets switched off again at the next
+  update.
+- Reading Mode can no longer be opened twice at once. Doing so used to leave a stuck overlay that
+  Escape could not close.
 
 ### Changed
 
