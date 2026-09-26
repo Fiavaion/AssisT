@@ -97,6 +97,8 @@ test.describe('the welcome wizard consent step', () => {
       'translation',
       'pageTranslation',
       'citations',
+      // The lecture companion is on unless switched off, so its microphone is asked about too.
+      'lectureCapture',
     ]);
     await expect(page.getByText('Semantic Scholar')).toHaveCount(0);
     await expect(page.getByText('Anthropic (Claude)')).toHaveCount(0);
@@ -117,6 +119,7 @@ test.describe('the welcome wizard consent step', () => {
       'pageTranslation',
       'citations',
       'citationVerification',
+      'lectureCapture',
       'openai',
     ]);
   });

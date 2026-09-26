@@ -212,6 +212,17 @@ test.describe('Consent before a lookup leaves the device', () => {
 
     await page.keyboard.press('Shift+Tab');
     expect(await focusedConsentButton(page)).toBe('Allow');
+    // Until Chrome has reported Allow visible, the panel says it is getting ready and Enter does
+    // nothing; a student waits for that to clear, so the test does too.
+    await expect
+      .poll(() =>
+        inConsentPanel(page, root =>
+          [...root.querySelectorAll('button')]
+            .find(b => b.textContent.trim() === 'Allow')
+            .getAttribute('aria-disabled')
+        )
+      )
+      .toBeNull();
     await page.keyboard.press('Enter');
 
     await expect(page.locator('#assist-dictionary-modal')).toContainText(
