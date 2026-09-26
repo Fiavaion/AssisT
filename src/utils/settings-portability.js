@@ -13,7 +13,7 @@
  * nothing else is ever read. A denylist would leak the next key somebody adds.
  *
  * Deliberately never exported, and none of them appear in `EXPORTED_KEYS`:
- *   - `secure_apikey_*`      every encrypted API key (cloud AI, Azure Speech)
+ *   - `secure_apikey_*`      every encrypted API key
  *   - `institutionKey`       the signed institution branding token, pasted or from managed policy
  *   - `translationApiKeys`   plaintext keys for the withdrawn DeepL / Azure Translator providers
  *   - `assist_machine_id`, `assist_static_entropy`, `assist_password_hash`, `assist_password_salt`,
@@ -101,7 +101,6 @@ export const EXPORTED_KEYS = Object.freeze([
   'textStatsBadgeVisible',
   'textStatsReadingSpeed',
   'textStatsTargetWordCount',
-  'textCustomSync',
 
   // Translation — language and cache choices. MyMemory is the only service, so there is no provider.
   'translationSettings',

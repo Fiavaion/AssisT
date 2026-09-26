@@ -90,7 +90,10 @@
     "http://localhost:11434/*",
     "http://127.0.0.1:11434/*",
     "<all_urls>",
-    "https://api.semanticscholar.org/*"
+    "https://api.semanticscholar.org/*",
+    "https://api.anthropic.com/*",
+    "https://api.openai.com/*",
+    "https://api.perplexity.ai/*"
   ],
   "privacy_policy": "https://fiavaion.com/products/assist/privacy"
 }

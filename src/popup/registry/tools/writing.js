@@ -129,7 +129,6 @@ export const WRITING_TOOLS = [
           { value: 'auto', label: 'Web Speech API (Browser Built-in)' },
           { value: 'web-speech', label: 'Web Speech API' },
           { value: 'whisper', label: 'Whisper Offline (coming soon)' },
-          { value: 'azure', label: 'Azure Speech (Cloud)' },
         ],
       },
       {

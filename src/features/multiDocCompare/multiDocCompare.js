@@ -349,7 +349,13 @@ const MDC_PANEL_CSS = `
     color: #e65100;
   }
 
-  .mdc-status[data-assist-clickable]:hover {
+  .mdc-status [data-assist-clickable]:hover {
+    text-decoration: underline;
+  }
+
+  .mdc-status [data-assist-clickable]:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
     text-decoration: underline;
   }
 

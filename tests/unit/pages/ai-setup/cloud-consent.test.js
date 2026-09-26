@@ -4,6 +4,9 @@
  * The AI setup page records consent to a cloud AI provider at the moment the student saves its key
  * (ADR 0006), beside wording that names the provider and says what is sent. Only a key the worker
  * actually stored counts: a failed save records nothing.
+ *
+ * Anthropic, OpenAI and Perplexity are optional host permissions: the click that saves one of their
+ * keys asks Chrome for the provider's host before anything is awaited, and a refusal saves nothing.
  */
 
 import fs from 'fs';
@@ -30,6 +33,10 @@ async function waitFor(condition, timeoutMs = 2000) {
 
 /** jest.config has resetMocks: true, so the stubs are installed again before every test. */
 function installChromeStubs() {
+  chrome.permissions = {
+    request: jest.fn().mockResolvedValue(true),
+    contains: jest.fn().mockResolvedValue(true),
+  };
   chrome.storage.local.get = jest.fn((key, callback) => {
     const keys = key === null ? Object.keys(stored) : Array.isArray(key) ? key : [key];
     const out = {};
@@ -111,6 +118,34 @@ describe('the AI setup page and cloud AI consent', () => {
     saveKey('sk-ant-test-0005');
     await waitFor(async () => (await getConsent('anthropic')) === 'granted');
     await expect(getConsent('openai')).resolves.toBe('unasked');
+  });
+
+  it('asks Chrome for the provider host inside the click that saves the key', async () => {
+    saveReply = { success: true };
+    useProvider('perplexity');
+    saveKey('pplx-test-0008');
+    expect(chrome.permissions.request).toHaveBeenCalledWith({
+      origins: ['https://api.perplexity.ai/*'],
+    });
+    await waitFor(async () => (await getConsent('perplexity')) === 'granted');
+  });
+
+  it('saves nothing and records nothing when Chrome is refused', async () => {
+    saveReply = { success: true };
+    chrome.permissions.request.mockResolvedValue(false);
+    chrome.permissions.contains.mockResolvedValue(false);
+    useProvider('anthropic');
+    saveKey('sk-ant-test-0009');
+    await waitFor(async () =>
+      /Chrome did not give AssisT access/.test(
+        document.getElementById('api-key-status').textContent
+      )
+    );
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(
+      chrome.runtime.sendMessage.mock.calls.some(([message]) => message.action === 'SAVE_API_KEY')
+    ).toBe(false);
+    await expect(getConsent('anthropic')).resolves.toBe('unasked');
   });
 
   it('records nothing when the key could not be stored', async () => {

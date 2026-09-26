@@ -24,11 +24,15 @@ import { getCompatibleModels } from './ollama-catalog.js';
 import { ollamaPanelState } from './ollama-status.js';
 import { ensureOllamaPermission } from '../../utils/ollama-url.js';
 import { resolveAiMode } from './setup-mode.js';
-import { describeCloudConsent, recordConsent } from '../../utils/consent.js';
+import { DESTINATIONS, describeCloudConsent, recordConsent } from '../../utils/consent.js';
+import {
+  originsFor,
+  requestHostPermissions,
+  holdsHostPermissions,
+} from '../../utils/host-permissions.js';
 
 // ─── WebLLM Model Data ────────────────────────────────────────────────────────
-// Inlined here: ai-setup is a web_accessible_resource (files copied verbatim,
-// not bundled), so imports outside src/pages/ai-setup/ and src/utils/ fail.
+// Inlined here, as the model list the setup page shows.
 const WEBLLM_REGISTRY = {
   defaultModel: 'llama-3.2-1b',
   models: {
@@ -1159,7 +1163,9 @@ async function saveSettings() {
       settings.cloudModel = modelEl.value;
       state.cloudModel = modelEl.value;
     }
-    if (keyEl?.value?.trim()) {
+    // A key is stored only once Chrome holds the provider's host permission, which the Verify and
+    // Continue clicks ask for (requestCloudHostAccess): a key the extension may not use is not kept.
+    if (keyEl?.value?.trim() && (await holdsHostPermissions([settings.aiProvider]))) {
       // Save via service worker so it uses encrypted storage (secure_apikey_{provider})
       // ai-setup is a web_accessible_resource and cannot import secure-key-storage directly
       // MUST await the response — key must be written before runAITest() reads it
@@ -1198,6 +1204,24 @@ async function saveSettings() {
   console.log('[AISetup] Settings saved:', settings.aiMode);
 }
 
+/**
+ * Ask Chrome for the chosen cloud provider's host, if it is an optional one (ADR 0006: Anthropic,
+ * OpenAI and Perplexity). Must be called straight from the click, before anything is awaited:
+ * Chrome prompts only inside the gesture.
+ * @returns {Promise<boolean>} true when the host is held afterwards, or none was needed
+ */
+function requestCloudHostAccess() {
+  const provider = document.getElementById('cloud-provider-select')?.value || 'anthropic';
+  return requestHostPermissions(originsFor([provider]));
+}
+
+/** What the student is told when Chrome was refused the provider's host. */
+function hostRefusedMessage(action) {
+  const provider = document.getElementById('cloud-provider-select')?.value || 'anthropic';
+  const service = DESTINATIONS[provider]?.service || provider;
+  return `Chrome did not give AssisT access to ${service}, so the key was not saved. Press ${action} again and choose Allow.`;
+}
+
 function verifyApiKey() {
   const keyEl = document.getElementById('api-key-input');
   const statusEl = document.getElementById('api-key-status');
@@ -1221,9 +1245,15 @@ function verifyApiKey() {
   if (pattern && !pattern.test(key)) {
     setStatus(statusEl, 'error', `This doesn't look like a ${provider} key — check and try again`);
   } else {
-    setStatus(statusEl, 'success', '✅ Format looks correct — key saved');
-    confirmMode(); // Entering a working key is a commitment to this mode
-    saveSettings(); // Persist optimistically
+    requestCloudHostAccess().then(granted => {
+      if (!granted) {
+        setStatus(statusEl, 'error', hostRefusedMessage('Verify'));
+        return;
+      }
+      setStatus(statusEl, 'success', '✅ Format looks correct — key saved');
+      confirmMode(); // Entering a working key is a commitment to this mode
+      saveSettings(); // Persist optimistically
+    });
   }
 }
 
@@ -1473,7 +1503,18 @@ function wireButtons() {
     // Continuing past Configure commits to the mode on screen, so a later "Skip" on the
     // optional Needs/Test steps keeps it rather than switching AI off.
     confirmMode();
-    nextScreen();
+    const keyEntered = !!document.getElementById('api-key-input')?.value?.trim();
+    if (state.selectedMode !== 'cloud' || !keyEntered) {
+      nextScreen();
+      return;
+    }
+    requestCloudHostAccess().then(granted => {
+      if (granted) {
+        nextScreen();
+        return;
+      }
+      setStatus(document.getElementById('api-key-status'), 'error', hostRefusedMessage('Continue'));
+    });
   });
   attachAccessibleHandler($('btn-setup-skip'), 'Setup Skip', skipToEnd);
 

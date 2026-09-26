@@ -17,6 +17,7 @@
 
 import { REGISTRY, getFeatureDefault } from '../../ai/model-registry.js';
 import { stripThinking } from '../../utils/ollama-models.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 
 const WEBLLM_KEYS = new Set(Object.keys(REGISTRY.webllm.models));
 
@@ -204,6 +205,17 @@ export async function checkAIAvailable(modeInfo) {
         return {
           available: true,
           reason: '',
+          needsApiKey: false,
+          needsOllama: false,
+          needsWebLLMInit: false,
+        };
+      }
+      // The key is there but something else is not (consent, or Chrome's permission to reach the
+      // provider): the router's own sentence says what, and how to fix it.
+      if (response?.success && response.needsApiKey === false && response.reason) {
+        return {
+          available: false,
+          reason: response.reason,
           needsApiKey: false,
           needsOllama: false,
           needsWebLLMInit: false,
@@ -545,40 +557,47 @@ export function getUnavailableStatusMessage(availability) {
 /**
  * Set a status bar element to reflect AI unavailability.
  *
- * When `needsWebLLMInit` is true the bar becomes clickable — clicking it sends
- * OPEN_AI_SETUP so the user lands directly in the AI setup wizard. The bar
- * also gets a hover underline (via `data-assist-clickable` attribute) to
- * signal interactivity. The caller is responsible for adding the
- * `data-assist-clickable` CSS rule to their panel styles:
+ * When `needsWebLLMInit` is true the message is offered as a control that opens the AI setup
+ * wizard (OPEN_AI_SETUP): a `role="button"` element inside the status bar, focusable, and wired
+ * with `attachAccessibleHandler` so Enter and Space work as well as the pointer. It lives inside
+ * the bar rather than on it because the bar is the panel's `role="status"` live region, and giving
+ * the bar itself a button role would stop its messages being announced. Anything that rewrites
+ * the bar, this function included, removes the control; the handler's cleanup is kept on the bar
+ * and run before the bar is redrawn. The control carries `data-assist-clickable`, and each panel
+ * styles it:
  *
- *   [data-assist-clickable]:hover { text-decoration: underline; }
+ *   .<baseClass> [data-assist-clickable]:hover { text-decoration: underline; }
+ *   .<baseClass> [data-assist-clickable]:focus-visible { outline: ... }
  *
  * @param {HTMLElement}    statusBar    - The status-bar element to update
  * @param {AIAvailability} availability - Result of checkAIAvailable()
  * @param {string}         baseClass    - The element's base CSS class (e.g. 'assist-summary-status')
  */
 export function setAIStatusBar(statusBar, availability, baseClass) {
+  if (typeof statusBar._aiActionCleanup === 'function') {
+    statusBar._aiActionCleanup();
+  }
+  statusBar._aiActionCleanup = null;
+
   statusBar.className = `${baseClass} visible`;
-  statusBar.textContent = getUnavailableStatusMessage(availability);
+  const message = getUnavailableStatusMessage(availability);
 
-  // Clean up any previous click handler
-  if (statusBar._aiClickHandler) {
-    statusBar.removeEventListener('click', statusBar._aiClickHandler);
-    statusBar._aiClickHandler = null;
+  if (!availability.needsWebLLMInit) {
+    statusBar.textContent = message;
+    return;
   }
 
-  if (availability.needsWebLLMInit) {
-    statusBar.style.cursor = 'pointer';
-    statusBar.title = 'Open AI settings';
-    statusBar.setAttribute('data-assist-clickable', '');
-    const handler = () => chrome.runtime.sendMessage({ action: 'OPEN_AI_SETUP' });
-    statusBar._aiClickHandler = handler;
-    statusBar.addEventListener('click', handler);
-  } else {
-    statusBar.style.cursor = '';
-    statusBar.title = '';
-    statusBar.removeAttribute('data-assist-clickable');
-  }
+  const action = document.createElement('span');
+  action.setAttribute('role', 'button');
+  action.setAttribute('tabindex', '0');
+  action.setAttribute('data-assist-clickable', '');
+  action.title = 'Open AI settings';
+  action.style.cursor = 'pointer';
+  action.textContent = message;
+  statusBar.replaceChildren(action);
+  statusBar._aiActionCleanup = attachAccessibleHandler(action, 'Open AI settings', () =>
+    chrome.runtime.sendMessage({ action: 'OPEN_AI_SETUP' })
+  );
 }
 
 /**

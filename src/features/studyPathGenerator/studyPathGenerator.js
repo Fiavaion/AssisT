@@ -426,7 +426,13 @@ const SPG_PANEL_CSS = `
     color: #e65100;
   }
 
-  .spg-status[data-assist-clickable]:hover {
+  .spg-status [data-assist-clickable]:hover {
+    text-decoration: underline;
+  }
+
+  .spg-status [data-assist-clickable]:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
     text-decoration: underline;
   }
 

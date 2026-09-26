@@ -8,19 +8,30 @@
  *
  * An install that already had a key saved and cloud AI chosen before consent existed is carried
  * over once on update: that key, pasted into a field for that provider, is the informed act.
+ *
+ * Anthropic, OpenAI and Perplexity are optional host permissions (ADR 0006). The router also
+ * refuses one of those whose permission Chrome does not hold, with nothing sent, and says how to
+ * give it. Google is a required host permission and needs no check.
  */
 
 const mockClaudeGenerate = jest.fn();
 const mockOpenaiGenerate = jest.fn();
+const mockGeminiGenerate = jest.fn();
 jest.mock('../../../src/ai/claude-client.js', () => ({
   claudeGenerate: (...args) => mockClaudeGenerate(...args),
 }));
 jest.mock('../../../src/ai/openai-client.js', () => ({
   openaiGenerate: (...args) => mockOpenaiGenerate(...args),
-  fetchOpenAIModels: jest.fn(),
+}));
+jest.mock('../../../src/ai/google-client.js', () => ({
+  geminiGenerate: (...args) => mockGeminiGenerate(...args),
+}));
+jest.mock('../../../src/ai/perplexity-client.js', () => ({
+  perplexityGenerate: jest.fn(),
 }));
 
 import { webcrypto } from 'crypto';
+import * as cloudRouter from '../../../src/ai/cloud-router.js';
 import { cloudGenerate, checkCloudAvailability } from '../../../src/ai/cloud-router.js';
 import { saveSecureAPIKey } from '../../../src/core/storage/secure-key-storage.js';
 import { carryOverCloudConsent } from '../../../src/ai/cloud-consent.js';
@@ -59,6 +70,8 @@ beforeEach(() => {
   });
   mockClaudeGenerate.mockResolvedValue({ content: 'ok', usage: {} });
   mockOpenaiGenerate.mockResolvedValue({ content: 'ok', usage: {} });
+  mockGeminiGenerate.mockResolvedValue({ content: 'ok', usage: {} });
+  chrome.permissions = { contains: jest.fn().mockResolvedValue(true) };
   jest.spyOn(console, 'log').mockImplementation(() => {});
 });
 
@@ -169,5 +182,86 @@ describe('carrying an existing cloud setup over on update', () => {
     await recordConsent('anthropic', false);
     await carryOverCloudConsent();
     await expect(getConsent('anthropic')).resolves.toBe('declined');
+  });
+});
+
+describe('the optional host permission of a keyed provider', () => {
+  it('refuses Anthropic, sending nothing, when Chrome does not hold its permission', async () => {
+    stored.cloudProvider = 'anthropic';
+    await recordConsent('anthropic', true);
+    chrome.permissions.contains.mockResolvedValue(false);
+
+    await expect(cloudGenerate('Summarise this essay')).rejects.toThrow(
+      /Anthropic.*AssisT popup.*Allow access/s
+    );
+    expect(mockClaudeGenerate).not.toHaveBeenCalled();
+    expect(chrome.permissions.contains).toHaveBeenCalledWith({
+      origins: ['https://api.anthropic.com/*'],
+    });
+  });
+
+  it('refuses OpenAI the same way', async () => {
+    stored.cloudProvider = 'openai';
+    await recordConsent('openai', true);
+    chrome.permissions.contains.mockResolvedValue(false);
+
+    await expect(cloudGenerate('x')).rejects.toThrow(/OpenAI/);
+    expect(mockOpenaiGenerate).not.toHaveBeenCalled();
+  });
+
+  it('an unreadable permission is not a permission', async () => {
+    stored.cloudProvider = 'anthropic';
+    await recordConsent('anthropic', true);
+    chrome.permissions.contains.mockRejectedValue(new Error('unavailable'));
+
+    await expect(cloudGenerate('x')).rejects.toThrow();
+    expect(mockClaudeGenerate).not.toHaveBeenCalled();
+  });
+
+  it('Google needs no optional permission', async () => {
+    stored.cloudProvider = 'google';
+    await recordConsent('google', true);
+    chrome.permissions.contains.mockResolvedValue(false);
+
+    await expect(cloudGenerate('x')).resolves.toMatchObject({ content: 'ok' });
+    expect(mockGeminiGenerate).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the missing permission as the reason, not as a missing key', async () => {
+    stored.cloudProvider = 'anthropic';
+    const realCrypto = global.crypto;
+    Object.defineProperty(global, 'crypto', { value: webcrypto, configurable: true });
+    await saveSecureAPIKey('anthropic', 'sk-ant-test-0007');
+    await recordConsent('anthropic', true);
+    chrome.permissions.contains.mockResolvedValue(false);
+
+    const status = await checkCloudAvailability();
+    Object.defineProperty(global, 'crypto', { value: realCrypto, configurable: true });
+
+    expect(status).toMatchObject({
+      available: false,
+      needsApiKey: false,
+      needsHostPermission: true,
+    });
+    expect(status.reason).toMatch(/Allow access/);
+  });
+
+  it('an existing setup carried over on update keeps its consent, and is told how to finish', async () => {
+    stored.aiMode = 'cloud';
+    stored.cloudProvider = 'anthropic';
+    saveKey('anthropic');
+    await carryOverCloudConsent();
+    chrome.permissions.contains.mockResolvedValue(false);
+
+    await expect(getConsent('anthropic')).resolves.toBe('granted');
+    await expect(cloudGenerate('x')).rejects.toThrow(/Allow access/);
+    expect(mockClaudeGenerate).not.toHaveBeenCalled();
+  });
+});
+
+describe('the model list fetch nothing called', () => {
+  it('is gone from the router', () => {
+    expect(cloudRouter.cloudFetchModels).toBeUndefined();
+    expect(cloudRouter.default.cloudFetchModels).toBeUndefined();
   });
 });

@@ -16,7 +16,11 @@ import { handleMindMapMessage } from './mindmap-handlers.js';
 import { handlePopupOpenMessage } from './popup-open-handler.js';
 import { handleThirdPartyMessage } from './third-party-requests.js';
 import { debugLog } from '../utils/debug-log.js';
-import { resetUnchosenOcrAutoPlay } from '../utils/settings-migrations.js';
+import {
+  resetUnchosenOcrAutoPlay,
+  forgetTextCustomizationSyncSwitch,
+  withdrawAzureSpeech,
+} from '../utils/settings-migrations.js';
 
 /**
  * Tag on broadcasts the service worker sends to every extension context, so that its own listener
@@ -312,6 +316,18 @@ chrome.runtime.onInstalled.addListener(async details => {
       }
     } catch (err) {
       console.warn('[AssisT] OCR auto-play default not applied:', err.message);
+    }
+
+    try {
+      await forgetTextCustomizationSyncSwitch();
+    } catch (err) {
+      console.warn('[AssisT] Text Customization switch cleanup skipped:', err.message);
+    }
+
+    try {
+      await withdrawAzureSpeech();
+    } catch (err) {
+      console.warn('[AssisT] Azure Speech cleanup skipped:', err.message);
     }
   }
 

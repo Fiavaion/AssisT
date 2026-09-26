@@ -4,7 +4,7 @@
  * Node's Web Crypto drives the real AES-GCM encrypt/decrypt path (jsdom has no SubtleCrypto), and a
  * stateful chrome.storage.local stub lets migrateLegacyKeys read and rewrite storage like the real
  * API. DeepL and Azure Translator were withdrawn (ADR 0006), so their keys are deleted, never migrated;
- * 'azure' belongs to the Azure Speech (STT) key and must survive that deletion.
+ * A live provider's key must survive that deletion.
  */
 import { webcrypto } from 'crypto';
 import * as secureKeyStorage from '../../../src/core/storage/secure-key-storage.js';
@@ -66,7 +66,7 @@ beforeEach(() => {
 const ANTHROPIC_KEY = 'sk-ant-roundtrip-00000000000000000000000000000000';
 const DEEPL_KEY = 'deepl-legacy-key-aaaaaaaa-bbbb-cccc-dddd-eeeeeeee:fx';
 const AZURE_TRANSLATOR_KEY = 'azuretranslatorlegacykey00000000';
-const AZURE_SPEECH_KEY = 'azurespeechservicekey00000000000';
+const GOOGLE_KEY = 'AIzaSy-roundtrip-000000000000000000000';
 
 describe('saveSecureAPIKey / getSecureAPIKey', () => {
   test('round-trips a key and never stores the plaintext', async () => {
@@ -135,17 +135,17 @@ describe('migrateLegacyKeys — withdrawn translator credentials are deleted', (
     expect(Object.keys(store).filter(k => k.startsWith('secure_apikey_'))).toEqual([]);
   });
 
-  test('does NOT touch the Azure Speech key stored under provider "azure"', async () => {
-    await saveSecureAPIKey('azure', AZURE_SPEECH_KEY);
+  test('does NOT touch the key of a provider still in use', async () => {
+    await saveSecureAPIKey('google', GOOGLE_KEY);
     await seedWithdrawnTranslatorState();
 
     await migrateLegacyKeys();
 
-    await expect(getSecureAPIKey('azure')).resolves.toBe(AZURE_SPEECH_KEY);
+    await expect(getSecureAPIKey('google')).resolves.toBe(GOOGLE_KEY);
   });
 
   test('running it twice is harmless', async () => {
-    await saveSecureAPIKey('azure', AZURE_SPEECH_KEY);
+    await saveSecureAPIKey('google', GOOGLE_KEY);
     await seedWithdrawnTranslatorState();
 
     await migrateLegacyKeys();
@@ -154,7 +154,7 @@ describe('migrateLegacyKeys — withdrawn translator credentials are deleted', (
 
     expect(second).toEqual({ migrated: 0, errors: 0 });
     expect(store).toEqual(afterFirst);
-    await expect(getSecureAPIKey('azure')).resolves.toBe(AZURE_SPEECH_KEY);
+    await expect(getSecureAPIKey('google')).resolves.toBe(GOOGLE_KEY);
   });
 
   test('leaves an install that never used them untouched', async () => {
@@ -163,6 +163,16 @@ describe('migrateLegacyKeys — withdrawn translator credentials are deleted', (
     await migrateLegacyKeys();
 
     expect(store).toEqual({ translationSettings: { cacheEnabled: false } });
+  });
+
+  test('never carries a plain-text Azure Speech key into encrypted storage', async () => {
+    // The Azure Speech engine is withdrawn; its keys are deleted by utils/settings-migrations.js.
+    store.azure_api_key = 'azurespeechservicekey00000000000';
+
+    const stats = await migrateLegacyKeys();
+
+    expect(stats.migrated).toBe(0);
+    expect(store).not.toHaveProperty('secure_apikey_azure');
   });
 
   test('still migrates the legacy <provider>_api_key shape (regression)', async () => {
@@ -203,17 +213,17 @@ describe('migrateLegacyKeys — leftovers of the removed password and rotation l
 
   test('stored API keys are untouched and still readable afterwards', async () => {
     await saveSecureAPIKey('anthropic', ANTHROPIC_KEY);
-    await saveSecureAPIKey('azure', AZURE_SPEECH_KEY);
+    await saveSecureAPIKey('google', GOOGLE_KEY);
     const before = JSON.parse(
-      JSON.stringify({ a: store.secure_apikey_anthropic, z: store.secure_apikey_azure })
+      JSON.stringify({ a: store.secure_apikey_anthropic, z: store.secure_apikey_google })
     );
     Object.assign(store, STALE_SECURITY_STATE);
 
     await migrateLegacyKeys();
 
-    expect({ a: store.secure_apikey_anthropic, z: store.secure_apikey_azure }).toEqual(before);
+    expect({ a: store.secure_apikey_anthropic, z: store.secure_apikey_google }).toEqual(before);
     await expect(getSecureAPIKey('anthropic')).resolves.toBe(ANTHROPIC_KEY);
-    await expect(getSecureAPIKey('azure')).resolves.toBe(AZURE_SPEECH_KEY);
+    await expect(getSecureAPIKey('google')).resolves.toBe(GOOGLE_KEY);
   });
 
   test('a leftover session password never changes the key used to decrypt', async () => {

@@ -12,6 +12,7 @@ import {
   originsFor,
   requestHostPermissions,
   releaseHostPermissions,
+  holdsHostPermissions,
 } from '../../../src/utils/host-permissions.js';
 
 const SEMANTIC_SCHOLAR = 'https://api.semanticscholar.org/*';
@@ -29,6 +30,14 @@ afterAll(() => {
 });
 
 describe('which origins a destination needs', () => {
+  it('names the host of each keyed cloud AI provider, and nothing for Google, which is required', () => {
+    // ADR 0006: Anthropic, OpenAI and Perplexity are optional host permissions; Google stays required.
+    expect(originsFor(['anthropic'])).toEqual(['https://api.anthropic.com/*']);
+    expect(originsFor(['openai'])).toEqual(['https://api.openai.com/*']);
+    expect(originsFor(['perplexity'])).toEqual(['https://api.perplexity.ai/*']);
+    expect(originsFor(['google'])).toEqual([]);
+  });
+
   it('names Semantic Scholar for online citation checking, and nothing for the required hosts', () => {
     expect(originsFor(['citationVerification'])).toEqual([SEMANTIC_SCHOLAR]);
     expect(originsFor(['dictionary', 'translation', 'citations'])).toEqual([]);
@@ -103,5 +112,29 @@ describe('the manifest', () => {
     for (const origin of all) {
       expect(manifest.optional_host_permissions).toContain(origin);
     }
+  });
+});
+
+describe('whether the permission a destination needs is held', () => {
+  it('asks Chrome for exactly the origins of those destinations', async () => {
+    chrome.permissions.contains.mockResolvedValue(false);
+    await expect(holdsHostPermissions(['anthropic'])).resolves.toBe(false);
+    expect(chrome.permissions.contains).toHaveBeenCalledWith({
+      origins: ['https://api.anthropic.com/*'],
+    });
+    chrome.permissions.contains.mockResolvedValue(true);
+    await expect(holdsHostPermissions(['anthropic'])).resolves.toBe(true);
+  });
+
+  it('is true, without asking, for a destination that needs no optional permission', async () => {
+    await expect(holdsHostPermissions(['google'])).resolves.toBe(true);
+    expect(chrome.permissions.contains).not.toHaveBeenCalled();
+  });
+
+  it('reads an unreadable answer as not held', async () => {
+    chrome.permissions.contains.mockRejectedValue(new Error('no'));
+    await expect(holdsHostPermissions(['openai'])).resolves.toBe(false);
+    delete chrome.permissions;
+    await expect(holdsHostPermissions(['openai'])).resolves.toBe(false);
   });
 });

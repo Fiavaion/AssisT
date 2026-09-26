@@ -31,3 +31,48 @@ export async function resetUnchosenOcrAutoPlay() {
   await applySettingWrites(writes, { [OCR_AUTO_PLAY_MARKER]: true });
   return wasOn;
 }
+
+const TEXT_CUSTOMIZATION_SYNC_MARKER = 'migration_textCustomizationSyncWithdrawn';
+
+/**
+ * Forget the Text Customization "Apply to all windows" switch.
+ *
+ * With the switch off, which is how it shipped, font and spacing changes went to one tab and were
+ * never stored. The choice is now always stored and applied on every page, so the switch is gone
+ * and its stored state means nothing. The student's text choices themselves are not touched.
+ *
+ * @returns {Promise<void>}
+ */
+export async function forgetTextCustomizationSyncSwitch() {
+  const stored = await chrome.storage.local.get([TEXT_CUSTOMIZATION_SYNC_MARKER]);
+  if (stored[TEXT_CUSTOMIZATION_SYNC_MARKER]) {
+    return;
+  }
+  await chrome.storage.local.remove('textCustomSync');
+  await chrome.storage.local.set({ [TEXT_CUSTOMIZATION_SYNC_MARKER]: true });
+}
+
+const AZURE_SPEECH_MARKER = 'migration_azureSpeechWithdrawn';
+
+/** Every shape an Azure Speech key was ever stored in: encrypted, plain text, and CryptoJS. */
+const AZURE_SPEECH_KEYS = ['secure_apikey_azure', 'azure_api_key', 'apiKey_azure_encrypted'];
+
+/**
+ * Delete what the withdrawn Azure Speech engine left behind.
+ *
+ * The engine was removed because nothing could reach it, so a key stored for it is a credential the
+ * extension can never use, and it is deleted rather than kept. A stored choice of the engine goes
+ * back to the browser's own speech recognition, which is what dictation used all along.
+ *
+ * @returns {Promise<void>}
+ */
+export async function withdrawAzureSpeech() {
+  const stored = await chrome.storage.local.get([AZURE_SPEECH_MARKER, 'assist_settings']);
+  if (stored[AZURE_SPEECH_MARKER]) {
+    return;
+  }
+  await chrome.storage.local.remove(AZURE_SPEECH_KEYS);
+  const writes =
+    stored.assist_settings?.stt?.engine === 'azure' ? [{ path: 'stt.engine', value: 'auto' }] : [];
+  await applySettingWrites(writes, { [AZURE_SPEECH_MARKER]: true });
+}

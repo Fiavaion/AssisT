@@ -1064,9 +1064,6 @@ const GRAPH_PANEL_CSS = `
     opacity: 0.8;
     margin-bottom: 6px;
   }
-  [data-assist-clickable]:hover {
-    text-decoration: underline;
-  }
   .kg-fallback-note {
     margin: 0;
     padding: 8px 20px;
@@ -1093,7 +1090,13 @@ const GRAPH_PANEL_CSS = `
     background: #fff3e0;
     color: #e65100;
   }
-  .kg-status[data-assist-clickable]:hover {
+  .kg-status [data-assist-clickable]:hover {
+    text-decoration: underline;
+  }
+
+  .kg-status [data-assist-clickable]:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
     text-decoration: underline;
   }
   .kg-status.success {

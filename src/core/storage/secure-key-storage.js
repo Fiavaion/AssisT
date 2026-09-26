@@ -312,7 +312,7 @@ const REMOVED_LAYER_KEYS = [
  */
 export async function migrateLegacyKeys() {
   const stats = { migrated: 0, errors: 0 };
-  const providers = ['anthropic', 'openai', 'google', 'perplexity', 'azure'];
+  const providers = ['anthropic', 'openai', 'google', 'perplexity'];
 
   try {
     const allData = await chrome.storage.local.get(null);

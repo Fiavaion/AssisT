@@ -580,7 +580,13 @@ function breakdown_injectStyles() {
       color: #2e7d32;
     }
 
-    .assist-breakdown-status[data-assist-clickable]:hover {
+    .assist-breakdown-status [data-assist-clickable]:hover {
+      text-decoration: underline;
+    }
+
+    .assist-breakdown-status [data-assist-clickable]:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 2px;
       text-decoration: underline;
     }
 

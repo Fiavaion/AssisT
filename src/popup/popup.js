@@ -52,11 +52,12 @@ import { StorageManager } from '../utils/storage-manager.js';
 import { getHardcodedFallbackModels } from '../ai/model-registry.js';
 import { takePopupSurfaceRequest, POPUP_SURFACE_AI } from '../utils/popup-open-request.js';
 import { renderYourData } from './your-data.js';
-import { describeCloudConsent, recordConsent } from '../utils/consent.js';
+import { DESTINATIONS, describeCloudConsent, getConsent, recordConsent } from '../utils/consent.js';
 import {
   originsFor,
   requestHostPermissions,
   releaseHostPermissions,
+  holdsHostPermissions,
 } from '../utils/host-permissions.js';
 import {
   clearInstitutionKey,
@@ -5878,7 +5879,7 @@ export class PopupController {
     // Toggle event
     textCustomizationEnabled.addEventListener('change', e => {
       this.settings.textCustomization.enabled = e.target.checked;
-      this._saveTextCustomizationSettings();
+      this.saveSettings();
 
       // Toggle description and options visibility
       if (e.target.checked) {
@@ -5890,38 +5891,12 @@ export class PopupController {
       }
     });
 
-    // Sync toggle: "Apply to all windows" (default OFF)
-    const syncToggle = document.getElementById('text-customization-sync');
-    chrome.storage.local.get('textCustomSync', result => {
-      // Default to false (local only) if not yet stored
-      syncToggle.checked = result.textCustomSync === true;
-    });
-    // Use change event (not attachInteractiveHandler) — mousedown+preventDefault
-    // would block the checkbox from toggling its checked state.
-    syncToggle.addEventListener('change', () => {
-      const syncEnabled = syncToggle.checked;
-      chrome.storage.local
-        .set({ textCustomSync: syncEnabled })
-        .catch(err => console.error('[Popup] Failed to save textCustomSync:', err));
-
-      if (syncEnabled) {
-        // Toggle switched ON: push current formatting to all other tabs immediately
-        this._applyTextCustomizationAllTabs();
-      } else {
-        // Toggle switched OFF: clear formatting on all OTHER tabs, apply to current tab only
-        this._clearTextCustomizationOtherTabs();
-      }
-
-      // Save settings to the appropriate destination
-      this._saveTextCustomizationSettings();
-    });
-
     // Font Family selector
     const fontFamilySelect = document.getElementById('text-font-family');
     fontFamilySelect.value = this.settings.textCustomization.fontFamily || 'lexend';
     fontFamilySelect.addEventListener('change', e => {
       this.settings.textCustomization.fontFamily = e.target.value;
-      this._saveTextCustomizationSettings();
+      this.saveSettings();
     });
 
     // Line Spacing slider
@@ -5933,7 +5908,7 @@ export class PopupController {
       const value = parseFloat(e.target.value);
       lineSpacingValue.textContent = value;
       this.settings.textCustomization.lineSpacing = value;
-      this._saveTextCustomizationSettings();
+      this.saveSettings();
     });
 
     // Letter Spacing slider (percentage to em conversion)
@@ -5950,7 +5925,7 @@ export class PopupController {
       letterSpacingValue.textContent = percent + '%';
       // Convert percentage to em (12% = 0.12em)
       this.settings.textCustomization.letterSpacing = percent / 100;
-      this._saveTextCustomizationSettings();
+      this.saveSettings();
     });
 
     // Word Spacing slider (percentage to em conversion)
@@ -5967,7 +5942,7 @@ export class PopupController {
       wordSpacingValue.textContent = percent + '%';
       // Convert percentage to em (16% = 0.16em)
       this.settings.textCustomization.wordSpacing = percent / 100;
-      this._saveTextCustomizationSettings();
+      this.saveSettings();
     });
 
     // Paragraph Spacing slider
@@ -5979,89 +5954,10 @@ export class PopupController {
       const value = parseFloat(e.target.value);
       paragraphSpacingValue.textContent = value + 'em';
       this.settings.textCustomization.paragraphSpacing = value;
-      this._saveTextCustomizationSettings();
+      this.saveSettings();
     });
 
     console.log('[Popup] Text Customization initialized');
-  }
-
-  /**
-   * Save text customization settings respecting the "Apply to all windows" sync toggle.
-   * Toggle ON (default): saves via the normal saveSettings() path — broadcasts to all tabs.
-   * Toggle OFF: sends directly to the current tab only via chrome.tabs.sendMessage.
-   *             Do NOT write to chrome.storage.local — it is shared across all tabs and
-   *             storage.onChanged would broadcast the change to every open window.
-   */
-  async _saveTextCustomizationSettings() {
-    const syncToggle = document.getElementById('text-customization-sync');
-    const syncEnabled = syncToggle ? syncToggle.checked : true;
-
-    if (syncEnabled) {
-      // Normal path: saves to assist_settings and broadcasts to all open tabs via storage.onChanged
-      await this.saveSettings();
-    } else {
-      // This-window-only path: send directly to the current tab only
-      if (this.currentTab?.id) {
-        try {
-          await chrome.tabs.sendMessage(this.currentTab.id, {
-            type: 'LOCAL_TEXT_CUSTOMIZATION',
-            settings: this.settings.textCustomization,
-          });
-        } catch (err) {
-          console.warn('[Popup] Could not send local text customization to tab:', err.message);
-        }
-      }
-    }
-  }
-
-  /**
-   * Send CLEAR_TEXT_CUSTOMIZATION to all tabs except the current one.
-   * Called when the "Apply to all windows" toggle is switched OFF so that
-   * other windows revert to unstyled and only the focused window keeps formatting.
-   */
-  async _clearTextCustomizationOtherTabs() {
-    try {
-      const tabs = await chrome.tabs.query({});
-      const currentId = this.currentTab?.id;
-      const sends = tabs
-        .filter(tab => tab.id !== currentId && tab.id)
-        .map(tab =>
-          chrome.tabs.sendMessage(tab.id, { type: 'CLEAR_TEXT_CUSTOMIZATION' }).catch(() => {
-            // Tab may not have content script — silently ignore
-          })
-        );
-      await Promise.all(sends);
-      console.log('[Popup] Cleared text customization on all other tabs');
-    } catch (err) {
-      console.warn('[Popup] Error clearing text customization on other tabs:', err.message);
-    }
-  }
-
-  /**
-   * Push the current text customization settings to ALL tabs (including current).
-   * Called when "Apply to all windows" is toggled ON so other tabs immediately
-   * receive the formatting that was set while the toggle was OFF.
-   */
-  async _applyTextCustomizationAllTabs() {
-    try {
-      const tabs = await chrome.tabs.query({});
-      const sends = tabs
-        .filter(tab => tab.id)
-        .map(tab =>
-          chrome.tabs
-            .sendMessage(tab.id, {
-              type: 'LOCAL_TEXT_CUSTOMIZATION',
-              settings: this.settings.textCustomization,
-            })
-            .catch(() => {
-              // Tab may not have content script — silently ignore
-            })
-        );
-      await Promise.all(sends);
-      console.log('[Popup] Applied text customization to all tabs');
-    } catch (err) {
-      console.warn('[Popup] Error applying text customization to all tabs:', err.message);
-    }
   }
 
   setupReadingGuide() {
@@ -7505,7 +7401,6 @@ export class PopupController {
           auto: 'Web Speech API',
           whisper: 'Whisper (Coming Soon)',
           'web-speech': 'Web Speech API',
-          azure: 'Azure Speech Services',
         };
 
         if (engineNameDisplay) {
@@ -10198,7 +10093,17 @@ export class PopupController {
     statusText.textContent = 'Checking…';
     statusLine.appendChild(dot);
     statusLine.appendChild(statusText);
+    statusLine.setAttribute('role', 'status');
     container.appendChild(statusLine);
+
+    // Anthropic, OpenAI and Perplexity are optional host permissions (ADR 0006). An install from
+    // before that change kept its consent but not the permission; this asks Chrome for it.
+    const allowBtn = document.createElement('button');
+    allowBtn.type = 'button';
+    allowBtn.className = 'ai-panel-save-btn ai-panel-allow-btn';
+    allowBtn.hidden = true;
+    container.appendChild(allowBtn);
+    const serviceName = provider => DESTINATIONS[provider]?.service || provider;
 
     // Model row (always visible in popup too — users need quick model switching)
     const modelRow = document.createElement('div');
@@ -10245,10 +10150,20 @@ export class PopupController {
       try {
         const { getSecureAPIKey } = await import('../core/storage/secure-key-storage.js');
         const key = await getSecureAPIKey(provider);
+        allowBtn.hidden = true;
         if (key) {
           keyInput.value = key;
           dot.className = 'ai-status-dot online';
           statusText.textContent = 'API key configured';
+          if (
+            (await getConsent(provider)) === 'granted' &&
+            !(await holdsHostPermissions([provider]))
+          ) {
+            dot.className = 'ai-status-dot warning';
+            statusText.textContent = `Chrome has not given AssisT access to ${serviceName(provider)}, so nothing can be sent to it yet.`;
+            allowBtn.textContent = `Allow access to ${serviceName(provider)}`;
+            allowBtn.hidden = false;
+          }
         } else {
           keyInput.value = '';
           dot.className = 'ai-status-dot warning';
@@ -10263,6 +10178,18 @@ export class PopupController {
     await loadKey(currentProvider);
 
     // ── Event handlers ────────────────────────────────────────────
+    this.attachInteractiveHandler(allowBtn, 'Allow cloud AI host', () => {
+      const provider = provSel.value;
+      // Before anything is awaited: Chrome prompts only inside the gesture that pressed this.
+      requestHostPermissions(originsFor([provider])).then(async granted => {
+        if (granted) {
+          await loadKey(provider);
+          return;
+        }
+        statusText.textContent = `Chrome did not give AssisT access to ${serviceName(provider)}. Press the button again and choose Allow.`;
+      });
+    });
+
     // Show/hide toggle
     toggleBtn.addEventListener('mousedown', e => {
       e.preventDefault();
@@ -10292,23 +10219,33 @@ export class PopupController {
         statusText.textContent = 'Enter a key first';
         return;
       }
-      try {
-        const { saveSecureAPIKey } = await import('../core/storage/secure-key-storage.js');
-        const provider = provSel.value;
-        if (!(await saveSecureAPIKey(provider, key))) {
-          throw new Error('The key could not be stored');
+      const provider = provSel.value;
+      // Before anything is awaited: Chrome prompts only inside the gesture that pressed Save. A
+      // provider whose host is a required permission asks nothing and resolves true.
+      requestHostPermissions(originsFor([provider])).then(async granted => {
+        if (!granted) {
+          dot.className = 'ai-status-dot warning';
+          statusText.textContent = `Chrome did not give AssisT access to ${serviceName(provider)}, so the key was not saved. Press Save again and choose Allow.`;
+          return;
         }
-        // Saving the key, beside the wording above, is the student's yes to this provider.
-        await recordConsent(provider, true);
-        dot.className = 'ai-status-dot online';
-        statusText.textContent = 'Key saved ✓';
-        // Populate models after saving key
-        await populateModels(provSel.value);
-      } catch (err) {
-        dot.className = 'ai-status-dot offline';
-        statusText.textContent = 'Save failed — try wizard';
-        console.error('[Popup] Key save error:', err);
-      }
+        try {
+          const { saveSecureAPIKey } = await import('../core/storage/secure-key-storage.js');
+          if (!(await saveSecureAPIKey(provider, key))) {
+            throw new Error('The key could not be stored');
+          }
+          // Saving the key, beside the wording above, is the student's yes to this provider.
+          await recordConsent(provider, true);
+          allowBtn.hidden = true;
+          dot.className = 'ai-status-dot online';
+          statusText.textContent = 'Key saved ✓';
+          // Populate models after saving key
+          await populateModels(provider);
+        } catch (err) {
+          dot.className = 'ai-status-dot offline';
+          statusText.textContent = 'Save failed — try wizard';
+          console.error('[Popup] Key save error:', err);
+        }
+      });
     });
 
     // Save model selection on blur too (immediate feedback)

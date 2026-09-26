@@ -714,7 +714,13 @@ function simplification_injectStyles() {
       color: #2e7d32;
     }
 
-    .assist-simplify-status[data-assist-clickable]:hover {
+    .assist-simplify-status [data-assist-clickable]:hover {
+      text-decoration: underline;
+    }
+
+    .assist-simplify-status [data-assist-clickable]:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 2px;
       text-decoration: underline;
     }
 

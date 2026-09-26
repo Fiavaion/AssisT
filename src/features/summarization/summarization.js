@@ -372,7 +372,13 @@ function summarization_injectStyles() {
       color: #e65100;
     }
 
-    .assist-summary-status[data-assist-clickable]:hover {
+    .assist-summary-status [data-assist-clickable]:hover {
+      text-decoration: underline;
+    }
+
+    .assist-summary-status [data-assist-clickable]:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 2px;
       text-decoration: underline;
     }
 

@@ -6468,3 +6468,11 @@ body.dark-mode .your-data-confirm__dialog {
 body.dark-mode .ai-panel-consent-note {
   color: var(--dm-text-secondary);
 }
+
+.ai-panel-allow-btn {
+  margin-top: 6px;
+}
+
+.ai-panel-allow-btn[hidden] {
+  display: none;
+}

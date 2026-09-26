@@ -67,6 +67,28 @@ export function requestHostPermissions(origins) {
 }
 
 /**
+ * Whether Chrome holds every optional origin these destinations need. A destination that needs
+ * none is held without asking; an unreadable answer is not held. No gesture is needed to ask.
+ * @param {string[]} destinations
+ * @returns {Promise<boolean>}
+ */
+export async function holdsHostPermissions(destinations) {
+  const origins = originsFor(destinations);
+  if (origins.length === 0) {
+    return true;
+  }
+  const api = permissionsApi();
+  if (!api) {
+    return false;
+  }
+  try {
+    return (await api.contains({ origins })) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Give back the optional origins of these destinations, once nothing needs them.
  * @param {string[]} destinations
  * @returns {Promise<boolean>} true when there was nothing to give back or Chrome removed them

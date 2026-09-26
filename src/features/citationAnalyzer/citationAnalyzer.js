@@ -829,7 +829,13 @@ function citation_injectStyles() {
       color: #2e7d32;
     }
 
-    .assist-citation-status[data-assist-clickable]:hover {
+    .assist-citation-status [data-assist-clickable]:hover {
+      text-decoration: underline;
+    }
+
+    .assist-citation-status [data-assist-clickable]:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 2px;
       text-decoration: underline;
     }
 

@@ -407,9 +407,6 @@ const TUTOR_PANEL_CSS = `
   .assist-tutor-btn-secondary:hover {
     background: #e0e0e0;
   }
-  [data-assist-clickable]:hover {
-    text-decoration: underline;
-  }
   .assist-tutor-status {
     padding: 8px 20px;
     background: #f5f5f5;
@@ -426,7 +423,13 @@ const TUTOR_PANEL_CSS = `
     background: #fff3e0;
     color: #e65100;
   }
-  .assist-tutor-status[data-assist-clickable]:hover {
+  .assist-tutor-status [data-assist-clickable]:hover {
+    text-decoration: underline;
+  }
+
+  .assist-tutor-status [data-assist-clickable]:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
     text-decoration: underline;
   }
   .assist-tutor-status.success {

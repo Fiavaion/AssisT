@@ -480,25 +480,15 @@ function applySettings(settings, isInit = false) {
 }
 
 /**
- * Initialize text customization using centralized storage utility.
- * Checks chrome.storage.local for a "this window only" override first,
- * then falls back to the shared assist_settings path.
+ * The student's choice is a stored setting like any other: applied from assist_settings when a
+ * page loads, and again whenever the popup changes it.
  */
-// Normal path: load from shared assist_settings
 initFeatureSettings(
   'textCustomization',
   DEFAULT_SETTINGS,
   settings => applySettings(settings, true),
   settings => applySettings(settings, false)
 );
-
-// Expose applySettings so content-simple.js can call it for local-only applies
-// (when the popup's "Apply to all windows" toggle is OFF)
-window.assistFeatures = window.assistFeatures || {};
-window.assistFeatures.textCustomization = {
-  applySettings: settings => applySettings({ ...DEFAULT_SETTINGS, ...settings }, false),
-  remove: () => textCustomization_remove(),
-};
 
 export {
   textCustomization_loadLexend,

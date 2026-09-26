@@ -44,11 +44,6 @@ const STATE_WORDS = {
   unasked: 'Not asked yet',
 };
 
-/** Keys stored for something that is not a consent destination. */
-const OTHER_KEY_NAMES = {
-  azure: { name: 'Azure Speech', stops: 'Dictation with Azure Speech' },
-};
-
 /** The provider the cloud router uses when none was ever chosen (ai/cloud-router.js). */
 const ROUTER_DEFAULT_PROVIDER = 'anthropic';
 
@@ -77,7 +72,7 @@ function keyDescription(provider) {
     const name = DESTINATIONS[provider].service;
     return { name, stops: `Cloud AI with ${name}` };
   }
-  return OTHER_KEY_NAMES[provider] || { name: provider, stops: `Anything that uses ${provider}` };
+  return { name: provider, stops: `Anything that uses ${provider}` };
 }
 
 function formatDate(timestamp) {

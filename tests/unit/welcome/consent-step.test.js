@@ -214,7 +214,8 @@ describe('confirming the step', () => {
   });
 
   it('shows no Chrome prompt when nothing allowed needs an optional permission', async () => {
-    await confirmConsentChoices({ dictionary: true, anthropic: true });
+    // Google Gemini is a required host permission (ADR 0006), like the dictionary's.
+    await confirmConsentChoices({ dictionary: true, google: true });
     expect(chrome.permissions.request).not.toHaveBeenCalled();
   });
 
@@ -227,10 +228,11 @@ describe('confirming the step', () => {
     // Before anything is awaited: a later call would have lost the click's user gesture.
     expect(chrome.permissions.request).toHaveBeenCalledTimes(1);
     expect(chrome.permissions.request).toHaveBeenCalledWith({
-      origins: ['https://api.semanticscholar.org/*'],
+      origins: ['https://api.semanticscholar.org/*', 'https://api.anthropic.com/*'],
     });
     await done;
     await expect(getConsent('citationVerification')).resolves.toBe('granted');
+    await expect(getConsent('anthropic')).resolves.toBe('granted');
   });
 
   it('does not ask Chrome for the host of a service the student declined', async () => {

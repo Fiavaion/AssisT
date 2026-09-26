@@ -32,18 +32,6 @@ export const READING_AIDS_TOOLS = [
       'bigger text more space between the lines easier to read',
     controls: [
       {
-        type: 'switch',
-        id: 'text-customization-sync',
-        label: 'Apply to all windows',
-        // Not a settings path — a top-level chrome.storage.local key, read with
-        // `result.textCustomSync === true` (so absent = false, same as the settings sub-keys
-        // below). ON pushes formatting to every open tab; OFF applies to the current tab only and
-        // is not saved via the normal saveSettings() broadcast.
-        store: 'local',
-        path: 'textCustomSync',
-        default: false,
-      },
-      {
         type: 'select',
         id: 'text-font-family',
         label: 'Font',

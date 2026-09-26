@@ -12,40 +12,29 @@
  * withdrawal in the popup stops the very next one. Consent is recorded where the student saves a
  * key (the popup's AI panel and the AI setup page), beside wording that names the provider.
  *
+ * Anthropic, OpenAI and Perplexity are optional host permissions (ADR 0006), requested in the same
+ * click that saves their key. A request to one of them whose permission Chrome does not hold is
+ * refused here too, before anything is sent, with the words a student needs to give it. That is
+ * also how an install from before the change finds out: its consent carried over, its permission
+ * did not, and the popup's AI Assist panel offers the button that asks Chrome for it.
+ *
  * @module ai/cloud-router
  */
 
 import { claudeGenerate } from './claude-client.js';
-import { openaiGenerate, fetchOpenAIModels } from './openai-client.js';
-import { geminiGenerate, fetchGeminiModels } from './google-client.js';
-import { perplexityGenerate, fetchPerplexityModels } from './perplexity-client.js';
+import { openaiGenerate } from './openai-client.js';
+import { geminiGenerate } from './google-client.js';
+import { perplexityGenerate } from './perplexity-client.js';
 import { getSecureAPIKey } from '../core/storage/secure-key-storage.js';
-import { resolveModel, getHardcodedFallbackModels } from './model-registry.js';
+import { resolveModel } from './model-registry.js';
 import { DESTINATIONS, hasConsent } from '../utils/consent.js';
-
-const MODELS_CACHE_VERSION = 2;
+import { holdsHostPermissions } from '../utils/host-permissions.js';
 
 const PROVIDERS = {
-  anthropic: {
-    generate: claudeGenerate,
-    fetchModels: fetchAnthropicModels,
-    name: 'Anthropic',
-  },
-  openai: {
-    generate: openaiGenerate,
-    fetchModels: fetchOpenAIModelsWithKey,
-    name: 'OpenAI',
-  },
-  google: {
-    generate: geminiGenerate,
-    fetchModels: fetchGeminiModelsWithKey,
-    name: 'Google',
-  },
-  perplexity: {
-    generate: perplexityGenerate,
-    fetchModels: fetchPerplexityModelsWrapper,
-    name: 'Perplexity',
-  },
+  anthropic: { generate: claudeGenerate, name: 'Anthropic' },
+  openai: { generate: openaiGenerate, name: 'OpenAI' },
+  google: { generate: geminiGenerate, name: 'Google' },
+  perplexity: { generate: perplexityGenerate, name: 'Perplexity' },
 };
 
 /**
@@ -67,6 +56,7 @@ export async function cloudGenerate(prompt, options = {}) {
   }
 
   await assertConsent(provider);
+  await assertHostPermission(provider);
 
   console.log(
     `[CloudRouter] Routing to ${providerConfig.name} (model: ${options.model || 'default'})`
@@ -88,19 +78,24 @@ export async function checkCloudAvailability() {
   const provider = await getActiveProvider();
   const hasKey = await getSecureAPIKey(provider);
   const allowed = await hasConsent(provider);
+  const reachable = await holdsHostPermissions([provider]);
 
   let reason = null;
   if (!hasKey) {
     reason = 'API key not configured';
   } else if (!allowed) {
     reason = notAllowedMessage(provider);
+  } else if (!reachable) {
+    reason = noPermissionMessage(provider);
   }
 
   return {
-    available: !!hasKey && allowed,
+    available: !!hasKey && allowed && reachable,
     provider,
     providerName: PROVIDERS[provider]?.name || provider,
     reason,
+    needsApiKey: !hasKey,
+    needsHostPermission: !!hasKey && allowed && !reachable,
   };
 }
 
@@ -118,6 +113,19 @@ function notAllowedMessage(provider) {
 }
 
 /**
+ * What a student is told when Chrome does not hold the provider's optional host permission.
+ * @param {string} provider
+ * @returns {string}
+ */
+function noPermissionMessage(provider) {
+  const service = DESTINATIONS[provider]?.service || provider;
+  return (
+    `Chrome has not given AssisT access to ${service}, so nothing was sent. ` +
+    `Open the AssisT popup, go to AI Assist, and press "Allow access to ${service}".`
+  );
+}
+
+/**
  * Refuse, before anything is sent, a provider the student has not allowed.
  * @param {string} provider
  * @returns {Promise<void>}
@@ -129,75 +137,13 @@ async function assertConsent(provider) {
 }
 
 /**
- * Fetch available models for a specific provider
- * @param {string} provider - Provider name
- * @param {string} [apiKey] - Optional API key (fetched from storage if not provided)
- * @returns {Promise<Array<{id: string, name: string, description: string}>>}
- */
-export async function cloudFetchModels(provider, apiKey = null) {
-  const providerConfig = PROVIDERS[provider];
-
-  if (!providerConfig) {
-    throw new Error(`Unknown provider: ${provider}`);
-  }
-
-  await assertConsent(provider);
-
-  const key = apiKey || (await getSecureAPIKey(provider));
-  if (!key) {
-    throw new Error(`No API key configured for ${providerConfig.name}`);
-  }
-
-  console.log(`[CloudRouter] Fetching models for ${providerConfig.name}`);
-
-  try {
-    const models = await providerConfig.fetchModels(key);
-
-    // Cache the results
-    await cacheModels(provider, models);
-
-    return models;
-  } catch (error) {
-    console.warn(`[CloudRouter] Model fetch failed for ${provider}:`, error.message);
-
-    // Try to return cached models as fallback
-    const cached = await getCachedModels(provider);
-    if (cached && cached.length > 0) {
-      console.log(`[CloudRouter] Using cached models for ${provider}`);
-      return cached;
-    }
-
-    // Return hardcoded fallbacks
-    return getHardcodedFallback(provider);
-  }
-}
-
-/**
- * Get cached models for a provider (if available)
+ * Refuse, before anything is sent, a provider whose optional host permission is not held.
  * @param {string} provider
- * @returns {Promise<Array|null>}
+ * @returns {Promise<void>}
  */
-export async function getCachedModels(provider) {
-  try {
-    const key = `cloudModels_${provider}`;
-    const result = await chrome.storage.local.get(key);
-    const cached = result[key];
-
-    if (cached && cached.models && cached.timestamp) {
-      // Invalidate if cache version doesn't match
-      if (cached.version !== MODELS_CACHE_VERSION) {
-        return null;
-      }
-      // Cache valid for 24 hours
-      const age = Date.now() - cached.timestamp;
-      if (age < 24 * 60 * 60 * 1000) {
-        return cached.models;
-      }
-    }
-    return null;
-  } catch {
-    // storage unavailable — caller falls back to live fetch
-    return null;
+async function assertHostPermission(provider) {
+  if (!(await holdsHostPermissions([provider]))) {
+    throw new Error(noPermissionMessage(provider));
   }
 }
 
@@ -214,75 +160,7 @@ async function getActiveProvider() {
   }
 }
 
-/**
- * Cache fetched models in storage
- * @param {string} provider
- * @param {Array} models
- */
-async function cacheModels(provider, models) {
-  try {
-    const key = `cloudModels_${provider}`;
-    await chrome.storage.local.set({
-      [key]: {
-        models,
-        timestamp: Date.now(),
-        version: MODELS_CACHE_VERSION,
-      },
-    });
-  } catch (error) {
-    console.warn('[CloudRouter] Failed to cache models:', error.message);
-  }
-}
-
-/**
- * Fetch Anthropic models (hardcoded — no listing API).
- * Uses model-registry as the single source of truth.
- * @returns {Promise<Array<{id: string, name: string, description: string}>>}
- */
-async function fetchAnthropicModels() {
-  return getHardcodedFallbackModels('anthropic');
-}
-
-/**
- * Wrapper for OpenAI model fetching (injects API key)
- * @param {string} apiKey
- * @returns {Promise<Array>}
- */
-async function fetchOpenAIModelsWithKey(apiKey) {
-  return fetchOpenAIModels(apiKey);
-}
-
-/**
- * Wrapper for Gemini model fetching (injects API key)
- * @param {string} apiKey
- * @returns {Promise<Array>}
- */
-async function fetchGeminiModelsWithKey(apiKey) {
-  return fetchGeminiModels(apiKey);
-}
-
-/**
- * Wrapper for Perplexity model fetching (no key needed)
- * @returns {Promise<Array>}
- */
-async function fetchPerplexityModelsWrapper() {
-  return fetchPerplexityModels();
-}
-
-/**
- * Hardcoded fallback models when API fetch fails.
- * Delegates to model-registry — the single source of truth.
- * @param {string} provider
- * @returns {Array<{id: string, name: string, description: string}>}
- */
-function getHardcodedFallback(provider) {
-  const models = getHardcodedFallbackModels(provider);
-  return models.length > 0 ? models : getHardcodedFallbackModels('anthropic');
-}
-
 export default {
   cloudGenerate,
-  cloudFetchModels,
   checkCloudAvailability,
-  getCachedModels,
 };
