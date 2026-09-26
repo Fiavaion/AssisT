@@ -37,6 +37,8 @@ import {
   namesakes,
   withoutPublishingOrganisation,
   soleOrganisationIs,
+  postPlatform,
+  postHandle,
 } from './shared.js';
 import { extractYear } from '../citation-model.js';
 
@@ -140,9 +142,10 @@ function naturalAuthor(raw) {
  *   repeated : "---. " (the same author as the entry above, in a works-cited list)
  *   none     : '' — the entry starts with the title
  * @param {Object} c - normalised citation
+ * @param {string} [handle] - a post's handle as it follows the first name, " [@handle]"
  * @returns {string}
  */
-function authorBlock(c) {
+function authorBlock(c, handle = '') {
   const list = authorsOf(c);
   if (list.length === 0) {
     return '';
@@ -150,7 +153,7 @@ function authorBlock(c) {
   if (c.listMarks && c.listMarks.repeatsAuthor) {
     return '---. ';
   }
-  const first = firstAuthor(list[0]);
+  const first = `${firstAuthor(list[0])}${handle}`;
   if (list.length === 1) {
     return `${endEntry(first)} `;
   }
@@ -415,15 +418,42 @@ function video(c, html) {
   return ref.replace(/,$/, '.');
 }
 
+/**
+ * The handle as MLA gives it after the account name, " [@pronounced_ing]", or ''. MLA uses the
+ * name on the account and adds the handle only when it differs from that name; one that resembles
+ * the name (@BillGates for Bill Gates) is left out when the entry gives a URL to find the post by.
+ * @param {Object} c - normalised citation with at least one author
+ * @returns {string}
+ */
+function handleAfterName(c) {
+  const handle = postHandle(c);
+  const [name] = authorsOf(c);
+  if (!handle || !name) {
+    return '';
+  }
+  const squash = text =>
+    safe(text)
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '');
+  const { family, given } = parseAuthor(name);
+  const forms = [squash(`${given} ${family}`), squash(`${family} ${given}`), squash(name)];
+  const resembles = forms.some(form => form && squash(handle).includes(form));
+  return resembles && linkFor(c) ? '' : ` [${handle}]`;
+}
+
+/**
+ * A post (MLA Style Center, "Citing Material Posted on Social Media Platforms"): Author. "Text
+ * of the post." Platform, Day Mon. Year, URL. The text is the title, printed whole; the platform
+ * is the container.
+ */
 function social(c, html) {
-  const text = safe(c.title);
-  const snippet = text.length > 40 ? `${text.substring(0, 40)}…` : text;
-  const title = `"${snippet}."`;
-  const platform = safe(c.siteName);
+  const text = safe(c.title).trim();
+  const title = text ? `"${/[.?!]$/.test(text) ? text : `${text}.`}"` : '';
+  const platform = postPlatform(c);
   const platformSegment = platform ? ` ${italic(platform, html)},` : '';
   const pubDate = mlaDate(c.publicationDate);
   const dateSegment = pubDate ? ` ${pubDate},` : '';
-  const ref = `${authorBlock(c)}${title}${platformSegment}${publishingOrganisation(c)}${dateSegment}${linkTail(c)}`;
+  const ref = `${authorBlock(c, handleAfterName(c))}${title}${platformSegment}${publishingOrganisation(c)}${dateSegment}${linkTail(c)}`;
   return ref.replace(/,$/, '.');
 }
 

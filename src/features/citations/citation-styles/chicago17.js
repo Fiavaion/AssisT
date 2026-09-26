@@ -33,11 +33,16 @@ import {
   shortTitle,
   initials,
   namesakes,
+  postPlatform,
+  postHandle,
 } from './shared.js';
 
 /** CMOS 17 lists every author up to this many; past it, the first LISTED_BEFORE_ET_AL then et al. */
 const MAX_LISTED = 10;
 const LISTED_BEFORE_ET_AL = 7;
+
+/** CMOS 17 §14.209 uses up to this many characters of a post as its title. */
+const POST_TITLE_CHARACTERS = 160;
 
 /** Types whose title Chicago sets in italics; every other title takes quotation marks. */
 const ITALIC_TITLE_TYPES = new Set(['book']);
@@ -79,10 +84,11 @@ function naturalName(raw) {
  *   2     → "Family, Given, and Given Family."
  *   3–10  → "Family, Given, Given Family, and Given Family."
  *   11+   → the first seven, then "et al.": "Family, Given, Given Family, …, et al."
+ * A post's handle follows the first name in parentheses: "Gates, Bill (@BillGates)."
  * Only called with at least one author: an authorless entry leads with its title (see lead()).
  */
-function formatAuthors(authors) {
-  const first = firstAuthorName(authors[0]);
+function formatAuthors(authors, handle = '') {
+  const first = `${firstAuthorName(authors[0])}${handle ? ` (${handle})` : ''}`;
   const rest = authors
     .slice(1)
     .map(a => naturalName(a))
@@ -106,13 +112,14 @@ function formatAuthors(authors) {
  * author position: "Title." Year.
  * @param {Object} c - normalised citation
  * @param {string} title - the title element as it prints, with its closing full stop
+ * @param {string} [handle] - a post's account handle, "@BillGates"
  * @returns {string}
  */
-function lead(c, title) {
+function lead(c, title, handle = '') {
   if (c.authors.length === 0) {
     return `${title} ${year(c)}.`;
   }
-  return `${formatAuthors(c.authors)} ${year(c)}. ${title}`;
+  return `${formatAuthors(c.authors, handle)} ${year(c)}. ${title}`;
 }
 
 // ─── Date helpers ─────────────────────────────────────────────────────────────
@@ -294,11 +301,34 @@ function video(c, html) {
   return `${ref}${linkTail(c)}`;
 }
 
-function social(c, html) {
-  const text = safe(c.title);
-  const snippet = text.length > 40 ? `${text.substring(0, 40)}…` : text;
-  const platform = safe(c.siteName) || 'Social Media';
-  return `${lead(c, `"${snippet}."`)} ${italic(platform, html)}.${linkTail(c)}`;
+/**
+ * A post's title (CMOS 17 §14.209): up to its first 160 characters, cut between words and marked
+ * with an ellipsis when the post runs longer.
+ * @param {string} text
+ * @returns {string}
+ */
+function postTitle(text) {
+  const post = safe(text).trim();
+  if (post.length <= POST_TITLE_CHARACTERS) {
+    return post;
+  }
+  let cut = post.slice(0, POST_TITLE_CHARACTERS);
+  if (!/\s/.test(post.charAt(POST_TITLE_CHARACTERS))) {
+    cut = cut.replace(/\s+\S*$/, '');
+  }
+  return `${cut.trimEnd()}…`;
+}
+
+/**
+ * A post, author-date: Name (@handle). Year. "Up to the first 160 characters." Platform, Month
+ * Day, Year. URL. The platform is roman, as CMOS 17's own example sets "Twitter".
+ */
+function social(c) {
+  const text = postTitle(c.title);
+  const title = /[.?!]$/.test(text) ? `"${text}"` : `"${text}."`;
+  const platform = postPlatform(c) || 'Social Media';
+  const posted = fullDate(c.publicationDate);
+  return `${lead(c, title, postHandle(c))} ${platform}${posted ? `, ${posted}` : ''}.${linkTail(c)}`;
 }
 
 // ─── Public API ───────────────────────────────────────────────────────────────

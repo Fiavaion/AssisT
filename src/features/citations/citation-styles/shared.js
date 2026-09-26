@@ -520,6 +520,50 @@ export function linkFor(citation) {
   return doiUrl(citation.doi) || (isHttpUrl(citation.url) ? safe(citation.url) : '');
 }
 
+/** The platforms a post's address names, for a post saved without a site name. */
+const PLATFORM_DOMAINS = [
+  ['X', ['x.com', 'twitter.com']],
+  ['Facebook', ['facebook.com']],
+  ['Instagram', ['instagram.com']],
+  ['LinkedIn', ['linkedin.com']],
+  ['TikTok', ['tiktok.com']],
+];
+
+/**
+ * The platform a social-media post is on: the site name the student recorded, else the one its
+ * address names ("x.com" and its subdomains, never "netflix.com"), else ''.
+ * @param {Object} citation - normalised citation
+ * @returns {string}
+ */
+export function postPlatform(citation) {
+  const site = safe(citation.siteName).trim();
+  if (site || !isHttpUrl(citation.url)) {
+    return site;
+  }
+  let host;
+  try {
+    host = new URL(safe(citation.url)).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+  const known = PLATFORM_DOMAINS.find(([, domains]) =>
+    domains.some(d => host === d || host.endsWith(`.${d}`))
+  );
+  return known ? known[0] : '';
+}
+
+/**
+ * A post's account handle with its "@", "BillGates" and "@BillGates" alike; '' when none.
+ * @param {Object} citation - normalised citation
+ * @returns {string}
+ */
+export function postHandle(citation) {
+  const handle = safe(citation.extra && citation.extra.handle)
+    .trim()
+    .replace(/^@+/, '');
+  return handle ? `@${handle}` : '';
+}
+
 /**
  * Words a short title stops before: prepositions and conjunctions, where one noun phrase ends and
  * the next part of the title begins.

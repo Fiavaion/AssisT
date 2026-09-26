@@ -38,6 +38,7 @@ import {
   shortTitle,
   namesakes,
   soleOrganisationIs,
+  postHandle,
 } from './shared.js';
 
 /** APA 7 uses this many words of a social-media post as its title. */
@@ -383,14 +384,6 @@ function video(c, html) {
   return `${lead(c, `${italic(c.title, html)} [Video]`, fullDated(c))}${platform(c)}${linkTail(c)}`;
 }
 
-/** The account handle as APA prints it, with its "@": "BillGates" and "@BillGates" alike. */
-function handleOf(c) {
-  const handle = safe(c.extra && c.extra.handle)
-    .trim()
-    .replace(/^@+/, '');
-  return handle ? `@${handle}` : '';
-}
-
 /** A post's title: its first 20 words, as written. */
 function postTitle(text) {
   return safe(text).trim().split(/\s+/).slice(0, POST_TITLE_WORDS).join(' ');
@@ -398,7 +391,7 @@ function postTitle(text) {
 
 function social(c, html) {
   const title = `${italic(postTitle(c.title), html)} [Post]`;
-  return `${lead(c, title, fullDated(c), handleOf(c))}${platform(c)}${linkTail(c)}`;
+  return `${lead(c, title, fullDated(c), postHandle(c))}${platform(c)}${linkTail(c)}`;
 }
 
 export default { formatInText, formatReference };

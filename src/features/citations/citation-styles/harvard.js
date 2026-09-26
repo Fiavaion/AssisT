@@ -16,6 +16,8 @@
  *     DOI keeps its "(Accessed: …)".
  *   - A different first author with the same surname and a work in the same year: initials after
  *     the surname in text, (Smith, J., 2020).
+ *   - A social-media post: the handle after the name, the whole post in single quotation marks,
+ *     the platform in square brackets, then the day posted.
  */
 
 import {
@@ -32,6 +34,8 @@ import {
   shortTitle,
   withoutAnonymous,
   namesakes,
+  postPlatform,
+  postHandle,
 } from './shared.js';
 
 /** Cite Them Right spells an undated source out in full: "(no date)", never "n.d.". */
@@ -134,38 +138,17 @@ function doiClause(citation) {
  * stop when nothing follows.
  * @param {Object} c - normalised citation
  * @param {boolean} html
- * @param {{titled: string, rest: string, untitledAs?: string, descriptor?: string}} parts -
- *   `titled` is the title element as it follows the date in an authored entry; `untitledAs` the
- *   title text to move into the author position (default the whole title)
+ * @param {{titled: string, rest: string, descriptor?: string}} parts - `titled` is the title
+ *   element as it follows the date in an authored entry
  * @returns {string}
  */
-function assemble(c, html, { titled, rest, untitledAs = c.title, descriptor = '' }) {
+function assemble(c, html, { titled, rest, descriptor = '' }) {
   const authors = authorsOf(c);
   if (authors.length > 0) {
     return `${formatAuthors(authors)} (${pubYear(c)}) ${titled}${rest}`;
   }
-  const ref = `${italic(untitledAs, html)}${descriptor} (${pubYear(c)})${rest}`;
+  const ref = `${italic(c.title, html)}${descriptor} (${pubYear(c)})${rest}`;
   return ref.endsWith('.') ? ref : `${ref}.`;
-}
-
-function socialPlatform(url) {
-  const u = safe(url).toLowerCase();
-  if (u.includes('twitter.com') || u.includes('x.com')) {
-    return 'Twitter/X';
-  }
-  if (u.includes('facebook.com')) {
-    return 'Facebook';
-  }
-  if (u.includes('instagram.com')) {
-    return 'Instagram';
-  }
-  if (u.includes('linkedin.com')) {
-    return 'LinkedIn';
-  }
-  if (u.includes('tiktok.com')) {
-    return 'TikTok';
-  }
-  return 'Social media';
 }
 
 /**
@@ -340,16 +323,24 @@ function video(c, html) {
   });
 }
 
-function social(c, html) {
-  const text = safe(c.title);
-  const snippet = text.length > 40 ? `${text.substring(0, 40)}…` : text;
-  const platform = ` [${socialPlatform(c.url)}]`;
-  return assemble(c, html, {
-    titled: `${italic(snippet, html)}${platform}.`,
-    rest: onlineClause(c),
-    untitledAs: snippet,
-    descriptor: platform,
-  });
+/**
+ * A post (Cite Them Right 13th): Author [@handle] (Year) 'Text of post' [Platform] Day Month.
+ * Available at: URL (Accessed: date). The text is quoted whole, as the post wrote it; the platform
+ * is the recorded site name. With no author the quoted text leads.
+ */
+function social(c) {
+  const text = safe(c.title).trim();
+  const post = text ? `'${text}' ` : '';
+  const platform = `[${postPlatform(c) || 'Social media'}]`;
+  const posted = dayMonth(c.publicationDate);
+  const rest = `${posted ? ` ${posted}` : ''}.${onlineClause(c)}`;
+  const authors = authorsOf(c);
+  if (authors.length === 0) {
+    return `${post}${platform} (${pubYear(c)})${rest}`;
+  }
+  const handle = postHandle(c);
+  const who = `${formatAuthors(authors)}${handle ? ` [${handle}]` : ''}`;
+  return `${who} (${pubYear(c)}) ${post}${platform}${rest}`;
 }
 
 export default { formatInText, formatReference };
