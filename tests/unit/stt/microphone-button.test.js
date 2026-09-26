@@ -9,6 +9,7 @@
  */
 
 import { MicrophoneButton } from '../../../src/ui/components/microphone-button.js';
+import { Z } from '../../../src/utils/z-index.js';
 
 /**
  * Give an element a fixed viewport rectangle (jsdom returns all zeros otherwise).
@@ -62,6 +63,21 @@ describe('MicrophoneButton', () => {
   });
 
   const bar = () => document.getElementById('assist-stt-recording-bar');
+
+  // ------------------------------------------------------------------
+  // Stacking: the microphone sits on the shared controls layer, below the consent question
+  // ------------------------------------------------------------------
+  describe('stacking', () => {
+    it('uses the controls layer from the z-index scale, so the consent panel stays above it', () => {
+      mic.show(makeField());
+
+      const rule = Array.from(document.getElementById('assist-stt-mic-styles').sheet.cssRules).find(
+        r => r.selectorText === '.assist-stt-mic-button'
+      );
+      expect(Number(rule.style.getPropertyValue('z-index'))).toBe(Z.CONTROLS);
+      expect(Number(rule.style.getPropertyValue('z-index'))).toBeLessThan(Z.POINTER);
+    });
+  });
 
   // ------------------------------------------------------------------
   // 1. Honest state while the microphone is still starting

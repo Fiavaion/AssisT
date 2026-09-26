@@ -724,7 +724,7 @@ export function createShortcutHandler(shortcut, callback) {
 
 /**
  * Global registry of active shortcut handlers
- * Maps feature keys to `{ handler, capture }` — the flag has to travel with the handler
+ * Maps feature keys to `{ handler, capture, shortcut }` — the flag has to travel with the handler
  * because removeEventListener only matches a listener registered in the same phase.
  * @private
  */
@@ -774,13 +774,25 @@ export async function registerShortcut(featureKey, callback, options = {}) {
   document.addEventListener('keydown', handler, capture);
 
   // Store handler and callback (callback kept for reloadShortcuts)
-  shortcutHandlers.set(featureKey, { handler, capture });
+  shortcutHandlers.set(featureKey, { handler, capture, shortcut });
   shortcutCallbacks.set(featureKey, { callback, options: { capture } });
 
   console.log(`[Keyboard Shortcuts] Registered: ${featureKey} → ${shortcut}`);
 
   // Return unregister function
   return () => unregisterShortcut(featureKey);
+}
+
+/**
+ * The key combination a feature is bound to right now, or null when it has none. It follows
+ * reloadShortcuts(), so a feature that also listens somewhere the page's handler cannot reach (an
+ * editor iframe's document) matches the key the student chose, not the one read at start-up.
+ *
+ * @param {string} featureKey - Feature key (e.g., 'stt_dictate')
+ * @returns {string|null}
+ */
+export function boundShortcut(featureKey) {
+  return shortcutHandlers.get(featureKey)?.shortcut || null;
 }
 
 /**
@@ -857,6 +869,7 @@ export default {
   matchesShortcut,
   createShortcutHandler,
   registerShortcut,
+  boundShortcut,
   unregisterShortcut,
   unregisterAllShortcuts,
   reloadShortcuts,

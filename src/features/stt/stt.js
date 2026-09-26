@@ -16,8 +16,7 @@ import { editorBodyOf, frameHolding, watchEditorFrames } from './editor-frames.j
 import { showToast } from '../../core/ui/toast.js';
 import { initFeatureSettings } from '../../content/utils/storage-utils.js';
 import {
-  DEFAULT_SHORTCUTS,
-  loadShortcuts,
+  boundShortcut,
   matchesShortcut,
   registerShortcut,
   unregisterShortcut,
@@ -45,9 +44,6 @@ const ERROR_TOAST_MS = 9000;
  * @type {string}
  */
 const DICTATION_SHORTCUT_KEY = 'stt_dictate';
-
-/** What to call the shortcut in a message, until storage has been read. */
-let stt_dictationShortcut = DEFAULT_SHORTCUTS[DICTATION_SHORTCUT_KEY];
 
 /**
  * Master enable/disable flag for STT feature
@@ -270,7 +266,7 @@ function stt_toggleDictation() {
 
   if (!field) {
     showToast(
-      `Put the cursor in a text box first, then press ${stt_dictationShortcut} to dictate.`,
+      `Put the cursor in a text box first, then press ${boundShortcut(DICTATION_SHORTCUT_KEY)} to dictate.`,
       5000,
       { force: true }
     );
@@ -316,16 +312,14 @@ function stt_toggleDictation() {
  * Bind the dictation shortcut for as long as voice typing is on.
  *
  * The binding comes from the shortcut registry, so a student who remapped it in the popup gets
- * the key they chose, and clearing it there turns the shortcut off rather than leaving a key
- * this feature quietly swallows. Capture phase, because a rich editor (Google Docs) stops
+ * the key they chose (the registry re-binds on that settings change, and the editor-iframe path
+ * asks it for the current key), and clearing it there turns the shortcut off rather than leaving
+ * a key this feature quietly swallows. Capture phase, because a rich editor (Google Docs) stops
  * keydown before it reaches the document and dictation has to work in that field above all.
  *
  * @returns {Promise<void>}
  */
 async function stt_registerDictationShortcut() {
-  const shortcuts = await loadShortcuts();
-  stt_dictationShortcut = shortcuts[DICTATION_SHORTCUT_KEY];
-
   await registerShortcut(DICTATION_SHORTCUT_KEY, () => stt_toggleDictation(), { capture: true });
 }
 
@@ -463,7 +457,7 @@ function stt_showMicForField(field, frame = null) {
   }
   // Not an error: "Show Microphone Button" can be off, and dictation is then reached with the
   // keyboard shortcut instead.
-  console.log(`[STT] Floating button off; dictate with ${stt_dictationShortcut}`);
+  console.log(`[STT] Floating button off; dictate with ${boundShortcut(DICTATION_SHORTCUT_KEY)}`);
 }
 
 /**
@@ -483,11 +477,8 @@ function stt_watchEditorFrames() {
       }
     },
     onKeydown: (event, body, frame) => {
-      if (
-        !stt_enabled ||
-        !stt_dictationShortcut ||
-        !matchesShortcut(event, stt_dictationShortcut)
-      ) {
+      const shortcut = boundShortcut(DICTATION_SHORTCUT_KEY);
+      if (!stt_enabled || !shortcut || !matchesShortcut(event, shortcut)) {
         return;
       }
       // As the page's own shortcut handler does, so the editor does not also act on the key.

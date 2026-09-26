@@ -13,6 +13,9 @@
  * the product already shows and prints: the recording bar, the microphone's own log line naming
  * the field it serves (the editor's field is a BODY; nothing else on these pages is), and the
  * controller's start log.
+ *
+ * The Authorship Shield is served the same way: the page listens to the editor's document and
+ * records the essay in its on-device log, which the last test reads back from an extension page.
  */
 
 import { test, expect } from './extension-fixture.js';
@@ -116,6 +119,22 @@ async function assistNodesInEditor(editor) {
 }
 
 const mic = page => page.locator('.assist-stt-mic-button.visible');
+
+/** The Authorship Shield's on-device log, read from an extension page (the realm with storage). */
+async function readProvenanceLog(context, extensionId) {
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
+  const log = await page.evaluate(
+    () =>
+      new Promise(resolve =>
+        chrome.storage.local.get('authorshipProvenanceLog', stored =>
+          resolve(stored.authorshipProvenanceLog || { docs: {} })
+        )
+      )
+  );
+  await page.close();
+  return log;
+}
 
 test.describe("Dictation into Canvas's Rich Content Editor", () => {
   test('the microphone appears beside the editor, and starts dictation for it', async ({
@@ -222,5 +241,34 @@ test.describe("Dictation into Canvas's Rich Content Editor", () => {
     await expect
       .poll(() => page.evaluate(() => document.activeElement?.id || ''))
       .toBe('after-editor');
+  });
+
+  test('writing typed into the editor is recorded in the authorship log, from the page', async ({
+    context,
+    extensionId,
+  }) => {
+    const { page, logs, editor } = await openEditorPage(context, extensionId, EDITOR_ONLY_HTML);
+    const essay = 'My essay starts here, typed straight into the Canvas editor.';
+
+    await editor.locator('body').click();
+    await page.keyboard.type(essay);
+
+    // The log records after a 4s pause in typing; the id comes from the iframe (#editor).
+    const docId = '/courses/1/assignments/5/edit#editor';
+    await expect
+      .poll(
+        async () => {
+          const log = await readProvenanceLog(context, extensionId);
+          return log.docs[docId]?.snapshots?.at(-1)?.excerpt || '';
+        },
+        { timeout: 15000, intervals: [1000] }
+      )
+      .toBe(essay);
+
+    // The history chip is the page's, and the essay holds only what the student typed.
+    await expect(page.locator('#assist-authorship-indicator')).toHaveCount(1);
+    expect(await assistNodesInEditor(editor)).toBe(0);
+    expect((await editor.locator('body').textContent()).trim()).toBe(essay);
+    expect(logs.filter(line => line.startsWith('pageerror'))).toEqual([]);
   });
 });

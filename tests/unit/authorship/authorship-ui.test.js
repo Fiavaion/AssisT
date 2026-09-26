@@ -162,6 +162,100 @@ describe('watching + recording', () => {
   });
 });
 
+describe("an essay written in Canvas's Rich Content Editor (a same-origin editor iframe)", () => {
+  /** The TinyMCE shape: an iframe, named after its textarea, whose body is the student's essay. */
+  function addEditor({ id = 'essay_ifr', editable = true } = {}) {
+    const frame = document.createElement('iframe');
+    frame.id = id;
+    frame.title = 'Rich Content Editor';
+    document.body.appendChild(frame);
+    if (editable) {
+      makeEditable(frame.contentDocument.body);
+    }
+    return frame;
+  }
+
+  function makeEditable(body) {
+    body.className = 'mce-content-body';
+    body.setAttribute('contenteditable', 'true');
+  }
+
+  /** What typing does: the editor's text changes, then an input event fires in its document. */
+  function typeInto(frame, text) {
+    const body = frame.contentDocument.body;
+    body.textContent = text;
+    body.dispatchEvent(new frame.contentWindow.InputEvent('input', { bubbles: true }));
+  }
+
+  const ESSAY = 'This essay was typed straight into the Canvas editor, not a textarea.';
+  const docId = frame => `${location.pathname}#${frame.id}`;
+
+  test('records the writing, under an id taken from the iframe', async () => {
+    const frame = addEditor();
+    await init();
+
+    typeInto(frame, ESSAY);
+    await jest.advanceTimersByTimeAsync(4000);
+    await flush();
+
+    const timeline = await readLog().getTimeline(docId(frame));
+    expect(timeline).toHaveLength(1);
+    expect(timeline[0].excerpt).toBe(ESSAY);
+  });
+
+  test('records an editor whose body is made editable after the log started', async () => {
+    const frame = addEditor({ editable: false });
+    await init();
+    makeEditable(frame.contentDocument.body);
+
+    typeInto(frame, ESSAY);
+    await jest.advanceTimersByTimeAsync(4000);
+    await flush();
+
+    expect(await readLog().getTimeline(docId(frame))).toHaveLength(1);
+  });
+
+  test('keeps the last words typed before the editor is replaced, and carries on in the new one', async () => {
+    const first = addEditor();
+    await init();
+
+    typeInto(first, ESSAY);
+    first.remove();
+    await flush();
+
+    const second = addEditor();
+    await flush();
+    typeInto(second, `${ESSAY} And then the student kept on writing after Canvas remounted it.`);
+    await jest.advanceTimersByTimeAsync(4000);
+    await flush();
+
+    expect(docId(second)).toBe(docId(first));
+    expect(await readLog().getTimeline(docId(first))).toHaveLength(2);
+  });
+
+  test('shows the indicator in the page and adds nothing to the editor document', async () => {
+    const frame = addEditor();
+    const before = frame.contentDocument.documentElement.outerHTML;
+    await init();
+
+    frame.contentDocument.body.dispatchEvent(
+      new frame.contentWindow.FocusEvent('focusin', { bubbles: true })
+    );
+
+    expect(document.querySelector(INDICATOR_SELECTOR)).not.toBeNull();
+    expect(frame.contentDocument.documentElement.outerHTML).toBe(before);
+  });
+
+  test('stops listening to the editor on cleanup', async () => {
+    const frame = addEditor();
+    const removeSpy = jest.spyOn(frame.contentDocument, 'removeEventListener');
+    await init();
+    cleanup();
+
+    expect(removeSpy.mock.calls.map(([type]) => type)).toContain('input');
+  });
+});
+
 describe('the "your writing history" card', () => {
   async function typeAndRecord(el, text) {
     el.value = text;

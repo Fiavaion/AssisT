@@ -272,6 +272,34 @@ describe('watchEditorFrames', () => {
     expect(calls.key).toHaveLength(0);
   });
 
+  it('passes writing in the editor to the parent, for the authorship log', () => {
+    const frame = addEditorFrame();
+    const input = [];
+    stop = watchEditorFrames({ onInput: (event, body, from) => input.push({ event, body, from }) });
+
+    const View = frame.contentWindow;
+    frame.contentDocument.body.dispatchEvent(new View.InputEvent('input', { bubbles: true }));
+
+    expect(input).toHaveLength(1);
+    expect(input[0].body).toBe(frame.contentDocument.body);
+    expect(input[0].from).toBe(frame);
+  });
+
+  it('listens only for what the watcher asked for, and lets go of it on removal', async () => {
+    const frame = addEditorFrame();
+    const doc = frame.contentDocument;
+    const addSpy = jest.spyOn(doc, 'addEventListener');
+    const removeSpy = jest.spyOn(doc, 'removeEventListener');
+    stop = watchEditorFrames({ onInput: () => {} });
+
+    expect(addSpy.mock.calls.map(([type]) => type)).toEqual(['input']);
+
+    frame.remove();
+    await settle();
+
+    expect(removeSpy.mock.calls.map(([type]) => type)).toEqual(['input']);
+  });
+
   it('adds nothing to the editor document', () => {
     const frame = addEditorFrame();
     const before = frame.contentDocument.documentElement.outerHTML;

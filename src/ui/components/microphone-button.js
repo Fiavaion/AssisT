@@ -16,6 +16,7 @@ import { sanitizeHTML } from '../../utils/sanitize.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { DEFAULT_SHORTCUTS, loadShortcuts } from '../../utils/keyboard-shortcuts.js';
 import { frameHolding } from '../../features/stt/editor-frames.js';
+import { Z } from '../../utils/z-index.js';
 
 /** How long to wait for recognition to start before telling the student it did not. */
 const START_TIMEOUT_MS = 8000;
@@ -369,7 +370,7 @@ export class MicrophoneButton {
         border: 3px solid white;
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
         cursor: pointer;
-        z-index: 99999;
+        z-index: ${Z.CONTROLS};
         transition: opacity 0.3s ease, transform 0.3s ease, background 0.3s ease;
         display: flex;
         align-items: center;

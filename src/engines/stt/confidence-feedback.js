@@ -17,6 +17,7 @@
 
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { frameHolding } from '../../features/stt/editor-frames.js';
 
 /**
  * Confidence level thresholds
@@ -859,12 +860,17 @@ export class ConfidenceFeedback {
     badge.className = 'assist-confidence-badge-container';
     badge.innerHTML = sanitizeHTML(this.createBadgeHTML(result));
 
-    // Position near target
+    // Position near target. The badge is in the page, so a field in an editor iframe (whose
+    // rectangle is in the iframe's viewport) is offset by where the iframe's content box sits.
     const rect = targetElement.getBoundingClientRect();
+    const frame = frameHolding(targetElement);
+    const frameRect = frame?.getBoundingClientRect();
+    const offsetTop = frame ? frameRect.top + frame.clientTop : 0;
+    const offsetLeft = frame ? frameRect.left + frame.clientLeft : 0;
     badge.style.cssText = `
       position: fixed;
-      top: ${rect.top - 30}px;
-      right: ${window.innerWidth - rect.right}px;
+      top: ${offsetTop + rect.top - 30}px;
+      right: ${window.innerWidth - (offsetLeft + rect.right)}px;
       z-index: 10000;
       animation: fadeIn 0.2s ease;
     `;

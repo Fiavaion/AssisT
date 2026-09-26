@@ -434,6 +434,61 @@ describe("STT in Canvas's Rich Content Editor (a same-origin editor iframe)", ()
     expect(mockConsentAsked[0].returnFocus).toBe(editor.frame);
   });
 
+  it('honours a shortcut remapped while the page is open, in the editor and in its message', async () => {
+    await loadStt({ enabled: true, floatingButton: true });
+    const editor = addEditor();
+    await answered();
+
+    // The student remaps the key in the popup; the content script reloads the shortcut registry
+    // on that settings change (content-simple.js onSettingsChanged -> reloadShortcuts).
+    const stored = {
+      assist_settings: {
+        stt: { enabled: true, floatingButton: true },
+        keyboardShortcuts: { stt_dictate: 'Alt+Shift+K' },
+      },
+    };
+    global.chrome.storage.local.get = jest.fn((key, callback) => {
+      if (typeof callback === 'function') {
+        callback(stored);
+        return undefined;
+      }
+      return Promise.resolve(stored);
+    });
+    const { reloadShortcuts } = await import('../../../src/utils/keyboard-shortcuts.js');
+    await reloadShortcuts();
+
+    const controller = window.assistFeatures.stt.controller;
+    const startSpy = jest.spyOn(controller, 'startListening');
+
+    const oldKey = shortcutIn(editor.doc);
+    await answered();
+    expect(oldKey.defaultPrevented).toBe(false);
+    expect(startSpy).not.toHaveBeenCalled();
+
+    const newKey = new editor.doc.defaultView.KeyboardEvent('keydown', {
+      key: 'K',
+      code: 'KeyK',
+      altKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    editor.doc.body.dispatchEvent(newKey);
+    await answered();
+    expect(newKey.defaultPrevented).toBe(true);
+    expect(startSpy).toHaveBeenCalledWith(editor.body);
+
+    // With no field under the caret, the message names the key the student chose.
+    controller.stopListening();
+    window.assistFeatures.stt.micButton.stopRecording();
+    editor.frame.remove();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    document.dispatchEvent(dictationShortcut('K', 'KeyK'));
+    expect(document.getElementById('assist-toast').textContent).toBe(
+      'Put the cursor in a text box first, then press Alt+Shift+K to dictate.'
+    );
+  });
+
   it('puts nothing into the editor document', async () => {
     await loadStt({ enabled: true, floatingButton: true });
     const editor = addEditor();
