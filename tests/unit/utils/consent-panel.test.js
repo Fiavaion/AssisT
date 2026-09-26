@@ -363,6 +363,43 @@ describe('a yes the page made up is not a yes', () => {
       mousedown(button('Allow'));
       await expect(answer).resolves.toBe('granted');
     });
+
+    // Found in Chrome: the first report came 640 ms after a student's press, and the press,
+    // judged "not visible" for want of a report, was thrown away without a word.
+    test('a press before Chrome has reported waits for the report, then counts', async () => {
+      const answer = askForConsent('dictionary', { acceptsEvent: trusted });
+      const state = watch(answer);
+      await settle();
+
+      mousedown(button('Allow'));
+      await settle();
+      expect(state.settled).toBe(false);
+
+      reportVisible(true);
+      await expect(answer).resolves.toBe('granted');
+    });
+
+    test('a press before the report is not a yes when the report says Allow is covered', async () => {
+      const state = watch(askForConsent('dictionary', { acceptsEvent: trusted }));
+      await settle();
+
+      mousedown(button('Allow'));
+      reportVisible(false);
+      await settle();
+
+      expect(state.settled).toBe(false);
+      expect(noAnswerStored()).toBe(true);
+    });
+
+    test('when Chrome never reports, the press counts on the other guards after a short wait', async () => {
+      const answer = askForConsent('dictionary', { acceptsEvent: trusted });
+      await settle();
+
+      mousedown(button('Allow'));
+      jest.advanceTimersByTime(3000);
+
+      await expect(answer).resolves.toBe('granted');
+    });
   });
 });
 

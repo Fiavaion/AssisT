@@ -170,10 +170,20 @@ function isGenuineEvent(event) {
 }
 
 /**
+ * How long a press waits for Chrome's first visibility report before the other guards decide
+ * alone. Chrome has been measured taking over half a second to send it.
+ */
+const FIRST_REPORT_WAIT_MS = 2000;
+
+/**
  * Whether Chrome can report that an element is visible and unobscured, and a way to ask.
  * Where it cannot, the other guards stand on their own.
+ *
+ * Chrome's first report comes some time after the panel opens, and a student who presses Allow
+ * before it must not have the press thrown away: `whenKnown()` waits for that first report, or,
+ * if Chrome never sends one, gives way to the other guards after FIRST_REPORT_WAIT_MS.
  * @param {Element} target
- * @returns {{visible: () => boolean, stop: () => void}}
+ * @returns {{whenKnown: () => Promise<boolean>, stop: () => void}}
  */
 function watchVisibility(target) {
   const supported =
@@ -181,9 +191,14 @@ function watchVisibility(target) {
     typeof IntersectionObserverEntry === 'function' &&
     'isVisible' in IntersectionObserverEntry.prototype;
   if (!supported) {
-    return { visible: () => true, stop: () => {} };
+    return { whenKnown: () => Promise.resolve(true), stop: () => {} };
   }
-  let visible = false;
+  let visible = null;
+  let waiting = [];
+  const settleWaiting = value => {
+    waiting.forEach(resolve => resolve(value));
+    waiting = [];
+  };
   let observer = null;
   try {
     observer = new IntersectionObserver(
@@ -191,14 +206,33 @@ function watchVisibility(target) {
         entries.forEach(entry => {
           visible = entry.isVisible === true;
         });
+        settleWaiting(visible);
       },
       { trackVisibility: true, delay: 100 }
     );
     observer.observe(target);
   } catch {
-    return { visible: () => false, stop: () => {} };
+    return { whenKnown: () => Promise.resolve(false), stop: () => {} };
   }
-  return { visible: () => visible, stop: () => observer.disconnect() };
+  return {
+    whenKnown: () => {
+      if (visible !== null) {
+        return Promise.resolve(visible);
+      }
+      return new Promise(resolve => {
+        waiting.push(resolve);
+        setTimeout(() => {
+          if (visible === null) {
+            resolve(true);
+          }
+        }, FIRST_REPORT_WAIT_MS);
+      });
+    },
+    stop: () => {
+      observer.disconnect();
+      settleWaiting(false);
+    },
+  };
 }
 
 function ensureNoticeStyles() {
@@ -251,15 +285,16 @@ function makeButton(label, primary) {
 }
 
 /**
- * Whether this press on Allow is the student's own: real input, the primary mouse button or an
- * unrepeated Enter or Space with focus on Allow inside the panel, and Allow actually visible.
+ * Whether this press on Allow is the student's own input: real, and the primary mouse button or an
+ * unrepeated Enter or Space with focus on Allow inside the panel. It is read from the event as it
+ * happens; whether Allow could be seen is asked separately, because Chrome may not have said yet.
  *
  * @param {Event} event
- * @param {{allow: HTMLElement, root: ShadowRoot, isReal: (event: Event) => boolean, isVisible: () => boolean}} context
+ * @param {{allow: HTMLElement, root: ShadowRoot, isReal: (event: Event) => boolean}} context
  * @returns {boolean}
  */
-function isStudentsYes(event, { allow, root, isReal, isVisible }) {
-  if (!event || !isReal(event) || !isVisible()) {
+function isStudentsYes(event, { allow, root, isReal }) {
+  if (!event || !isReal(event)) {
     return false;
   }
   if (event.type === 'mousedown' || event.type === 'click') {
@@ -444,12 +479,19 @@ export function askForConsent(destination, options = {}) {
     tamper.observe(host, { attributes: true });
     tamper.observe(document.body, { childList: true });
 
-    const context = { allow, root, isReal: acceptsEvent, isVisible: visibility.visible };
+    const context = { allow, root, isReal: acceptsEvent };
     cleanups.push(
       attachAccessibleHandler(allow, `Consent Allow (${destination})`, event => {
-        if (isStudentsYes(event, context)) {
-          finish(true);
+        if (!isStudentsYes(event, context)) {
+          return;
         }
+        // A covered or faded Allow is not a yes (clickjacking); the press is judged on Chrome's
+        // report, which may still be on its way.
+        visibility.whenKnown().then(visible => {
+          if (visible) {
+            finish(true);
+          }
+        });
       }),
       attachAccessibleHandler(notNow, `Consent Not Now (${destination})`, () => finish(false))
     );

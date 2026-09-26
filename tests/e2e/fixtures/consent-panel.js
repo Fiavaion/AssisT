@@ -101,13 +101,12 @@ export function clippedInConsentPanel(page) {
 }
 
 /**
- * Press a panel button with the real mouse. Waits first: the panel accepts a press only once
- * Chrome has reported Allow as visible, which takes a moment after it opens.
+ * Press a panel button with the real mouse, as soon as it is there: a student can press Allow
+ * before Chrome has reported it visible, and that press must still count.
  * @param {import('@playwright/test').Page} page
  * @param {string} name - 'Allow' or 'Not now'
  */
 export async function clickConsentButton(page, name) {
-  await page.waitForTimeout(300);
   const centre = await inConsentPanel(
     page,
     (root, label) => {

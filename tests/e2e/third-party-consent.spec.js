@@ -121,7 +121,7 @@ test.describe('Consent before a lookup leaves the device', () => {
     expect(text).toContain('Free Dictionary');
     expect(text).toContain('dyslexia');
     // Focus is in the panel, on the choice that sends nothing.
-    expect(await focusedConsentButton(page)).toBe('Not now');
+    await expect.poll(() => focusedConsentButton(page)).toBe('Not now');
     expect(await thirdPartyCalls(context)).toEqual([]);
   });
 
@@ -208,11 +208,10 @@ test.describe('Consent before a lookup leaves the device', () => {
     const page = await openPage(context);
     await define(page);
     await panelTitled(page, 'Use Free Dictionary?');
-    expect(await focusedConsentButton(page)).toBe('Not now');
+    await expect.poll(() => focusedConsentButton(page)).toBe('Not now');
 
     await page.keyboard.press('Shift+Tab');
     expect(await focusedConsentButton(page)).toBe('Allow');
-    await page.waitForTimeout(300);
     await page.keyboard.press('Enter');
 
     await expect(page.locator('#assist-dictionary-modal')).toContainText(
