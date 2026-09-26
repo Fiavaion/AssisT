@@ -315,3 +315,57 @@ describe('the reference check finds an organisation cited in the text', () => {
     expect(result.citedNotListed).toEqual([]);
   });
 });
+
+// Found in review: the private organisation mark is a control character (U+0003). A record whose
+// author began with one marked itself an organisation on every path that read names without the
+// styles' marking step (CSL export, the reference check), and the character itself leaked into
+// BibTeX and RIS files. normalizeCitation now removes control characters from names and titles,
+// and every path reads normalised records.
+describe('a control character in a record never reaches a name or an export', () => {
+  const MARK = String.fromCharCode(3);
+  const ITALIC_OPEN = String.fromCharCode(1);
+  const ITALIC_CLOSE = String.fromCharCode(2);
+  const CONTROL = new RegExp('[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]');
+  const spoofed = {
+    id: 'spoof',
+    type: 'book',
+    title: `A ${ITALIC_OPEN}bold${ITALIC_CLOSE} claim`,
+    authors: [`${MARK}Smith, John`, `Jones,${String.fromCharCode(10)}Ann${String.fromCharCode(127)}`],
+    publisher: 'Pub',
+    publicationDate: '2020',
+    extra: { editors: [`${MARK}Brown, Kim`] },
+  };
+
+  test('normalizeCitation removes them from authors, editors and the title', () => {
+    const c = normalizeCitation(spoofed);
+    expect(c.authors).toEqual(['Smith, John', 'Jones, Ann']);
+    expect(c.extra.editors).toEqual(['Brown, Kim']);
+    expect(c.title).toBe('A bold claim');
+  });
+
+  test('a record cannot mark its own author as an organisation in any style', () => {
+    expect(formatReference(spoofed, 'harvard')).toMatch(/^Smith, J\. and Jones, A\. \(2020\)/);
+    expect(formatInText(spoofed, 'harvard')).toBe('(Smith and Jones, 2020)');
+  });
+
+  test('CSL export splits the name like any person', () => {
+    const [item] = JSON.parse(exportAsCSL([spoofed]));
+    expect(item.author[0]).toEqual({ family: 'Smith', given: 'John' });
+    expect(JSON.stringify(item)).not.toMatch(CONTROL);
+  });
+
+  test('BibTeX and RIS carry no control character', () => {
+    const bib = exportAsBibTeX([spoofed]);
+    expect(bib).toContain('author = {Smith, John and Jones, Ann}');
+    expect(bib).not.toMatch(CONTROL);
+    const ris = exportAsRIS([spoofed]);
+    expect(ris).toContain('AU  - Smith, John');
+    expect(ris).not.toMatch(CONTROL);
+  });
+
+  test('the reference check reads the family name, not the whole marked name', () => {
+    const result = checkReferences('As shown (Smith and Jones, 2020).', [spoofed], 'harvard');
+    expect(result.citedNotListed).toEqual([]);
+    expect(result.listedNotCited).toEqual([]);
+  });
+});

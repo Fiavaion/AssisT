@@ -171,7 +171,10 @@ For download links and full release notes see the
   before it starts and remembers your answer. Translate Page has its own separate question,
   since it can send the whole visible page rather than just a selection, and it now skips hidden
   text and AssisT's own controls.
-- The consent question no longer ignores a fast press on Allow, right after it opens.
+- When the consent question opens, it says "Getting ready…" and Allow cannot be pressed until
+  Chrome confirms that Allow can be seen. This usually takes under a second. If something on the
+  page keeps covering or fading the question, such as a colour filter or another extension, the
+  question says so and explains how to allow the service from Advanced options instead.
 - The source check on a citation now shows a plain rating (Looks reliable, Check before you use
   it, Hard to tell) with the reasons behind it, instead of a numeric score a couple of keyword
   matches could swing by 35 points.

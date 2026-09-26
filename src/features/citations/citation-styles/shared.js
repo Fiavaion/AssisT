@@ -280,7 +280,8 @@ export function dateParts(dateString) {
  * `markOrganisations`), so `parseAuthor` — which every style, and the list ordering, reads names
  * through — can hand the whole name back as the family with no given name: "World Health
  * Organization" is never inverted into "Organization, W. H.". A control character, like the
- * italic markers, and removed from every name first so a record cannot mark itself.
+ * italic markers: `normalizeCitation` removes every control character from a record's names, so a
+ * record cannot mark itself.
  */
 const ORGANISATION = String.fromCharCode(3);
 
@@ -296,15 +297,14 @@ export function isOrganisationAuthor(raw) {
 /**
  * The citation as the styles read it: each author named in `extra.organisationAuthors` marked as
  * an organisation. Pure; returns a copy. A record without the list keeps its names as they are.
- * @param {Object} citation - normalised citation
+ * @param {Object} citation - normalised citation (so no name already carries the mark)
  * @returns {Object}
  */
 export function markOrganisations(citation) {
   const organisations = new Set((citation.extra && citation.extra.organisationAuthors) || []);
-  const authors = citation.authors.map(raw => {
-    const name = raw.split(ORGANISATION).join('');
-    return organisations.has(name.trim()) ? `${ORGANISATION}${name.trim()}` : name;
-  });
+  const authors = citation.authors.map(name =>
+    organisations.has(name.trim()) ? `${ORGANISATION}${name.trim()}` : name
+  );
   return { ...citation, authors };
 }
 

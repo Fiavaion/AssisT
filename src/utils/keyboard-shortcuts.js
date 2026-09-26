@@ -731,11 +731,41 @@ export function createShortcutHandler(shortcut, callback) {
 const shortcutHandlers = new Map();
 
 /**
- * Global registry of registered callbacks
- * Kept separately so reloadShortcuts() can re-register with new key bindings
+ * Every registered feature, whether or not its key is bound right now. A feature whose key the
+ * student cleared stays here, so reloadShortcuts() can bind it again when they set a key.
+ * Only unregisterShortcut() removes an entry.
  * @private
  */
 const shortcutCallbacks = new Map();
+
+/**
+ * Stops listening for a feature's key without forgetting the feature.
+ * @private
+ */
+function removeListener(featureKey) {
+  const registration = shortcutHandlers.get(featureKey);
+  if (registration) {
+    document.removeEventListener('keydown', registration.handler, registration.capture);
+    shortcutHandlers.delete(featureKey);
+  }
+}
+
+/**
+ * Listens for a feature's current key, replacing any listener it had. A cleared key ('')
+ * leaves the feature registered but unbound.
+ * @private
+ */
+function bindListener(featureKey, shortcut, callback, capture) {
+  removeListener(featureKey);
+  if (!shortcut) {
+    console.log(`[Keyboard Shortcuts] No key set for: ${featureKey}`);
+    return;
+  }
+  const handler = createShortcutHandler(shortcut, callback);
+  document.addEventListener('keydown', handler, capture);
+  shortcutHandlers.set(featureKey, { handler, capture, shortcut });
+  console.log(`[Keyboard Shortcuts] Registered: ${featureKey} → ${shortcut}`);
+}
 
 /**
  * Registers a keyboard shortcut for a feature
@@ -753,33 +783,14 @@ const shortcutCallbacks = new Map();
  * // Later: unregister();
  */
 export async function registerShortcut(featureKey, callback, options = {}) {
-  // Unregister existing handler if any
-  if (shortcutHandlers.has(featureKey)) {
-    unregisterShortcut(featureKey);
-  }
-
   const capture = options.capture === true;
 
-  // Load current shortcuts
   const shortcuts = await loadShortcuts();
-  const shortcut = shortcuts[featureKey];
 
-  if (!shortcut) {
-    console.warn(`[Keyboard Shortcuts] No shortcut found for: ${featureKey}`);
-    return () => {}; // Return no-op unregister
-  }
+  // Remembered even when the key is cleared, so setting a key later brings the feature back
+  shortcutCallbacks.set(featureKey, { callback, capture });
+  bindListener(featureKey, shortcuts[featureKey], callback, capture);
 
-  // Create and register handler
-  const handler = createShortcutHandler(shortcut, callback);
-  document.addEventListener('keydown', handler, capture);
-
-  // Store handler and callback (callback kept for reloadShortcuts)
-  shortcutHandlers.set(featureKey, { handler, capture, shortcut });
-  shortcutCallbacks.set(featureKey, { callback, options: { capture } });
-
-  console.log(`[Keyboard Shortcuts] Registered: ${featureKey} → ${shortcut}`);
-
-  // Return unregister function
   return () => unregisterShortcut(featureKey);
 }
 
@@ -803,16 +814,12 @@ export function boundShortcut(featureKey) {
  * unregisterShortcut('ocr_activate');
  */
 export function unregisterShortcut(featureKey) {
-  const registration = shortcutHandlers.get(featureKey);
-
-  if (registration) {
-    document.removeEventListener('keydown', registration.handler, registration.capture);
-    shortcutHandlers.delete(featureKey);
+  removeListener(featureKey);
+  // Forget the feature too, or the next reloadShortcuts() would bring back a key the feature
+  // gave up, swallowing the press for nothing.
+  if (shortcutCallbacks.delete(featureKey)) {
     console.log(`[Keyboard Shortcuts] Unregistered: ${featureKey}`);
   }
-  // Forget the callback too, or the next reloadShortcuts() would bring back a key the feature
-  // gave up, swallowing the press for nothing.
-  shortcutCallbacks.delete(featureKey);
 }
 
 /**
@@ -822,31 +829,29 @@ export function unregisterShortcut(featureKey) {
  * unregisterAllShortcuts();
  */
 export function unregisterAllShortcuts() {
-  for (const featureKey of shortcutHandlers.keys()) {
+  for (const featureKey of [...shortcutCallbacks.keys()]) {
     unregisterShortcut(featureKey);
   }
   console.log('[Keyboard Shortcuts] Unregistered all shortcuts');
 }
 
 /**
- * Reloads all registered shortcuts from storage
- * Useful after shortcuts are updated in settings
+ * Rebinds every registered feature to its key in storage, including features whose key was
+ * cleared and has now been set again. Called after the student changes their shortcuts.
  *
  * @returns {Promise<void>}
  * @example
  * await reloadShortcuts();
  */
 export async function reloadShortcuts() {
-  // Snapshot callbacks before unregistering, which forgets them
-  const callbacks = new Map(shortcutCallbacks);
+  const shortcuts = await loadShortcuts();
 
-  unregisterAllShortcuts();
-
-  for (const [featureKey, { callback, options }] of callbacks) {
-    await registerShortcut(featureKey, callback, options);
+  // Read after the await, so a feature unregistered meanwhile is not brought back
+  for (const [featureKey, { callback, capture }] of shortcutCallbacks) {
+    bindListener(featureKey, shortcuts[featureKey], callback, capture);
   }
 
-  console.log(`[Keyboard Shortcuts] Reloaded ${callbacks.size} shortcuts`);
+  console.log(`[Keyboard Shortcuts] Reloaded ${shortcutCallbacks.size} shortcuts`);
 }
 
 export default {

@@ -278,6 +278,27 @@ describe('STT feature wiring', () => {
     expect(startSpy).toHaveBeenCalledWith(field);
     errorSpy.mockRestore();
   });
+
+  it('leaves the key alone when voice typing is turned off while its shortcut is being read', async () => {
+    const { fireSettingsChange } = await loadStt({ enabled: false, floatingButton: true });
+    // Hold the shortcut registry's read of the student's bindings until voice typing is off again.
+    const readStorage = global.chrome.storage.local.get;
+    const heldReads = [];
+    global.chrome.storage.local.get = jest.fn((key, callback) =>
+      typeof callback === 'function' ? heldReads.push(() => readStorage(key, callback)) : readStorage(key)
+    );
+
+    fireSettingsChange({ enabled: true, floatingButton: true });
+    await answered();
+    expect(heldReads.length).toBeGreaterThan(0);
+    fireSettingsChange({ enabled: false, floatingButton: true });
+    heldReads.forEach(release => release());
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    const event = dictationShortcut();
+    document.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  });
 });
 
 describe("STT in Canvas's Rich Content Editor (a same-origin editor iframe)", () => {

@@ -253,6 +253,21 @@ export function getRISType(citation) {
 /** The "no author" placeholder older captures stored in the author field. */
 const ANON_PLACEHOLDER = /^anon\.?$/i;
 
+/** A run of C0 control characters and DEL. */
+const CONTROL_CHARACTERS = /[\u0000-\u001F\u007F]+/g;
+
+/**
+ * A name or title without control characters. The styles use some as private marks (italics, an
+ * organisation author), so one arriving in a record could mark itself, and none belongs in a
+ * BibTeX or RIS file. A line break or tab becomes one space ("\r\n" included), so the words either
+ * side stay apart.
+ * @param {string} text
+ * @returns {string}
+ */
+function withoutControlCharacters(text) {
+  return text.replace(CONTROL_CHARACTERS, run => (/\s/.test(run) ? ' ' : ''));
+}
+
 /**
  * Defensive read-time normaliser. Returns a NEW citation object with guaranteed shapes so a
  * single malformed record can never crash a list render, a formatter, or an exporter.
@@ -305,7 +320,10 @@ export function normalizeCitation(c) {
   const rawEditors = extra.editors !== undefined ? extra.editors : c.editors;
   if (rawEditors !== undefined && rawEditors !== null) {
     const editors = Array.isArray(rawEditors) ? rawEditors : [rawEditors];
-    const cleaned = editors.filter(e => typeof e === 'string' && e.trim().length > 0);
+    const cleaned = editors
+      .filter(e => typeof e === 'string')
+      .map(withoutControlCharacters)
+      .filter(e => e.trim().length > 0);
     if (cleaned.length > 0) {
       extra.editors = cleaned;
     } else {
@@ -318,13 +336,13 @@ export function normalizeCitation(c) {
   // place), so it is dropped here. A work signed "Anonymous" keeps that author.
   let authors;
   if (Array.isArray(c.authors)) {
-    authors = c.authors.filter(a => typeof a === 'string' && a.trim().length > 0);
-  } else if (typeof c.authors === 'string' && c.authors.trim()) {
-    authors = [c.authors.trim()];
+    authors = c.authors.filter(a => typeof a === 'string').map(withoutControlCharacters);
+  } else if (typeof c.authors === 'string') {
+    authors = [withoutControlCharacters(c.authors).trim()];
   } else {
     authors = [];
   }
-  authors = authors.filter(a => !ANON_PLACEHOLDER.test(a.trim()));
+  authors = authors.filter(a => a.trim().length > 0 && !ANON_PLACEHOLDER.test(a.trim()));
 
   // Which authors are organisations, by name exactly as it stands in `authors`, so the styles
   // print "World Health Organization" whole rather than as "Organization, W. H.". A name that is no
@@ -332,7 +350,10 @@ export function normalizeCitation(c) {
   if (extra.organisationAuthors !== undefined) {
     const named = new Set(authors.map(a => a.trim()));
     const organisations = Array.isArray(extra.organisationAuthors)
-      ? extra.organisationAuthors.filter(o => typeof o === 'string' && named.has(o.trim()))
+      ? extra.organisationAuthors
+          .filter(o => typeof o === 'string')
+          .map(withoutControlCharacters)
+          .filter(o => named.has(o.trim()))
       : [];
     if (organisations.length > 0) {
       extra.organisationAuthors = [...new Set(organisations.map(o => o.trim()))];
@@ -352,9 +373,9 @@ export function normalizeCitation(c) {
 
   let title = '';
   if (typeof c.title === 'string') {
-    title = c.title;
+    title = withoutControlCharacters(c.title);
   } else if (c.title !== undefined && c.title !== null) {
-    title = String(c.title);
+    title = withoutControlCharacters(String(c.title));
   }
 
   return {

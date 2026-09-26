@@ -527,3 +527,83 @@ describe('a shortcut switched off stays off', () => {
     unregisterShortcut('stt_dictate');
   });
 });
+
+// Found in review: forgetting a feature on unregister also forgot every feature whose key was
+// cleared at the moment of a reload, so clearing a key in the popup and setting it again left it
+// dead on open tabs until they were reloaded.
+describe('a cleared shortcut comes back when it is set again', () => {
+  const pressAltShiftV = () => {
+    const press = new KeyboardEvent('keydown', {
+      key: 'V',
+      code: 'KeyV',
+      altKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(press);
+    return press;
+  };
+  const pressCtrlShiftS = () =>
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'S', code: 'KeyS', ctrlKey: true, shiftKey: true, bubbles: true })
+    );
+
+  afterEach(() => {
+    unregisterShortcut('stt_dictate');
+    unregisterShortcut('tts_stop');
+  });
+
+  test('clear then restore', async () => {
+    storedSettings({});
+    const callback = jest.fn();
+    await registerShortcut('stt_dictate', callback);
+
+    storedSettings({ keyboardShortcuts: { stt_dictate: '' } });
+    await reloadShortcuts();
+    const whileCleared = pressAltShiftV();
+    expect(callback).not.toHaveBeenCalled();
+    expect(whileCleared.defaultPrevented).toBe(false);
+
+    storedSettings({ keyboardShortcuts: { stt_dictate: 'Alt+Shift+V' } });
+    await reloadShortcuts();
+    pressAltShiftV();
+    expect(callback).toHaveBeenCalledTimes(1);
+  });
+
+  test('clear all then reset to defaults', async () => {
+    storedSettings({});
+    const dictate = jest.fn();
+    const stop = jest.fn();
+    await registerShortcut('stt_dictate', dictate);
+    await registerShortcut('tts_stop', stop);
+
+    const cleared = Object.fromEntries(Object.keys(DEFAULT_SHORTCUTS).map(key => [key, '']));
+    storedSettings({ keyboardShortcuts: cleared });
+    await reloadShortcuts();
+    pressAltShiftV();
+    pressCtrlShiftS();
+    expect(dictate).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+
+    storedSettings({ keyboardShortcuts: { ...DEFAULT_SHORTCUTS } });
+    await reloadShortcuts();
+    pressAltShiftV();
+    pressCtrlShiftS();
+    expect(dictate).toHaveBeenCalledTimes(1);
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  test('a feature registered while its key is cleared starts working once the key is set', async () => {
+    storedSettings({ keyboardShortcuts: { stt_dictate: '' } });
+    const callback = jest.fn();
+    await registerShortcut('stt_dictate', callback);
+    pressAltShiftV();
+    expect(callback).not.toHaveBeenCalled();
+
+    storedSettings({});
+    await reloadShortcuts();
+    pressAltShiftV();
+    expect(callback).toHaveBeenCalledTimes(1);
+  });
+});

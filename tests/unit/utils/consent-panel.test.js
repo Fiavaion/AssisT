@@ -22,6 +22,11 @@ import { CONSENT_STORAGE_KEYS, consentStorageKey } from '../../../src/utils/cons
 import { Z } from '../../../src/utils/z-index.js';
 
 const trusted = () => true;
+
+const COVERED_MESSAGE =
+  'Allow is not available because something on this page is covering or fading this question. ' +
+  'A colour filter or another extension can do this. You can allow Free Dictionary in the ' +
+  'AssisT popup instead: choose Advanced options (the gear button), then Your data.';
 let stored;
 
 function panel() {
@@ -71,6 +76,11 @@ function mousedown(target, init = {}) {
 
 function noAnswerStored() {
   return CONSENT_STORAGE_KEYS.every(key => !(key in stored));
+}
+
+/** Past the next frame, when the panel's status region is filled. */
+function afterNextFrame() {
+  jest.advanceTimersByTime(100);
 }
 
 async function settle() {
@@ -390,6 +400,7 @@ describe('a yes the page made up is not a yes', () => {
     test('until Chrome has reported, Allow is unavailable and the panel says it is getting ready', async () => {
       askForConsent('dictionary', { acceptsEvent: trusted });
       await settle();
+      afterNextFrame();
 
       expect(button('Allow').getAttribute('aria-disabled')).toBe('true');
       const waiting = root().querySelector('[role="status"]');
@@ -399,6 +410,31 @@ describe('a yes the page made up is not a yes', () => {
       reportVisible(true);
       expect(button('Allow').hasAttribute('aria-disabled')).toBe(false);
       expect(dialog().textContent).not.toMatch(/Getting ready/);
+    });
+
+    // A status region created and filled in the same task as the panel opens is never announced:
+    // a screen reader only hears changes to a region that was already there.
+    test('the status region is in place, empty, from the start, and is filled on the next frame', () => {
+      askForConsent('dictionary', { acceptsEvent: trusted });
+
+      const status = root().querySelector('[role="status"]');
+      expect(dialog().contains(status)).toBe(true);
+      expect(status.textContent).toBe('');
+
+      afterNextFrame();
+      expect(status.textContent).toBe('Getting ready…');
+
+      reportVisible(true);
+      expect(root().querySelector('[role="status"]')).toBe(status);
+      expect(status.textContent).toBe('');
+    });
+
+    test('a report before the next frame means "Getting ready…" is never shown', () => {
+      askForConsent('dictionary', { acceptsEvent: trusted });
+      reportVisible(true);
+      afterNextFrame();
+
+      expect(root().querySelector('[role="status"]').textContent).toBe('');
     });
 
     test('a press while getting ready is never a yes, even when a later report says visible', async () => {
@@ -459,13 +495,41 @@ describe('a yes the page made up is not a yes', () => {
       expect(button('Allow').getAttribute('aria-disabled')).toBe('true');
       expect(state.settled).toBe(false);
     });
+
+    // A colour filter or another extension that fades the whole page makes Chrome report Allow as
+    // not visible for as long as it is on, so "Getting ready…" would never end.
+    test('when Allow is still reported covered after two seconds, the panel says why and where else to allow it', async () => {
+      const state = watch(askForConsent('dictionary', { acceptsEvent: trusted }));
+      await settle();
+      afterNextFrame();
+
+      reportVisible(false);
+      // settle() and afterNextFrame() have already let 110 ms pass.
+      jest.advanceTimersByTime(1880);
+      const status = root().querySelector('[role="status"]');
+      expect(status.textContent).toBe('Getting ready…');
+
+      jest.advanceTimersByTime(10);
+      expect(status.textContent).toBe(COVERED_MESSAGE);
+      expect(button('Allow').getAttribute('aria-disabled')).toBe('true');
+      mousedown(button('Allow'));
+      await settle();
+      expect(state.settled).toBe(false);
+      expect(noAnswerStored()).toBe(true);
+
+      // Once nothing covers it and Chrome can see Allow, the question works as usual.
+      reportVisible(true);
+      expect(status.textContent).toBe('');
+      expect(button('Allow').hasAttribute('aria-disabled')).toBe(false);
+    });
   });
 
   test('where Chrome cannot report visibility, there is no waiting at all', async () => {
     askForConsent('dictionary', { acceptsEvent: trusted });
     await settle();
+    afterNextFrame();
     expect(button('Allow').hasAttribute('aria-disabled')).toBe(false);
-    expect(root().querySelector('[role="status"]')).toBeNull();
+    expect(root().querySelector('[role="status"]').textContent).toBe('');
   });
 });
 

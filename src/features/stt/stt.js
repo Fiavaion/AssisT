@@ -392,9 +392,12 @@ async function stt_initialize() {
     }
 
     await stt_registerDictationShortcut();
-    // Voice typing may have been turned off while the shortcut was being read.
+    // Voice typing may have been turned off while the shortcut was being read, after cleanup
+    // had already run, so the key registered just now must go again.
     if (stt_enabled) {
       stt_watchEditorFrames();
+    } else {
+      unregisterShortcut(DICTATION_SHORTCUT_KEY);
     }
 
     console.log('[STT] Initialized successfully! stt_micButton:', !!stt_micButton);

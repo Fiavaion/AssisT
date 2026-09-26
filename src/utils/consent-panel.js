@@ -16,6 +16,8 @@
  *   - Where Chrome can say whether Allow is actually visible and unobscured (IntersectionObserver
  *     with trackVisibility), a press on an Allow the page has covered or faded is not a yes either,
  *     and until Chrome's first report Allow is unavailable and the panel says it is getting ready.
+ *     If Chrome goes on reporting Allow covered (a colour filter fading the whole page does this),
+ *     the panel says so and where else the service can be allowed.
  *   - What the page does to the panel's host element (its style, its attributes) is put back before
  *     the next frame. If the page removes it, the panel closes and nothing is recorded or sent.
  * The notice's Allow does not record a yes itself, because the notice sits in a feature surface in
@@ -121,6 +123,7 @@ const PANEL_STYLES = `
 }
 .assist-consent-backdrop button.assist-consent-btn[aria-disabled="true"] { cursor: not-allowed; }
 .assist-consent-backdrop .assist-consent-dialog p.assist-consent-waiting { margin: 0.75em 0 0; }
+.assist-consent-backdrop .assist-consent-dialog p.assist-consent-waiting:empty { margin: 0; }
 `;
 
 const NOTICE_STYLES = `
@@ -187,12 +190,14 @@ const FIRST_REPORT_WAIT_MS = 2000;
  * So until Chrome first says Allow can be seen, `ready()` is false and a press is ignored.
  * `onReady` runs once, when that first visible report arrives, or when FIRST_REPORT_WAIT_MS pass
  * with no report at all (Chrome not sending one is not something a page can cause by covering
- * Allow, because a covered Allow is still reported, as not visible).
+ * Allow, because a covered Allow is still reported, as not visible). When FIRST_REPORT_WAIT_MS pass
+ * and every report so far said not visible, `onCovered` runs instead, and Allow stays unavailable
+ * until a visible report brings `onReady`.
  * @param {Element} target
- * @param {() => void} onReady
+ * @param {{onReady: () => void, onCovered: () => void}} handlers
  * @returns {{ready: () => boolean, visibleNow: () => boolean, stop: () => void}}
  */
-function watchVisibility(target, onReady) {
+function watchVisibility(target, { onReady, onCovered }) {
   const supported =
     typeof IntersectionObserver === 'function' &&
     typeof IntersectionObserverEntry === 'function' &&
@@ -232,6 +237,8 @@ function watchVisibility(target, onReady) {
   timer = setTimeout(() => {
     if (visible === null) {
       becomeReady();
+    } else if (!isReady) {
+      onCovered();
     }
   }, FIRST_REPORT_WAIT_MS);
   return {
@@ -242,6 +249,28 @@ function watchVisibility(target, onReady) {
       observer.disconnect();
     },
   };
+}
+
+/** Runs `callback` if the next frame never comes (a page that has stopped painting). */
+const NEXT_FRAME_FALLBACK_MS = 100;
+
+/**
+ * Runs `callback` once, after the next frame has been drawn, so a change it makes to a live
+ * region reaches the accessibility tree separately from the region's own arrival.
+ * @param {() => void} callback
+ */
+function afterNextFrame(callback) {
+  let done = false;
+  const once = () => {
+    if (!done) {
+      done = true;
+      callback();
+    }
+  };
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => setTimeout(once, 0));
+  }
+  setTimeout(once, NEXT_FRAME_FALLBACK_MS);
 }
 
 function ensureNoticeStyles() {
@@ -414,23 +443,33 @@ export function askForConsent(destination, options = {}) {
     const notNow = makeButton('Not now', false);
     actions.append(allow, notNow);
 
-    dialog.append(title, body, actions);
+    // In the panel, empty, from the start: a screen reader announces a change to a status region
+    // that is already there, not one created with its text.
+    const status = element('p', 'assist-consent-muted assist-consent-waiting');
+    status.setAttribute('role', 'status');
+
+    dialog.append(title, body, actions, status);
     backdrop.appendChild(dialog);
     root.append(style, backdrop);
     document.body.appendChild(host);
 
-    // Until Chrome has said Allow can be seen, Allow is unavailable and the panel says so; the
-    // status is filled after it is in place so a screen reader announces it, once.
-    const waiting = element('p', 'assist-consent-muted assist-consent-waiting');
-    waiting.setAttribute('role', 'status');
-    const visibility = watchVisibility(allow, () => {
-      allow.removeAttribute('aria-disabled');
-      waiting.remove();
+    // Until Chrome has said Allow can be seen, Allow is unavailable and the panel says so.
+    const visibility = watchVisibility(allow, {
+      onReady: () => {
+        allow.removeAttribute('aria-disabled');
+        status.textContent = '';
+      },
+      onCovered: () => {
+        status.textContent = `Allow is not available because something on this page is covering or fading this question. A colour filter or another extension can do this. You can allow ${description.service} in the AssisT popup instead: choose Advanced options (the gear button), then Your data.`;
+      },
     });
     if (!visibility.ready()) {
       allow.setAttribute('aria-disabled', 'true');
-      dialog.appendChild(waiting);
-      waiting.textContent = 'Getting ready…';
+      afterNextFrame(() => {
+        if (!visibility.ready() && !status.textContent) {
+          status.textContent = 'Getting ready…';
+        }
+      });
     }
     let finished = false;
     const cleanups = [];
