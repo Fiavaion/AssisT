@@ -12,7 +12,7 @@
 
 AssisT adds text-to-speech, speech-to-text, and AI-powered writing support directly into Canvas LMS, Moodle, and Google Classroom. It was built for students who didn't get early literacy support and arrive at third level already behind — and who can't access or afford the tools that exist.
 
-It is free, non-commercial, and runs locally by default. No data leaves the browser unless the user opts into a cloud AI provider.
+It is free, non-commercial, and runs client-side. Nothing you select on a page is sent anywhere until you say yes: AssisT asks about each online service the first time it would be used, in setup or on first use, and remembers your answer.
 
 Built by Mark Jones, a former assistive technology technician, as an independent project.
 
@@ -87,10 +87,13 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for full guidelines and [CODE_OF_CONDUCT.
 
 ## Privacy & Security
 
-- All processing is local by default
-- No user data is collected or transmitted without explicit user action
-- Cloud AI features require the user to supply their own API key
-- See [SECURITY.md](SECURITY.md) for vulnerability reporting
+- Nothing you select leaves your device until you allow it. AssisT asks, one service at a time, in first-run setup or the first time a feature needs it, and remembers your answer. Change any answer later in the popup, under Advanced Options > Your data.
+- The services AssisT can reach, and what each receives: Free Dictionary API (the word or phrase you look up), MyMemory (the text you translate), and Crossref (a DOI). Semantic Scholar receives up to 120 characters of a citation title, only if you turn on online citation checking. A cloud AI provider you choose and save a key for (Anthropic, OpenAI, Google Gemini, or Perplexity) receives the text you ask it about.
+- Local AI (Ollama) and in-browser AI (WebLLM) never send your text off the device.
+- No name, account, email, or usage data is ever sent, and there is no analytics.
+- Saved AI keys are encrypted on your device. That stops casual inspection, not someone who can read the browser storage on that computer, so on a shared computer remove them under Your data when you finish. A settings export never includes keys or your consent answers.
+- Full detail: [Privacy Policy](public/privacy-policy.html).
+- See [SECURITY.md](SECURITY.md) for vulnerability reporting.
 
 ---
 
