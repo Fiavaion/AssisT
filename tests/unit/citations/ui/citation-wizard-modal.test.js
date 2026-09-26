@@ -56,3 +56,21 @@ describe('showCitationWizard()', () => {
     await expect(promise).resolves.toBeNull();
   });
 });
+
+// Review finding: the notice that no passage was captured sat in the dialog but was not part of
+// its description, so a screen reader opening the dialog was not told.
+describe('showCitationWizard() — the no-passage notice describes the dialog', () => {
+  test('aria-describedby points at the notice', () => {
+    showCitationWizard({ title: 'X', passageMissing: true });
+    const dialog = document.querySelector('.assist-cite-overlay-backdrop [role="dialog"]');
+    const ids = (dialog.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+    const described = ids.map(id => document.getElementById(id)?.textContent || '').join(' ');
+    expect(described).toMatch(/^No passage was captured/);
+  });
+
+  test('a dialog with no notice has no dangling description', () => {
+    showCitationWizard({ title: 'X' });
+    const dialog = document.querySelector('.assist-cite-overlay-backdrop [role="dialog"]');
+    expect(dialog.hasAttribute('aria-describedby')).toBe(false);
+  });
+});

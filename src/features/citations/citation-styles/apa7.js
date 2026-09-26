@@ -2,12 +2,17 @@
  * APA 7th edition formatter.
  *
  * Receives an already-normalised citation (authors:string[], canonical type, extra.* journal
- * fields, siteName = container). Each exported function takes `(citation, { html })`; when
- * `html` is true, italicised parts are wrapped in <em> (for the in-popup preview), otherwise
- * plain text (for clipboard / .txt export).
+ * fields, siteName = container) carrying the registry's `listMarks`. Each exported function takes
+ * `(citation, { html })`; when `html` is true, italicised parts are marked for <em> (for the
+ * previews), otherwise plain text (for clipboard / .txt export).
  *
- * Author format: "Family, I. I." (spaced initials). Lists use Oxford comma + "&".
- * DOI rendered as https://doi.org/… link when present.
+ * Rules (STYLE-RULES.md, verified 2026-09-26):
+ *   - Author format "Family, I. I."; up to 20 listed with an Oxford comma and "&"; 21 or more:
+ *     the first 19, an ellipsis, then the last.
+ *   - Same author, same year: 2020a, 2020b (undated: n.d.-a) — the registry assigns the letter.
+ *   - No author: the title moves into the author position, italic where the title is normally
+ *     italic; in text, the short title (in quotation marks when the title is roman).
+ *   - A DOI is https://doi.org/…, last, with no full stop after it.
  */
 
 import {
@@ -19,10 +24,18 @@ import {
   initials,
   withSuffix,
   safe,
-  isHttpUrl,
   formatLocator,
-  doiUrl,
+  linkFor,
+  shortTitle,
 } from './shared.js';
+
+/** APA 7 names every author up to this many in the reference list. */
+const MAX_LISTED = 20;
+/** Past MAX_LISTED: this many, then "…", then the last author. */
+const LISTED_BEFORE_ELLIPSIS = 19;
+
+/** Types whose title APA sets roman (articles, chapters); every other title is italic. */
+const ROMAN_TITLE_TYPES = new Set(['journal', 'newspaper', 'chapter']);
 
 /**
  * Family + spaced initials, APA 7 style: "Smith, J. M." (single token kept verbatim,
@@ -39,25 +52,46 @@ function authorName(raw) {
 }
 
 /**
- * Reference-list author list with Oxford comma and "&":
- *   1  → "Smith, J. M."
- *   2  → "Smith, J. M., & Doe, A. B."
- *   3+ → "Smith, J. M., Doe, A. B., & Lee, C."
+ * Reference-list author list:
+ *   1     → "Smith, J. M."
+ *   2     → "Smith, J. M., & Doe, A. B."
+ *   3–20  → "Smith, J. M., Doe, A. B., & Lee, C."
+ *   21+   → the first 19, "…", the last: "A, A., … Z, Z."
  * @param {string[]} authors
  * @returns {string}
  */
 function formatAuthors(authors) {
   const list = (authors || []).map(authorName).filter(Boolean);
-  if (list.length === 0) {
-    return 'Anon.';
-  }
   if (list.length === 1) {
     return list[0];
   }
   if (list.length === 2) {
     return `${list[0]}, & ${list[1]}`;
   }
+  if (list.length > MAX_LISTED) {
+    return `${list.slice(0, LISTED_BEFORE_ELLIPSIS).join(', ')}, … ${list[list.length - 1]}`;
+  }
   return `${list.slice(0, -1).join(', ')}, & ${list[list.length - 1]}`;
+}
+
+/** @returns {string} the text, closed with a full stop unless it already ends in one */
+function closed(text) {
+  return text.endsWith('.') ? text : `${text}.`;
+}
+
+/**
+ * The opening of every reference: "Author, A. (Year). Title." — or, with no author, the title
+ * moved into the author position: "Title. (Year)."
+ * @param {Object} c - normalised citation
+ * @param {string} title - the title element as it prints (styled, with any bracket description)
+ * @param {string} [dated] - the parenthesised date, when it is more than the year
+ * @returns {string}
+ */
+function lead(c, title, dated = getYear(c)) {
+  if (c.authors.length === 0) {
+    return `${closed(title)} (${dated}).`;
+  }
+  return `${closed(formatAuthors(c.authors))} (${dated}). ${closed(title)}`;
 }
 
 /**
@@ -71,21 +105,41 @@ function monthDay(dateString) {
 }
 
 /**
- * In-text citation: (Smith, 2023) / (Smith & Doe, 2023) / (Smith et al., 2023) / (Anon., n.d.)
- * With a locator: (Smith, 2023, p. 24) — "p." single page, "pp." range (APA 7 §8.13).
+ * The work's title as it stands in for an author in text: short, in quotation marks when APA sets
+ * the title roman (articles, chapters, web pages in a site), bare when it is set in italics.
+ * @param {Object} c
+ * @returns {string}
+ */
+function titleInText(c) {
+  const short = shortTitle(c.title);
+  if (!short) {
+    return '';
+  }
+  return ROMAN_TITLE_TYPES.has(c.type) ? `"${short},"` : short;
+}
+
+/**
+ * In-text citation: (Smith, 2023) / (Smith & Doe, 2023) / (Smith et al., 2023) /
+ * ("Article title," 2023) / (Book Title, 2023). With a locator: (Smith, 2023, p. 24) — "p."
+ * single page, "pp." range (APA 7 §8.13).
  * @param {Object} citation
  * @param {{locator?: string}} [options] - locator = page/paragraph/timestamp of the quote
  * @returns {string}
  */
 export function formatInText(citation, options = {}) {
   const year = getYear(citation);
-  const authors = citation.authors || [];
+  const authors = citation.authors;
   const fam = i => parseAuthor(authors[i]).family || safe(authors[i]);
   const locator = formatLocator(options.locator, { pageLabels: true });
   const suffix = locator ? `, ${locator}` : '';
 
   if (authors.length === 0) {
-    return `(Anon., ${year}${suffix})`;
+    const title = titleInText(citation);
+    if (!title) {
+      return `(${year}${suffix})`;
+    }
+    // A quoted title carries its own comma inside the closing quotation mark.
+    return title.endsWith(',"') ? `(${title} ${year}${suffix})` : `(${title}, ${year}${suffix})`;
   }
   if (authors.length === 1) {
     return `(${fam(0)}, ${year}${suffix})`;
@@ -114,27 +168,27 @@ export function formatReference(citation, options = {}) {
   return render(citation, html);
 }
 
+/** " https://doi.org/…" / " https://…" — the closing link, never followed by a full stop. */
+function linkTail(c) {
+  const link = linkFor(c);
+  return link ? ` ${link}` : '';
+}
+
 function website(c, html) {
-  const authors = formatAuthors(c.authors);
-  const year = getYear(c);
-  const title = italic(c.title, html);
   const site = safe(c.siteName);
-  let ref = `${authors} (${year}). ${title}.`;
-  if (site) {
-    ref += ` ${site}.`;
-  }
-  if (isHttpUrl(c.url)) {
-    ref += ` ${safe(c.url)}`;
-  }
-  return ref;
+  return `${lead(c, italic(c.title, html))}${site ? ` ${site}.` : ''}${linkTail(c)}`;
 }
 
 function book(c, html) {
-  const authors = formatAuthors(c.authors);
-  const year = getYear(c);
   const edition = c.extra && c.extra.edition ? ` (${c.extra.edition} ed.)` : '';
   const publisher = safe(c.publisher) || 'Publisher unknown';
-  return `${authors} (${year}). ${italic(c.title, html)}${edition}. ${publisher}.`;
+  return `${lead(c, `${italic(c.title, html)}${edition}`)} ${publisher}.${doiTail(c)}`;
+}
+
+/** A DOI (and only a DOI) closing a print type: a book or chapter found by its DOI. */
+function doiTail(c) {
+  const link = linkFor({ doi: c.doi });
+  return link ? ` ${link}` : '';
 }
 
 /**
@@ -194,12 +248,12 @@ function chapter(c, html) {
   }
   const parenthetical = inner.length ? ` (${inner.join(', ')})` : '';
 
-  let ref = `${formatAuthors(c.authors)} (${getYear(c)}). ${safe(c.title)}. In `;
+  let ref = `${lead(c, safe(c.title))} In `;
   if (editors) {
     ref += `${editors}, `;
   }
   ref += `${italic(bookTitle, html)}${parenthetical}.`;
-  return `${ref} ${safe(c.publisher) || 'Publisher unknown'}.`;
+  return `${ref} ${safe(c.publisher) || 'Publisher unknown'}.${doiTail(c)}`;
 }
 
 /**
@@ -220,35 +274,31 @@ function thesis(c, html) {
     descriptor = safe(ex.thesisType) || 'Thesis';
   }
   const institution = safe(ex.institution) || safe(c.publisher);
-  let link = doiUrl(c.doi);
-  if (!link && isHttpUrl(c.url)) {
-    link = safe(c.url);
-  }
-  const head = `${formatAuthors(c.authors)} (${getYear(c)}). ${italic(c.title, html)}`;
+  const link = linkFor(c);
+  const title = italic(c.title, html);
 
   if (!link) {
     // "Unpublished doctoral dissertation" — the descriptor keeps its own wording, lower-cased
     // after "Unpublished" as APA sets it.
     const unpublished = `Unpublished ${descriptor.charAt(0).toLowerCase()}${descriptor.slice(1)}`;
-    return institution ? `${head} [${unpublished}]. ${institution}.` : `${head} [${unpublished}].`;
+    const head = lead(c, `${title} [${unpublished}]`);
+    return institution ? `${head} ${institution}.` : head;
   }
 
   const bracket = institution ? `${descriptor}, ${institution}` : descriptor;
   // The wizard has no repository box; the site name is where a student types "NCAD Research Repository".
   const repoName = safe(ex.repository) || safe(c.siteName);
   const repository = repoName ? ` ${repoName}.` : '';
-  return `${head} [${bracket}].${repository} ${link}`;
+  return `${lead(c, `${title} [${bracket}]`)}${repository} ${link}`;
 }
 
 function journal(c, html) {
-  const authors = formatAuthors(c.authors);
-  const year = getYear(c);
   const journalName = safe(c.siteName) || 'Journal name unknown';
   const volume = safe(c.extra && c.extra.volume);
   const issue = safe(c.extra && c.extra.issue);
   const pages = safe(c.extra && c.extra.pages);
 
-  let ref = `${authors} (${year}). ${safe(c.title)}. ${italic(journalName, html)}`;
+  let ref = `${lead(c, safe(c.title))} ${italic(journalName, html)}`;
   if (volume) {
     ref += `, ${italic(volume, html)}`;
     if (issue) {
@@ -258,42 +308,27 @@ function journal(c, html) {
   if (pages) {
     ref += `, ${pages}`;
   }
-  ref += '.';
-  const doi = doiUrl(c.doi);
-  if (doi) {
-    ref += ` ${doi}`;
-  }
-  return ref;
+  return `${ref}.${doiTail(c)}`;
 }
 
 function newspaper(c, html) {
-  const authors = formatAuthors(c.authors);
-  const year = getYear(c);
   const paper = safe(c.siteName) || 'Newspaper name unknown';
   const md = monthDay(c.publicationDate);
-  const dateSuffix = md ? `, ${md}` : '';
+  const dated = md ? `${getYear(c)}, ${md}` : getYear(c);
   // A print edition carries a page number; APA sets it after the newspaper's own title.
   const pages = formatLocator(c.extra && c.extra.pages, { pageLabels: true });
   const pageSuffix = pages ? `, ${pages}` : '';
-  let ref = `${authors} (${year}${dateSuffix}). ${safe(c.title)}. ${italic(paper, html)}${pageSuffix}.`;
-  if (isHttpUrl(c.url)) {
-    ref += ` ${safe(c.url)}`;
-  }
-  return ref;
+  return `${lead(c, safe(c.title), dated)} ${italic(paper, html)}${pageSuffix}.${linkTail(c)}`;
 }
 
 function video(c, html) {
-  const authors = formatAuthors(c.authors);
-  const year = getYear(c);
-  return `${authors} (${year}). ${italic(c.title, html)} [Video]. ${safe(c.url)}`;
+  return `${lead(c, `${italic(c.title, html)} [Video]`)}${linkTail(c)}`;
 }
 
 function social(c, html) {
-  const authors = formatAuthors(c.authors);
-  const year = getYear(c);
   const text = safe(c.title);
   const snippet = text.length > 40 ? `${text.substring(0, 40)}…` : text;
-  return `${authors} (${year}). ${italic(snippet, html)} [Post]. ${safe(c.url)}`;
+  return `${lead(c, `${italic(snippet, html)} [Post]`)}${linkTail(c)}`;
 }
 
 export default { formatInText, formatReference };

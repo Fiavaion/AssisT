@@ -13,19 +13,39 @@ import { extractYear } from '../citation-model.js';
 import { isNameSuffix } from '../author-names.js';
 
 /**
- * Resolve the citation's PUBLICATION year, or the style's marker for an undated source.
+ * Resolve the citation's PUBLICATION year, or the style's marker for an undated source, with the
+ * year letter the registry assigned when the same author has two works that year in the list
+ * being output ("2020a"; undated: "n.d.-a" in APA, "no date a" in Harvard, "n.d.a" in Chicago).
  *
  * The access date is deliberately NOT a fallback: the day a student happened to open a page is
  * not the year it was published, and every style has its own way of saying "undated" — Harvard
- * (Cite Them Right) "no date", APA 7 / MLA 9 / Chicago 17 "n.d.". The access date still appears
- * in the "Available at … (Accessed …)" clause where a style asks for it.
+ * (Cite Them Right) "no date", APA 7 and Chicago 17 "n.d.". The access date still appears in the
+ * "Available at … (Accessed …)" clause where a style asks for it.
  *
- * @param {Object} citation - normalised citation
+ * @param {Object} citation - normalised citation, possibly carrying the registry's `listMarks`
  * @param {string} [undated='n.d.'] - the calling style's undated marker
+ * @param {string} [undatedJoin='-'] - what joins the undated marker to a year letter
  * @returns {string}
  */
-export function getYear(citation, undated = 'n.d.') {
-  return extractYear(citation.publicationDate) || undated;
+export function getYear(citation, undated = 'n.d.', undatedJoin = '-') {
+  const letter = yearLetter(citation);
+  const year = extractYear(citation.publicationDate);
+  if (year) {
+    return `${year}${letter}`;
+  }
+  return letter ? `${undated}${undatedJoin}${letter}` : undated;
+}
+
+/**
+ * The year letter the registry assigned this citation within the list being output, or ''.
+ * Only the registry sets `listMarks` (it overwrites whatever a record carries), so a citation
+ * formatted on its own never grows a letter.
+ * @param {Object} citation
+ * @returns {string}
+ */
+export function yearLetter(citation) {
+  const marks = citation && citation.listMarks;
+  return marks && typeof marks.letter === 'string' ? marks.letter : '';
 }
 
 /**
@@ -251,16 +271,22 @@ export function formatLocator(locator, opts = {}) {
 }
 
 /**
- * The bare DOI ("10.1037/abc") however it was stored: bare, a "doi:" form or a doi.org URL.
- * Returns '' when there is no DOI, so the caller drops the clause entirely.
+ * A DOI wherever it sits in the stored value: "10.x/…" after a "doi:", "DOI " or a doi.org link
+ * (www., dx. or none). The registrant is not held to four digits, because short test prefixes
+ * ("10.1/x") are stored in the wild too; a trailing full stop or comma is sentence punctuation.
+ */
+const DOI_IN_TEXT = /10\.\d+(?:\.\d+)*\/\S+/;
+
+/**
+ * The bare DOI ("10.1037/abc") however it was stored: bare, a "doi:" / "DOI " form or any doi.org
+ * URL. Returns '' when the value holds no DOI, so the caller drops the clause entirely rather than
+ * print a doi.org link to something that is not one.
  * @param {string} doi
  * @returns {string}
  */
 export function bareDoi(doi) {
-  return safe(doi)
-    .trim()
-    .replace(/^https?:\/\/(dx\.)?doi\.org\//i, '')
-    .replace(/^doi:\s*/i, '');
+  const found = safe(doi).match(DOI_IN_TEXT);
+  return found ? found[0].replace(/[.,;]+$/, '') : '';
 }
 
 /**
@@ -275,18 +301,43 @@ export function doiUrl(doi) {
   return bare ? `https://doi.org/${bare}` : '';
 }
 
-/** Sorts after any four-digit year, whichever undated marker the style prints. */
-const UNDATED_SORT_TOKEN = '9999';
-
 /**
- * Sort key for alphabetical bibliographies: first author family (or 'anon') + year.
- * Undated entries take a year token that sorts after any real year, so "Smith (no date)"
- * follows "Smith (2019)" instead of landing among the 1900s.
+ * The link a reader follows to a source: its DOI as https://doi.org/…, which every style prefers
+ * when there is one, else its http(s) URL, else ''.
  * @param {Object} citation - normalised citation
  * @returns {string}
  */
-export function sortKey(citation) {
-  const first = (citation.authors && citation.authors[0]) || '';
-  const family = parseAuthor(first).family.toLowerCase() || 'anon';
-  return `${family} ${extractYear(citation.publicationDate) || UNDATED_SORT_TOKEN}`;
+export function linkFor(citation) {
+  return doiUrl(citation.doi) || (isHttpUrl(citation.url) ? safe(citation.url) : '');
+}
+
+/** Little words a shortened title never ends on. */
+const TRAILING_LITTLE_WORD = /\s+(?:a|an|the|of|and|or|in|on|for|to|at|by|with|from)$/i;
+
+/** An initial article, which every style ignores when it alphabetises a title. */
+export const LEADING_ARTICLE = /^(?:a|an|the)\s+/i;
+
+/**
+ * The short form of a title for an in-text citation: the main title (before any subtitle), cut to
+ * four words, never ending on a little word. "Reading support in the modern classroom: a review"
+ * → "Reading support". Nothing is recapitalised; the student's own capitals are kept.
+ * @param {string} title
+ * @param {{dropArticle?: boolean}} [opts] - MLA begins a short title with the word the title is
+ *   alphabetised by, so it drops an initial A/An/The (and capitalises the word that then leads)
+ * @returns {string}
+ */
+export function shortTitle(title, opts = {}) {
+  let main = safe(title)
+    .trim()
+    .split(/:\s|\s[—–-]\s/)[0]
+    .trim();
+  if (opts.dropArticle === true && LEADING_ARTICLE.test(main) && main.split(/\s+/).length > 1) {
+    main = main.replace(LEADING_ARTICLE, '');
+    main = main.charAt(0).toUpperCase() + main.slice(1);
+  }
+  let short = main.split(/\s+/).slice(0, 4).join(' ');
+  while (TRAILING_LITTLE_WORD.test(short)) {
+    short = short.replace(TRAILING_LITTLE_WORD, '');
+  }
+  return short.replace(/[\s,.;:]+$/, '');
 }

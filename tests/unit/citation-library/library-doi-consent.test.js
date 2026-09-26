@@ -111,3 +111,20 @@ test('a lookup that could not reach Crossref says so, and opens no empty wizard'
   expect(document.body.textContent).toMatch(/could not reach Crossref/i);
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
+
+// Review finding: Add is disabled while the lookup runs, and Chrome drops the focus of a disabled
+// button to <body>, so the toast that follows arrived with the keyboard user's place lost. (jsdom
+// does not blur a disabled button, so the assertion is on where the focus is put, not on BODY.)
+test('pressing Add keeps the keyboard place in the DOI box through the lookup', async () => {
+  lookUpDOI.mockResolvedValue({ status: 'not-found', metadata: null });
+  const form = document.querySelector('.assist-lib-header__doiform');
+  const input = form.querySelector('input');
+  const add = form.querySelector('button');
+  input.value = '10.1000/nosuchthing';
+  add.focus();
+  form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  expect(document.activeElement).toBe(input);
+  await waitFor(() => lookUpDOI.mock.calls.length === 1);
+  await waitFor(() => !add.disabled);
+  expect(document.activeElement).toBe(input);
+});

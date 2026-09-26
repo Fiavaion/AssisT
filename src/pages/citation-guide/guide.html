@@ -354,14 +354,20 @@
           <h3>Taking them out</h3>
           <p>
             <strong>Export as</strong> writes the library as BibTeX, RIS, CSL-JSON, CSV or AssisT’s
-            own JSON. The last one is your backup: it restores exactly, through Import.
+            own JSON. The first four carry a quote you captured, and its page, as a note, so they
+            reach Zotero and EndNote too. AssisT’s JSON is your backup: through Import it brings
+            back every source with your quotes, pages, notes and tags. It does not carry your
+            collections, and imported sources count as newly saved.
           </p>
 
           <h3>Duplicates</h3>
           <p>
             <strong>Remove duplicates</strong> finds the same source saved twice — matching on DOI
             first, then link, then title with author and year — tells you how many it found, and
-            waits for you to agree before removing anything. It keeps the first copy of each.
+            waits for you to agree before removing anything. Where the copies hold different work —
+            a quote, a page, a note or a tag only one of them has — it keeps one copy with all of
+            it, and the spare copies go to Recently removed. Copies that disagree (two different
+            quotes, say) are left as they are, and it tells you which ones to sort out.
           </p>
         </section>
 

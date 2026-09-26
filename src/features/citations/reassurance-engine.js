@@ -52,12 +52,101 @@ function looksMalformed(author) {
   return false;
 }
 
+/** How each style is named to a student. */
+const STYLE_NAMES = Object.freeze({
+  harvard: 'Harvard',
+  apa7: 'APA',
+  mla9: 'MLA',
+  chicago17: 'Chicago',
+});
+
+/** The styles that write article and book titles in sentence case, and the types that means. */
+const SENTENCE_CASE_STYLES = new Set(['harvard', 'apa7']);
+const SENTENCE_CASE_NOUNS = Object.freeze({
+  journal: 'article titles',
+  newspaper: 'article titles',
+  chapter: 'chapter titles',
+  book: 'book titles',
+});
+
+/** The styles that write every title in title (headline) case. */
+const TITLE_CASE_STYLES = new Set(['mla9', 'chicago17']);
+
+/** Words a title-cased title leaves in lower case, so they say nothing either way. */
+const LITTLE_WORDS = new Set(
+  (
+    'a an the and but or nor for so yet as at by in of off on per to up via vs with from into ' +
+    'onto upon over than about above across after against along among around before behind ' +
+    'below beneath beside between beyond during except inside near past since through toward ' +
+    'towards under until within without'
+  ).split(' ')
+);
+
+/** Fewest telling words either way before a title's capitals are worth a remark. */
+const MIN_TELLING_WORDS = 3;
+
+/**
+ * Count the words that tell sentence case from title case. The first word of the title and of a
+ * subtitle are capitalised in both; little words are lower case in both; short words and anything
+ * with a capital after its first letter (NASA, iPhone, McDonald) are left out as likely acronyms
+ * or names. What is left is either Capitalised or lower case.
+ * @param {string} title
+ * @returns {{capitalised: number, lower: number}}
+ */
+function tellingWords(title) {
+  let capitalised = 0;
+  let lower = 0;
+  const clauses = String(title || '').split(/[:?!]\s+|\s[—–-]\s/);
+  for (const clause of clauses) {
+    const words = clause.split(/\s+/).filter(Boolean).slice(1);
+    for (const raw of words) {
+      const word = raw.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
+      if (word.length < 4 || LITTLE_WORDS.has(word.toLowerCase()) || !/^\p{L}+$/u.test(word)) {
+        continue;
+      }
+      if (/^\p{Lu}\p{Ll}+$/u.test(word)) {
+        capitalised++;
+      } else if (/^\p{Ll}+$/u.test(word)) {
+        lower++;
+      }
+    }
+  }
+  return { capitalised, lower };
+}
+
+/**
+ * The "check capitals" hint for the chosen style, or null. Conservative on purpose: it speaks
+ * only when every telling word points the wrong way and there are enough of them, so a title that
+ * is plausibly right — or mostly names and acronyms — is never flagged. It never changes the
+ * title; converting would break the proper nouns it cannot see.
+ * @param {Object} c - normalised citation
+ * @param {string} [style]
+ * @returns {string|null}
+ */
+function capitalsHint(c, style) {
+  const name = STYLE_NAMES[style];
+  if (!name || !c.title) {
+    return null;
+  }
+  const { capitalised, lower } = tellingWords(c.title);
+  if (SENTENCE_CASE_STYLES.has(style)) {
+    const noun = SENTENCE_CASE_NOUNS[c.type];
+    if (noun && capitalised >= MIN_TELLING_WORDS && lower === 0) {
+      return `${name} writes ${noun} in sentence case: check the capitals.`;
+    }
+  } else if (TITLE_CASE_STYLES.has(style) && lower >= MIN_TELLING_WORDS && capitalised === 0) {
+    return `${name} writes titles in title case: check the capitals.`;
+  }
+  return null;
+}
+
 /**
  * Assess a citation. Pure and synchronous.
  * @param {Object} citation - raw or normalised citation
+ * @param {{style?: string}} [options] - the student's citation style, for the capitals hint
  * @returns {{ level: string, reasons: Array<{level: string, message: string}> }}
  */
-export function assessCitation(citation) {
+export function assessCitation(citation, options = {}) {
   const c = normalizeCitation(citation) || {};
   const issues = [];
   const add = (level, field, message) => issues.push({ level, field, message });
@@ -65,12 +154,19 @@ export function assessCitation(citation) {
   // Title — the one truly required field.
   if (!c.title || !c.title.trim()) {
     add(LEVELS.RED, FIELDS.TITLE, 'Missing the title.');
+  } else {
+    const hint = capitalsHint(c, options.style);
+    if (hint) {
+      add(LEVELS.AMBER, FIELDS.TITLE, hint);
+    }
   }
 
   // Authors.
   const authors = Array.isArray(c.authors) ? c.authors : [];
-  if (authors.length === 0 || authors.every(a => /^anon/i.test(String(a).trim()))) {
-    add(LEVELS.AMBER, FIELDS.AUTHOR, 'No author listed — it will read as “Anon.”.');
+  // An "Anon." placeholder is already gone (normalizeCitation drops it); "Anonymous" is a real
+  // signature and needs no remark.
+  if (authors.length === 0) {
+    add(LEVELS.AMBER, FIELDS.AUTHOR, 'No author listed — the title will stand in for the author.');
   } else {
     const bad = authors.find(looksMalformed);
     if (bad) {

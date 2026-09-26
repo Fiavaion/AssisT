@@ -2,32 +2,38 @@
  * MLA 9th Edition formatter.
  *
  * Receives an already-normalised citation (authors:string[], canonical type, extra.* journal
- * fields, siteName = container). Each exported function takes `(citation, { html })`; when
- * `html` is true, italicised parts are wrapped in <em> (for the in-popup preview), otherwise
- * plain text (for clipboard / .txt export).
+ * fields, siteName = container) carrying the registry's `listMarks`. Each exported function takes
+ * `(citation, { html })`; when `html` is true, italicised parts are marked for <em> (for the
+ * previews), otherwise plain text (for clipboard / .txt export).
  *
- * Key MLA 9 conventions:
+ * Key MLA 9 conventions (STYLE-RULES.md, verified 2026-09-26):
  *  - Author order: "Family, Given." for first; "Given Family" (natural order) for second.
  *  - Three or more authors: first author + "et al."
- *  - No year in the author slot; publication date appears later in the entry.
- *  - Titles of short works (articles, posts) in quotation marks; containers (journals,
- *    sites, platforms) in italics.
+ *  - No year letters. Two works by one author in the list: the in-text citation names the work
+ *    with a short title — (Morrison, Beloved 27) — and in the works-cited list the second and
+ *    later entries open with "---." (the registry sets `repeatsAuthor`).
+ *  - No author: the entry starts with the title; the in-text citation uses the short title.
+ *  - No date: no placeholder at all; a web source keeps its access date.
+ *  - Titles of short works (articles, posts, pages) in quotation marks; books, theses and
+ *    containers (journals, sites, platforms) in italics.
+ *  - A DOI is https://doi.org/…, the final element, with a full stop.
  *  - Abbreviated months follow MLA style (Jan., Feb., Mar., Apr., May, June, July,
  *    Aug., Sept., Oct., Nov., Dec.).
  */
 
 import {
   degreeKind,
-  getYear,
   italic,
   dateParts,
   parseAuthor,
   withSuffix,
   safe,
-  isHttpUrl,
   formatLocator,
+  linkFor,
   doiUrl,
+  shortTitle,
 } from './shared.js';
+import { extractYear } from '../citation-model.js';
 
 // MLA abbreviated months
 // Index 0 = January … 11 = December
@@ -46,6 +52,9 @@ const MLA_MONTHS = [
   'Dec.',
 ];
 
+/** Types whose title MLA sets in italics (a work that stands on its own); the rest are quoted. */
+const ITALIC_TITLE_TYPES = new Set(['book', 'thesis']);
+
 /**
  * Format a date as "Day Mon. Year" (MLA style), e.g. "4 Mar. 2021".
  * Returns '' when dateString is unparseable.
@@ -57,10 +66,12 @@ function mlaDate(dateString) {
   if (!p) {
     return '';
   }
-  const mon =
-    MLA_MONTHS[p.day !== undefined ? new Date(dateString).getMonth() : -1] ||
-    MLA_MONTHS[new Date(dateString).getMonth()];
-  return `${p.day} ${mon} ${p.year}`;
+  return `${p.day} ${MLA_MONTHS[new Date(dateString).getMonth()]} ${p.year}`;
+}
+
+/** @returns {string} the publication year, or '' — MLA prints no placeholder for an undated work */
+function mlaYear(citation) {
+  return extractYear(citation.publicationDate);
 }
 
 /**
@@ -92,33 +103,35 @@ function naturalAuthor(raw) {
 }
 
 /**
- * Build MLA reference-list author block.
- *   1 author : "Family, Given."
- *   2 authors: "Family, Given, and Given Family."
- *   3+       : "Family, Given, et al."
- * @param {string[]} authors
+ * The entry's opening author block, with the space that follows it:
+ *   1 author : "Family, Given. "
+ *   2 authors: "Family, Given, and Given Family. "
+ *   3+       : "Family, Given, et al. "
+ *   repeated : "---. " (the same author as the entry above, in a works-cited list)
+ *   none     : '' — the entry starts with the title
+ * @param {Object} c - normalised citation
  * @returns {string}
  */
-function formatAuthors(authors) {
-  const list = (authors || []).filter(a => safe(a).trim());
+function authorBlock(c) {
+  const list = c.authors;
   if (list.length === 0) {
-    // The same marker this style's in-text citation uses, so a reader can match one to the other
-    // (and so the essay checker, which reads the author field, can too).
-    return 'Anon.';
+    return '';
+  }
+  if (c.listMarks && c.listMarks.repeatsAuthor) {
+    return '---. ';
   }
   const first = firstAuthor(list[0]);
   if (list.length === 1) {
-    return endEntry(first);
+    return `${endEntry(first)} `;
   }
   if (list.length === 2) {
-    return endEntry(`${first}, and ${naturalAuthor(list[1])}`);
+    return `${endEntry(`${first}, and ${naturalAuthor(list[1])}`)} `;
   }
-  return `${first}, et al.`;
+  return `${first}, et al. `;
 }
 
 /**
- * Close an entry with a period unless it already ends in one — "n.d." is a full stop of its
- * own, and MLA never prints "n.d..".
+ * Close an entry with a period unless it already ends in one — MLA never prints "..".
  * @param {string} text
  * @returns {string}
  */
@@ -137,7 +150,23 @@ function accessedClause(citation) {
 }
 
 /**
- * MLA in-text citation: (Family) / (Family and Family) / (Family et al.).
+ * The short title as MLA names a work in text: in the work's own styling, beginning with the
+ * word it is alphabetised by — Beloved, "Education Reform".
+ * @param {Object} c
+ * @returns {string}
+ */
+function titleInText(c) {
+  const short = shortTitle(c.title, { dropArticle: true });
+  if (!short) {
+    return '';
+  }
+  return ITALIC_TITLE_TYPES.has(c.type) ? short : `"${short}"`;
+}
+
+/**
+ * MLA in-text citation: (Family) / (Family and Family) / (Family et al.), with a short title when
+ * the list holds more than one work by the author — (Morrison, Beloved 27) — and the short title
+ * alone when there is no author: ("Mystery Page" 4).
  * Appends page numbers when extra.pages is present. When `options.locator` is given,
  * the quote-specific locator takes precedence over extra.pages and renders MLA-style:
  * bare number(s), no "p.", no year — e.g. (Smith 24).
@@ -146,34 +175,41 @@ function accessedClause(citation) {
  * @returns {string}
  */
 export function formatInText(citation, options = {}) {
-  const authors = citation.authors || [];
+  const authors = citation.authors;
   const fam = i => parseAuthor(authors[i]).family || safe(authors[i]);
   const locator = formatLocator(options.locator);
   const pages = locator || safe(citation.extra && citation.extra.pages);
   const suffix = pages ? ` ${pages}` : '';
 
   if (authors.length === 0) {
-    return `(Anon.${suffix})`;
+    return `(${[titleInText(citation), pages].filter(Boolean).join(' ')})`;
   }
+  let who;
   if (authors.length === 1) {
-    return `(${fam(0)}${suffix})`;
+    who = fam(0);
+  } else if (authors.length === 2) {
+    who = `${fam(0)} and ${fam(1)}`;
+  } else {
+    who = `${fam(0)} et al.`;
   }
-  if (authors.length === 2) {
-    return `(${fam(0)} and ${fam(1)}${suffix})`;
-  }
-  return `(${fam(0)} et al.${suffix})`;
+  const namesWork = citation.listMarks && citation.listMarks.namesWork;
+  return namesWork ? `(${who}, ${titleInText(citation)}${suffix})` : `(${who}${suffix})`;
+}
+
+/** " https://doi.org/…." / " https://….", the entry's closing location, or ''. */
+function linkTail(c) {
+  const link = linkFor(c);
+  return link ? ` ${link}.` : '';
 }
 
 function website(c, html) {
-  const authors = formatAuthors(c.authors);
   const title = `"${safe(c.title)}."`;
   const site = safe(c.siteName);
   const siteSegment = site ? ` ${italic(site, html)},` : '';
   const pubDate = mlaDate(c.publicationDate);
   const dateSegment = pubDate ? ` ${pubDate},` : '';
-  const url = isHttpUrl(c.url) ? ` ${safe(c.url)}.` : '';
-  const accessed = accessedClause(c);
-  return `${authors} ${title}${siteSegment}${dateSegment}${url}${accessed}`;
+  const ref = `${authorBlock(c)}${title}${siteSegment}${dateSegment}${linkTail(c)}`;
+  return `${ref.replace(/,$/, '.')}${accessedClause(c)}`;
 }
 
 /**
@@ -190,8 +226,18 @@ function book(c, html) {
   if (safe(c.publisher)) {
     parts.push(safe(c.publisher));
   }
-  parts.push(getYear(c));
-  return endEntry(`${formatAuthors(c.authors)} ${italic(c.title, html)}. ${parts.join(', ')}`);
+  if (mlaYear(c)) {
+    parts.push(mlaYear(c));
+  }
+  const title = endEntry(italic(c.title, html) || '');
+  const ref = parts.length ? `${title} ${endEntry(parts.join(', '))}` : title;
+  return `${authorBlock(c)}${ref}${doiTail(c)}`;
+}
+
+/** A DOI (and only a DOI) closing a print type: a book found by its DOI. */
+function doiTail(c) {
+  const doi = doiUrl(c.doi);
+  return doi ? ` ${doi}.` : '';
 }
 
 /**
@@ -236,13 +282,14 @@ function chapter(c, html) {
   if (safe(c.publisher)) {
     parts.push(safe(c.publisher));
   }
-  parts.push(getYear(c));
+  if (mlaYear(c)) {
+    parts.push(mlaYear(c));
+  }
   if (ex.pages) {
     parts.push(`pp. ${safe(ex.pages)}`);
   }
-  return endEntry(
-    `${formatAuthors(c.authors)} "${safe(c.title)}." ${bookTitle}, ${parts.join(', ')}`
-  );
+  const container = parts.length ? `${bookTitle}, ${parts.join(', ')}` : bookTitle;
+  return `${authorBlock(c)}"${safe(c.title)}." ${endEntry(container)}${doiTail(c)}`;
 }
 
 /**
@@ -262,76 +309,58 @@ function thesis(c, html) {
   }
   const institution = safe(ex.institution) || safe(c.publisher);
   const tail = institution ? `${institution}, ${descriptor}` : descriptor;
-  const year = endEntry(getYear(c));
-  const ref = `${formatAuthors(c.authors)} ${italic(c.title, html)}. ${year} ${tail}.`;
+  const year = mlaYear(c) ? ` ${mlaYear(c)}.` : '';
   // A thesis read online carries its location, exactly as an online journal article does.
-  const doi = doiUrl(c.doi);
-  if (doi) {
-    return `${ref} ${doi}.`;
-  }
-  return isHttpUrl(c.url) ? `${ref} ${safe(c.url)}.` : ref;
+  return `${authorBlock(c)}${endEntry(italic(c.title, html))}${year} ${tail}.${linkTail(c)}`;
 }
 
 function journal(c, html) {
-  const authors = formatAuthors(c.authors);
   const title = `"${safe(c.title)}."`;
-  const journal = italic(safe(c.siteName) || 'Journal name unknown', html);
+  const journalName = italic(safe(c.siteName) || 'Journal name unknown', html);
   const ex = c.extra || {};
   const volume = safe(ex.volume);
   const issue = safe(ex.issue);
   const pages = safe(ex.pages);
-  const year = getYear(c);
 
-  let ref = `${authors} ${title} ${journal}`;
+  let ref = `${authorBlock(c)}${title} ${journalName}`;
   if (volume) {
     ref += `, vol. ${volume}`;
   }
   if (issue) {
     ref += `, no. ${issue}`;
   }
-  ref += `, ${year}`;
+  if (mlaYear(c)) {
+    ref += `, ${mlaYear(c)}`;
+  }
   if (pages) {
     ref += `, pp. ${pages}`;
   }
-  ref = endEntry(ref);
-  const doi = doiUrl(c.doi);
-  if (doi) {
-    // MLA 9 §5.93: a DOI is given as a link the reader can follow, not as a bare identifier.
-    ref += ` ${doi}.`;
-  } else if (isHttpUrl(c.url)) {
-    ref += ` ${safe(c.url)}.`;
-  }
-  return ref;
+  // MLA 9 §5.93: a DOI is given as a link the reader can follow, not as a bare identifier.
+  return `${endEntry(ref)}${linkTail(c)}`;
 }
 
 function newspaper(c, html) {
-  const authors = formatAuthors(c.authors);
   const title = `"${safe(c.title)}."`;
   const paper = italic(safe(c.siteName) || 'Newspaper name unknown', html);
   // Date, then page, then URL — MLA's container order, each part present only if recorded, so a
   // print-only article never trails a separator with nothing behind it.
   const pages = formatLocator(c.extra && c.extra.pages, { pageLabels: true });
-  const parts = [mlaDate(c.publicationDate), pages];
-  if (isHttpUrl(c.url)) {
-    parts.push(safe(c.url));
-  }
+  const parts = [mlaDate(c.publicationDate), pages, linkFor(c)];
   const tail = parts.filter(Boolean).join(', ');
-  return endEntry(`${authors} ${title} ${paper}${tail ? `, ${tail}` : ''}`);
+  return endEntry(`${authorBlock(c)}${title} ${paper}${tail ? `, ${tail}` : ''}`);
 }
 
 function video(c, html) {
-  const authors = formatAuthors(c.authors);
   const title = `"${safe(c.title)}."`;
   const site = safe(c.siteName);
   const siteSegment = site ? ` ${italic(site, html)},` : '';
   const pubDate = mlaDate(c.publicationDate);
   const dateSegment = pubDate ? ` ${pubDate},` : '';
-  const url = isHttpUrl(c.url) ? ` ${safe(c.url)}.` : '';
-  return `${authors} ${title}${siteSegment}${dateSegment}${url}`;
+  const ref = `${authorBlock(c)}${title}${siteSegment}${dateSegment}${linkTail(c)}`;
+  return ref.replace(/,$/, '.');
 }
 
 function social(c, html) {
-  const authors = formatAuthors(c.authors);
   const text = safe(c.title);
   const snippet = text.length > 40 ? `${text.substring(0, 40)}…` : text;
   const title = `"${snippet}."`;
@@ -339,8 +368,8 @@ function social(c, html) {
   const platformSegment = platform ? ` ${italic(platform, html)},` : '';
   const pubDate = mlaDate(c.publicationDate);
   const dateSegment = pubDate ? ` ${pubDate},` : '';
-  const url = isHttpUrl(c.url) ? ` ${safe(c.url)}.` : '';
-  return `${authors} ${title}${platformSegment}${dateSegment}${url}`;
+  const ref = `${authorBlock(c)}${title}${platformSegment}${dateSegment}${linkTail(c)}`;
+  return ref.replace(/,$/, '.');
 }
 
 /**

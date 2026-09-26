@@ -32,10 +32,17 @@
  * MATCHING RULES (locked):
  *   - Case-insensitive first-author family + year. "et al." ignores the rest; a multi-author
  *     in-text cite matches on its FIRST family only.
- *   - "2023a" matches a record year 2023. Every undated marker a style prints — "n.d." and
- *     Harvard's "no date" — matches a record with no publication date, mirroring the formatter:
- *     the access date is never read as a publication year, so a record saved but never dated is
- *     the one an "(Author, no date)" citation points at.
+ *   - A year letter picks one work: "2023a" matches the record the formatter letters "a" within
+ *     its collection (the same reference list the formatter letters over); a year with no letter
+ *     matches any of that year's records, the first one not yet cited. Every undated marker a
+ *     style prints — "n.d.", Harvard's "no date", and their lettered forms "n.d.-a", "no date a",
+ *     "n.d.a" — matches a record with no publication date, mirroring the formatter: the access
+ *     date is never read as a publication year.
+ *   - A work with no author is cited by its title, and the title is recognised ONLY when it is a
+ *     title in the library (the full title, its main title or its short form): ("Climate and
+ *     health," 2021), (Mystery page, 2020), ("Mystery page" 2020), ("Mystery page" 5).
+ *   - MLA 9's author-plus-short-title form, (Morrison, Beloved 27), is recognised when both the
+ *     family and the title are in the library, and matches that work alone.
  *   - Particle tolerance: "van der Berg" matches a record whose parsed family is "Berg" and
  *     vice versa (word-suffix match), because parseAuthor derives different families from
  *     "van der Berg, Anna" vs "Anna van der Berg".
@@ -45,14 +52,14 @@
  * KNOWN LIMITATIONS (v1, documented deliberately):
  *   - Footnote styles (Chicago notes-bibliography, OSCOLA) and numeric styles
  *     (Vancouver, IEEE "[12]") are OUT of scope.
- *   - Title-only / anonymous in-text forms — ("Title of work", 2020) — are not recognised.
  *   - Capitalised non-name phrases directly before a year can be over-extracted
  *     ("The Second World War, 1939"); rare in practice and bounded by the year requirement.
  *   - Only one "cited in" chain per citation segment is handled.
  */
 
 import { normalizeCitation } from './citation-types.js';
-import { parseAuthor, getYear } from './citation-styles/shared.js';
+import { parseAuthor, getYear, shortTitle, LEADING_ARTICLE } from './citation-styles/shared.js';
+import { assignYearLetters, collectionOf } from './citation-styles/reference-set.js';
 
 /** Lowercase surname particles that may precede the capitalised family word. */
 const PARTICLES = new Set([
@@ -88,7 +95,7 @@ const PARTICLES = new Set([
  * `i` flag because the patterns these join also carry `\p{Lu}`, which case-insensitive matching
  * would stop distinguishing from a lowercase word.
  */
-const UNDATED_SRC = String.raw`[nN]\.[dD]\.?|[nN][oO]\s+[dD][aA][tT][eE]`;
+const UNDATED_SRC = String.raw`[nN]\.[dD]\.?(?:-?[a-z](?!\p{L}))?|[nN][oO]\s+[dD][aA][tT][eE](?:\s[a-z](?!\p{L}))?`;
 
 /** Plausible citation year (1400s–2000s), optional disambiguating letter, or an undated marker. */
 const YEAR_SRC = String.raw`(?:1[4-9]\d{2}|20\d{2})[a-z]?|${UNDATED_SRC}`;
@@ -197,23 +204,67 @@ function parseAuthorPart(text) {
 
 /**
  * Canonicalise a year token: every undated spelling ("n.d", "n.d.", "no date", whatever the
- * style prints) folds to "n.d."; digits are kept as written ("2019a").
+ * style prints) folds to "n.d.", keeping a year letter as "n.d.a" ("n.d.-a", "no date a");
+ * digits are kept as written ("2019a").
  * @param {string} token
  * @returns {string}
  */
 function normaliseYearToken(token) {
   const t = String(token).trim();
-  return /^(?:n\.d\.?|no\s+date)$/iu.test(t) ? 'n.d.' : t;
+  const undated = t.match(/^(?:n\.d\.?|no\s+date)(?:-?\s*([a-z]))?$/iu);
+  return undated ? `n.d.${(undated[1] || '').toLowerCase()}` : t;
 }
 
 /**
- * Parse one parenthetical segment (already split on ';' and 'cited in') into families +
- * year. Returns null for anything that does not read as a citation.
+ * A title as the checker compares it: lower case, quotation marks, trailing punctuation and an
+ * initial A/An/The removed, spaces collapsed. "“The Bluest Eye,”" → "bluest eye".
  * @param {string} text
- * @param {Set<string>|null} knownFamilies - lowercase families for the MLA bare form
- * @returns {{families: string[], year: string|null}|null}
+ * @returns {string}
  */
-function parseSegmentText(text, knownFamilies) {
+function titleKey(text) {
+  return String(text || '')
+    .replace(/["“”‘’]/gu, '')
+    .replace(/^[\s,]+|[\s,.;:]+$/gu, '')
+    .replace(LEADING_ARTICLE, '')
+    .replace(/\s+/gu, ' ')
+    .toLowerCase();
+}
+
+/**
+ * Every way a record's title can stand in a citation: in full, its main title, and the short
+ * forms the formatters print (MLA's drops an initial article).
+ * @param {string} title
+ * @returns {Set<string>}
+ */
+function titleKeysOf(title) {
+  const main = String(title || '').split(/:\s|\s[—–-]\s/u)[0];
+  return new Set(
+    [title, main, shortTitle(title), shortTitle(title, { dropArticle: true })]
+      .map(titleKey)
+      .filter(Boolean)
+  );
+}
+
+/**
+ * A citation segment that names a work by its title, when that title is one the library holds.
+ * @param {string} text - the segment's author part
+ * @param {Set<string>|null} knownTitles
+ * @returns {string} the title key, or ''
+ */
+function knownTitle(text, knownTitles) {
+  const key = titleKey(text);
+  return key && knownTitles && knownTitles.has(key) ? key : '';
+}
+
+/**
+ * Parse one parenthetical segment (already split on ';' and 'cited in') into families (or a
+ * known title) + year. Returns null for anything that does not read as a citation.
+ * @param {string} text
+ * @param {Set<string>|null} knownFamilies - lowercase families for the MLA forms
+ * @param {Set<string>|null} knownTitles - title keys of the library's records
+ * @returns {{families: string[], year: string|null, title?: string, titleText?: string}|null}
+ */
+function parseSegmentText(text, knownFamilies, knownTitles) {
   let s = String(text || '')
     .trim()
     .replace(/^[\s,]+/u, '');
@@ -228,33 +279,68 @@ function parseSegmentText(text, knownFamilies) {
 
   const ym = SEG_YEAR_RE.exec(s);
   if (!ym) {
-    // MLA bare "(Family 24)" — ambiguous with maths, so gated on a known library family.
-    if (!knownFamilies || knownFamilies.size === 0) {
-      return null;
-    }
-    const mla = s.match(/^(.+?)\s+\d{1,4}(?:\s*[–-]\s*\d{1,4})?$/u);
-    if (!mla) {
-      return null;
-    }
-    const parsed = parseAuthorPart(mla[1]);
-    if (!parsed || parsed.families.length !== 1) {
-      return null;
-    }
-    if (!knownFamilies.has(parsed.families[0].toLowerCase())) {
-      return null;
-    }
-    return { families: parsed.families, year: null };
+    return parseMlaSegment(s, knownFamilies, knownTitles);
   }
 
   const authorsText = s.slice(0, ym.index).replace(/[\s,]+$/u, '');
   if (!authorsText) {
     return null;
   }
+  const year = normaliseYearToken(ym[1]);
   const parsed = parseAuthorPart(authorsText);
+  // A work with no author is cited by its title; a known title wins over a lookalike family.
+  const title = knownTitle(authorsText, knownTitles);
+  const isKnownFamily =
+    parsed && knownFamilies && knownFamilies.has(parsed.families[0].toLowerCase());
+  if (title && !isKnownFamily) {
+    return { families: [], title, titleText: authorsText.replace(/["“”,]/gu, ''), year };
+  }
   if (!parsed) {
     return null;
   }
-  return { families: parsed.families, year: normaliseYearToken(ym[1]) };
+  return { families: parsed.families, year };
+}
+
+/**
+ * The MLA forms, which carry no year: "(Family 24)", "(Family, Short Title 24)" and
+ * "(\"Short Title\" 24)". A bare family and a page is ambiguous with maths, so every form is gated
+ * on what the library holds: a known family, a known title, or both.
+ * @param {string} s - the segment, prefixes removed
+ * @param {Set<string>|null} knownFamilies
+ * @param {Set<string>|null} knownTitles
+ * @returns {{families: string[], year: null, title?: string, titleText?: string}|null}
+ */
+function parseMlaSegment(s, knownFamilies, knownTitles) {
+  const located = s.match(/^(.+?)(?:\s+\d{1,4}(?:\s*[–-]\s*\d{1,4})?)?$/u);
+  const head = located ? located[1] : s;
+
+  const title = knownTitle(head, knownTitles);
+  if (title) {
+    return { families: [], title, titleText: head.replace(/["“”]/gu, ''), year: null };
+  }
+
+  const comma = head.indexOf(',');
+  if (comma > 0 && knownFamilies) {
+    const who = parseAuthorPart(head.slice(0, comma));
+    const named = knownTitle(head.slice(comma + 1), knownTitles);
+    if (who && named && knownFamilies.has(who.families[0].toLowerCase())) {
+      return { families: who.families, title: named, year: null };
+    }
+  }
+
+  // The bare family form needs a page: "(Smith)" alone is too easily something else.
+  if (!knownFamilies || knownFamilies.size === 0) {
+    return null;
+  }
+  const bare = s.match(/^(.+?)\s+\d{1,4}(?:\s*[–-]\s*\d{1,4})?$/u);
+  const parsed = bare ? parseAuthorPart(bare[1]) : null;
+  if (!parsed || parsed.families.length !== 1) {
+    return null;
+  }
+  if (!knownFamilies.has(parsed.families[0].toLowerCase())) {
+    return null;
+  }
+  return { families: parsed.families, year: null };
 }
 
 /**
@@ -275,23 +361,45 @@ function splitSegments(content) {
 }
 
 /**
+ * One entry for a parsed segment: the families (or the known title) it names and its year.
+ * @param {string} raw
+ * @param {Object} parsed - a parseSegmentText result
+ * @param {number} index
+ * @param {boolean} secondary
+ * @returns {Object}
+ */
+function toEntry(raw, parsed, index, secondary) {
+  const entry = { raw, families: parsed.families, year: parsed.year, index, secondary };
+  if (parsed.title) {
+    entry.title = parsed.title;
+    entry.titleText = (parsed.titleText || '').trim();
+  }
+  return entry;
+}
+
+/**
  * Extract the in-text citations from an essay.
  *
  * Recognises parenthetical APA/Harvard/Chicago author-date forms (with prefixes, locators,
- * year suffixes, n.d., semicolon multi-cites, and "cited in" secondary chains), narrative
- * forms ("Smith (2023)"), and — only when `knownFamilies` is provided — the MLA bare form
- * "(Family 24)".
+ * year letters, n.d. / "no date" and their lettered forms, semicolon multi-cites, and "cited in"
+ * secondary chains), narrative forms ("Smith (2023)"), and — only for what the library holds —
+ * a title in the author position, the MLA bare form "(Family 24)" and MLA's
+ * "(Family, Short Title 24)".
  *
  * @param {string} essayText
  * @param {Set<string>|Iterable<string>} [knownFamilies] - library family names (any case);
- *   enables the MLA bare form for those families only
+ *   enables the MLA forms for those families only
+ * @param {Set<string>|Iterable<string>} [knownTitles] - title keys of the library's records;
+ *   enables the title forms for those titles only
  * @returns {Array<{raw: string, families: string[], year: string|null, index: number,
- *   secondary: boolean}>} entries in document order; `year` is null only for MLA bare
- *   cites; `index` is the segment's start position in the essay
+ *   secondary: boolean, title?: string, titleText?: string}>} entries in document order; `year`
+ *   is null only for MLA cites; `title` is set when the citation names a work by its title;
+ *   `index` is the segment's start position in the essay
  */
-export function extractInTextCitations(essayText, knownFamilies = null) {
+export function extractInTextCitations(essayText, knownFamilies = null, knownTitles = null) {
   const text = typeof essayText === 'string' ? essayText : '';
   const kf = knownFamilies ? new Set([...knownFamilies].map(f => String(f).toLowerCase())) : null;
+  const kt = knownTitles ? new Set([...knownTitles].map(titleKey)) : null;
   const entries = [];
 
   // Parenthetical citations.
@@ -311,38 +419,20 @@ export function extractInTextCitations(essayText, knownFamilies = null) {
       if (cim) {
         const innerText = segText.slice(0, cim.index).trim();
         const outerText = segText.slice(cim.index + cim[0].length).trim();
-        const inner = parseSegmentText(innerText, kf);
-        const outer = parseSegmentText(outerText, kf);
+        const inner = parseSegmentText(innerText, kf, kt);
+        const outer = parseSegmentText(outerText, kf, kt);
         if (inner) {
-          entries.push({
-            raw: innerText,
-            families: inner.families,
-            year: inner.year,
-            index: segIndex,
-            secondary: true,
-          });
+          entries.push(toEntry(innerText, inner, segIndex, true));
         }
         if (outer) {
-          entries.push({
-            raw: outerText,
-            families: outer.families,
-            year: outer.year,
-            index: segIndex + cim.index + cim[0].length,
-            secondary: false,
-          });
+          entries.push(toEntry(outerText, outer, segIndex + cim.index + cim[0].length, false));
         }
         continue;
       }
 
-      const parsed = parseSegmentText(segText, kf);
+      const parsed = parseSegmentText(segText, kf, kt);
       if (parsed) {
-        entries.push({
-          raw: segText,
-          families: parsed.families,
-          year: parsed.year,
-          index: segIndex,
-          secondary: false,
-        });
+        entries.push(toEntry(segText, parsed, segIndex, false));
       }
     }
   }
@@ -384,20 +474,35 @@ function familiesMatch(a, b) {
 }
 
 /**
- * Year comparison: null (MLA bare) matches any year; "2023a" matches "2023";
- * "n.d." matches only a record resolved to "n.d.".
+ * Split a canonical year token into its year and letter: "2023a" → 2023 + a, "n.d.b" → n.d. + b.
+ * @param {string} token
+ * @returns {{base: string, letter: string}}
+ */
+function splitYear(token) {
+  if (token.startsWith('n.d.')) {
+    return { base: 'n.d.', letter: token.slice(4) };
+  }
+  const m = token.match(/^(\d{4})([a-z]?)$/iu);
+  return m ? { base: m[1], letter: m[2].toLowerCase() } : { base: token, letter: '' };
+}
+
+/**
+ * Year comparison: null (MLA) matches any year; "n.d." matches only a record resolved to "n.d.".
+ * A year letter must be the letter the record carries in its reference list; a citation with no
+ * letter, or a record that has none, matches on the year alone (never a false alarm).
  * @param {string|null} inYear - year from the in-text citation
- * @param {string} recYear - year resolved from the record (getYear)
+ * @param {{year: string, letter: string}} record - the record's year (getYear) and list letter
  * @returns {boolean}
  */
-function yearsMatch(inYear, recYear) {
+function yearsMatch(inYear, record) {
   if (inYear === null) {
     return true;
   }
-  if (inYear === 'n.d.') {
-    return recYear === 'n.d.';
+  const { base, letter } = splitYear(inYear);
+  if (base !== record.year) {
+    return false;
   }
-  return inYear.replace(/[a-z]$/iu, '') === recYear;
+  return !letter || !record.letter || letter === record.letter;
 }
 
 /**
@@ -456,19 +561,40 @@ export function checkReferences(essayText, citations) {
   const records = Array.isArray(citations)
     ? citations.map(normalizeCitation).filter(c => c && typeof c === 'object')
     : [];
-  const library = records.map(citation => {
+  // Year letters are the formatter's: assigned within each collection, which is the reference
+  // list a card is copied in, so "(Smith, 2020b)" points at the record the student copied as b.
+  const letters = new Array(records.length).fill('');
+  const byCollection = new Map();
+  records.forEach((citation, i) => {
+    const home = collectionOf(citation);
+    if (!byCollection.has(home)) {
+      byCollection.set(home, []);
+    }
+    byCollection.get(home).push(i);
+  });
+  for (const members of byCollection.values()) {
+    const assigned = assignYearLetters(members.map(i => records[i]));
+    members.forEach((i, n) => {
+      letters[i] = assigned[n];
+    });
+  }
+
+  const library = records.map((citation, i) => {
     const family = parseAuthor((citation.authors && citation.authors[0]) || '').family.trim();
     return {
       citation,
       family,
       key: family.toLowerCase(),
       year: getYear(citation),
+      letter: letters[i],
+      titleKeys: titleKeysOf(citation.title),
       cited: false,
       suggested: false,
     };
   });
   const knownFamilies = new Set(library.map(e => e.key).filter(Boolean));
-  const inText = extractInTextCitations(essayText, knownFamilies);
+  const knownTitles = new Set(library.flatMap(e => [...e.titleKeys]));
+  const inText = extractInTextCitations(essayText, knownFamilies, knownTitles);
 
   const citedAndListed = [];
   const citedNotListed = [];
@@ -476,8 +602,14 @@ export function checkReferences(essayText, citations) {
 
   for (const entry of inText) {
     const fam = (entry.families[0] || '').toLowerCase();
-    const familyHits = library.filter(e => e.key && familiesMatch(fam, e.key));
-    const match = familyHits.find(e => yearsMatch(entry.year, e.year));
+    // A title names one work; with a family too (MLA), both must agree.
+    const candidates = library.filter(e =>
+      entry.title
+        ? e.titleKeys.has(entry.title) && (!fam || (e.key && familiesMatch(fam, e.key)))
+        : e.key && familiesMatch(fam, e.key)
+    );
+    const matches = candidates.filter(e => yearsMatch(entry.year, e));
+    const match = matches.find(e => !e.cited) || matches[0];
     if (match) {
       match.cited = true;
       citedAndListed.push({ inText: entry, citation: match.citation });
@@ -489,18 +621,18 @@ export function checkReferences(essayText, citations) {
     }
 
     let suggestion = null;
-    if (familyHits.length > 0) {
-      const near = familyHits[0];
-      familyHits.forEach(e => {
+    if (candidates.length > 0) {
+      const near = candidates[0];
+      candidates.forEach(e => {
         e.suggested = true;
       });
       suggestion = {
         type: 'year-mismatch',
-        family: near.family,
+        family: near.family || near.citation.title,
         year: near.year,
         citation: near.citation,
       };
-    } else if (fam.length >= 4) {
+    } else if (!entry.title && fam.length >= 4) {
       const near = library.find(e => e.key.length >= 4 && isEditDistanceOne(fam, e.key));
       if (near) {
         near.suggested = true;
@@ -513,15 +645,15 @@ export function checkReferences(essayText, citations) {
       }
     }
 
-    const dedupeKey = `${fam}|${entry.year === null ? '' : entry.year.replace(/[a-z]$/iu, '')}`;
+    const who = entry.title && !fam ? entry.title : fam;
+    const dedupeKey = `${who}|${entry.year === null ? '' : splitYear(entry.year).base}`;
     if (!missingKeys.has(dedupeKey)) {
       missingKeys.add(dedupeKey);
-      citedNotListed.push({
-        raw: entry.raw,
-        families: entry.families,
-        year: entry.year,
-        suggestion,
-      });
+      const missing = { raw: entry.raw, families: entry.families, year: entry.year, suggestion };
+      if (entry.title) {
+        missing.titleText = entry.titleText;
+      }
+      citedNotListed.push(missing);
     }
   }
 
@@ -542,13 +674,14 @@ export function checkReferences(essayText, citations) {
 }
 
 /**
- * Display label for an in-text entry: "Smith (2023)" / "Smith (n.d.)" / "Heaney" (MLA).
- * @param {{families: string[], year: string|null}} entry
+ * Display label for an in-text entry: "Smith (2023)" / "Smith (n.d.)" / "Heaney" (MLA) /
+ * "“Climate and health” (2019)" for a work cited by its title.
+ * @param {{families: string[], year: string|null, titleText?: string}} entry
  * @returns {string}
  */
 function entryLabel(entry) {
-  const family = entry.families[0];
-  return entry.year ? `${family} (${entry.year})` : family;
+  const who = entry.families[0] || `“${entry.titleText || ''}”`;
+  return entry.year ? `${who} (${entry.year})` : who;
 }
 
 /**

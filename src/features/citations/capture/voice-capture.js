@@ -139,6 +139,14 @@ function paragraphAround(el) {
  * @returns {string}
  */
 function readPassage() {
+  // The student is writing, not reading. Chrome reports a caret or selection inside a textarea on
+  // the field's PARENT, and its toString() is the words selected in the field, so without this the
+  // "passage" became the form block around the field (their own essay included) or their own
+  // selected words. An iframe is an editor too: Canvas's rich text editor lives in one.
+  const active = document.activeElement;
+  if (active && (active.matches(EDITABLE_SELECTOR) || active.tagName === 'IFRAME')) {
+    return '';
+  }
   const selection = typeof window.getSelection === 'function' ? window.getSelection() : null;
   if (selection && selection.rangeCount > 0) {
     const anchor = elementOf(selection.anchorNode);

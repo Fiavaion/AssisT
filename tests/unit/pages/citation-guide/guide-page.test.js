@@ -130,3 +130,26 @@ describe('citation guide — the deep link', () => {
     expect(status.getAttribute('aria-live')).toBe('polite');
   });
 });
+
+/**
+ * The files section promised more than the library does: Remove duplicates merges copies holding
+ * different work (it does not simply keep the first), and the AssisT JSON backup carries neither
+ * collections nor the original save dates.
+ */
+describe('citation guide — the files section says what the library really does', () => {
+  const files = doc.getElementById('files').textContent.replace(/\s+/g, ' ');
+
+  it('no longer claims the backup restores exactly, or that dedupe keeps the first copy', () => {
+    expect(files).not.toMatch(/restores exactly/);
+    expect(files).not.toMatch(/keeps the first copy/);
+  });
+
+  it('says duplicates are merged and disagreeing copies left alone', () => {
+    expect(files).toMatch(/one copy with all of it/);
+    expect(files).toMatch(/left as they are/);
+  });
+
+  it('says what the backup does not carry', () => {
+    expect(files).toMatch(/does not carry your collections/);
+  });
+});

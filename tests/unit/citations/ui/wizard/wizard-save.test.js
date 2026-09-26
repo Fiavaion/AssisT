@@ -362,9 +362,10 @@ describe('a title-only source still formats in every style', () => {
     const wiz = mountWizard({ draft: { title: 'A Borrowed Book', type: 'book' } });
     wiz.goToStep('check');
 
+    // No author: the title takes the author's place (STYLE-RULES.md); never "Anon.".
     const reference = wiz.el.querySelector('.assist-cite-card__reference').textContent;
-    expect(reference).toContain('Anon.');
-    expect(reference).toMatch(/no date|n\.d\./);
+    expect(reference).toMatch(/^A Borrowed Book \(no date\)/);
+    expect(reference).not.toContain('Anon');
   });
 });
 

@@ -8,10 +8,15 @@
  *
  * Key Chicago 17 author–date rules applied here:
  *   - Reference list: full given name; first author inverted ("Family, Given"), subsequent natural.
- *   - Up to 10 authors listed in full; "and" before last; first inverted rest natural.
- *   - Year follows author block: "Author. Year. …"
- *   - In-text: (Family Year) — NO comma between name and year.
- *   - 2 authors: "(Smith and Doe 2023)"; 3+: "(Smith et al. 2023)"; none: "(Anon. n.d.)"
+ *   - Up to 10 authors listed in full; "and" before last; 11 or more: the first seven, then
+ *     "et al." (STYLE-RULES.md marks this one for the owner to confirm against CMOS 17).
+ *   - Year follows author block: "Author. Year. …"; same author, same year: 2020a, 2020b
+ *     (undated: n.d.a), assigned by the registry.
+ *   - No author: the title moves into the author position: "Title." Year. …
+ *   - In-text: (Family Year) — NO comma between name and year. Up to three authors named,
+ *     "(Smith, Doe, and Lee 2023)"; four or more "(Smith et al. 2023)"; no author, the short
+ *     title: ("Short Title" 2023).
+ *   - A DOI is https://doi.org/…, the final element, with a full stop.
  */
 
 import {
@@ -22,10 +27,23 @@ import {
   parseAuthor,
   withSuffix,
   safe,
-  isHttpUrl,
   formatLocator,
   doiUrl,
+  linkFor,
+  shortTitle,
 } from './shared.js';
+
+/** CMOS 17 lists every author up to this many; past it, the first LISTED_BEFORE_ET_AL then et al. */
+const MAX_LISTED = 10;
+const LISTED_BEFORE_ET_AL = 7;
+
+/** Types whose title Chicago sets in italics; every other title takes quotation marks. */
+const ITALIC_TITLE_TYPES = new Set(['book']);
+
+/** @returns {string} the publication year (lettered), or "n.d." / "n.d.a" */
+function year(citation) {
+  return getYear(citation, 'n.d.', '');
+}
 
 // ─── Author formatting ────────────────────────────────────────────────────────
 
@@ -54,33 +72,45 @@ function naturalName(raw) {
 }
 
 /**
- * Reference-list author block (Chicago 17 §15.10):
- *   1  → "Family, Given."
- *   2  → "Family, Given, and Given Family."
- *   3+ → "Family, Given, Given Family, and Given Family." (up to 10 total; all named)
+ * Reference-list author block (Chicago 17 §15.10), always ending in a full stop:
+ *   1     → "Family, Given."
+ *   2     → "Family, Given, and Given Family."
+ *   3–10  → "Family, Given, Given Family, and Given Family."
+ *   11+   → the first seven, then "et al.": "Family, Given, Given Family, …, et al."
+ * Only called with at least one author: an authorless entry leads with its title (see lead()).
  */
 function formatAuthors(authors) {
-  const list = authors || [];
-  if (list.length === 0) {
-    return 'Anon.';
-  }
-  if (list.length === 1) {
-    const name = firstAuthorName(list[0]);
-    return name ? `${name}.` : 'Anon.';
-  }
-
-  const first = firstAuthorName(list[0]);
-  const rest = list
+  const first = firstAuthorName(authors[0]);
+  const rest = authors
     .slice(1)
     .map(a => naturalName(a))
     .filter(Boolean);
+  if (rest.length === 0) {
+    return `${first}.`;
+  }
+  if (authors.length > MAX_LISTED) {
+    return `${[first, ...rest.slice(0, LISTED_BEFORE_ET_AL - 1)].join(', ')}, et al.`;
+  }
   const last = rest.pop();
   const middle = rest.join(', ');
-
   if (middle) {
     return `${first}, ${middle}, and ${last}.`;
   }
   return `${first}, and ${last}.`;
+}
+
+/**
+ * The opening of every entry: "Author. Year. Title." — or, with no author, the title in the
+ * author position: "Title." Year.
+ * @param {Object} c - normalised citation
+ * @param {string} title - the title element as it prints, with its closing full stop
+ * @returns {string}
+ */
+function lead(c, title) {
+  if (c.authors.length === 0) {
+    return `${title} ${year(c)}.`;
+  }
+  return `${formatAuthors(c.authors)} ${year(c)}. ${title}`;
 }
 
 // ─── Date helpers ─────────────────────────────────────────────────────────────
@@ -99,37 +129,38 @@ function accessedClause(citation) {
 
 // ─── Type-specific formatters ─────────────────────────────────────────────────
 
+/** " https://doi.org/…." / " https://….", the entry's closing location, or ''. */
+function linkTail(c) {
+  const link = linkFor(c);
+  return link ? ` ${link}.` : '';
+}
+
+/** A DOI (and only a DOI) closing a print type: a book or chapter found by its DOI. */
+function doiTail(c) {
+  const doi = doiUrl(c.doi);
+  return doi ? ` ${doi}.` : '';
+}
+
 function website(c, html) {
-  const authors = formatAuthors(c.authors);
-  const year = getYear(c);
-  const title = `"${safe(c.title)}."`;
   const site = safe(c.siteName);
   const accessed = accessedClause(c);
-  const url = safe(c.url);
-
-  let ref = `${authors} ${year}. ${title}`;
+  let ref = lead(c, `"${safe(c.title)}."`);
   if (site) {
     ref += ` ${italic(site, html)}.`;
   }
   if (accessed) {
     ref += ` ${accessed}`;
   }
-  if (isHttpUrl(url)) {
-    ref += `${url}.`;
-  }
-  return ref.trimEnd().replace(/\.$/, '') + '.';
+  return `${ref}${linkTail(c)}`;
 }
 
 function journal(c, html) {
-  const authors = formatAuthors(c.authors);
-  const year = getYear(c);
   const journalName = safe(c.siteName) || 'Journal name unknown';
   const volume = safe(c.extra && c.extra.volume);
   const issue = safe(c.extra && c.extra.issue);
   const pages = safe(c.extra && c.extra.pages);
-  const doi = doiUrl(c.doi);
 
-  let ref = `${authors} ${year}. "${safe(c.title)}." ${italic(journalName, html)}`;
+  let ref = `${lead(c, `"${safe(c.title)}."`)} ${italic(journalName, html)}`;
   if (volume) {
     ref += ` ${volume}`;
     if (issue) {
@@ -139,11 +170,7 @@ function journal(c, html) {
   if (pages) {
     ref += `: ${pages}`;
   }
-  ref += '.';
-  if (doi) {
-    ref += ` ${doi}`;
-  }
-  return ref.trimEnd().replace(/\.$/, '') + '.';
+  return `${ref}.${doiTail(c)}`;
 }
 
 /**
@@ -156,7 +183,7 @@ function book(c, html) {
   const edition = ex.edition ? ` ${safe(ex.edition)} ed.` : '';
   const place = ex.place ? `${safe(ex.place)}: ` : '';
   const publisher = safe(c.publisher) || 'Publisher unknown';
-  return `${formatAuthors(c.authors)} ${getYear(c)}. ${italic(c.title, html)}.${edition} ${place}${publisher}.`;
+  return `${lead(c, `${italic(c.title, html)}.`)}${edition} ${place}${publisher}.${doiTail(c)}`;
 }
 
 /**
@@ -201,12 +228,12 @@ function chapter(c, html) {
     parts.push(safe(ex.pages));
   }
 
-  let ref = `${formatAuthors(c.authors)} ${getYear(c)}. "${safe(c.title)}." In ${bookTitle}`;
+  let ref = `${lead(c, `"${safe(c.title)}."`)} In ${bookTitle}`;
   if (parts.length) {
     ref += `, ${parts.join(', ')}`;
   }
   const place = ex.place ? `${safe(ex.place)}: ` : '';
-  return `${ref}. ${place}${safe(c.publisher) || 'Publisher unknown'}.`;
+  return `${ref}. ${place}${safe(c.publisher) || 'Publisher unknown'}.${doiTail(c)}`;
 }
 
 /**
@@ -227,24 +254,16 @@ function thesis(c) {
   const institution = safe(ex.institution) || safe(c.publisher);
   const tail = institution ? `${descriptor}, ${institution}` : descriptor;
   // A thesis title takes quotation marks, not italics (CMOS 17 §14.215), so this renderer
-  // needs no `html` flag.
-  const ref = `${formatAuthors(c.authors)} ${getYear(c)}. "${safe(c.title)}." ${tail}.`;
-  // A thesis read online closes on its location, as every other online source here does.
-  const doi = doiUrl(c.doi);
-  if (doi) {
-    return `${ref} ${doi}.`;
-  }
-  return isHttpUrl(c.url) ? `${ref} ${safe(c.url)}.` : ref;
+  // needs no `html` flag. A thesis read online closes on its location, as every other online
+  // source here does.
+  return `${lead(c, `"${safe(c.title)}."`)} ${tail}.${linkTail(c)}`;
 }
 
 function newspaper(c, html) {
-  const authors = formatAuthors(c.authors);
-  const year = getYear(c);
   const paper = safe(c.siteName) || 'Newspaper name unknown';
   const date = fullDate(c.publicationDate);
-  const url = safe(c.url);
 
-  let ref = `${authors} ${year}. "${safe(c.title)}." ${italic(paper, html)}`;
+  let ref = `${lead(c, `"${safe(c.title)}."`)} ${italic(paper, html)}`;
   if (date) {
     ref += `, ${date}`;
   }
@@ -253,42 +272,23 @@ function newspaper(c, html) {
   if (pages) {
     ref += `, ${pages}`;
   }
-  ref += '.';
-  if (isHttpUrl(url)) {
-    ref += ` ${url}.`;
-  }
-  return ref;
+  return `${ref}.${linkTail(c)}`;
 }
 
 function video(c, html) {
-  const authors = formatAuthors(c.authors);
-  const year = getYear(c);
   const site = safe(c.siteName);
-  const url = safe(c.url);
-
-  let ref = `${authors} ${year}. "${safe(c.title)}."`;
+  let ref = lead(c, `"${safe(c.title)}."`);
   if (site) {
     ref += ` ${italic(site, html)}.`;
   }
-  if (isHttpUrl(url)) {
-    ref += ` ${url}.`;
-  }
-  return ref;
+  return `${ref}${linkTail(c)}`;
 }
 
 function social(c, html) {
-  const authors = formatAuthors(c.authors);
-  const year = getYear(c);
   const text = safe(c.title);
   const snippet = text.length > 40 ? `${text.substring(0, 40)}…` : text;
   const platform = safe(c.siteName) || 'Social Media';
-  const url = safe(c.url);
-
-  let ref = `${authors} ${year}. "${snippet}." ${italic(platform, html)}.`;
-  if (isHttpUrl(url)) {
-    ref += ` ${url}.`;
-  }
-  return ref;
+  return `${lead(c, `"${snippet}."`)} ${italic(platform, html)}.${linkTail(c)}`;
 }
 
 // ─── Public API ───────────────────────────────────────────────────────────────
@@ -318,25 +318,30 @@ function tidy(s) {
  * @returns {string}
  */
 export function formatInText(citation, options = {}) {
-  const year = getYear(citation);
-  const authors = citation.authors || [];
+  const dated = year(citation);
+  const authors = citation.authors;
   const fam = i => parseAuthor(authors[i]).family || safe(authors[i]);
   const locator = formatLocator(options.locator);
   const suffix = locator ? `, ${locator}` : '';
 
   if (authors.length === 0) {
-    return `(Anon. ${year}${suffix})`;
+    const short = shortTitle(citation.title);
+    if (!short) {
+      return `(${dated}${suffix})`;
+    }
+    const title = ITALIC_TITLE_TYPES.has(citation.type) ? short : `"${short}"`;
+    return `(${title} ${dated}${suffix})`;
   }
   if (authors.length === 1) {
-    return `(${fam(0)} ${year}${suffix})`;
+    return `(${fam(0)} ${dated}${suffix})`;
   }
   if (authors.length === 2) {
-    return `(${fam(0)} and ${fam(1)} ${year}${suffix})`;
+    return `(${fam(0)} and ${fam(1)} ${dated}${suffix})`;
   }
   if (authors.length === 3) {
-    return `(${fam(0)}, ${fam(1)}, and ${fam(2)} ${year}${suffix})`;
+    return `(${fam(0)}, ${fam(1)}, and ${fam(2)} ${dated}${suffix})`;
   }
-  return `(${fam(0)} et al. ${year}${suffix})`;
+  return `(${fam(0)} et al. ${dated}${suffix})`;
 }
 
 /**

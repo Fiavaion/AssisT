@@ -234,15 +234,16 @@ describe('author values that are not one person’s name', () => {
   });
 
   test('a scheme-less profile URL is not an author', () => {
-    expect(authorsFor('www.theguardian.com/profile/jonathan-jones')).toEqual(['Anon.']);
+    // No author found is stored as no author; "Anon." is never a name (STYLE-RULES.md).
+    expect(authorsFor('www.theguardian.com/profile/jonathan-jones')).toEqual([]);
   });
 
   test('a bare hostname is not an author', () => {
-    expect(authorsFor('theguardian.com')).toEqual(['Anon.']);
+    expect(authorsFor('theguardian.com')).toEqual([]);
   });
 
   test('a path is not an author', () => {
-    expect(authorsFor('/profile/jonathan-jones')).toEqual(['Anon.']);
+    expect(authorsFor('/profile/jonathan-jones')).toEqual([]);
   });
 
   test('an organisation whose name contains a comma list of whole names still splits', () => {

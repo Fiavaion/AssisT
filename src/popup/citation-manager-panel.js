@@ -23,7 +23,14 @@ import {
   attachAccessibleDelegatedHandler,
 } from '../utils/event-handlers.js';
 import { normalizeCitation } from '../features/citations/citation-types.js';
-import { formatReference } from '../features/citations/citation-styles/index.js';
+import { formatReference, referenceSetFor } from '../features/citations/citation-styles/index.js';
+
+/** The local, decorative icon a card shows when its citation holds none of its own. */
+const GENERIC_ICON =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">📄</text></svg>'
+  );
 
 let panelSequence = 0;
 
@@ -1019,14 +1026,11 @@ export class CitationManagerPanel {
       visible.map((citation, index) => this.renderCitationCard(citation, index, tabbable)).join('')
     );
 
-    // Handle favicon load errors (CSP-compliant - no inline handlers)
+    // A stored icon that will not decode falls back to the generic one (CSP-compliant - no inline
+    // handlers).
     list.querySelectorAll('.citation-favicon').forEach(img => {
       img.addEventListener('error', () => {
-        img.src =
-          'data:image/svg+xml,' +
-          encodeURIComponent(
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">📄</text></svg>'
-          );
+        img.src = GENERIC_ICON;
       });
     });
 
@@ -1103,7 +1107,7 @@ export class CitationManagerPanel {
    * @returns {string} Card markup
    */
   renderCitationCard(citation, index, tabbableIndex) {
-    const faviconUrl = citation.favicon || this.getFaviconFromUrl(citation.url);
+    const faviconUrl = this.iconFor(citation);
     const authors =
       citation.authors?.length > 0 ? citation.authors.slice(0, 2).join(', ') : 'Unknown author';
     const date = citation.createdAt ? this.formatDate(citation.createdAt) : '';
@@ -1333,26 +1337,23 @@ export class CitationManagerPanel {
     } catch {
       style = undefined; // default style applies
     }
-    return formatReference(normalizeCitation(citation), style);
+    // Within its reference list — its collection, or every unfiled citation — so the year letter
+    // is the one the library copies and the reference list carries.
+    return formatReference(normalizeCitation(citation), style, {
+      set: referenceSetFor(citation, this.citations),
+    });
   }
 
   /**
-   * Get favicon URL from page URL.
-   * Only http/https origins are permitted — javascript: and data: URLs are rejected.
+   * The card's icon. Never fetched from anywhere: asking a favicon service for a source's icon
+   * would tell that service the domain of every source the student has saved. An icon the
+   * citation already holds as a data: image is used; anything else gets the local generic icon.
+   * @param {Object} citation
+   * @returns {string} a data: URL
    */
-  getFaviconFromUrl(url) {
-    if (!url) {
-      return '';
-    }
-    try {
-      const urlObj = new URL(url);
-      if (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:') {
-        return '';
-      }
-      return `https://www.google.com/s2/favicons?domain=${urlObj.hostname}&sz=32`;
-    } catch {
-      return '';
-    }
+  iconFor(citation) {
+    const stored = typeof citation.favicon === 'string' ? citation.favicon.trim() : '';
+    return /^data:image\//i.test(stored) ? stored : GENERIC_ICON;
   }
 
   /**

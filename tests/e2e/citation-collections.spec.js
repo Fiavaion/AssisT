@@ -191,8 +191,10 @@ test.describe('citation collections', () => {
     await expect(dialog).toBeHidden();
     await expect(railRow(page, 'Seminar (0)')).toBeVisible();
 
-    const focused = await page.evaluate(() => document.activeElement && document.activeElement.tagName);
-    expect(focused).not.toBe('BODY');
+    // Not merely "not the body": back on the button that opened the dialog.
+    await expect(
+      rail(page).getByRole('button', { name: 'New collection', exact: true })
+    ).toBeFocused();
     await page.close();
   });
 

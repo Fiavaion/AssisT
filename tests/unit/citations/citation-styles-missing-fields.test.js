@@ -130,7 +130,8 @@ describe('thin records never print placeholder rubbish', () => {
     const undated = { type: 'book', title: 'A book', authors: ['Smith, Jo'], publisher: 'Press' };
     expect(formatReference(undated, 'harvard')).toContain('no date');
     expect(formatReference(undated, 'apa7')).toContain('n.d.');
-    expect(formatReference(undated, 'mla9')).toContain('n.d.');
+    // MLA 9 has no placeholder: the date is simply left out (STYLE-RULES.md, "No date").
+    expect(formatReference(undated, 'mla9')).toBe('Smith, Jo. A book. Press.');
     expect(formatReference(undated, 'chicago17')).toContain('n.d.');
   });
 

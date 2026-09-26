@@ -136,6 +136,65 @@ describe('voice-capture default reading context (no getContext supplied)', () =>
     expect(draft.passageMissing).toBe(true);
   });
 
+  /**
+   * Chrome reports a caret or selection inside a textarea on the field's PARENT, and
+   * getSelection().toString() returns the words selected inside the field. So the checks above,
+   * with the textarea straight under <body>, could not fail: here the field sits in a form block
+   * beside page text, as it does on Canvas, and the selection is shaped the way Chrome reports it.
+   */
+  describe('the student is writing in a field inside a form block (Chrome\'s selection shape)', () => {
+    const FORM =
+      '<div id="block"><label>Your answer</label><textarea id="essay">My essay so far</textarea>' +
+      '<span>Word count: 4</span></div>';
+
+    /** A selection as Chrome reports it for a field: anchored on the field's parent. */
+    const chromeSelection = ({ collapsed, text }) => {
+      const block = document.getElementById('block');
+      const index = [...block.childNodes].indexOf(document.getElementById('essay'));
+      const range = document.createRange();
+      range.setStart(block, index);
+      range.setEnd(block, index);
+      jest.spyOn(window, 'getSelection').mockReturnValue({
+        rangeCount: 1,
+        anchorNode: block,
+        isCollapsed: collapsed,
+        getRangeAt: () => range,
+        toString: () => text,
+        removeAllRanges: () => {},
+      });
+    };
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('a caret in the field captures nothing, not the block around it', async () => {
+      document.body.innerHTML = FORM;
+      document.getElementById('essay').focus();
+      chromeSelection({ collapsed: true, text: '' });
+
+      const draft = await createVoiceCapture().handleResult('cite this');
+      expect(draft).toMatchObject({ paragraph: '', quotedText: '', passageMissing: true });
+    });
+
+    it('words selected in the field are the student\'s own, never the quote', async () => {
+      document.body.innerHTML = FORM;
+      document.getElementById('essay').focus();
+      chromeSelection({ collapsed: false, text: 'essay so' });
+
+      const draft = await createVoiceCapture().handleResult('cite this');
+      expect(draft).toMatchObject({ paragraph: '', quotedText: '', passageMissing: true });
+    });
+
+    it('an editor in an iframe (Canvas\'s rich text editor) captures nothing', async () => {
+      document.body.innerHTML = '<p id="page">Page text beside the editor.</p><iframe id="rce"></iframe>';
+      const frame = document.getElementById('rce');
+      jest.spyOn(document, 'activeElement', 'get').mockReturnValue(frame);
+      placeCaret(document.getElementById('page').firstChild, 3);
+
+      const draft = await createVoiceCapture().handleResult('cite this');
+      expect(draft).toMatchObject({ paragraph: '', passageMissing: true });
+    });
+  });
+
   it('does not capture a contenteditable editor holding the caret', async () => {
     document.body.innerHTML =
       '<div contenteditable="true" id="rce"><p id="mine">My own draft sentence.</p></div>';

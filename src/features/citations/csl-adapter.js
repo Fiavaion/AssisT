@@ -18,6 +18,7 @@
 import { parseAuthor } from './citation-styles/shared.js';
 import { normalizeType, normalizeCitation } from './citation-types.js';
 import { extractYear } from './citation-model.js';
+import { notesWithQuote, splitQuoteNote } from './citation-quote-note.js';
 
 /** Overflow key carrying non-CSL fields needed for an exact flat round-trip. */
 const OVERFLOW_KEY = 'assist:extras';
@@ -182,8 +183,10 @@ export function toCSL(flat) {
   if (extra.pages) {
     csl.page = String(extra.pages);
   }
-  if (c.notes) {
-    csl.note = c.notes;
+  // The student's note, then the captured quote and its page, which CSL has no field for.
+  const note = notesWithQuote(c);
+  if (note) {
+    csl.note = note;
   }
 
   // Overflow: our own exact copy of the leftover flat fields. volume/issue/pages are dropped
@@ -261,6 +264,10 @@ export function fromCSL(csl) {
     }
   }
 
+  // The quote line our own export wrote into the note comes back as the quote, once.
+  const { notes, quote, locator } = splitQuoteNote(csl.note);
+  const captured = { notes, ...(quote ? { quote, locator } : {}) };
+
   const flat = {
     type,
     url: csl.URL || '',
@@ -274,7 +281,7 @@ export function fromCSL(csl) {
     isbn: csl.ISBN || '',
     issn: csl.ISSN || '',
     extra,
-    notes: csl.note || '',
+    ...captured,
     tags: ov.tags || [],
     projectId: ov.projectId ?? null,
   };

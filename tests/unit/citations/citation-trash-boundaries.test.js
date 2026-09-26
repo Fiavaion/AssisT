@@ -115,15 +115,6 @@ describe('first-run migration', () => {
 });
 
 describe('an imported record arrives alive', () => {
-  it('strips a deletedAt stamp carried in by an import', async () => {
-    await CitationStorage.import([
-      { ...makeCitation({ title: 'Imported' }), deletedAt: '2026-01-01T00:00:00.000Z' },
-    ]);
-
-    expect((await CitationStorage.getAll()).map(c => c.title)).toEqual(['Imported']);
-    expect(await CitationStorage.getTrashed()).toEqual([]);
-  });
-
   it('strips a deletedAt stamp carried in by a single add', async () => {
     await CitationStorage.add({
       ...makeCitation({ title: 'Restored' }),

@@ -125,6 +125,45 @@ describe('two quick presses of Cite this source', () => {
   });
 });
 
+/**
+ * Review mode opens the wizard before anything is stored. Its duplicate check used to run, and
+ * return, before the wizard opened, so a second press passed the same empty check and a second
+ * wizard stored a second record for the page.
+ */
+describe('two quick presses in review mode', () => {
+  test('store the page once, and the second is told it is already saved', async () => {
+    showCitationWizard.mockImplementation(async (draft, { onSave }) => {
+      await onSave({});
+      return draft;
+    });
+
+    await Promise.all([
+      saveCitationFromCurrentPage('', { mode: 'review' }),
+      saveCitationFromCurrentPage('', { mode: 'review' }),
+    ]);
+
+    expect(CitationStorageRPC.add).toHaveBeenCalledTimes(1);
+    expect(stored).toHaveLength(1);
+    expect(showInfoTray.mock.calls.map(([opts]) => opts.message)).toContain(
+      'Already saved for this page'
+    );
+  });
+
+  test('a cancelled review leaves the next press free to save', async () => {
+    showCitationWizard.mockResolvedValueOnce(null).mockImplementationOnce(async (draft, { onSave }) => {
+      await onSave({});
+      return draft;
+    });
+
+    await Promise.all([
+      saveCitationFromCurrentPage('', { mode: 'review' }),
+      saveCitationFromCurrentPage('', { mode: 'review' }),
+    ]);
+
+    expect(stored).toHaveLength(1);
+  });
+});
+
 describe('a voice capture with no passage', () => {
   function draftHandler() {
     getVoiceTrigger();

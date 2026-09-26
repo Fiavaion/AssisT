@@ -18,6 +18,7 @@ import {
   formatReference,
   formatInText,
   formatBibliography,
+  referenceSetFor,
 } from '../../features/citations/citation-styles/index.js';
 import {
   referenceBlockHtml,
@@ -170,6 +171,44 @@ function applyBranding(branding) {
 }
 
 /**
+ * What every wizard the page opens needs besides the draft: the collections to file into, the
+ * student's style for the CHECK preview, and the whole library, so the preview carries the year
+ * letter the source will be copied with.
+ * @param {object} store
+ * @returns {{projects: Array, style: string, referencePool: Array}}
+ */
+function wizardContext(store) {
+  const { projects, style, citations } = store.getState();
+  return { projects, style, referencePool: citations };
+}
+
+/**
+ * A collection name no other collection holds, ignoring case as the collection dialog does:
+ * the name itself when free, else "Name (restored)", "Name (restored 2)", ….
+ * @param {string} name
+ * @param {Array<{name: string}>} projects
+ * @returns {string}
+ */
+function freeCollectionName(name, projects) {
+  const taken = new Set(projects.map(p => String(p.name).trim().toLowerCase()));
+  let candidate = name;
+  for (let n = 1; taken.has(candidate.trim().toLowerCase()); n++) {
+    candidate = n === 1 ? `${name} (restored)` : `${name} (restored ${n})`;
+  }
+  return candidate;
+}
+
+/**
+ * The reference list a single card is copied within: its collection, or every unfiled citation.
+ * @param {object} store
+ * @param {object} citation
+ * @returns {Array}
+ */
+function cardSet(store, citation) {
+  return referenceSetFor(citation, store.getState().citations);
+}
+
+/**
  * Copy a bibliography of exactly these citations — alphabetised, with italics and a hanging indent
  * for rich editors and plain text for bare textareas. The header copies everything on screen and
  * the selection bar copies the ticked records; both come through here, so a bibliography of a
@@ -268,9 +307,14 @@ async function removeDuplicates(store) {
     return;
   }
 
+  // The question may have been on screen for a while, and the library can have changed under it
+  // (a note added in another tab): the writes come from the library as it stands now, never from
+  // the snapshot the question was worked out from.
+  await store.refresh();
+  const current = dedupeCitations(store.getState().citations);
   let done = 0;
   const unsaved = [];
-  for (const { citation, absorbed } of merges) {
+  for (const { citation, absorbed } of current.merges) {
     const { quote, locator, projectId, notes, tags } = citation;
     try {
       await store.update(citation.id, { quote, locator, projectId, notes, tags });
@@ -284,7 +328,7 @@ async function removeDuplicates(store) {
       done += 1;
     }
   }
-  for (const copy of removed) {
+  for (const copy of current.removed) {
     await store.remove(copy.id);
     done += 1;
   }
@@ -298,8 +342,11 @@ async function removeDuplicates(store) {
     );
   }
   const result = `Removed ${plural(done, 'duplicate', 'duplicates')}.`;
-  if (conflicts.length) {
-    showInfoTray({ message: `${result} ${describeConflicts(conflicts)}`, duration: 12000 });
+  if (current.conflicts.length) {
+    showInfoTray({
+      message: `${result} ${describeConflicts(current.conflicts)}`,
+      duration: 12000,
+    });
   } else if (done > 0) {
     showSuccessToast(result, 3000);
   }
@@ -455,6 +502,12 @@ function buildHeader(store, branding) {
       showErrorToast(NOT_A_DOI, 4000);
       return;
     }
+    // Add is disabled while the lookup runs, and Chrome drops a disabled button's focus to <body>;
+    // the keyboard place moves to the DOI box first, so whatever the lookup says lands where the
+    // student is.
+    if (document.activeElement === doiBtn) {
+      doiInput.focus();
+    }
     doiBtn.disabled = true;
     doiBtn.textContent = 'Looking up…';
     try {
@@ -489,7 +542,7 @@ function buildHeader(store, branding) {
       const created = await showCitationWizard(
         { ...metadata, doi },
         {
-          projects: store.getState().projects,
+          ...wizardContext(store),
           onSave: citation => store.add(citation),
         }
       );
@@ -586,7 +639,7 @@ async function main() {
       const created = await showCitationWizard(
         {},
         {
-          projects: store.getState().projects,
+          ...wizardContext(store),
           onSave: async citation => {
             newId = await store.add(citation);
           },
@@ -602,7 +655,7 @@ async function main() {
       await showCitationWizard(
         { ...citation, _isEdit: true },
         {
-          projects: store.getState().projects,
+          ...wizardContext(store),
           onSave: edited => store.update(citation.id, edited),
         }
       );
@@ -624,10 +677,12 @@ async function main() {
     onInsertCitation: async citation => {
       // Copy the reference dual-flavour: rich (italics + hanging indent) for Docs/Word, plain for
       // bare textareas — the clipboard IS the word-processor integration.
+      // Within the card's collection, so the year letter is the one its reference list carries.
       const style = store.getState().style;
+      const set = cardSet(store, citation);
       const { ok, rich } = await copyRich({
-        html: referenceBlockHtml(formatReference(citation, style, { html: true })),
-        text: formatReference(citation, style),
+        html: referenceBlockHtml(formatReference(citation, style, { html: true, set })),
+        text: formatReference(citation, style, { set }),
       });
       if (ok) {
         showSuccessToast(
@@ -645,7 +700,7 @@ async function main() {
       // a quote on record: (Smith, 2023, p. 24).
       const style = store.getState().style;
       const locator = String(citation.quote || '').trim() ? citation.locator : '';
-      const text = formatInText(citation, style, { locator });
+      const text = formatInText(citation, style, { locator, set: cardSet(store, citation) });
       const { ok } = await copyRich({ html: inlineHtml(escapeText(text)), text });
       if (ok) {
         showSuccessToast(`${text} copied — paste it after your sentence`, 2500);
@@ -658,7 +713,11 @@ async function main() {
       // so quoted words can never land in an essay unmarked.
       const style = store.getState().style;
       const quote = String(citation.quote || '').trim();
-      const text = `“${quote}” ${formatInText(citation, style, { locator: citation.locator })}`;
+      const inText = formatInText(citation, style, {
+        locator: citation.locator,
+        set: cardSet(store, citation),
+      });
+      const text = `“${quote}” ${inText}`;
       const { ok } = await copyRich({ html: inlineHtml(escapeText(text)), text });
       if (ok) {
         showSuccessToast('Quote + citation copied — quote marks included', 2500);
@@ -735,11 +794,19 @@ async function main() {
         actionLabel: 'Undo',
         duration: 8000,
         onAction: async () => {
-          const restoredId = await store.createProject(project.name, project.description || '');
+          // The same name check every other route to a collection makes: one made with this name
+          // since (here or in another tab) keeps it, and this one comes back as "(restored)".
+          await store.refresh();
+          const name = freeCollectionName(project.name, store.getState().projects);
+          const restoredId = await store.createProject(name, project.description || '');
           await store.refileCitations(citationIds, restoredId);
           showInfoTray({
-            message: `“${project.name}” is back, with everything that was in it.`,
-            duration: 3000,
+            message:
+              name === project.name
+                ? `“${name}” is back, with everything that was in it.`
+                : `“${project.name}” is back as “${name}”, because another collection now has ` +
+                  'that name. Everything that was in it is there.',
+            duration: name === project.name ? 3000 : 8000,
           });
         },
       });

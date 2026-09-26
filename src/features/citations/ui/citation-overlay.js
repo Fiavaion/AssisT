@@ -21,10 +21,11 @@ import { Z } from '../../../utils/z-index.js';
  * @param {string} [options.label='Citations'] - accessible dialog label
  * @param {Function} [options.onClose] - called once when the overlay closes (any cause)
  * @param {HTMLElement} [options.initialFocus] - element to focus on open
+ * @param {string} [options.describedBy] - id of the element that describes the dialog
  * @returns {{ el: HTMLElement, close: () => void }}
  */
 export function openOverlay(options = {}) {
-  const { content, label = 'Citations', onClose, initialFocus } = options;
+  const { content, label = 'Citations', onClose, initialFocus, describedBy } = options;
 
   injectCitationStyles();
 
@@ -37,6 +38,9 @@ export function openOverlay(options = {}) {
   dialog.setAttribute('role', 'dialog');
   dialog.setAttribute('aria-modal', 'true');
   dialog.setAttribute('aria-label', label);
+  if (describedBy) {
+    dialog.setAttribute('aria-describedby', describedBy);
+  }
 
   if (content) {
     dialog.appendChild(content);

@@ -81,13 +81,14 @@ function applyHead(iconEl, wordEl, level) {
  * Create a reassurance panel component.
  *
  * @param {Object} [options]
+ * @param {string} [options.style] - the student's citation style, for the capitals hint
  * @param {Function} [options.onFix] - called with a wizard step ID string
  *   ('what' | 'who' | 'when' | 'where') when the user activates a "Fix the …" button.
  *   When omitted, no fix buttons are rendered.
  * @returns {{ el: HTMLDivElement, update: Function, destroy: Function }}
  */
 export function createReassurancePanel(options = {}) {
-  const { onFix } = options;
+  const { onFix, style } = options;
 
   // Tracks the current set of fix buttons and their cleanup functions.
   /** @type {Array<{btn: HTMLButtonElement, cleanup: Function}>} */
@@ -181,7 +182,7 @@ export function createReassurancePanel(options = {}) {
    * @param {Object} citation - raw or normalised citation
    */
   function update(citation) {
-    renderAssessment(assessCitation(citation));
+    renderAssessment(assessCitation(citation, { style }));
   }
 
   /**

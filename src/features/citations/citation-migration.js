@@ -52,7 +52,7 @@ export function buildRecoveredStub(row) {
   return {
     type: row?.assistType || 'website',
     title,
-    authors: firstAuthor ? [firstAuthor] : ['Anon.'],
+    authors: firstAuthor ? [firstAuthor] : [],
     // Placeholder, non-resolvable URL — the real source can't be recovered from the projection.
     url: `${RECOVERED_URL_BASE}/${encodeURIComponent(String(row?.id ?? titleKey(title)))}`,
     // The projection says 'n.d.' for an undated source; that is not a date to store.

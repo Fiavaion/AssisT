@@ -269,7 +269,8 @@ describe('undated source — the access date is never used as the publication ye
     };
     expect(formatReference(undatedBook, 'harvard')).toBe('Roe, J. (no date) A book. Pub House.');
     expect(formatReference(undatedBook, 'apa7')).toBe('Roe, J. (n.d.). A book. Pub House.');
-    expect(formatReference(undatedBook, 'mla9')).toBe('Roe, Jane. A book. Pub House, n.d.');
+    // MLA 9 prints no placeholder for an undated work (STYLE-RULES.md, "No date").
+    expect(formatReference(undatedBook, 'mla9')).toBe('Roe, Jane. A book. Pub House.');
     expect(formatReference(undatedBook, 'chicago17')).toBe('Roe, Jane. n.d. A book. Pub House.');
   });
 });
@@ -343,9 +344,9 @@ describe('thesis in a repository — the link is part of the reference', () => {
     );
   });
 
-  test('Harvard falls back to the doi when there is no URL', () => {
+  test('Harvard gives the DOI as "Available at:" with no accessed date', () => {
     expect(formatReference({ ...thesisFixture, doi: '10.1/thesis' }, 'harvard')).toBe(
-      'Nolan, A. (2022) Tactile interfaces for dyslexic readers. PhD thesis. National College of Art and Design. doi: 10.1/thesis.'
+      'Nolan, A. (2022) Tactile interfaces for dyslexic readers. PhD thesis. National College of Art and Design. Available at: https://doi.org/10.1/thesis.'
     );
   });
 

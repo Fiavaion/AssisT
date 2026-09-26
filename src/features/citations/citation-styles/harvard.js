@@ -2,9 +2,18 @@
  * Harvard — Cite Them Right (13th edition) formatter.
  *
  * Receives an already-normalised citation (authors:string[], canonical type, extra.* journal
- * fields, siteName = container). Each exported function takes `(citation, { html })`; when
- * `html` is true, italicised parts are wrapped in <em> (for the in-popup preview), otherwise
- * plain text (for clipboard / .txt export).
+ * fields, siteName = container) carrying the registry's `listMarks`. Each exported function takes
+ * `(citation, { html })`; when `html` is true, italicised parts are marked for <em> (for the
+ * previews), otherwise plain text (for clipboard / .txt export).
+ *
+ * Rules (STYLE-RULES.md, verified 2026-09-26):
+ *   - All authors are listed; "et al." only when there are more than ten.
+ *   - Same author, same year: 2020a, 2020b (undated: "no date a") — the registry assigns them.
+ *   - No author: the italic title moves into the author position. Cite Them Right does not use
+ *     "Anonymous", so an author recorded as Anonymous is treated as no author.
+ *   - Undated: "no date", never "n.d.".
+ *   - A DOI is given as "Available at: https://doi.org/…" with no accessed date; a URL without a
+ *     DOI keeps its "(Accessed: …)".
  */
 
 import {
@@ -17,15 +26,28 @@ import {
   safe,
   isHttpUrl,
   formatLocator,
-  bareDoi,
+  doiUrl,
+  shortTitle,
 } from './shared.js';
 
 /** Cite Them Right spells an undated source out in full: "(no date)", never "n.d.". */
 const UNDATED = 'no date';
 
-/** @param {Object} citation @returns {string} publication year, or "no date" */
+/** Cite Them Right lists every author up to this many; past it, the first author and et al. */
+const MAX_LISTED = 10;
+
+/** @param {Object} citation @returns {string} publication year (lettered), or "no date" */
 function pubYear(citation) {
-  return getYear(citation, UNDATED);
+  return getYear(citation, UNDATED, ' ');
+}
+
+/**
+ * The authors Cite Them Right prints: a work signed "Anonymous" is cited by its title instead.
+ * @param {Object} citation
+ * @returns {string[]}
+ */
+function authorsOf(citation) {
+  return citation.authors.filter(a => !/^anonymous$/i.test(safe(a).trim()));
 }
 
 /**
@@ -40,14 +62,14 @@ function authorName(raw) {
   return withSuffix(given ? `${family}, ${initials(given)}` : family, suffix);
 }
 
-/** Reference-list author list: "A, B. and C, D." / "A, B., C, D. and E, F." */
+/** Reference-list author list: "A, B. and C, D." / "A, B., C, D. and E, F." / "A, B. et al." */
 function formatAuthors(authors) {
   const list = (authors || []).map(authorName).filter(Boolean);
-  if (list.length === 0) {
-    return 'Anon.';
-  }
   if (list.length === 1) {
     return list[0];
+  }
+  if (list.length > MAX_LISTED) {
+    return `${list[0]} et al.`;
   }
   if (list.length === 2) {
     return `${list[0]} and ${list[1]}`;
@@ -67,25 +89,56 @@ function dayMonth(dateString) {
   return p ? `${p.day} ${p.monthLong}` : '';
 }
 
-/** " (Accessed: 24 November 2025)." or "" when no access date. */
+/** " (Accessed: 24 November 2025)" or "" when no access date. */
 function accessedClause(citation) {
   const accessed = longDate(citation.accessDate);
   return accessed ? ` (Accessed: ${accessed})` : '';
 }
 
 /**
- * " Available at: https://… (Accessed: …)." — the clause Cite Them Right closes an online source
- * with, and NOTHING when there is no link to give. A source saved without a URL used to print
- * "Available at:  (Accessed: 3 May 2026)." — an empty promise that the marker could follow a link
- * the student never had. Same isHttpUrl test the other three styles already apply.
+ * The clause Cite Them Right closes an online source with. A DOI: " Available at:
+ * https://doi.org/…." with no accessed date, since a DOI does not move. A URL without one:
+ * " Available at: https://… (Accessed: …)." And NOTHING when there is no link to give — a source
+ * saved without a URL used to print "Available at:  (Accessed: 3 May 2026).", an empty promise
+ * that the marker could follow a link the student never had.
  * @param {Object} citation
  * @returns {string}
  */
-function availableClause(citation) {
+function onlineClause(citation) {
+  const doi = doiUrl(citation.doi);
+  if (doi) {
+    return ` Available at: ${doi}.`;
+  }
   if (!isHttpUrl(citation.url)) {
     return '';
   }
   return ` Available at: ${safe(citation.url)}${accessedClause(citation)}.`;
+}
+
+/** The DOI clause alone, for print types (a book or chapter found by its DOI). */
+function doiClause(citation) {
+  const doi = doiUrl(citation.doi);
+  return doi ? ` Available at: ${doi}.` : '';
+}
+
+/**
+ * Assemble a reference. With authors: "Author (Year) <title element><rest>". With none, the
+ * italic title takes the author position: "Title [descriptor] (Year)<rest>", closed with a full
+ * stop when nothing follows.
+ * @param {Object} c - normalised citation
+ * @param {boolean} html
+ * @param {{titled: string, rest: string, untitledAs?: string, descriptor?: string}} parts -
+ *   `titled` is the title element as it follows the date in an authored entry; `untitledAs` the
+ *   title text to move into the author position (default the whole title)
+ * @returns {string}
+ */
+function assemble(c, html, { titled, rest, untitledAs = c.title, descriptor = '' }) {
+  const authors = authorsOf(c);
+  if (authors.length > 0) {
+    return `${formatAuthors(authors)} (${pubYear(c)}) ${titled}${rest}`;
+  }
+  const ref = `${italic(untitledAs, html)}${descriptor} (${pubYear(c)})${rest}`;
+  return ref.endsWith('.') ? ref : `${ref}.`;
 }
 
 function socialPlatform(url) {
@@ -110,7 +163,7 @@ function socialPlatform(url) {
 
 /**
  * In-text citation: (Smith, 2023) / (Smith and Doe, 2023) / (Smith, Doe and Lee, 2023) /
- * (Smith et al., 2023) from four authors / (Anon., no date)
+ * (Smith et al., 2023) from four authors / (Short title, 2023) with no author.
  * With a locator: (Smith, 2023, p. 24) — "p." single page, "pp." range (Cite Them Right).
  * @param {Object} citation
  * @param {{locator?: string}} [options] - locator = page/paragraph/timestamp of the quote
@@ -118,13 +171,14 @@ function socialPlatform(url) {
  */
 export function formatInText(citation, options = {}) {
   const year = pubYear(citation);
-  const authors = citation.authors || [];
+  const authors = authorsOf(citation);
   const fam = i => parseAuthor(authors[i]).family || safe(authors[i]);
   const locator = formatLocator(options.locator, { pageLabels: true });
   const suffix = locator ? `, ${locator}` : '';
 
   if (authors.length === 0) {
-    return `(Anon., ${year}${suffix})`;
+    const title = shortTitle(citation.title);
+    return title ? `(${title}, ${year}${suffix})` : `(${year}${suffix})`;
   }
   if (authors.length === 1) {
     return `(${fam(0)}, ${year}${suffix})`;
@@ -158,23 +212,17 @@ export function formatReference(citation, options = {}) {
 }
 
 function website(c, html) {
-  const authors = formatAuthors(c.authors);
-  const year = pubYear(c);
-  const title = italic(c.title, html);
-  return `${authors} (${year}) ${title}.${availableClause(c)}`;
+  return assemble(c, html, { titled: `${italic(c.title, html)}.`, rest: onlineClause(c) });
 }
 
 function book(c, html) {
-  const authors = formatAuthors(c.authors);
-  const year = pubYear(c);
-  let ref = `${authors} (${year}) ${italic(c.title, html)}.`;
-  if (c.extra && c.extra.edition) {
-    ref += ` ${c.extra.edition} edn.`;
-  }
+  const edition = c.extra && c.extra.edition ? ` ${c.extra.edition} edn.` : '';
   const place = c.extra && c.extra.place ? `${c.extra.place}: ` : '';
   const publisher = safe(c.publisher) || 'Publisher unknown';
-  ref += ` ${place}${publisher}.`;
-  return ref;
+  return assemble(c, html, {
+    titled: `${italic(c.title, html)}.`,
+    rest: `${edition} ${place}${publisher}.${doiClause(c)}`,
+  });
 }
 
 /**
@@ -209,103 +257,86 @@ function chapter(c, html) {
   const editors = editorClause(ex.editors);
   const bookTitle = safe(c.siteName) || 'Book title unknown';
 
-  let ref = `${formatAuthors(c.authors)} (${pubYear(c)}) '${safe(c.title)}', in `;
-  if (editors) {
-    ref += `${editors} `;
-  }
-  ref += `${italic(bookTitle, html)}.`;
+  let rest = ` in ${editors ? `${editors} ` : ''}${italic(bookTitle, html)}.`;
   if (ex.edition) {
-    ref += ` ${safe(ex.edition)} edn.`;
+    rest += ` ${safe(ex.edition)} edn.`;
   }
   const place = ex.place ? `${safe(ex.place)}: ` : '';
-  ref += ` ${place}${safe(c.publisher) || 'Publisher unknown'}`;
+  rest += ` ${place}${safe(c.publisher) || 'Publisher unknown'}`;
   if (ex.pages) {
-    ref += `, pp. ${safe(ex.pages)}`;
+    rest += `, pp. ${safe(ex.pages)}`;
   }
-  return `${ref}.`;
+  return assemble(c, html, { titled: `'${safe(c.title)}',`, rest: `${rest}.${doiClause(c)}` });
 }
 
 /**
  * Thesis or dissertation: Author, A. (Year) Title. PhD thesis. Institution.
  * The degree is printed as the student recorded it ("PhD thesis", "MA dissertation"), which is
  * what Cite Them Right asks for; an unrecorded degree degrades to the neutral "Thesis".
- * A thesis read online closes with the same "Available at: … (Accessed: …)" clause as any other
- * online source, so the marker can follow the link.
+ * A thesis read online closes with the same "Available at: …" clause as any other online source,
+ * so the marker can follow the link.
  */
 function thesis(c, html) {
   const ex = c.extra || {};
-  let ref = `${formatAuthors(c.authors)} (${pubYear(c)}) ${italic(c.title, html)}.`;
-  ref += ` ${safe(ex.thesisType) || 'Thesis'}.`;
   const institution = safe(ex.institution) || safe(c.publisher);
-  if (institution) {
-    ref += ` ${institution}.`;
-  }
-  const available = availableClause(c);
-  const doi = bareDoi(c.doi);
-  if (available) {
-    ref += available;
-  } else if (doi) {
-    ref += ` doi: ${doi}.`;
-  }
-  return ref;
+  const rest = ` ${safe(ex.thesisType) || 'Thesis'}.${institution ? ` ${institution}.` : ''}`;
+  return assemble(c, html, {
+    titled: `${italic(c.title, html)}.`,
+    rest: `${rest}${onlineClause(c)}`,
+  });
 }
 
 function journal(c, html) {
-  const authors = formatAuthors(c.authors);
-  const year = pubYear(c);
   const journalName = safe(c.siteName) || 'Journal name unknown';
   const volume = safe(c.extra && c.extra.volume);
   const issue = safe(c.extra && c.extra.issue);
   const pages = safe(c.extra && c.extra.pages);
 
-  let ref = `${authors} (${year}) '${safe(c.title)}', ${italic(journalName, html)}`;
+  let rest = ` ${italic(journalName, html)}`;
   if (volume) {
-    ref += `, ${volume}`;
+    rest += `, ${volume}`;
     if (issue) {
-      ref += `(${issue})`;
+      rest += `(${issue})`;
     }
   }
   if (pages) {
-    ref += `, pp. ${pages}`;
+    rest += `, pp. ${pages}`;
   }
-  ref += '.';
-  const doi = bareDoi(c.doi);
-  if (doi) {
-    ref += ` doi: ${doi}.`;
-  }
-  return ref;
+  return assemble(c, html, { titled: `'${safe(c.title)}',`, rest: `${rest}.${onlineClause(c)}` });
 }
 
 function newspaper(c, html) {
-  const authors = formatAuthors(c.authors);
-  const year = pubYear(c);
   const paper = safe(c.siteName) || 'Newspaper name unknown';
   const date = dayMonth(c.publicationDate);
   const pages = formatLocator(c.extra && c.extra.pages, { pageLabels: true });
-  let ref = `${authors} (${year}) '${safe(c.title)}', ${italic(paper, html)}`;
+  let rest = ` ${italic(paper, html)}`;
   if (date) {
-    ref += `, ${date}`;
+    rest += `, ${date}`;
   }
   if (pages) {
-    ref += `, ${pages}`;
+    rest += `, ${pages}`;
   }
-  ref += `.${availableClause(c)}`;
-  return ref;
+  return assemble(c, html, { titled: `'${safe(c.title)}',`, rest: `${rest}.${onlineClause(c)}` });
 }
 
 function video(c, html) {
-  const authors = formatAuthors(c.authors);
-  const year = pubYear(c);
-  return `${authors} (${year}) ${italic(c.title, html)} [Video].${availableClause(c)}`;
+  return assemble(c, html, {
+    titled: `${italic(c.title, html)} [Video].`,
+    rest: onlineClause(c),
+    descriptor: ' [Video]',
+  });
 }
 
 function social(c, html) {
-  const authors = formatAuthors(c.authors);
-  const year = pubYear(c);
   const text = safe(c.title);
   const snippet = text.length > 40 ? `${text.substring(0, 40)}…` : text;
-  const platform = socialPlatform(c.url);
-  return `${authors} (${year}) ${italic(snippet, html)} [${platform}].${availableClause(c)}`;
+  const platform = ` [${socialPlatform(c.url)}]`;
+  return assemble(c, html, {
+    titled: `${italic(snippet, html)}${platform}.`,
+    rest: onlineClause(c),
+    untitledAs: snippet,
+    descriptor: platform,
+  });
 }
 
 export default { formatInText, formatReference };

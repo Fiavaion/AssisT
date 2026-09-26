@@ -141,6 +141,23 @@ describe('Remove duplicates on the library page', () => {
     expect(pageText()).toMatch(/could not/i);
   });
 
+  // Review finding: the plan was worked out before the question and written from that snapshot,
+  // so a change the page had not yet drawn (a note added in another tab) was written over.
+  it('writes from the library as it stands after the question, not before it', async () => {
+    await CitationStorage.add({ ...NUMPY, quote: QUOTE, notes: 'For the intro', createdAt: T() });
+    const bareId = await CitationStorage.add({ ...NUMPY, createdAt: T() });
+    await mount();
+    // Stored, but not yet on this page: the store has not refreshed since.
+    await CitationStorage.update(bareId, { notes: 'Written in another tab' });
+
+    await pressRemoveDuplicates();
+
+    const live = await CitationStorage.getAll();
+    expect(live).toHaveLength(1);
+    expect(live[0].notes).toContain('Written in another tab');
+    expect(live[0].notes).toContain('For the intro');
+  });
+
   it('asks nothing and changes nothing when the student says no', async () => {
     await CitationStorage.add({ ...NUMPY, quote: QUOTE, createdAt: T() });
     await CitationStorage.add({ ...NUMPY, createdAt: T() });

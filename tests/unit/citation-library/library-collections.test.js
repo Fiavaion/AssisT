@@ -227,6 +227,33 @@ describe('collections on the full-page library', () => {
     expect(restored.description).toBe('Kept');
   });
 
+  it('creating a collection hands the focus back to the New collection button', async () => {
+    newCollectionBtn().focus();
+    await createCollection('Seminar');
+    expect(document.activeElement).toBe(newCollectionBtn());
+  });
+
+  // Review finding: Undo recreated the collection without the name check every other route uses,
+  // so a same-named collection made in the meantime (here, in another tab) gave two identical names.
+  it('undoing a deletion never makes a second collection with a name in use', async () => {
+    await createCollection('Doomed', 'Kept');
+    const picker = cardPickers()[0];
+    picker.value = [...picker.options].find(o => o.textContent === 'Doomed').value;
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+
+    fireMousedown(railRowButton('Doomed', 'delete'));
+    await settle();
+    await ProjectStorage.create('DOOMED', 'Made in another tab');
+    fireMousedown(trayButton('Undo'));
+    await settle();
+
+    const names = (await ProjectStorage.getAll()).map(p => p.name.toLowerCase());
+    expect(new Set(names).size).toBe(names.length);
+    expect(railLabels()).toEqual(expect.arrayContaining(['DOOMED (0)', 'Doomed (restored) (1)']));
+    expect(currentTray().textContent).toContain('“Doomed (restored)”');
+  });
+
   it('refuses a second collection with a name already in use, in any case', async () => {
     await createCollection('Essay');
     await createCollection('ESSAY');

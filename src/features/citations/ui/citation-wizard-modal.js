@@ -21,9 +21,10 @@ import { createStepRailWizard } from './wizard/step-rail-wizard.js';
 /**
  * Open the capture/edit wizard and resolve with the result.
  * @param {Object} [draft] - prefilled citation (capture result or existing citation to edit)
- * @param {{style?: string, initialStep?: string, projects?: Array,
+ * @param {{style?: string, initialStep?: string, projects?: Array, referencePool?: Array,
  *          onSave?: (citation: Object) => Promise<any>}} [options] - `projects` are the student's
- *        collections, offered on the NOTES step so a source can be filed as it is saved; `onSave`
+ *        collections, offered on the NOTES step so a source can be filed as it is saved;
+ *        `referencePool` is every saved citation, so the preview carries its year letter; `onSave`
  *        stores the citation, and the dialog stays open until it succeeds.
  * @returns {Promise<Object|null>} the saved citation, or null if cancelled
  */
@@ -49,6 +50,7 @@ export function showCitationWizard(draft = {}, options = {}) {
       style: options.style,
       initialStep: options.initialStep,
       projects: options.projects,
+      referencePool: options.referencePool,
       onSave: options.onSave,
       onComplete: citation => finish(citation),
       onCancel: () => finish(null),
@@ -57,6 +59,8 @@ export function showCitationWizard(draft = {}, options = {}) {
     overlay = openOverlay({
       content: wizard.el,
       label: draft && draft._isEdit ? 'Edit citation' : 'Add a citation',
+      // A notice that no passage was captured is the first thing a screen reader should hear.
+      describedBy: wizard.noticeId || undefined,
       onClose: () => finish(null),
     });
   });

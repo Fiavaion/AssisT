@@ -16,7 +16,8 @@ import { formatLocator } from '../../../src/features/citations/citation-styles/s
 
 const one = { type: 'journal', authors: ['Jane Smith'], publicationDate: '2023' };
 const two = { type: 'journal', authors: ['Jane Smith', 'Ada Doe'], publicationDate: '2023' };
-const anon = { type: 'journal', authors: [], publicationDate: '2023' };
+// No author: the title takes the author position in every style (STYLE-RULES.md, "No author").
+const anon = { type: 'journal', title: 'Reading in class', authors: [], publicationDate: '2023' };
 
 describe('formatLocator (shared helper)', () => {
   test('empty/undefined/null → empty string', () => {
@@ -70,8 +71,8 @@ describe('APA 7 in-text locator', () => {
     expect(formatInText(one, 'apa7', { locator: '' })).toBe('(Smith, 2023)');
     expect(formatInText(one, 'apa7', { locator: '  ' })).toBe('(Smith, 2023)');
   });
-  test('Anon + locator', () => {
-    expect(formatInText(anon, 'apa7', { locator: '24' })).toBe('(Anon., 2023, p. 24)');
+  test('no author + locator', () => {
+    expect(formatInText(anon, 'apa7', { locator: '24' })).toBe('("Reading in class," 2023, p. 24)');
   });
   test('two authors + locator', () => {
     expect(formatInText(two, 'apa7', { locator: '24' })).toBe('(Smith & Doe, 2023, p. 24)');
@@ -95,8 +96,8 @@ describe('Harvard in-text locator', () => {
     expect(formatInText(one, 'harvard')).toBe('(Smith, 2023)');
     expect(formatInText(one, 'harvard', { locator: '' })).toBe('(Smith, 2023)');
   });
-  test('Anon + locator', () => {
-    expect(formatInText(anon, 'harvard', { locator: '24' })).toBe('(Anon., 2023, p. 24)');
+  test('no author + locator', () => {
+    expect(formatInText(anon, 'harvard', { locator: '24' })).toBe('(Reading in class, 2023, p. 24)');
   });
   test('two authors + locator', () => {
     expect(formatInText(two, 'harvard', { locator: '24' })).toBe('(Smith and Doe, 2023, p. 24)');
@@ -120,8 +121,8 @@ describe('Chicago 17 in-text locator', () => {
     expect(formatInText(one, 'chicago17')).toBe('(Smith 2023)');
     expect(formatInText(one, 'chicago17', { locator: '' })).toBe('(Smith 2023)');
   });
-  test('Anon + locator', () => {
-    expect(formatInText(anon, 'chicago17', { locator: '24' })).toBe('(Anon. 2023, 24)');
+  test('no author + locator', () => {
+    expect(formatInText(anon, 'chicago17', { locator: '24' })).toBe('("Reading in class" 2023, 24)');
   });
   test('two authors + locator', () => {
     expect(formatInText(two, 'chicago17', { locator: '24' })).toBe('(Smith and Doe 2023, 24)');
@@ -151,8 +152,8 @@ describe('MLA 9 in-text locator', () => {
     const withPages = { ...one, extra: { pages: '45-60' } };
     expect(formatInText(withPages, 'mla9', { locator: '24' })).toBe('(Smith 24)');
   });
-  test('Anon + locator', () => {
-    expect(formatInText(anon, 'mla9', { locator: '24' })).toBe('(Anon. 24)');
+  test('no author + locator', () => {
+    expect(formatInText(anon, 'mla9', { locator: '24' })).toBe('("Reading in class" 24)');
   });
   test('two authors + locator', () => {
     expect(formatInText(two, 'mla9', { locator: '24' })).toBe('(Smith and Doe 24)');

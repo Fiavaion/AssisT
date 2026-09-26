@@ -250,6 +250,9 @@ export function getRISType(citation) {
   return RIS_TYPES[subKey] || RIS_TYPES[normalizeType(citation?.type)] || 'GEN';
 }
 
+/** The "no author" placeholder older captures stored in the author field. */
+const ANON_PLACEHOLDER = /^anon\.?$/i;
+
 /**
  * Defensive read-time normaliser. Returns a NEW citation object with guaranteed shapes so a
  * single malformed record can never crash a list render, a formatter, or an exporter.
@@ -310,7 +313,9 @@ export function normalizeCitation(c) {
     }
   }
 
-  // Authors: always an array of non-empty strings.
+  // Authors: always an array of real names. "Anon." is the placeholder older captures stored when a
+  // page named nobody; it is not a name, and no style prints it (the title takes the author's
+  // place), so it is dropped here. A work signed "Anonymous" keeps that author.
   let authors;
   if (Array.isArray(c.authors)) {
     authors = c.authors.filter(a => typeof a === 'string' && a.trim().length > 0);
@@ -319,6 +324,7 @@ export function normalizeCitation(c) {
   } else {
     authors = [];
   }
+  authors = authors.filter(a => !ANON_PLACEHOLDER.test(a.trim()));
 
   const tags = Array.isArray(c.tags)
     ? c.tags.filter(t => typeof t === 'string' && t.trim().length > 0)

@@ -171,6 +171,9 @@ export function createStyleSwitcher(options = {}) {
   /** Currently previewed citation (null = no citation). */
   let currentCitation = initialCitation;
 
+  /** The reference list the previewed citation belongs to (see setCitation). */
+  let currentSet = [];
+
   /** Currently selected style id. */
   let currentStyle = STYLES.some(s => s.id === initialStyle) ? initialStyle : 'harvard';
 
@@ -295,7 +298,7 @@ export function createStyleSwitcher(options = {}) {
       return;
     }
 
-    const next = formatReference(currentCitation, currentStyle, { html: true });
+    const next = formatReference(currentCitation, currentStyle, { html: true, set: currentSet });
     const diff = computeDiff(prevPreviewText, next);
     renderPreview(previewEl, diff);
     prevPreviewText = next;
@@ -330,9 +333,11 @@ export function createStyleSwitcher(options = {}) {
    * Passing null shows the neutral placeholder and clears the diff history.
    *
    * @param {Object|null} citation
+   * @param {Object[]} [set] - the reference list it belongs to, so the preview shows its letter
    */
-  function setCitation(citation) {
+  function setCitation(citation, set = []) {
     currentCitation = citation;
+    currentSet = set;
     // Reset prev so the first render after a citation change shows no diff (SC 1.4.1 — the
     // entire reference is new; highlighting nothing is correct).
     prevPreviewText = null;
@@ -352,7 +357,10 @@ export function createStyleSwitcher(options = {}) {
     if (styleId === currentStyle) {
       // Force a re-render with no diff: set prev to the current output so computeDiff returns empty.
       if (currentCitation) {
-        prevPreviewText = formatReference(currentCitation, currentStyle, { html: true });
+        prevPreviewText = formatReference(currentCitation, currentStyle, {
+          html: true,
+          set: currentSet,
+        });
       }
       refreshPreview();
       return;

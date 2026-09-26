@@ -94,9 +94,9 @@ describe('buildRecoveredStub', () => {
     expect(stub.notes).toMatch(/review/i);
   });
 
-  it('falls back to Anon. when no author is in the projection', () => {
+  it('stores no author when none is in the projection (never an "Anon." placeholder)', () => {
     const stub = buildRecoveredStub({ id: 1, title: 'X' });
-    expect(stub.authors).toEqual(['Anon.']);
+    expect(stub.authors).toEqual([]);
     expect(stub.type).toBe('website');
   });
 
@@ -234,7 +234,7 @@ describe('integration with real CitationStorage', () => {
     const flag = fakeFlag();
     const readIndex = jest.fn(async () => [
       { id: 101, title: 'Recovered One', firstAuthor: 'Lee', year: '2018', assistType: 'journal' },
-      { id: 102, title: 'Recovered Two', year: '2017' }, // no author → Anon.
+      { id: 102, title: 'Recovered Two', year: '2017' }, // no author
     ]);
     const r = createMigrationRunner({
       storage: CitationStorage,

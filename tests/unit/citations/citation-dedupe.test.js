@@ -8,6 +8,7 @@ import {
   citationKey,
   findDuplicateGroups,
   dedupeCitations,
+  MERGED_NOTES_SEPARATOR,
 } from '../../../src/features/citations/citation-dedupe.js';
 
 // ---------------------------------------------------------------------------
@@ -320,7 +321,8 @@ describe('dedupeCitations — a copy carrying the student\'s work is never disca
 
   it('leaves a note that itself contains a rule line as the student wrote it', () => {
     const first = { ...base, url, id: 'first', notes: 'Part one\n---\nPart two' };
-    const later = { ...base, url, id: 'later', notes: 'Part two' };
+    // The same whole note: a student's own rule line never splits it into pieces to compare.
+    const later = { ...base, url, id: 'later', notes: 'Part one\n---\nPart two' };
     const other = { ...base, url, id: 'other', notes: 'Something new' };
     const { merges, removed } = dedupeCitations([first, later, other]);
     expect(removed.map(r => r.id)).toEqual(['later']);
@@ -375,5 +377,33 @@ describe('dedupeCitations — a copy carrying the student\'s work is never disca
     const { kept, removed } = dedupeCitations(citations);
     expect(kept.length + removed.length).toBe(citations.length);
     expect(removed.map(r => r.id)).toEqual(['a2']);
+  });
+});
+
+/**
+ * Notes were compared as substrings, so a copy whose note happened to be part of the kept note
+ * ("p. 4" inside "p. 45 argues …") counted as adding nothing and went to the trash with its note.
+ * A note is now compared whole, against each note already merged in.
+ */
+describe('dedupeCitations — a note is compared whole, never as part of another', () => {
+  const kept = { ...base, id: 'k', notes: 'p. 45 argues the opposite' };
+
+  test('a shorter note that is only a substring is merged, not discarded', () => {
+    const copy = { ...base, id: 'c', notes: 'p. 4' };
+    const { removed, merges } = dedupeCitations([kept, copy]);
+    expect(removed).toEqual([]);
+    expect(merges).toHaveLength(1);
+    expect(merges[0].citation.notes).toBe(`p. 45 argues the opposite${MERGED_NOTES_SEPARATOR}p. 4`);
+  });
+
+  test('the same note again adds nothing', () => {
+    const copy = { ...base, id: 'c', notes: '  p. 45 argues the opposite ' };
+    expect(dedupeCitations([kept, copy]).removed.map(r => r.id)).toEqual(['c']);
+  });
+
+  test('a note already merged in once is recognised as one of the notes', () => {
+    const merged = { ...kept, notes: `p. 45 argues the opposite${MERGED_NOTES_SEPARATOR}p. 4` };
+    const copy = { ...base, id: 'c', notes: 'p. 4' };
+    expect(dedupeCitations([merged, copy]).removed.map(r => r.id)).toEqual(['c']);
   });
 });

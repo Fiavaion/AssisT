@@ -16,7 +16,7 @@
  */
 
 import { CitationStorageRPC } from '../../features/citations/citation-rpc.js';
-import { formatInText } from '../../features/citations/citation-styles/index.js';
+import { formatInText, referenceSetFor } from '../../features/citations/citation-styles/index.js';
 import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
 import { pathTo, subtreeIds, walk } from '../../features/mindMap/core/map-ops.js';
 import { BRANCH_COLOURS } from '../../features/mindMap/core/palette.js';
@@ -1386,7 +1386,9 @@ export function mountInspector(host, options = {}) {
       return;
     }
     try {
-      citationRef.textContent = formatInText(citation, citationStyle);
+      // Within the citation's own reference list, so the year letter matches what the library copies.
+      const set = referenceSetFor(citation, [...citations.values()]);
+      citationRef.textContent = formatInText(citation, citationStyle, { set });
     } catch {
       citationRef.textContent = citationLabel(citation);
     }

@@ -17,6 +17,8 @@ import { parseBibTeX, parseRIS } from './citation-interchange.js';
 import { formatBibliography } from './citation-styles/index.js';
 import { showSuccessToast, showErrorToast } from './citation-toast.js';
 import { normalizeCitation, getBibTeXType, getRISType } from './citation-types.js';
+import { notesWithQuote, quoteNote } from './citation-quote-note.js';
+import { doiUrl } from './citation-styles/shared.js';
 import { extractYear } from './citation-model.js';
 
 /**
@@ -107,7 +109,8 @@ function exportAsCSV(citations) {
     escapeCSV(c.extra.pages),
     escapeCSV(c.accessDate),
     escapeCSV(c.tags.join(', ')),
-    escapeCSV(c.notes),
+    // The captured quote and its page ride in the Notes column, after the student's own note.
+    escapeCSV(notesWithQuote(c)),
   ]);
 
   return [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
@@ -226,7 +229,8 @@ function exportAsBibTeX(citations) {
       add('doi', c.doi);
       add('url', c.url);
       add('urldate', c.accessDate);
-      add('note', escapeBibTeX(c.notes));
+      // The captured quote and its page go in the note, so they reach Zotero and EndNote.
+      add('note', escapeBibTeX(notesWithQuote(c)));
       add('keywords', escapeBibTeX(c.tags.join(', ')));
 
       return `@${type}{${key},\n${fields.join(',\n')}\n}`;
@@ -346,9 +350,13 @@ function exportAsRIS(citations) {
         lines.push(`Y2  - ${c.accessDate}`);
       }
 
-      // Abstract/Notes
+      // The student's note, then the captured quote and its page as a note of their own, so they
+      // reach Zotero and EndNote (read back into the quote by the importer).
       if (c.notes) {
         lines.push(`N1  - ${c.notes}`);
+      }
+      if (quoteNote(c)) {
+        lines.push(`N1  - ${quoteNote(c)}`);
       }
 
       // Tags as keywords
@@ -562,13 +570,10 @@ function parseImportFile(content, filename) {
  * @returns {Object}
  */
 function withResolvableUrl(entry) {
-  if (entry.url || !entry.doi) {
-    return entry;
-  }
-  return {
-    ...entry,
-    url: `https://doi.org/${String(entry.doi).replace(/^https?:\/\/doi\.org\//i, '')}`,
-  };
+  // The shared DOI reader finds the DOI however the file wrote it ("doi:", "DOI ", a www. or dx.
+  // link), so the link is never https://doi.org/doi:… — and something that is not a DOI gets none.
+  const link = entry.url ? '' : doiUrl(entry.doi);
+  return link ? { ...entry, url: link } : entry;
 }
 
 /** What to call an entry that could not be saved: its title, or where it sat in the file. */

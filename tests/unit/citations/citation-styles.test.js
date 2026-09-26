@@ -46,9 +46,10 @@ const bookFixture = {
 };
 
 describe('reference output — journal across all styles', () => {
+  // Cite Them Right gives a DOI as "Available at: https://doi.org/…" (STYLE-RULES.md, "DOI").
   test('Harvard', () => {
     expect(formatReference(journalFixture, 'harvard')).toBe(
-      "Smith, J.M. and Doe, J. (2021) 'Learning at scale', Journal of EdTech, 12(3), pp. 45-60. doi: 10.1/x."
+      "Smith, J.M. and Doe, J. (2021) 'Learning at scale', Journal of EdTech, 12(3), pp. 45-60. Available at: https://doi.org/10.1/x."
     );
   });
   test('APA 7', () => {
@@ -93,17 +94,18 @@ describe('webpage type normalises and formats', () => {
 describe('n.d. and missing-date handling', () => {
   const noDate = { type: 'website', authors: [], title: 'Mystery page', url: 'https://x.example' };
 
-  test('Harvard in-text uses (Anon., no date) — Cite Them Right spells it out', () => {
-    expect(formatInText(noDate, 'harvard')).toBe('(Anon., no date)');
+  // No author: the title stands in for it (STYLE-RULES.md); "Anon." is never printed.
+  test('Harvard in-text uses (Title, no date) — Cite Them Right spells it out', () => {
+    expect(formatInText(noDate, 'harvard')).toBe('(Mystery page, no date)');
   });
-  test('Chicago in-text uses (Anon. n.d.) with no comma', () => {
-    expect(formatInText(noDate, 'chicago17')).toBe('(Anon. n.d.)');
+  test('Chicago in-text uses ("Title" n.d.) with no comma', () => {
+    expect(formatInText(noDate, 'chicago17')).toBe('("Mystery page" n.d.)');
   });
   test('Chicago reference has no double period and a space before the URL', () => {
     const ref = formatReference(noDate, 'chicago17');
     expect(ref).not.toMatch(/\.\.(\s|$)/); // no "n.d.." style double period
     expect(ref).not.toMatch(/"https?:\/\//); // never a quote glued to a URL
-    expect(ref).toBe('Anon. n.d. "Mystery page." https://x.example.');
+    expect(ref).toBe('"Mystery page." n.d. https://x.example.');
   });
 });
 
@@ -370,15 +372,16 @@ describe('DOI normalisation across styles', () => {
     );
   });
 
+  // Cite Them Right: "Available at: https://doi.org/…", no accessed date (STYLE-RULES.md, "DOI").
   test.each(stored)('Harvard prints a clean journal DOI stored as %p', doi => {
     expect(formatReference(journalWith(doi), 'harvard')).toBe(
-      "Smith, J.M. and Doe, J. (2021) 'Learning at scale', Journal of EdTech, 12(3), pp. 45-60. doi: 10.1037/abc."
+      "Smith, J.M. and Doe, J. (2021) 'Learning at scale', Journal of EdTech, 12(3), pp. 45-60. Available at: https://doi.org/10.1037/abc."
     );
   });
 
   test.each(stored)('Harvard prints a clean thesis DOI stored as %p', doi => {
     expect(formatReference(thesisWith(doi), 'harvard')).toBe(
-      'Roe, J. (2019) On reading. PhD thesis. NCAD. doi: 10.1037/abc.'
+      'Roe, J. (2019) On reading. PhD thesis. NCAD. Available at: https://doi.org/10.1037/abc.'
     );
   });
 

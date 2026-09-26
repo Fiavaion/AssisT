@@ -19,7 +19,8 @@
  * happened to load it.
  *
  * Public API:
- *   renderReference(target, citation, style) -> paints one reference into `target`
+ *   renderReference(target, citation, style, set) -> paints one reference into `target`, as it
+ *                                               reads in its reference list `set`
  *   sanitizeReferenceHtml(html)              -> for a caller that already has reference HTML in
  *                                               hand (the style switcher diffs it before painting)
  */
@@ -47,9 +48,10 @@ export function sanitizeReferenceHtml(html) {
  * @param {HTMLElement} target - the element that holds the reference
  * @param {Object} citation
  * @param {string} style - citation style id
+ * @param {Object[]} [set] - the reference list it belongs to (its year letter comes from here)
  */
-export function renderReference(target, citation, style) {
-  target.innerHTML = sanitizeReferenceHtml(formatReference(citation, style, { html: true }));
+export function renderReference(target, citation, style, set = []) {
+  target.innerHTML = sanitizeReferenceHtml(formatReference(citation, style, { html: true, set }));
 }
 
 export default { sanitizeReferenceHtml, renderReference };

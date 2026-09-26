@@ -16,6 +16,10 @@ import { CitationStorage } from '../../../src/features/citations/citation-storag
 import { EXPORT_FORMATS } from '../../../src/features/citations/citation-export.js';
 import { installCitationRpcBridge } from '../citations/helpers/rpc-bridge.js';
 
+// Mounting the whole page cold over fake IndexedDB is slow when the full suite runs in
+// parallel; this budgets the harness, not the product.
+jest.setTimeout(30000);
+
 // AI off — keeps the sentinel/analyser (and any network) out of the mount path.
 jest.mock('../../../src/features/shared/ai-feature-client.js', () => ({
   getAIMode: jest.fn(async () => ({ isOff: true })),
@@ -32,11 +36,14 @@ const SKELETON = `
   </div>`;
 
 /** Wait (real timers) for main()'s async chain — store.init reads fake-indexeddb, which is async. */
-async function waitForMount(timeoutMs = 4000) {
+// The page is mounted when its loading line is gone. Wait on that, with a budget generous enough
+// for a full parallel suite (the old 4s gave up quietly under load and the test failed later, on
+// a half-mounted page). A page that never mounts fails here, saying so.
+async function waitForMount(timeoutMs = 20000) {
   const start = Date.now();
   while (document.getElementById('assist-lib-loading')) {
     if (Date.now() - start > timeoutMs) {
-      break;
+      throw new Error('the library page never finished mounting');
     }
     await new Promise(r => setTimeout(r, 25));
   }

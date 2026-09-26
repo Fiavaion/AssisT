@@ -478,34 +478,6 @@ export const CitationStorage = {
   },
 
   /**
-   * Import citations from JSON array
-   * @param {Array<CitationMetadata>} citations
-   * @param {boolean} replace - Replace existing citations (default: false)
-   * @returns {Promise<number>} - Count of imported citations
-   */
-  async import(citations, replace = false) {
-    if (replace) {
-      await this.clear();
-    }
-
-    // Normalize each row to the canonical shape (fills tags:[], required fields) so bulk
-    // imports/restores can't store malformed records; regenerate IDs and rebuild the index.
-    const citationsWithoutIds = citations.map(citation => {
-      const normalized = normalizeCitation(citation) || citation;
-      // eslint-disable-next-line no-unused-vars
-      const { id, searchTokens, ...rest } = normalized;
-      rest.searchTokens = tokenizeRecord(rest);
-      // Imported records join the library, never the trash (see add()).
-      rest.deletedAt = null;
-      return rest;
-    });
-
-    await db.citations.bulkAdd(citationsWithoutIds);
-    notifyChanged();
-    return citationsWithoutIds.length;
-  },
-
-  /**
    * Check if citation with URL already exists
    * @param {string} url
    * @returns {Promise<boolean>}

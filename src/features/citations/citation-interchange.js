@@ -13,6 +13,7 @@
  */
 
 import { canonicalName, splitAuthorList, isOrganisation } from './author-names.js';
+import { splitQuoteNote } from './citation-quote-note.js';
 
 /* ─────────────────────────── shared record shape ─────────────────────────── */
 
@@ -42,6 +43,10 @@ function toRecord(parts) {
     }
   }
 
+  // A quote AssisT exported as the last line of the note comes back as the quote, once.
+  const { notes, quote, locator } = splitQuoteNote(parts.notes);
+  const captured = quote ? { quote, locator } : {};
+
   return {
     type: parts.type || 'website',
     title: parts.title || '',
@@ -54,7 +59,8 @@ function toRecord(parts) {
     doi: parts.doi || '',
     isbn: parts.isbn || '',
     issn: parts.issn || '',
-    notes: parts.notes || '',
+    notes,
+    ...captured,
     tags: parts.tags || [],
     extra,
     createdAt: Date.now(),

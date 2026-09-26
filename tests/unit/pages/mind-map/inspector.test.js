@@ -540,6 +540,21 @@ describe('inspector', () => {
       expect(control('.mm-inspector__citationRef').textContent).toBe('(Ahmed, 2019)');
     });
 
+    it('letters the reference within the citation’s reference list', async () => {
+      inspector.destroy();
+      host.replaceChildren();
+      // A second 2019 work by Ahmed, unfiled like cit-1, whose title sorts first.
+      CitationStorageRPC.getAll.mockResolvedValue([
+        ...LIBRARY,
+        { id: 'cit-3', type: 'book', title: 'Attention in class', authors: ['Ahmed, Layla'], publicationDate: '2019' },
+      ]);
+      inspector = mountInspector(host, { history, selection, announce });
+      selection.set('arg', { source: 'outline' });
+      await loaded();
+      history.apply('setCitation', { id: 'arg', citationId: 'cit-1' });
+      expect(control('.mm-inspector__citationRef').textContent).toBe('(Ahmed, 2019b)');
+    });
+
     it('clears the link', () => {
       history.apply('setCitation', { id: 'arg', citationId: 'cit-1' });
       activate(control('.mm-inspector__citationClear'));

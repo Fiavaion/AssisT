@@ -190,11 +190,13 @@ function absorbStudentData(target, other) {
     }
   }
 
-  // A note the target already contains (the same note, or one merged in earlier) is not repeated;
-  // any other note is appended, never replaced.
+  // A note the target already holds (the same note, or one merged in earlier) is not repeated;
+  // any other note is appended, never replaced. Notes are compared whole, one merged note at a
+  // time: as substrings, "p. 4" read as already held inside "p. 45 argues …" and was discarded.
   const mineNotes = text(target.notes);
   const theirNotes = text(other.notes);
-  if (theirNotes && !mineNotes.includes(theirNotes)) {
+  const held = mineNotes.split(MERGED_NOTES_SEPARATOR).map(text);
+  if (theirNotes && !held.includes(theirNotes)) {
     target.notes = mineNotes ? mineNotes + MERGED_NOTES_SEPARATOR + theirNotes : theirNotes;
   }
 

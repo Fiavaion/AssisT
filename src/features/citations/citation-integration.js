@@ -19,7 +19,7 @@ import { enrichMetadataWithDOI } from './crossref-api.js';
 import { normalizeCitation } from './citation-types.js';
 import { showSaveTray, showInfoTray } from '../../utils/action-tray.js';
 import { showCitationWizard } from './ui/citation-wizard-modal.js';
-import { createCitationStore } from './citation-store.js';
+import { createCitationStore, STYLE_KEY } from './citation-store.js';
 import { createCitationVoiceTrigger } from './capture/citation-voice-trigger.js';
 import { createCaptureButtons } from './capture/citation-capture-buttons.js';
 import { assessCitation, FIELDS } from './reassurance-engine.js';
@@ -78,6 +78,37 @@ async function maybeOfferMigration() {
   }
 }
 
+/**
+ * The student's citation style, for the wizard's preview and the save tray's check. Undefined when
+ * it cannot be read, so each surface falls back to its own default.
+ * @returns {Promise<string|undefined>}
+ */
+async function readStyle() {
+  try {
+    const stored = await chrome.storage.local.get(STYLE_KEY);
+    return stored ? stored[STYLE_KEY] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What a wizard opened from this page needs to preview the reference the student will copy: their
+ * style, and every saved citation, so the preview carries the year letter its collection gives it.
+ * A pool that cannot be read previews the citation on its own.
+ * @returns {Promise<{style: (string|undefined), referencePool: Object[]}>}
+ */
+async function wizardContext() {
+  let referencePool = [];
+  try {
+    const all = await CitationStorage.getAll();
+    referencePool = Array.isArray(all) ? all : [];
+  } catch (err) {
+    console.warn('[citation-integration] the preview has no library to letter against:', err);
+  }
+  return { style: await readStyle(), referencePool };
+}
+
 /** The tail of the chain of saves from this page; each waits for the one before it. */
 let lastSave = Promise.resolve();
 
@@ -132,13 +163,18 @@ export async function saveCitationFromCurrentPage(selectedText = '', options = {
     // Normalise so journal fields / canonical type survive the save.
     citationData = normalizeCitation(citationData);
 
-    // Duplicate check — NON-blocking: inform and offer to edit, never throw. In quick mode the
-    // check and the write are one step, taken one press at a time, so a second press sees the
-    // record the first one stored instead of passing the check alongside it.
+    // Duplicate check — NON-blocking: inform and offer to edit, never throw. The check and the
+    // write are one step, taken one press at a time, so a second press sees the record the first
+    // one stored instead of passing the check alongside it. In review mode the step includes the
+    // wizard: a second press waits for it, then finds the record it saved (or, if the student
+    // cancelled, saves its own).
     const saved = await oneSaveAtATime(async () => {
       const existing = await CitationStorage.getByURL(citationData.url);
-      if (existing.length > 0 || mode === 'review') {
-        return { existing: existing[0] || null };
+      if (existing.length > 0) {
+        return { existing: existing[0] };
+      }
+      if (mode === 'review') {
+        return { reviewId: await reviewBeforeSaving(citationData) };
       }
       return { citationId: await CitationStorage.add(citationData) };
     });
@@ -147,20 +183,11 @@ export async function saveCitationFromCurrentPage(selectedText = '', options = {
       return saved.existing;
     }
 
-    // Review mode: confirm/edit before saving.
     if (mode === 'review') {
-      // The wizard stores the record itself, so a write that fails keeps the dialog — and the
-      // source — instead of closing on a save that never happened.
-      let reviewId = null;
-      const editedData = await showCitationWizard(citationData, {
-        onSave: async edited => {
-          reviewId = await CitationStorage.add(normalizeCitation({ ...citationData, ...edited }));
-        },
-      });
-      if (!editedData) {
+      if (saved.reviewId === null) {
         return null; // user cancelled — not an error
       }
-      const reviewSaved = await CitationStorage.get(reviewId);
+      const reviewSaved = await CitationStorage.get(saved.reviewId);
       await showSavedTray(reviewSaved);
       return reviewSaved;
     }
@@ -174,6 +201,23 @@ export async function saveCitationFromCurrentPage(selectedText = '', options = {
     showErrorToast(`Failed to save citation: ${error.message}`, 4000);
     throw error;
   }
+}
+
+/**
+ * Review mode: the wizard opens on the page's metadata and stores the record itself, so a write
+ * that fails keeps the dialog — and the source — instead of closing on a save that never happened.
+ * @param {Object} citationData - the normalised page metadata
+ * @returns {Promise<string|null>} the stored id, or null when the student cancelled
+ */
+async function reviewBeforeSaving(citationData) {
+  let reviewId = null;
+  const edited = await showCitationWizard(citationData, {
+    ...(await wizardContext()),
+    onSave: async next => {
+      reviewId = await CitationStorage.add(normalizeCitation({ ...citationData, ...next }));
+    },
+  });
+  return edited ? reviewId : null;
 }
 
 /**
@@ -260,7 +304,7 @@ async function showSavedTray(saved) {
 
   // Inline reassurance: green = done in one click; amber/red = a one-click "Fix" that opens the
   // wizard at the exact field that needs work (the step-rail as the guided fix path).
-  const verdict = assessCitation(saved);
+  const verdict = assessCitation(saved, { style: await readStyle() });
   const headline = verdict.reasons[0] ? verdict.reasons[0].message : '';
   const firstProblem = verdict.reasons.find(r => r.level !== 'green');
   const fixStep = firstProblem ? FIELD_STEP[firstProblem.field] : undefined;
@@ -299,6 +343,7 @@ async function openEditFor(citation, step) {
   const edited = await showCitationWizard(
     { ...citation, _isEdit: true },
     {
+      ...(await wizardContext()),
       initialStep: step,
       onSave: next =>
         CitationStorage.update(citation.id, normalizeCitation({ ...citation, ...next })),
@@ -346,6 +391,7 @@ function draftToPrefill(draft) {
  */
 async function openWizardForDraft(draft) {
   await showCitationWizard(draftToPrefill(draft), {
+    ...(await wizardContext()),
     onSave: citation => getStore().add(citation),
   });
 }

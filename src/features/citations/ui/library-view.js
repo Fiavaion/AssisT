@@ -28,6 +28,7 @@ import { attachAccessibleHandler } from '../../../utils/event-handlers.js';
 import { injectCitationStyles } from './citation-styles.js';
 import { createCitationList } from './citation-list.js';
 import { createStyleSwitcher } from './style-switcher.js';
+import { referenceSetFor } from '../citation-styles/index.js';
 import { showInfoTray } from '../../../utils/action-tray.js';
 import { EXPORT_FORMATS } from '../citation-export.js';
 import { TRASH_RETENTION_DAYS } from '../../../config/citation-messages.js';
@@ -862,6 +863,8 @@ export function createLibraryView(options = {}) {
       list.setCitations(trashed, {
         ...trashCardOptions,
         style: snapshot.style,
+        // A removed citation is in nobody's reference list, so it is formatted on its own.
+        referencePool: [],
         projects: [],
         emptyMessage:
           'Nothing in Recently removed. Citations you remove from your library wait here ' +
@@ -916,6 +919,9 @@ export function createLibraryView(options = {}) {
     list.setCitations(visible, {
       ...libraryCardOptions,
       style: snapshot.style,
+      // The whole library, not just what is on screen: each card formats itself within its own
+      // collection, so a search cannot change the year letter a reference carries.
+      referencePool: snapshot.citations,
       // Cards need the current collections so a newly created one is immediately pickable.
       projects: snapshot.projects,
       emptyMessage: snapshot.filter
@@ -949,7 +955,10 @@ export function createLibraryView(options = {}) {
     switcher.setStyle(snapshot.style);
 
     // Give the switcher a representative citation for the live preview.
-    switcher.setCitation(visible[0] || null);
+    switcher.setCitation(
+      visible[0] || null,
+      visible[0] ? referenceSetFor(visible[0], snapshot.citations) : []
+    );
 
     // Mirror the filter into the search box when it has drifted. While the box has focus, only a
     // change to the filter itself counts (All citations or a tag chip, pressed with the mouse, which

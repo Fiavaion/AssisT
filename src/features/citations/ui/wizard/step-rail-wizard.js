@@ -37,6 +37,7 @@ import { createReassurancePanel } from '../reassurance-panel.js';
 import { createVerificationBadge } from '../verification-badge.js';
 import { injectCitationStyles } from '../citation-styles.js';
 import { renderReference } from '../reference-html.js';
+import { referenceSetFor } from '../../citation-styles/index.js';
 import { normalizeCitation, UI_TYPE_OPTIONS } from '../../citation-types.js';
 import { validateCitation } from '../../citation-model.js';
 import { VERIFIED_FIELD_KEYS } from '../../crossref-api.js';
@@ -176,13 +177,18 @@ function fieldSignature(value) {
   return value === undefined || value === null ? '' : String(value);
 }
 
+/** Per-wizard sequence, so each notice id is unique on the page. */
+let wizardSeq = 0;
+
 /**
  * @param {Object} [options]
  * @param {Object} [options.draft] - prefilled citation (from capture / DOI lookup)
  * @param {Array<{id: string|number, name: string}>} [options.projects] - the student's collections,
  *        offered on the NOTES step so a source can be filed as it is saved. Omitted (or empty) when
  *        there are none yet, in which case no picker is drawn — an empty menu is not a choice.
- * @param {string} [options.style='harvard'] - style id for the CHECK preview
+ * @param {string} [options.style='harvard'] - style id for the CHECK preview and its check
+ * @param {Object[]} [options.referencePool] - every saved citation; the CHECK preview formats the
+ *        draft within its collection of these, so it carries the year letter it will be copied with
  * @param {Function} [options.onComplete] - called with the finished citation once it is saved (and,
  *        when `onSave` is given, only once that has resolved)
  * @param {Function} [options.onCancel] - called when the user cancels
@@ -190,7 +196,9 @@ function fieldSignature(value) {
  *        Save awaits it and reports completion only on success; a rejection keeps the wizard open,
  *        says so in words, and leaves every detail in place. Without one, Save completes straight
  *        away and the caller stores the citation itself.
- * @returns {{ el: HTMLDivElement, goToStep: Function, getDraft: Function, destroy: Function }}
+ * @returns {{ el: HTMLDivElement, goToStep: Function, getDraft: Function, destroy: Function,
+ *            noticeId: (string|null) }} `noticeId` names the no-passage notice, when there is one,
+ *            for the dialog around the wizard to use as its description
  */
 export function createStepRailWizard(options = {}) {
   const { style = 'harvard', onComplete, onCancel, onSave } = options;
@@ -223,8 +231,12 @@ export function createStepRailWizard(options = {}) {
   // A voice capture that found nothing to quote says so up front, before the student reaches an
   // empty quote box and wonders whether the words were taken. The flag is the capture's, not the
   // source's, so it leaves the draft here and is never saved.
+  // The notice carries an id so the dialog around the wizard can name it as its description.
+  let noticeId = null;
   if (draft.passageMissing) {
     const notice = document.createElement('p');
+    noticeId = `assist-cite-wizard-notice-${++wizardSeq}`;
+    notice.id = noticeId;
     notice.className = 'assist-cite-step__help assist-cite-wizard__notice';
     notice.textContent =
       'No passage was captured. Select the text you want to quote, then say “cite this” again, ' +
@@ -621,7 +633,7 @@ export function createStepRailWizard(options = {}) {
   checkHelp.textContent = 'Here is how your citation will read. Fix anything flagged, or save it.';
   checkEl.appendChild(checkHelp);
 
-  const reassurance = createReassurancePanel({ onFix: stepId => goToStep(stepId) });
+  const reassurance = createReassurancePanel({ style, onFix: stepId => goToStep(stepId) });
   checkEl.appendChild(reassurance.el);
 
   const previewLabel = document.createElement('p');
@@ -639,7 +651,8 @@ export function createStepRailWizard(options = {}) {
     reassurance.update(draft);
     // Italics and all, through the same helper the library card uses: the preview a student
     // reviews on CHECK is the reference they are about to paste, not a flattened copy of it.
-    renderReference(previewEl, draft, style);
+    // Within the collection the draft is filed in (which the NOTES step can change).
+    renderReference(previewEl, draft, style, referenceSetFor(draft, options.referencePool));
   }
 
   // ── Navigation bar ─────────────────────────────────────────────────────────
@@ -938,7 +951,7 @@ export function createStepRailWizard(options = {}) {
     breadcrumb.destroy();
   }
 
-  return { el, goToStep, getDraft, destroy };
+  return { el, goToStep, getDraft, destroy, noticeId };
 }
 
 export default { createStepRailWizard };

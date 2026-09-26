@@ -72,6 +72,17 @@ describe('importCitations() — what came back', () => {
     expect(first.url).toBe('https://doi.org/10.1000/one');
   });
 
+  // Review finding: an RIS "DO  - doi:10.1/x" with no URL was given https://doi.org/doi:10.1/x.
+  test.each(['doi:10.1000/two', 'DOI 10.1000/two', 'https://www.doi.org/10.1000/two'])(
+    'a DOI stored as %p is given the clean doi.org link',
+    async doi => {
+      const ris = ['TY  - JOUR', 'TI  - A paper', `DO  - ${doi}`, 'ER  - ', ''].join('\n');
+      await importCitations(fileOf('two.ris', ris));
+      const [record] = CitationStorageRPC.add.mock.calls[0];
+      expect(record.url).toBe('https://doi.org/10.1000/two');
+    }
+  );
+
   test('a .bib with nothing citation-shaped in it found no citations', async () => {
     const outcome = await importCitations(fileOf('garbage.bib', 'this is not a bibliography'));
 

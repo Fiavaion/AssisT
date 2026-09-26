@@ -148,10 +148,11 @@ function blank(value) {
  *
  * A title is the ONLY thing a stored citation must have, because it is the only thing a student
  * cannot be given a sane default for: everything else has a printing convention for its absence —
- * "Anon." for a missing author, "n.d." / "no date" for a missing year, no "Available at" clause
- * when there is no link. Refusing to store a printed book with no URL and no ISBN (which is most
- * printed books, as a student meets them) threw the source away instead, and there is no version
- * of that which is better for the student than an imperfect reference they can finish later.
+ * the title in the author's place for a missing author, "n.d." / "no date" for a missing year, no
+ * "Available at" clause when there is no link. Refusing to store a printed book with no URL and no
+ * ISBN (which is most printed books, as a student meets them) threw the source away instead, and
+ * there is no version of that which is better for the student than an imperfect reference they
+ * can finish later.
  *
  * The missing link, author and year are NOT restated here as warnings. They are already the
  * "worth a check" advice `assessCitation` gives in reassurance-engine.js — amber, in the student's

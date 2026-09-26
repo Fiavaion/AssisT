@@ -21,11 +21,12 @@
  */
 
 import { normalizeCitation, TYPE_LABELS } from '../citation-types.js';
-import { assessCitation } from '../reassurance-engine.js';
+import { assessCitation, FIELDS, LEVELS } from '../reassurance-engine.js';
 import { parseAuthor, formatLocator } from '../citation-styles/shared.js';
 import { getYear } from '../citation-styles/shared.js';
 import { attachAccessibleHandler } from '../../../utils/event-handlers.js';
 import { renderReference } from './reference-html.js';
+import { referenceSetFor } from '../citation-styles/index.js';
 import { createClaimSentinelBadge } from './claim-sentinel-badge.js';
 
 // ── Sentinel helpers ──────────────────────────────────────────────────────────
@@ -155,6 +156,9 @@ let cardSeq = 0;
  * @param {Object} citation - raw or normalised citation
  * @param {Object} [options]
  * @param {string} [options.style='harvard'] - formatting style id
+ * @param {Object[]} [options.referencePool] - every citation the view holds; the card formats its
+ *                                      reference within its own collection of these, so the year
+ *                                      letter matches the reference list the student will copy
  * @param {Function} [options.onInsert] - called with citation when Insert is clicked
  * @param {Function} [options.onEdit]   - called with citation when Edit is clicked
  * @param {Function} [options.onRemove] - called with citation when Remove is clicked
@@ -250,10 +254,12 @@ export function createCitationCard(citation, options = {}) {
   metaEl.textContent = buildMeta(c);
   el.appendChild(metaEl);
 
-  // Formatted reference
+  // Formatted reference, as it reads in the card's own reference list (its collection).
   const refEl = document.createElement('p');
   refEl.className = 'assist-cite-card__reference';
-  renderReference(refEl, c, opts.style);
+  const paintReference = () =>
+    renderReference(refEl, c, opts.style, referenceSetFor(c, opts.referencePool));
+  paintReference();
   el.appendChild(refEl);
 
   // ── Reading capture: the source's words + the student's own note ────────────
@@ -305,7 +311,7 @@ export function createCitationCard(citation, options = {}) {
   const badgesEl = document.createElement('div');
   badgesEl.className = 'assist-cite-card__badges';
 
-  const assessment = assessCitation(c);
+  const assessment = assessCitation(c, { style: opts.style });
   const chipCfg = CHIP_CONFIG[assessment.level] || CHIP_CONFIG.amber;
 
   const chip = document.createElement('span');
@@ -324,6 +330,19 @@ export function createCitationCard(citation, options = {}) {
 
   badgesEl.appendChild(chip);
 
+  // The "check capitals" hint, in words: the chip alone says only "Check this". Advice, never a
+  // block — nothing on the card waits on it.
+  const hintEl = document.createElement('p');
+  hintEl.className = 'assist-cite-card__note assist-cite-card__hint';
+
+  /** Show the style's capitals hint when the verdict carries one; hide the line otherwise. */
+  function syncHint(verdict) {
+    const hint = verdict.reasons.find(r => r.field === FIELDS.TITLE && r.level === LEVELS.AMBER);
+    hintEl.textContent = hint ? hint.message : '';
+    hintEl.hidden = !hint;
+  }
+  syncHint(assessment);
+
   // Sentinel badge — CrossRef verification only applies to citations WITH a DOI, so the badge is
   // shown for those only. createClaimSentinelBadge returns el:null when AI is off (no-stub). For a
   // DOI-less source (most web pages) the badge is never mounted, sparing the card a noisy
@@ -331,6 +350,7 @@ export function createCitationCard(citation, options = {}) {
   const sentinelBadge = createClaimSentinelBadge({ available: !!opts.sentinel });
 
   el.appendChild(badgesEl);
+  el.appendChild(hintEl);
 
   /**
    * Kick off async sentinel verification for the current citation `c`.
@@ -695,12 +715,13 @@ export function createCitationCard(citation, options = {}) {
     // Patch text nodes.
     titleEl.textContent = c.title || '';
     metaEl.textContent = buildMeta(c);
-    renderReference(refEl, c, opts.style);
+    paintReference();
     syncReadingCapture();
 
-    // Patch the reassurance chip in place.
-    const next = assessCitation(c);
+    // Patch the reassurance chip and its capitals hint in place.
+    const next = assessCitation(c, { style: opts.style });
     applyChip(chip, next.level);
+    syncHint(next);
 
     // Re-sync the sentinel: mount/verify or remove it as the updated citation's DOI dictates.
     syncSentinel();

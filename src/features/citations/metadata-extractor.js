@@ -525,9 +525,6 @@ export function mergeMetadata(metadata, url = window.location.href) {
     coins.author,
     html.author,
   ]);
-  if (citation.authors.length === 0) {
-    citation.authors = ['Anon.'];
-  }
 
   // Publication, never modification: a page that was edited this morning was not published today.
   citation.publicationDate = toIsoDate(
@@ -964,7 +961,7 @@ export function extractPDFMetadata() {
   return {
     url,
     title,
-    authors: ['Anon.'],
+    authors: [],
     publicationDate: '',
     publisher: '',
     siteName: 'PDF Document',
