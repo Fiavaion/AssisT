@@ -189,6 +189,12 @@ describe('what the student has allowed', () => {
     expect(groupFor(panel, 'pageTranslation').textContent).toMatch(/whole page/);
   });
 
+  it('lists lecture capture on its own, saying it sends other people’s voices too', async () => {
+    const panel = await render();
+    expect(groupFor(panel, 'lectureCapture').textContent).toMatch(/other people/);
+    expect(groupFor(panel, 'lectureCapture').textContent).toMatch(/Google/);
+  });
+
   it('gives Semantic Scholar its host permission back when the student withdraws', async () => {
     consentAt('citationVerification', true);
     const panel = await render();

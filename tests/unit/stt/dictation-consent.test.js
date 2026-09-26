@@ -112,6 +112,28 @@ describe('allowDictation', () => {
     );
   });
 
+  it('asks lecture capture its own question, and a yes to dictation is not a yes to it', async () => {
+    answered(true);
+    askForConsent.mockResolvedValue('declined');
+    await expect(allowDictation({ destination: 'lectureCapture' })).resolves.toBe(false);
+    expect(askForConsent).toHaveBeenCalledWith(
+      'lectureCapture',
+      expect.objectContaining({ declinedBefore: false })
+    );
+  });
+
+  it('stops lecture capture when its own yes is withdrawn', () => {
+    const stop = jest.fn();
+    onDictationWithdrawn(stop, 'lectureCapture');
+    withdraw();
+    expect(stop).not.toHaveBeenCalled();
+    const key = consentStorageKey('lectureCapture');
+    changeListeners.forEach(listener =>
+      listener({ [key]: { newValue: { granted: false } } }, 'local')
+    );
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
   it('tells a listener when the yes is withdrawn, and nothing else', () => {
     const stop = jest.fn();
     const unsubscribe = onDictationWithdrawn(stop);

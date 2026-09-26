@@ -79,6 +79,12 @@ test('asks first, and starts nothing after a no', async () => {
   await pressMic();
   expect(allowDictation).toHaveBeenCalledTimes(1);
   expect(FakeRecognition.instances).toHaveLength(0);
+  // A no is never met with silence.
+  const toast = document.getElementById('assist-toast');
+  expect(toast.getAttribute('role')).toBe('status');
+  expect(toast.textContent).toBe(
+    'Nothing was recorded or sent. Press the note’s microphone to be asked again.'
+  );
 });
 
 test('starts dictating into the note after a yes, and stops without asking again', async () => {

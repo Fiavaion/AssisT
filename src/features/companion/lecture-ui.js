@@ -98,7 +98,7 @@ async function startRecognition() {
   if (!Ctor) {
     return;
   }
-  if (!(await allowDictation())) {
+  if (!(await allowDictation({ destination: 'lectureCapture' }))) {
     if (statusRegion) {
       statusRegion.textContent = 'Nothing was recorded or sent. Press Start to be asked again.';
     }
@@ -143,7 +143,7 @@ async function startRecognition() {
     recording = true;
     // A yes withdrawn in the popup stops listening now.
     releaseWithdrawal();
-    releaseWithdrawal = onDictationWithdrawn(() => stopRecognition('Stopped'));
+    releaseWithdrawal = onDictationWithdrawn(() => stopRecognition('Stopped'), 'lectureCapture');
     sessionStartedAt = sessionStartedAt || Date.now();
     if (statusRegion) {
       statusRegion.textContent = 'Listening';

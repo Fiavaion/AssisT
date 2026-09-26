@@ -214,6 +214,30 @@ describe('the online voice an earlier popup chose for the student', () => {
     }
   );
 
+  // A profile saved under the old popup holds the same voice, and loading it would put it back.
+  test('that voice is reset inside every saved profile too, and other profile voices are kept', async () => {
+    disk.assist_profiles = {
+      Default: { name: 'Default', settings: { tts: { voice: 'Google UK English Female', rate: 1.2 } } },
+      'Night.Study': { name: 'Night.Study', settings: { tts: { voice: 'Google US English' } } },
+      Plain: { name: 'Plain', settings: { theme: 'dark' } },
+    };
+
+    await expect(resetUnchosenOnlineVoice()).resolves.toBe(true);
+
+    expect(disk.assist_profiles).toEqual({
+      Default: { name: 'Default', settings: { tts: { voice: 'default', rate: 1.2 } } },
+      'Night.Study': { name: 'Night.Study', settings: { tts: { voice: 'Google US English' } } },
+      Plain: { name: 'Plain', settings: { theme: 'dark' } },
+    });
+  });
+
+  test('profiles without that voice are not rewritten', async () => {
+    disk.assist_profiles = { Mine: { settings: { tts: { voice: 'Samantha' } } } };
+    const before = disk.assist_profiles;
+    await expect(resetUnchosenOnlineVoice()).resolves.toBe(false);
+    expect(disk.assist_profiles).toBe(before);
+  });
+
   test('it runs once, so a student who picks that voice afterwards keeps it', async () => {
     disk.assist_settings = { tts: { voice: 'Google UK English Female' } };
     await resetUnchosenOnlineVoice();

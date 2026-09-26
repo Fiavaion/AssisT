@@ -42,6 +42,8 @@
  * @module utils/settings-portability
  */
 
+import { importedWithoutUnchosenOnlineVoice } from './settings-migrations.js';
+
 /** Marks a file as ours. Anything without it is refused before a single value is read. */
 export const FILE_KIND = 'assist-settings-backup';
 
@@ -430,7 +432,10 @@ function mergeValue(current, incoming, depth = 0) {
  * @returns {{values: Object, applied: string[], ignored: string[], previous: Object, removeOnUndo: string[]}}
  */
 export function planImport(payload, current = {}) {
-  const incoming = (payload && payload.settings) || {};
+  const incoming = importedWithoutUnchosenOnlineVoice(
+    (payload && payload.settings) || {},
+    payload && payload.extensionVersion
+  );
   const values = {};
   const ignored = [];
   const previous = {};

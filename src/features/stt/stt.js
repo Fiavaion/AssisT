@@ -182,8 +182,17 @@ function stt_createMicButton() {
 
   console.log('[STT] Creating microphone button...');
   stt_micButton = new MicrophoneButton({
-    // Dictation sends the voice to Google: the question comes before the button starts anything.
-    confirmStart: field => allowDictation({ returnFocus: field }),
+    // Dictation sends the voice to Google: the question comes before the button starts anything,
+    // and a no is answered in words, never with silence.
+    confirmStart: async field => {
+      const allowed = await allowDictation({ returnFocus: field });
+      if (!allowed) {
+        showToast('Nothing was recorded or sent. Press the microphone to be asked again.', 6000, {
+          force: true,
+        });
+      }
+      return allowed;
+    },
     onStart: targetField => {
       if (stt_controller) {
         stt_activeField = targetField;
@@ -271,6 +280,11 @@ function stt_toggleDictation() {
     // Asked first, so the toast does not say the microphone is coming while a question is open.
     allowDictation({ returnFocus: field }).then(allowed => {
       if (!allowed) {
+        showToast(
+          'Nothing was recorded or sent. Press the voice typing shortcut to be asked again.',
+          6000,
+          { force: true }
+        );
         return;
       }
       showToast('Starting voice typing - waiting for the microphone...', 5000, { force: true });

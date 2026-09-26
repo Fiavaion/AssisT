@@ -70,13 +70,27 @@ describe('the step in the queue', () => {
 });
 
 describe('which services the step asks about', () => {
-  it('asks a default install about the dictionary, translation, Translate Page and Crossref, and nothing else', () => {
+  // The lecture companion is on by default, and it is its own question (it hears the whole room).
+  it('asks a default install about the dictionary, translation, Translate Page, Crossref and lecture capture, and nothing else', () => {
     expect(destinationsForChoices({ settings: {}, local: {} })).toEqual([
       'dictionary',
       'translation',
       'pageTranslation',
       'citations',
+      'lectureCapture',
     ]);
+  });
+
+  it('asks about lecture capture only while the lecture companion is on', () => {
+    expect(
+      destinationsForChoices({ settings: {}, local: { companionFeatures: { lecture: true } } })
+    ).toContain('lectureCapture');
+    expect(
+      destinationsForChoices({ settings: {}, local: { companionFeatures: { lecture: false } } })
+    ).not.toContain('lectureCapture');
+    expect(
+      destinationsForChoices({ settings: {}, local: { companionFeatures: { flashcards: false } } })
+    ).toContain('lectureCapture');
   });
 
   it('asks about dictation, which sends the voice to Google, only when dictation is on', () => {
@@ -119,14 +133,20 @@ describe('which services the step asks about', () => {
     expect(list).not.toContain('dictionary');
   });
 
-  it('after a clean setup asks only about Translate Page, which stays a button in the popup', () => {
+  // A clean setup switches off the popup's tools; the lecture companion is not one of them, so it
+  // is still on and still asked about.
+  it('after a clean setup asks only about Translate Page, which stays a button in the popup, and lecture capture', () => {
     const { assist_settings: settings, ...local } = planWrites(cleanWrites(), {});
-    expect(destinationsForChoices({ settings, local })).toEqual(['pageTranslation']);
+    expect(destinationsForChoices({ settings, local })).toEqual([
+      'pageTranslation',
+      'lectureCapture',
+    ]);
   });
 
   it('asks about nothing when nothing switched on sends anything', () => {
     const { assist_settings: settings, ...local } = planWrites(cleanWrites(), {});
     settings.ui_visibility = { show_translation: false };
+    local.companionFeatures = { lecture: false };
     expect(destinationsForChoices({ settings, local })).toEqual([]);
   });
 });

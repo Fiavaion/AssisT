@@ -14,7 +14,8 @@
  *     (`event.isTrusted`), or a real Enter or Space, not held down, while focus is on Allow inside
  *     the root. A right-click, a synthetic click or a key pressed elsewhere is not a yes.
  *   - Where Chrome can say whether Allow is actually visible and unobscured (IntersectionObserver
- *     with trackVisibility), a press on an Allow the page has covered or faded is not a yes either.
+ *     with trackVisibility), a press on an Allow the page has covered or faded is not a yes either,
+ *     and until Chrome's first report Allow is unavailable and the panel says it is getting ready.
  *   - What the page does to the panel's host element (its style, its attributes) is put back before
  *     the next frame. If the page removes it, the panel closes and nothing is recorded or sent.
  * The notice's Allow does not record a yes itself, because the notice sits in a feature surface in
@@ -118,6 +119,8 @@ const PANEL_STYLES = `
 .assist-consent-backdrop button.assist-consent-btn:focus-visible {
   outline: 3px solid var(--assist-consent-focus); outline-offset: 2px;
 }
+.assist-consent-backdrop button.assist-consent-btn[aria-disabled="true"] { cursor: not-allowed; }
+.assist-consent-backdrop .assist-consent-dialog p.assist-consent-waiting { margin: 0.75em 0 0; }
 `;
 
 const NOTICE_STYLES = `
@@ -170,67 +173,73 @@ function isGenuineEvent(event) {
 }
 
 /**
- * How long a press waits for Chrome's first visibility report before the other guards decide
- * alone. Chrome has been measured taking over half a second to send it.
+ * How long Allow waits for Chrome's first visibility report before the other guards decide alone.
+ * Chrome has been measured taking over half a second to send it.
  */
 const FIRST_REPORT_WAIT_MS = 2000;
 
 /**
- * Whether Chrome can report that an element is visible and unobscured, and a way to ask.
- * Where it cannot, the other guards stand on their own.
+ * Whether Chrome can report that an element is visible and unobscured, and what it last said.
+ * Where it cannot, the other guards stand on their own and there is nothing to wait for.
  *
- * Chrome's first report comes some time after the panel opens, and a student who presses Allow
- * before it must not have the press thrown away: `whenKnown()` waits for that first report, or,
- * if Chrome never sends one, gives way to the other guards after FIRST_REPORT_WAIT_MS.
+ * A press is judged on what Chrome has already said, never on a report still to come: between a
+ * press and a later report a page can fade Allow's ancestors, take the press and put them back.
+ * So until Chrome first says Allow can be seen, `ready()` is false and a press is ignored.
+ * `onReady` runs once, when that first visible report arrives, or when FIRST_REPORT_WAIT_MS pass
+ * with no report at all (Chrome not sending one is not something a page can cause by covering
+ * Allow, because a covered Allow is still reported, as not visible).
  * @param {Element} target
- * @returns {{whenKnown: () => Promise<boolean>, stop: () => void}}
+ * @param {() => void} onReady
+ * @returns {{ready: () => boolean, visibleNow: () => boolean, stop: () => void}}
  */
-function watchVisibility(target) {
+function watchVisibility(target, onReady) {
   const supported =
     typeof IntersectionObserver === 'function' &&
     typeof IntersectionObserverEntry === 'function' &&
     'isVisible' in IntersectionObserverEntry.prototype;
   if (!supported) {
-    return { whenKnown: () => Promise.resolve(true), stop: () => {} };
+    return { ready: () => true, visibleNow: () => true, stop: () => {} };
   }
   let visible = null;
-  let waiting = [];
-  const settleWaiting = value => {
-    waiting.forEach(resolve => resolve(value));
-    waiting = [];
+  let isReady = false;
+  let timer = null;
+  const becomeReady = () => {
+    if (!isReady) {
+      isReady = true;
+      clearTimeout(timer);
+      onReady();
+    }
   };
-  let observer = null;
+  let observer;
   try {
     observer = new IntersectionObserver(
       entries => {
         entries.forEach(entry => {
           visible = entry.isVisible === true;
         });
-        settleWaiting(visible);
+        if (visible) {
+          becomeReady();
+        }
       },
       { trackVisibility: true, delay: 100 }
     );
     observer.observe(target);
   } catch {
-    return { whenKnown: () => Promise.resolve(false), stop: () => {} };
+    // Chrome refused the observer: it cannot report, so the other guards stand alone, as where
+    // it is unsupported. (A page cannot cause this; it runs in the content script's own world.)
+    return { ready: () => true, visibleNow: () => true, stop: () => {} };
   }
+  timer = setTimeout(() => {
+    if (visible === null) {
+      becomeReady();
+    }
+  }, FIRST_REPORT_WAIT_MS);
   return {
-    whenKnown: () => {
-      if (visible !== null) {
-        return Promise.resolve(visible);
-      }
-      return new Promise(resolve => {
-        waiting.push(resolve);
-        setTimeout(() => {
-          if (visible === null) {
-            resolve(true);
-          }
-        }, FIRST_REPORT_WAIT_MS);
-      });
-    },
+    ready: () => isReady,
+    visibleNow: () => visible !== false,
     stop: () => {
+      clearTimeout(timer);
       observer.disconnect();
-      settleWaiting(false);
     },
   };
 }
@@ -263,13 +272,17 @@ function shorten(text) {
 
 /**
  * The feature dialog still open under the panel, if any: the last modal dialog in the document
- * that is not hidden. (returnFocusAfterDialog does nothing once focus is somewhere, so the
- * selection after it is only a fallback.)
+ * that is not hidden and is actually rendered (a stylesheet can hide one without the attribute).
+ * `checkVisibility` is Chrome's answer to "is this rendered"; where it is missing (jsdom has no
+ * layout) the hidden attribute alone decides. (returnFocusAfterDialog does nothing once focus is
+ * somewhere, so the selection after it is only a fallback.)
  * @returns {HTMLElement|null}
  */
 function openDialogBeneath() {
   const open = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].filter(
-    dialog => !dialog.closest('[hidden]')
+    dialog =>
+      !dialog.closest('[hidden]') &&
+      (typeof dialog.checkVisibility !== 'function' || dialog.checkVisibility())
   );
   return open.length ? open[open.length - 1] : null;
 }
@@ -286,8 +299,8 @@ function makeButton(label, primary) {
 
 /**
  * Whether this press on Allow is the student's own input: real, and the primary mouse button or an
- * unrepeated Enter or Space with focus on Allow inside the panel. It is read from the event as it
- * happens; whether Allow could be seen is asked separately, because Chrome may not have said yet.
+ * unrepeated Enter or Space with focus on Allow inside the panel. Whether Allow could be seen is
+ * asked separately, of what Chrome has reported so far.
  *
  * @param {Event} event
  * @param {{allow: HTMLElement, root: ShadowRoot, isReal: (event: Event) => boolean}} context
@@ -406,7 +419,19 @@ export function askForConsent(destination, options = {}) {
     root.append(style, backdrop);
     document.body.appendChild(host);
 
-    const visibility = watchVisibility(allow);
+    // Until Chrome has said Allow can be seen, Allow is unavailable and the panel says so; the
+    // status is filled after it is in place so a screen reader announces it, once.
+    const waiting = element('p', 'assist-consent-muted assist-consent-waiting');
+    waiting.setAttribute('role', 'status');
+    const visibility = watchVisibility(allow, () => {
+      allow.removeAttribute('aria-disabled');
+      waiting.remove();
+    });
+    if (!visibility.ready()) {
+      allow.setAttribute('aria-disabled', 'true');
+      dialog.appendChild(waiting);
+      waiting.textContent = 'Getting ready…';
+    }
     let finished = false;
     const cleanups = [];
     let release = () => {};
@@ -482,16 +507,11 @@ export function askForConsent(destination, options = {}) {
     const context = { allow, root, isReal: acceptsEvent };
     cleanups.push(
       attachAccessibleHandler(allow, `Consent Allow (${destination})`, event => {
-        if (!isStudentsYes(event, context)) {
-          return;
+        // A covered or faded Allow is not a yes (clickjacking). The press is judged now, on what
+        // Chrome has already reported, and answered in this same task.
+        if (visibility.ready() && visibility.visibleNow() && isStudentsYes(event, context)) {
+          finish(true);
         }
-        // A covered or faded Allow is not a yes (clickjacking); the press is judged on Chrome's
-        // report, which may still be on its way.
-        visibility.whenKnown().then(visible => {
-          if (visible) {
-            finish(true);
-          }
-        });
       }),
       attachAccessibleHandler(notNow, `Consent Not Now (${destination})`, () => finish(false))
     );

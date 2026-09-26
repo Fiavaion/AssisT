@@ -30,6 +30,7 @@ import { debugLog } from '../../utils/debug-log.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
 
 import { allowDictation, onDictationWithdrawn } from '../../utils/dictation-consent.js';
+import { showToast } from '../../core/ui/toast.js';
 /** @type {BaseStorageAdapter} Current storage adapter instance */
 let storageAdapter = null;
 
@@ -404,6 +405,13 @@ function createRichTextToolbar(noteId) {
     // recognition), so it needs the student's yes first (ADR 0006).
     const stopping = recordingNoteId === noteId && currentRecognition;
     if (!stopping && !(await allowDictation({ returnFocus: sttBtn }))) {
+      showToast(
+        'Nothing was recorded or sent. Press the note’s microphone to be asked again.',
+        6000,
+        {
+          force: true,
+        }
+      );
       return;
     }
     startNoteDictation(noteId, sttBtn);

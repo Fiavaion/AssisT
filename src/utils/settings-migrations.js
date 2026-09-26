@@ -119,25 +119,117 @@ const ONLINE_VOICE_MARKER = 'migration_unchosenOnlineVoiceReset';
 /** The voice an earlier popup saved on first open, whatever the student did. */
 const VOICE_SAVED_FOR_THE_STUDENT = 'Google UK English Female';
 
+/** The first version whose popup no longer saved that voice without being asked. */
+const VOICE_STOPPED_BEING_SAVED_IN = [1, 0, 0];
+
 /**
- * Put the read-aloud voice an earlier popup chose back to the automatic choice.
+ * Settings with the voice the old popup saved put back to the automatic choice, or the same object
+ * when it holds any other voice.
+ * @param {Object|undefined} settings - an `assist_settings`, or a profile's `settings`
+ * @returns {Object|undefined}
+ */
+function withoutVoiceSavedForThem(settings) {
+  if (settings?.tts?.voice !== VOICE_SAVED_FOR_THE_STUDENT) {
+    return settings;
+  }
+  return { ...settings, tts: { ...settings.tts, voice: 'default' } };
+}
+
+/**
+ * Saved profiles with that voice reset inside each, or the same object when none holds it.
+ * @param {Object|undefined} profiles - `assist_profiles`, by profile name
+ * @returns {Object|undefined}
+ */
+function profilesWithoutVoiceSavedForThem(profiles) {
+  if (!profiles || typeof profiles !== 'object') {
+    return profiles;
+  }
+  let changed = false;
+  const next = {};
+  Object.entries(profiles).forEach(([name, profile]) => {
+    const settings = withoutVoiceSavedForThem(profile?.settings);
+    changed = changed || settings !== profile?.settings;
+    next[name] = settings === profile?.settings ? profile : { ...profile, settings };
+  });
+  return changed ? next : profiles;
+}
+
+/**
+ * Whether a settings file was written before the old popup stopped saving that voice. A version
+ * that cannot be read is treated as older: every real export records one, and resetting a voice
+ * the student did choose costs them one pick in the popup, while keeping one they did not choose
+ * sends what they read to Google.
+ * @param {*} extensionVersion - the `extensionVersion` a settings export records
+ * @returns {boolean}
+ */
+function predatesVoiceFix(extensionVersion) {
+  const parts = String(extensionVersion || '')
+    .split('.')
+    .map(part => Number.parseInt(part, 10));
+  if (parts.length < 2 || parts.some(part => !Number.isInteger(part))) {
+    return true;
+  }
+  for (let i = 0; i < VOICE_STOPPED_BEING_SAVED_IN.length; i += 1) {
+    const part = parts[i] || 0;
+    if (part !== VOICE_STOPPED_BEING_SAVED_IN[i]) {
+      return part < VOICE_STOPPED_BEING_SAVED_IN[i];
+    }
+  }
+  return false;
+}
+
+/**
+ * The settings in an imported file, with the voice the old popup saved reset when the file comes
+ * from before it stopped doing so: importing an old backup must not undo the migration below.
+ * @param {Object} settings - the file's `settings`, by storage key
+ * @param {*} extensionVersion - the version the file records
+ * @returns {Object}
+ */
+export function importedWithoutUnchosenOnlineVoice(settings, extensionVersion) {
+  if (!settings || !predatesVoiceFix(extensionVersion)) {
+    return settings;
+  }
+  const next = { ...settings };
+  if ('assist_settings' in settings) {
+    next.assist_settings = withoutVoiceSavedForThem(settings.assist_settings);
+  }
+  if ('assist_profiles' in settings) {
+    next.assist_profiles = profilesWithoutVoiceSavedForThem(settings.assist_profiles);
+  }
+  return next;
+}
+
+/**
+ * Put the read-aloud voice an earlier popup chose back to the automatic choice, in the settings
+ * and in every saved profile.
  *
  * The old popup saved "Google UK English Female" the first time it opened, so most students have
- * it stored without having chosen it. It is an online voice: what it reads is sent to Google. The
- * automatic choice ('default') lets the speech helper pick a voice on the device. Only that exact
- * name is reset; any other voice, online or not, is a choice the student made and is kept.
+ * it stored without having chosen it, and a profile saved then holds it too, ready to bring it
+ * back when loaded. It is an online voice: what it reads is sent to Google. The automatic choice
+ * ('default') lets the speech helper pick a voice on the device. Only that exact name is reset;
+ * any other voice, online or not, is a choice the student made and is kept.
  *
- * @returns {Promise<boolean>} whether the stored voice was changed
+ * @returns {Promise<boolean>} whether a stored voice was changed
  */
 export async function resetUnchosenOnlineVoice() {
-  const stored = await chrome.storage.local.get([ONLINE_VOICE_MARKER, 'assist_settings']);
+  const stored = await chrome.storage.local.get([
+    ONLINE_VOICE_MARKER,
+    'assist_settings',
+    'assist_profiles',
+  ]);
   if (stored[ONLINE_VOICE_MARKER]) {
     return false;
   }
-  const wasSavedForThem = stored.assist_settings?.tts?.voice === VOICE_SAVED_FOR_THE_STUDENT;
-  const writes = wasSavedForThem ? [{ path: 'tts.voice', value: 'default' }] : [];
+  const writes = [];
+  if (withoutVoiceSavedForThem(stored.assist_settings) !== stored.assist_settings) {
+    writes.push({ path: 'tts.voice', value: 'default' });
+  }
+  const profiles = profilesWithoutVoiceSavedForThem(stored.assist_profiles);
+  if (profiles !== stored.assist_profiles) {
+    writes.push({ store: 'local', path: 'assist_profiles', value: profiles });
+  }
   await applySettingWrites(writes, { [ONLINE_VOICE_MARKER]: true });
-  return wasSavedForThem;
+  return writes.length > 0;
 }
 
 /**

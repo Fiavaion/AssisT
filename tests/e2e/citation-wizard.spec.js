@@ -23,6 +23,7 @@ import {
   tabTo,
   CLIPBOARD_TAP,
 } from './fixtures/citation-harness.js';
+import { consentPanelTitle, clickConsentButton } from './fixtures/consent-panel.js';
 
 const LIBRARY = id => `chrome-extension://${id}/src/pages/citation-library/library.html`;
 
@@ -369,13 +370,12 @@ test.describe('Add by DOI', () => {
     await page.getByLabel('Add a source by DOI or DOI link').fill(TEST_DOI);
     await page.getByRole('button', { name: 'Add', exact: true }).click();
 
-    const ask = page.getByRole('dialog', { name: 'Use Crossref?' });
-    await expect(ask).toBeVisible({ timeout: 10000 });
+    // The question is in a closed shadow root, which locators cannot reach (fixtures/consent-panel.js).
+    await expect.poll(() => consentPanelTitle(page), { timeout: 10000 }).toBe('Use Crossref?');
     expect(hits).toEqual([]);
 
-    await settle(page);
-    await ask.getByRole('button', { name: 'Not now' }).click();
-    await expect(ask).toHaveCount(0);
+    await clickConsentButton(page, 'Not now');
+    await expect.poll(() => consentPanelTitle(page)).toBeNull();
     await page.waitForTimeout(1000);
     expect(hits).toEqual([]);
     await expect(page.getByRole('dialog', { name: 'Add a citation' })).toHaveCount(0);

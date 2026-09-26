@@ -153,17 +153,38 @@ function speechNumber(kind, value) {
 }
 
 /**
+ * The voice for text known to be in `lang`. The chosen voice when it speaks that language;
+ * otherwise a device voice that does, because another language's voice garbles the text (and an
+ * online one would send it off the device for nothing). The chosen voice when no device voice
+ * speaks it.
+ *
+ * @param {SpeechSynthesisVoice|null} chosen
+ * @param {SpeechSynthesisVoice[]} voices
+ * @param {string} lang
+ * @returns {SpeechSynthesisVoice|null}
+ */
+function voiceForLanguage(chosen, voices, lang) {
+  if (!chosen || primaryOf(chosen.lang) === primaryOf(lang)) {
+    return chosen;
+  }
+  const device = chooseVoice(voices, { lang });
+  return device && primaryOf(device.lang) === primaryOf(lang) ? device : chosen;
+}
+
+/**
  * The voice and numbers to speak with, from the saved `assist_settings.tts`.
  *
  * @param {Object|undefined} tts - `assist_settings.tts`
  * @param {SpeechSynthesisVoice[]} voices
- * @param {{lang?: string}} [options] - the language being read; the page's when omitted
+ * @param {{lang?: string}} [options] - the language the text is in, when it is known and may not
+ *   be the page's (a translation); the page's language is used when omitted
  * @returns {{voice: SpeechSynthesisVoice|null, rate: number, pitch: number, volume: number}}
  */
 export function resolveSpeech(tts, voices, { lang } = {}) {
   const saved = tts || {};
+  const chosen = chooseVoice(voices, { savedName: saved.voice, lang: lang || pageLanguage() });
   return {
-    voice: chooseVoice(voices, { savedName: saved.voice, lang: lang || pageLanguage() }),
+    voice: lang ? voiceForLanguage(chosen, voices, lang) : chosen,
     rate: speechNumber('rate', saved.rate),
     pitch: speechNumber('pitch', saved.pitch),
     volume: speechNumber('volume', saved.volume),

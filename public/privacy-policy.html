@@ -456,8 +456,24 @@
         <div class="service-card">
             <h4>Google speech recognition (dictation)</h4>
             <ul>
-                <li><strong>Data sent:</strong> the sound of your voice while dictation, the sticky-note microphone or the lecture companion is listening, so that it can be turned into text</li>
-                <li><strong>When:</strong> these use Chrome's own speech recognition, which is a Google service. AssisT asks before the first time any of them starts, and starts nothing without a yes</li>
+                <li><strong>Data sent:</strong> the sound of your voice while dictation or the sticky-note microphone is listening, so that it can be turned into text</li>
+                <li><strong>When:</strong> these use Chrome's own speech recognition, which is a Google service. AssisT asks before the first time either of them starts, and starts nothing without a yes</li>
+            </ul>
+        </div>
+
+        <div class="service-card">
+            <h4>Google speech recognition (lecture capture)</h4>
+            <ul>
+                <li><strong>Data sent:</strong> everything the microphone hears while lecture capture is on. That is the sound of the room, including other people's voices such as your lecturer and classmates, so that it can be turned into captions and notes</li>
+                <li><strong>When:</strong> the lecture companion uses the same Google service as dictation, but it is asked about separately, because it hears more than you. A yes to dictation is not a yes to lecture capture. AssisT asks before the first time you start it, and starts nothing without a yes</li>
+            </ul>
+        </div>
+
+        <div class="service-card">
+            <h4>Online read-aloud voices</h4>
+            <ul>
+                <li><strong>Data sent:</strong> the text being read aloud, to Google (or Microsoft, for its online voices), which turns it into speech</li>
+                <li><strong>When:</strong> only if you pick an online voice in the voice picker. Read-aloud uses a voice on your device by default, and the picker labels every online voice with who it sends the text to</li>
             </ul>
         </div>
 

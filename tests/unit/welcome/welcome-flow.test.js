@@ -607,7 +607,13 @@ describe('the step that asks about online services', () => {
   it('lists only what a default install would reach', async () => {
     await mountPage();
     await pressContinue();
-    expect(services()).toEqual(['dictionary', 'translation', 'pageTranslation', 'citations']);
+    expect(services()).toEqual([
+      'dictionary',
+      'translation',
+      'pageTranslation',
+      'citations',
+      'lectureCapture',
+    ]);
   });
 
   it('works the list out when it is reached, after the steps before it changed things', async () => {
@@ -618,8 +624,9 @@ describe('the step that asks about online services', () => {
 
     press(row('clean').querySelector('button'));
     await settle();
-    // Clean setup switched the dictionary, the menu and citations off; Translate Page stays.
-    expect(services()).toEqual(['pageTranslation']);
+    // Clean setup switched the dictionary, the menu and citations off; Translate Page stays, and
+    // so does the lecture companion, which is not one of the popup's tools.
+    expect(services()).toEqual(['pageTranslation', 'lectureCapture']);
   });
 
   it('adds the cloud AI provider AI setup chose', async () => {
@@ -632,6 +639,7 @@ describe('the step that asks about online services', () => {
       'translation',
       'pageTranslation',
       'citations',
+      'lectureCapture',
       'google',
     ]);
   });

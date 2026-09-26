@@ -6,7 +6,8 @@
  * the services those choices would actually reach. A default install has the dictionary,
  * translation of a selection, Translate Page and Crossref on, so it is asked about those four; a
  * clean setup leaves only Translate Page, which is still a button in the popup; a chosen cloud AI
- * provider is added, dictation (Chrome's speech recognition, a Google service) when it is on, and
+ * provider is added, dictation (Chrome's speech recognition, a Google service) when it is on,
+ * lecture capture (the same service, hearing the whole room) while the lecture companion is on, and
  * Semantic Scholar only when online citation checking is on.
  *
  * Each service is its own question, with Allow and Don't allow and neither chosen until the
@@ -31,6 +32,7 @@ import {
 } from '../../utils/consent.js';
 import { originsFor, requestHostPermissions } from '../../utils/host-permissions.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { COMPANION_STORAGE_KEY } from '../../features/companion/companion-settings.js';
 
 export const CONSENT_STEP_ID = 'consent';
 
@@ -68,7 +70,7 @@ function control(tool, id) {
  * Read from the popup's tool registry, so it follows the same defaults the popup applies.
  *
  * @param {{settings?: Object, local?: Object}} sources - `assist_settings`, and the top-level
- *   local keys `aiMode` and `cloudProvider`
+ *   local keys `aiMode`, `cloudProvider` and `companionFeatures`
  * @returns {string[]}
  */
 export function destinationsForChoices({ settings = {}, local = {} } = {}) {
@@ -106,6 +108,11 @@ export function destinationsForChoices({ settings = {}, local = {} } = {}) {
     list.push('dictation');
   }
 
+  // The lecture companion is a companion toggle, not a popup tool, and is on unless switched off.
+  if (sources.local.companionFeatures?.lecture !== false) {
+    list.push('lectureCapture');
+  }
+
   if (resolveValue(toolById('ai').state, sources) === 'cloud') {
     const provider = sources.local.cloudProvider || ROUTER_DEFAULT_PROVIDER;
     if (CLOUD_AI_DESTINATIONS.includes(provider)) {
@@ -121,10 +128,19 @@ export function destinationsForChoices({ settings = {}, local = {} } = {}) {
  * @returns {Promise<Array<{destination: string, state: string, service: string, sends: string, action: string}>>}
  */
 export async function loadConsentChoices() {
-  const stored = await chrome.storage.local.get(['assist_settings', 'aiMode', 'cloudProvider']);
+  const stored = await chrome.storage.local.get([
+    'assist_settings',
+    'aiMode',
+    'cloudProvider',
+    COMPANION_STORAGE_KEY,
+  ]);
   const wanted = destinationsForChoices({
     settings: stored.assist_settings || {},
-    local: { aiMode: stored.aiMode, cloudProvider: stored.cloudProvider },
+    local: {
+      aiMode: stored.aiMode,
+      cloudProvider: stored.cloudProvider,
+      companionFeatures: stored[COMPANION_STORAGE_KEY],
+    },
   });
   const all = await listConsents();
   return wanted.map(destination => all.find(entry => entry.destination === destination));

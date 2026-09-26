@@ -270,6 +270,24 @@ describe('createSavedUtterance', () => {
     expect(utterance.lang).toBe('fr');
   });
 
+  // A translation read aloud in French with the saved English voice is garbled, and if that voice
+  // is online it sends the French text to Google for no benefit.
+  test('an explicit language in another language than the saved voice reads with a device voice for it', async () => {
+    stored.tts.voice = GOOGLE_US.name;
+    const utterance = await createSavedUtterance('Bonjour', { lang: 'fr' });
+    expect(utterance.voice).toBe(HORTENSE);
+  });
+
+  test('the saved voice stays when it already speaks that language', async () => {
+    stored.tts.voice = HORTENSE.name;
+    expect((await createSavedUtterance('Bonjour', { lang: 'fr-CA' })).voice).toBe(HORTENSE);
+  });
+
+  test('the saved voice stays when no device voice speaks that language', async () => {
+    stored.tts.voice = DAVID.name;
+    expect((await createSavedUtterance('Hallo', { lang: 'de' })).voice).toBe(DAVID);
+  });
+
   test('unreadable settings still speak, in a device voice at the defaults', async () => {
     chrome.storage.local.get.mockImplementation(() => Promise.reject(new Error('gone')));
     const utterance = await createSavedUtterance('Hello');

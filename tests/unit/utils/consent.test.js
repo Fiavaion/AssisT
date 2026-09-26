@@ -63,6 +63,17 @@ describe('the destinations a student can be asked about', () => {
     );
   });
 
+  // Lecture capture listens to the room, not to the student alone: the lecturer and classmates are
+  // heard and sent too, so it cannot borrow dictation's "the sound of your voice".
+  it('says that lecture capture sends the sound of the room, other people included, to Google', () => {
+    const lecture = DESTINATIONS.lectureCapture;
+    expect(lecture.service).toBe(DESTINATIONS.dictation.service);
+    expect(lecture.sends).toMatch(/room/);
+    expect(lecture.sends).toMatch(/other people/);
+    expect(lecture.sends).toMatch(/lecture capture is on/);
+    expect(lecture.sends).not.toMatch(/your voice while dictation/);
+  });
+
   it('says that Translate Page sends the whole page, names on it included', () => {
     const page = DESTINATIONS.pageTranslation;
     expect(page.service).toBe(DESTINATIONS.translation.service);

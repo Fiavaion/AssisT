@@ -83,6 +83,14 @@ export const DESTINATIONS = Object.freeze({
     sends: 'the sound of your voice while dictation is on, so that it can be turned into text',
     action: 'type with your voice',
   }),
+  // Lecture capture goes to the same Google service, but it listens to the room, so the lecturer
+  // and classmates are heard and sent as well. That is its own question, never dictation's yes.
+  lectureCapture: Object.freeze({
+    service: 'Google speech recognition (in Chrome)',
+    sends:
+      'everything the microphone hears while lecture capture is on (the sound of the room, including other people’s voices such as your lecturer and classmates)',
+    action: 'make captions and notes from a lecture',
+  }),
   anthropic: cloudAI('Anthropic (Claude)'),
   openai: cloudAI('OpenAI (ChatGPT)'),
   google: cloudAI('Google Gemini'),

@@ -21,14 +21,16 @@ import { askForConsent } from './consent-panel.js';
  * Whether dictation may start now, asking the student if it is theirs to answer.
  * @param {Object} [options]
  * @param {HTMLElement} [options.returnFocus] - where focus goes after the question, if nowhere
+ * @param {'dictation'|'lectureCapture'} [options.destination] - lecture capture hears the whole
+ *   room, not the student alone, so it has its own question and its own answer
  * @returns {Promise<boolean>}
  */
-export async function allowDictation({ returnFocus } = {}) {
-  const state = await getConsent('dictation');
+export async function allowDictation({ returnFocus, destination = 'dictation' } = {}) {
+  const state = await getConsent(destination);
   if (state === 'granted') {
     return true;
   }
-  const answer = await askForConsent('dictation', {
+  const answer = await askForConsent(destination, {
     returnFocus,
     declinedBefore: state === 'declined',
   });
@@ -38,14 +40,15 @@ export async function allowDictation({ returnFocus } = {}) {
 /**
  * Call `stop` when the yes to dictation stops being a yes, wherever that happened.
  * @param {() => void} stop
+ * @param {'dictation'|'lectureCapture'} [destination]
  * @returns {() => void} unsubscribe
  */
-export function onDictationWithdrawn(stop) {
+export function onDictationWithdrawn(stop, destination = 'dictation') {
   const events = typeof chrome !== 'undefined' ? chrome.storage?.onChanged : null;
   if (!events) {
     return () => {};
   }
-  const key = consentStorageKey('dictation');
+  const key = consentStorageKey(destination);
   const listener = (changes, area) => {
     if (area === 'local' && changes[key] && changes[key].newValue?.granted !== true) {
       stop();

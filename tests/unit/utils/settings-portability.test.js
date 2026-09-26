@@ -422,6 +422,44 @@ describe('settings-portability — importSettingsFromFile', () => {
   });
 });
 
+describe('settings-portability — the online voice an earlier popup chose for the student', () => {
+  const V = 'Google UK English Female';
+  const withVoice = version =>
+    validFile(
+      {
+        assist_settings: { tts: { voice: V, rate: 1.1 } },
+        assist_profiles: {
+          Mine: { settings: { tts: { voice: V } } },
+          Chosen: { settings: { tts: { voice: 'Google US English' } } },
+        },
+      },
+      { extensionVersion: version }
+    );
+
+  test.each(['0.10.0', '0.9.3', 'unknown'])(
+    'a file from before the fix (%s) brings that voice back as the automatic choice',
+    async version => {
+      chrome.storage.local.get.mockResolvedValue({});
+      const result = await importSettingsFromText(withVoice(version));
+
+      expect(result.ok).toBe(true);
+      const written = chrome.storage.local.set.mock.calls[0][0];
+      expect(written.assist_settings.tts).toEqual({ voice: 'default', rate: 1.1 });
+      expect(written.assist_profiles.Mine.settings.tts.voice).toBe('default');
+      expect(written.assist_profiles.Chosen.settings.tts.voice).toBe('Google US English');
+    }
+  );
+
+  test('a file from this version keeps it: by then only the student could have chosen it', async () => {
+    chrome.storage.local.get.mockResolvedValue({});
+    await importSettingsFromText(withVoice('1.0.0'));
+
+    const written = chrome.storage.local.set.mock.calls[0][0];
+    expect(written.assist_settings.tts.voice).toBe(V);
+    expect(written.assist_profiles.Mine.settings.tts.voice).toBe(V);
+  });
+});
+
 describe('settings-portability — withdrawn translation providers (ADR 0006)', () => {
   test('the allowlist no longer carries the Azure Translator region', () => {
     expect(EXPORTED_KEYS).not.toContain('azureRegion');

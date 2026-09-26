@@ -217,6 +217,26 @@ describe('a dialog like every other', () => {
     await expect(answer).resolves.toBe('granted');
   });
 
+  test('focus never goes to a feature dialog that is still in the page but not shown', async () => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<div id="stale" role="dialog" aria-modal="true" tabindex="-1" style="display:none"></div>' +
+        '<button id="back">Back</button>'
+    );
+    // jsdom has no layout; Chrome says an element with display:none on it is not rendered.
+    document.getElementById('stale').checkVisibility = () => false;
+    const answer = askForConsent('dictionary', {
+      acceptsEvent: trusted,
+      returnFocus: document.getElementById('back'),
+    });
+    await settle();
+    document.getElementById('opener').remove();
+
+    press('Escape');
+    await answer;
+    expect(document.activeElement).toBe(document.getElementById('back'));
+  });
+
   test('two lookups at once share one panel and one answer', async () => {
     const first = askForConsent('dictionary', { acceptsEvent: trusted });
     const second = askForConsent('dictionary', { acceptsEvent: trusted });
@@ -364,42 +384,88 @@ describe('a yes the page made up is not a yes', () => {
       await expect(answer).resolves.toBe('granted');
     });
 
-    // Found in Chrome: the first report came 640 ms after a student's press, and the press,
-    // judged "not visible" for want of a report, was thrown away without a word.
-    test('a press before Chrome has reported waits for the report, then counts', async () => {
-      const answer = askForConsent('dictionary', { acceptsEvent: trusted });
-      const state = watch(answer);
+    // A press before Chrome's first report cannot be judged by a later one: between the press and
+    // the report a page can fade Allow's ancestors, take the press, and put them back. So until
+    // Chrome has said Allow can be seen, Allow is marked unavailable and the panel says why.
+    test('until Chrome has reported, Allow is unavailable and the panel says it is getting ready', async () => {
+      askForConsent('dictionary', { acceptsEvent: trusted });
       await settle();
 
-      mousedown(button('Allow'));
-      await settle();
-      expect(state.settled).toBe(false);
+      expect(button('Allow').getAttribute('aria-disabled')).toBe('true');
+      const waiting = root().querySelector('[role="status"]');
+      expect(waiting.textContent).toBe('Getting ready…');
+      expect(dialog().contains(waiting)).toBe(true);
 
       reportVisible(true);
-      await expect(answer).resolves.toBe('granted');
+      expect(button('Allow').hasAttribute('aria-disabled')).toBe(false);
+      expect(dialog().textContent).not.toMatch(/Getting ready/);
     });
 
-    test('a press before the report is not a yes when the report says Allow is covered', async () => {
+    test('a press while getting ready is never a yes, even when a later report says visible', async () => {
       const state = watch(askForConsent('dictionary', { acceptsEvent: trusted }));
       await settle();
 
       mousedown(button('Allow'));
-      reportVisible(false);
+      reportVisible(true);
       await settle();
 
       expect(state.settled).toBe(false);
+      expect(panel()).not.toBeNull();
       expect(noAnswerStored()).toBe(true);
     });
 
-    test('when Chrome never reports, the press counts on the other guards after a short wait', async () => {
+    test('Not now and Escape work while getting ready', async () => {
+      const answer = askForConsent('dictionary', { acceptsEvent: trusted });
+      await settle();
+      press('Escape');
+      await expect(answer).resolves.toBe('declined');
+    });
+
+    test('after a visible report, a press is a yes at once, in the same task', async () => {
       const answer = askForConsent('dictionary', { acceptsEvent: trusted });
       await settle();
 
+      reportVisible(true);
       mousedown(button('Allow'));
-      jest.advanceTimersByTime(3000);
 
+      expect(panel()).toBeNull();
       await expect(answer).resolves.toBe('granted');
     });
+
+    test('when Chrome never reports, the waiting ends after two seconds and the other guards decide', async () => {
+      const answer = askForConsent('dictionary', { acceptsEvent: trusted });
+      await settle();
+
+      // settle() has already let 10 ms pass.
+      jest.advanceTimersByTime(1980);
+      expect(button('Allow').getAttribute('aria-disabled')).toBe('true');
+      jest.advanceTimersByTime(10);
+      expect(button('Allow').hasAttribute('aria-disabled')).toBe(false);
+      expect(dialog().textContent).not.toMatch(/Getting ready/);
+
+      mousedown(button('Allow'));
+      await expect(answer).resolves.toBe('granted');
+    });
+
+    test('a report that Allow is covered keeps it unavailable past the two seconds', async () => {
+      const state = watch(askForConsent('dictionary', { acceptsEvent: trusted }));
+      await settle();
+
+      reportVisible(false);
+      jest.advanceTimersByTime(3000);
+      mousedown(button('Allow'));
+      await settle();
+
+      expect(button('Allow').getAttribute('aria-disabled')).toBe('true');
+      expect(state.settled).toBe(false);
+    });
+  });
+
+  test('where Chrome cannot report visibility, there is no waiting at all', async () => {
+    askForConsent('dictionary', { acceptsEvent: trusted });
+    await settle();
+    expect(button('Allow').hasAttribute('aria-disabled')).toBe(false);
+    expect(root().querySelector('[role="status"]')).toBeNull();
   });
 });
 

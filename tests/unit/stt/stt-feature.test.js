@@ -170,6 +170,31 @@ describe('STT feature wiring', () => {
 
     expect(startSpy).not.toHaveBeenCalled();
     expect(controller.isRecording).toBe(false);
+    // A no is never met with silence: the student hears what did not happen and how to ask again.
+    const toast = document.getElementById('assist-toast');
+    expect(toast.getAttribute('role')).toBe('status');
+    expect(toast.textContent).toBe(
+      'Nothing was recorded or sent. Press the microphone to be asked again.'
+    );
+  });
+
+  it('says so after a no when the microphone button is off and the shortcut asked', async () => {
+    await loadStt({ enabled: true, floatingButton: false });
+    mockDictationAnswer = false;
+    const field = addTextarea();
+    field.focus();
+
+    const controller = window.assistFeatures.stt.controller;
+    const startSpy = jest.spyOn(controller, 'startListening');
+    document.dispatchEvent(dictationShortcut());
+    await answered();
+
+    expect(startSpy).not.toHaveBeenCalled();
+    const toast = document.getElementById('assist-toast');
+    expect(toast.getAttribute('role')).toBe('status');
+    expect(toast.textContent).toBe(
+      'Nothing was recorded or sent. Press the voice typing shortcut to be asked again.'
+    );
   });
 
   it('stops dictation when the shortcut is pressed again', async () => {

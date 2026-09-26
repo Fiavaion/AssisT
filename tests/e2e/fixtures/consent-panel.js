@@ -101,26 +101,43 @@ export function clippedInConsentPanel(page) {
 }
 
 /**
- * Press a panel button with the real mouse, as soon as it is there: a student can press Allow
- * before Chrome has reported it visible, and that press must still count.
+ * Press a panel button with the real mouse, once it can be pressed. Until Chrome has first
+ * reported Allow visible, the panel marks Allow aria-disabled and ignores presses on it (a press
+ * judged by a later report could be taken while the page had faded it), so a spec that pressed at
+ * once would see nothing happen. This waits, as a student would, until Allow is available.
  * @param {import('@playwright/test').Page} page
  * @param {string} name - 'Allow' or 'Not now'
  */
 export async function clickConsentButton(page, name) {
-  const centre = await inConsentPanel(
-    page,
-    (root, label) => {
-      const button = [...root.querySelectorAll('button')].find(b => b.textContent.trim() === label);
-      if (!button) {
-        return null;
-      }
-      const box = button.getBoundingClientRect();
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    },
-    name
-  );
+  const deadline = Date.now() + 5000;
+  let centre = null;
+  while (Date.now() < deadline) {
+    centre = await inConsentPanel(
+      page,
+      (root, label) => {
+        const button = [...root.querySelectorAll('button')].find(b => b.textContent.trim() === label);
+        if (!button) {
+          return null;
+        }
+        const box = button.getBoundingClientRect();
+        return {
+          x: box.x + box.width / 2,
+          y: box.y + box.height / 2,
+          ready: button.getAttribute('aria-disabled') !== 'true',
+        };
+      },
+      name
+    );
+    if (centre && centre.ready) {
+      break;
+    }
+    await page.waitForTimeout(100);
+  }
   if (!centre) {
     throw new Error(`No "${name}" button in the consent panel`);
+  }
+  if (!centre.ready) {
+    throw new Error(`The consent panel's "${name}" button never became available`);
   }
   await page.mouse.click(centre.x, centre.y);
 }

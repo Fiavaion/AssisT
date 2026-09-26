@@ -200,6 +200,8 @@ describe('asking before any audio is sent', () => {
     await flush();
 
     expect(allowDictation).toHaveBeenCalledTimes(1);
+    // The room is heard, not the student alone: lecture capture has its own question.
+    expect(allowDictation).toHaveBeenCalledWith({ destination: 'lectureCapture' });
     expect(FakeSpeechRecognition.instances).toHaveLength(0);
     expect(card.textContent).toMatch(/Nothing was recorded or sent/);
   });
@@ -218,6 +220,7 @@ describe('asking before any audio is sent', () => {
     fireMousedown(startBtn);
     await flush();
 
+    expect(onDictationWithdrawn).toHaveBeenCalledWith(expect.any(Function), 'lectureCapture');
     stopOnWithdrawal();
     expect(FakeSpeechRecognition.instances[0].stop).toHaveBeenCalled();
   });
