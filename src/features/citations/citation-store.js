@@ -75,31 +75,35 @@ export function createCitationStore() {
   }
 
   // Coalescing reload — concurrent refresh() calls collapse into at most one trailing reload, so
-  // an own-edit plus its echoing onChanged event don't stampede the database.
-  let _refreshing = false;
+  // an own-edit plus its echoing onChanged event don't stampede the database. A call made while a
+  // reload is running gets that run's promise, and the run reads again before it settles, so an
+  // awaited refresh() always reflects data at least as fresh as the moment it was called.
+  let _inflight = null;
   let _again = false;
-  async function refresh() {
-    if (_refreshing) {
+  function refresh() {
+    if (_inflight) {
       _again = true;
-      return;
+      return _inflight;
     }
-    _refreshing = true;
-    try {
-      do {
-        _again = false;
-        const [citations, projects, trashed] = await Promise.all([
-          CitationStorage.getAll(),
-          ProjectStorage.getAll(),
-          CitationStorage.getTrashed(),
-        ]);
-        state.citations = citations.map(normalizeCitation);
-        state.projects = projects;
-        state.trashed = trashed.map(normalizeCitation);
-      } while (_again);
-    } finally {
-      _refreshing = false;
-    }
-    emit();
+    _inflight = (async () => {
+      try {
+        do {
+          _again = false;
+          const [citations, projects, trashed] = await Promise.all([
+            CitationStorage.getAll(),
+            ProjectStorage.getAll(),
+            CitationStorage.getTrashed(),
+          ]);
+          state.citations = citations.map(normalizeCitation);
+          state.projects = projects;
+          state.trashed = trashed.map(normalizeCitation);
+        } while (_again);
+      } finally {
+        _inflight = null;
+      }
+      emit();
+    })();
+    return _inflight;
   }
 
   /** Load initial data and start listening for cross-context changes. */

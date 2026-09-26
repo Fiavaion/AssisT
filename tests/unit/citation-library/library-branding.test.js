@@ -8,7 +8,7 @@
  */
 
 import 'fake-indexeddb/auto';
-import { CitationStorage } from '../../../src/features/citations/citation-storage.js';
+import { clearCitations } from '../citations/helpers/clear-citations.js';
 import { installCitationRpcBridge } from '../citations/helpers/rpc-bridge.js';
 
 // Mounting the whole page cold over fake IndexedDB is slow when the full suite runs in
@@ -73,7 +73,7 @@ describe('full-page library institution branding', () => {
   });
 
   afterEach(async () => {
-    await CitationStorage.clear();
+    await clearCitations();
   });
 
   it('paints subtitle, logo, and AA-safe accent tokens for a branded install', async () => {

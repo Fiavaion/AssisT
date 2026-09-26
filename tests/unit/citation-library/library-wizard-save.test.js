@@ -14,6 +14,7 @@
 
 import 'fake-indexeddb/auto';
 import { CitationStorage } from '../../../src/features/citations/citation-storage.js';
+import { clearCitations } from '../citations/helpers/clear-citations.js';
 import { installCitationRpcBridge } from '../citations/helpers/rpc-bridge.js';
 
 // The first test imports the whole library page cold, about a second on its own and past jest's
@@ -116,7 +117,7 @@ describe('the library page saves through the wizard', () => {
   });
 
   afterEach(async () => {
-    await CitationStorage.clear();
+    await clearCitations();
   });
 
   it('stores a new citation once, through the dialog, and lands the focus on its card', async () => {

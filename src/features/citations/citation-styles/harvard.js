@@ -77,16 +77,19 @@ function formatAuthors(authors) {
   return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
 }
 
-/** "24 November 2025" or '' when unparseable. */
+/** "24 November 2025", "November 2025" or "2025" — as much as was recorded; '' when none. */
 function longDate(dateString) {
   const p = dateParts(dateString);
-  return p ? `${p.day} ${p.monthLong} ${p.year}` : '';
+  return p ? [p.day, p.monthLong, p.year].filter(Boolean).join(' ') : '';
 }
 
-/** "24 November" (newspapers) or '' when unparseable. */
+/**
+ * "24 November" or "November" after a newspaper's name; '' for a year alone, which the entry
+ * already gives after the author.
+ */
 function dayMonth(dateString) {
   const p = dateParts(dateString);
-  return p ? `${p.day} ${p.monthLong}` : '';
+  return p ? [p.day, p.monthLong].filter(Boolean).join(' ') : '';
 }
 
 /** " (Accessed: 24 November 2025)" or "" when no access date. */

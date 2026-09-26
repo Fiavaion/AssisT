@@ -95,13 +95,14 @@ function lead(c, title, dated = getYear(c)) {
 }
 
 /**
- * "Month Day" for newspaper dates, e.g. "March 4". Returns '' when unparseable.
+ * "Month Day" for newspaper dates, e.g. "March 4", or "March" when no day was recorded. Returns ''
+ * for a year alone (the year is already printed) or an unparseable date.
  * @param {string} dateString
  * @returns {string}
  */
 function monthDay(dateString) {
   const p = dateParts(dateString);
-  return p ? `${p.monthLong} ${p.day}` : '';
+  return p ? [p.monthLong, p.day].filter(Boolean).join(' ') : '';
 }
 
 /**

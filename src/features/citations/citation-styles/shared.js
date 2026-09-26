@@ -137,25 +137,72 @@ export function stripItalicMarkers(value) {
   return value;
 }
 
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
 /**
- * Break an ISO/parseable date string into display parts. Returns null when unparseable.
+ * Break a stored date into display parts, keeping only the precision it was recorded with.
+ *
+ * Records hold "2020", "2020-03" or "2020-03-04" (and a student may type "March 2020" or
+ * "4 March 2020"). Handing those to `new Date` turned a bare year into 1 January and a month into
+ * its first day — a day the student never claimed — and read an ISO date as UTC midnight, which is
+ * the previous day west of Greenwich. So the parts are read straight from the text: `month` and
+ * `day` are 0 when the date does not state them, and each style prints only what is there.
+ *
  * @param {string} dateString
- * @returns {{day:number, monthLong:string, monthShort:string, year:number}|null}
+ * @returns {{year:number, month:number, day:number, monthLong:string}|null} month 1-12 or 0,
+ *   day 1-31 or 0, monthLong '' when the month is unknown; null when there is no year
  */
 export function dateParts(dateString) {
-  if (!dateString) {
-    return null;
+  const raw = safe(dateString).trim();
+  let year = 0;
+  let month = 0;
+  let day = 0;
+
+  const numeric = raw.match(/^(\d{4})(?:[-/](\d{1,2})(?:[-/](\d{1,2}))?)?(?!\d)/);
+  // "2020 Sep 16" leads with its year but names the month in words.
+  if (numeric && (numeric[2] || !/[A-Za-z]{3,}/.test(raw))) {
+    year = Number(numeric[1]);
+    month = Number(numeric[2] || 0);
+    day = Number(numeric[3] || 0);
+  } else {
+    const yearMatch = raw.match(/\b(\d{4})\b/);
+    if (!yearMatch) {
+      return null;
+    }
+    year = Number(yearMatch[1]);
+    const named = raw.match(/[A-Za-z]{3,}/);
+    const index = named
+      ? MONTH_NAMES.findIndex(
+          m => m.slice(0, 3).toLowerCase() === named[0].slice(0, 3).toLowerCase()
+        )
+      : -1;
+    if (index >= 0) {
+      month = index + 1;
+      const dayMatch = raw.replace(yearMatch[0], '').match(/\b(\d{1,2})\b/);
+      day = dayMatch ? Number(dayMatch[1]) : 0;
+    }
   }
-  const d = new Date(dateString);
-  if (Number.isNaN(d.getTime())) {
-    return null;
+
+  if (month < 1 || month > 12) {
+    month = 0;
   }
-  return {
-    day: d.getDate(),
-    monthLong: d.toLocaleString('en-GB', { month: 'long' }),
-    monthShort: d.toLocaleString('en-US', { month: 'short' }),
-    year: d.getFullYear(),
-  };
+  if (!month || day < 1 || day > 31) {
+    day = 0;
+  }
+  return { year, month, day, monthLong: month ? MONTH_NAMES[month - 1] : '' };
 }
 
 /**

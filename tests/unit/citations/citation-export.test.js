@@ -8,6 +8,7 @@ import {
   exportAsBibTeX,
   exportAsRIS,
   looksLikeCSL,
+  exportCitations,
 } from '../../../src/features/citations/citation-export.js';
 // The parsers live in citation-interchange.js; here they are the other half of a round-trip —
 // what we write must be what we can read back.
@@ -393,5 +394,42 @@ describe('looksLikeCSL (CSL-vs-native import routing)', () => {
     expect(looksLikeCSL([])).toBe(false);
     expect(looksLikeCSL(null)).toBe(false);
     expect(looksLikeCSL('nope')).toBe(false);
+  });
+});
+
+describe('plain-text export', () => {
+  beforeEach(() => {
+    // downloadFile() needs an object-URL factory; jsdom has none.
+    global.URL.createObjectURL = jest.fn(() => 'blob:test');
+    global.URL.revokeObjectURL = jest.fn();
+  });
+
+  const written = () =>
+    new Promise(resolve => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsText(global.URL.createObjectURL.mock.calls[0][0]);
+    });
+
+  const BOOK = {
+    id: 'b1',
+    type: 'book',
+    title: 'A book',
+    authors: ['Roe, Jane'],
+    publisher: 'Pub House',
+    publicationDate: '2020',
+  };
+
+  it('formats the bibliography in the style the student chose, not Harvard', async () => {
+    await exportCitations('txt', [BOOK], 'apa7');
+    expect(await written()).toBe('Roe, J. (2020). A book. Pub House.');
+  });
+
+  it('MLA and Chicago too', async () => {
+    await exportCitations('txt', [BOOK], 'mla9');
+    expect(await written()).toBe('Roe, Jane. A book. Pub House, 2020.');
+    global.URL.createObjectURL.mockClear();
+    await exportCitations('txt', [BOOK], 'chicago17');
+    expect(await written()).toBe('Roe, Jane. 2020. A book. Pub House.');
   });
 });

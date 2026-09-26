@@ -8,6 +8,7 @@ import {
   CitationStorage,
   ProjectStorage,
 } from '../../../src/features/citations/citation-storage.js';
+import { clearCitations } from './helpers/clear-citations.js';
 import { createCitationStore } from '../../../src/features/citations/citation-store.js';
 import { installCitationRpcBridge } from './helpers/rpc-bridge.js';
 
@@ -24,7 +25,7 @@ afterEach(async () => {
     store.destroy();
     store = null;
   }
-  await CitationStorage.clear();
+  await clearCitations();
   for (const project of await ProjectStorage.getAll()) {
     await ProjectStorage.delete(project.id);
   }
@@ -123,6 +124,34 @@ describe('createCitationStore', () => {
     unsub();
     store.setStyle('mla9');
     expect(count).toBe(after);
+  });
+});
+
+describe('refresh()', () => {
+  it('an awaited refresh reflects data written after it was called, even mid-refresh', async () => {
+    store = createCitationStore();
+    await store.init();
+
+    // Hold the in-flight refresh's read open after it has read the table.
+    let release;
+    const gate = new Promise(resolve => {
+      release = resolve;
+    });
+    const realGetAll = CitationStorage.getAll.bind(CitationStorage);
+    jest.spyOn(CitationStorage, 'getAll').mockImplementationOnce(async (...args) => {
+      const rows = await realGetAll(...args);
+      await gate;
+      return rows;
+    });
+
+    const first = store.refresh();
+    await CitationStorage.add(makeData({ title: 'Written later' }));
+    const second = store.refresh();
+    release();
+    await second;
+
+    expect(store.getState().citations.map(c => c.title)).toContain('Written later');
+    await first;
   });
 });
 

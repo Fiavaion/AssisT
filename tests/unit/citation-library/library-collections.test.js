@@ -13,6 +13,7 @@ import {
   CitationStorage,
   ProjectStorage,
 } from '../../../src/features/citations/citation-storage.js';
+import { clearCitations } from '../citations/helpers/clear-citations.js';
 import { installCitationRpcBridge } from '../citations/helpers/rpc-bridge.js';
 
 // The first test imports the whole library page cold, about a second on its own and past jest's
@@ -112,7 +113,7 @@ describe('collections on the full-page library', () => {
   });
 
   afterEach(async () => {
-    await CitationStorage.clear();
+    await clearCitations();
     for (const project of await ProjectStorage.getAll()) {
       await ProjectStorage.delete(project.id);
     }

@@ -7,7 +7,7 @@
  */
 
 import 'fake-indexeddb/auto';
-import { CitationStorage } from '../../../src/features/citations/citation-storage.js';
+import { clearCitations } from '../citations/helpers/clear-citations.js';
 import { installCitationRpcBridge } from '../citations/helpers/rpc-bridge.js';
 
 jest.mock('../../../src/features/shared/ai-feature-client.js', () => ({
@@ -52,7 +52,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await CitationStorage.clear();
+  await clearCitations();
 });
 
 test('after "not now", says nothing was looked up, offers Allow, and opens no wizard', async () => {

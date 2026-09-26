@@ -8,7 +8,7 @@
 
 import 'fake-indexeddb/auto';
 import { handleCitationMessage } from '../../../src/pages/assist-offscreen/citation-handler.js';
-import { CitationStorage } from '../../../src/features/citations/citation-storage.js';
+import { clearCitations } from './helpers/clear-citations.js';
 import { CIT, CITATION_OFFSCREEN_RESPONSE } from '../../../src/config/citation-messages.js';
 
 // jest.config resetMocks:true wipes implementations each test, so sendMessage would return undefined
@@ -29,7 +29,7 @@ async function call(action, args, requestId = 'r1') {
 }
 
 afterEach(async () => {
-  await CitationStorage.clear();
+  await clearCitations();
 });
 
 describe('handleCitationMessage', () => {

@@ -16,6 +16,7 @@ import {
   CitationStorage,
   openCitationDatabase,
 } from '../../../src/features/citations/citation-storage.js';
+import { clearCitations } from './helpers/clear-citations.js';
 
 /** A second handle on the same database, for writing rows exactly as given. */
 const raw = openCitationDatabase();
@@ -24,7 +25,7 @@ const raw = openCitationDatabase();
 const seedRaw = rows => raw.citations.bulkAdd(rows);
 
 afterEach(async () => {
-  await CitationStorage.clear();
+  await clearCitations();
 });
 
 describe('CitationStorage.getAll() — malformed-record guards', () => {

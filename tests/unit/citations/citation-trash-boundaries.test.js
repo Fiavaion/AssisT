@@ -11,6 +11,7 @@
 
 import 'fake-indexeddb/auto';
 import { CitationStorage } from '../../../src/features/citations/citation-storage.js';
+import { clearCitations } from './helpers/clear-citations.js';
 import { exportCitations } from '../../../src/features/citations/citation-export.js';
 import { dedupeCitations, findDuplicateGroups } from '../../../src/features/citations/citation-dedupe.js';
 import { buildIndex } from '../../../src/features/citations/citation-index.js';
@@ -25,7 +26,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  await CitationStorage.clear();
+  await clearCitations();
 });
 
 function makeCitation(overrides = {}) {

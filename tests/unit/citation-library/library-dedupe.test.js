@@ -11,6 +11,7 @@
 
 import 'fake-indexeddb/auto';
 import { CitationStorage } from '../../../src/features/citations/citation-storage.js';
+import { clearCitations } from '../citations/helpers/clear-citations.js';
 import { installCitationRpcBridge } from '../citations/helpers/rpc-bridge.js';
 
 jest.setTimeout(20000);
@@ -77,7 +78,7 @@ describe('Remove duplicates on the library page', () => {
   });
 
   afterEach(async () => {
-    await CitationStorage.clear();
+    await clearCitations();
     document.body.innerHTML = '';
   });
 

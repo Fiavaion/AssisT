@@ -14,6 +14,7 @@ import {
   ProjectStorage,
   onCitationsChanged,
 } from '../../../src/features/citations/citation-storage.js';
+import { clearCitations } from './helpers/clear-citations.js';
 
 let n = 0;
 function makeCitation(overrides = {}) {
@@ -27,7 +28,7 @@ function makeCitation(overrides = {}) {
 }
 
 afterEach(async () => {
-  await CitationStorage.clear();
+  await clearCitations();
   for (const p of await ProjectStorage.getAll()) {
     await ProjectStorage.delete(p.id);
   }

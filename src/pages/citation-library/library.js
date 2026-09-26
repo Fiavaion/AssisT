@@ -457,7 +457,8 @@ function buildHeader(store, branding) {
     if (!format) {
       return;
     }
-    await exportCitations(format, store.getState().citations);
+    const { citations, style } = store.getState();
+    await exportCitations(format, citations, style);
     exportSelect.value = '';
   });
   exportLabel.appendChild(exportText);
@@ -663,7 +664,7 @@ async function main() {
     // The selection bar's two clipboard/file actions run the page's own paths: the same
     // dual-flavour bibliography the header copies, and the same exporter the header's menu uses.
     onCopyBibliography: chosen => copyBibliographyOf(store, chosen),
-    onExportCitations: (format, chosen) => exportCitations(format, chosen),
+    onExportCitations: (format, chosen) => exportCitations(format, chosen, store.getState().style),
     onAssignProject: async (citation, projectId) => {
       // Filing from the card: a source is usually saved while reading, before the student knows
       // which essay it belongs to, so this has to work long after capture and in one step.

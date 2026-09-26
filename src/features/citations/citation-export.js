@@ -417,8 +417,10 @@ function downloadFile(content, filename, mimeType) {
  * Export all citations to a file
  * @param {string} format - Export format (json, csv, bibtex, ris, csl, txt)
  * @param {Array} citations - Optional specific citations (defaults to all)
+ * @param {string} [style] - the student's chosen citation style, which the plain-text
+ *   bibliography is formatted in; the other formats carry data, not a formatted reference
  */
-async function exportCitations(format, citations = null) {
+async function exportCitations(format, citations = null, style = undefined) {
   try {
     const data = citations || (await CitationStorage.getAll());
 
@@ -464,7 +466,7 @@ async function exportCitations(format, citations = null) {
 
       case 'txt':
       case 'text':
-        content = formatBibliography(data);
+        content = formatBibliography(data, style);
         filename = 'bibliography.txt';
         mimeType = 'text/plain';
         break;

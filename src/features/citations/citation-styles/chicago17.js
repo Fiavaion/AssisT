@@ -115,10 +115,16 @@ function lead(c, title) {
 
 // ─── Date helpers ─────────────────────────────────────────────────────────────
 
-/** "March 4, 2021" or '' when unparseable. */
+/** "March 4, 2021", "March 2021" or "2021" — as much as was recorded; '' when none. */
 function fullDate(dateString) {
   const p = dateParts(dateString);
-  return p ? `${p.monthLong} ${p.day}, ${p.year}` : '';
+  if (!p) {
+    return '';
+  }
+  if (p.day) {
+    return `${p.monthLong} ${p.day}, ${p.year}`;
+  }
+  return [p.monthLong, p.year].filter(Boolean).join(' ');
 }
 
 /** "Accessed Month Day, Year." or '' when no access date. */
@@ -261,7 +267,9 @@ function thesis(c) {
 
 function newspaper(c, html) {
   const paper = safe(c.siteName) || 'Newspaper name unknown';
-  const date = fullDate(c.publicationDate);
+  // A year alone is already printed after the author; the paper takes only a month or a day.
+  const p = dateParts(c.publicationDate);
+  const date = p && p.month ? fullDate(c.publicationDate) : '';
 
   let ref = `${lead(c, `"${safe(c.title)}."`)} ${italic(paper, html)}`;
   if (date) {

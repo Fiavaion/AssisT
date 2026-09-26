@@ -275,7 +275,8 @@ describe('undated source — the access date is never used as the publication ye
   });
 });
 
-describe('bibliography order — undated entries sort after dated ones', () => {
+// APA 7 puts its n.d. entry first instead (§9.46); citation-styles-rules.test.js covers it.
+describe('bibliography order — Harvard and Chicago sort undated entries after dated ones', () => {
   const dated = {
     type: 'book',
     authors: ['Smith, Ann'],
@@ -296,10 +297,10 @@ describe('bibliography order — undated entries sort after dated ones', () => {
     expect(out.indexOf('Dated work')).toBeLessThan(out.indexOf('Undated work'));
   });
 
-  test('an undated entry sorts after every dated one by the same author', () => {
+  test('Chicago: an undated entry sorts after every dated one by the same author', () => {
     const out = formatBibliography(
       [undated, dated, { ...dated, title: 'Later work', publicationDate: '2019' }],
-      'apa7'
+      'chicago17'
     );
     expect(out.indexOf('Undated work')).toBeGreaterThan(out.indexOf('Later work'));
   });

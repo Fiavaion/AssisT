@@ -127,19 +127,21 @@ export function sameAuthorCounts(list) {
   return keys.map(key => (key ? counts.get(key) : 0));
 }
 
-/** Sorts after any four-digit year: an undated work follows its author's dated ones. */
-const UNDATED_SORT_TOKEN = '9999';
-
 /**
  * Reference-list order. Alphabetical by the author list (the title, initial article ignored, when
  * there is no author); then, except in MLA, earliest year first; then by title, which is also the
  * order the year letters follow.
- * @param {{byYear: boolean}} rules - false for MLA 9, which orders one author's works by title
+ *
+ * An undated work among one author's dated works: APA 7 puts "n.d." first (§9.46); Harvard and
+ * Chicago, whose guides do not say, keep it after the dated ones.
+ * @param {{byYear: boolean, undatedFirst?: boolean}} rules - byYear is false for MLA 9, which
+ *   orders one author's works by title; undatedFirst is true for APA 7
  * @returns {(a: Object, b: Object) => number}
  */
-export function compareEntries({ byYear }) {
+export function compareEntries({ byYear, undatedFirst = false }) {
+  const undated = undatedFirst ? '0000' : '9999';
   const lead = c => authorKey(c) || titleSortKey(c.title);
-  const year = c => extractYear(c.publicationDate) || UNDATED_SORT_TOKEN;
+  const year = c => extractYear(c.publicationDate) || undated;
   return (a, b) =>
     lead(a).localeCompare(lead(b)) ||
     (byYear ? year(a).localeCompare(year(b)) : 0) ||

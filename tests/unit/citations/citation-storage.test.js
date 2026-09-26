@@ -15,6 +15,7 @@ import {
   openCitationDatabase,
   tokenizeRecord,
 } from '../../../src/features/citations/citation-storage.js';
+import { clearCitations } from './helpers/clear-citations.js';
 import { TRASH_RETENTION_DAYS } from '../../../src/config/citation-messages.js';
 
 // ---------------------------------------------------------------------------
@@ -39,7 +40,7 @@ function makeCitation(overrides = {}) {
 // ---------------------------------------------------------------------------
 
 afterEach(async () => {
-  await CitationStorage.clear();
+  await clearCitations();
 });
 
 // ---------------------------------------------------------------------------

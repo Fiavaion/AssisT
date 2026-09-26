@@ -5,6 +5,7 @@
 
 import 'fake-indexeddb/auto';
 import { CitationStorage } from '../../../src/features/citations/citation-storage.js';
+import { clearCitations } from './helpers/clear-citations.js';
 import {
   projectCitation,
   buildIndex,
@@ -16,7 +17,7 @@ import {
 
 afterEach(async () => {
   configureIndexStorage(null);
-  await CitationStorage.clear();
+  await clearCitations();
 });
 
 describe('projectCitation', () => {

@@ -282,7 +282,7 @@ export function formatBibliography(citations, style = DEFAULT_STYLE, options = {
   const id = styleId(style);
   const list = (citations || []).filter(c => c && typeof c === 'object').map(normalizeCitation);
   const marks = listMarks(id, list);
-  const compare = compareEntries({ byYear: id !== MLA });
+  const compare = compareEntries({ byYear: id !== MLA, undatedFirst: id === 'apa7' });
   const order = list.map((_, i) => i).sort((i, j) => compare(list[i], list[j]));
   return order
     .map((i, position) => {

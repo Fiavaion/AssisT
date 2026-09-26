@@ -56,8 +56,8 @@ const MLA_MONTHS = [
 const ITALIC_TITLE_TYPES = new Set(['book', 'thesis']);
 
 /**
- * Format a date as "Day Mon. Year" (MLA style), e.g. "4 Mar. 2021".
- * Returns '' when dateString is unparseable.
+ * Format a date as "Day Mon. Year" (MLA style), e.g. "4 Mar. 2021", "Mar. 2021" or "2021" —
+ * as much as was recorded. Returns '' when dateString is unparseable.
  * @param {string} dateString
  * @returns {string}
  */
@@ -66,7 +66,7 @@ function mlaDate(dateString) {
   if (!p) {
     return '';
   }
-  return `${p.day} ${MLA_MONTHS[new Date(dateString).getMonth()]} ${p.year}`;
+  return [p.day, p.month ? MLA_MONTHS[p.month - 1] : '', p.year].filter(Boolean).join(' ');
 }
 
 /** @returns {string} the publication year, or '' — MLA prints no placeholder for an undated work */

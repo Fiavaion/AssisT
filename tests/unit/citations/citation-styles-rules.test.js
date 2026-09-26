@@ -462,6 +462,28 @@ describe('reference-list order', () => {
       ).toBe(true);
     }
   });
+  describe('an undated work among the same author’s dated ones', () => {
+    const SMITH = [
+      entry(['Smith, John'], 'Later', '2021'),
+      entry(['Smith, John'], 'Undated', ''),
+      entry(['Smith, John'], 'Earlier', '2019'),
+    ];
+    const positions = (style, titles) => {
+      const out = formatBibliography(SMITH, style);
+      return titles.map(t => out.indexOf(t));
+    };
+    test('APA 7: n.d. first, then earliest year first', () => {
+      expect(ascending(positions('apa7', ['Undated', 'Earlier', 'Later']))).toBe(true);
+    });
+    test('Harvard and Chicago: dated works earliest first, the undated one after', () => {
+      for (const style of ['harvard', 'chicago17']) {
+        expect(ascending(positions(style, ['Earlier', 'Later', 'Undated']))).toBe(true);
+      }
+    });
+    test('MLA: by title only', () => {
+      expect(ascending(positions('mla9', ['Earlier', 'Later', 'Undated']))).toBe(true);
+    });
+  });
   test('MLA: the same author by title only, whatever the year', () => {
     const late = entry(['Smith, John'], 'Aardvark', '2025');
     const out = formatBibliography([...LIST, late], 'mla9');

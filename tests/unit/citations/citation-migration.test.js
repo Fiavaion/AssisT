@@ -15,6 +15,7 @@ import {
   buildRecoveredStub,
 } from '../../../src/features/citations/citation-migration.js';
 import { CitationStorage } from '../../../src/features/citations/citation-storage.js';
+import { clearCitations } from './helpers/clear-citations.js';
 
 // ---------------------------------------------------------------------------
 // Fakes
@@ -227,7 +228,7 @@ describe('run', () => {
 
 describe('integration with real CitationStorage', () => {
   afterEach(async () => {
-    await CitationStorage.clear();
+    await clearCitations();
   });
 
   it('imports projection stubs through real add()/validation and they persist', async () => {

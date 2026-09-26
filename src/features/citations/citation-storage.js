@@ -64,7 +64,7 @@ export function tokenizeRecord(record) {
 const _changeListeners = new Set();
 
 /**
- * Subscribe to citation mutations in this JS realm (add/update/delete/import/clear).
+ * Subscribe to citation mutations in this JS realm (add/update/delete/import).
  * @param {() => void} listener
  * @returns {() => void} unsubscribe
  */
@@ -447,15 +447,6 @@ export const CitationStorage = {
    */
   async count() {
     return await db.citations.filter(isLive).count();
-  },
-
-  /**
-   * Clear all citations
-   * @returns {Promise<void>}
-   */
-  async clear() {
-    await db.citations.clear();
-    notifyChanged();
   },
 
   /**

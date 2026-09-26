@@ -15,6 +15,7 @@
 
 import 'fake-indexeddb/auto';
 import { CitationStorage } from '../../../src/features/citations/citation-storage.js';
+import { clearCitations } from './helpers/clear-citations.js';
 import { CITATION_FIELD_KEYS } from '../../../src/features/citations/citation-model.js';
 
 /** One distinctive, non-empty value per schema field, so a dropped field cannot read as a default. */
@@ -60,7 +61,7 @@ const EDITED = Object.freeze({
 });
 
 afterEach(async () => {
-  await CitationStorage.clear();
+  await clearCitations();
 });
 
 describe('the citation schema, end to end', () => {

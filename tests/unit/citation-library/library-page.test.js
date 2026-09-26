@@ -13,6 +13,7 @@ import fs from 'fs';
 import path from 'path';
 import 'fake-indexeddb/auto';
 import { CitationStorage } from '../../../src/features/citations/citation-storage.js';
+import { clearCitations } from '../citations/helpers/clear-citations.js';
 import { EXPORT_FORMATS } from '../../../src/features/citations/citation-export.js';
 import { installCitationRpcBridge } from '../citations/helpers/rpc-bridge.js';
 
@@ -58,7 +59,7 @@ describe('full-page library bootstrap (jsdom smoke)', () => {
   });
 
   afterEach(async () => {
-    await CitationStorage.clear();
+    await clearCitations();
   });
 
   it('mounts the header, sidebar, and library view without throwing', async () => {
