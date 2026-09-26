@@ -69,6 +69,13 @@ async function permissionRequests(page) {
 async function reachConsentStep(context, extensionId, seed = {}) {
   const page = await context.newPage();
   await page.goto(url(extensionId, 'pages/welcome/welcome.html'));
+  // The install handler reads storage, finds it empty and then writes the default settings; a seed
+  // written in between is overwritten. Wait for the defaults first.
+  await page.waitForFunction(
+    async () => Boolean((await chrome.storage.local.get('assist_settings')).assist_settings),
+    null,
+    { timeout: 15000 }
+  );
   await setStorage(page, { onboardingQueue: [], ...seed });
   await page.reload();
   await page.getByRole('button', { name: /Continue/ }).click();
