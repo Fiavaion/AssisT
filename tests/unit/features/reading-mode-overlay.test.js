@@ -711,6 +711,50 @@ describe('asking whether it is open, while it is opening', () => {
   });
 });
 
+describe('OCR opening reading mode while the student presses Reading Mode', () => {
+  // OCR opens reading mode before it captures the page, then closes it when it is done. A toggle
+  // (the popup button or the shortcut) arriving while OCR's open is still extracting used to start
+  // a second overlay: when OCR closed one, the other stayed, Escape no longer reached it, and the
+  // second page lock had saved "hidden" as the page's own overflow.
+
+  afterEach(() => {
+    document.documentElement.style.overflow = '';
+  });
+
+  test('never shows two overlays, and leaves the page as it was once OCR is done', async () => {
+    document.documentElement.style.overflow = 'scroll';
+    await load();
+
+    const ocrOpening = readingMode.enter();
+    const studentToggle = readingMode.toggle();
+    await Promise.all([ocrOpening, studentToggle]);
+    await flush();
+
+    expect(document.querySelectorAll(OVERLAY).length).toBeLessThanOrEqual(1);
+
+    readingMode.exit();
+
+    expect(document.querySelectorAll(OVERLAY)).toHaveLength(0);
+    expect(readingMode.isActive()).toBe(false);
+    expect(document.documentElement.style.overflow).toBe('scroll');
+    expect(document.getElementById('page').hasAttribute('inert')).toBe(false);
+  });
+
+  test('two opens at once give one overlay, which Escape closes', async () => {
+    document.documentElement.style.overflow = 'auto';
+    await load();
+
+    await Promise.all([readingMode.enter(), readingMode.enter()]);
+    await flush();
+    expect(document.querySelectorAll(OVERLAY)).toHaveLength(1);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    expect(document.querySelectorAll(OVERLAY)).toHaveLength(0);
+    expect(document.documentElement.style.overflow).toBe('auto');
+  });
+});
+
 describe('the page underneath while it is open', () => {
   // The overlay spans the layout viewport, which stops at the page's scrollbar. Unless the page's
   // own scrolling is locked, that scrollbar stays live beside the article: a second scrollbar,

@@ -84,7 +84,7 @@ test('is a compact card, not a panel over the text', async () => {
     .textContent.split('.assist-companion-card--compact {')[1]
     .split('}')[0];
   expect(compactRule).toContain('max-height: max(120px, 25vh)');
-  expect(compactRule).toContain('width: min(300px, calc(100vw - 32px))');
+  expect(compactRule).toContain('width: min(300px, calc(100% - 32px))');
 });
 
 test('Escape dismisses it, and it does not come back', async () => {

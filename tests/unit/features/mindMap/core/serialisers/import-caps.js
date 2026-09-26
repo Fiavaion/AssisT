@@ -4,9 +4,14 @@
  * An importer hands over two builders for its own format, `flat(count)` and `nested(levels)`, each
  * returning a document holding exactly that many nodes, and the suite checks the behaviour at the
  * edge: exactly on the cap opens, one past it is refused with the shared sentence, and a lower cap
- * taken from the options behaves the same way. The five thousand node case carries a loose time
- * budget, because the defect it guards against was an import that copied the whole map for every
- * node it added, and that is a hundred times slower rather than a little.
+ * taken from the options behaves the same way.
+ *
+ * The defect the size cases guard against was an import that copied the whole map for every node it
+ * added: quadratic, so a hundred times slower rather than a little. That is checked as growth, not
+ * as a time budget. Ten times the nodes must cost well under the hundred times a quadratic import
+ * costs; both sizes are timed on the same machine, each at its fastest of a few runs, so a
+ * busy machine slows both and the ratio holds. The one wall-clock check left is a SMOKE ceiling,
+ * about ten times what the reference machine takes, for a catastrophe and nothing finer.
  *
  * The same suite holds the other rule every importer shares: whatever the file called its nodes,
  * none of them arrives without a name, because a row with no text has no accessible name.
@@ -23,6 +28,23 @@ export const TOO_MANY_NODES_SENTENCE =
 
 export const TOO_DEEP_SENTENCE =
   'This file nests nodes more than 100 levels deep, which is deeper than a mind map can be read, so it has not been opened.';
+
+/** Catastrophic-regression ceiling for one import of the largest file, in ms. Not a benchmark. */
+const SMOKE_CEILING_MS = 20000;
+
+/** Ten times the nodes: a linear import costs about 10x, a quadratic one about 100x. */
+const GROWTH_LIMIT = 40;
+
+/** The fastest of `runs` timings of `run`, so a pause on a busy machine does not count. */
+function fastest(run, runs = 5) {
+  let best = Infinity;
+  for (let i = 0; i < runs; i++) {
+    const started = performance.now();
+    run();
+    best = Math.min(best, performance.now() - started);
+  }
+  return best;
+}
 
 const refusal = run => {
   try {
@@ -62,14 +84,28 @@ export function describeImportCaps({ read, flat, nested, unnamed, farTooDeep = '
   });
 
   describe('import caps', () => {
-    it('opens exactly five thousand nodes, inside two seconds, as a map that still exports', () => {
+    it('opens exactly five thousand nodes as a map that still exports', () => {
       const document = flat(5000);
       const started = performance.now();
       const map = read(document);
-      expect(performance.now() - started).toBeLessThan(2000);
+      // SMOKE TEST: a catastrophe only; the growth check below is the real guard.
+      expect(performance.now() - started).toBeLessThan(SMOKE_CEILING_MS);
       expect(Object.keys(map.nodes)).toHaveLength(5000);
       expect(validateMap(map)).toEqual([]);
       expect(toMarkdown(map).match(/^\s*- /gm)).toHaveLength(5000);
+    });
+
+    it('grows in proportion to the file, not with the square of it', () => {
+      const small = flat(500);
+      const large = flat(5000);
+      read(small); // warm up, so the first timing is not the compiler's
+      const growth =
+        fastest(() => read(large)) /
+        Math.max(
+          fastest(() => read(small)),
+          0.05
+        );
+      expect(growth).toBeLessThan(GROWTH_LIMIT);
     });
 
     it('refuses one node more, with the sentence every importer uses', () => {
@@ -82,7 +118,8 @@ export function describeImportCaps({ read, flat, nested, unnamed, farTooDeep = '
       const document = flat(10000);
       const started = performance.now();
       expect(refusal(() => read(document)).code).toBe('TOO_MANY_NODES');
-      expect(performance.now() - started).toBeLessThan(2000);
+      // SMOKE TEST: a catastrophe only.
+      expect(performance.now() - started).toBeLessThan(SMOKE_CEILING_MS);
     });
 
     it('opens exactly a hundred levels as a map that still exports', () => {

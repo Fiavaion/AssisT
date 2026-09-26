@@ -84,7 +84,7 @@ export function paintGrammarCue(element, style) {
 const LEGEND_CSS = `
 #${LEGEND_ID} {
   box-sizing: border-box;
-  max-width: min(18rem, calc(100vw - 32px));
+  max-width: min(18rem, calc(100% - 32px));
   margin: 0;
   padding: 4px 8px;
   background: var(--assist-grammar-legend-bg);

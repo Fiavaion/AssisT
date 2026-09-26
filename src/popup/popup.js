@@ -878,6 +878,12 @@ const ACCORDION_COLLAPSE_MS = 300;
  * into a pause; a second would only make the banner's own Retry button dishonest.
  */
 const SETTINGS_RETRY_MS = 1200;
+/**
+ * How long the popup waits for its settings before treating the request as failed. A worker that
+ * hangs rather than refusing would otherwise leave start-up waiting for ever: the popup busy, its
+ * clicks held, and the failure banner never shown. Generous, because a waking worker is slow.
+ */
+const SETTINGS_TIMEOUT_MS = 5000;
 
 /**
  * The shortcut presets, every one of them covering every key in the registry.
@@ -1510,10 +1516,17 @@ export class PopupController {
    * @returns {Promise<boolean>} true when `this.settings` now holds real settings
    */
   async loadSettings() {
+    let timer;
     try {
-      const response = await chrome.runtime.sendMessage({
-        type: MESSAGE_TYPES.GET_SETTINGS,
-      });
+      const response = await Promise.race([
+        chrome.runtime.sendMessage({ type: MESSAGE_TYPES.GET_SETTINGS }),
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`no answer after ${SETTINGS_TIMEOUT_MS}ms`)),
+            SETTINGS_TIMEOUT_MS
+          );
+        }),
+      ]);
 
       if (response && response.success && response.data) {
         this.settings = response.data;
@@ -1530,6 +1543,8 @@ export class PopupController {
     } catch (error) {
       console.error('[Popup][loadSettings] settings fetch failed:', error);
       return false;
+    } finally {
+      clearTimeout(timer);
     }
   }
 

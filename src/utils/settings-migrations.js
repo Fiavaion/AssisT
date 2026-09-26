@@ -2,7 +2,9 @@
  * One-off changes to settings already stored by an earlier version, run on update.
  *
  * Each runs once per install and records that it has, so a choice a student makes afterwards is
- * never overruled by the same migration again.
+ * never overruled by the same migration again. A fresh install has nothing to migrate, so it
+ * records every one as done straight away (markSettingsMigrationsDone); otherwise the first update
+ * after it would treat the student's own choices as leftovers from an earlier version.
  *
  * @module utils/settings-migrations
  */
@@ -75,4 +77,18 @@ export async function withdrawAzureSpeech() {
   const writes =
     stored.assist_settings?.stt?.engine === 'azure' ? [{ path: 'stt.engine', value: 'auto' }] : [];
   await applySettingWrites(writes, { [AZURE_SPEECH_MARKER]: true });
+}
+
+/**
+ * Record every migration in this module as done, without changing any setting. Run on a fresh
+ * install, where nothing stored can come from an earlier version.
+ *
+ * @returns {Promise<void>}
+ */
+export async function markSettingsMigrationsDone() {
+  await chrome.storage.local.set({
+    [OCR_AUTO_PLAY_MARKER]: true,
+    [TEXT_CUSTOMIZATION_SYNC_MARKER]: true,
+    [AZURE_SPEECH_MARKER]: true,
+  });
 }

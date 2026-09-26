@@ -33,8 +33,8 @@ let readingMode_originalContent = null;
 let readingMode_opener = null;
 /** @type {number|null} Pending initial-focus timer, cancelled if the overlay closes first. */
 let readingMode_focusTimer = null;
-/** @type {Promise<void>} The toggle in progress; the next toggle waits for it. */
-let readingMode_toggleQueue = Promise.resolve();
+/** @type {Promise<void>} The open or toggle in progress; the next one waits for it. */
+let readingMode_queue = Promise.resolve();
 /** @type {string|null} The root element's inline overflow before the page was locked, or null. */
 let readingMode_pageOverflow = null;
 /** @type {Array<{element: HTMLElement, ariaHidden: string|null, inert: boolean}>} Page content hidden while the overlay is up. */
@@ -359,8 +359,11 @@ function readingMode_announce(message, options = {}) {
  */
 function readingMode_hidePageBehind(overlay) {
   // The overlay spans the layout viewport, which stops at the page's scrollbar; locking the page
-  // removes that scrollbar instead of leaving a live one beside the article.
-  readingMode_pageOverflow = document.documentElement.style.overflow;
+  // removes that scrollbar instead of leaving a live one beside the article. The page's own value
+  // is saved only when no lock holds it already, so a second lock can never save "hidden" as it.
+  if (readingMode_pageOverflow === null) {
+    readingMode_pageOverflow = document.documentElement.style.overflow;
+  }
   document.documentElement.style.overflow = 'hidden';
   readingMode_hiddenSiblings = [];
   for (const element of Array.from(document.body.children)) {
@@ -500,6 +503,11 @@ async function readingMode_enter() {
   // Extract content
   const article = await readingMode_extractContent();
 
+  // Something else may have opened reading mode while the article was being read.
+  if (readingMode_isActive) {
+    return;
+  }
+
   if (!article) {
     readingMode_announce('Could not read an article from this page.', { failure: true });
     return;
@@ -577,15 +585,38 @@ function readingMode_exit() {
 }
 
 /**
+ * Runs a step after the open or toggle already in progress.
+ *
+ * Entering waits on extraction, so every opener is queued: a toggle arriving mid-entry closes the
+ * overlay once it exists rather than starting a second, and the promise settles on the real state.
+ *
+ * @param {() => (void|Promise<void>)} step
+ * @returns {Promise<void>}
+ */
+function readingMode_enqueue(step) {
+  readingMode_queue = readingMode_queue
+    .then(step)
+    .catch(error => console.error('[ReadingMode] Open or toggle failed:', error));
+  return readingMode_queue;
+}
+
+/**
+ * Opens reading mode, or leaves it open. This is the `enter` other features call (OCR opens it
+ * before capturing the page).
+ *
+ * @returns {Promise<void>}
+ */
+function readingMode_open() {
+  return readingMode_enqueue(() => (readingMode_isActive ? undefined : readingMode_enter()));
+}
+
+/**
  * Toggles reading mode
  */
 function readingMode_toggle() {
-  // Entering waits on extraction, so toggles are queued: one arriving mid-entry closes the overlay
-  // once it exists rather than starting a second, and the promise settles on the real state.
-  readingMode_toggleQueue = readingMode_toggleQueue
-    .then(() => (readingMode_isActive ? readingMode_exit() : readingMode_enter()))
-    .catch(error => console.error('[ReadingMode] Toggle failed:', error));
-  return readingMode_toggleQueue;
+  return readingMode_enqueue(() =>
+    readingMode_isActive ? readingMode_exit() : readingMode_enter()
+  );
 }
 
 /**
@@ -667,7 +698,7 @@ function readingMode_init() {
   }
 
   window.assistFeatures.readingMode = {
-    enter: readingMode_enter,
+    enter: readingMode_open,
     exit: readingMode_exit,
     toggle: readingMode_toggle,
     isActive: () => readingMode_isActive,

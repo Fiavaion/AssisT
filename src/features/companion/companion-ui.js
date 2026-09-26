@@ -61,7 +61,7 @@ export function injectCompanionStyles() {
       position: fixed;
       right: ${EDGE_INSET}px;
       bottom: ${EDGE_INSET}px;
-      width: min(360px, calc(100vw - ${EDGE_INSET * 2}px));
+      width: min(360px, calc(100% - ${EDGE_INSET * 2}px));
       max-height: min(70vh, calc(100vh - ${EDGE_INSET * 2}px), 560px);
       display: flex;
       flex-direction: column;
@@ -81,7 +81,7 @@ export function injectCompanionStyles() {
     /* A first-run hint has to stay out of the way of the text it is talking about: short enough
        that it cannot cover the passage a student is reading, even on a 320px-wide screen. */
     .assist-companion-card--compact {
-      width: min(300px, calc(100vw - ${EDGE_INSET * 2}px));
+      width: min(300px, calc(100% - ${EDGE_INSET * 2}px));
       max-height: max(${MIN_FLOATING_CARD_HEIGHT}px, 25vh);
       padding: 10px 12px;
       font-size: 13px;

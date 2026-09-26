@@ -1137,7 +1137,7 @@ body {
   bottom: calc(var(--mm-zoom-inset) + var(--mm-zoom-height) + var(--mm-toast-gap));
   left: 50%;
   z-index: 6;
-  max-width: min(36em, calc(100vw - 32px));
+  max-width: min(36em, calc(100% - 32px));
   margin: 0;
   padding: 10px 16px;
   border: 1px solid var(--mm-line-strong);

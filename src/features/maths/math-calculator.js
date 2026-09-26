@@ -170,7 +170,7 @@ const MATHCALC_CSS = `
     left: ${EDGE_INSET}px;
     z-index: ${Z.FLOATING};
     width: 300px;
-    max-width: calc(100vw - ${EDGE_INSET * 2}px);
+    max-width: calc(100% - ${EDGE_INSET * 2}px);
     overflow-y: auto;
     padding: 14px;
     background: var(--mc-surface);

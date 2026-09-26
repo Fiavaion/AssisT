@@ -14,6 +14,7 @@ import {
   resetUnchosenOcrAutoPlay,
   forgetTextCustomizationSyncSwitch,
   withdrawAzureSpeech,
+  markSettingsMigrationsDone,
 } from '../../../src/utils/settings-migrations.js';
 
 let disk;
@@ -61,6 +62,31 @@ test('an install with auto-play already off, or no OCR settings, is left as it w
   await resetUnchosenOcrAutoPlay();
 
   expect(disk.assist_settings).toEqual({ tts: { rate: 1 } });
+});
+
+describe('a fresh install, which has nothing to migrate', () => {
+  test('marks every migration done, so a later update overrules nothing', async () => {
+    await markSettingsMigrationsDone();
+    disk.assist_settings = { ocr: { autoTTS: true } };
+    disk.textCustomSync = true;
+    disk.azure_api_key = 'written later';
+
+    await resetUnchosenOcrAutoPlay();
+    await forgetTextCustomizationSyncSwitch();
+    await withdrawAzureSpeech();
+
+    expect(disk.assist_settings.ocr.autoTTS).toBe(true);
+    expect(disk.textCustomSync).toBe(true);
+    expect(disk.azure_api_key).toBe('written later');
+  });
+
+  test('changes no setting itself', async () => {
+    disk.assist_settings = { ocr: { autoTTS: true } };
+
+    await markSettingsMigrationsDone();
+
+    expect(disk.assist_settings).toEqual({ ocr: { autoTTS: true } });
+  });
 });
 
 describe('the withdrawn "Apply to all windows" switch', () => {

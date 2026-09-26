@@ -20,6 +20,7 @@ import {
   resetUnchosenOcrAutoPlay,
   forgetTextCustomizationSyncSwitch,
   withdrawAzureSpeech,
+  markSettingsMigrationsDone,
 } from '../utils/settings-migrations.js';
 
 /**
@@ -267,6 +268,14 @@ chrome.runtime.onInstalled.addListener(async details => {
   if (details.reason === 'install') {
     // Initialize default settings on first install
     await StorageManager.initializeDefaults();
+
+    // Nothing here came from an earlier version, so no update migration may ever treat a choice
+    // the student makes from now on as a leftover to reset.
+    try {
+      await markSettingsMigrationsDone();
+    } catch (err) {
+      console.warn('[AssisT] Settings migrations not marked done:', err.message);
+    }
 
     console.log('[AssisT] Installation complete! Opening the welcome front door...');
 

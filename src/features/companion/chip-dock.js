@@ -122,7 +122,7 @@ function injectDockStyles() {
       align-items: flex-end;
       gap: 8px;
       box-sizing: border-box;
-      max-width: calc(100vw - ${EDGE_INSET * 2}px);
+      max-width: calc(100% - ${EDGE_INSET * 2}px);
       padding: 0;
       margin: 0;
       z-index: ${Z.CONTROLS};
