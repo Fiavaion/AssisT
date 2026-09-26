@@ -69,6 +69,7 @@ import { resolveReadingTarget } from '../core/dom/scope-resolver.js';
 import { extractMainContent } from '../core/content/readPage.js';
 import { registerShortcut, reloadShortcuts } from '../utils/keyboard-shortcuts.js';
 import { applySettingWrites } from '../utils/setting-writes.js';
+import { chooseVoice, pageLanguage, resolveSpeech } from '../utils/speech-voice.js';
 
 // Make DOMPurify globally available for web_accessible_resources
 window.DOMPurify = DOMPurify;
@@ -239,24 +240,25 @@ function warmUpSpeechSynthesis() {
 }
 
 /**
- * Load available voices and set default preferred voice
- * Preference order: Google UK Female > UK Female > Any English Female
+ * The voice name the student saved (`assist_settings.tts.voice`), kept apart from the resolved
+ * voice object: on a cold start the settings arrive before Chrome has published its voices, and
+ * the name has to survive until they do.
+ * @type {string|undefined}
  */
+let savedVoiceName;
+
+/** Point settings.voice at the saved voice, or at a device voice for the page when none is saved. */
+function resolveVoice() {
+  settings.voice = chooseVoice(synth.getVoices(), {
+    savedName: savedVoiceName,
+    lang: pageLanguage(),
+  });
+}
+
+/** Runs when the engine publishes (or changes) its voices. */
 function loadVoices() {
   const voices = synth.getVoices();
-
-  // Try to find Google UK Female
-  const preferredVoice =
-    voices.find(
-      v => v.name.includes('Google') && v.name.includes('UK') && v.name.includes('Female')
-    ) ||
-    voices.find(v => v.lang.startsWith('en-GB') && v.name.toLowerCase().includes('female')) ||
-    voices.find(v => v.lang.startsWith('en-') && v.name.toLowerCase().includes('female'));
-
-  if (preferredVoice && !settings.voice) {
-    settings.voice = preferredVoice;
-    console.log('[AssisT] Default voice:', preferredVoice.name);
-  }
+  resolveVoice();
 
   // Warm up speech synthesis after voices are loaded
   if (voices.length > 0 && !synthWarmedUp) {
@@ -325,19 +327,12 @@ chrome.storage.local.get('assist_settings', result => {
         ? ttsSettings.wordHighlightSpeed
         : settings.wordHighlightSpeed;
     settings.readingScope = ttsSettings.readingScope || settings.readingScope;
-    settings.rate = ttsSettings.rate || settings.rate;
-    settings.pitch = ttsSettings.pitch || settings.pitch;
-    settings.volume = ttsSettings.volume || settings.volume;
-
-    // Load voice by name
-    if (ttsSettings.voice && ttsSettings.voice !== 'default') {
-      const voices = synth.getVoices();
-      const voice = voices.find(v => v.name === ttsSettings.voice);
-      if (voice && voice.name !== settings.voice?.name) {
-        settings.voice = voice;
-        console.log('[AssisT] Voice loaded from settings:', voice.name);
-      }
-    }
+    const speech = resolveSpeech(ttsSettings, []);
+    settings.rate = speech.rate;
+    settings.pitch = speech.pitch;
+    settings.volume = speech.volume;
+    savedVoiceName = ttsSettings.voice;
+    resolveVoice();
 
     console.log('[AssisT] Settings loaded, TTS enabled:', settings.enabled);
   } else {
@@ -383,9 +378,10 @@ function onSettingsChanged(changes) {
             ? ttsSettings.wordHighlightSpeed
             : settings.wordHighlightSpeed;
         settings.readingScope = ttsSettings.readingScope || settings.readingScope;
-        settings.rate = ttsSettings.rate || settings.rate;
-        settings.pitch = ttsSettings.pitch || settings.pitch;
-        settings.volume = ttsSettings.volume || settings.volume;
+        const speech = resolveSpeech(ttsSettings, []);
+        settings.rate = speech.rate;
+        settings.pitch = speech.pitch;
+        settings.volume = speech.volume;
 
         // If TTS was disabled, stop any current speech and clean up highlights
         if (!settings.enabled && oldTTSEnabled) {
@@ -393,18 +389,9 @@ function onSettingsChanged(changes) {
           console.log('[AssisT] TTS disabled, speech stopped and highlights cleared');
         }
 
-        // Update voice only if changed
-        if (
-          ttsSettings.voice &&
-          ttsSettings.voice !== 'default' &&
-          ttsSettings.voice !== settings.voice?.name
-        ) {
-          const voices = synth.getVoices();
-          const voice = voices.find(v => v.name === ttsSettings.voice);
-          if (voice) {
-            settings.voice = voice;
-            console.log('[AssisT] Voice updated:', voice.name);
-          }
+        if (ttsSettings.voice !== savedVoiceName) {
+          savedVoiceName = ttsSettings.voice;
+          resolveVoice();
         }
 
         // If highlighting was disabled, remove current highlight
@@ -700,6 +687,9 @@ function readText(text, element, leaves) {
     currentUtterance.pitch = settings.pitch;
     currentUtterance.volume = settings.volume;
 
+    // Resolved again at speak time: the page's language may have changed on an in-page navigation,
+    // and an engine can publish its voices without firing voiceschanged.
+    resolveVoice();
     if (settings.voice) {
       currentUtterance.voice = settings.voice;
       console.log('[AssisT][readText] Set voice to:', settings.voice.name);
@@ -1246,11 +1236,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
         case 'setVoice':
           if (ttsData.voice) {
-            const voices = synth.getVoices();
-            const voice = voices.find(v => v.name === ttsData.voice);
-            if (voice) {
-              settings.voice = voice;
-            }
+            savedVoiceName = ttsData.voice;
+            resolveVoice();
           }
           break;
 

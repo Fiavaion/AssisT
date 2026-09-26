@@ -3,9 +3,10 @@
  *
  * Where the popup meets consent (ADR 0006):
  *   - Advanced Options has a "Your data" tab, reached by the gear on both layouts;
- *   - "Verify citations online" asks Chrome for Semantic Scholar's optional host permission from
- *     the switch itself (the only place a user gesture exists), stays off if Chrome says no, and
- *     gives the permission back when switched off;
+ *   - "Verify citations online" saves the student's choice first, then asks Chrome for Semantic
+ *     Scholar's optional host permission from the switch itself (the only place a user gesture
+ *     exists): Chrome's prompt can close the popup, and the choice must survive that. A refusal
+ *     while the popup is still open turns it back off; switching off gives the permission back;
  *   - saving a cloud AI key is the moment consent to that provider is recorded, beside wording
  *     that names the provider and says what is sent.
  */
@@ -118,27 +119,52 @@ describe('the Verify citations online switch', () => {
     return input;
   }
 
-  it('asks Chrome for Semantic Scholar in the same tick as the switch, and saves it on', async () => {
+  it('saves the choice first, then asks Chrome for Semantic Scholar in the same tick', async () => {
+    const order = [];
+    const get = chrome.storage.local.get;
+    chrome.storage.local.get = jest.fn(keys => {
+      order.push('storage');
+      return get(keys);
+    });
+    chrome.permissions.request.mockImplementation(async () => {
+      order.push('permission');
+      return true;
+    });
     const popup = mountPopup();
     popup.setupEventListeners();
     flip(true);
+    expect(order[0]).toBe('storage');
+    expect(order).toContain('permission');
+    expect(popup.settings.citation.verifyOnline).toBe(true);
     expect(chrome.permissions.request).toHaveBeenCalledWith({ origins: [SEMANTIC_SCHOLAR] });
     await settle();
     await settle();
     expect(store.citationAnalyzerSettings).toEqual({ verifyOnline: true });
-    expect(popup.settings.citation.verifyOnline).toBe(true);
   });
 
-  it('stays off, and saves nothing, when Chrome is refused', async () => {
+  it('keeps the choice when Chrome’s prompt closes the popup and never answers', async () => {
+    chrome.permissions.request.mockImplementation(() => new Promise(() => {}));
+    const popup = mountPopup();
+    popup.setupEventListeners();
+    flip(true);
+    await settle();
+    await settle();
+    expect(store.citationAnalyzerSettings).toEqual({ verifyOnline: true });
+    expect(store.assist_settings.citation.verifyOnline).toBe(true);
+  });
+
+  it('goes back off, and says why, when Chrome is refused while the popup is open', async () => {
     chrome.permissions.request.mockResolvedValue(false);
     const popup = mountPopup();
     popup.setupEventListeners();
     const input = flip(true);
     await settle();
     await settle();
+    await settle();
     expect(input.checked).toBe(false);
-    expect(store.citationAnalyzerSettings).toBeUndefined();
-    expect(popup.settings.citation.verifyOnline).not.toBe(true);
+    expect(store.citationAnalyzerSettings).toEqual({ verifyOnline: false });
+    expect(popup.settings.citation.verifyOnline).toBe(false);
+    expect(document.getElementById('status-indicator').textContent).toMatch(/Semantic Scholar/);
   });
 
   it('gives the permission back when switched off', async () => {
@@ -154,6 +180,13 @@ describe('the Verify citations online switch', () => {
 });
 
 describe('saving a cloud AI key', () => {
+  beforeEach(() => {
+    // The key is saved by the service worker, which outlives the popup.
+    chrome.runtime.sendMessage = jest.fn(async message =>
+      message.action === 'SAVE_API_KEY' ? { success: true } : {}
+    );
+  });
+
   async function cloudPanel(provider) {
     store.cloudProvider = provider;
     const popup = mountPopup();

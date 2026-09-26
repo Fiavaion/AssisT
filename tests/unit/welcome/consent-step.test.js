@@ -22,7 +22,7 @@ import {
 } from '../../../src/pages/welcome/consent-step.js';
 import { cleanWrites } from '../../../src/pages/onboarding/clean-setup.js';
 import { planWrites } from '../../../src/utils/setting-writes.js';
-import { CONSENT_STORAGE_KEY, DESTINATIONS, getConsent } from '../../../src/utils/consent.js';
+import { consentStorageKey, DESTINATIONS, getConsent } from '../../../src/utils/consent.js';
 
 let stored;
 
@@ -70,12 +70,21 @@ describe('the step in the queue', () => {
 });
 
 describe('which services the step asks about', () => {
-  it('asks a default install about the dictionary, translation and Crossref, and nothing else', () => {
+  it('asks a default install about the dictionary, translation, Translate Page and Crossref, and nothing else', () => {
     expect(destinationsForChoices({ settings: {}, local: {} })).toEqual([
       'dictionary',
       'translation',
+      'pageTranslation',
       'citations',
     ]);
+  });
+
+  it('asks about dictation, which sends the voice to Google, only when dictation is on', () => {
+    expect(destinationsForChoices({ settings: { stt: { enabled: true } } })).toContain('dictation');
+    expect(destinationsForChoices({ settings: { stt: { enabled: false } } })).not.toContain(
+      'dictation'
+    );
+    expect(destinationsForChoices({ settings: {} })).not.toContain('dictation');
   });
 
   it('adds Semantic Scholar only when online citation checking is on', () => {
@@ -112,7 +121,7 @@ describe('which services the step asks about', () => {
 
   it('after a clean setup asks only about Translate Page, which stays a button in the popup', () => {
     const { assist_settings: settings, ...local } = planWrites(cleanWrites(), {});
-    expect(destinationsForChoices({ settings, local })).toEqual(['translation']);
+    expect(destinationsForChoices({ settings, local })).toEqual(['pageTranslation']);
   });
 
   it('asks about nothing when nothing switched on sends anything', () => {
@@ -193,6 +202,12 @@ describe('the panel', () => {
     expect(onSave).toHaveBeenCalledWith({ dictionary: true });
   });
 
+  it('says where to change the answers, in words that match the popup', () => {
+    const panel = createConsentPanel(choicesFor(['dictionary']));
+    expect(panel.textContent).toMatch(/Advanced options \(the gear button\), then Your data/);
+    expect(panel.textContent).not.toMatch(/Settings, then/);
+  });
+
   it('says plainly that nothing is sent when there is nothing to ask', () => {
     const onSave = jest.fn();
     const panel = createConsentPanel([], { onSave });
@@ -253,6 +268,8 @@ describe('confirming the step', () => {
     await confirmConsentChoices({ dictionary: true, translation: true });
     expect(global.fetch).not.toHaveBeenCalled();
     expect(chrome.runtime.sendMessage).not.toHaveBeenCalled();
-    expect(Object.keys(stored)).toEqual([CONSENT_STORAGE_KEY]);
+    expect(Object.keys(stored).sort()).toEqual(
+      [consentStorageKey('dictionary'), consentStorageKey('translation')].sort()
+    );
   });
 });

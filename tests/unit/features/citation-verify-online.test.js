@@ -162,3 +162,35 @@ test('nothing found anywhere still says so', async () => {
 
   expect(slot().textContent).toMatch(/Not found in CrossRef or Semantic Scholar/);
 });
+
+test('Semantic Scholar without Chrome access says so and where to allow it, never "not found"', async () => {
+  worker({
+    citationVerification: {
+      success: false,
+      code: 'permission-missing',
+      destination: 'citationVerification',
+    },
+  });
+
+  await mod.citation_startVerification(WITHOUT_DOI);
+
+  expect(global.fetch).not.toHaveBeenCalled();
+  expect(slot().textContent).not.toMatch(/Not found/);
+  expect(slot().textContent).toMatch(/Chrome has not given AssisT access to Semantic Scholar/);
+  expect(slot().textContent).toMatch(/Advanced options \(the gear button\), then Your data/);
+  expect(slot().querySelector('button')).toBeNull();
+});
+
+test('a publication year from a service is shown as text, never as markup', async () => {
+  worker({
+    citationVerification: {
+      success: true,
+      data: { paper: { ...SCHOLAR.data.paper, year: '<img src=x onerror="window.pwned=1">' } },
+    },
+  });
+
+  await mod.citation_startVerification(WITHOUT_DOI);
+
+  expect(slot().querySelector('img')).toBeNull();
+  expect(slot().textContent).toContain('<img src=x');
+});

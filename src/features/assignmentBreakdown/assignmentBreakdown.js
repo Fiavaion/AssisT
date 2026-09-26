@@ -39,6 +39,7 @@ import { debugLog } from '../../utils/debug-log.js';
 import { trapFocus } from '../../utils/focus-trap.js';
 import { returnFocusAfterDialog, selectionContainer } from '../../utils/dialog-return-focus.js';
 import { Z } from '../../utils/z-index.js';
+import { createSavedUtterance } from '../../utils/speech-voice.js';
 
 let breakdown_panel = null;
 let breakdown_releaseFocus = null;
@@ -1487,8 +1488,7 @@ function breakdown_speak() {
     const contentArea = breakdown_panel?.querySelector('.assist-breakdown-content');
     window.readText(text, contentArea || document.body);
   } else {
-    const utterance = new SpeechSynthesisUtterance(text);
-    window.speechSynthesis.speak(utterance);
+    createSavedUtterance(text).then(utterance => window.speechSynthesis.speak(utterance));
   }
 }
 

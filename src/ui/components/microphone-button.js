@@ -223,6 +223,10 @@ export class MicrophoneButton {
     this.onPause = options.onPause || (() => {});
     this.onResume = options.onResume || (() => {});
     this.onError = options.onError || (() => {});
+    // Asked before anything starts (the dictation question, ADR 0006), so the time a student takes
+    // to read it is not counted against the microphone's start timer.
+    this.confirmStart = options.confirmStart || null;
+    this._asking = false;
 
     this.button = null;
     this.targetField = null;
@@ -858,10 +862,27 @@ export class MicrophoneButton {
       console.error('[MicButton] No target field set');
       return;
     }
-    if (this.state !== 'idle') {
+    if (this.state !== 'idle' || this._asking) {
       return;
     }
+    if (this.confirmStart) {
+      this._asking = true;
+      const field = this.targetField;
+      Promise.resolve(this.confirmStart(field))
+        .catch(() => false)
+        .then(allowed => {
+          this._asking = false;
+          if (allowed && this.button && this.state === 'idle') {
+            this._beginStart();
+          }
+        });
+      return;
+    }
+    this._beginStart();
+  }
 
+  /** The start itself: "starting", the timer, and the request to the controller. */
+  _beginStart() {
     this._setState('starting');
 
     this._clearStartTimer();

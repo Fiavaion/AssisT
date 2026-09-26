@@ -25,6 +25,7 @@ import { MicrophoneButton } from '../../ui/components/microphone-button.js';
 import { AmbientDetector } from '../../engines/stt/ambient-detector.js';
 import { debugLog } from '../../utils/debug-log.js';
 
+import { allowDictation } from '../../utils/dictation-consent.js';
 /**
  * How long a failure stays on screen. Long enough to read a two-line instruction, where the
  * default 2s toast was gone before a student had finished the first line.
@@ -181,6 +182,8 @@ function stt_createMicButton() {
 
   console.log('[STT] Creating microphone button...');
   stt_micButton = new MicrophoneButton({
+    // Dictation sends the voice to Google: the question comes before the button starts anything.
+    confirmStart: field => allowDictation({ returnFocus: field }),
     onStart: targetField => {
       if (stt_controller) {
         stt_activeField = targetField;
@@ -265,8 +268,14 @@ function stt_toggleDictation() {
     stt_controller.stopListening();
     showToast('Voice typing stopped.', 4000, { force: true });
   } else {
-    showToast('Starting voice typing - waiting for the microphone...', 5000, { force: true });
-    stt_controller.startListening(field);
+    // Asked first, so the toast does not say the microphone is coming while a question is open.
+    allowDictation({ returnFocus: field }).then(allowed => {
+      if (!allowed) {
+        return;
+      }
+      showToast('Starting voice typing - waiting for the microphone...', 5000, { force: true });
+      stt_controller.startListening(field);
+    });
   }
   return true;
 }

@@ -24,6 +24,7 @@ import { sanitizeHTML } from '../../utils/sanitize.js';
 import { Z } from '../../utils/z-index.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { debugLog } from '../../utils/debug-log.js';
+import { createSavedUtterance } from '../../utils/speech-voice.js';
 import { reconstructLayout, linesFromTesseract } from './ocr-layout.js';
 import { renderMarkdownToHtml, stripMarkdownForSpeech } from './ocr-markdown.js';
 import {
@@ -2342,75 +2343,43 @@ function ocr_playChunk(chunkIndex, playPauseBtn) {
   const text = ocrMediaPlayer.chunks[chunkIndex];
   console.log(`[OCR] Playing chunk ${chunkIndex + 1}/${ocrMediaPlayer.chunks.length}`);
 
-  // Load user TTS settings
-  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-    chrome.storage.local.get('assist_settings', result => {
-      const ttsSettings = result.assist_settings?.tts || {};
-      const userVoiceName = ttsSettings.voice;
-      const userPitch = ttsSettings.pitch || 1.0;
-      const userVolume = ttsSettings.volume || 1.0;
+  // The saved voice, pitch and volume, read fresh for each chunk; the rate is the player's own,
+  // which starts at the saved rate and follows the player's speed control.
+  createSavedUtterance(text).then(utterance => {
+    utterance.rate = ocrMediaPlayer.rate;
 
-      const voices = window.speechSynthesis.getVoices();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = ocrMediaPlayer.rate;
-      utterance.pitch = userPitch;
-      utterance.volume = userVolume;
+    utterance.onstart = () => {
+      ocrMediaPlayer.isPlaying = true;
+      ocrMediaPlayer.isPaused = false;
+      playPauseBtn.textContent = '⏸';
+      console.log('[OCR] ✓ Chunk playback started');
+    };
 
-      // Try to use user's preferred voice, or fallback to Google UK Female
-      if (userVoiceName && userVoiceName !== 'default') {
-        const selectedVoice = voices.find(v => v.name === userVoiceName);
-        if (selectedVoice) {
-          utterance.voice = selectedVoice;
-        }
+    utterance.onend = () => {
+      console.log('[OCR] ✓ Chunk playback ended');
+
+      // Auto-advance to next chunk if available
+      if (ocrMediaPlayer.currentChunkIndex < ocrMediaPlayer.chunks.length - 1) {
+        ocrMediaPlayer.currentChunkIndex++;
+
+        ocr_playChunk(ocrMediaPlayer.currentChunkIndex, playPauseBtn);
       } else {
-        // Default to Google UK Female voice (same as extension-level TTS)
-        // Preference order: Google UK Female > UK Female > Any English Female
-        const defaultVoice =
-          voices.find(
-            v => v.name.includes('Google') && v.name.includes('UK') && v.name.includes('Female')
-          ) ||
-          voices.find(v => v.lang.startsWith('en-GB') && v.name.toLowerCase().includes('female')) ||
-          voices.find(v => v.lang.startsWith('en-') && v.name.toLowerCase().includes('female'));
-
-        if (defaultVoice) {
-          utterance.voice = defaultVoice;
-          console.log('[OCR] Using default voice:', defaultVoice.name);
-        }
-      }
-
-      utterance.onstart = () => {
-        ocrMediaPlayer.isPlaying = true;
-        ocrMediaPlayer.isPaused = false;
-        playPauseBtn.textContent = '⏸';
-        console.log('[OCR] ✓ Chunk playback started');
-      };
-
-      utterance.onend = () => {
-        console.log('[OCR] ✓ Chunk playback ended');
-
-        // Auto-advance to next chunk if available
-        if (ocrMediaPlayer.currentChunkIndex < ocrMediaPlayer.chunks.length - 1) {
-          ocrMediaPlayer.currentChunkIndex++;
-
-          ocr_playChunk(ocrMediaPlayer.currentChunkIndex, playPauseBtn);
-        } else {
-          // Reached end of all chunks
-          ocrMediaPlayer.isPlaying = false;
-          playPauseBtn.textContent = '▶';
-          console.log('[OCR] ✓ Finished playing all chunks');
-        }
-      };
-
-      utterance.onerror = e => {
-        console.error('[OCR] ✗ Speech error:', e.error || 'unknown');
+        // Reached end of all chunks
         ocrMediaPlayer.isPlaying = false;
         playPauseBtn.textContent = '▶';
-      };
+        console.log('[OCR] ✓ Finished playing all chunks');
+      }
+    };
 
-      ocrMediaPlayer.utterance = utterance;
-      window.speechSynthesis.speak(utterance);
-    });
-  }
+    utterance.onerror = e => {
+      console.error('[OCR] ✗ Speech error:', e.error || 'unknown');
+      ocrMediaPlayer.isPlaying = false;
+      playPauseBtn.textContent = '▶';
+    };
+
+    ocrMediaPlayer.utterance = utterance;
+    window.speechSynthesis.speak(utterance);
+  });
 }
 
 /**

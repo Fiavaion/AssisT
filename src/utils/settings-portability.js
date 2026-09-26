@@ -88,8 +88,9 @@ export const EXPORTED_KEYS = Object.freeze([
   'citationAnalyzerSettings',
   // Deliberately absent: struggleDetectionSettings and cognitiveProfileSettings. Both record how a
   // student struggles, and both stay off until the student says otherwise. Consent is not the kind
-  // of thing that should travel in a file somebody else wrote. The same goes for `assist_consent`
-  // (utils/consent.js), the student's yes or no to each outside service (ADR 0006).
+  // of thing that should travel in a file somebody else wrote. The same goes for the
+  // `assist_consent_<destination>` keys (utils/consent.js), the student's yes or no to each outside
+  // service (ADR 0006).
 
   // Reading and writing surfaces.
   // 'readingModeSettings' was a top-level key nothing ever wrote: reading mode's appearance lives

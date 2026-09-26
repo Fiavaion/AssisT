@@ -7,7 +7,9 @@
  */
 
 import {
-  CONSENT_STORAGE_KEY,
+  CONSENT_STORAGE_KEYS,
+  consentStorageKey,
+  describeCloudConsent,
   DESTINATIONS,
   getConsent,
   hasConsent,
@@ -48,7 +50,31 @@ describe('the destinations a student can be asked about', () => {
       expect(destination.service.length).toBeGreaterThan(2);
       expect(destination.sends).toEqual(expect.any(String));
       expect(destination.action).toEqual(expect.any(String));
+      // Only what a screen shows: nothing reads a field that is not there.
+      expect(Object.keys(destination).sort()).toEqual(['action', 'sends', 'service']);
     }
+  });
+
+  it('says that dictation sends the student’s voice to Google', () => {
+    expect(DESTINATIONS.dictation.service).toMatch(/Google/);
+    expect(DESTINATIONS.dictation.sends).toMatch(/voice/);
+    expect(`${DESTINATIONS.dictation.service} ${DESTINATIONS.dictation.sends}`).toMatch(
+      /Chrome/
+    );
+  });
+
+  it('says that Translate Page sends the whole page, names on it included', () => {
+    const page = DESTINATIONS.pageTranslation;
+    expect(page.service).toBe(DESTINATIONS.translation.service);
+    expect(page.sends).toMatch(/whole page/);
+    expect(page.sends).toMatch(/names/);
+    expect(DESTINATIONS.translation.sends).not.toMatch(/whole page/);
+  });
+
+  it('points to a place the popup really has', () => {
+    const words = describeCloudConsent('anthropic');
+    expect(words).toMatch(/Advanced options \(the gear button\), then Your data/);
+    expect(words).not.toMatch(/Settings/);
   });
 });
 
@@ -71,19 +97,19 @@ describe('reading an answer', () => {
     ['an array', [true]],
     ['null', null],
   ])('treats a malformed answer (%s) as not asked', async (_label, value) => {
-    stored[CONSENT_STORAGE_KEY] = { dictionary: value };
+    stored[consentStorageKey('dictionary')] = value;
     await expect(getConsent('dictionary')).resolves.toBe('unasked');
     await expect(hasConsent('dictionary')).resolves.toBe(false);
   });
 
-  it('treats a malformed store as not asked for every destination', async () => {
-    stored[CONSENT_STORAGE_KEY] = 'granted';
-    await expect(hasConsent('translation')).resolves.toBe(false);
+  it('is never consent for a destination this build does not know', async () => {
+    stored.assist_consent_somewhereElse = { granted: true, at: 'x' };
+    await expect(hasConsent('somewhereElse')).resolves.toBe(false);
   });
 
-  it('is never consent for a destination this build does not know', async () => {
-    stored[CONSENT_STORAGE_KEY] = { somewhereElse: { granted: true, at: 'x' } };
-    await expect(hasConsent('somewhereElse')).resolves.toBe(false);
+  it('ignores the single-object shape an unreleased build wrote', async () => {
+    stored.assist_consent = { dictionary: { granted: true, at: 'x' } };
+    await expect(hasConsent('dictionary')).resolves.toBe(false);
   });
 });
 
@@ -91,7 +117,7 @@ describe('recording an answer', () => {
   it('records a yes with the time it was given', async () => {
     const now = new Date('2026-09-25T10:00:00Z');
     await recordConsent('translation', true, now);
-    expect(stored[CONSENT_STORAGE_KEY].translation).toEqual({
+    expect(stored[consentStorageKey('translation')]).toEqual({
       granted: true,
       at: '2026-09-25T10:00:00.000Z',
     });
@@ -114,6 +140,35 @@ describe('recording an answer', () => {
     await Promise.all([recordConsent('dictionary', true), recordConsent('translation', true)]);
     await expect(getConsent('dictionary')).resolves.toBe('granted');
     await expect(getConsent('translation')).resolves.toBe('granted');
+  });
+
+  it('stores each destination under its own key, so two realms cannot overwrite each other', async () => {
+    // The popup reads before it writes; between its read and its write, the content script records
+    // an answer for another service. Writing one whole object would put the stale copy back.
+    let interleaved = false;
+    const realSet = chrome.storage.local.set;
+    chrome.storage.local.set = jest.fn(async values => {
+      if (!interleaved) {
+        interleaved = true;
+        stored[consentStorageKey('translation')] = { granted: true, at: '2026-09-25T10:00:00.000Z' };
+      }
+      return realSet(values);
+    });
+
+    await recordConsent('dictionary', true);
+
+    await expect(getConsent('translation')).resolves.toBe('granted');
+    await expect(getConsent('dictionary')).resolves.toBe('granted');
+    for (const key of Object.keys(stored)) {
+      expect(CONSENT_STORAGE_KEYS).toContain(key);
+    }
+  });
+
+  it('writes in the same tick it is called, so a popup closing straight after loses nothing', () => {
+    recordConsent('dictionary', true);
+    expect(chrome.storage.local.set).toHaveBeenCalledWith({
+      [consentStorageKey('dictionary')]: { granted: true, at: expect.any(String) },
+    });
   });
 
   it('refuses to record an answer for a destination this build does not know', async () => {
@@ -140,7 +195,7 @@ describe('withdrawing', () => {
     await recordConsent('dictionary', true);
     await expect(hasConsent('dictionary')).resolves.toBe(true);
     // The popup withdrew it; this realm never called anything.
-    stored[CONSENT_STORAGE_KEY] = { dictionary: { granted: false, at: 'now' } };
+    stored[consentStorageKey('dictionary')] = { granted: false, at: 'now' };
     await expect(hasConsent('dictionary')).resolves.toBe(false);
   });
 });

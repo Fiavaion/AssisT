@@ -384,6 +384,31 @@ describe('auto-play of the recognised text', () => {
     await done;
   });
 
+  test('with no voice chosen, it speaks in a device voice, not the Google network voice', async () => {
+    const onDevice = { name: 'Microsoft Hazel', lang: 'en-GB', localService: true };
+    window.speechSynthesis.getVoices = jest.fn(() => [
+      { name: 'Google UK English Female', lang: 'en-GB', localService: false },
+      onDevice,
+    ]);
+    stored.tts.voice = 'default';
+
+    const { done } = await capture();
+
+    expect(window.speechSynthesis.speak.mock.calls[0][0].voice).toBe(onDevice);
+    closeDialog();
+    await done;
+  });
+
+  test('a saved volume of 0 is honoured, as the popup slider shows it', async () => {
+    stored.tts.volume = 0;
+
+    const { done } = await capture();
+
+    expect(window.speechSynthesis.speak.mock.calls[0][0].volume).toBe(0);
+    closeDialog();
+    await done;
+  });
+
   test('with the setting off, nothing is spoken', async () => {
     stored.ocr.autoTTS = false;
 

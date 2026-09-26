@@ -27,8 +27,6 @@ import { getConsent } from '../utils/consent.js';
 import { cleanDOI, isValidDOI } from '../utils/doi.js';
 import { sanitizeError } from '../utils/sanitize-error.js';
 
-export const THIRD_PARTY_REQUEST = 'THIRD_PARTY_REQUEST';
-
 /** A dictionary looks up a word or a short phrase; the content side already stops at three words. */
 const MAX_DICTIONARY_WORDS = 3;
 const MAX_DICTIONARY_CHARS = 64;
@@ -101,6 +99,28 @@ function strings(list) {
   return Array.isArray(list) ? list.filter(item => typeof item === 'string') : [];
 }
 
+/**
+ * A Crossref date as whole numbers only: year, then month and day where given. Anything else in
+ * the field (a date-time string, a timestamp, a value that is not a number) is dropped, so what a
+ * page shows from it can never be markup.
+ * @param {*} value - Crossref's `published` or `published-online`
+ * @returns {{'date-parts': number[][]}|undefined}
+ */
+function wholeNumberDate(value) {
+  const parts = value && Array.isArray(value['date-parts']) ? value['date-parts'][0] : null;
+  if (!Array.isArray(parts)) {
+    return undefined;
+  }
+  const numbers = [];
+  for (const part of parts.slice(0, 3)) {
+    if (!Number.isInteger(part)) {
+      break;
+    }
+    numbers.push(part);
+  }
+  return numbers.length > 0 ? { 'date-parts': [numbers] } : undefined;
+}
+
 /** An audio link is kept only when it is plain https: it ends up in a play button. */
 function httpsOrEmpty(value) {
   return typeof value === 'string' && value.startsWith('https://') ? value : '';
@@ -133,10 +153,55 @@ async function getJson(url, timeoutMs) {
 }
 
 /**
+ * MyMemory, for a selection and for a whole page alike. The two are separate destinations because
+ * the student is asked about them separately: a page sends far more than a selection.
+ */
+const MYMEMORY = Object.freeze({
+  validate(params) {
+    const { text, source, target } = params;
+    if (!nonEmptyString(text) || text.length > MAX_TRANSLATION_CHARS) {
+      refuse('invalid-params', 'Text of up to 500 characters is required');
+    }
+    if (
+      typeof source !== 'string' ||
+      typeof target !== 'string' ||
+      !LANGUAGE_CODE.test(source) ||
+      !LANGUAGE_CODE.test(target) ||
+      source === target
+    ) {
+      refuse('invalid-params', 'Two different language codes are required');
+    }
+    return { text, source, target };
+  },
+  async request({ text, source, target }) {
+    const query = new URLSearchParams({ q: text, langpair: `${source}|${target}` });
+    const data = await getJson(`https://api.mymemory.translated.net/get?${query}`, 15000);
+    if (data && data.quotaFinished === true) {
+      refuse('quota-exceeded', 'The daily translation limit has been reached');
+    }
+    if (!data || data.responseStatus !== 200) {
+      // The provider's wording can echo the student's text, so only its status is logged, and
+      // none of it goes into the reply.
+      const status = data ? Number(data.responseStatus) : null;
+      console.warn('[AssisT] Translation service refused, status', status);
+      refuse('provider-error', 'The translation service could not translate that text');
+    }
+    const translatedText = data.translatedText || data.responseData?.translatedText;
+    if (!nonEmptyString(translatedText)) {
+      refuse('provider-error', 'The translation service sent no translation');
+    }
+    return { translatedText };
+  },
+});
+
+/**
  * The fixed allowlist. Each builder validates its own parameters, builds its own URL and picks its
  * own answer; nothing here takes a URL from a caller.
  */
 const BUILDERS = Object.freeze({
+  translation: MYMEMORY,
+  pageTranslation: MYMEMORY,
+
   dictionary: {
     validate(params) {
       const word = params.word;
@@ -179,44 +244,6 @@ const BUILDERS = Object.freeze({
     },
   },
 
-  translation: {
-    validate(params) {
-      const { text, source, target } = params;
-      if (!nonEmptyString(text) || text.length > MAX_TRANSLATION_CHARS) {
-        refuse('invalid-params', 'Text of up to 500 characters is required');
-      }
-      if (
-        typeof source !== 'string' ||
-        typeof target !== 'string' ||
-        !LANGUAGE_CODE.test(source) ||
-        !LANGUAGE_CODE.test(target) ||
-        source === target
-      ) {
-        refuse('invalid-params', 'Two different language codes are required');
-      }
-      return { text, source, target };
-    },
-    async request({ text, source, target }) {
-      const query = new URLSearchParams({ q: text, langpair: `${source}|${target}` });
-      const data = await getJson(`https://api.mymemory.translated.net/get?${query}`, 15000);
-      if (data && data.quotaFinished === true) {
-        refuse('quota-exceeded', 'The daily translation limit has been reached');
-      }
-      if (!data || data.responseStatus !== 200) {
-        // The provider's wording can echo the student's text, so only its status is logged, and
-        // none of it goes into the reply.
-        const status = data ? Number(data.responseStatus) : null;
-        console.warn('[AssisT] Translation service refused, status', status);
-        refuse('provider-error', 'The translation service could not translate that text');
-      }
-      const translatedText = data.translatedText || data.responseData?.translatedText;
-      if (!nonEmptyString(translatedText)) {
-        refuse('provider-error', 'The translation service sent no translation');
-      }
-      return { translatedText };
-    },
-  },
-
   citations: {
     validate(params) {
       if (!isValidDOI(params.doi)) {
@@ -252,8 +279,8 @@ const BUILDERS = Object.freeze({
         volume: m.volume,
         issue: m.issue,
         page: m.page,
-        published: m.published,
-        'published-online': m['published-online'],
+        published: wholeNumberDate(m.published),
+        'published-online': wholeNumberDate(m['published-online']),
         ISSN: strings(m.ISSN),
         ISBN: strings(m.ISBN),
         URL: m.URL,

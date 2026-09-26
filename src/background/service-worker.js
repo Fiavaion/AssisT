@@ -20,6 +20,8 @@ import {
   resetUnchosenOcrAutoPlay,
   forgetTextCustomizationSyncSwitch,
   withdrawAzureSpeech,
+  withdrawTranslationKeyField,
+  resetUnchosenOnlineVoice,
   markSettingsMigrationsDone,
 } from '../utils/settings-migrations.js';
 
@@ -138,7 +140,6 @@ function validateURL(url, options = {}) {
 
 // Cloud AI imports
 import { cloudGenerate, checkCloudAvailability } from '../ai/cloud-router.js';
-import { carryOverCloudConsent } from '../ai/cloud-consent.js';
 import { saveSecureAPIKey, migrateLegacyKeys } from '../core/storage/secure-key-storage.js';
 import {
   CITATION_DB_OP,
@@ -307,18 +308,6 @@ chrome.runtime.onInstalled.addListener(async details => {
       console.warn('[AssisT] Security initialization skipped:', err.message);
     }
 
-    // Cloud AI now needs the student's recorded yes (ADR 0006). A key already saved for the
-    // provider in use, with cloud AI chosen, is carried over as that yes, so an update does not
-    // silently break a working setup. See ai/cloud-consent.js for what is and is not inferred.
-    try {
-      const provider = await carryOverCloudConsent();
-      if (provider) {
-        console.log(`[AssisT] Existing cloud AI setup carried over for ${provider}`);
-      }
-    } catch (err) {
-      console.warn('[AssisT] Cloud AI consent carry-over skipped:', err.message);
-    }
-
     try {
       if (await resetUnchosenOcrAutoPlay()) {
         console.log('[AssisT] OCR auto-play set to its new default, off');
@@ -337,6 +326,20 @@ chrome.runtime.onInstalled.addListener(async details => {
       await withdrawAzureSpeech();
     } catch (err) {
       console.warn('[AssisT] Azure Speech cleanup skipped:', err.message);
+    }
+
+    try {
+      await withdrawTranslationKeyField();
+    } catch (err) {
+      console.warn('[AssisT] Translation key field cleanup skipped:', err.message);
+    }
+
+    try {
+      if (await resetUnchosenOnlineVoice()) {
+        console.log('[AssisT] Read-aloud voice set back to the automatic choice');
+      }
+    } catch (err) {
+      console.warn('[AssisT] Read-aloud voice reset skipped:', err.message);
     }
   }
 

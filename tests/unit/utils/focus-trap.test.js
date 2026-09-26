@@ -36,6 +36,8 @@ function pressTab(target, shiftKey = false) {
     shiftKey,
     bubbles: true,
     cancelable: true,
+    // Real key events are composed: they cross a shadow boundary to the document's listeners.
+    composed: true,
   });
   target.dispatchEvent(event);
   return event;
@@ -215,5 +217,37 @@ describe('trapFocus return target after a mouse-opened dialog', () => {
     dialog.remove();
 
     expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe('trapFocus inside a shadow root', () => {
+  // The consent panel lives in a closed shadow root, where document.activeElement is the host.
+  // A trap that read document.activeElement saw focus "outside" on every Tab and yanked it.
+  let host;
+  let root;
+  let release;
+
+  beforeEach(() => {
+    document.body.innerHTML = '<button id="page">Page</button>';
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = host.attachShadow({ mode: 'closed' });
+    root.innerHTML =
+      '<div role="dialog"><button id="a">A</button><button id="b">B</button><button id="c">C</button></div>';
+    release = trapFocus(root.querySelector('[role="dialog"]'));
+  });
+
+  afterEach(() => release());
+
+  test('Tab between controls inside the root is left to the browser', () => {
+    root.getElementById('b').focus();
+    expect(pressTab(root.getElementById('b')).defaultPrevented).toBe(false);
+    expect(root.activeElement).toBe(root.getElementById('b'));
+  });
+
+  test('Tab from the last control inside the root wraps to the first', () => {
+    root.getElementById('c').focus();
+    expect(pressTab(root.getElementById('c')).defaultPrevented).toBe(true);
+    expect(root.activeElement).toBe(root.getElementById('a'));
   });
 });

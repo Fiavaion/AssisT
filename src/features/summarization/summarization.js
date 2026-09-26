@@ -37,6 +37,7 @@ import { trapFocus } from '../../utils/focus-trap.js';
 import { returnFocusAfterDialog, selectionContainer } from '../../utils/dialog-return-focus.js';
 import { Z } from '../../utils/z-index.js';
 import { getReadingLevelAddendum } from '../companion/reading-level.js';
+import { createSavedUtterance } from '../../utils/speech-voice.js';
 
 let summarization_panel = null;
 let summarization_releaseFocus = null;
@@ -880,8 +881,9 @@ function summarization_speak() {
     const contentArea = summarization_panel?.querySelector('.assist-summary-content');
     window.readText(summarization_currentSummary, contentArea || document.body);
   } else {
-    const utterance = new SpeechSynthesisUtterance(summarization_currentSummary);
-    window.speechSynthesis.speak(utterance);
+    createSavedUtterance(summarization_currentSummary).then(utterance =>
+      window.speechSynthesis.speak(utterance)
+    );
   }
 }
 

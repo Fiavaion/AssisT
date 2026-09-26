@@ -8,7 +8,7 @@
  * wrong record rather than silently passing.
  */
 
-import { CONSENT_STORAGE_KEY } from '../../../src/utils/consent.js';
+import { consentStorageKey } from '../../../src/utils/consent.js';
 
 /** A DOI under Crossref's test prefix, so a lookup that reached the live API could never match. */
 export const TEST_DOI = '10.5555/assist-e2e.0001';
@@ -200,13 +200,9 @@ export function allCitations(page) {
  */
 export async function setConsent(page, destination, granted) {
   await page.evaluate(
-    async ([key, dest, yes]) => {
-      const all = (await chrome.storage.local.get(key))[key] || {};
-      await chrome.storage.local.set({
-        [key]: { ...all, [dest]: { granted: yes, at: new Date().toISOString() } },
-      });
-    },
-    [CONSENT_STORAGE_KEY, destination, granted]
+    ([key, yes]) =>
+      chrome.storage.local.set({ [key]: { granted: yes, at: new Date().toISOString() } }),
+    [consentStorageKey(destination), granted]
   );
 }
 

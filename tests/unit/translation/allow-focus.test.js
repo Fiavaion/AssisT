@@ -62,7 +62,9 @@ afterEach(() => {
 });
 
 function panelButton(label) {
-  return [...document.querySelectorAll('[data-assist-consent-panel] button')].find(
+  const { shadowRootForTests } = jest.requireActual('../../../src/utils/consent-panel.js');
+  const root = shadowRootForTests(document.querySelector('[data-assist-consent-panel]'));
+  return [...(root ? root.querySelectorAll('button') : [])].find(
     b => b.textContent === label
   );
 }

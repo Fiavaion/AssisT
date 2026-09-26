@@ -13,6 +13,7 @@ import { parseCommand, COMMAND_HELP } from './voice-commands.js';
 import { isCompanionEnabled } from './companion-settings.js';
 import { createCompanionCard } from './companion-ui.js';
 import { showToast } from '../../core/ui/toast.js';
+import { createSavedUtterance } from '../../utils/speech-voice.js';
 
 const HELP_CARD_ID = 'assist-companion-voice-help';
 const BIND_RETRY_MS = 3000;
@@ -55,7 +56,7 @@ function readPageAloud() {
     return;
   }
   window.speechSynthesis.cancel();
-  window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+  createSavedUtterance(text).then(utterance => window.speechSynthesis.speak(utterance));
   showToast('Reading this page — say "stop reading" to stop');
 }
 

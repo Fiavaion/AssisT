@@ -6,15 +6,19 @@
  *
  * It is a dialog like the extension's others: focus goes in and comes back, Escape means "not
  * now", every control works from the keyboard, and page text never reaches its markup unescaped.
- * One thing is particular to it: it sits in the page's DOM, where the page's own scripts can reach
- * it, so a click the page manufactured must never count as the student's yes.
+ * One thing is particular to it: it is drawn over a page whose scripts are not ours, so it lives
+ * in a closed shadow root, and nothing but the student's own press on a visible Allow is a yes.
+ *
+ * jsdom cannot make trusted input, so tests pass `acceptsEvent` to stand in for `isTrusted`; the
+ * button, focus and visibility rules still apply. `shadowRootForTests` reaches the closed root.
  */
 
 import {
   askForConsent,
   createDeclinedNotice,
+  shadowRootForTests,
 } from '../../../src/utils/consent-panel.js';
-import { CONSENT_STORAGE_KEY } from '../../../src/utils/consent.js';
+import { CONSENT_STORAGE_KEYS, consentStorageKey } from '../../../src/utils/consent.js';
 import { Z } from '../../../src/utils/z-index.js';
 
 const trusted = () => true;
@@ -24,23 +28,49 @@ function panel() {
   return document.querySelector('[data-assist-consent-panel]');
 }
 
+function root() {
+  return shadowRootForTests(panel());
+}
+
 function dialog() {
-  return panel() && panel().querySelector('[role="dialog"]');
+  return root() && root().querySelector('[role="dialog"]');
 }
 
 function button(name) {
-  return Array.from((panel() || document).querySelectorAll('button')).find(
+  return Array.from((root() || document).querySelectorAll('button')).find(
     b => b.textContent.trim() === name
   );
 }
 
-function press(key, target = document.activeElement || document.body) {
-  const event = new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+function focused() {
+  return (root() && root().activeElement) || document.activeElement;
+}
+
+function press(key, target = focused() || document.body, init = {}) {
+  const event = new window.KeyboardEvent('keydown', {
+    key,
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+    ...init,
+  });
   target.dispatchEvent(event);
 }
 
-function mousedown(target) {
-  target.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function mousedown(target, init = {}) {
+  target.dispatchEvent(
+    new window.MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      button: 0,
+      ...init,
+    })
+  );
+}
+
+function noAnswerStored() {
+  return CONSENT_STORAGE_KEYS.every(key => !(key in stored));
 }
 
 async function settle() {
@@ -54,7 +84,15 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.spyOn(console, 'log').mockImplementation(() => {});
   stored = {};
-  chrome.storage.local.get = jest.fn(async key => (key in stored ? { [key]: stored[key] } : {}));
+  chrome.storage.local.get = jest.fn(async keys => {
+    const out = {};
+    [].concat(keys).forEach(key => {
+      if (key in stored) {
+        out[key] = stored[key];
+      }
+    });
+    return out;
+  });
   chrome.storage.local.set = jest.fn(async values => Object.assign(stored, values));
   document.body.innerHTML = '<button id="opener">Look up</button>';
   document.getElementById('opener').focus();
@@ -98,26 +136,47 @@ describe('what the panel says', () => {
     const quoted = dialog().querySelector('[data-assist-consent-detail]');
     expect(quoted.textContent.length).toBeLessThan(140);
   });
+
+  test('can say what the detail is when it is a sample, not the whole of it', async () => {
+    askForConsent('pageTranslation', {
+      detail: 'Week 3 discussion',
+      detailLabel: 'This page has 40 passages. The first is:',
+      acceptsEvent: trusted,
+    });
+    await settle();
+    expect(dialog().textContent).toMatch(/This page has 40 passages\. The first is:/);
+    expect(dialog().textContent).not.toMatch(/This time that is/);
+  });
+});
+
+describe('asked again after an earlier no, because the student pressed the tool', () => {
+  test('says the earlier answer was no and nothing was sent, and still offers Allow', async () => {
+    askForConsent('dictation', { declinedBefore: true, acceptsEvent: trusted });
+    await settle();
+    expect(dialog().textContent).toMatch(/Earlier you chose not to allow this, so nothing was sent/);
+    expect(dialog().textContent).toMatch(/voice/);
+    expect(button('Allow')).toBeTruthy();
+  });
 });
 
 describe('a dialog like every other', () => {
-  test('is a labelled, described modal dialog, above the feature dialogs', async () => {
+  test('is a labelled, described modal dialog, above anything the page can stack', async () => {
     askForConsent('translation', { acceptsEvent: trusted });
     await settle();
 
     const d = dialog();
     expect(d.getAttribute('aria-modal')).toBe('true');
-    const title = document.getElementById(d.getAttribute('aria-labelledby'));
-    const body = document.getElementById(d.getAttribute('aria-describedby'));
+    const title = root().getElementById(d.getAttribute('aria-labelledby'));
+    const body = root().getElementById(d.getAttribute('aria-describedby'));
     expect(title.textContent).toMatch(/MyMemory/);
     expect(body.textContent).toMatch(/text you selected/);
-    expect(panel().style.zIndex).toBe(String(Z.MODAL));
+    expect(panel().style.getPropertyValue('z-index')).toBe(String(Z.POINTER));
   });
 
   test('moves focus in, on the choice that sends nothing', async () => {
     askForConsent('dictionary', { acceptsEvent: trusted });
     await settle();
-    expect(document.activeElement).toBe(button('Not now'));
+    expect(focused()).toBe(button('Not now'));
   });
 
   test('Escape means not now: records a no, closes, and gives focus back', async () => {
@@ -127,7 +186,7 @@ describe('a dialog like every other', () => {
     press('Escape');
     await expect(answer).resolves.toBe('declined');
     expect(panel()).toBeNull();
-    expect(stored[CONSENT_STORAGE_KEY].dictionary.granted).toBe(false);
+    expect(stored[consentStorageKey('dictionary')].granted).toBe(false);
     expect(document.activeElement).toBe(document.getElementById('opener'));
   });
 
@@ -136,7 +195,7 @@ describe('a dialog like every other', () => {
     await settle();
     press('Enter', button('Not now'));
     await expect(answer).resolves.toBe('declined');
-    expect(stored[CONSENT_STORAGE_KEY].citations.granted).toBe(false);
+    expect(stored[consentStorageKey('citations')].granted).toBe(false);
   });
 
   test('Allow from the keyboard records a yes, closes, and gives focus back', async () => {
@@ -145,8 +204,8 @@ describe('a dialog like every other', () => {
     button('Allow').focus();
     press(' ', button('Allow'));
     await expect(answer).resolves.toBe('granted');
-    expect(stored[CONSENT_STORAGE_KEY].translation.granted).toBe(true);
-    expect(stored[CONSENT_STORAGE_KEY].translation.at).toEqual(expect.any(String));
+    expect(stored[consentStorageKey('translation')].granted).toBe(true);
+    expect(stored[consentStorageKey('translation')].at).toEqual(expect.any(String));
     expect(panel()).toBeNull();
     expect(document.activeElement).toBe(document.getElementById('opener'));
   });
@@ -170,21 +229,140 @@ describe('a dialog like every other', () => {
 });
 
 describe('a yes the page made up is not a yes', () => {
-  test('a synthetic click on Allow, by default, records nothing and leaves the panel up', async () => {
-    const answer = askForConsent('dictionary');
-    let settled = false;
+  function watch(answer) {
+    const state = { settled: false };
     answer.then(() => {
-      settled = true;
+      state.settled = true;
     });
+    return state;
+  }
+
+  test('a synthetic click on Allow, by default, records nothing and leaves the panel up', async () => {
+    const state = watch(askForConsent('dictionary'));
     await settle();
 
     mousedown(button('Allow'));
+    button('Allow').focus();
     press('Enter', button('Allow'));
     await settle();
 
-    expect(settled).toBe(false);
+    expect(state.settled).toBe(false);
     expect(panel()).not.toBeNull();
-    expect(stored[CONSENT_STORAGE_KEY]).toBeUndefined();
+    expect(noAnswerStored()).toBe(true);
+  });
+
+  test('the panel is in a closed shadow root: the page cannot find, style or click its buttons', async () => {
+    askForConsent('dictionary', { acceptsEvent: trusted });
+    await settle();
+
+    expect(panel().shadowRoot).toBeNull();
+    expect(document.querySelectorAll('[data-assist-consent-panel] button')).toHaveLength(0);
+    expect(root().querySelectorAll('button')).toHaveLength(2);
+  });
+
+  test('a style the page planted under the old style id does not replace the panel’s own', async () => {
+    const planted = document.createElement('style');
+    planted.id = 'assist-consent-styles';
+    planted.textContent = 'button { opacity: 0 !important; }';
+    document.head.appendChild(planted);
+
+    askForConsent('dictionary', { acceptsEvent: trusted });
+    await settle();
+
+    expect(root().querySelector('style').textContent).toMatch(/\.assist-consent-backdrop/);
+    planted.remove();
+  });
+
+  test('a right-click or middle-click on Allow is not a yes', async () => {
+    const state = watch(askForConsent('dictionary', { acceptsEvent: trusted }));
+    await settle();
+
+    mousedown(button('Allow'), { button: 2 });
+    mousedown(button('Allow'), { button: 1 });
+    await settle();
+
+    expect(state.settled).toBe(false);
+    expect(noAnswerStored()).toBe(true);
+  });
+
+  test('Enter counts only with focus on Allow inside the panel, and never held down', async () => {
+    const state = watch(askForConsent('dictionary', { acceptsEvent: trusted }));
+    await settle();
+
+    // Focus is on Not now: an Enter aimed at Allow from anywhere else is not the student's.
+    press('Enter', button('Allow'));
+    button('Allow').focus();
+    press('Enter', button('Allow'), { repeat: true });
+    await settle();
+
+    expect(state.settled).toBe(false);
+    expect(noAnswerStored()).toBe(true);
+  });
+
+  test('restyling or hiding the panel is undone before it can be seen', async () => {
+    askForConsent('dictionary', { acceptsEvent: trusted });
+    await settle();
+    const original = panel().getAttribute('style');
+
+    panel().style.opacity = '0';
+    panel().setAttribute('hidden', '');
+    panel().className = 'page-made-this-invisible';
+    await settle();
+
+    expect(panel().getAttribute('style')).toBe(original);
+    expect(panel().hasAttribute('hidden')).toBe(false);
+    expect(panel().hasAttribute('class')).toBe(false);
+    expect(panel().style.getPropertyValue('opacity')).toBe('1');
+    expect(noAnswerStored()).toBe(true);
+  });
+
+  test('removing the panel closes it, sends nothing and records nothing', async () => {
+    const answer = askForConsent('dictionary', { acceptsEvent: trusted });
+    await settle();
+
+    panel().remove();
+    await expect(answer).resolves.toBe('declined');
+    expect(noAnswerStored()).toBe(true);
+  });
+
+  describe('where Chrome reports whether Allow can be seen', () => {
+    let reportVisible;
+    const realIO = global.IntersectionObserver;
+    const realEntry = global.IntersectionObserverEntry;
+
+    beforeEach(() => {
+      global.IntersectionObserverEntry = class {};
+      global.IntersectionObserverEntry.prototype.isVisible = false;
+      global.IntersectionObserver = class {
+        constructor(callback) {
+          this.callback = callback;
+        }
+        observe(target) {
+          reportVisible = isVisible => this.callback([{ target, isVisible }]);
+        }
+        disconnect() {}
+      };
+    });
+
+    afterEach(() => {
+      global.IntersectionObserver = realIO;
+      global.IntersectionObserverEntry = realEntry;
+    });
+
+    test('a press on an Allow the page has covered or faded is not a yes', async () => {
+      const answer = askForConsent('dictionary', { acceptsEvent: trusted });
+      const state = watch(answer);
+      await settle();
+
+      reportVisible(false);
+      mousedown(button('Allow'));
+      await settle();
+      expect(state.settled).toBe(false);
+
+      reportVisible(true);
+      mousedown(button('Allow'));
+      await expect(answer).resolves.toBe('granted');
+    });
   });
 });
 
@@ -197,27 +375,46 @@ describe('the message after a "not now"', () => {
     expect(notice.querySelector('button').textContent).toMatch(/Allow Free Dictionary/);
   });
 
-  test('its Allow records a yes and runs the lookup again', async () => {
+  test('its Allow does not say yes itself: it opens the panel, where the yes is given', async () => {
     const onAllowed = jest.fn();
-    const notice = createDeclinedNotice('dictionary', { onAllowed, acceptsEvent: trusted });
+    const notice = createDeclinedNotice('dictionary', {
+      onAllowed,
+      panelOptions: { acceptsEvent: trusted },
+    });
     document.body.appendChild(notice);
 
     press('Enter', notice.querySelector('button'));
     await settle();
 
-    expect(stored[CONSENT_STORAGE_KEY].dictionary.granted).toBe(true);
+    expect(noAnswerStored()).toBe(true);
+    expect(onAllowed).not.toHaveBeenCalled();
+    expect(dialog()).not.toBeNull();
+
+    mousedown(button('Allow'));
+    await settle();
+
+    expect(stored[consentStorageKey('dictionary')].granted).toBe(true);
     expect(onAllowed).toHaveBeenCalledTimes(1);
   });
 
-  test('its Allow ignores a click the page made up', async () => {
+  test('a "not now" in that panel leaves the lookup undone', async () => {
     const onAllowed = jest.fn();
     const notice = createDeclinedNotice('dictionary', { onAllowed });
     document.body.appendChild(notice);
 
     mousedown(notice.querySelector('button'));
     await settle();
+    press('Escape');
+    await settle();
 
-    expect(stored[CONSENT_STORAGE_KEY]).toBeUndefined();
     expect(onAllowed).not.toHaveBeenCalled();
+  });
+
+  test('for a service only the popup can give Chrome access to, it says where to allow it', () => {
+    const notice = createDeclinedNotice('citationVerification', { onAllowed: jest.fn() });
+    document.body.appendChild(notice);
+    expect(notice.textContent).toMatch(/Semantic Scholar/);
+    expect(notice.textContent).toMatch(/Advanced options \(the gear button\), then Your data/);
+    expect(notice.querySelector('button')).toBeNull();
   });
 });

@@ -263,6 +263,18 @@ describe('read aloud', () => {
     expect(synth.spoken[0].voice).toEqual({ name: 'Test Voice' });
   });
 
+  it('with no voice chosen, reads in a device voice rather than an online one', async () => {
+    const onDevice = { name: 'Device Voice', lang: 'en-GB', localService: true };
+    synth.voices = [
+      { name: 'Google UK English Female', lang: 'en-GB', localService: false },
+      onDevice,
+    ];
+    await mount({ tts: { voice: 'default' } });
+    activate(toggle());
+
+    expect(synth.spoken[0].voice).toBe(onDevice);
+  });
+
   it('falls back to the engine default when the stored voice is gone', async () => {
     await mount({ tts: { voice: 'A Voice Nobody Has' } });
     activate(toggle());

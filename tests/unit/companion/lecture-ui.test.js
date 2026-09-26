@@ -14,6 +14,12 @@ jest.mock('../../../src/features/companion/companion-settings.js', () => ({
   isCompanionEnabled: jest.fn(),
 }));
 
+// Starting sends the lecture audio to Google (Chrome's speech recognition), so Start asks first.
+jest.mock('../../../src/utils/dictation-consent.js', () => ({
+  allowDictation: jest.fn(),
+  onDictationWithdrawn: jest.fn(),
+}));
+
 jest.mock('../../../src/features/companion/companion-ui.js', () => ({
   ...jest.requireActual('../../../src/features/companion/companion-ui.js'),
   isLmsHost: jest.fn(),
@@ -22,12 +28,20 @@ jest.mock('../../../src/features/companion/companion-ui.js', () => ({
 const { isCompanionEnabled } = require('../../../src/features/companion/companion-settings.js');
 const { isLmsHost } = require('../../../src/features/companion/companion-ui.js');
 const lectureUi = require('../../../src/features/companion/lecture-ui.js');
+const { allowDictation, onDictationWithdrawn } = require('../../../src/utils/dictation-consent.js');
 
 const TOGGLE_ID = 'assist-companion-lecture-toggle';
 const CARD_ID = 'assist-companion-lecture';
 
 function fireMousedown(el) {
   el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+}
+
+/** Start waits for the student's answer to the dictation question. */
+async function flush() {
+  for (let i = 0; i < 5; i += 1) {
+    await Promise.resolve();
+  }
 }
 
 /** A minimal SpeechRecognition stub that records every constructed instance. */
@@ -62,6 +76,8 @@ beforeEach(() => {
   delete window.webkitSpeechRecognition;
   isCompanionEnabled.mockResolvedValue(true);
   isLmsHost.mockReturnValue(true);
+  allowDictation.mockResolvedValue(true);
+  onDictationWithdrawn.mockReturnValue(() => {});
   chrome.storage.local.get.mockResolvedValue({});
   chrome.storage.local.set.mockResolvedValue(undefined);
   document.body.innerHTML = '';
@@ -132,6 +148,7 @@ describe('recording flow', () => {
       b.textContent.includes('Start listening')
     );
     fireMousedown(startBtn);
+    await flush();
     expect(FakeSpeechRecognition.instances.length).toBe(1);
     expect(FakeSpeechRecognition.instances[0].start).toHaveBeenCalled();
   });
@@ -143,6 +160,7 @@ describe('recording flow', () => {
       b.textContent.includes('Start listening')
     );
     fireMousedown(startBtn);
+    await flush();
 
     const instance = FakeSpeechRecognition.instances[0];
     instance.onresult(fakeFinalEvent('the mitochondria is the powerhouse of the cell'));
@@ -159,6 +177,7 @@ describe('recording flow', () => {
       b.textContent.includes('Start listening')
     );
     fireMousedown(startBtn);
+    await flush();
     const instance = FakeSpeechRecognition.instances[0];
 
     const stopBtn = Array.from(card.querySelectorAll('button')).find(b =>
@@ -166,6 +185,41 @@ describe('recording flow', () => {
     );
     fireMousedown(stopBtn);
     expect(instance.stop).toHaveBeenCalled();
+  });
+});
+
+describe('asking before any audio is sent', () => {
+  test('a no to the dictation question starts nothing and says nothing was sent', async () => {
+    allowDictation.mockResolvedValue(false);
+    await openCardViaToggle();
+    const card = document.getElementById(CARD_ID);
+    const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
+      b.textContent.includes('Start listening')
+    );
+    fireMousedown(startBtn);
+    await flush();
+
+    expect(allowDictation).toHaveBeenCalledTimes(1);
+    expect(FakeSpeechRecognition.instances).toHaveLength(0);
+    expect(card.textContent).toMatch(/Nothing was recorded or sent/);
+  });
+
+  test('a yes withdrawn in the popup stops listening', async () => {
+    let stopOnWithdrawal;
+    onDictationWithdrawn.mockImplementation(stop => {
+      stopOnWithdrawal = stop;
+      return () => {};
+    });
+    await openCardViaToggle();
+    const card = document.getElementById(CARD_ID);
+    const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
+      b.textContent.includes('Start listening')
+    );
+    fireMousedown(startBtn);
+    await flush();
+
+    stopOnWithdrawal();
+    expect(FakeSpeechRecognition.instances[0].stop).toHaveBeenCalled();
   });
 });
 
@@ -188,6 +242,7 @@ describe('save notes', () => {
       b.textContent.includes('Start listening')
     );
     fireMousedown(startBtn);
+    await flush();
     const instance = FakeSpeechRecognition.instances[0];
     instance.onresult(fakeFinalEvent('new session content'));
 
@@ -215,6 +270,7 @@ describe('cleanup()', () => {
       b.textContent.includes('Start listening')
     );
     fireMousedown(startBtn);
+    await flush();
     const instance = FakeSpeechRecognition.instances[0];
 
     lectureUi.cleanup();

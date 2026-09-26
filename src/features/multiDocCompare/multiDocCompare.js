@@ -31,6 +31,7 @@ import { debugLog } from '../../utils/debug-log.js';
 import { trapFocus } from '../../utils/focus-trap.js';
 import { returnFocusAfterDialog, selectionContainer } from '../../utils/dialog-return-focus.js';
 import { Z } from '../../utils/z-index.js';
+import { createSavedUtterance } from '../../utils/speech-voice.js';
 
 let mdc_panel = null;
 let mdc_releaseFocus = null;
@@ -977,32 +978,6 @@ function mdc_clearResults() {
 }
 
 /**
- * Wait for speechSynthesis voices to be available
- * @returns {Promise<SpeechSynthesisVoice[]>}
- */
-function mdc_ensureVoicesLoaded() {
-  return new Promise(resolve => {
-    const voices = window.speechSynthesis.getVoices();
-    if (voices.length > 0) {
-      resolve(voices);
-      return;
-    }
-    const onChanged = () => {
-      const loaded = window.speechSynthesis.getVoices();
-      if (loaded.length > 0) {
-        window.speechSynthesis.removeEventListener('voiceschanged', onChanged);
-        resolve(loaded);
-      }
-    };
-    window.speechSynthesis.addEventListener('voiceschanged', onChanged);
-    setTimeout(() => {
-      window.speechSynthesis.removeEventListener('voiceschanged', onChanged);
-      resolve(window.speechSynthesis.getVoices());
-    }, 2000);
-  });
-}
-
-/**
  * Build plain-text summary of comparison results for reading aloud
  * @returns {string}
  */
@@ -1082,24 +1057,7 @@ async function mdc_readAll(btn) {
     return;
   }
 
-  mdc_utterance = new SpeechSynthesisUtterance(text);
-
-  try {
-    const stored = await chrome.storage.local.get(['assist_settings']);
-    const tts = stored.assist_settings?.tts || {};
-    mdc_utterance.rate = tts.rate || 1.0;
-    mdc_utterance.pitch = tts.pitch || 1.0;
-    mdc_utterance.volume = tts.volume || 1.0;
-    if (tts.voice && tts.voice !== 'default') {
-      const voices = await mdc_ensureVoicesLoaded();
-      const match = voices.find(v => v.name === tts.voice);
-      if (match) {
-        mdc_utterance.voice = match;
-      }
-    }
-  } catch {
-    // Use browser defaults if storage fails
-  }
+  mdc_utterance = await createSavedUtterance(text);
 
   btn.classList.add('active');
   btn.textContent = '⏹ Stop';

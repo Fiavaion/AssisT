@@ -185,6 +185,40 @@ describe('migrateLegacyKeys — withdrawn translator credentials are deleted', (
     expect(store.anthropic_api_key).toBeUndefined();
     await expect(getSecureAPIKey('anthropic')).resolves.toBe(legacy);
   });
+
+  test('never overwrites a live encrypted key with an older plain-text one', async () => {
+    await saveSecureAPIKey('openai', 'sk-openai-current-000000000000000000000');
+    const live = store.secure_apikey_openai;
+    store.openai_api_key = 'sk-openai-old-plaintext-0000000000000000';
+
+    const stats = await migrateLegacyKeys();
+
+    expect(store.secure_apikey_openai).toBe(live);
+    await expect(getSecureAPIKey('openai')).resolves.toBe('sk-openai-current-000000000000000000000');
+    expect(stats.migrated).toBe(0);
+    // The plain copy is superseded by the live key, so nothing is lost by deleting it.
+    expect(store.openai_api_key).toBeUndefined();
+  });
+
+  test('keeps the plain-text copy when the encrypted save fails, so the key is not lost', async () => {
+    const legacy = 'sk-ant-legacy-111111111111111111111111111111';
+    store.anthropic_api_key = legacy;
+    const realSubtle = globalThis.crypto.subtle;
+    Object.defineProperty(globalThis, 'crypto', {
+      value: { ...webcrypto, subtle: undefined, getRandomValues: v => webcrypto.getRandomValues(v) },
+      configurable: true,
+    });
+    try {
+      const stats = await migrateLegacyKeys();
+      expect(stats.errors).toBe(1);
+      expect(stats.migrated).toBe(0);
+    } finally {
+      Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true });
+    }
+    expect(realSubtle).toBeDefined();
+    expect(store.anthropic_api_key).toBe(legacy);
+    expect(store.secure_apikey_anthropic).toBeUndefined();
+  });
 });
 
 /**

@@ -95,3 +95,32 @@ test('a finished daily quota says so', async () => {
   const result = await translate('Thanks', 'pt', 'en');
   expect(result.error).toMatch(/daily translation limit/i);
 });
+
+describe('Translate Page', () => {
+  const PAGE_UNASKED = { success: false, code: 'consent-unasked', destination: 'pageTranslation' };
+
+  test('goes as its own destination and never opens a panel per passage', async () => {
+    chrome.runtime.sendMessage.mockResolvedValue(PAGE_UNASKED);
+
+    const result = await translate('A passage of the page', 'es', 'en', {
+      destination: 'pageTranslation',
+      ask: false,
+    });
+
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'THIRD_PARTY_REQUEST', destination: 'pageTranslation' })
+    );
+    expect(askForConsent).not.toHaveBeenCalled();
+    expect(result.consentDeclined).toBe(true);
+    expect(result.error).toMatch(/whole page/);
+  });
+});
+
+describe('what the translation feature publishes', () => {
+  test('only functions that work: no language detection or language list from a removed service', () => {
+    const published = window.assistFeatures.translation;
+    expect(published.detectLanguage).toBeUndefined();
+    expect(published.getSupportedLanguages).toBeUndefined();
+    expect(typeof published.translate).toBe('function');
+  });
+});

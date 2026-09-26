@@ -19,6 +19,7 @@ import { Z } from '../../utils/z-index.js';
 import { sanitizeHTML as _sanitizeHTML, sanitizeURL } from '../../utils/sanitize.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { debugLog } from '../../utils/debug-log.js';
+import { createSavedUtterance } from '../../utils/speech-voice.js';
 
 let imageUI_panel = null;
 let imageUI_currentImage = null;
@@ -30,17 +31,6 @@ const imageUI_settings = {
   includeTextExtraction: true,
   autoReadDescription: false,
 };
-
-// TTS settings - the voice object is resolved once, the first time a description is read aloud.
-const imageUI_ttsSettings = {
-  voice: null, // SpeechSynthesisVoice object
-  rate: 1.0,
-  pitch: 1.0,
-  volume: 1.0,
-};
-
-/** The in-flight or finished load of the settings above; null until something asks to speak. */
-let imageUI_ttsSettingsLoaded = null;
 
 /**
  * Convert image element to base64
@@ -540,7 +530,7 @@ function imageUI_createPanel() {
     () => imageUI_hide()
   );
 
-  // Read aloud button - uses pre-loaded TTS settings (same pattern as StickyNotes)
+  // Read aloud button
   attachAccessibleHandler(
     panel.querySelector('#assist-image-read'),
     'Image Understanding Read Button',
@@ -557,22 +547,8 @@ function imageUI_createPanel() {
         window.speechSynthesis.cancel();
       }
 
-      await imageUI_ttsReady();
-
-      // Create utterance with the student's own voice settings
-      const utterance = new SpeechSynthesisUtterance(imageUI_currentDescription);
-      utterance.rate = imageUI_ttsSettings.rate;
-      utterance.pitch = imageUI_ttsSettings.pitch;
-      utterance.volume = imageUI_ttsSettings.volume;
-
-      if (imageUI_ttsSettings.voice) {
-        utterance.voice = imageUI_ttsSettings.voice;
-        console.log('[ImageUnderstanding] Using voice:', imageUI_ttsSettings.voice.name);
-      } else {
-        console.log('[ImageUnderstanding] No voice loaded, using system default');
-      }
-
-      window.speechSynthesis.speak(utterance);
+      // The student's own voice settings, read when they ask, so a change in the popup is heard.
+      window.speechSynthesis.speak(await createSavedUtterance(imageUI_currentDescription));
       console.log('[ImageUnderstanding] TTS started');
     }
   );
@@ -642,18 +618,10 @@ function imageUI_renderResult(description, imageUrl, isAI = true, modelLabel = '
 
   imageUI_currentDescription = description;
 
-  // Auto-read if enabled - uses pre-loaded TTS settings
+  // Auto-read if enabled
   if (imageUI_settings.autoReadDescription && isAI) {
     setTimeout(async () => {
-      await imageUI_ttsReady();
-      const utterance = new SpeechSynthesisUtterance(description);
-      utterance.rate = imageUI_ttsSettings.rate;
-      utterance.pitch = imageUI_ttsSettings.pitch;
-      utterance.volume = imageUI_ttsSettings.volume;
-      if (imageUI_ttsSettings.voice) {
-        utterance.voice = imageUI_ttsSettings.voice;
-      }
-      window.speechSynthesis.speak(utterance);
+      window.speechSynthesis.speak(await createSavedUtterance(description));
     }, 500);
   }
 }
@@ -859,116 +827,6 @@ function imageUI_init() {
   };
 
   console.log('[ImageUnderstanding] Initialized');
-}
-
-/**
- * Ensure speech synthesis voices are loaded
- * @returns {Promise<SpeechSynthesisVoice[]>} Available voices
- */
-function imageUI_ensureVoicesLoaded() {
-  return new Promise(resolve => {
-    const voices = window.speechSynthesis.getVoices();
-    if (voices.length > 0) {
-      resolve(voices);
-    } else {
-      const onVoicesChanged = () => {
-        const loadedVoices = window.speechSynthesis.getVoices();
-        if (loadedVoices.length > 0) {
-          window.speechSynthesis.removeEventListener('voiceschanged', onVoicesChanged);
-          resolve(loadedVoices);
-        }
-      };
-      window.speechSynthesis.addEventListener('voiceschanged', onVoicesChanged);
-
-      // Fallback timeout
-      setTimeout(() => {
-        window.speechSynthesis.removeEventListener('voiceschanged', onVoicesChanged);
-        resolve(window.speechSynthesis.getVoices());
-      }, 2000);
-    }
-  });
-}
-
-/**
- * Load TTS settings from extension storage, once, the first time this feature is asked to speak.
- *
- * It used to run at init, on every page: waiting on the speech engine's voice list and then warning
- * "[ImageUnderstanding] No suitable voice found in 6 voices" twice per page load on machines whose
- * voices carry no "female" in their names — console noise about a feature nobody had used, and work
- * nobody had asked for. Nothing here is needed until a description is read aloud.
- *
- * @returns {Promise<void>} resolves once the settings are loaded; the same promise every time
- */
-function imageUI_ttsReady() {
-  if (!imageUI_ttsSettingsLoaded) {
-    imageUI_ttsSettingsLoaded = imageUI_loadTTSSettings().catch(err => {
-      console.error('[ImageUnderstanding] Failed to load TTS settings:', err);
-    });
-  }
-  return imageUI_ttsSettingsLoaded;
-}
-
-/**
- * Load TTS settings from extension storage (same pattern as StickyNotes)
- * Pre-loads voice object for reliable TTS
- */
-async function imageUI_loadTTSSettings() {
-  console.log('[ImageUnderstanding] Loading TTS settings...');
-
-  // First, ensure voices are loaded
-  const voices = await imageUI_ensureVoicesLoaded();
-  console.log('[ImageUnderstanding] Voices available:', voices.length);
-
-  // Get TTS settings from storage
-  return new Promise(resolve => {
-    chrome.storage.local.get(['assist_settings'], result => {
-      const tts = result.assist_settings?.tts;
-
-      // Load rate/pitch/volume from settings if available
-      if (tts) {
-        imageUI_ttsSettings.rate = tts.rate || 1.0;
-        imageUI_ttsSettings.pitch = tts.pitch || 1.0;
-        imageUI_ttsSettings.volume = tts.volume || 1.0;
-
-        // Try to load voice by name from storage
-        if (tts.voice && tts.voice !== 'default') {
-          const voice = voices.find(v => v.name === tts.voice);
-          if (voice) {
-            imageUI_ttsSettings.voice = voice;
-            console.log('[ImageUnderstanding] Loaded TTS voice from settings:', voice.name);
-          } else {
-            console.warn('[ImageUnderstanding] Stored voice not found:', tts.voice);
-          }
-        }
-      }
-
-      // ALWAYS try fallback if no voice loaded yet - Find Google UK English Female
-      if (!imageUI_ttsSettings.voice && voices.length > 0) {
-        const fallbackVoice =
-          voices.find(
-            v => v.name.includes('Google') && v.name.includes('UK') && v.name.includes('Female')
-          ) ||
-          voices.find(v => v.lang.startsWith('en-GB') && v.name.toLowerCase().includes('female')) ||
-          voices.find(v => v.lang.startsWith('en-') && v.name.toLowerCase().includes('female'));
-
-        if (fallbackVoice) {
-          imageUI_ttsSettings.voice = fallbackVoice;
-          console.log('[ImageUnderstanding] Using fallback voice:', fallbackVoice.name);
-        } else {
-          console.warn('[ImageUnderstanding] No suitable voice found in', voices.length, 'voices');
-        }
-      }
-
-      console.log('[ImageUnderstanding] TTS ready:', {
-        voice: imageUI_ttsSettings.voice?.name || 'system default',
-        rate: imageUI_ttsSettings.rate,
-        pitch: imageUI_ttsSettings.pitch,
-        volume: imageUI_ttsSettings.volume,
-      });
-
-      resolve();
-    });
-  });
 }
 
 // Auto-initialize

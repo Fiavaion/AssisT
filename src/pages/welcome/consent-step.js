@@ -4,8 +4,9 @@
  * It is the last step of every onboarding queue, because the guides before it (clean setup,
  * import, AI setup, discover) are what decide what is switched on, and the step asks only about
  * the services those choices would actually reach. A default install has the dictionary,
- * translation and Crossref on, so it is asked about those three; a clean setup leaves only
- * Translate Page, which is still a button in the popup; a chosen cloud AI provider is added, and
+ * translation of a selection, Translate Page and Crossref on, so it is asked about those four; a
+ * clean setup leaves only Translate Page, which is still a button in the popup; a chosen cloud AI
+ * provider is added, dictation (Chrome's speech recognition, a Google service) when it is on, and
  * Semantic Scholar only when online citation checking is on.
  *
  * Each service is its own question, with Allow and Don't allow and neither chosen until the
@@ -82,11 +83,15 @@ export function destinationsForChoices({ settings = {}, local = {} } = {}) {
     list.push('dictionary');
   }
 
-  // Translate Page is something a student does from the popup, not something switched on, so it
-  // is reachable for as long as it is not hidden; the menu's Translate button reaches it too.
-  const translatePage = isToolVisible(toolById('translation'), sources.settings.ui_visibility);
-  if (translatePage || menuButton('highlight-menu-show-translate')) {
+  // Translating a selection (the menu's Translate button) and translating a whole page are asked
+  // about separately: a page sends far more, names on it included. Translate Page is something a
+  // student does from the popup, not something switched on, so it is reachable for as long as it
+  // is not hidden.
+  if (menuButton('highlight-menu-show-translate')) {
     list.push('translation');
+  }
+  if (isToolVisible(toolById('translation'), sources.settings.ui_visibility)) {
+    list.push('pageTranslation');
   }
 
   const citation = toolById('citation');
@@ -95,6 +100,10 @@ export function destinationsForChoices({ settings = {}, local = {} } = {}) {
     if (resolveValue(control(citation, 'citation-verify-online'), sources) === true) {
       list.push('citationVerification');
     }
+  }
+
+  if (isToolOn(toolById('stt'), sources)) {
+    list.push('dictation');
   }
 
   if (resolveValue(toolById('ai').state, sources) === 'cloud') {
@@ -209,7 +218,7 @@ export function createConsentPanel(choices, { onSave } = {}) {
       element(
         'p',
         'consent-step__intro',
-        'You can change these at any time in the AssisT popup: Settings, then Your data. If you leave one unanswered, AssisT asks the first time that tool needs it.'
+        'You can change these at any time in the AssisT popup: Advanced options (the gear button), then Your data. If you leave one unanswered, AssisT asks the first time that tool needs it.'
       )
     );
     list.forEach(choice => panel.appendChild(createChoice(choice)));

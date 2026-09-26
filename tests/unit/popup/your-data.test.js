@@ -15,7 +15,7 @@ import {
   saveSecureAPIKey,
   getSecureAPIKey,
 } from '../../../src/core/storage/secure-key-storage.js';
-import { CONSENT_STORAGE_KEY, DESTINATIONS, getConsent } from '../../../src/utils/consent.js';
+import { consentStorageKey, DESTINATIONS, getConsent } from '../../../src/utils/consent.js';
 
 const SEMANTIC_SCHOLAR = 'https://api.semanticscholar.org/*';
 
@@ -70,13 +70,12 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 const announced = () => new Promise(resolve => setTimeout(resolve, 40));
 
 function consentAt(destination, granted) {
-  store[CONSENT_STORAGE_KEY] = store[CONSENT_STORAGE_KEY] || {};
-  store[CONSENT_STORAGE_KEY][destination] = { granted, at: '2026-09-25T10:00:00.000Z' };
+  store[consentStorageKey(destination)] = { granted, at: '2026-09-25T10:00:00.000Z' };
 }
 
-async function render() {
+async function render(options) {
   const panel = document.getElementById('panel');
-  await renderYourData(panel);
+  await renderYourData(panel, options);
   return panel;
 }
 
@@ -150,6 +149,44 @@ describe('what the student has allowed', () => {
     const group = groupFor(panel, 'citationVerification');
     expect(group.querySelector('input[value="decline"]').checked).toBe(true);
     expect(group.textContent).toContain('Not allowed');
+  });
+
+  it('records the answer before it asks Chrome, so a prompt that closes the popup loses nothing', async () => {
+    chrome.permissions.request.mockImplementation(() => new Promise(() => {}));
+    const panel = await render();
+    choose(panel, 'citationVerification', true);
+    // Written in the same tick as the change, before Chrome was asked.
+    expect(chrome.storage.local.set).toHaveBeenCalledWith({
+      [consentStorageKey('citationVerification')]: { granted: true, at: expect.any(String) },
+    });
+    expect(chrome.permissions.request.mock.invocationCallOrder[0]).toBeGreaterThan(
+      chrome.storage.local.set.mock.invocationCallOrder[0]
+    );
+    await settle();
+    await expect(getConsent('citationVerification')).resolves.toBe('granted');
+  });
+
+  it('turns Verify citations online off when Semantic Scholar is not allowed, so the two agree', async () => {
+    consentAt('citationVerification', true);
+    store.assist_settings = { citation: { enabled: true, verifyOnline: true } };
+    store.citationAnalyzerSettings = { verifyOnline: true, depth: 'quick' };
+    const onVerifyOnlineOff = jest.fn();
+    const panel = await render({ onVerifyOnlineOff });
+
+    choose(panel, 'citationVerification', false);
+    await settle();
+    await settle();
+
+    expect(store.assist_settings.citation).toEqual({ enabled: true, verifyOnline: false });
+    expect(store.citationAnalyzerSettings).toEqual({ verifyOnline: false, depth: 'quick' });
+    expect(onVerifyOnlineOff).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists dictation and whole-page translation, each with its own answer', async () => {
+    const panel = await render();
+    expect(groupFor(panel, 'dictation').textContent).toMatch(/voice/);
+    expect(groupFor(panel, 'dictation').textContent).toMatch(/Google/);
+    expect(groupFor(panel, 'pageTranslation').textContent).toMatch(/whole page/);
   });
 
   it('gives Semantic Scholar its host permission back when the student withdraws', async () => {
@@ -229,6 +266,24 @@ describe('saved AI keys', () => {
     await announced();
     expect(panel.querySelector('[role="status"]').textContent).toMatch(/removed/i);
     expect(panel.contains(document.activeElement)).toBe(true);
+  });
+
+  it('records removing a key as a no to that provider, and shows it at once', async () => {
+    await saveSecureAPIKey('anthropic', 'sk-ant-test-0001');
+    consentAt('anthropic', true);
+    consentAt('openai', true);
+    const panel = await render();
+    expect(groupFor(panel, 'anthropic').textContent).toContain('Now: Allowed');
+
+    press(panel.querySelector('button[data-remove-key="anthropic"]'));
+    const dialog = document.querySelector('[role="dialog"]');
+    press([...dialog.querySelectorAll('button')].find(b => /Remove/.test(b.textContent)));
+    await settle();
+    await settle();
+
+    await expect(getConsent('anthropic')).resolves.toBe('declined');
+    await expect(getConsent('openai')).resolves.toBe('granted');
+    expect(groupFor(panel, 'anthropic').textContent).toContain('Now: Not allowed');
   });
 
   it('closes the question on Escape without removing anything', async () => {

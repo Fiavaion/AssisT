@@ -7,9 +7,18 @@
  * the feature then shows `createDeclinedNotice`, which says nothing was sent and offers Allow in
  * place, so the student is never asked again unprompted.
  *
- * The panel lives in the host page's DOM, which the page's own scripts can reach. So Allow acts
- * only on an event the browser produced from real input (`event.isTrusted`); a click a page script
- * dispatched cannot say yes on a student's behalf. "Not now" needs no such check.
+ * The panel is drawn over a page whose own scripts are not ours, so the yes is guarded:
+ *   - Everything is inside a CLOSED shadow root. The page cannot read, restyle, focus or click the
+ *     buttons, and cannot pre-empt the panel's styles, because they live in that root too.
+ *   - Allow counts only for a primary-button press the browser produced from real input
+ *     (`event.isTrusted`), or a real Enter or Space, not held down, while focus is on Allow inside
+ *     the root. A right-click, a synthetic click or a key pressed elsewhere is not a yes.
+ *   - Where Chrome can say whether Allow is actually visible and unobscured (IntersectionObserver
+ *     with trackVisibility), a press on an Allow the page has covered or faded is not a yes either.
+ *   - What the page does to the panel's host element (its style, its attributes) is put back before
+ *     the next frame. If the page removes it, the panel closes and nothing is recorded or sent.
+ * The notice's Allow does not record a yes itself, because the notice sits in a feature surface in
+ * the page's DOM: it opens this panel, and the yes is given here.
  *
  * Built with createElement and textContent throughout: the only page-derived text shown (the
  * word or passage being sent) never passes through markup.
@@ -18,13 +27,40 @@
  */
 
 import { DESTINATIONS, recordConsent } from './consent.js';
+import { originsFor } from './host-permissions.js';
 import { attachAccessibleHandler } from './event-handlers.js';
 import { trapFocus } from './focus-trap.js';
 import { returnFocusAfterDialog } from './dialog-return-focus.js';
 import { Z } from './z-index.js';
 
-const STYLE_ID = 'assist-consent-styles';
+const NOTICE_STYLE_ID = 'assist-consent-notice-styles';
 const DETAIL_MAX_CHARS = 100;
+
+/** Where a student allows a service the content side cannot ask Chrome for. */
+export const YOUR_DATA_DIRECTIONS =
+  'To allow it, open the AssisT popup and choose Advanced options (the gear button), then Your data.';
+
+/**
+ * The host's own box, set inline and !important: a page stylesheet cannot outrank an inline
+ * !important declaration, and a page script that edits the attribute closes the panel.
+ */
+const HOST_STYLE = [
+  'position: fixed !important',
+  'inset: 0 !important',
+  'display: block !important',
+  'visibility: visible !important',
+  'opacity: 1 !important',
+  'transform: none !important',
+  'filter: none !important',
+  'clip-path: none !important',
+  'mask: none !important',
+  'mix-blend-mode: normal !important',
+  'pointer-events: auto !important',
+  'margin: 0 !important',
+  'padding: 0 !important',
+  'border: 0 !important',
+  `z-index: ${Z.POINTER} !important`,
+].join('; ');
 
 /**
  * The panel has its own surface, so it follows the system's light or dark scheme and holds AA in
@@ -33,7 +69,7 @@ const DETAIL_MAX_CHARS = 100;
  * ring that shows against light and dark alike. No fixed heights anywhere, so text spacing
  * (SC 1.4.12) can grow freely.
  */
-const STYLES = `
+const PANEL_STYLES = `
 .assist-consent-backdrop {
   position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
   background: rgba(0, 0, 0, 0.55); padding: 16px; box-sizing: border-box;
@@ -64,12 +100,10 @@ const STYLES = `
 .assist-consent-backdrop .assist-consent-detail {
   display: block; margin-top: 0.25em; font-style: italic; overflow-wrap: anywhere;
 }
-.assist-consent-backdrop .assist-consent-actions,
-.assist-consent-notice .assist-consent-actions {
+.assist-consent-backdrop .assist-consent-actions {
   display: flex; flex-wrap: wrap; gap: 0.75em; margin-top: 1em;
 }
-.assist-consent-backdrop button.assist-consent-btn,
-.assist-consent-notice button.assist-consent-btn {
+.assist-consent-backdrop button.assist-consent-btn {
   min-height: 44px; min-width: 44px; padding: 0.5em 1.25em; border-radius: 6px;
   font: inherit; font-weight: 600; line-height: 1.5; cursor: pointer; text-align: center;
 }
@@ -83,6 +117,16 @@ const STYLES = `
 }
 .assist-consent-backdrop button.assist-consent-btn:focus-visible {
   outline: 3px solid var(--assist-consent-focus); outline-offset: 2px;
+}
+`;
+
+const NOTICE_STYLES = `
+.assist-consent-notice .assist-consent-actions {
+  display: flex; flex-wrap: wrap; gap: 0.75em; margin-top: 1em;
+}
+.assist-consent-notice button.assist-consent-btn {
+  min-height: 44px; min-width: 44px; padding: 0.5em 1.25em; border-radius: 6px;
+  font: inherit; font-weight: 600; line-height: 1.5; cursor: pointer; text-align: center;
 }
 .assist-consent-notice { line-height: 1.5; text-align: left; color: inherit; }
 .assist-consent-notice p { margin: 0 0 0.5em; color: inherit; }
@@ -100,7 +144,24 @@ let idCounter = 0;
 const pending = new Map();
 
 /**
- * Allow counts only for input the browser produced itself.
+ * Each panel's closed root, by host. Only this module holds it; page scripts run in another world
+ * and cannot import a content script's modules, so the hook below opens nothing to them.
+ * @type {WeakMap<HTMLElement, ShadowRoot>}
+ */
+const roots = new WeakMap();
+
+/**
+ * The closed shadow root behind a panel's host element. For tests only: jsdom cannot produce the
+ * trusted input the panel acts on, and a closed root is otherwise unreachable from outside.
+ * @param {Element|null} host
+ * @returns {ShadowRoot|null}
+ */
+export function shadowRootForTests(host) {
+  return (host && roots.get(host)) || null;
+}
+
+/**
+ * Whether an event comes from real input.
  * @param {Event} event
  * @returns {boolean}
  */
@@ -108,13 +169,45 @@ function isGenuineEvent(event) {
   return !!event && event.isTrusted === true;
 }
 
-function ensureStyles() {
-  if (document.getElementById(STYLE_ID)) {
+/**
+ * Whether Chrome can report that an element is visible and unobscured, and a way to ask.
+ * Where it cannot, the other guards stand on their own.
+ * @param {Element} target
+ * @returns {{visible: () => boolean, stop: () => void}}
+ */
+function watchVisibility(target) {
+  const supported =
+    typeof IntersectionObserver === 'function' &&
+    typeof IntersectionObserverEntry === 'function' &&
+    'isVisible' in IntersectionObserverEntry.prototype;
+  if (!supported) {
+    return { visible: () => true, stop: () => {} };
+  }
+  let visible = false;
+  let observer = null;
+  try {
+    observer = new IntersectionObserver(
+      entries => {
+        entries.forEach(entry => {
+          visible = entry.isVisible === true;
+        });
+      },
+      { trackVisibility: true, delay: 100 }
+    );
+    observer.observe(target);
+  } catch {
+    return { visible: () => false, stop: () => {} };
+  }
+  return { visible: () => visible, stop: () => observer.disconnect() };
+}
+
+function ensureNoticeStyles() {
+  if (document.getElementById(NOTICE_STYLE_ID)) {
     return;
   }
   const style = document.createElement('style');
-  style.id = STYLE_ID;
-  style.textContent = STYLES;
+  style.id = NOTICE_STYLE_ID;
+  style.textContent = NOTICE_STYLES;
   (document.head || document.documentElement).appendChild(style);
 }
 
@@ -158,15 +251,43 @@ function makeButton(label, primary) {
 }
 
 /**
+ * Whether this press on Allow is the student's own: real input, the primary mouse button or an
+ * unrepeated Enter or Space with focus on Allow inside the panel, and Allow actually visible.
+ *
+ * @param {Event} event
+ * @param {{allow: HTMLElement, root: ShadowRoot, isReal: (event: Event) => boolean, isVisible: () => boolean}} context
+ * @returns {boolean}
+ */
+function isStudentsYes(event, { allow, root, isReal, isVisible }) {
+  if (!event || !isReal(event) || !isVisible()) {
+    return false;
+  }
+  if (event.type === 'mousedown' || event.type === 'click') {
+    return event.button === 0;
+  }
+  if (event.type === 'keydown') {
+    return (
+      !event.repeat && (event.key === 'Enter' || event.key === ' ') && root.activeElement === allow
+    );
+  }
+  return false;
+}
+
+/**
  * Ask the student, once, whether a destination may be used.
  *
  * @param {string} destination - a key of DESTINATIONS
  * @param {Object} [options]
  * @param {string} [options.detail] - the exact thing that would be sent (the word, the passage),
  *   shown as text so the student sees precisely what leaves the device
+ * @param {string} [options.detailLabel] - the words before the detail, when "This time that is:"
+ *   would not be true (a whole page is more than one passage)
+ * @param {boolean} [options.declinedBefore] - the student said no before and has now pressed the
+ *   tool again: the panel says so before it asks
  * @param {HTMLElement} [options.returnFocus] - where focus goes if closing leaves it nowhere
- * @param {(event: Event) => boolean} [options.acceptsEvent] - which events may say yes; real
- *   input only unless a test says otherwise
+ * @param {(event: Event) => boolean} [options.acceptsEvent] - whether an event is real input;
+ *   `event.isTrusted` unless a test says otherwise. The button, focus and visibility rules apply
+ *   whatever this says.
  * @returns {Promise<'granted'|'declined'>}
  */
 export function askForConsent(destination, options = {}) {
@@ -178,15 +299,27 @@ export function askForConsent(destination, options = {}) {
     return pending.get(destination);
   }
 
-  const { detail, returnFocus, acceptsEvent = isGenuineEvent } = options;
+  const {
+    detail,
+    detailLabel,
+    declinedBefore,
+    returnFocus,
+    acceptsEvent = isGenuineEvent,
+  } = options;
 
   const answer = new Promise(resolve => {
-    ensureStyles();
     const id = `assist-consent-${++idCounter}`;
 
+    const host = document.createElement('div');
+    host.setAttribute('data-assist-consent-panel', destination);
+    host.setAttribute('style', HOST_STYLE);
+    const root = host.attachShadow({ mode: 'closed' });
+    roots.set(host, root);
+
+    const style = document.createElement('style');
+    style.textContent = PANEL_STYLES;
+
     const backdrop = element('div', 'assist-consent-backdrop');
-    backdrop.setAttribute('data-assist-consent-panel', destination);
-    backdrop.style.zIndex = String(Z.MODAL);
 
     const dialog = element('div', 'assist-consent-dialog');
     dialog.setAttribute('role', 'dialog');
@@ -199,15 +332,22 @@ export function askForConsent(destination, options = {}) {
 
     const body = element('div');
     body.id = `${id}-body`;
+    if (declinedBefore) {
+      body.appendChild(
+        element('p', '', 'Earlier you chose not to allow this, so nothing was sent.')
+      );
+    }
     body.appendChild(
       element(
         'p',
         '',
-        `To ${description.action}, AssisT sends ${description.sends} to ${description.service}, a free online service.`
+        `To ${description.action}, AssisT sends ${description.sends} to ${description.service}, an online service.`
       )
     );
     if (typeof detail === 'string' && detail.trim()) {
-      const what = element('p', '', 'This time that is:');
+      const label =
+        typeof detailLabel === 'string' && detailLabel.trim() ? detailLabel : 'This time that is:';
+      const what = element('p', '', label);
       const quoted = element('span', 'assist-consent-detail', `“${shorten(detail)}”`);
       quoted.setAttribute('data-assist-consent-detail', '');
       what.appendChild(quoted);
@@ -228,19 +368,29 @@ export function askForConsent(destination, options = {}) {
 
     dialog.append(title, body, actions);
     backdrop.appendChild(dialog);
-    document.body.appendChild(backdrop);
+    root.append(style, backdrop);
+    document.body.appendChild(host);
 
+    const visibility = watchVisibility(allow);
     let finished = false;
     const cleanups = [];
+    let release = () => {};
 
-    async function finish(granted) {
+    /**
+     * @param {boolean} granted
+     * @param {{record?: boolean}} [how] - record: false when the student gave no answer (the page
+     *   tampered with the panel), so nothing is stored and nothing is sent
+     */
+    async function finish(granted, { record = true } = {}) {
       if (finished) {
         return;
       }
       finished = true;
+      tamper.disconnect();
+      visibility.stop();
       cleanups.forEach(cleanup => cleanup());
       release();
-      backdrop.remove();
+      host.remove();
       // The request this panel gated usually belongs to a feature dialog that is still open (the
       // dictionary's "Looking up" box, the translation dialog) and goes on to show its answer
       // there. If going back to what had focus did not work (it was disabled, or gone), focus
@@ -249,24 +399,62 @@ export function askForConsent(destination, options = {}) {
       returnFocusAfterDialog(openDialogBeneath());
       returnFocusAfterDialog(returnFocus);
       pending.delete(destination);
-      try {
-        await recordConsent(destination, granted);
-      } catch (error) {
-        console.error('[AssisT] Could not record the answer:', error);
+      if (record) {
+        try {
+          await recordConsent(destination, granted);
+        } catch (error) {
+          console.error('[AssisT] Could not record the answer:', error);
+        }
       }
       resolve(granted ? 'granted' : 'declined');
     }
 
+    // What the page does to the host is undone before the next frame paints: its style and its
+    // attributes are put back. Another extension restyling every element (a dark theme) is
+    // undone the same way rather than closing the question. Removing the host is not an answer:
+    // the panel closes, nothing is recorded and nothing is sent.
+    const restoreHost = () => {
+      [...host.attributes].forEach(attribute => {
+        if (attribute.name !== 'style' && attribute.name !== 'data-assist-consent-panel') {
+          host.removeAttribute(attribute.name);
+        }
+      });
+      if (host.getAttribute('style') !== HOST_STYLE) {
+        host.setAttribute('style', HOST_STYLE);
+      }
+      if (host.getAttribute('data-assist-consent-panel') !== destination) {
+        host.setAttribute('data-assist-consent-panel', destination);
+      }
+    };
+    const tamper = new MutationObserver(records => {
+      // A page being torn down (the tab closing) has no document left to put focus back into.
+      if (typeof document === 'undefined' || !host.ownerDocument.defaultView) {
+        return;
+      }
+      if (records.some(record => [...(record.removedNodes || [])].includes(host))) {
+        finish(false, { record: false });
+        return;
+      }
+      if (records.some(record => record.type === 'attributes' && record.target === host)) {
+        restoreHost();
+        // Our own writes are reported too; they change nothing, so they stop here.
+        tamper.takeRecords();
+      }
+    });
+    tamper.observe(host, { attributes: true });
+    tamper.observe(document.body, { childList: true });
+
+    const context = { allow, root, isReal: acceptsEvent, isVisible: visibility.visible };
     cleanups.push(
       attachAccessibleHandler(allow, `Consent Allow (${destination})`, event => {
-        if (acceptsEvent(event)) {
+        if (isStudentsYes(event, context)) {
           finish(true);
         }
       }),
       attachAccessibleHandler(notNow, `Consent Not Now (${destination})`, () => finish(false))
     );
 
-    const release = trapFocus(dialog, {
+    release = trapFocus(dialog, {
       onEscape: () => finish(false),
       initialFocus: notNow,
     });
@@ -280,14 +468,20 @@ export function askForConsent(destination, options = {}) {
  * The message a feature shows after a "not now": what did not happen, why, and a way to allow it
  * without going anywhere else.
  *
+ * Its Allow opens the consent panel, where the yes is given: the notice sits in a feature surface
+ * in the page's DOM, which the page can reach. A service that also needs a Chrome permission
+ * (Semantic Scholar) cannot be allowed from a page at all, because only the popup may ask Chrome,
+ * so its notice says where to allow it instead of offering a button that could not finish the job.
+ *
  * @param {string} destination - a key of DESTINATIONS
  * @param {Object} options
- * @param {Function} options.onAllowed - runs after the yes is recorded; the feature retries here
- * @param {(event: Event) => boolean} [options.acceptsEvent] - as for askForConsent
+ * @param {Function} options.onAllowed - runs once the student has said yes in the panel; the
+ *   feature retries here
+ * @param {Object} [options.panelOptions] - passed to askForConsent (detail, acceptsEvent)
  * @returns {HTMLElement}
  */
-export function createDeclinedNotice(destination, { onAllowed, acceptsEvent = isGenuineEvent }) {
-  ensureStyles();
+export function createDeclinedNotice(destination, { onAllowed, panelOptions = {} }) {
+  ensureNoticeStyles();
   const description = DESTINATIONS[destination];
   const notice = element('div', 'assist-consent-notice');
   notice.setAttribute('data-assist-consent-notice', destination);
@@ -298,25 +492,28 @@ export function createDeclinedNotice(destination, { onAllowed, acceptsEvent = is
       `Nothing was sent. You chose not to use ${description.service} to ${description.action}.`
     )
   );
+
+  if (originsFor([destination]).length > 0) {
+    notice.appendChild(element('p', '', YOUR_DATA_DIRECTIONS));
+    return notice;
+  }
+
   const actions = element('div', 'assist-consent-actions');
   const allow = makeButton(`Allow ${description.service}`, true);
   actions.appendChild(allow);
   notice.appendChild(actions);
 
   let busy = false;
-  attachAccessibleHandler(allow, `Consent Allow From Notice (${destination})`, async event => {
-    if (busy || !acceptsEvent(event)) {
+  attachAccessibleHandler(allow, `Consent Allow From Notice (${destination})`, async () => {
+    if (busy) {
       return;
     }
     busy = true;
-    try {
-      await recordConsent(destination, true);
-    } catch (error) {
-      console.error('[AssisT] Could not record the answer:', error);
-      busy = false;
-      return;
+    const answer = await askForConsent(destination, { returnFocus: allow, ...panelOptions });
+    busy = false;
+    if (answer === 'granted') {
+      onAllowed();
     }
-    onAllowed();
   });
 
   return notice;

@@ -24,6 +24,20 @@ const FOCUSABLE_SELECTOR = [
 ].join(', ');
 
 /**
+ * The focused element as the container sees it. Inside a shadow root, `document.activeElement` is
+ * the shadow host, so the root's own `activeElement` is the one that can be inside the container.
+ * @param {HTMLElement} container
+ * @returns {Element|null}
+ */
+function activeElementFor(container) {
+  const root = typeof container.getRootNode === 'function' ? container.getRootNode() : null;
+  if (root && root !== document && 'activeElement' in root) {
+    return root.activeElement;
+  }
+  return document.activeElement;
+}
+
+/**
  * Visible, focusable descendants of a container, in DOM order.
  * @param {HTMLElement} container
  * @returns {HTMLElement[]}
@@ -34,7 +48,7 @@ function getFocusable(container) {
       return false;
     }
     // offsetParent is null for display:none; allow the active element through regardless.
-    return el.offsetParent !== null || el === document.activeElement;
+    return el.offsetParent !== null || el === activeElementFor(container);
   });
 }
 
@@ -88,7 +102,7 @@ export function trapFocus(container, options = {}) {
     }
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
-    const active = document.activeElement;
+    const active = activeElementFor(container);
 
     // Focus outside the dialog is the case this trap kept missing: a re-render removes the
     // focused control, focus falls to <body>, and <body> is neither end of the list. Pull it

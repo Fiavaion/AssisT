@@ -306,9 +306,16 @@ const REMOVED_LAYER_KEYS = [
 
 /**
  * Migrate from legacy plain-text or CryptoJS storage, and delete the keys of withdrawn providers
- * and the leftovers of the removed password and rotation layers. Stored API keys are not touched.
- * Runs on every extension update; safe to run any number of times.
- * @returns {Promise<{migrated: number, errors: number}>}
+ * and the leftovers of the removed password and rotation layers.
+ *
+ * A plain-text `<provider>_api_key` is encrypted into `secure_apikey_<provider>` only when no
+ * encrypted key is stored for that provider: a live key is newer than any plain-text leftover and
+ * is never overwritten. The plain copy is deleted once the encrypted key is known to be there (it
+ * was saved, or a live one already was); if saving fails, the plain copy is kept, so the key is not
+ * lost, and the next update tries again. Runs on every extension update; safe to run any number
+ * of times.
+ * @returns {Promise<{migrated: number, errors: number}>} keys newly encrypted, and keys that could
+ *   not be
  */
 export async function migrateLegacyKeys() {
   const stats = { migrated: 0, errors: 0 };
@@ -322,9 +329,16 @@ export async function migrateLegacyKeys() {
       const plainTextKey = `${provider}_api_key`;
       if (allData[plainTextKey] && typeof allData[plainTextKey] === 'string') {
         try {
-          await saveSecureAPIKey(provider, allData[plainTextKey]);
-          await chrome.storage.local.remove(plainTextKey);
-          stats.migrated++;
+          const live = Boolean(allData[`${STORAGE_PREFIX}${provider}`]);
+          const saved = live || (await saveSecureAPIKey(provider, allData[plainTextKey]));
+          if (saved) {
+            await chrome.storage.local.remove(plainTextKey);
+          }
+          if (!live && saved) {
+            stats.migrated++;
+          } else if (!saved) {
+            stats.errors++;
+          }
         } catch {
           stats.errors++;
         }

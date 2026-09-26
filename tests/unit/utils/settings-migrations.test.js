@@ -14,6 +14,8 @@ import {
   resetUnchosenOcrAutoPlay,
   forgetTextCustomizationSyncSwitch,
   withdrawAzureSpeech,
+  withdrawTranslationKeyField,
+  resetUnchosenOnlineVoice,
   markSettingsMigrationsDone,
 } from '../../../src/utils/settings-migrations.js';
 
@@ -71,13 +73,20 @@ describe('a fresh install, which has nothing to migrate', () => {
     disk.textCustomSync = true;
     disk.azure_api_key = 'written later';
 
+    disk.assist_settings.tts = { voice: 'Google UK English Female' };
+    disk.assist_settings.translationSettings = { preferredEngine: 'google' };
+
     await resetUnchosenOcrAutoPlay();
     await forgetTextCustomizationSyncSwitch();
     await withdrawAzureSpeech();
+    await withdrawTranslationKeyField();
+    await resetUnchosenOnlineVoice();
 
     expect(disk.assist_settings.ocr.autoTTS).toBe(true);
     expect(disk.textCustomSync).toBe(true);
     expect(disk.azure_api_key).toBe('written later');
+    expect(disk.assist_settings.tts.voice).toBe('Google UK English Female');
+    expect(disk.assist_settings.translationSettings).toEqual({ preferredEngine: 'google' });
   });
 
   test('changes no setting itself', async () => {
@@ -146,5 +155,72 @@ describe('the withdrawn Azure Speech engine', () => {
     await withdrawAzureSpeech();
 
     expect(disk.azure_api_key).toBe('written later');
+  });
+});
+
+describe('the withdrawn Google Translate key field', () => {
+  // The popup offered a Google Translate engine and a key field that wrote the key, in plain text,
+  // into the settings. Nothing ever read either: translation only ever used MyMemory.
+  test('the stored key and engine choice are deleted, and the other translation choices kept', async () => {
+    disk.assist_settings = {
+      tts: { rate: 1 },
+      translationSettings: {
+        preferredEngine: 'google',
+        googleApiKey: 'AIzaSyExampleExampleExampleExample0000',
+        defaultTargetLanguage: 'fr',
+        cacheEnabled: true,
+      },
+    };
+    disk.translationSettings = { googleApiKey: 'AIza-old', preferredEngine: 'libre', cacheDuration: 7 };
+
+    await withdrawTranslationKeyField();
+
+    expect(disk.assist_settings.translationSettings).toEqual({
+      defaultTargetLanguage: 'fr',
+      cacheEnabled: true,
+    });
+    expect(disk.assist_settings.tts).toEqual({ rate: 1 });
+    expect(disk.translationSettings).toEqual({ cacheDuration: 7 });
+    expect(JSON.stringify(disk)).not.toMatch(/AIza/);
+  });
+
+  test('it runs once', async () => {
+    await withdrawTranslationKeyField();
+    disk.assist_settings = { translationSettings: { googleApiKey: 'written later' } };
+
+    await withdrawTranslationKeyField();
+
+    expect(disk.assist_settings.translationSettings.googleApiKey).toBe('written later');
+  });
+});
+
+describe('the online voice an earlier popup chose for the student', () => {
+  // The old popup saved "Google UK English Female" the first time it opened, whatever the student
+  // did. It is an online voice, so their read-aloud text went to Google without them choosing it.
+  test('that exact voice goes back to the automatic choice, which prefers a voice on the device', async () => {
+    disk.assist_settings = { tts: { voice: 'Google UK English Female', rate: 1.3, volume: 0.8 } };
+
+    await resetUnchosenOnlineVoice();
+
+    expect(disk.assist_settings.tts).toEqual({ voice: 'default', rate: 1.3, volume: 0.8 });
+  });
+
+  test.each(['Google US English', 'Microsoft Sonia Online (Natural)', 'Samantha', 'default'])(
+    'any other saved voice (%s) is the student’s choice and is kept',
+    async voice => {
+      disk.assist_settings = { tts: { voice } };
+      await resetUnchosenOnlineVoice();
+      expect(disk.assist_settings.tts.voice).toBe(voice);
+    }
+  );
+
+  test('it runs once, so a student who picks that voice afterwards keeps it', async () => {
+    disk.assist_settings = { tts: { voice: 'Google UK English Female' } };
+    await resetUnchosenOnlineVoice();
+
+    disk.assist_settings.tts.voice = 'Google UK English Female';
+    await resetUnchosenOnlineVoice();
+
+    expect(disk.assist_settings.tts.voice).toBe('Google UK English Female');
   });
 });

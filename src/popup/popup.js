@@ -41,6 +41,8 @@ import { createControlFinder, mountFlat } from './flat/flat-mount.js';
 import { THEMES, THEME_LABELS, loadAndApplyTheme, setThemePreference } from './theme.js';
 import { createHeaderMenu } from './header-menu.js';
 import { attachAccessibleHandler } from '../utils/event-handlers.js';
+import { waitForVoices } from '../utils/speech-voice.js';
+import { renderVoiceOptions } from './voice-picker.js';
 import { debugLog } from '../utils/debug-log.js';
 import { trapFocus } from '../utils/focus-trap.js';
 import { INBOX_ID, TARGET_KEY, writeTargetId } from '../features/mindMap/mindmap-keys.js';
@@ -2635,31 +2637,30 @@ export class PopupController {
       const citationVerifyOnline = document.getElementById('citation-verify-online');
       if (citationVerifyOnline) {
         citationVerifyOnline.checked = this.settings.citation?.verifyOnline === true;
-        // Semantic Scholar is an optional host permission (ADR 0006). Switching on asks Chrome for
-        // it here, synchronously, because the prompt shows only inside this change's user gesture;
-        // a refusal leaves the switch off. Switching off gives the permission back.
+        // Semantic Scholar is an optional host permission (ADR 0006). The student's choice is saved
+        // first, then Chrome is asked, in the same tick: its prompt shows only inside this change's
+        // user gesture, and it can close the popup, which must not lose the choice. A refusal
+        // while the popup is still open turns the switch back off. Switching off gives the
+        // permission back.
         citationVerifyOnline.addEventListener('change', e => {
           const input = e.target;
-          const origins = originsFor(['citationVerification']);
-          const decided = input.checked
-            ? requestHostPermissions(origins)
-            : releaseHostPermissions(['citationVerification']).then(() => false);
-          const asked = input.checked;
-          decided.then(async on => {
-            input.checked = on;
-            if (asked && !on) {
-              // Chrome said no: the switch was off before and stays off, so nothing changes.
+          const on = input.checked;
+          const saved = this.saveVerifyOnline(on);
+          if (!on) {
+            saved.then(() => releaseHostPermissions(['citationVerification']));
+            return;
+          }
+          requestHostPermissions(originsFor(['citationVerification'])).then(async granted => {
+            await saved;
+            if (granted) {
               return;
             }
-            this.settings.citation = this.settings.citation || {};
-            this.settings.citation.verifyOnline = on;
-            this.saveSettings();
-            // Push directly to citationAnalyzerSettings so the feature picks it up immediately
-            const stored = await chrome.storage.local.get('citationAnalyzerSettings');
-            const existing = stored.citationAnalyzerSettings || {};
-            chrome.storage.local.set({
-              citationAnalyzerSettings: { ...existing, verifyOnline: on },
-            });
+            input.checked = false;
+            await this.saveVerifyOnline(false);
+            this.updateStatus(
+              'Chrome did not give AssisT access to Semantic Scholar, so online checking stays off.',
+              'error'
+            );
           });
         });
       }
@@ -3728,43 +3729,6 @@ export class PopupController {
                   <span>⚙️ Translation Settings:</span>
                 </label>
 
-                <!-- Engine Selector -->
-                <div style="margin-top: 10px;">
-                  <label style="display: block; font-size: 12px; color: #555; margin-bottom: 6px;">
-                    Translation Engine
-                  </label>
-                  <div style="display: flex; gap: 16px; margin-top: 8px;">
-                    <label style="display: flex; align-items: center; cursor: pointer;">
-                      <input type="radio" name="translation-engine" id="translation-engine-libre" value="libre" checked style="margin-right: 6px;">
-                      <span style="font-size: 13px;">LibreTranslate (Free)</span>
-                    </label>
-                    <label style="display: flex; align-items: center; cursor: pointer;">
-                      <input type="radio" name="translation-engine" id="translation-engine-google" value="google" style="margin-right: 6px;">
-                      <span style="font-size: 13px;">Google Translate</span>
-                    </label>
-                  </div>
-                  <p style="margin: 4px 0 0 0; font-size: 11px; color: #888;">
-                    LibreTranslate is free but may have rate limits. Google requires an API key.
-                  </p>
-                </div>
-
-                <!-- Google API Key Input -->
-                <div id="google-api-key-container" style="margin-top: 12px; display: none;">
-                  <label for="translation-google-api-key" style="display: block; font-size: 12px; color: #555; margin-bottom: 6px;">
-                    Google Translate API Key
-                  </label>
-                  <div style="display: flex; gap: 8px; align-items: center;">
-                    <input type="password" id="translation-google-api-key" placeholder="Enter API key (AIza...)" style="flex: 1; padding: 6px 10px; border: 1px solid #ddd; border-radius: 4px; font-size: 13px; font-family: monospace;">
-                    <button id="translation-toggle-api-key" type="button" style="padding: 6px 12px; border: 1px solid #ddd; border-radius: 4px; background: white; cursor: pointer; font-size: 12px;">
-                      Show
-                    </button>
-                    <span id="translation-api-key-status" style="font-size: 16px; min-width: 20px; text-align: center;"></span>
-                  </div>
-                  <p style="margin: 4px 0 0 0; font-size: 11px; color: #888;">
-                    Get your API key from <a href="https://console.cloud.google.com/apis/credentials" target="_blank" style="color: #2196F3;">Google Cloud Console</a>
-                  </p>
-                </div>
-
                 <!-- Default Target Language -->
                 <div style="margin-top: 12px;">
                   <label for="translation-default-language" style="display: block; font-size: 12px; color: #555; margin-bottom: 6px;">
@@ -4313,6 +4277,19 @@ export class PopupController {
       return;
     }
     renderYourData(panel, {
+      // Your data wrote the switch off already; the popup's own copy follows, so the two agree
+      // and the next save does not put it back.
+      onVerifyOnlineOff: () => {
+        [this.settings, this.pristineSettings].forEach(settings => {
+          if (settings) {
+            settings.citation = { ...(settings.citation || {}), verifyOnline: false };
+          }
+        });
+        const verifySwitch = document.getElementById('citation-verify-online');
+        if (verifySwitch) {
+          verifySwitch.checked = false;
+        }
+      },
       onKeyRemoved: provider => {
         document.querySelectorAll('.ai-panel-key-input').forEach(input => {
           const scope = input.closest('.ai-panel-row')?.parentElement;
@@ -4943,101 +4920,10 @@ export class PopupController {
     // Initialize translation settings if they don't exist
     if (!this.settings.translationSettings) {
       this.settings.translationSettings = {
-        preferredEngine: 'libre',
-        googleApiKey: '',
         cacheEnabled: true,
         cacheDuration: 7,
         defaultTargetLanguage: 'en',
       };
-    }
-
-    // Load engine selection
-    const engineLibre = document.getElementById('translation-engine-libre');
-    const engineGoogle = document.getElementById('translation-engine-google');
-    const googleApiKeyContainer = document.getElementById('google-api-key-container');
-
-    if (engineLibre && engineGoogle) {
-      const preferredEngine = this.settings.translationSettings.preferredEngine || 'libre';
-      if (preferredEngine === 'libre') {
-        engineLibre.checked = true;
-      } else {
-        engineGoogle.checked = true;
-      }
-
-      // Show/hide Google API key input based on selection
-      if (googleApiKeyContainer) {
-        googleApiKeyContainer.style.display = preferredEngine === 'google' ? 'block' : 'none';
-      }
-
-      // Add event listeners for engine selection
-      engineLibre.addEventListener('change', () => {
-        if (googleApiKeyContainer) {
-          googleApiKeyContainer.style.display = 'none';
-        }
-        this.settings.translationSettings.preferredEngine = 'libre';
-        this.saveSettings();
-        console.log('[Popup] Translation engine changed to: LibreTranslate');
-      });
-
-      engineGoogle.addEventListener('change', () => {
-        if (googleApiKeyContainer) {
-          googleApiKeyContainer.style.display = 'block';
-        }
-        this.settings.translationSettings.preferredEngine = 'google';
-        this.saveSettings();
-        console.log('[Popup] Translation engine changed to: Google Translate');
-      });
-    }
-
-    // Load Google API key
-    const googleApiKeyInput = document.getElementById('translation-google-api-key');
-    const googleApiKeyToggle = document.getElementById('translation-toggle-api-key');
-    const googleApiKeyStatus = document.getElementById('translation-api-key-status');
-
-    if (googleApiKeyInput) {
-      googleApiKeyInput.value = this.settings.translationSettings.googleApiKey || '';
-
-      // Validate API key format
-      const validateApiKey = key => {
-        const apiKeyPattern = /^AIza[A-Za-z0-9_-]{35}$/;
-        return apiKeyPattern.test(key);
-      };
-
-      // Update status indicator
-      const updateApiKeyStatus = key => {
-        if (!key) {
-          googleApiKeyStatus.textContent = '';
-        } else if (validateApiKey(key)) {
-          googleApiKeyStatus.textContent = '✓';
-          googleApiKeyStatus.style.color = '#4caf50';
-        } else {
-          googleApiKeyStatus.textContent = '✗';
-          googleApiKeyStatus.style.color = '#f44336';
-        }
-      };
-
-      // Initial status
-      updateApiKeyStatus(googleApiKeyInput.value);
-
-      // Add event listener for API key input
-      googleApiKeyInput.addEventListener('input', e => {
-        this.settings.translationSettings.googleApiKey = e.target.value;
-        updateApiKeyStatus(e.target.value);
-        this.saveSettings();
-      });
-
-      // Toggle password visibility
-      if (googleApiKeyToggle) {
-        this.attachInteractiveHandler(googleApiKeyToggle, 'Google API Key Toggle', () => {
-          if (googleApiKeyInput.type === 'password') {
-            googleApiKeyInput.type = 'text';
-            googleApiKeyToggle.textContent = 'Hide';
-          } else {
-            googleApiKeyInput.type = 'password';
-            googleApiKeyToggle.textContent = 'Show';
-          }
-        });
-      }
     }
 
     // Load default target language
@@ -5742,77 +5628,20 @@ export class PopupController {
 
   async loadVoices() {
     try {
-      console.log('[Popup][loadVoices] Loading voices from speechSynthesis...');
-      const voices = speechSynthesis.getVoices();
-      console.log('[Popup][loadVoices] Found', voices.length, 'voices immediately');
-
-      if (voices.length === 0) {
-        console.log('[Popup][loadVoices] No voices yet, waiting for voiceschanged event...');
-        // Wait for voices to load
-        speechSynthesis.addEventListener('voiceschanged', () => {
-          console.log('[Popup][loadVoices] voiceschanged event fired');
-          this.populateVoices(speechSynthesis.getVoices());
-        });
-      } else {
-        this.populateVoices(voices);
-      }
-      console.log('[Popup][loadVoices] ✓ Voice loading initiated');
+      const voices = await waitForVoices(speechSynthesis);
+      this.populateVoices(voices);
+      // Voices can arrive or change after the first list (a language pack installs, Chrome refreshes
+      // its network voices); keep the picker in step without touching the saved choice.
+      speechSynthesis.addEventListener('voiceschanged', () =>
+        this.populateVoices(speechSynthesis.getVoices())
+      );
     } catch (error) {
-      console.error('[Popup][loadVoices] ❌ Error loading voices:', error);
-      console.error('[Popup][loadVoices] Error stack:', error.stack);
+      console.error('[Popup][loadVoices] Error loading voices:', error);
     }
   }
 
   populateVoices(voices) {
-    const voiceSelect = document.getElementById('voice-select');
-    voiceSelect.innerHTML = sanitizeHTML('');
-
-    // Try to find Google UK Female voice
-    const preferredVoice =
-      voices.find(
-        v => v.name.includes('Google') && v.name.includes('UK') && v.name.includes('Female')
-      ) ||
-      voices.find(v => v.lang.startsWith('en-GB') && v.name.toLowerCase().includes('female')) ||
-      voices.find(v => v.lang.startsWith('en-') && v.name.toLowerCase().includes('female'));
-
-    // Set default voice if not already set OR if set to 'default'
-    if (preferredVoice && (!this.settings?.tts?.voice || this.settings.tts.voice === 'default')) {
-      this.settings.tts.voice = preferredVoice.name;
-      this.saveSettings();
-    }
-
-    // Group voices by language
-    const grouped = voices.reduce((acc, voice) => {
-      const lang = voice.lang.split('-')[0];
-      if (!acc[lang]) {
-        acc[lang] = [];
-      }
-      acc[lang].push(voice);
-      return acc;
-    }, {});
-
-    // Add voices to select
-    Object.keys(grouped)
-      .sort()
-      .forEach(lang => {
-        const optgroup = document.createElement('optgroup');
-        optgroup.label = lang.toUpperCase();
-
-        grouped[lang].forEach(voice => {
-          const option = document.createElement('option');
-          option.value = voice.name;
-          option.textContent = voice.name + (voice.default ? ' (Default)' : '');
-          option.selected = voice.name === this.settings?.tts?.voice;
-          optgroup.appendChild(option);
-        });
-
-        voiceSelect.appendChild(optgroup);
-      });
-
-    console.log('[Popup] Loaded', voices.length, 'voices');
-    if (preferredVoice) {
-      console.log('[Popup] Default voice set to:', preferredVoice.name);
-    }
+    renderVoiceOptions(document.getElementById('voice-select'), voices, this.settings?.tts?.voice);
   }
 
   async sendCommandToTab(command, data = {}) {
@@ -5854,6 +5683,24 @@ export class PopupController {
     console.log('[Popup][updateUI] Starting UI update...');
     // UI updates can be added here as needed
     console.log('[Popup][updateUI] ✓ UI update complete');
+  }
+
+  /**
+   * Save the Verify citations online choice where the popup and the citation analyser read it.
+   * Both writes start before this returns, so a caller can ask Chrome for the permission next.
+   * @param {boolean} on
+   * @returns {Promise<void>}
+   */
+  saveVerifyOnline(on) {
+    this.settings.citation = this.settings.citation || {};
+    this.settings.citation.verifyOnline = on;
+    const settingsSaved = this.saveSettings();
+    const analyserSaved = chrome.storage.local.get('citationAnalyzerSettings').then(stored =>
+      chrome.storage.local.set({
+        citationAnalyzerSettings: { ...(stored.citationAnalyzerSettings || {}), verifyOnline: on },
+      })
+    );
+    return Promise.all([settingsSaved, analyserSaved]).then(() => undefined);
   }
 
   updateStatus(message, type = '') {
@@ -10110,14 +9957,19 @@ export class PopupController {
     statusLine.appendChild(dot);
     statusLine.appendChild(statusText);
     statusLine.setAttribute('role', 'status');
+    // Focusable from script only: where focus goes when the button it was on goes away.
+    statusLine.tabIndex = -1;
     container.appendChild(statusLine);
 
-    // Anthropic, OpenAI and Perplexity are optional host permissions (ADR 0006). An install from
-    // before that change kept its consent but not the permission; this asks Chrome for it.
+    // The yes to a provider (ADR 0006), for a key saved before consent existed, after a no, or
+    // without Chrome's permission for the provider's host (Anthropic, OpenAI and Perplexity are
+    // optional host permissions). Described by the note above, which names the provider and what
+    // is sent.
     const allowBtn = document.createElement('button');
     allowBtn.type = 'button';
     allowBtn.className = 'ai-panel-save-btn ai-panel-allow-btn';
     allowBtn.hidden = true;
+    allowBtn.setAttribute('aria-describedby', consentNote.id);
     container.appendChild(allowBtn);
     const serviceName = provider => DESTINATIONS[provider]?.service || provider;
 
@@ -10156,17 +10008,23 @@ export class PopupController {
         allowBtn.hidden = true;
         if (key) {
           keyInput.value = key;
-          dot.className = 'ai-status-dot online';
-          statusText.textContent = 'API key configured';
-          if (
-            (await getConsent(provider)) === 'granted' &&
-            !(await holdsHostPermissions([provider]))
-          ) {
+          const [consent, reachable] = await Promise.all([
+            getConsent(provider),
+            holdsHostPermissions([provider]),
+          ]);
+          if (consent !== 'granted') {
+            dot.className = 'ai-status-dot warning';
+            statusText.textContent = `AssisT sends nothing to ${serviceName(provider)} until you allow it.`;
+          } else if (!reachable) {
             dot.className = 'ai-status-dot warning';
             statusText.textContent = `Chrome has not given AssisT access to ${serviceName(provider)}, so nothing can be sent to it yet.`;
-            allowBtn.textContent = `Allow access to ${serviceName(provider)}`;
-            allowBtn.hidden = false;
+          } else {
+            dot.className = 'ai-status-dot online';
+            statusText.textContent = 'API key configured';
+            return;
           }
+          allowBtn.textContent = `Allow access to ${serviceName(provider)}`;
+          allowBtn.hidden = false;
         } else {
           keyInput.value = '';
           dot.className = 'ai-status-dot warning';
@@ -10180,17 +10038,35 @@ export class PopupController {
 
     await loadKey(currentProvider);
 
+    /** The button focus was on has gone away: the status line says what happened (SC 2.4.3). */
+    const keepFocusInPanel = () => {
+      const active = document.activeElement;
+      if (allowBtn.hidden && (!active || active === allowBtn || active === document.body)) {
+        statusLine.focus();
+      }
+    };
+
     // ── Event handlers ────────────────────────────────────────────
-    this.attachInteractiveHandler(allowBtn, 'Allow cloud AI host', () => {
+    this.attachInteractiveHandler(allowBtn, 'Allow cloud AI provider', () => {
       const provider = provSel.value;
-      // Before anything is awaited: Chrome prompts only inside the gesture that pressed this.
-      requestHostPermissions(originsFor([provider])).then(async granted => {
-        if (granted) {
+      // Intent first, and both before anything is awaited: the yes is written now, then Chrome is
+      // asked inside this gesture. Its prompt can close the popup; the yes is already sent.
+      const recorded = recordConsent(provider, true);
+      const access = requestHostPermissions(originsFor([provider]));
+      recorded
+        .then(() => access)
+        .then(async granted => {
           await loadKey(provider);
-          return;
-        }
-        statusText.textContent = `Chrome did not give AssisT access to ${serviceName(provider)}. Press the button again and choose Allow.`;
-      });
+          if (!granted) {
+            statusText.textContent = `Chrome did not give AssisT access to ${serviceName(provider)}. Press the button again and choose Allow.`;
+          }
+          keepFocusInPanel();
+        })
+        .catch(error => {
+          console.error('[Popup] Could not record the answer:', error);
+          dot.className = 'ai-status-dot offline';
+          statusText.textContent = 'Your answer could not be saved. Try again.';
+        });
     });
 
     // Show/hide toggle
@@ -10214,7 +10090,7 @@ export class PopupController {
     });
 
     // Save key on button click
-    this.attachInteractiveHandler(saveBtn, 'Save API Key', async () => {
+    this.attachInteractiveHandler(saveBtn, 'Save API Key', () => {
       const key = keyInput.value.trim();
       if (!key) {
         dot.className = 'ai-status-dot warning';
@@ -10222,29 +10098,49 @@ export class PopupController {
         return;
       }
       const provider = provSel.value;
-      // Before anything is awaited: Chrome prompts only inside the gesture that pressed Save. A
-      // provider whose host is a required permission asks nothing and resolves true.
-      requestHostPermissions(originsFor([provider])).then(async granted => {
-        if (!granted) {
-          dot.className = 'ai-status-dot warning';
-          statusText.textContent = `Chrome did not give AssisT access to ${serviceName(provider)}, so the key was not saved. Press Save again and choose Allow.`;
+      // Intent first, all before anything is awaited: the service worker saves the key (it
+      // outlives the popup), the yes is written (saving the key, beside the note that names the
+      // provider, is the student's yes), and only then is Chrome asked, inside this gesture. Its
+      // prompt can close the popup; what the student did is already on its way. A provider whose
+      // host is a required permission asks nothing and resolves true.
+      const saved = Promise.resolve(
+        chrome.runtime.sendMessage({ action: 'SAVE_API_KEY', provider, apiKey: key })
+      ).then(
+        reply => reply?.success === true,
+        () => false
+      );
+      const recorded = recordConsent(provider, true).then(
+        () => true,
+        error => {
+          console.error('[Popup] Could not record the answer:', error);
+          return false;
+        }
+      );
+      const access = requestHostPermissions(originsFor([provider]));
+      dot.className = 'ai-status-dot';
+      statusText.textContent = 'Saving…';
+
+      saved.then(async stored => {
+        if (!stored) {
+          dot.className = 'ai-status-dot offline';
+          statusText.textContent = 'Save failed — try wizard';
           return;
         }
-        try {
-          const { saveSecureAPIKey } = await import('../core/storage/secure-key-storage.js');
-          if (!(await saveSecureAPIKey(provider, key))) {
-            throw new Error('The key could not be stored');
-          }
-          // Saving the key, beside the wording above, is the student's yes to this provider.
-          await recordConsent(provider, true);
+        const [yes, granted] = await Promise.all([recorded, access]);
+        if (granted && yes) {
           allowBtn.hidden = true;
           dot.className = 'ai-status-dot online';
           statusText.textContent = 'Key saved ✓';
-        } catch (err) {
-          dot.className = 'ai-status-dot offline';
-          statusText.textContent = 'Save failed — try wizard';
-          console.error('[Popup] Key save error:', err);
+          return;
         }
+        // The key is saved; what is missing is the yes (its write failed) or Chrome's access. The
+        // button beside the note gives both.
+        dot.className = 'ai-status-dot warning';
+        statusText.textContent = granted
+          ? `Key saved. Your answer could not be saved, so nothing is sent to ${serviceName(provider)} yet.`
+          : `Key saved. Chrome did not give AssisT access to ${serviceName(provider)}, so nothing can be sent yet.`;
+        allowBtn.textContent = `Allow access to ${serviceName(provider)}`;
+        allowBtn.hidden = false;
       });
     });
 

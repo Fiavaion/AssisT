@@ -22,7 +22,7 @@
  * - Self-contained module following Feature Isolation Pattern
  * - All functions prefixed with 'translationUI_' to avoid naming conflicts
  * - Uses translation API via window.assistFeatures.translation
- * - Uses TTS controller via window.assistFeatures.tts or window.readText
+ * - Reads text aloud through the shared speech helper, in the text's own language
  *
  * @module features/translation/translation-ui
  */
@@ -33,6 +33,7 @@ import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { trapFocus } from '../../utils/focus-trap.js';
 import { returnFocusAfterDialog } from '../../utils/dialog-return-focus.js';
 import { createDeclinedNotice } from '../../utils/consent-panel.js';
+import { createSavedUtterance } from '../../utils/speech-voice.js';
 
 let translationUI_modal = null;
 let translationUI_releaseFocus = null;
@@ -409,10 +410,14 @@ function translationUI_createColumn(label, text, type, langCode) {
 
   // Store reference to textarea ID for accessing current text
   const textareaId = `assist-translation-${type}-text`;
+  // The language chosen now, not when the dialog opened: the student may have picked another.
+  const languageSelectId =
+    type === 'translated' ? 'assist-translation-target-lang' : 'assist-translation-source-lang';
   attachAccessibleHandler(ttsButton, 'Translation TTS Button', () => {
     const textarea = document.getElementById(textareaId);
     const currentText = textarea ? textarea.textContent : text;
-    translationUI_speakText(currentText, langCode);
+    const chosen = document.getElementById(languageSelectId)?.value;
+    translationUI_speakText(currentText, chosen || langCode);
   });
 
   actions.appendChild(ttsButton);
@@ -781,34 +786,28 @@ async function translationUI_addToRecentLanguages(langCode) {
 }
 
 /**
- * Speaks text using TTS with specified language
+ * Reads text aloud in the language it is written in, with the student's saved voice settings
+ * (the shared speech helper picks a voice for that language, on the device where it can).
  *
  * @param {string} text - Text to speak
- * @param {string} langCode - Language code (e.g., 'en', 'es', 'fr')
- * @returns {void}
+ * @param {string} langCode - Language code (e.g., 'en', 'es', 'fr'); 'auto' means not known
+ * @returns {Promise<void>}
  */
-function translationUI_speakText(text, langCode) {
-  console.log(`[TranslationUI] Speaking ${text.length} characters in ${langCode}`);
-
+async function translationUI_speakText(text, langCode) {
   if (!text || text === 'Click Translate to see result...') {
     console.warn('[TranslationUI] No text to speak');
     return;
   }
-
-  // Try to use existing TTS controller
-  if (window.readText && typeof window.readText === 'function') {
-    // Create a temporary element for TTS
-    const tempElement = document.createElement('div');
-    tempElement.textContent = text;
-    window.readText(text, tempElement);
-  } else if (window.speechSynthesis) {
-    // Fallback to basic speech synthesis
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = langCode;
-    window.speechSynthesis.speak(utterance);
-  } else {
+  if (!window.speechSynthesis) {
     console.error('[TranslationUI] TTS not available');
+    return;
   }
+  console.log(`[TranslationUI] Speaking ${text.length} characters in ${langCode}`);
+
+  const lang = langCode && langCode !== 'auto' ? langCode : undefined;
+  const utterance = await createSavedUtterance(text, lang ? { lang } : {});
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(utterance);
 }
 
 /**

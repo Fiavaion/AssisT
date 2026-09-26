@@ -30,6 +30,18 @@ async function getStorage(page, key) {
   return page.evaluate(k => chrome.storage.local.get(k).then(r => r[k]), key);
 }
 
+/** The recorded answers by service: each is stored under its own key (utils/consent.js). */
+async function consentAnswers(page) {
+  const all = await page.evaluate(() => chrome.storage.local.get(null));
+  const answers = {};
+  Object.entries(all).forEach(([key, value]) => {
+    if (key.startsWith('assist_consent_')) {
+      answers[key.slice('assist_consent_'.length)] = value;
+    }
+  });
+  return answers;
+}
+
 /** Replace chrome.permissions.request in this page with a recorder answering `answer`. */
 async function stubPermissionRequest(page, answer) {
   await page.evaluate(granted => {
@@ -57,7 +69,7 @@ async function permissionRequests(page) {
 async function reachConsentStep(context, extensionId, seed = {}) {
   const page = await context.newPage();
   await page.goto(url(extensionId, 'pages/welcome/welcome.html'));
-  await setStorage(page, { assist_consent: {}, onboardingQueue: [], ...seed });
+  await setStorage(page, { onboardingQueue: [], ...seed });
   await page.reload();
   await page.getByRole('button', { name: /Continue/ }).click();
   await expect(page.locator('li[data-track-id="consent"] fieldset').first()).toBeVisible();
@@ -80,7 +92,12 @@ function answer(page, destination, label) {
 test.describe('the welcome wizard consent step', () => {
   test('lists only the services a default install reaches', async ({ context, extensionId }) => {
     const page = await reachConsentStep(context, extensionId);
-    expect(await services(page)).toEqual(['dictionary', 'translation', 'citations']);
+    expect(await services(page)).toEqual([
+      'dictionary',
+      'translation',
+      'pageTranslation',
+      'citations',
+    ]);
     await expect(page.getByText('Semantic Scholar')).toHaveCount(0);
     await expect(page.getByText('Anthropic (Claude)')).toHaveCount(0);
   });
@@ -97,6 +114,7 @@ test.describe('the welcome wizard consent step', () => {
     expect(await services(page)).toEqual([
       'dictionary',
       'translation',
+      'pageTranslation',
       'citations',
       'citationVerification',
       'openai',
@@ -114,7 +132,7 @@ test.describe('the welcome wizard consent step', () => {
     await page.getByRole('button', { name: 'Save my choices' }).click();
     await expect(page.locator('li[data-track-id="consent"].hub-step--done')).toBeVisible();
 
-    const consent = await getStorage(page, 'assist_consent');
+    const consent = await consentAnswers(page);
     expect(consent.dictionary.granted).toBe(true);
     expect(consent.translation.granted).toBe(false);
     expect(consent.citations).toBeUndefined();
@@ -142,7 +160,7 @@ test.describe('the welcome wizard consent step', () => {
     expect(requests).toEqual([
       { origins: [SEMANTIC_SCHOLAR, 'https://api.anthropic.com/*'], active: true },
     ]);
-    const consent = await getStorage(page, 'assist_consent');
+    const consent = await consentAnswers(page);
     expect(consent.citationVerification.granted).toBe(true);
     expect(consent.anthropic.granted).toBe(true);
   });
@@ -160,7 +178,7 @@ test.describe('the welcome wizard consent step', () => {
     await page.getByRole('button', { name: 'Save my choices' }).click();
     await expect(page.locator('li[data-track-id="consent"].hub-step--done')).toBeVisible();
 
-    const consent = await getStorage(page, 'assist_consent');
+    const consent = await consentAnswers(page);
     expect(consent.citationVerification.granted).toBe(false);
     expect(consent.dictionary.granted).toBe(true);
   });
@@ -170,7 +188,26 @@ test.describe('the welcome wizard consent step', () => {
     await answer(page, 'dictionary', 'Allow');
     await page.getByRole('button', { name: /Skip Choose what AssisT may send online/ }).click();
     await expect(page.locator('li[data-track-id="consent"].hub-step--skipped')).toBeVisible();
-    expect(await getStorage(page, 'assist_consent')).toEqual({});
+    expect(await consentAnswers(page)).toEqual({});
+  });
+
+  test('asks about dictation, naming Google, when dictation is switched on', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await reachConsentStep(context, extensionId, {
+      assist_settings: { stt: { enabled: true } },
+    });
+    expect(await services(page)).toContain('dictation');
+    const dictation = page.locator(
+      'li[data-track-id="consent"] fieldset[data-destination="dictation"]'
+    );
+    await expect(dictation).toContainText('Google');
+    await expect(dictation).toContainText('your voice');
+    await answer(page, 'dictation', 'Allow');
+    await page.getByRole('button', { name: 'Save my choices' }).click();
+    await expect(page.locator('li[data-track-id="consent"].hub-step--done')).toBeVisible();
+    expect((await consentAnswers(page)).dictation.granted).toBe(true);
   });
 });
 
@@ -185,7 +222,7 @@ test.describe('Your data in Advanced Options', () => {
 
   test('changes an answer at once', async ({ popupPage }) => {
     await setStorage(popupPage, {
-      assist_consent: { dictionary: { granted: true, at: '2026-09-25T10:00:00.000Z' } },
+      assist_consent_dictionary: { granted: true, at: '2026-09-25T10:00:00.000Z' },
     });
     const panel = await openYourData(popupPage);
     const dictionary = panel.locator('fieldset[data-destination="dictionary"]');
@@ -194,7 +231,7 @@ test.describe('Your data in Advanced Options', () => {
     await dictionary.getByLabel('Don’t allow', { exact: true }).check();
     await expect(dictionary).toContainText('Now: Not allowed');
     await expect
-      .poll(async () => (await getStorage(popupPage, 'assist_consent')).dictionary.granted)
+      .poll(async () => (await getStorage(popupPage, 'assist_consent_dictionary')).granted)
       .toBe(false);
   });
 
@@ -218,5 +255,10 @@ test.describe('Your data in Advanced Options', () => {
     await expect(dialog).toHaveCount(0);
     await expect.poll(() => getStorage(popupPage, 'secure_apikey_openai')).toBeUndefined();
     await expect(panel.getByText('No AI keys are saved on this computer.')).toBeVisible();
+    // Removing the key is a no to the provider, shown at once.
+    await expect(panel.locator('fieldset[data-destination="openai"]')).toContainText(
+      'Now: Not allowed'
+    );
+    expect((await getStorage(popupPage, 'assist_consent_openai')).granted).toBe(false);
   });
 });

@@ -4,8 +4,24 @@
  * Covers the keyboard route to dictation (Alt+Shift+V), and the "Show Microphone Button"
  * setting taking effect on an open page without an error in the console.
  *
+ * Dictation asks its consent question first (ADR 0006; covered in dictation-consent.test.js); here
+ * the answer is set per test, and a keyboard start is awaited because the question comes first.
+ *
  * @file stt-feature.test.js
  */
+
+let mockDictationAnswer = true;
+jest.mock('../../../src/utils/dictation-consent.js', () => ({
+  allowDictation: () => Promise.resolve(mockDictationAnswer),
+  onDictationWithdrawn: () => () => {},
+}));
+
+/** The dictation question is answered before anything starts. */
+async function answered() {
+  for (let i = 0; i < 5; i += 1) {
+    await Promise.resolve();
+  }
+}
 
 class MockSpeechRecognition {
   constructor() {
@@ -43,6 +59,7 @@ MockSpeechRecognition.instances = [];
  */
 async function loadStt(sttSettings, keyboardShortcuts) {
   jest.resetModules();
+  mockDictationAnswer = true;
   document.body.innerHTML = '';
   document.head.innerHTML = '';
   delete window.assistFeatures;
@@ -134,9 +151,25 @@ describe('STT feature wiring', () => {
 
     const event = dictationShortcut();
     document.dispatchEvent(event);
+    await answered();
 
     expect(event.defaultPrevented).toBe(true);
     expect(startSpy).toHaveBeenCalledWith(field);
+  });
+
+  it('starts nothing from the keyboard when the student says no to the dictation question', async () => {
+    await loadStt({ enabled: true, floatingButton: true });
+    mockDictationAnswer = false;
+    const field = addTextarea();
+    field.focus();
+
+    const controller = window.assistFeatures.stt.controller;
+    const startSpy = jest.spyOn(controller, 'startListening');
+    document.dispatchEvent(dictationShortcut());
+    await answered();
+
+    expect(startSpy).not.toHaveBeenCalled();
+    expect(controller.isRecording).toBe(false);
   });
 
   it('stops dictation when the shortcut is pressed again', async () => {
@@ -146,6 +179,7 @@ describe('STT feature wiring', () => {
 
     const controller = window.assistFeatures.stt.controller;
     document.dispatchEvent(dictationShortcut());
+    await answered();
     const stopSpy = jest.spyOn(controller, 'stopListening');
     document.dispatchEvent(dictationShortcut());
 
@@ -177,6 +211,7 @@ describe('STT feature wiring', () => {
     expect(startSpy).not.toHaveBeenCalled();
 
     document.dispatchEvent(dictationShortcut('K', 'KeyK'));
+    await answered();
     expect(startSpy).toHaveBeenCalledWith(field);
   });
 
@@ -209,6 +244,7 @@ describe('STT feature wiring', () => {
     const controller = window.assistFeatures.stt.controller;
     const startSpy = jest.spyOn(controller, 'startListening');
     document.dispatchEvent(dictationShortcut());
+    await answered();
 
     expect(startSpy).toHaveBeenCalledWith(field);
     errorSpy.mockRestore();

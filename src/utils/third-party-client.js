@@ -46,7 +46,8 @@ async function askWorker(destination, params) {
 }
 
 /**
- * @param {string} destination - dictionary, translation, citations, citationVerification
+ * @param {string} destination - dictionary, translation, pageTranslation, citations,
+ *   citationVerification
  * @param {Object} params - that destination's parameters (see the worker's request builders)
  * @param {Object} [options]
  * @param {boolean} [options.ask=true] - false for lookups the student did not start

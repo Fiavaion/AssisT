@@ -79,6 +79,67 @@ export async function withdrawAzureSpeech() {
   await applySettingWrites(writes, { [AZURE_SPEECH_MARKER]: true });
 }
 
+const TRANSLATION_KEY_FIELD_MARKER = 'migration_translationKeyFieldWithdrawn';
+
+/** The translation fields the withdrawn engine choice and key field wrote. */
+const WITHDRAWN_TRANSLATION_FIELDS = ['googleApiKey', 'preferredEngine'];
+
+/**
+ * Delete what the withdrawn Google Translate engine choice left behind.
+ *
+ * Advanced options offered "LibreTranslate" or "Google Translate" with a key field, and wrote the
+ * key into the settings in plain text. Nothing ever read either: translation only ever used
+ * MyMemory. A stored credential nothing can use is deleted, from the settings the popup wrote and
+ * from the translation feature's own copy. Every other translation choice is kept.
+ *
+ * @returns {Promise<void>}
+ */
+export async function withdrawTranslationKeyField() {
+  const stored = await chrome.storage.local.get([
+    TRANSLATION_KEY_FIELD_MARKER,
+    'assist_settings',
+    'translationSettings',
+  ]);
+  if (stored[TRANSLATION_KEY_FIELD_MARKER]) {
+    return;
+  }
+  const inSettings = stored.assist_settings?.translationSettings || {};
+  const inFeature = stored.translationSettings || {};
+  const writes = WITHDRAWN_TRANSLATION_FIELDS.flatMap(field => [
+    ...(field in inSettings ? [{ path: `translationSettings.${field}`, value: undefined }] : []),
+    ...(field in inFeature
+      ? [{ store: 'local', path: `translationSettings.${field}`, value: undefined }]
+      : []),
+  ]);
+  await applySettingWrites(writes, { [TRANSLATION_KEY_FIELD_MARKER]: true });
+}
+
+const ONLINE_VOICE_MARKER = 'migration_unchosenOnlineVoiceReset';
+
+/** The voice an earlier popup saved on first open, whatever the student did. */
+const VOICE_SAVED_FOR_THE_STUDENT = 'Google UK English Female';
+
+/**
+ * Put the read-aloud voice an earlier popup chose back to the automatic choice.
+ *
+ * The old popup saved "Google UK English Female" the first time it opened, so most students have
+ * it stored without having chosen it. It is an online voice: what it reads is sent to Google. The
+ * automatic choice ('default') lets the speech helper pick a voice on the device. Only that exact
+ * name is reset; any other voice, online or not, is a choice the student made and is kept.
+ *
+ * @returns {Promise<boolean>} whether the stored voice was changed
+ */
+export async function resetUnchosenOnlineVoice() {
+  const stored = await chrome.storage.local.get([ONLINE_VOICE_MARKER, 'assist_settings']);
+  if (stored[ONLINE_VOICE_MARKER]) {
+    return false;
+  }
+  const wasSavedForThem = stored.assist_settings?.tts?.voice === VOICE_SAVED_FOR_THE_STUDENT;
+  const writes = wasSavedForThem ? [{ path: 'tts.voice', value: 'default' }] : [];
+  await applySettingWrites(writes, { [ONLINE_VOICE_MARKER]: true });
+  return wasSavedForThem;
+}
+
 /**
  * Record every migration in this module as done, without changing any setting. Run on a fresh
  * install, where nothing stored can come from an earlier version.
@@ -90,5 +151,7 @@ export async function markSettingsMigrationsDone() {
     [OCR_AUTO_PLAY_MARKER]: true,
     [TEXT_CUSTOMIZATION_SYNC_MARKER]: true,
     [AZURE_SPEECH_MARKER]: true,
+    [TRANSLATION_KEY_FIELD_MARKER]: true,
+    [ONLINE_VOICE_MARKER]: true,
   });
 }

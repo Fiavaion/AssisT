@@ -6,8 +6,10 @@
  * to call a provider the student has not allowed. Each refusal is proven by the provider client
  * never being called, not by the shape of the error.
  *
- * An install that already had a key saved and cloud AI chosen before consent existed is carried
- * over once on update: that key, pasted into a field for that provider, is the informed act.
+ * An install that already had a key saved before consent existed is NOT given a yes on update:
+ * nobody said yes, and the key was saved under wording that never named what is sent. The router
+ * refuses and says where the yes is given: the popup's "Allow access to <provider>" button, whose
+ * wording names the provider and what is sent.
  *
  * Anthropic, OpenAI and Perplexity are optional host permissions (ADR 0006). The router also
  * refuses one of those whose permission Chrome does not hold, with nothing sent, and says how to
@@ -34,12 +36,10 @@ import { webcrypto } from 'crypto';
 import * as cloudRouter from '../../../src/ai/cloud-router.js';
 import { cloudGenerate, checkCloudAvailability } from '../../../src/ai/cloud-router.js';
 import { saveSecureAPIKey } from '../../../src/core/storage/secure-key-storage.js';
-import { carryOverCloudConsent } from '../../../src/ai/cloud-consent.js';
 import {
-  CONSENT_STORAGE_KEY,
+  CONSENT_STORAGE_KEYS,
   CLOUD_AI_DESTINATIONS,
   DESTINATIONS,
-  getConsent,
   recordConsent,
   withdrawConsent,
 } from '../../../src/utils/consent.js';
@@ -142,46 +142,34 @@ describe('the cloud router', () => {
   });
 });
 
-describe('carrying an existing cloud setup over on update', () => {
-  it('records consent for the chosen provider when its key is saved and cloud AI is on', async () => {
-    stored.aiMode = 'cloud';
-    stored.cloudProvider = 'openai';
-    saveKey('openai');
-    saveKey('anthropic');
-
-    await carryOverCloudConsent();
-
-    await expect(getConsent('openai')).resolves.toBe('granted');
-    // A key for a provider that is not in use is not the same act: it stays unasked.
-    await expect(getConsent('anthropic')).resolves.toBe('unasked');
+describe('an install from before consent existed', () => {
+  it('has no carry-over: nothing records a yes the student did not give', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const src = path.join(__dirname, '../../../src');
+    expect(fs.existsSync(path.join(src, 'ai/cloud-consent.js'))).toBe(false);
+    const worker = fs.readFileSync(path.join(src, 'background/service-worker.js'), 'utf8');
+    expect(worker).not.toMatch(/carryOverCloudConsent|cloud-consent\.js/);
   });
 
-  it('falls back to the router default provider when none was ever chosen', async () => {
-    stored.aiMode = 'cloud';
-    saveKey('anthropic');
-    await carryOverCloudConsent();
-    await expect(getConsent('anthropic')).resolves.toBe('granted');
-  });
-
-  it.each([
-    ['cloud AI is not the chosen mode', { aiMode: 'local', cloudProvider: 'anthropic' }, true],
-    ['no key is saved', { aiMode: 'cloud', cloudProvider: 'anthropic' }, false],
-  ])('records nothing when %s', async (_label, settings, withKey) => {
-    Object.assign(stored, settings);
-    if (withKey) {
-      saveKey('anthropic');
-    }
-    await carryOverCloudConsent();
-    expect(stored[CONSENT_STORAGE_KEY]).toBeUndefined();
-  });
-
-  it('never overturns an answer the student already gave', async () => {
+  it('is refused, with nothing sent, and told which button gives the yes', async () => {
     stored.aiMode = 'cloud';
     stored.cloudProvider = 'anthropic';
     saveKey('anthropic');
-    await recordConsent('anthropic', false);
-    await carryOverCloudConsent();
-    await expect(getConsent('anthropic')).resolves.toBe('declined');
+
+    await expect(cloudGenerate('Summarise this essay')).rejects.toThrow(
+      /AssisT popup.*Allow access to Anthropic \(Claude\)/s
+    );
+    expect(mockClaudeGenerate).not.toHaveBeenCalled();
+    expect(CONSENT_STORAGE_KEYS.some(key => key in stored)).toBe(false);
+  });
+
+  it('says where a no can be changed in words that match the popup', async () => {
+    stored.cloudProvider = 'openai';
+    await recordConsent('openai', false);
+    const error = await cloudGenerate('x').catch(e => e);
+    expect(error.message).toMatch(/Allow access to OpenAI/);
+    expect(error.message).not.toMatch(/Settings/);
   });
 });
 
@@ -244,18 +232,6 @@ describe('the optional host permission of a keyed provider', () => {
       needsHostPermission: true,
     });
     expect(status.reason).toMatch(/Allow access/);
-  });
-
-  it('an existing setup carried over on update keeps its consent, and is told how to finish', async () => {
-    stored.aiMode = 'cloud';
-    stored.cloudProvider = 'anthropic';
-    saveKey('anthropic');
-    await carryOverCloudConsent();
-    chrome.permissions.contains.mockResolvedValue(false);
-
-    await expect(getConsent('anthropic')).resolves.toBe('granted');
-    await expect(cloudGenerate('x')).rejects.toThrow(/Allow access/);
-    expect(mockClaudeGenerate).not.toHaveBeenCalled();
   });
 });
 

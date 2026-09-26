@@ -7,7 +7,7 @@
  */
 
 import { performThirdPartyRequest } from '../../../src/background/third-party-requests.js';
-import { CONSENT_STORAGE_KEY } from '../../../src/utils/consent.js';
+import { consentStorageKey } from '../../../src/utils/consent.js';
 
 let stored;
 
@@ -19,10 +19,8 @@ beforeAll(() => {
 
 beforeEach(() => {
   stored = {
-    [CONSENT_STORAGE_KEY]: {
-      citationVerification: { granted: true, at: '2026-09-25T10:00:00.000Z' },
-      dictionary: { granted: true, at: '2026-09-25T10:00:00.000Z' },
-    },
+    [consentStorageKey('citationVerification')]: { granted: true, at: '2026-09-25T10:00:00.000Z' },
+    [consentStorageKey('dictionary')]: { granted: true, at: '2026-09-25T10:00:00.000Z' },
   };
   chrome.storage.local.get = jest.fn(async key => {
     const keys = Array.isArray(key) ? key : [key];
@@ -77,7 +75,7 @@ describe('online citation checking and its host permission', () => {
   });
 
   it('does not ask about a permission before consent is given', async () => {
-    stored[CONSENT_STORAGE_KEY] = {};
+    delete stored[consentStorageKey('citationVerification')];
     const reply = await performThirdPartyRequest('citationVerification', {
       title: 'Attention is all you need',
     });

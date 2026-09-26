@@ -27,7 +27,9 @@ import { sanitizeHTML } from '../../utils/sanitize.js';
 import { attachAccessibleHandler, attachInteractiveHandler } from '../../utils/event-handlers.js';
 import { registerShortcut } from '../../utils/keyboard-shortcuts.js';
 import { debugLog } from '../../utils/debug-log.js';
+import { createSavedUtterance } from '../../utils/speech-voice.js';
 
+import { allowDictation, onDictationWithdrawn } from '../../utils/dictation-consent.js';
 /** @type {BaseStorageAdapter} Current storage adapter instance */
 let storageAdapter = null;
 
@@ -47,14 +49,6 @@ let annotationSettings = {
   autoSave: true,
   showBadge: true,
   sidebarAutoOpen: true,
-};
-
-/** @type {Object} TTS settings from extension */
-const ttsSettings = {
-  voice: null,
-  rate: 1.0,
-  pitch: 1.0,
-  volume: 1.0,
 };
 
 /**
@@ -79,7 +73,6 @@ async function initializeStickyNotes() {
 
   try {
     await loadAnnotationSettings();
-    await loadTTSSettings();
     await loadStorageMode();
 
     storageAdapter = getStorageAdapter(storageMode);
@@ -127,73 +120,6 @@ async function loadStorageMode() {
       storageMode = result.annotationStorageMode || 'local';
       resolve();
     });
-  });
-}
-
-/**
- * Load TTS settings from extension settings
- * Properly waits for voices to be available before resolving
- */
-async function loadTTSSettings() {
-  // First, ensure voices are loaded
-  await ensureVoicesLoaded();
-
-  return new Promise(resolve => {
-    chrome.storage.local.get(['assist_settings'], result => {
-      const tts = result.assist_settings?.tts;
-      if (tts) {
-        ttsSettings.rate = tts.rate || 1.0;
-        ttsSettings.pitch = tts.pitch || 1.0;
-        ttsSettings.volume = tts.volume || 1.0;
-
-        if (tts.voice && tts.voice !== 'default') {
-          const voices = window.speechSynthesis.getVoices();
-          const voice = voices.find(v => v.name === tts.voice);
-          if (voice) {
-            ttsSettings.voice = voice;
-            console.log('[StickyNotes] Loaded TTS voice:', voice.name);
-          } else {
-            console.warn('[StickyNotes] Voice not found:', tts.voice);
-          }
-        }
-
-        console.log('[StickyNotes] Loaded TTS settings:', {
-          rate: ttsSettings.rate,
-          pitch: ttsSettings.pitch,
-          volume: ttsSettings.volume,
-          voice: ttsSettings.voice?.name || 'default',
-        });
-      }
-      resolve();
-    });
-  });
-}
-
-/**
- * Ensure speech synthesis voices are loaded
- * @returns {Promise<SpeechSynthesisVoice[]>} Available voices
- */
-function ensureVoicesLoaded() {
-  return new Promise(resolve => {
-    const voices = window.speechSynthesis.getVoices();
-    if (voices.length > 0) {
-      resolve(voices);
-    } else {
-      const onVoicesChanged = () => {
-        const loadedVoices = window.speechSynthesis.getVoices();
-        if (loadedVoices.length > 0) {
-          window.speechSynthesis.removeEventListener('voiceschanged', onVoicesChanged);
-          resolve(loadedVoices);
-        }
-      };
-      window.speechSynthesis.addEventListener('voiceschanged', onVoicesChanged);
-
-      // Fallback timeout in case voices never load
-      setTimeout(() => {
-        window.speechSynthesis.removeEventListener('voiceschanged', onVoicesChanged);
-        resolve(window.speechSynthesis.getVoices());
-      }, 2000);
-    }
   });
 }
 
@@ -473,7 +399,13 @@ function createRichTextToolbar(noteId) {
   sttBtn.setAttribute('type', 'button');
   sttBtn.dataset.noteId = noteId;
 
-  attachAccessibleHandler(sttBtn, 'Note STT', () => {
+  attachAccessibleHandler(sttBtn, 'Note STT', async () => {
+    // Stopping needs no question. Starting sends the voice to Google (Chrome's speech
+    // recognition), so it needs the student's yes first (ADR 0006).
+    const stopping = recordingNoteId === noteId && currentRecognition;
+    if (!stopping && !(await allowDictation({ returnFocus: sttBtn }))) {
+      return;
+    }
     startNoteDictation(noteId, sttBtn);
   });
 
@@ -530,7 +462,7 @@ let speakingNoteId = null;
  * @param {number} noteId - Note ID
  * @param {HTMLElement} button - TTS button element
  */
-function speakNoteContent(noteId, button) {
+async function speakNoteContent(noteId, button) {
   if (speakingNoteId === noteId && window.speechSynthesis.speaking) {
     window.speechSynthesis.cancel();
     speakingNoteId = null;
@@ -568,13 +500,7 @@ function speakNoteContent(noteId, button) {
     return;
   }
 
-  currentUtterance = new SpeechSynthesisUtterance(text);
-  currentUtterance.rate = ttsSettings.rate;
-  currentUtterance.pitch = ttsSettings.pitch;
-  currentUtterance.volume = ttsSettings.volume;
-  if (ttsSettings.voice) {
-    currentUtterance.voice = ttsSettings.voice;
-  }
+  currentUtterance = await createSavedUtterance(text);
   speakingNoteId = noteId;
 
   button.classList.add('assist-toolbar-btn-active');
@@ -654,6 +580,9 @@ function startNoteDictation(noteId, button) {
   }
 
   currentRecognition = new SpeechRecognition();
+  // A yes withdrawn in the popup stops this dictation now.
+  const recognition = currentRecognition;
+  const releaseWithdrawal = onDictationWithdrawn(() => recognition.stop());
   currentRecognition.continuous = true;
   currentRecognition.interimResults = true;
   currentRecognition.lang = 'en-US';
@@ -683,6 +612,7 @@ function startNoteDictation(noteId, button) {
   };
 
   currentRecognition.onend = () => {
+    releaseWithdrawal();
     if (finalTranscript.trim()) {
       appendToNoteContent(noteId, contentElement, finalTranscript.trim());
     }
@@ -1373,34 +1303,6 @@ function handleStorageChange(changes) {
       };
 
       console.log('[StickyNotes] Updated annotation settings:', annotationSettings);
-    }
-  }
-
-  if (changes.assist_settings) {
-    const newSettings = changes.assist_settings.newValue;
-    const tts = newSettings?.tts;
-    if (tts) {
-      ttsSettings.rate = tts.rate || 1.0;
-      ttsSettings.pitch = tts.pitch || 1.0;
-      ttsSettings.volume = tts.volume || 1.0;
-
-      if (tts.voice && tts.voice !== 'default') {
-        const voices = window.speechSynthesis.getVoices();
-        const voice = voices.find(v => v.name === tts.voice);
-        if (voice) {
-          ttsSettings.voice = voice;
-          console.log('[StickyNotes] Updated TTS voice:', voice.name);
-        }
-      } else {
-        ttsSettings.voice = null;
-      }
-
-      console.log('[StickyNotes] Updated TTS settings:', {
-        rate: ttsSettings.rate,
-        pitch: ttsSettings.pitch,
-        volume: ttsSettings.volume,
-        voice: ttsSettings.voice?.name || 'default',
-      });
     }
   }
 }

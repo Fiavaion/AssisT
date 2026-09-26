@@ -31,6 +31,7 @@ import {
   DEFAULT_CONFIG as CONFIDENCE_CONFIG,
 } from './confidence-feedback.js';
 import { debugLog } from '../../utils/debug-log.js';
+import { allowDictation, onDictationWithdrawn } from '../../utils/dictation-consent.js';
 
 /**
  * What the student is told when recognition fails. Every sentence names the thing to do next, and
@@ -123,6 +124,12 @@ export class STTController {
 
     // Timing tracking for auto-punctuation
     this.lastResultTimestamp = 0;
+
+    // Dictation sends the voice to Google (Chrome's speech recognition), so nothing starts without
+    // the student's yes (ADR 0006). A caller that has already asked may pass its own check.
+    this.confirmStart = options.confirmStart || allowDictation;
+    this.startAttempt = 0;
+    this.releaseWithdrawal = () => {};
 
     // Callbacks
     this.onStart = options.onStart || (() => {});
@@ -235,8 +242,37 @@ export class STTController {
     this.interimTranscript = '';
     this.finalTranscript = '';
 
+    // Starting is pending from here, question included, so Stop works while the student decides.
+    this.isStarting = true;
+    const attempt = ++this.startAttempt;
+    const verdict = this.confirmStart({ returnFocus: targetElement });
+    if (verdict === true) {
+      return this.beginRecognition();
+    }
+    Promise.resolve(verdict)
+      .catch(() => false)
+      .then(allowed => {
+        if (attempt !== this.startAttempt || !this.isStarting) {
+          // Stopped, or started again, while the question was open.
+          return;
+        }
+        if (!allowed) {
+          // Nothing was started and nothing was sent; the button goes back to rest.
+          this.isStarting = false;
+          this.onEnd();
+          return;
+        }
+        this.beginRecognition();
+      });
+    return true;
+  }
+
+  /**
+   * Start the browser's recognition, once the student has said yes.
+   * @returns {boolean} whether the start was requested
+   */
+  beginRecognition() {
     try {
-      this.isStarting = true;
       this.recognition.start();
       console.log('[STT] Start requested, waiting for onstart');
       return true;
@@ -267,6 +303,8 @@ export class STTController {
     // started is a no-op, which is how Stop came to do nothing and the next press hit
     // "recognition has already started".
     const pendingStart = !this.isRecording && this.isStarting;
+    this.releaseWithdrawal();
+    this.releaseWithdrawal = () => {};
 
     // CRITICAL: Set isRecording to false BEFORE calling stop()
     // This prevents handleEnd() from restarting recognition
@@ -324,6 +362,9 @@ export class STTController {
     this.isRecording = true;
     this.isStarting = false;
     this.isPaused = false;
+    // A yes withdrawn in the popup stops dictation now, not at the next start.
+    this.releaseWithdrawal();
+    this.releaseWithdrawal = onDictationWithdrawn(() => this.stopListening());
     console.log('[STT] Recognition started');
     this.onStart();
   }
@@ -354,6 +395,8 @@ export class STTController {
     } else {
       // User stopped recording (not just paused)
       console.log('[STT] Recording fully stopped');
+      this.releaseWithdrawal();
+      this.releaseWithdrawal = () => {};
       this.isRecording = false;
       this.isStarting = false;
       this.isPaused = false;

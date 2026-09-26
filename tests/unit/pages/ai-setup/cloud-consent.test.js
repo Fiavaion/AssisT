@@ -85,7 +85,9 @@ beforeAll(async () => {
 
 beforeEach(() => {
   installChromeStubs();
-  delete stored.assist_consent;
+  Object.keys(stored)
+    .filter(key => key.startsWith('assist_consent_'))
+    .forEach(key => delete stored[key]);
 });
 
 function useProvider(provider) {

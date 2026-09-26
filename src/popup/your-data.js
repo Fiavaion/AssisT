@@ -9,8 +9,13 @@
  *     will stop working. Until this existed a key could not be removed at all: saving an empty key
  *     is refused and there was no remove control, which on a shared computer is a real risk.
  *
- * Where an answer needs an optional host permission (Semantic Scholar), allowing it asks Chrome in
- * the same tick as the change, and withdrawing it gives the permission back.
+ * Where an answer needs an optional host permission (Semantic Scholar), allowing it records the
+ * yes first and then asks Chrome, in the same tick as the change: Chrome's prompt can close the
+ * popup, and the answer must already be written when it does. A refusal while the popup is still
+ * open records a no. Withdrawing gives the permission back, and turns "Verify citations online"
+ * off, so the switch never says on for a check that cannot run.
+ *
+ * Removing an AI key is also a no to that provider: it is recorded, and shown straight away.
  *
  * Why here: Advanced Options is reached by the gear on both the classic and the Flat layout, and it
  * already holds the Preferences and AI tabs this sits beside. The Flat view's registry describes
@@ -22,7 +27,8 @@
  * @module popup/your-data
  */
 
-import { DESTINATIONS, listConsents, recordConsent } from '../utils/consent.js';
+import { DESTINATIONS, listConsents, recordConsent, withdrawConsent } from '../utils/consent.js';
+import { applySettingWrites } from '../utils/setting-writes.js';
 import {
   originsFor,
   requestHostPermissions,
@@ -122,12 +128,25 @@ function radio(destination, value, labelText, checked) {
 }
 
 /**
+ * Turn "Verify citations online" off where the popup and the citation analyser read it.
+ * @returns {Promise<void>}
+ */
+async function switchVerifyOnlineOff() {
+  const stored = await chrome.storage.local.get('citationAnalyzerSettings');
+  await applySettingWrites([{ path: 'citation.verifyOnline', value: false }], {
+    citationAnalyzerSettings: { ...(stored.citationAnalyzerSettings || {}), verifyOnline: false },
+  });
+}
+
+/**
  * One service: what it is, what is sent, the current answer, and Allow / Don't allow.
  * @param {Object} entry - from listConsents
  * @param {HTMLElement} status - the live region
- * @returns {HTMLFieldSetElement}
+ * @param {Object} options - see renderYourData
+ * @returns {{fieldset: HTMLFieldSetElement, show: (state: string) => void}} the group, and a way
+ *   to show an answer changed elsewhere in the tab
  */
-function createService(entry, status) {
+function createService(entry, status, options) {
   const { destination } = entry;
   const fieldset = element('fieldset', 'your-data__service');
   fieldset.dataset.destination = destination;
@@ -145,11 +164,11 @@ function createService(entry, status) {
   state.id = `your-data-${destination}-state`;
   fieldset.append(what, state);
 
-  const options = element('div', 'your-data__options');
+  const choices = element('div', 'your-data__options');
   const allow = radio(destination, 'allow', 'Allow', entry.state === 'granted');
   const decline = radio(destination, 'decline', 'Don’t allow', entry.state === 'declined');
-  options.append(allow.wrapper, decline.wrapper);
-  fieldset.appendChild(options);
+  choices.append(allow.wrapper, decline.wrapper);
+  fieldset.appendChild(choices);
 
   const show = answer => {
     state.textContent = `Now: ${STATE_WORDS[answer]}`;
@@ -164,40 +183,51 @@ function createService(entry, status) {
       return;
     }
     const wantsYes = input.value === 'allow';
-    // Before anything is awaited: Chrome prompts only inside the gesture that made this change.
+    // The answer is written first and Chrome asked second, both before anything is awaited:
+    // Chrome prompts only inside the gesture that made this change, and its prompt can close the
+    // popup, by which time the answer has been sent.
+    const recorded = recordConsent(destination, wantsYes);
     const permission = wantsYes
       ? requestHostPermissions(originsFor([destination]))
-      : Promise.resolve(true);
+      : Promise.resolve(false);
 
-    permission.then(async granted => {
-      const yes = wantsYes && granted;
-      try {
-        await recordConsent(destination, yes);
-      } catch (error) {
-        console.error('[AssisT] Could not record the answer:', error);
-        announce(status, `Your answer for ${entry.service} could not be saved. Try again.`);
-        return;
-      }
-      if (!wantsYes) {
-        await releaseHostPermissions([destination]);
-      }
-      show(yes ? 'granted' : 'declined');
-      if (yes) {
-        announce(status, `${entry.service}: allowed.`);
-      } else if (wantsYes) {
+    recorded
+      .then(() => permission)
+      .then(async granted => {
+        if (wantsYes && !granted) {
+          // Chrome was refused while the popup is still open: that is a no.
+          await recordConsent(destination, false);
+          show('declined');
+          announce(
+            status,
+            `Chrome did not give AssisT access to ${entry.service}, so it is not allowed.`
+          );
+          return;
+        }
+        if (!wantsYes) {
+          await releaseHostPermissions([destination]);
+          if (destination === 'citationVerification') {
+            await switchVerifyOnlineOff();
+            options.onVerifyOnlineOff?.();
+          }
+        }
+        show(wantsYes ? 'granted' : 'declined');
         announce(
           status,
-          `Chrome did not give AssisT access to ${entry.service}, so it is not allowed.`
+          wantsYes
+            ? `${entry.service}: allowed.`
+            : `${entry.service}: not allowed. Nothing more is sent to it.`
         );
-      } else {
-        announce(status, `${entry.service}: not allowed. Nothing more is sent to it.`);
-      }
-    });
+      })
+      .catch(error => {
+        console.error('[AssisT] Could not record the answer:', error);
+        announce(status, `Your answer for ${entry.service} could not be saved. Try again.`);
+      });
   };
   allow.input.addEventListener('change', onChange);
   decline.input.addEventListener('change', onChange);
 
-  return fieldset;
+  return { fieldset, show };
 }
 
 // ---------------------------------------------------------------------------
@@ -336,6 +366,11 @@ async function renderKeys(section, status, options) {
         async () => {
           await deleteSecureAPIKey(entry.provider);
           const gone = !(await hasSecureAPIKey(entry.provider));
+          if (gone && Object.hasOwn(DESTINATIONS, entry.provider)) {
+            // Removing the key is a no to the provider, recorded like any other, and shown at once.
+            await withdrawConsent(entry.provider);
+            options.onConsentChanged?.(entry.provider, 'declined');
+          }
           await renderKeys(section, status, options);
           section.querySelector('#your-data-keys-heading')?.focus();
           if (gone) {
@@ -362,7 +397,10 @@ async function renderKeys(section, status, options) {
  * Draw the whole tab into `container`, replacing what was there.
  *
  * @param {HTMLElement} container
- * @param {{onKeyRemoved?: (provider: string) => void}} [options]
+ * @param {Object} [options]
+ * @param {(provider: string) => void} [options.onKeyRemoved] - a key was removed
+ * @param {() => void} [options.onVerifyOnlineOff] - "Verify citations online" was turned off
+ *   because Semantic Scholar was not allowed
  * @returns {Promise<void>}
  */
 export async function renderYourData(container, options = {}) {
@@ -393,11 +431,19 @@ export async function renderYourData(container, options = {}) {
       'Nothing is sent to a service until you allow it, and nothing about you is sent: not your name, not your account.'
     )
   );
-  (await listConsents()).forEach(entry => services.appendChild(createService(entry, status)));
+  const shown = new Map();
+  (await listConsents()).forEach(entry => {
+    const { fieldset, show } = createService(entry, status, options);
+    shown.set(entry.destination, show);
+    services.appendChild(fieldset);
+  });
   container.appendChild(services);
 
   const keys = element('section', 'your-data__section');
   keys.dataset.yourData = 'keys';
   container.appendChild(keys);
-  await renderKeys(keys, status, options);
+  await renderKeys(keys, status, {
+    ...options,
+    onConsentChanged: (destination, state) => shown.get(destination)?.(state),
+  });
 }

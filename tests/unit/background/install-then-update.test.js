@@ -133,7 +133,42 @@ describe('a fresh install followed by an update', () => {
       migration_ocrAutoPlayDefaultOff: true,
       migration_textCustomizationSyncWithdrawn: true,
       migration_azureSpeechWithdrawn: true,
+      migration_translationKeyFieldWithdrawn: true,
+      migration_unchosenOnlineVoiceReset: true,
     });
+  });
+
+  it('keeps the online voice a student chose after installing', async () => {
+    await install();
+    disk.assist_settings = {
+      ...(disk.assist_settings || {}),
+      tts: { voice: 'Google UK English Female' },
+    };
+
+    await update();
+
+    expect(disk.assist_settings.tts.voice).toBe('Google UK English Female');
+  });
+
+  it('resets the voice an earlier popup saved, once, across two updates', async () => {
+    disk.assist_settings = { tts: { voice: 'Google UK English Female', rate: 1.1 } };
+
+    await update();
+    expect(disk.assist_settings.tts).toEqual({ voice: 'default', rate: 1.1 });
+
+    disk.assist_settings.tts.voice = 'Google UK English Female';
+    await update();
+    expect(disk.assist_settings.tts.voice).toBe('Google UK English Female');
+  });
+
+  it('deletes a Google Translate key an earlier popup stored in the settings', async () => {
+    disk.assist_settings = {
+      translationSettings: { googleApiKey: 'AIza-stored-in-plain-text', defaultTargetLanguage: 'es' },
+    };
+
+    await update();
+
+    expect(disk.assist_settings.translationSettings).toEqual({ defaultTargetLanguage: 'es' });
   });
 
   it('still migrates an install that came from an earlier version', async () => {

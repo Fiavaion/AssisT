@@ -39,6 +39,7 @@ import { debugLog } from '../../utils/debug-log.js';
 import { trapFocus } from '../../utils/focus-trap.js';
 import { returnFocusAfterDialog, selectionContainer } from '../../utils/dialog-return-focus.js';
 import { Z } from '../../utils/z-index.js';
+import { createSavedUtterance } from '../../utils/speech-voice.js';
 
 let simplification_panel = null;
 let simplification_releaseFocus = null;
@@ -1206,8 +1207,9 @@ function simplification_speak() {
     const contentArea = simplification_panel?.querySelector('.assist-simplify-content');
     window.readText(simplification_currentResult, contentArea || document.body);
   } else {
-    const utterance = new SpeechSynthesisUtterance(simplification_currentResult);
-    window.speechSynthesis.speak(utterance);
+    createSavedUtterance(simplification_currentResult).then(utterance =>
+      window.speechSynthesis.speak(utterance)
+    );
   }
 }
 

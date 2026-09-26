@@ -7,15 +7,17 @@
  * record it, the popup when a student withdraws it — so there is one storage shape and one reading
  * of it.
  *
- * Storage: `chrome.storage.local[CONSENT_STORAGE_KEY]` is
- *   { [destination]: { granted: boolean, at: ISO-8601 string } }
+ * Storage: each destination under its own `chrome.storage.local` key, `assist_consent_<destination>`,
+ * holding { granted: boolean, at: ISO-8601 string }. One key per answer, so an answer is written in
+ * a single `set` made in the same tick it is recorded: two realms recording at once cannot overwrite
+ * each other, and a popup that closes straight after a press has already sent the write.
  *
  * Three rules, each with a test:
  *   - An answer that is missing, malformed or unreadable is NOT consent. It means "ask".
  *   - Nothing is cached. Every read goes to storage, so a withdrawal in the popup refuses the very
  *     next request everywhere.
- *   - The key is local to the device. It is absent from the settings-export allowlist
- *     (`settings-portability.js`), and `consent-does-not-travel.test.js` keeps it absent.
+ *   - The keys are local to the device. They are absent from the settings-export allowlist
+ *     (`settings-portability.js`), and `consent-does-not-travel.test.js` keeps them absent.
  *
  * A new third-party service is one entry in DESTINATIONS, plus its request builder in the worker.
  * The cloud AI providers are destinations too, but their prompts are arbitrary text, so they have
@@ -28,13 +30,12 @@
  * @module utils/consent
  */
 
-export const CONSENT_STORAGE_KEY = 'assist_consent';
+const CONSENT_KEY_PREFIX = 'assist_consent_';
 
 /** A cloud AI provider, described the same way for each. */
 function cloudAI(service) {
   return Object.freeze({
     service,
-    feature: 'Cloud AI',
     sends: 'the text you ask about and your question',
     action: 'answer with cloud AI',
   });
@@ -48,27 +49,39 @@ function cloudAI(service) {
 export const DESTINATIONS = Object.freeze({
   dictionary: Object.freeze({
     service: 'Free Dictionary',
-    feature: 'Dictionary',
     sends: 'the word you selected',
     action: 'look up words',
   }),
   translation: Object.freeze({
     service: 'MyMemory',
-    feature: 'Translation',
     sends: 'the text you selected and the two languages',
     action: 'translate text',
   }),
+  // Translate Page is its own question: it sends far more than a selection, and on a course page
+  // that can include other people's names (a discussion, a grades list).
+  pageTranslation: Object.freeze({
+    service: 'MyMemory',
+    sends:
+      'all the visible text of the whole page, which can include names shown on it (for example classmates on a discussion or grades page), and the two languages',
+    action: 'translate the whole page',
+  }),
   citations: Object.freeze({
     service: 'Crossref',
-    feature: 'Citations',
     sends: 'the DOI of the source (a code like 10.1000/xyz123)',
     action: 'fill in source details from a DOI',
   }),
   citationVerification: Object.freeze({
     service: 'Semantic Scholar',
-    feature: 'Citation checking',
     sends: 'the first few words of the title of the source',
     action: 'check a reference by its title',
+  }),
+  // Dictation uses Chrome's own speech recognition, which is a Google service: the recording is
+  // sent there to be turned into text. AssisT makes no request itself, so nothing here goes
+  // through the worker; the dictation entry points check this answer before they start.
+  dictation: Object.freeze({
+    service: 'Google speech recognition (in Chrome)',
+    sends: 'the sound of your voice while dictation is on, so that it can be turned into text',
+    action: 'type with your voice',
   }),
   anthropic: cloudAI('Anthropic (Claude)'),
   openai: cloudAI('OpenAI (ChatGPT)'),
@@ -93,8 +106,9 @@ export function describeCloudConsent(provider) {
   }
   return (
     `When you use AI, AssisT sends ${description.sends} to ${description.service}. ` +
-    'Saving your key allows this. You can stop it at any time in the AssisT popup: ' +
-    'Settings, then Your data.'
+    `Saving your key, or pressing "Allow access to ${description.service}", allows this. ` +
+    'You can stop it at any time in the AssisT popup: Advanced options (the gear button), ' +
+    'then Your data.'
   );
 }
 
@@ -109,14 +123,26 @@ function isPlainObject(value) {
 }
 
 /**
- * The whole stored map, or an empty one when it is missing, malformed or unreadable.
- * @returns {Promise<Object>}
+ * The storage key that holds one destination's answer.
+ * @param {string} destination - a key of DESTINATIONS
+ * @returns {string}
  */
-async function readAll() {
+export function consentStorageKey(destination) {
+  return `${CONSENT_KEY_PREFIX}${destination}`;
+}
+
+/** Every key an answer can be stored under, for the settings export to leave out. */
+export const CONSENT_STORAGE_KEYS = Object.freeze(Object.keys(DESTINATIONS).map(consentStorageKey));
+
+/**
+ * The stored entries for these destinations, or none when storage cannot be read.
+ * @param {string[]} destinations
+ * @returns {Promise<Object>} keyed by storage key
+ */
+async function readEntries(destinations) {
   try {
-    const result = await chrome.storage.local.get(CONSENT_STORAGE_KEY);
-    const all = result && result[CONSENT_STORAGE_KEY];
-    return isPlainObject(all) ? all : {};
+    const result = await chrome.storage.local.get(destinations.map(consentStorageKey));
+    return isPlainObject(result) ? result : {};
   } catch {
     return {};
   }
@@ -149,8 +175,8 @@ export async function getConsent(destination) {
   if (!isKnownDestination(destination)) {
     return 'unasked';
   }
-  const all = await readAll();
-  return stateOf(all[destination]);
+  const entries = await readEntries([destination]);
+  return stateOf(entries[consentStorageKey(destination)]);
 }
 
 /**
@@ -163,13 +189,8 @@ export async function hasConsent(destination) {
 }
 
 /**
- * Writes queue behind each other so two answers recorded at once cannot overwrite each other.
- * @type {Promise<void>}
- */
-let writeQueue = Promise.resolve();
-
-/**
- * Record a yes or a no, with the time it was given.
+ * Record a yes or a no, with the time it was given. The write is one `set` of this destination's
+ * own key, made before this function returns.
  * @param {string} destination
  * @param {boolean} granted - only `true` is a yes
  * @param {Date} [now]
@@ -179,17 +200,15 @@ export function recordConsent(destination, granted, now = new Date()) {
   if (!isKnownDestination(destination)) {
     return Promise.reject(new Error(`Unknown destination: ${String(destination)}`));
   }
-  const write = writeQueue.then(async () => {
-    const all = await readAll();
-    await chrome.storage.local.set({
-      [CONSENT_STORAGE_KEY]: {
-        ...all,
-        [destination]: { granted: granted === true, at: now.toISOString() },
-      },
-    });
-  });
-  writeQueue = write.catch(() => {});
-  return write;
+  try {
+    return Promise.resolve(
+      chrome.storage.local.set({
+        [consentStorageKey(destination)]: { granted: granted === true, at: now.toISOString() },
+      })
+    );
+  } catch (error) {
+    return Promise.reject(error);
+  }
 }
 
 /**
@@ -204,12 +223,12 @@ export function withdrawConsent(destination, now = new Date()) {
 
 /**
  * Every destination this build knows, with its state and when it was answered.
- * @returns {Promise<Array<{destination: string, state: ConsentState, at: string|null, service: string, feature: string, sends: string, action: string}>>}
+ * @returns {Promise<Array<{destination: string, state: ConsentState, at: string|null, service: string, sends: string, action: string}>>}
  */
 export async function listConsents() {
-  const all = await readAll();
+  const entries = await readEntries(Object.keys(DESTINATIONS));
   return Object.entries(DESTINATIONS).map(([destination, description]) => {
-    const entry = all[destination];
+    const entry = entries[consentStorageKey(destination)];
     const state = stateOf(entry);
     return {
       destination,

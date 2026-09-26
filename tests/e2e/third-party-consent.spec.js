@@ -3,7 +3,9 @@
  *
  * The first time a student uses the dictionary or translation, a panel names the service and says
  * what would be sent. Allow completes the lookup; Not now (or Escape) sends nothing and the feature
- * says so, with Allow in place. jsdom cannot show any of this honestly: which element really has
+ * says so, with Allow in place. The panel is in a closed shadow root, which Playwright locators do
+ * not pierce, so it is read and pressed through fixtures/consent-panel.js (Chrome DevTools protocol,
+ * real mouse and keyboard input). jsdom cannot show any of this honestly: which element really has
  * focus, what paints, and above all that a click the PAGE manufactures cannot say yes, because
  * only real input is trusted by the browser.
  *
@@ -14,6 +16,14 @@
  */
 
 import { test, expect } from './extension-fixture.js';
+import {
+  inConsentPanel,
+  consentPanelTitle,
+  consentPanelText,
+  focusedConsentButton,
+  clickConsentButton,
+  clippedInConsentPanel,
+} from './fixtures/consent-panel.js';
 
 process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS = '1';
 
@@ -62,14 +72,19 @@ async function thirdPartyCalls(context) {
   return callsByContext.get(context) || [];
 }
 
+/** The student's recorded answers, one storage key per service (utils/consent.js). */
 async function storedConsent(context, extensionId) {
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
-  const value = await page.evaluate(
-    () => new Promise(resolve => chrome.storage.local.get('assist_consent', r => resolve(r.assist_consent)))
-  );
+  const all = await page.evaluate(() => chrome.storage.local.get(null));
   await page.close();
-  return value;
+  const answers = {};
+  Object.entries(all).forEach(([key, value]) => {
+    if (key.startsWith('assist_consent_')) {
+      answers[key.slice('assist_consent_'.length)] = value;
+    }
+  });
+  return answers;
 }
 
 async function openPage(context) {
@@ -89,7 +104,10 @@ async function define(page) {
   await page.locator('#assist-highlight-menu button[aria-label="Dictionary Lookup"]').click();
 }
 
-const panel = page => page.getByRole('dialog', { name: 'Use Free Dictionary?' });
+/** Wait until the consent panel with this title is open (or, with null, until none is). */
+async function panelTitled(page, title) {
+  await expect.poll(() => consentPanelTitle(page)).toBe(title);
+}
 
 test.describe('Consent before a lookup leaves the device', () => {
   test('first use shows the panel, names the service and the word, and sends nothing yet', async ({
@@ -98,20 +116,22 @@ test.describe('Consent before a lookup leaves the device', () => {
     const page = await openPage(context);
     await define(page);
 
-    await expect(panel(page)).toBeVisible();
-    await expect(panel(page)).toContainText('Free Dictionary');
-    await expect(panel(page)).toContainText('dyslexia');
+    await panelTitled(page, 'Use Free Dictionary?');
+    const text = await consentPanelText(page);
+    expect(text).toContain('Free Dictionary');
+    expect(text).toContain('dyslexia');
     // Focus is in the panel, on the choice that sends nothing.
-    await expect(panel(page).getByRole('button', { name: 'Not now' })).toBeFocused();
+    expect(await focusedConsentButton(page)).toBe('Not now');
     expect(await thirdPartyCalls(context)).toEqual([]);
   });
 
   test('Allow completes the lookup the student asked for', async ({ context, extensionId }) => {
     const page = await openPage(context);
     await define(page);
-    await panel(page).getByRole('button', { name: 'Allow' }).click();
+    await panelTitled(page, 'Use Free Dictionary?');
+    await clickConsentButton(page, 'Allow');
 
-    await expect(panel(page)).toHaveCount(0);
+    await panelTitled(page, null);
     await expect(page.locator('#assist-dictionary-modal')).toContainText(
       'A test definition of dyslexia'
     );
@@ -133,7 +153,8 @@ test.describe('Consent before a lookup leaves the device', () => {
   }) => {
     const page = await openPage(context);
     await define(page);
-    await panel(page).getByRole('button', { name: 'Not now' }).click();
+    await panelTitled(page, 'Use Free Dictionary?');
+    await clickConsentButton(page, 'Not now');
 
     const modal = page.locator('#assist-dictionary-modal');
     await expect(modal).toContainText('Nothing was sent');
@@ -146,11 +167,14 @@ test.describe('Consent before a lookup leaves the device', () => {
     await page.keyboard.press('Escape');
     await define(page);
     await expect(modal).toContainText('Nothing was sent');
-    await expect(panel(page)).toHaveCount(0);
+    await panelTitled(page, null);
     expect(await thirdPartyCalls(context)).toEqual([]);
 
-    // Allow in the message completes the lookup.
+    // Allow in the message opens the panel, where the yes is given; that completes the lookup.
     await modal.getByRole('button', { name: 'Allow Free Dictionary' }).click();
+    await panelTitled(page, 'Use Free Dictionary?');
+    expect(await thirdPartyCalls(context)).toEqual([]);
+    await clickConsentButton(page, 'Allow');
     await expect(modal).toContainText('A test definition of dyslexia');
     expect(await thirdPartyCalls(context)).toHaveLength(1);
   });
@@ -161,11 +185,11 @@ test.describe('Consent before a lookup leaves the device', () => {
   }) => {
     const page = await openPage(context);
     await define(page);
-    await expect(panel(page)).toBeVisible();
+    await panelTitled(page, 'Use Free Dictionary?');
 
     await page.keyboard.press('Escape');
 
-    await expect(panel(page)).toHaveCount(0);
+    await panelTitled(page, null);
     await expect(
       page.locator('#assist-dictionary-modal').getByRole('button', { name: 'Allow Free Dictionary' })
     ).toBeFocused();
@@ -183,10 +207,12 @@ test.describe('Consent before a lookup leaves the device', () => {
   test('Allow works from the keyboard', async ({ context }) => {
     const page = await openPage(context);
     await define(page);
-    await expect(panel(page).getByRole('button', { name: 'Not now' })).toBeFocused();
+    await panelTitled(page, 'Use Free Dictionary?');
+    expect(await focusedConsentButton(page)).toBe('Not now');
 
     await page.keyboard.press('Shift+Tab');
-    await expect(panel(page).getByRole('button', { name: 'Allow' })).toBeFocused();
+    expect(await focusedConsentButton(page)).toBe('Allow');
+    await page.waitForTimeout(300);
     await page.keyboard.press('Enter');
 
     await expect(page.locator('#assist-dictionary-modal')).toContainText(
@@ -194,25 +220,63 @@ test.describe('Consent before a lookup leaves the device', () => {
     );
   });
 
-  test('the page cannot say yes for the student', async ({ context, extensionId }) => {
+  test('the page cannot reach the panel, and cannot say yes for the student', async ({
+    context,
+    extensionId,
+  }) => {
     const page = await openPage(context);
     await define(page);
-    await expect(panel(page)).toBeVisible();
+    await panelTitled(page, 'Use Free Dictionary?');
 
-    // The host page's own script, in the main world, "clicks" Allow.
-    await page.evaluate(() => {
-      const allow = [...document.querySelectorAll('[data-assist-consent-panel] button')].find(
-        b => b.textContent.trim() === 'Allow'
-      );
-      allow.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-      allow.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-      allow.click();
+    // The host page's own script, in the main world, tries every route it has.
+    const reached = await page.evaluate(() => {
+      const host = document.querySelector('[data-assist-consent-panel]');
+      const found = {
+        shadowRoot: host.shadowRoot !== null,
+        buttons: document.querySelectorAll('[data-assist-consent-panel] button').length,
+      };
+      // Pre-empting the panel's styles, restyling its host, and pressing on the host itself.
+      const style = document.createElement('style');
+      style.id = 'assist-consent-styles';
+      style.textContent = '[data-assist-consent-panel] { opacity: 0 !important; }';
+      document.head.appendChild(style);
+      host.style.opacity = '0';
+      host.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      host.click();
+      return found;
     });
     await page.waitForTimeout(500);
 
-    await expect(panel(page)).toBeVisible();
+    expect(reached).toEqual({ shadowRoot: false, buttons: 0 });
+    // Still open, still visible, still unanswered.
+    await panelTitled(page, 'Use Free Dictionary?');
+    expect(
+      await page.evaluate(
+        () => getComputedStyle(document.querySelector('[data-assist-consent-panel]')).opacity
+      )
+    ).toBe('1');
     expect(await thirdPartyCalls(context)).toEqual([]);
-    expect(await storedConsent(context, extensionId)).toBeUndefined();
+    expect(await storedConsent(context, extensionId)).toEqual({});
+  });
+
+  test('a right-click on Allow is not a yes', async ({ context, extensionId }) => {
+    const page = await openPage(context);
+    await define(page);
+    await panelTitled(page, 'Use Free Dictionary?');
+    await page.waitForTimeout(300);
+
+    const centre = await inConsentPanel(page, root => {
+      const allow = [...root.querySelectorAll('button')].find(b => b.textContent.trim() === 'Allow');
+      const box = allow.getBoundingClientRect();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    });
+    await page.mouse.click(centre.x, centre.y, { button: 'right' });
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+
+    expect(await thirdPartyCalls(context)).toEqual([]);
+    expect((await storedConsent(context, extensionId)).dictionary?.granted).not.toBe(true);
   });
 
   test('the panel keeps its words readable with text spacing overridden (SC 1.4.12)', async ({
@@ -220,7 +284,7 @@ test.describe('Consent before a lookup leaves the device', () => {
   }) => {
     const page = await openPage(context);
     await define(page);
-    await expect(panel(page)).toBeVisible();
+    await panelTitled(page, 'Use Free Dictionary?');
 
     await page.addStyleTag({
       content:
@@ -228,14 +292,14 @@ test.describe('Consent before a lookup leaves the device', () => {
         'word-spacing: 0.16em !important; } p { margin-bottom: 2em !important; }',
     });
 
-    const clipped = await page.evaluate(() => {
-      const dialog = document.querySelector('[data-assist-consent-panel] [role="dialog"]');
-      return [...dialog.querySelectorAll('h2, p, button')].filter(
-        el => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1
-      ).length;
-    });
-    expect(clipped).toBe(0);
-    await expect(panel(page).getByRole('button', { name: 'Allow' })).toBeVisible();
+    expect(await clippedInConsentPanel(page)).toBe(0);
+    expect(
+      await inConsentPanel(page, root => {
+        const allow = [...root.querySelectorAll('button')].find(b => b.textContent.trim() === 'Allow');
+        const box = allow.getBoundingClientRect();
+        return box.width > 0 && box.height >= 44;
+      })
+    ).toBe(true);
   });
 
   test('translation asks about MyMemory, and Not now says nothing was sent', async ({ context }) => {
@@ -252,16 +316,18 @@ test.describe('Consent before a lookup leaves the device', () => {
     await modal.locator('#assist-translation-target-lang').selectOption('fr');
     await modal.locator('#assist-translation-translate-btn').click();
 
-    const ask = page.getByRole('dialog', { name: 'Use MyMemory?' });
-    await expect(ask).toBeVisible();
-    await expect(ask).toContainText('Good morning');
-    await ask.getByRole('button', { name: 'Not now' }).click();
+    await panelTitled(page, 'Use MyMemory?');
+    expect(await consentPanelText(page)).toContain('Good morning');
+    expect(await consentPanelText(page)).not.toContain('whole page');
+    await clickConsentButton(page, 'Not now');
 
     await expect(modal.locator('[data-assist-consent-notice]')).toContainText('Nothing was sent');
     await expect(modal.getByRole('button', { name: 'Allow MyMemory' })).toBeVisible();
     expect(await thirdPartyCalls(context)).toEqual([]);
 
     await modal.getByRole('button', { name: 'Allow MyMemory' }).click();
+    await panelTitled(page, 'Use MyMemory?');
+    await clickConsentButton(page, 'Allow');
     await expect(modal.locator('#assist-translation-translated-text')).toHaveText(
       'Bonjour à toute la classe.'
     );

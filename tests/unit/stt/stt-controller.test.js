@@ -12,6 +12,13 @@
  * @file stt-controller.test.js
  */
 
+// This suite is about the controller's own behaviour; the dictation question it asks before
+// starting is covered in dictation-consent.test.js, so here the student has already said yes.
+jest.mock('../../../src/utils/dictation-consent.js', () => ({
+  allowDictation: () => true,
+  onDictationWithdrawn: () => () => {},
+}));
+
 import { STTController } from '../../../src/engines/stt/stt-controller.js';
 
 // Mock webkitSpeechRecognition

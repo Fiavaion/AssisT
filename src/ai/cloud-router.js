@@ -107,8 +107,8 @@ export async function checkCloudAvailability() {
 function notAllowedMessage(provider) {
   const service = DESTINATIONS[provider]?.service || provider;
   return (
-    `You have not allowed AssisT to send text to ${service}. ` +
-    'Save your key again, or allow it in the AssisT popup: Settings, then Your data.'
+    `You have not allowed AssisT to send text to ${service}, so nothing was sent. ` +
+    `Open the AssisT popup, go to AI Assist, and press "Allow access to ${service}".`
   );
 }
 

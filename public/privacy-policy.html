@@ -429,8 +429,8 @@
         <div class="service-card">
             <h4>MyMemory</h4>
             <ul>
-                <li><strong>Data sent:</strong> the text you ask to translate, and the two language codes</li>
-                <li><strong>When:</strong> the only translation provider AssisT uses; no API key needed</li>
+                <li><strong>Data sent:</strong> the text you ask to translate, and the two language codes. With Translate Page, all the visible text of the page (never hidden text or AssisT's own controls), which on a course page can include other people's names</li>
+                <li><strong>When:</strong> the only translation provider AssisT uses; no API key needed. Translating a selection and Translate Page are asked about separately</li>
                 <li><strong>Privacy policy:</strong> <a href="https://mymemory.translated.net/doc/usagelimits.php" target="_blank" rel="noopener noreferrer">mymemory.translated.net</a></li>
             </ul>
         </div>
@@ -453,8 +453,16 @@
             </ul>
         </div>
 
+        <div class="service-card">
+            <h4>Google speech recognition (dictation)</h4>
+            <ul>
+                <li><strong>Data sent:</strong> the sound of your voice while dictation, the sticky-note microphone or the lecture companion is listening, so that it can be turned into text</li>
+                <li><strong>When:</strong> these use Chrome's own speech recognition, which is a Google service. AssisT asks before the first time any of them starts, and starts nothing without a yes</li>
+            </ul>
+        </div>
+
         <h3>4.1 Cloud AI providers</h3>
-        <p>If you choose cloud AI and save your own API key for one of these, the text you ask an AI feature about is sent to that provider. Saving the key is how you say yes; removing it under Your data withdraws consent immediately.</p>
+        <p>If you choose cloud AI and save your own API key for one of these, the text you ask an AI feature about is sent to that provider. Saving the key, or pressing <strong>Allow access</strong> for that provider in the popup, is how you say yes; removing the key under Your data withdraws consent immediately.</p>
         <ul>
             <li>Anthropic (Claude)</li>
             <li>OpenAI (ChatGPT)</li>

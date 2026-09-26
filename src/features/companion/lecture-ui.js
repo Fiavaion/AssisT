@@ -1,8 +1,10 @@
 /**
  * Lecture companion UI — mic-based live captions + notes for in-person lectures.
  *
- * Fully on-device capture via the Web Speech API (SpeechRecognition). This requests NO new
- * manifest permission — the microphone prompt is the browser's native getUserMedia dialog,
+ * Capture via the Web Speech API (SpeechRecognition). In Chrome that is Google's speech
+ * recognition: the sound of the lecture is sent to Google to be turned into text, so Start asks
+ * the student first (ADR 0006, the dictation question) and starts nothing without a yes. This
+ * requests NO new manifest permission — the microphone prompt is the browser's native dialog,
  * triggered only when the student presses Start. Tab-audio capture is deliberately out of
  * scope here (it would need a manifest permission change).
  *
@@ -20,6 +22,7 @@ import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { Z } from '../../utils/z-index.js';
 import { dockChip, undockChip } from './chip-dock.js';
 import { getAIMode, generateWithAI } from '../shared/ai-feature-client.js';
+import { allowDictation, onDictationWithdrawn } from '../../utils/dictation-consent.js';
 
 const TOGGLE_ID = 'assist-companion-lecture-toggle';
 const CARD_ID = 'assist-companion-lecture';
@@ -35,6 +38,7 @@ let transcriptLines = [];
 let statusRegion = null;
 let transcriptEl = null;
 let closeCardFn = null;
+let releaseWithdrawal = () => {};
 
 function getSpeechRecognitionCtor() {
   return window.SpeechRecognition || window.webkitSpeechRecognition || null;
@@ -70,6 +74,8 @@ function appendTranscriptLine(text) {
 
 function stopRecognition(statusMessage) {
   recording = false;
+  releaseWithdrawal();
+  releaseWithdrawal = () => {};
   if (recognition) {
     // Detach onend first so an intentional stop never triggers the auto-restart branch.
     recognition.onend = null;
@@ -84,12 +90,21 @@ function stopRecognition(statusMessage) {
   }
 }
 
-function startRecognition() {
+async function startRecognition() {
   if (recording) {
     return;
   }
   const Ctor = getSpeechRecognitionCtor();
   if (!Ctor) {
+    return;
+  }
+  if (!(await allowDictation())) {
+    if (statusRegion) {
+      statusRegion.textContent = 'Nothing was recorded or sent. Press Start to be asked again.';
+    }
+    return;
+  }
+  if (recording) {
     return;
   }
 
@@ -126,6 +141,9 @@ function startRecognition() {
   try {
     recognition.start();
     recording = true;
+    // A yes withdrawn in the popup stops listening now.
+    releaseWithdrawal();
+    releaseWithdrawal = onDictationWithdrawn(() => stopRecognition('Stopped'));
     sessionStartedAt = sessionStartedAt || Date.now();
     if (statusRegion) {
       statusRegion.textContent = 'Listening';

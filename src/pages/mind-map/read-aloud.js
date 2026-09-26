@@ -22,6 +22,7 @@
 
 import { hasNode, nodeAt } from '../../features/mindMap/core/map-model.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { resolveSpeech, waitForVoices } from '../../utils/speech-voice.js';
 
 import { inThisBranchSuffix } from './focus-sentences.js';
 import { nameOf } from './node-edits.js';
@@ -39,49 +40,6 @@ import { isTextField } from './text-fields.js';
 const SOURCE = 'read';
 
 import './read-aloud.css';
-
-/** How long to wait for an engine that has not published its voices yet. */
-const VOICES_TIMEOUT_MS = 2000;
-
-/** What the TTS settings fall back to, matching the rest of the extension's defaults. */
-const DEFAULTS = { rate: 1, pitch: 1, volume: 1 };
-
-/** A number the speech API will accept, or the default when the stored value is nonsense. */
-const numberOr = (value, fallback) =>
-  typeof value === 'number' && Number.isFinite(value) ? value : fallback;
-
-/**
- * Resolve the voice list, waiting for the engine to publish it.
- *
- * Chrome returns an empty list on the first call and fires `voiceschanged` once the platform
- * voices are in. The timeout is the fallback for an engine that never fires it at all, which would
- * otherwise leave the button silently doing nothing.
- *
- * @param {SpeechSynthesis} synth
- * @returns {Promise<SpeechSynthesisVoice[]>}
- */
-function loadVoices(synth) {
-  return new Promise(resolve => {
-    const ready = synth.getVoices();
-    if (ready && ready.length > 0) {
-      resolve(ready);
-      return;
-    }
-    let timer = 0;
-    const done = () => {
-      synth.removeEventListener('voiceschanged', onChanged);
-      clearTimeout(timer);
-      resolve(synth.getVoices() || []);
-    };
-    const onChanged = () => {
-      if ((synth.getVoices() || []).length > 0) {
-        done();
-      }
-    };
-    synth.addEventListener('voiceschanged', onChanged);
-    timer = setTimeout(done, VOICES_TIMEOUT_MS);
-  });
-}
 
 /**
  * What a node with no name is called in speech.
@@ -194,7 +152,7 @@ export function mountReadAloud(host, options = {}) {
    */
   let borrowed = null;
   let voice = null;
-  let speech = { ...DEFAULTS };
+  let speech = resolveSpeech(undefined, []);
 
   /** Set when the settings said no, or when the pane was destroyed: nothing may speak after this. */
   let removed = false;
@@ -395,17 +353,14 @@ export function mountReadAloud(host, options = {}) {
         return;
       }
       const tts = (settings && settings.tts) || {};
-      speech = {
-        rate: numberOr(tts.rate, DEFAULTS.rate),
-        pitch: numberOr(tts.pitch, DEFAULTS.pitch),
-        volume: numberOr(tts.volume, DEFAULTS.volume),
-      };
-      const voices = await loadVoices(synth);
+      speech = resolveSpeech(tts, []);
+      const voices = await waitForVoices(synth);
       if (removed) {
         return;
       }
-      // No match means the engine's own default, which still speaks — better than refusing to.
-      voice = voices.find(candidate => candidate.name === tts.voice) || null;
+      // The saved voice, else a voice on this device; null only when the device has none, and
+      // then the engine's own default still speaks, which is better than refusing to.
+      voice = resolveSpeech(tts, voices).voice;
     })
     .catch(() => {
       // Unreadable settings are not a reason to withhold the feature; the defaults still speak.

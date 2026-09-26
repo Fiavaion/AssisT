@@ -9,24 +9,21 @@
  */
 
 import {
-  THIRD_PARTY_REQUEST,
   performThirdPartyRequest,
   handleThirdPartyMessage,
 } from '../../../src/background/third-party-requests.js';
-import { CONSENT_STORAGE_KEY } from '../../../src/utils/consent.js';
+import { consentStorageKey } from '../../../src/utils/consent.js';
 
 let stored;
 
 function grant(...destinations) {
-  stored[CONSENT_STORAGE_KEY] = stored[CONSENT_STORAGE_KEY] || {};
   for (const destination of destinations) {
-    stored[CONSENT_STORAGE_KEY][destination] = { granted: true, at: '2026-09-25T10:00:00.000Z' };
+    stored[consentStorageKey(destination)] = { granted: true, at: '2026-09-25T10:00:00.000Z' };
   }
 }
 
 function decline(destination) {
-  stored[CONSENT_STORAGE_KEY] = stored[CONSENT_STORAGE_KEY] || {};
-  stored[CONSENT_STORAGE_KEY][destination] = { granted: false, at: '2026-09-25T10:00:00.000Z' };
+  stored[consentStorageKey(destination)] = { granted: false, at: '2026-09-25T10:00:00.000Z' };
 }
 
 function respondWith(body, { ok = true, status = 200 } = {}) {
@@ -272,6 +269,20 @@ describe('translation', () => {
     expect(reply).toMatchObject({ success: false, code: 'quota-exceeded' });
   });
 
+  it('a yes to translating a selection is not a yes to translating the whole page', async () => {
+    const reply = await performThirdPartyRequest('pageTranslation', VALID.translation);
+    expect(reply).toMatchObject({ success: false, code: 'consent-unasked' });
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('translates a passage of the page once the whole page is allowed', async () => {
+    grant('pageTranslation');
+    respondWith({ responseStatus: 200, responseData: { translatedText: 'Hola' } });
+    const reply = await performThirdPartyRequest('pageTranslation', VALID.translation);
+    expect(new URL(global.fetch.mock.calls[0][0]).origin).toBe('https://api.mymemory.translated.net');
+    expect(reply).toEqual({ success: true, data: { translatedText: 'Hola' } });
+  });
+
   it("keeps the provider's own wording out of the reply", async () => {
     respondWith({ responseStatus: 403, responseDetails: 'PLEASE SELECT TWO DISTINCT LANGUAGES' });
     const reply = await performThirdPartyRequest('translation', VALID.translation);
@@ -313,6 +324,26 @@ describe('citations (Crossref)', () => {
     expect(reply.data.work.author).toEqual([{ given: 'Ashish', family: 'Vaswani' }]);
     expect(reply.data.work.reference).toBeUndefined();
     expect(reply.data.work.abstract).toBeUndefined();
+    expect(reply.data.work.published).toEqual({ 'date-parts': [[2017, 6, 12]] });
+  });
+
+  it('passes a publication date on as whole numbers only, never as markup', async () => {
+    respondWith({
+      status: 'ok',
+      message: {
+        ...WORK,
+        published: {
+          'date-parts': [['<img src=x onerror=alert(1)>', 6]],
+          'date-time': '<script>',
+          timestamp: 1,
+        },
+        'published-online': { 'date-parts': [[2016, 12, 1, 99]], extra: '<b>' },
+      },
+    });
+    const reply = await performThirdPartyRequest('citations', VALID.citations);
+    expect(reply.data.work.published).toBeUndefined();
+    expect(reply.data.work['published-online']).toEqual({ 'date-parts': [[2016, 12, 1]] });
+    expect(JSON.stringify(reply)).not.toMatch(/<|script|timestamp/);
   });
 
   it('reports an unknown DOI as not found', async () => {
@@ -383,7 +414,7 @@ describe('the message handler', () => {
     expect(sendResponse).not.toHaveBeenCalled();
 
     const handled = handleThirdPartyMessage(
-      { type: THIRD_PARTY_REQUEST, destination: 'dictionary', params: { word: 'x' } },
+      { type: 'THIRD_PARTY_REQUEST', destination: 'dictionary', params: { word: 'x' } },
       sendResponse
     );
     expect(handled).toBe(true);

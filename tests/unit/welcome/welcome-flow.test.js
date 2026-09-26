@@ -80,7 +80,11 @@ beforeEach(() => {
   chrome.storage.local.get.mockResolvedValue({});
   chrome.storage.local.set.mockResolvedValue(undefined);
   chrome.storage.local.remove.mockResolvedValue(undefined);
-  mockImportSettingsFromFile.mockResolvedValue({ ok: false, code: 'no-file', message: 'No file was chosen.' });
+  mockImportSettingsFromFile.mockResolvedValue({
+    ok: false,
+    code: 'no-file',
+    message: 'No file was chosen.',
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -603,7 +607,7 @@ describe('the step that asks about online services', () => {
   it('lists only what a default install would reach', async () => {
     await mountPage();
     await pressContinue();
-    expect(services()).toEqual(['dictionary', 'translation', 'citations']);
+    expect(services()).toEqual(['dictionary', 'translation', 'pageTranslation', 'citations']);
   });
 
   it('works the list out when it is reached, after the steps before it changed things', async () => {
@@ -615,7 +619,7 @@ describe('the step that asks about online services', () => {
     press(row('clean').querySelector('button'));
     await settle();
     // Clean setup switched the dictionary, the menu and citations off; Translate Page stays.
-    expect(services()).toEqual(['translation']);
+    expect(services()).toEqual(['pageTranslation']);
   });
 
   it('adds the cloud AI provider AI setup chose', async () => {
@@ -623,7 +627,13 @@ describe('the step that asks about online services', () => {
     stored.cloudProvider = 'google';
     await mountPage();
     await pressContinue();
-    expect(services()).toEqual(['dictionary', 'translation', 'citations', 'google']);
+    expect(services()).toEqual([
+      'dictionary',
+      'translation',
+      'pageTranslation',
+      'citations',
+      'google',
+    ]);
   });
 
   it('records the ones allowed and the ones declined, and leaves the rest unasked', async () => {
@@ -635,10 +645,9 @@ describe('the step that asks about online services', () => {
     await settle();
     await settle();
 
-    const answers = stored.assist_consent;
-    expect(answers.dictionary.granted).toBe(true);
-    expect(answers.translation.granted).toBe(false);
-    expect(answers.citations).toBeUndefined();
+    expect(stored.assist_consent_dictionary.granted).toBe(true);
+    expect(stored.assist_consent_translation.granted).toBe(false);
+    expect(stored.assist_consent_citations).toBeUndefined();
     expect(row('consent').className).toContain('hub-step--done');
     expect(chrome.permissions.request).not.toHaveBeenCalled();
   });
@@ -657,7 +666,7 @@ describe('the step that asks about online services', () => {
     });
     await settle();
     await settle();
-    expect(stored.assist_consent.citationVerification.granted).toBe(true);
+    expect(stored.assist_consent_citationVerification.granted).toBe(true);
   });
 
   it('records nothing when skipped, so the first-use question takes over', async () => {
@@ -667,7 +676,7 @@ describe('the step that asks about online services', () => {
     press(row('consent').querySelector('.btn-skip-step'));
     await settle();
 
-    expect(stored.assist_consent).toBeUndefined();
+    expect(Object.keys(stored).filter(key => key.startsWith('assist_consent'))).toEqual([]);
     expect(row('consent').className).toContain('hub-step--skipped');
   });
 

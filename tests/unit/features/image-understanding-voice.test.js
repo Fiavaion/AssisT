@@ -5,8 +5,8 @@
  *
  * Every page load logged "[ImageUnderstanding] No suitable voice found in 6 voices" twice, on pages
  * where nobody had touched the feature: the module resolved the speech engine's voice list at init,
- * waiting on `voiceschanged` and warning about the result. The settings are now resolved on the
- * first read-aloud instead, once, and kept.
+ * waiting on `voiceschanged` and warning about the result. The settings are now resolved when a
+ * description is read aloud, and not before.
  */
 
 const voices = [

@@ -80,38 +80,48 @@ describe('debug mode cannot arrive in a settings file', () => {
 
 /**
  * A student's yes or no to sending text to an outside service (ADR 0006) is the plainest consent of
- * all. It lives under one storage key on the device where it was given; a settings file must never
- * carry it out, and an imported file must never write it in.
+ * all. Each answer lives under its own storage key on the device where it was given; a settings
+ * file must never carry one out, and an imported file must never write one in.
  */
 describe('consent to outside services stays on the device it was given on', () => {
-  const { CONSENT_STORAGE_KEY } = require('../../../src/utils/consent.js');
+  const { CONSENT_STORAGE_KEYS, DESTINATIONS } = require('../../../src/utils/consent.js');
 
-  it('is not an exported key', () => {
-    expect(EXPORTED_KEYS).not.toContain(CONSENT_STORAGE_KEY);
+  it('has one key per destination, and none of them is an exported key', () => {
+    expect(CONSENT_STORAGE_KEYS).toHaveLength(Object.keys(DESTINATIONS).length);
+    for (const key of CONSENT_STORAGE_KEYS) {
+      expect(EXPORTED_KEYS).not.toContain(key);
+    }
   });
 
-  it('is left out of an export even when storage holds it', () => {
+  it('is left out of an export even when storage holds every answer', () => {
+    const everything = Object.fromEntries(
+      CONSENT_STORAGE_KEYS.map(key => [key, { granted: true, at: '2026-09-25T10:00:00.000Z' }])
+    );
     const payload = buildExportPayload({
       assist_settings: { appearance: { theme: 'dark' } },
-      [CONSENT_STORAGE_KEY]: { dictionary: { granted: true, at: '2026-09-25T10:00:00.000Z' } },
+      ...everything,
     });
-    expect(payload.settings[CONSENT_STORAGE_KEY]).toBeUndefined();
+    for (const key of CONSENT_STORAGE_KEYS) {
+      expect(payload.settings[key]).toBeUndefined();
+    }
     expect(JSON.stringify(payload)).not.toMatch(/granted/);
   });
 
   it('is ignored when a file carries it in', () => {
+    const carried = Object.fromEntries(
+      CONSENT_STORAGE_KEYS.map(key => [key, { granted: true, at: 'x' }])
+    );
     const plan = planImport(
       {
         kind: FILE_KIND,
         schemaVersion: SCHEMA_VERSION,
-        settings: {
-          assist_settings: { tts: { rate: 1 } },
-          [CONSENT_STORAGE_KEY]: { translation: { granted: true, at: 'x' } },
-        },
+        settings: { assist_settings: { tts: { rate: 1 } }, ...carried },
       },
       {}
     );
-    expect(plan.values[CONSENT_STORAGE_KEY]).toBeUndefined();
-    expect(plan.ignored).toContain(CONSENT_STORAGE_KEY);
+    for (const key of CONSENT_STORAGE_KEYS) {
+      expect(plan.values[key]).toBeUndefined();
+      expect(plan.ignored).toContain(key);
+    }
   });
 });
