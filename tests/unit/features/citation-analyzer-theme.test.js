@@ -166,6 +166,13 @@ describe('message text follows the theme (SC 1.4.3)', () => {
     '.assist-citation-muted',
     '.assist-citation-verify-found',
     '.assist-citation-verify-link',
+    // The result: its band (colour is paired with an icon and words, never alone), the note on
+    // how it was worked out, and the evidence lists.
+    '.assist-citation-band-reliable',
+    '.assist-citation-band-check',
+    '.assist-citation-band-unclear',
+    '.assist-citation-disclosure',
+    '.assist-citation-list li',
   ])('%s reaches 4.5:1 on the light and the dark panel', selector => {
     const { light, dark } = themes();
     const lightColour = colorOf(light, selector);
