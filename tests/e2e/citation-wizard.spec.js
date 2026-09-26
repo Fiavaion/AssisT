@@ -259,10 +259,12 @@ test.describe('the citation wizard', () => {
     await button(dialog, 'Save').click();
     await expect(dialog).toHaveCount(0, { timeout: 10000 });
 
-    await expect(page.getByRole('button', { name: 'Tag memory' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Tag reading' })).toBeVisible();
+    // A chip is named by its tag, inside the list the Tags heading labels.
+    const tags = page.getByRole('list', { name: 'Tags' });
+    await expect(tags.getByRole('button', { name: 'memory', exact: true })).toBeVisible();
+    await expect(tags.getByRole('button', { name: 'reading', exact: true })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Tag memory' }).click();
+    await tags.getByRole('button', { name: 'memory', exact: true }).click();
     await expect(card(page, 'A tagged source')).toBeVisible();
     await expect(card(page, 'Array programming with NumPy')).toHaveCount(0);
   });

@@ -138,7 +138,10 @@ test.describe('the welcome wizard consent step', () => {
     await expect(page.locator('li[data-track-id="consent"].hub-step--done')).toBeVisible();
 
     const requests = await permissionRequests(page);
-    expect(requests).toEqual([{ origins: [SEMANTIC_SCHOLAR], active: true }]);
+    // Anthropic, OpenAI and Perplexity are optional permissions too, so the one prompt names both.
+    expect(requests).toEqual([
+      { origins: [SEMANTIC_SCHOLAR, 'https://api.anthropic.com/*'], active: true },
+    ]);
     const consent = await getStorage(page, 'assist_consent');
     expect(consent.citationVerification.granted).toBe(true);
     expect(consent.anthropic.granted).toBe(true);
