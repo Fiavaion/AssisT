@@ -104,7 +104,12 @@ afterEach(() => {
 describe('reflow at a narrow viewport (SC 1.4.10)', () => {
   test('the panel is capped to the viewport minus a margin', () => {
     const panelRule = styles().match(/#assist-citation-panel\s*\{([^}]*)\}/)[1];
-    expect(panelRule).toMatch(/max-width:\s*calc\(100vw - \d+px\)/);
+    // 100%, not 100vw: for a fixed box 100vw includes the scrollbar while right: 20px is measured
+    // from inside it, which put the panel 3px off the left edge of a 320px screen in Chrome.
+    expect(panelRule).toMatch(/max-width:\s*calc\(100% - \d+px\)/);
+    expect(panelRule).not.toMatch(/max-width:\s*calc\(100vw/);
+    // Without border-box the cap would apply to the content box alone.
+    expect(panelRule).toMatch(/box-sizing:\s*border-box/);
   });
 });
 

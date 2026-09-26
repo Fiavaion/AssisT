@@ -503,7 +503,10 @@ function breakdown_injectStyles() {
       top: 80px;
       right: 20px;
       width: 450px;
-      max-width: calc(100vw - 40px);
+      /* Fits a 320px screen (SC 1.4.10): 100% of a fixed box excludes the scrollbar, which 100vw
+         includes, and border-box keeps padding and border inside the cap. */
+      box-sizing: border-box;
+      max-width: calc(100% - 40px);
       max-height: 70vh;
       background: #ffffff;
       color: #333;

@@ -285,7 +285,10 @@ function summarization_injectStyles() {
       top: 100px;
       right: 20px;
       width: 380px;
-      max-width: calc(100vw - 40px);
+      /* Fits a 320px screen (SC 1.4.10): 100% of a fixed box excludes the scrollbar, which 100vw
+         includes, and border-box keeps padding and border inside the cap. */
+      box-sizing: border-box;
+      max-width: calc(100% - 40px);
       max-height: 500px;
       background: #ffffff;
       color: #333;

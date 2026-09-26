@@ -743,8 +743,11 @@ function citation_injectStyles() {
       top: 100px;
       right: 20px;
       width: 420px;
-      /* A 320px screen must not need sideways scrolling to read the panel (SC 1.4.10). */
-      max-width: calc(100vw - 32px);
+      /* A 320px screen must not need sideways scrolling to read the panel (SC 1.4.10). 100% of a
+         fixed box is the viewport without its scrollbar, which 100vw would include, and border-box
+         keeps the panel's own padding and border inside the cap: 20px clear on each side. */
+      box-sizing: border-box;
+      max-width: calc(100% - 40px);
       max-height: 80vh;
       background: white;
       color: #333;
