@@ -15,8 +15,9 @@
  *   - Style feedback loop prevention: the store subscriber calls switcher.setStyle() which is
  *     programmatic and does NOT fire onChange; onChange -> store.setStyle() -> emit -> setStyle()
  *     is therefore a one-shot path, not a cycle.
- *   - The search input value is only overwritten from snapshot.filter when it differs AND the
- *     input is not the active element, so a typing user is never interrupted.
+ *   - The search input value is overwritten from snapshot.filter when it differs and either the
+ *     input is not focused or the filter itself changed, so a typing user is never interrupted but
+ *     "All citations" still empties the box it cleared.
  *   - All user-derived strings reach the DOM through child component textContent paths — this
  *     shell never uses innerHTML with data.
  *   - aria-busy on el reflects snapshot.loading without touching any other DOM content.
@@ -99,6 +100,8 @@ export function createLibraryView(options = {}) {
 
   // Track focus state explicitly to guard mid-typing input from being overwritten.
   let searchFocused = false;
+  /** The filter the last render drew under, so a render can tell a new filter from a re-emit. */
+  let lastFilter = store.getState().filter;
   const searchFocusHandler = () => {
     searchFocused = true;
   };
@@ -948,11 +951,14 @@ export function createLibraryView(options = {}) {
     // Give the switcher a representative citation for the live preview.
     switcher.setCitation(visible[0] || null);
 
-    // Only overwrite the search input when it is NOT focused and the value has actually drifted.
-    // This prevents clobbering mid-typing user input when the store emits for unrelated reasons.
+    // Mirror the filter into the search box when it has drifted. While the box has focus, only a
+    // change to the filter itself counts (All citations or a tag chip, pressed with the mouse, which
+    // leaves the focus in the box): an emit for any other reason must not clobber what is typed.
     // Uses an explicit focus flag (set by focus/blur listeners) rather than document.activeElement
     // to ensure reliability in both browsers and jsdom.
-    if (!searchFocused && searchInput.value !== snapshot.filter) {
+    const filterChanged = snapshot.filter !== lastFilter;
+    lastFilter = snapshot.filter;
+    if ((!searchFocused || filterChanged) && searchInput.value !== snapshot.filter) {
       searchInput.value = snapshot.filter;
     }
   }

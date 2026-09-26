@@ -121,9 +121,12 @@ describe('in-text author grammar', () => {
     expect(formatInText(two, 'apa7')).toBe('(Smith & Doe, 2020)');
     expect(formatInText(three, 'apa7')).toBe('(Smith et al., 2020)');
   });
-  test('Harvard uses "and" and et al.', () => {
+  test('Harvard (Cite Them Right) names up to three authors, and uses et al. from four', () => {
+    const four = { ...three, authors: [...three.authors, 'Park, Min'] };
     expect(formatInText(two, 'harvard')).toBe('(Smith and Doe, 2020)');
-    expect(formatInText(three, 'harvard')).toBe('(Smith et al., 2020)');
+    expect(formatInText(three, 'harvard')).toBe('(Smith, Doe and Lee, 2020)');
+    expect(formatInText(three, 'harvard', { locator: '24' })).toBe('(Smith, Doe and Lee, 2020, p. 24)');
+    expect(formatInText(four, 'harvard')).toBe('(Smith et al., 2020)');
   });
   test('Chicago omits the comma', () => {
     expect(formatInText(two, 'chicago17')).toBe('(Smith and Doe 2020)');

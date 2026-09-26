@@ -10,7 +10,8 @@
  * click-outside-to-dismiss. Dismissing is always safe: nothing is written until the student submits.
  *
  * Public API:
- *   showCollectionDialog({ heading, name, description, submitLabel }) -> Promise<{name, description}|null>
+ *   showCollectionDialog({ heading, name, description, submitLabel, takenNames })
+ *     -> Promise<{name, description}|null>
  */
 
 import { openOverlay } from '../../features/citations/ui/citation-overlay.js';
@@ -65,6 +66,9 @@ function buildField({ id, label, value, hint, multiline }) {
  * @param {string} [options.name=''] - existing name, prefilled when renaming
  * @param {string} [options.description=''] - existing description, prefilled when renaming
  * @param {string} [options.submitLabel='Create'] - label on the confirming button
+ * @param {string[]} [options.takenNames=[]] - names of the OTHER collections; a match, ignoring case
+ *   and surrounding spaces, is refused. A rename leaves its own collection out, so changing only the
+ *   case of a name is allowed.
  * @returns {Promise<{name: string, description: string}|null>}
  */
 export function showCollectionDialog(options = {}) {
@@ -73,7 +77,12 @@ export function showCollectionDialog(options = {}) {
     name = '',
     description = '',
     submitLabel = 'Create',
+    takenNames = [],
   } = options;
+  // Two collections with one name are indistinguishable in the rail and in every card's picker.
+  // Compared trimmed and case-blind, so "essay " is taken by "Essay".
+  const nameKey = value => value.trim().toLowerCase();
+  const taken = new Map(takenNames.map(taken => [nameKey(taken), taken]));
 
   return new Promise(resolve => {
     const uid = `assist-lib-collection-${++dialogSeq}`;
@@ -158,14 +167,24 @@ export function showCollectionDialog(options = {}) {
     }
     nameField.control.addEventListener('input', clearError);
 
+    /** Say what is wrong at the Name field, and put the student back in it to fix it. */
+    function refuse(message) {
+      error.textContent = message;
+      error.hidden = false;
+      nameField.control.setAttribute('aria-invalid', 'true');
+      nameField.control.setAttribute('aria-errormessage', error.id);
+      nameField.control.focus();
+    }
+
     function submit() {
       const typedName = nameField.control.value.trim();
       if (!typedName) {
-        error.textContent = 'Please give the collection a name before saving it.';
-        error.hidden = false;
-        nameField.control.setAttribute('aria-invalid', 'true');
-        nameField.control.setAttribute('aria-errormessage', error.id);
-        nameField.control.focus();
+        refuse('Please give the collection a name before saving it.');
+        return;
+      }
+      const clash = taken.get(nameKey(typedName));
+      if (clash !== undefined) {
+        refuse(`You already have a collection called “${clash}”. Please choose a different name.`);
         return;
       }
       finish({ name: typedName, description: descriptionField.control.value.trim() });

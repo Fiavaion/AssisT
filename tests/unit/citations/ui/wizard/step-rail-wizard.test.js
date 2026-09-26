@@ -235,3 +235,21 @@ describe('filing a citation from the wizard', () => {
   });
 });
 
+
+describe('a capture that took no passage', () => {
+  const NOTICE = /No passage was captured\. Select the text you want to quote, then say .cite this. again, or type the quote/;
+
+  test('says so where the student starts, and keeps the flag out of the saved record', () => {
+    const wiz = createStepRailWizard({
+      draft: { title: 'A page', url: 'https://example.com/x', passageMissing: true },
+    });
+
+    expect(wiz.el.textContent).toMatch(NOTICE);
+    expect(wiz.getDraft()).not.toHaveProperty('passageMissing');
+  });
+
+  test('says nothing of the kind when a passage was captured', () => {
+    const wiz = createStepRailWizard({ draft: { title: 'A page', quote: 'Words.' } });
+    expect(wiz.el.textContent).not.toMatch(/No passage was captured/);
+  });
+});

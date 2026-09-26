@@ -62,6 +62,9 @@ function extractDoi(input) {
   return m ? m[0].replace(/[).,;\]'"]+$/, '') : null;
 }
 
+const NOT_A_DOI = 'That doesn’t look like a DOI — it starts with 10., e.g. 10.1000/xyz123';
+const DOI_NOT_FOUND = 'Couldn’t find that DOI — check it, or add the source manually';
+
 /** Whether AI is switched on (gates the sentinel + analyser, exactly like the overlay). */
 async function aiIsOn() {
   try {
@@ -194,6 +197,111 @@ async function copyBibliographyOf(store, citations) {
     );
   } else {
     showErrorToast('Could not copy the bibliography', 3000);
+  }
+}
+
+/** What a disagreement between two copies is, in the student's words. */
+const CONFLICT_WORDS = {
+  quote: 'different quotes',
+  locator: 'different page numbers',
+  projectId: 'different collections',
+};
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/** "a", "a and b", "a, b and c". */
+function joinWords(words) {
+  return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+}
+
+/**
+ * Name the sources whose copies disagree, so the student knows which to sort out by hand.
+ * @param {{ members: object[], fields: string[] }[]} conflicts
+ */
+function describeConflicts(conflicts) {
+  const named = conflicts.map(
+    ({ members, fields }) =>
+      `“${members[0].title}” (${joinWords(fields.map(f => CONFLICT_WORDS[f]))})`
+  );
+  return conflicts.length === 1
+    ? `Left ${named[0]} as it is, because its copies disagree. Open them and keep the one you want.`
+    : `Left ${conflicts.length} sources as they are, because their copies disagree: ` +
+        `${named.join('; ')}. Open each one and keep the copy you want.`;
+}
+
+/**
+ * Remove duplicate citations without losing anything the student wrote.
+ *
+ * A copy that adds nothing goes to the trash. A copy holding a quote, page, note or tag the kept
+ * copy lacks is merged: the kept record is written with the union FIRST, and only once that write
+ * has landed are the absorbed copies trashed, so a failure part-way leaves the work where it was.
+ * Copies that disagree (two different quotes, say) are left alone and named.
+ * @param {object} store
+ */
+async function removeDuplicates(store) {
+  const all = store.getState().citations;
+  const groups = findDuplicateGroups(all);
+  if (groups.length === 0) {
+    showSuccessToast('No duplicates found', 2500);
+    return;
+  }
+  const { removed, merges, conflicts } = dedupeCitations(all);
+  const extra = removed.length + merges.reduce((n, m) => n + m.absorbed.length, 0);
+  if (extra === 0) {
+    showInfoTray({ message: describeConflicts(conflicts), duration: 12000 });
+    return;
+  }
+
+  const sources = groups.length - conflicts.length;
+  const ok = window.confirm(
+    `Found ${plural(extra, 'extra copy', 'extra copies')} of ${plural(sources, 'source', 'sources')}. ` +
+      'Each source will be kept once' +
+      (merges.length ? ', with every quote, page, note and tag from its copies' : '') +
+      ', and the extra copies will go to Recently removed.' +
+      (conflicts.length
+        ? ` ${plural(conflicts.length, 'source has', 'sources have')} copies that disagree and ` +
+          `will be left as ${conflicts.length === 1 ? 'it is' : 'they are'}.`
+        : '') +
+      ' Go ahead?'
+  );
+  if (!ok) {
+    return;
+  }
+
+  let done = 0;
+  const unsaved = [];
+  for (const { citation, absorbed } of merges) {
+    const { quote, locator, projectId, notes, tags } = citation;
+    try {
+      await store.update(citation.id, { quote, locator, projectId, notes, tags });
+    } catch (err) {
+      console.error('[citation-library] could not save a merged citation:', err);
+      unsaved.push(citation.title);
+      continue;
+    }
+    for (const copy of absorbed) {
+      await store.remove(copy.id);
+      done += 1;
+    }
+  }
+  for (const copy of removed) {
+    await store.remove(copy.id);
+    done += 1;
+  }
+
+  if (unsaved.length) {
+    showErrorToast(
+      `AssisT could not save the merged copy of ${unsaved.map(t => `“${t}”`).join(', ')}, so ` +
+        `${unsaved.length === 1 ? 'its duplicates were' : 'their duplicates were'} left in your ` +
+        'library. Nothing you wrote was lost.',
+      8000
+    );
+  }
+  const result = `Removed ${plural(done, 'duplicate', 'duplicates')}.`;
+  if (conflicts.length) {
+    showInfoTray({ message: `${result} ${describeConflicts(conflicts)}`, duration: 12000 });
+  } else if (done > 0) {
+    showSuccessToast(result, 3000);
   }
 }
 
@@ -344,10 +452,7 @@ function buildHeader(store, branding) {
     doiDeclinedNotice = null;
     const doi = extractDoi(doiInput.value);
     if (!doi) {
-      showErrorToast(
-        'That doesn’t look like a DOI — it starts with 10., e.g. 10.1000/xyz123',
-        4000
-      );
+      showErrorToast(NOT_A_DOI, 4000);
       return;
     }
     doiBtn.disabled = true;
@@ -364,6 +469,23 @@ function buildHeader(store, branding) {
         doiForm.after(doiDeclinedNotice);
         return;
       }
+      // Anything but a record means there is nothing to review, and a wizard holding only the DOI
+      // would read as "Crossref found this, with no details". Say what happened instead.
+      if (status === 'invalid') {
+        showErrorToast(NOT_A_DOI, 4000);
+        return;
+      }
+      if (status === 'not-found') {
+        showErrorToast(DOI_NOT_FOUND, 5000);
+        return;
+      }
+      if (status !== 'found') {
+        showErrorToast(
+          'AssisT could not reach Crossref just now. Try again in a moment, or add the source manually.',
+          5000
+        );
+        return;
+      }
       const created = await showCitationWizard(
         { ...metadata, doi },
         {
@@ -376,7 +498,7 @@ function buildHeader(store, branding) {
         doiInput.value = '';
       }
     } catch {
-      showErrorToast('Couldn’t find that DOI — check it, or add the source manually', 4000);
+      showErrorToast(DOI_NOT_FOUND, 5000);
     } finally {
       doiBtn.disabled = false;
       doiBtn.textContent = 'Add';
@@ -406,29 +528,7 @@ function buildHeader(store, branding) {
   dedupeBtn.type = 'button';
   dedupeBtn.className = 'assist-cite-btn';
   dedupeBtn.textContent = 'Remove duplicates';
-  attachAccessibleHandler(dedupeBtn, 'Remove duplicate citations', async () => {
-    const all = store.getState().citations;
-    const groups = findDuplicateGroups(all);
-    if (groups.length === 0) {
-      showSuccessToast('No duplicates found', 2500);
-      return;
-    }
-    const { removed } = dedupeCitations(all);
-    const ok = window.confirm(
-      `Found ${removed.length} duplicate citation${removed.length === 1 ? '' : 's'} across ` +
-        `${groups.length} group${groups.length === 1 ? '' : 's'}. Remove the duplicates, keeping ` +
-        `the first of each?`
-    );
-    if (!ok) {
-      return;
-    }
-    for (const c of removed) {
-      if (c.id !== undefined && c.id !== null) {
-        await store.remove(c.id);
-      }
-    }
-    showSuccessToast(`Removed ${removed.length} duplicate${removed.length === 1 ? '' : 's'}`, 3000);
-  });
+  attachAccessibleHandler(dedupeBtn, 'Remove duplicate citations', () => removeDuplicates(store));
   actions.appendChild(dedupeBtn);
 }
 
@@ -587,7 +687,10 @@ async function main() {
     },
 
     onNewCollection: async () => {
-      const details = await showCollectionDialog({ heading: 'New collection' });
+      const details = await showCollectionDialog({
+        heading: 'New collection',
+        takenNames: store.getState().projects.map(p => p.name),
+      });
       if (!details) {
         return;
       }
@@ -603,11 +706,18 @@ async function main() {
         name: project.name,
         description: project.description || '',
         submitLabel: 'Save',
+        // The collection's own name is left out, so changing only its case is not a clash.
+        takenNames: store
+          .getState()
+          .projects.filter(p => String(p.id) !== String(project.id))
+          .map(p => p.name),
       });
       if (!details) {
         return;
       }
       await store.updateProject(project.id, details);
+      // The rail has rebuilt the row, so the button the dialog handed the focus back to may be gone.
+      sidebar.focusControl(`rename:${project.id}`);
       showInfoTray({ message: `Renamed to “${details.name}”`, duration: 3000 });
     },
 

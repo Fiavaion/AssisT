@@ -10,6 +10,7 @@
  */
 
 import { trapFocus } from '../../../src/utils/focus-trap.js';
+import { attachAccessibleHandler } from '../../../src/utils/event-handlers.js';
 
 /**
  * jsdom has no layout, so `offsetParent` is always null and the helper's visibility filter
@@ -123,5 +124,96 @@ describe('trapFocus', () => {
     outside.focus();
 
     expect(pressTab(outside).defaultPrevented).toBe(false);
+  });
+});
+
+/**
+ * Where focus goes when a dialog closes, for a dialog opened by the MOUSE.
+ *
+ * The shared button helper cancels mousedown (see event-handlers.js for why), so a button pressed
+ * with the mouse never takes the focus. A dialog it opens therefore saw <body> as "what was focused",
+ * and closing the dialog left a keyboard or screen-reader user at the top of the page (SC 2.4.3).
+ */
+describe('trapFocus return target after a mouse-opened dialog', () => {
+  let opener;
+  let dialog;
+  let release;
+  let cleanup;
+
+  const mousedown = target =>
+    target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+
+  beforeEach(() => {
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    opener = document.createElement('button');
+    opener.textContent = 'New collection';
+    document.body.appendChild(opener);
+    dialog = document.createElement('div');
+    dialog.innerHTML = '<button id="inside">Inside</button>';
+    cleanup = attachAccessibleHandler(opener, 'Open', () => {
+      document.body.appendChild(dialog);
+      release = trapFocus(dialog);
+    });
+    document.body.focus();
+  });
+
+  afterEach(() => {
+    cleanup();
+    if (release) {
+      release();
+    }
+    release = undefined;
+    dialog.remove();
+    opener.remove();
+    document.querySelectorAll('input.field').forEach(el => el.remove());
+  });
+
+  test('returns focus to the button that opened it, not to <body>', async () => {
+    mousedown(opener);
+    expect(document.activeElement).toBe(document.body); // the helper kept the focus where it was
+    await settle();
+    release();
+
+    expect(document.activeElement).toBe(opener);
+  });
+
+  test('a field that held the focus when the dialog opened keeps it: typing picks up where it was', async () => {
+    const field = document.createElement('input');
+    field.className = 'field';
+    document.body.appendChild(field);
+    field.focus();
+
+    mousedown(opener);
+    await settle();
+    release();
+
+    expect(document.activeElement).toBe(field);
+  });
+
+  test('a press that has since been overtaken by the keyboard is not used', async () => {
+    mousedown(opener);
+    release();
+    release = undefined;
+    document.activeElement.blur();
+    expect(document.activeElement).toBe(document.body);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+
+    document.body.appendChild(dialog);
+    release = trapFocus(dialog);
+    await settle();
+    release();
+    dialog.remove();
+
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  test('an opener that has left the page is not focused', async () => {
+    mousedown(opener);
+    await settle();
+    opener.remove();
+    release();
+    dialog.remove();
+
+    expect(document.activeElement).toBe(document.body);
   });
 });

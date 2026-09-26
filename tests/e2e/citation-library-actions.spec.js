@@ -646,7 +646,6 @@ test.describe('citation library actions', () => {
   });
 
   test('Remove duplicates keeps the quote held only by the second copy', async ({ context, extensionId }) => {
-    test.fail(true, 'TRIAGE D1: Remove duplicates keeps the first copy and trashes the one holding the quote');
     const page = await openLibrary(context, extensionId);
     const quote = 'NumPy is the primary array programming library for the Python language.';
     // Library order is newest first, so the newer, bare copy is the first of the pair and the older

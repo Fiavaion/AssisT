@@ -168,7 +168,9 @@ describe('RIS edge cases', () => {
 
   test('editors, keywords, the journal-name aliases and a missing title', () => {
     const records = parseRIS('TY  - CHAP\nTI  - Chap\nAU  - Roe, R.\nA2  - Smith, Ann\nA2  - Jones, Bob\nT2  - The Handbook\nJF  - ignored when T2 present\nKW  - one\nKW  - two\nPY  - 2015\nSP  - 10\nEP  - 20\nSN  - 978-1\nER  -\n\nTY  - GEN\nAU  - X, Y\nER  -\n');
-    expect(records).toHaveLength(1);
+    // The untitled record is kept, title empty, so the importer can report it rather than lose it.
+    expect(records).toHaveLength(2);
+    expect(records[1].title).toBe('');
     const [r] = records;
     expect(r.type).toBe('chapter');
     expect(r.siteName).toBe('The Handbook');

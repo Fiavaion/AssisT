@@ -91,8 +91,22 @@ describe('structure and semantics', () => {
     sb.update(snapshot({ projects: [], citations: [] }));
 
     expect(sb.el.querySelector('.assist-lib-sidebar__new')).toBeTruthy();
-    expect(sb.el.querySelector('.assist-lib-sidebar__list').hidden).toBe(true);
+    expect(sb.el.querySelector('.assist-lib-sidebar__item')).toBeNull();
     expect(sb.el.querySelector('.assist-lib-sidebar__empty').hidden).toBe(false);
+  });
+
+  it('offers All citations with no collections too, so a tag filter can be cleared from the rail', () => {
+    const onAll = jest.fn();
+    sb = createLibrarySidebar({ onAll });
+    sb.update(
+      snapshot({ projects: [], filter: 'ethics', citations: [{ title: 'D', tags: ['ethics'] }] })
+    );
+
+    const all = sb.el.querySelector('.assist-lib-sidebar__all');
+    expect(all).not.toBeNull();
+    expect(all.closest('ul').hidden).toBe(false);
+    fireMousedown(all);
+    expect(onAll).toHaveBeenCalledTimes(1);
   });
 
   it('hides the tag section when nothing is tagged', () => {
@@ -149,6 +163,16 @@ describe('announcing a filter change', () => {
     expect(status(sb)).toContain('Essay');
     expect(status(sb)).toContain('2');
     expect(status(sb)).toContain('4');
+  });
+
+  it('says the search was cleared when All citations also cleared one', () => {
+    sb = createLibrarySidebar({ onAll: jest.fn() });
+    sb.update(snapshot({ activeProjectId: '1', filter: 'memory' }));
+
+    fireMousedown(sb.el.querySelector('.assist-lib-sidebar__all'));
+    sb.update(snapshot());
+
+    expect(status(sb)).toBe('Search cleared. Showing all 4 citations.');
   });
 
   it('announces the way back to everything', () => {
@@ -242,6 +266,52 @@ describe('the actions', () => {
     sb.update(snapshot({ activeProjectId: '1' }), { visibleCount: 2 });
 
     expect(document.activeElement).toBe(itemFor(sb, 'Essay'));
+  });
+
+  describe('when the focused collection is deleted', () => {
+    const three = [
+      { id: 1, name: 'Essay' },
+      { id: 2, name: 'Thesis' },
+      { id: 3, name: 'Lab' },
+    ];
+
+    function railAfterDeleting(name) {
+      sb = createLibrarySidebar({ onDeleteCollection: jest.fn() });
+      document.body.appendChild(sb.el);
+      sb.update(snapshot({ projects: three }));
+      rowButton(sb, name, 'delete').focus();
+      sb.update(snapshot({ projects: three.filter(p => p.name !== name) }));
+    }
+
+    it('moves focus to the collection that took its place', () => {
+      railAfterDeleting('Thesis');
+      expect(document.activeElement).toBe(itemFor(sb, 'Lab'));
+    });
+
+    it('moves focus to the one before it when it was the last', () => {
+      railAfterDeleting('Lab');
+      expect(document.activeElement).toBe(itemFor(sb, 'Thesis'));
+    });
+
+    it('moves focus to All citations when it was the only one', () => {
+      sb = createLibrarySidebar({ onDeleteCollection: jest.fn() });
+      document.body.appendChild(sb.el);
+      sb.update(snapshot({ projects: [{ id: 1, name: 'Essay' }] }));
+      rowButton(sb, 'Essay', 'delete').focus();
+      sb.update(snapshot({ projects: [] }));
+
+      expect(document.activeElement).toBe(sb.el.querySelector('.assist-lib-sidebar__all'));
+    });
+  });
+
+  it('can hand the focus to a named control, such as a row just renamed', () => {
+    sb = createLibrarySidebar({});
+    document.body.appendChild(sb.el);
+    sb.update(snapshot());
+
+    expect(sb.focusControl('rename:2')).toBe(true);
+    expect(document.activeElement).toBe(rowButton(sb, 'Thesis', 'rename'));
+    expect(sb.focusControl('rename:99')).toBe(false);
   });
 });
 

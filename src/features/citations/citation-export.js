@@ -636,7 +636,9 @@ async function importCitations(file) {
 
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+    // Title is the one thing a citation cannot do without, so an untitled entry is reported by its
+    // place in the file rather than sent to storage to be refused (or silently dropped by a parser).
+    if (!entry || typeof entry !== 'object' || !String(entry.title || '').trim()) {
       outcome.failed++;
       outcome.failedLabels.push(labelForEntry(entry, i));
       continue;

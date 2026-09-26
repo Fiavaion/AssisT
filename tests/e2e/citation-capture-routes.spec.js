@@ -285,7 +285,7 @@ test.describe('capturing a citation from a course page', () => {
 
   // Voice capture: speech cannot be produced in a test, so the trigger callback the STT controller
   // calls on each final transcript is invoked directly in the content world. Everything after the
-  // phrase is the real path: trigger match, draft snapshot (chrome.storage.session), wizard.
+  // phrase is the real path: trigger match, draft snapshot of the reading spot, wizard.
   // Fails if: the toggle does not report its state, an ordinary sentence is taken as a trigger,
   // "cite this" is not, or the wizard does not open prefilled from the page.
   test('the voice trigger opens the wizard prefilled from the page', async ({
@@ -318,54 +318,5 @@ test.describe('capturing a citation from a course page', () => {
       timeout: 10000,
     });
     await expect(wizard.getByLabel('Title (required)')).toHaveValue(`${SOURCE.title} - Canvas`);
-  });
-
-  // D2: two captures close together each push a draft; pushDraft queues its read-append-write so
-  // the second cannot overwrite the first. The two triggers are separate
-  // instances (one controller debounces repeats within 1.5 s), fired in the same tick.
-  // Fails if: either draft is missing from the buffer afterwards.
-  test('two voice captures fired together both survive in the draft buffer', async ({
-    context,
-    extensionId,
-  }) => {
-    const { page, ext } = await openArticle(context, extensionId);
-    await ext.evaluate(() => chrome.storage.session.set({ citationDrafts: [] }));
-
-    const world = await contentWorld(page);
-    const reachable = await world(async () => {
-      try {
-        await chrome.storage.session.get('citationDrafts');
-        return true;
-      } catch {
-        return false;
-      }
-    });
-    test.skip(
-      !reachable,
-      'chrome.storage.session is not reachable from the content script, so no voice draft is ever ' +
-        'stored and the D2 race cannot be observed; the voice-trigger test above reports that defect'
-    );
-
-    await world(() => {
-      const first = window.assistFeatures.citation.getVoiceTrigger();
-      const second = window.assistFeatures.citation.getVoiceTrigger();
-      first('cite this');
-      second('capture source');
-    });
-
-    await expect
-      .poll(
-        async () =>
-          (await ext.evaluate(() => chrome.storage.session.get('citationDrafts'))).citationDrafts
-            ?.length ?? 0,
-        {
-          timeout: 5000,
-        }
-      )
-      .toBeGreaterThan(0);
-    await page.waitForTimeout(500);
-    const drafts =
-      (await ext.evaluate(() => chrome.storage.session.get('citationDrafts'))).citationDrafts || [];
-    expect(drafts.map(d => d.trigger).sort()).toEqual(['capture source', 'cite this']);
   });
 });

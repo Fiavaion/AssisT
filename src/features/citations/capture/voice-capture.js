@@ -9,8 +9,6 @@
  * is M6.
  */
 
-import { pushDraft } from './draft-buffer.js';
-
 /** Default trigger phrases. */
 export const DEFAULT_TRIGGERS = Object.freeze([
   /\bcite this\b/i,
@@ -48,8 +46,8 @@ export function createVoiceCapture(opts = {}) {
 
   return {
     /**
-     * Consume one STT final result. Pushes a draft and returns it on a trigger match; otherwise
-     * returns null. Debounced so a repeated final transcript fires once.
+     * Consume one STT final result. Returns a draft on a trigger match, for the caller to open in
+     * the wizard; otherwise returns null. Debounced so a repeated final transcript fires once.
      */
     async handleResult(processedText) {
       if (!matchesTrigger(processedText, triggers)) {
@@ -63,7 +61,7 @@ export function createVoiceCapture(opts = {}) {
 
       const ctx = (await resolveContext()) || {};
       const paragraph = ctx.paragraph || '';
-      return pushDraft({
+      return {
         source: 'voice',
         url: ctx.url || '',
         title: ctx.title || '',
@@ -71,7 +69,7 @@ export function createVoiceCapture(opts = {}) {
         quotedText: paragraph,
         passageMissing: !paragraph,
         trigger: String(processedText || '').trim(),
-      });
+      };
     },
   };
 }
@@ -114,11 +112,24 @@ function plainText(text) {
     .trim();
 }
 
-/** The text of the nearest paragraph-like block around `el`. */
+/**
+ * The longest passage a caret or focus is widened to. A page with no paragraph elements puts the
+ * caret in a wrapper holding the whole article, and a quote box holding the whole article helps no
+ * one. A selection is the student's own choice and is never shortened.
+ */
+const MAX_WIDENED_PASSAGE = 1000;
+
+/** The text of the nearest paragraph-like block around `el`, cut at a word if it runs long. */
 function paragraphAround(el) {
   const block = el.closest(BLOCK_SELECTOR);
   const scope = block && block !== document.body ? block : el;
-  return plainText(scope.textContent);
+  const text = plainText(scope.textContent);
+  if (text.length <= MAX_WIDENED_PASSAGE) {
+    return text;
+  }
+  const cut = text.slice(0, MAX_WIDENED_PASSAGE);
+  const lastSpace = cut.lastIndexOf(' ');
+  return `${lastSpace > 0 ? cut.slice(0, lastSpace) : cut}…`;
 }
 
 /**

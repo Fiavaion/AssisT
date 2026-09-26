@@ -281,7 +281,6 @@ test.describe('citation collections', () => {
     context,
     extensionId,
   }) => {
-    test.fail(true, 'TRIAGE D5: the collection dialog has no duplicate-name check yet');
     const page = await openLibrary(context, extensionId);
     await seed(page, { collections: ['Essay', 'Lab report'] });
 
@@ -311,7 +310,6 @@ test.describe('citation collections', () => {
     context,
     extensionId,
   }) => {
-    test.fail(true, 'TRIAGE D5: the collection dialog has no duplicate-name check yet');
     const page = await openLibrary(context, extensionId);
     await seed(page, { collections: ['Essay'] });
 

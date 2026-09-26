@@ -12,6 +12,8 @@
  *   release();   // removes the listener and returns focus to the previously focused element
  */
 
+import { pointerActivatedElement } from './event-handlers.js';
+
 const FOCUSABLE_SELECTOR = [
   'a[href]',
   'button:not([disabled])',
@@ -53,7 +55,13 @@ const activeTraps = [];
  */
 export function trapFocus(container, options = {}) {
   const { onEscape, initialFocus } = options;
-  const previouslyFocused = document.activeElement;
+  // A button pressed with the mouse through the shared helpers never takes the focus (its
+  // mousedown is cancelled), so <body> is what looks focused. The button is the real opener, and
+  // the place a keyboard or screen-reader user expects to be put back. Anything else that held the
+  // focus, such as the field the student was typing in, keeps its claim.
+  const active = document.activeElement;
+  const focusWasNowhere = !active || active === document.body;
+  const previouslyFocused = (focusWasNowhere && pointerActivatedElement()) || active;
   const token = {};
   let released = false;
 
@@ -126,7 +134,11 @@ export function trapFocus(container, options = {}) {
     if (held !== -1) {
       activeTraps.splice(held, 1);
     }
-    if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
+    if (
+      previouslyFocused &&
+      previouslyFocused.isConnected &&
+      typeof previouslyFocused.focus === 'function'
+    ) {
       try {
         previouslyFocused.focus();
       } catch {

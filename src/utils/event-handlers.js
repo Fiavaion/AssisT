@@ -93,6 +93,43 @@ export function hasSelectionOver(element) {
 }
 
 /**
+ * The control the pointer last activated through these helpers, until anything else happens.
+ *
+ * A mousedown that calls preventDefault() never moves the focus, so a dialog opened from a button
+ * wired here finds <body> focused and has nothing to hand the focus back to when it closes
+ * (SC 2.4.3). The focus trap asks for this element instead. The next pointer press, keystroke or
+ * focus change anywhere in the document wipes it, so it only ever names the press that is
+ * happening now, never an old one.
+ * @type {HTMLElement|null}
+ */
+let pointerActivated = null;
+const watchedDocuments = new WeakSet();
+
+function forgetPointerActivation() {
+  pointerActivated = null;
+}
+
+function rememberPointerActivation(element) {
+  const doc = element.ownerDocument;
+  if (doc && !watchedDocuments.has(doc)) {
+    watchedDocuments.add(doc);
+    // Capture phase, so a new press clears the old one before the pressed control records itself.
+    for (const type of ['mousedown', 'keydown', 'focusin']) {
+      doc.addEventListener(type, forgetPointerActivation, true);
+    }
+  }
+  pointerActivated = element;
+}
+
+/**
+ * The control being pressed with the pointer right now, if it is still on the page.
+ * @returns {HTMLElement|null}
+ */
+export function pointerActivatedElement() {
+  return pointerActivated && pointerActivated.isConnected ? pointerActivated : null;
+}
+
+/**
  * Attaches a robust interactive handler to an element.
  * Uses mousedown instead of click to prevent race conditions, unless the element is
  * selectable text (see options.allowTextSelection).
@@ -148,6 +185,7 @@ export function attachInteractiveHandler(element, label, handler, options = {}) 
       e.preventDefault();
     }
     e.stopPropagation();
+    rememberPointerActivation(element);
 
     try {
       handler(e);

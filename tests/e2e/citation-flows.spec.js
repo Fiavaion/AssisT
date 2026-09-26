@@ -240,18 +240,24 @@ test.describe('citation library flows', () => {
       record({ title: `Source number ${i + 1}`, authors: [`Author${i + 1}, A.`], doi: '', url: `https://example.org/${i + 1}` })
     );
     many.push({ title: '', authors: [], url: '', type: 'journal' });
-    await seed(page, many);
+    const replies = await seed(page, many);
+    // The seeding is checked first, so a store that refused good records cannot pass for a slow load.
+    expect(replies.slice(0, 500).every(reply => reply && reply.ok === true)).toBe(true);
 
+    // Card headings, not any text: a title also appears in the formatted reference and in the style
+    // preview, and a match on one of those is not the list having loaded.
+    const heading = title => page.getByRole('heading', { name: title, exact: true });
     const started = Date.now();
     await page.reload();
-    await expect(page.getByText('Source number 1', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+    await expect(heading('Source number 1')).toBeVisible({ timeout: 20000 });
+    await expect(heading('Source number 500')).toBeVisible({ timeout: 20000 });
     const elapsed = Date.now() - started;
-    expect(elapsed).toBeLessThan(10000);
+    expect(elapsed, `the library took ${elapsed} ms to show 500 records`).toBeLessThan(10000);
 
     const search = page.getByRole('searchbox', { name: /search your citations/i });
     await search.fill('number 250');
-    await expect(page.getByText('Source number 250', { exact: true })).toBeVisible();
-    await expect(page.getByText('Source number 251', { exact: true })).toHaveCount(0);
+    await expect(heading('Source number 250')).toBeVisible();
+    await expect(heading('Source number 251')).toHaveCount(0);
     await expect(page.getByText('could not load')).toHaveCount(0);
     await page.close();
   });

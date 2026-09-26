@@ -78,6 +78,22 @@ async function maybeOfferMigration() {
   }
 }
 
+/** The tail of the chain of saves from this page; each waits for the one before it. */
+let lastSave = Promise.resolve();
+
+/**
+ * Run a duplicate check and its write after every earlier one from this page has finished. A
+ * failed save rejects for its own caller and never blocks the saves queued behind it.
+ * @template T
+ * @param {() => Promise<T>} task
+ * @returns {Promise<T>}
+ */
+function oneSaveAtATime(task) {
+  const run = lastSave.then(task);
+  lastSave = run.catch(() => {});
+  return run;
+}
+
 /**
  * Save citation from current page.
  *
@@ -116,11 +132,19 @@ export async function saveCitationFromCurrentPage(selectedText = '', options = {
     // Normalise so journal fields / canonical type survive the save.
     citationData = normalizeCitation(citationData);
 
-    // Duplicate check — NON-blocking: inform and offer to edit, never throw.
-    const existingCitations = await CitationStorage.getByURL(citationData.url);
-    if (existingCitations.length > 0) {
-      offerAlreadySavedTray(existingCitations[0], citationData.quote);
-      return existingCitations[0];
+    // Duplicate check — NON-blocking: inform and offer to edit, never throw. In quick mode the
+    // check and the write are one step, taken one press at a time, so a second press sees the
+    // record the first one stored instead of passing the check alongside it.
+    const saved = await oneSaveAtATime(async () => {
+      const existing = await CitationStorage.getByURL(citationData.url);
+      if (existing.length > 0 || mode === 'review') {
+        return { existing: existing[0] || null };
+      }
+      return { citationId: await CitationStorage.add(citationData) };
+    });
+    if (saved.existing) {
+      offerAlreadySavedTray(saved.existing, citationData.quote);
+      return saved.existing;
     }
 
     // Review mode: confirm/edit before saving.
@@ -141,9 +165,8 @@ export async function saveCitationFromCurrentPage(selectedText = '', options = {
       return reviewSaved;
     }
 
-    // Quick mode: save immediately, then offer Undo / Edit.
-    const citationId = await CitationStorage.add(citationData);
-    const savedCitation = await CitationStorage.get(citationId);
+    // Quick mode: already saved above; offer Undo / Edit.
+    const savedCitation = await CitationStorage.get(saved.citationId);
     await showSavedTray(savedCitation);
     return savedCitation;
   } catch (error) {
@@ -309,6 +332,10 @@ function draftToPrefill(draft) {
   const quote = draft.quotedText || draft.paragraph || '';
   if (quote) {
     prefill.quote = String(quote).trim();
+  }
+  // The wizard says so, rather than show an empty quote box as if a passage had been taken.
+  if (draft.passageMissing) {
+    prefill.passageMissing = true;
   }
   return prefill;
 }

@@ -109,4 +109,45 @@ describe('showCollectionDialog', () => {
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await expect(result).resolves.toEqual({ name: 'Essay 1', description: '' });
   });
+
+  describe('a name another collection already has', () => {
+    it('is refused, in any case and with stray spaces, with the error on the Name field', () => {
+      const result = jest.fn();
+      showCollectionDialog({ heading: 'New collection', takenNames: ['Essay'] }).then(result);
+
+      field('Name').value = '  ESSAY ';
+      fireMousedown(button('Create'));
+
+      const error = document.querySelector('[role="alert"]');
+      expect(error.hidden).toBe(false);
+      expect(error.textContent).toMatch(/already/i);
+      expect(error.textContent).toContain('Essay');
+      expect(field('Name').getAttribute('aria-invalid')).toBe('true');
+      expect(field('Name').getAttribute('aria-errormessage')).toBe(error.id);
+      expect(document.activeElement).toBe(field('Name'));
+      expect(dialog()).toBeTruthy();
+    });
+
+    it('does not stop a rename that only changes the case of its own name', async () => {
+      // The collection being renamed is not in takenNames: the caller lists only the others.
+      const result = showCollectionDialog({
+        heading: 'Rename collection',
+        name: 'Essay',
+        submitLabel: 'Save',
+        takenNames: ['Lab report'],
+      });
+
+      field('Name').value = 'ESSAY';
+      fireMousedown(button('Save'));
+
+      await expect(result).resolves.toEqual({ name: 'ESSAY', description: '' });
+    });
+
+    it('lets a different name through', async () => {
+      const result = showCollectionDialog({ heading: 'New collection', takenNames: ['Essay'] });
+      field('Name').value = 'Essay 2';
+      fireMousedown(button('Create'));
+      await expect(result).resolves.toEqual({ name: 'Essay 2', description: '' });
+    });
+  });
 });

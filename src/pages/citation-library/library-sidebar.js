@@ -78,7 +78,7 @@ function makeHeading(text, id) {
  * @param {() => void} [opts.onNewCollection] - make a new collection
  * @param {(project: Object) => void} [opts.onRenameCollection] - rename an existing one
  * @param {(project: Object) => void} [opts.onDeleteCollection] - delete an existing one
- * @returns {{ el: HTMLElement, update: Function, destroy: Function }}
+ * @returns {{ el: HTMLElement, update: Function, focusControl: Function, destroy: Function }}
  */
 export function createLibrarySidebar({
   onAll,
@@ -154,7 +154,7 @@ export function createLibrarySidebar({
    * What the student last pressed on the rail, held until the resulting re-render announces it.
    * Announcing off the snapshot alone would talk over someone typing in the search box, since the
    * text filter changes on every keystroke; only a filter the rail itself changed is news.
-   * @type {{kind: 'all'|'project'|'tag'|'trash', value?: string}|null}
+   * @type {{kind: 'all'|'project'|'tag'|'trash', value?: string, searchCleared?: boolean}|null}
    */
   let pendingAnnouncement = null;
 
@@ -164,6 +164,9 @@ export function createLibrarySidebar({
    * @type {number|null}
    */
   let lastTrashCount = null;
+
+  /** The text filter the rail last rendered under: "All citations" clears it, and says so. */
+  let shownFilter = '';
   const newBtnCleanup = attachAccessibleHandler(newBtn, 'Create a new collection', () => {
     if (typeof onNewCollection === 'function') {
       onNewCollection();
@@ -206,14 +209,10 @@ export function createLibrarySidebar({
 
   function renderCollections(projects, citations, activeProjectId, inTrash) {
     collList.replaceChildren();
+    emptyNote.hidden = projects.length > 0;
 
-    const hasCollections = projects.length > 0;
-    collList.hidden = !hasCollections;
-    emptyNote.hidden = hasCollections;
-    if (!hasCollections) {
-      return;
-    }
-
+    // "All citations" is here with or without collections: it is also how a tag filter is cleared,
+    // and a student who has not made a collection yet still filters by tag.
     const allItem = document.createElement('li');
     const allBtn = makeFilterButton({
       className: 'assist-lib-sidebar__all',
@@ -223,7 +222,7 @@ export function createLibrarySidebar({
     });
     allBtn.dataset.railKey = 'all';
     wireRow(allBtn, 'Show all citations', () => {
-      pendingAnnouncement = { kind: 'all' };
+      pendingAnnouncement = { kind: 'all', searchCleared: shownFilter.trim() !== '' };
       if (onAll) {
         onAll();
       }
@@ -379,7 +378,8 @@ export function createLibrarySidebar({
       statusEl.textContent = `Filtered to ${action.value}. ${shown}`;
       return;
     }
-    statusEl.textContent = `Showing all ${totalCount} citations.`;
+    const cleared = action.searchCleared ? 'Search cleared. ' : '';
+    statusEl.textContent = `${cleared}Showing all ${totalCount} citations.`;
   }
 
   // ── update ────────────────────────────────────────────────────────────────
@@ -397,12 +397,19 @@ export function createLibrarySidebar({
     const activeProjectId = snapshot && snapshot.activeProjectId;
     const trashed = (snapshot && snapshot.trashed) || [];
     const inTrash = !!snapshot && snapshot.view === 'trash';
+    shownFilter = (snapshot && snapshot.filter) || '';
 
-    // The rows are about to be replaced, so remember which control the student was on.
+    // The rows are about to be replaced, so remember which control the student was on, and which
+    // collection row it sat in, in case that row is about to go.
     const focusedKey =
       document.activeElement && el.contains(document.activeElement)
         ? document.activeElement.dataset.railKey
         : undefined;
+    const focusedRow = focusedKey
+      ? [...collList.querySelectorAll('.assist-lib-sidebar__row')].findIndex(row =>
+          row.contains(document.activeElement)
+        )
+      : -1;
 
     for (const cleanup of rowCleanups) {
       cleanup();
@@ -413,15 +420,13 @@ export function createLibrarySidebar({
     renderTrash(trashed.length, inTrash);
     renderTags(citations);
 
-    if (focusedKey) {
-      // Matched by scanning rather than by selector: a tag can be named anything at all, and
-      // building a selector out of a student's own word is how injection bugs start.
-      const restored = [...el.querySelectorAll('[data-rail-key]')].find(
-        button => button.dataset.railKey === focusedKey
-      );
-      if (restored) {
-        restored.focus();
-      }
+    if (focusedKey && !focusControl(focusedKey) && focusedRow >= 0) {
+      // The collection the focus was on has gone (deleted here or in another tab). Its place in the
+      // list goes to the next collection, else the one before it, else All citations, so the
+      // student is not dropped onto <body> at the top of the page.
+      const rows = collList.querySelectorAll('.assist-lib-sidebar__row .assist-lib-sidebar__item');
+      const neighbour = rows[Math.min(focusedRow, rows.length - 1)];
+      (neighbour || collList.querySelector('.assist-lib-sidebar__all')).focus();
     }
 
     const visibleCount =
@@ -433,6 +438,23 @@ export function createLibrarySidebar({
     announceFilter(snapshot || {}, visibleCount, citations.length, trashed.length);
   }
 
+  /**
+   * Put the focus on the rail control with this key (e.g. `rename:<id>` for a collection's rename
+   * button). Matched by scanning rather than by selector: a tag can be named anything at all, and
+   * building a selector out of a student's own word is how injection bugs start.
+   * @param {string} key
+   * @returns {boolean} whether a control with that key was there to focus
+   */
+  function focusControl(key) {
+    const control = [...el.querySelectorAll('[data-rail-key]')].find(
+      button => button.dataset.railKey === key
+    );
+    if (control) {
+      control.focus();
+    }
+    return !!control;
+  }
+
   /** Release every handler this rail attached. The element is the caller's to remove. */
   function destroy() {
     for (const cleanup of rowCleanups) {
@@ -442,7 +464,7 @@ export function createLibrarySidebar({
     newBtnCleanup();
   }
 
-  return { el, update, destroy };
+  return { el, update, focusControl, destroy };
 }
 
 export default { createLibrarySidebar };

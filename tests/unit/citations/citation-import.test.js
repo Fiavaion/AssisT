@@ -124,6 +124,29 @@ describe('importCitations() — what came back', () => {
     expect(outcome.failedLabels).toEqual(['Broken Record']);
   });
 
+  test('an RIS record with no title is counted and named by its place, not dropped in silence', async () => {
+    const ris = [
+      'TY  - JOUR',
+      'TI  - Titled record',
+      'AU  - Doe, Jane',
+      'PY  - 2021',
+      'ER  - ',
+      '',
+      'TY  - JOUR',
+      'AU  - Roe, Richard',
+      'PY  - 2019',
+      'DO  - 10.1000/untitled',
+      'ER  - ',
+      '',
+    ].join('\n');
+
+    const outcome = await importCitations(fileOf('two-records.ris', ris));
+
+    expect(outcome).toMatchObject({ added: 1, failed: 1, problem: null });
+    expect(outcome.failedLabels).toEqual(['entry 2']);
+    expect(CitationStorageRPC.add).toHaveBeenCalledTimes(1);
+  });
+
   test('a file we do not import says so without guessing at its contents', async () => {
     const outcome = await importCitations(fileOf('notes.txt', 'Smith, J. (2020) Something.'));
 

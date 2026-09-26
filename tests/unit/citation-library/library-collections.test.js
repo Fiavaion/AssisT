@@ -226,4 +226,81 @@ describe('collections on the full-page library', () => {
     const [restored] = await ProjectStorage.getAll();
     expect(restored.description).toBe('Kept');
   });
+
+  it('refuses a second collection with a name already in use, in any case', async () => {
+    await createCollection('Essay');
+    await createCollection('ESSAY');
+
+    expect(document.querySelector('[role="dialog"]')).toBeTruthy();
+    expect(document.querySelector('[role="dialog"] [role="alert"]').textContent).toMatch(/already/i);
+    expect(await ProjectStorage.getAll()).toHaveLength(1);
+  });
+
+  it('refuses a rename onto another collection, but not a change of case to its own name', async () => {
+    await createCollection('Essay');
+    await createCollection('Lab report');
+
+    fireMousedown(railRowButton('Lab report', 'rename'));
+    dialogField('Name').value = 'essay';
+    fireMousedown(dialogButton('Save'));
+    await settle();
+    expect(document.querySelector('[role="dialog"] [role="alert"]').textContent).toMatch(/already/i);
+    fireMousedown(dialogButton('Cancel'));
+    await settle();
+
+    fireMousedown(railRowButton('Essay', 'rename'));
+    dialogField('Name').value = 'ESSAY';
+    fireMousedown(dialogButton('Save'));
+    await settle();
+    expect(railLabels()).toEqual(['ESSAY (0)', 'Lab report (0)']);
+  });
+
+  it('puts the focus on the rename control of the renamed row once it is saved', async () => {
+    await createCollection('Draft name');
+    const renameBtn = railRowButton('Draft name', 'rename');
+    renameBtn.focus();
+    renameBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    expect(document.activeElement).toBe(dialogField('Name'));
+    dialogField('Name').value = 'Final name';
+    // Anything the store says while the dialog is open (in Chrome, the storage echo of an earlier
+    // write) rebuilds the rail, so the button the dialog would hand the focus back to is gone.
+    document.querySelector('input[type="search"]').dispatchEvent(new Event('input'));
+    expect(renameBtn.isConnected).toBe(false);
+    dialogButton('Save').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+
+    expect(document.activeElement).toBe(railRowButton('Final name', 'rename'));
+  });
+
+  it('keeps the focus in the rail when a collection is deleted by keyboard', async () => {
+    await createCollection('Essay');
+    await createCollection('Other');
+    const deleteBtn = railRowButton('Essay', 'delete');
+    deleteBtn.focus();
+    deleteBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+
+    expect(railLabels()).toEqual(['Other (0)']);
+    expect(document.activeElement).toBe(railItem('Other'));
+  });
+
+  it('clears the search as well when All citations is pressed from the search box', async () => {
+    await createCollection('Essay');
+    const search = document.querySelector('input[type="search"]');
+    search.focus();
+    search.dispatchEvent(new FocusEvent('focus'));
+    search.value = 'Rehearsal';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    expect(cardTitles()).toEqual(['Rehearsal and memory']);
+
+    // A mouse press on the rail does not take the focus from the search box.
+    fireMousedown(rail().querySelector('.assist-lib-sidebar__all'));
+    await settle();
+
+    expect(search.value).toBe('');
+    expect(cardTitles()).toHaveLength(2);
+    expect(rail().querySelector('[role="status"]').textContent).toBe('Search cleared. Showing all 2 citations.');
+  });
 });

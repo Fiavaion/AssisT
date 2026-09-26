@@ -6,8 +6,6 @@
 
 import { createCitationVoiceTrigger } from '../../../../src/features/citations/capture/citation-voice-trigger.js';
 
-// draft-buffer degrades to a no-op (still returning the stamped draft) when chrome.storage.session
-// is absent, which it is under the shared jsdom setup — so no chrome stubbing is needed here.
 
 describe('createCitationVoiceTrigger()', () => {
   test('returns false (does not suppress) for non-trigger speech', () => {
@@ -34,6 +32,31 @@ describe('createCitationVoiceTrigger()', () => {
     expect(onDraft.mock.calls[0][0]).toEqual(
       expect.objectContaining({ url: 'https://example.com/a', source: 'voice' })
     );
+  });
+
+  test('hands the draft on in a content script, where session storage is refused', async () => {
+    // A content script cannot use chrome.storage.session unless the extension opens it up, and
+    // nothing does: every call rejects. The draft must still reach the wizard.
+    const refused = jest.fn(async () => {
+      throw new Error('Access to storage is not allowed from this context.');
+    });
+    chrome.storage.session = { get: refused, set: refused };
+    try {
+      const onDraft = jest.fn();
+      const { onCitationTrigger } = createCitationVoiceTrigger({
+        getContext: () => ({ url: 'https://example.com/a', title: 'A Page', paragraph: 'Text.' }),
+        onDraft,
+      });
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      onCitationTrigger('cite this');
+      await new Promise(r => setTimeout(r, 0));
+
+      expect(onDraft).toHaveBeenCalledTimes(1);
+      expect(refused).not.toHaveBeenCalled();
+    } finally {
+      delete chrome.storage.session;
+    }
   });
 
   test('does not call onDraft for non-trigger speech', async () => {

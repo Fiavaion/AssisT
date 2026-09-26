@@ -629,7 +629,8 @@ const RIS_SUBTYPES = Object.freeze({
  * Parse an RIS file into citation records.
  *
  * Tolerant of what real exports contain: CRLF line endings, trailing spaces after `ER  -`, and
- * wrapped values continued on the following line. A record without a title is skipped.
+ * wrapped values continued on the following line. A record without a title comes back with an
+ * empty title, for the importer to report.
  *
  * @param {string} text - the file's contents
  * @returns {Array<Object>} records in the citation-model shape
@@ -642,10 +643,7 @@ export function parseRIS(text) {
 
   const flush = () => {
     if (fields.size > 0) {
-      const record = risRecord(fields);
-      if (record) {
-        records.push(record);
-      }
+      records.push(risRecord(fields));
     }
     fields = new Map();
     lastTag = '';
@@ -684,7 +682,7 @@ export function parseRIS(text) {
 /**
  * Turn one parsed RIS record into a citation record.
  * @param {Map<string, Array<string>>} fields
- * @returns {Object|null} the record, or null when there is no title to cite
+ * @returns {Object} the record; its title is empty when the file gave none
  */
 function risRecord(fields) {
   const all = tag => fields.get(tag) || [];
@@ -698,10 +696,9 @@ function risRecord(fields) {
     return '';
   };
 
+  // An untitled record is still returned, title empty: the importer counts it and names it by its
+  // place in the file, where dropping it here would lose it without a word.
   const title = one('TI', 'T1', 'CT');
-  if (!title) {
-    return null;
-  }
 
   const risType = (one('TY') || 'GEN').toUpperCase();
   const type = RIS_TYPES[risType] || 'website';

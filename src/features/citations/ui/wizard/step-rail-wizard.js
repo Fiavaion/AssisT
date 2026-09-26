@@ -220,6 +220,19 @@ export function createStepRailWizard(options = {}) {
   const breadcrumb = createBreadcrumb({ steps: STEP_RAIL, current: 'what' });
   el.appendChild(breadcrumb.el);
 
+  // A voice capture that found nothing to quote says so up front, before the student reaches an
+  // empty quote box and wonders whether the words were taken. The flag is the capture's, not the
+  // source's, so it leaves the draft here and is never saved.
+  if (draft.passageMissing) {
+    const notice = document.createElement('p');
+    notice.className = 'assist-cite-step__help assist-cite-wizard__notice';
+    notice.textContent =
+      'No passage was captured. Select the text you want to quote, then say “cite this” again, ' +
+      'or type the quote on the Notes step.';
+    el.appendChild(notice);
+  }
+  delete draft.passageMissing;
+
   const stepHost = document.createElement('div');
   stepHost.className = 'assist-cite-wizard__host';
   el.appendChild(stepHost);

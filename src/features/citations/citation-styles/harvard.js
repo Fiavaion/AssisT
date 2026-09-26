@@ -109,7 +109,8 @@ function socialPlatform(url) {
 }
 
 /**
- * In-text citation: (Smith, 2023) / (Smith and Doe, 2023) / (Smith et al., 2023) / (Anon., no date)
+ * In-text citation: (Smith, 2023) / (Smith and Doe, 2023) / (Smith, Doe and Lee, 2023) /
+ * (Smith et al., 2023) from four authors / (Anon., no date)
  * With a locator: (Smith, 2023, p. 24) — "p." single page, "pp." range (Cite Them Right).
  * @param {Object} citation
  * @param {{locator?: string}} [options] - locator = page/paragraph/timestamp of the quote
@@ -130,6 +131,10 @@ export function formatInText(citation, options = {}) {
   }
   if (authors.length === 2) {
     return `(${fam(0)} and ${fam(1)}, ${year}${suffix})`;
+  }
+  // Cite Them Right names up to three authors in the text, and shortens to et al. from four.
+  if (authors.length === 3) {
+    return `(${fam(0)}, ${fam(1)} and ${fam(2)}, ${year}${suffix})`;
   }
   return `(${fam(0)} et al., ${year}${suffix})`;
 }

@@ -7,29 +7,6 @@ import {
   matchesTrigger,
   createVoiceCapture,
 } from '../../../src/features/citations/capture/voice-capture.js';
-import { getDrafts } from '../../../src/features/citations/capture/draft-buffer.js';
-
-let sessionStore;
-
-beforeEach(() => {
-  sessionStore = {};
-  chrome.storage.session = {
-    get: jest.fn(async key =>
-      typeof key === 'string'
-        ? key in sessionStore
-          ? { [key]: sessionStore[key] }
-          : {}
-        : { ...sessionStore }
-    ),
-    set: jest.fn(async obj => {
-      Object.assign(sessionStore, obj);
-    }),
-  };
-});
-
-afterEach(() => {
-  delete chrome.storage.session;
-});
 
 describe('voice-capture', () => {
   it('matchesTrigger detects trigger phrases case-insensitively', () => {
@@ -48,9 +25,8 @@ describe('voice-capture', () => {
       source: 'voice',
       url: 'https://x',
       quotedText: 'A paragraph about memory.',
+      passageMissing: false,
     });
-
-    expect(await getDrafts()).toHaveLength(1);
   });
 
   it('returns null for non-trigger speech', async () => {
@@ -112,6 +88,31 @@ describe('voice-capture default reading context (no getContext supplied)', () =>
     const draft = await createVoiceCapture().handleResult('cite this');
     expect(draft.paragraph).toBe('Second paragraph here.');
     expect(draft.passageMissing).toBe(false);
+  });
+
+  it('keeps a caret in a huge wrapper to a readable length, ending on a whole word', async () => {
+    // A page with no paragraph elements: the nearest block round the caret is a wrapper holding
+    // the whole article, which would otherwise arrive in the quote box in one piece.
+    const words = Array.from({ length: 900 }, (_, i) => `word${i}`).join(' ');
+    document.body.innerHTML = `<div id="wrap">${words}</div>`;
+    placeCaret(document.getElementById('wrap').firstChild, 10);
+
+    const draft = await createVoiceCapture().handleResult('cite this');
+    expect(draft.paragraph.length).toBeLessThanOrEqual(1001);
+    expect(draft.paragraph.startsWith('word0 word1 ')).toBe(true);
+    expect(draft.paragraph.endsWith('…')).toBe(true);
+    expect(words.startsWith(draft.paragraph.slice(0, -1).trimEnd())).toBe(true);
+    expect(draft.passageMissing).toBe(false);
+  });
+
+  it('never shortens words the student selected themselves', async () => {
+    const words = Array.from({ length: 400 }, (_, i) => `word${i}`).join(' ');
+    document.body.innerHTML = `<p id="long">${words}</p>`;
+    const text = document.getElementById('long').firstChild;
+    selectText(text, 0, words.length);
+
+    const draft = await createVoiceCapture().handleResult('cite this');
+    expect(draft.paragraph).toBe(words);
   });
 
   it('captures the paragraph around focused page content when there is no caret', async () => {

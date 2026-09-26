@@ -337,12 +337,27 @@ describe('createLibraryView() — subscription / re-render', () => {
     input.dispatchEvent(new FocusEvent('focus', { bubbles: false }));
     input.value = 'partial query';
 
-    // Store emits with a different filter (e.g. from another event).
-    store._setState({ filter: 'something else' });
+    // Store emits for an unrelated reason (a reload, a style change): the filter is unchanged.
+    store._setState({ loading: false });
     store._emit();
 
     // The typing user's value must be preserved because the input is focused.
     expect(input.value).toBe('partial query');
+  });
+
+  test('a filter cleared from elsewhere empties the search box even while it has focus', () => {
+    // "All citations" pressed with the mouse clears the filter but leaves the focus in the box
+    // (the button's mousedown is cancelled); the box must not go on showing the old search.
+    const store = makeFakeStore({ filter: 'memory' });
+    const { el } = createLibraryView({ store });
+    const input = el.querySelector('input[type="search"]');
+    input.dispatchEvent(new FocusEvent('focus', { bubbles: false }));
+    input.value = 'memory';
+
+    store._setState({ filter: '' });
+    store._emit();
+
+    expect(input.value).toBe('');
   });
 
   test('search input value IS updated when input is not focused and filter changed', () => {
