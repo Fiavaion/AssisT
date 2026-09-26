@@ -19,6 +19,8 @@ import {
   matchesShortcut,
   loadShortcuts,
   registerShortcut,
+  unregisterShortcut,
+  reloadShortcuts,
 } from '../../src/utils/keyboard-shortcuts.js';
 
 /** Answer `chrome.storage.local.get` from a stored settings object, callback-style. */
@@ -482,5 +484,46 @@ describe('Keyboard Shortcuts', () => {
     test('should handle duplicate modifiers', () => {
       expect(normalizeShortcut('Ctrl+Ctrl+A')).toBe('Ctrl+A');
     });
+  });
+});
+
+// Found in review: switching voice typing off unregistered its key, but the next settings change
+// reloaded every shortcut ever registered, so the key came back, swallowed the press
+// (preventDefault) and did nothing, even for the page underneath.
+describe('a shortcut switched off stays off', () => {
+  test('reloading after unregistering does not bring the key back', async () => {
+    storedSettings({});
+    const callback = jest.fn();
+    await registerShortcut('stt_dictate', callback);
+    unregisterShortcut('stt_dictate');
+
+    await reloadShortcuts();
+    const press = new KeyboardEvent('keydown', {
+      key: 'V',
+      code: 'KeyV',
+      altKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(press);
+
+    expect(callback).not.toHaveBeenCalled();
+    expect(press.defaultPrevented).toBe(false);
+  });
+
+  test('a shortcut still registered comes back on its new key after a reload', async () => {
+    storedSettings({});
+    const callback = jest.fn();
+    await registerShortcut('stt_dictate', callback);
+    storedSettings({ keyboardShortcuts: { stt_dictate: 'Alt+Shift+K' } });
+
+    await reloadShortcuts();
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'K', code: 'KeyK', altKey: true, shiftKey: true, bubbles: true })
+    );
+
+    expect(callback).toHaveBeenCalledTimes(1);
+    unregisterShortcut('stt_dictate');
   });
 });

@@ -508,7 +508,7 @@ export class MicrophoneButton {
         font-size: 13px;
         font-weight: 500;
         white-space: nowrap;
-        z-index: 100000;
+        z-index: ${Z.CONTROLS};
         pointer-events: none;
         opacity: 0;
         transition: opacity 0.2s ease;
@@ -527,7 +527,7 @@ export class MicrophoneButton {
         padding: 12px 16px;
         font-size: 14px;
         color: #333;
-        z-index: 99998;
+        z-index: ${Z.CONTROLS};
         max-width: 400px;
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
         opacity: 0;
@@ -554,7 +554,7 @@ export class MicrophoneButton {
         right: 0;
         min-height: 32px;
         background: linear-gradient(90deg, #c62828 0%, #7f0000 100%);
-        z-index: 99999;
+        z-index: ${Z.CONTROLS};
         opacity: 0;
         transition: opacity 0.3s ease;
         display: flex;

@@ -18,6 +18,7 @@
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { frameHolding } from '../../features/stt/editor-frames.js';
+import { Z } from '../../utils/z-index.js';
 
 /**
  * Confidence level thresholds
@@ -763,7 +764,7 @@ export class ConfidenceFeedback {
            style="position: fixed; bottom: 20px; right: 20px;
                   background: white; border-radius: 12px;
                   box-shadow: 0 4px 20px rgba(0,0,0,0.15);
-                  padding: 16px; min-width: 280px; z-index: 10001;
+                  padding: 16px; min-width: 280px; z-index: ${Z.MODAL};
                   font-family: system-ui, -apple-system, sans-serif;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
           <h3 style="margin: 0; font-size: 14px; font-weight: 600;">Session Statistics</h3>
@@ -871,7 +872,7 @@ export class ConfidenceFeedback {
       position: fixed;
       top: ${offsetTop + rect.top - 30}px;
       right: ${window.innerWidth - (offsetLeft + rect.right)}px;
-      z-index: 10000;
+      z-index: ${Z.CONTROLS};
       animation: fadeIn 0.2s ease;
     `;
 

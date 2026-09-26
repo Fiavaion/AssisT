@@ -810,6 +810,9 @@ export function unregisterShortcut(featureKey) {
     shortcutHandlers.delete(featureKey);
     console.log(`[Keyboard Shortcuts] Unregistered: ${featureKey}`);
   }
+  // Forget the callback too, or the next reloadShortcuts() would bring back a key the feature
+  // gave up, swallowing the press for nothing.
+  shortcutCallbacks.delete(featureKey);
 }
 
 /**
@@ -834,7 +837,7 @@ export function unregisterAllShortcuts() {
  * await reloadShortcuts();
  */
 export async function reloadShortcuts() {
-  // Snapshot callbacks before unregistering (unregisterShortcut only clears handlers)
+  // Snapshot callbacks before unregistering, which forgets them
   const callbacks = new Map(shortcutCallbacks);
 
   unregisterAllShortcuts();
