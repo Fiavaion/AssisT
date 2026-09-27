@@ -69,15 +69,20 @@ async function permissionRequests(page) {
 async function reachConsentStep(context, extensionId, seed = {}) {
   const page = await context.newPage();
   await page.goto(url(extensionId, 'pages/welcome/welcome.html'));
-  // The install handler reads storage, finds it empty and then writes the default settings; a seed
-  // written in between is overwritten. Wait for the defaults first.
-  await page.waitForFunction(
-    async () => Boolean((await chrome.storage.local.get('assist_settings')).assist_settings),
-    null,
-    { timeout: 15000 }
-  );
+  // The install handler writes the default settings and then, as its last step, opens its own
+  // welcome tab. A seed written while it is still running can be overwritten, and on a busy machine
+  // that window is wide, so wait for the whole handler: its tab appearing is the end of it. That
+  // tab is not the page under test, so close it.
+  const installTab = () =>
+    context.pages().find(p => p !== page && p.url().endsWith('/src/pages/welcome/welcome.html'));
+  await expect.poll(() => Boolean(installTab()), { timeout: 20000 }).toBe(true);
+  await installTab().close();
   await setStorage(page, { onboardingQueue: [], ...seed });
   await page.reload();
+  // The step reads what is stored, so check the seed is there before relying on it.
+  if (seed.assist_settings) {
+    expect(await getStorage(page, 'assist_settings')).toEqual(seed.assist_settings);
+  }
   await page.getByRole('button', { name: /Continue/ }).click();
   await expect(page.locator('li[data-track-id="consent"] fieldset').first()).toBeVisible();
   return page;
