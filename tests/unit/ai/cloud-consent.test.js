@@ -13,7 +13,7 @@
  *
  * Anthropic, OpenAI and Perplexity are optional host permissions (ADR 0006). The router also
  * refuses one of those whose permission Chrome does not hold, with nothing sent, and says how to
- * give it. Google is a required host permission and needs no check.
+ * give it. Google Gemini is optional too since ADR 0007, and is refused the same way.
  */
 
 const mockClaudeGenerate = jest.fn();
@@ -206,10 +206,23 @@ describe('the optional host permission of a keyed provider', () => {
     expect(mockClaudeGenerate).not.toHaveBeenCalled();
   });
 
-  it('Google needs no optional permission', async () => {
+  it('refuses Google Gemini the same way, and says where to allow it (ADR 0007)', async () => {
     stored.cloudProvider = 'google';
     await recordConsent('google', true);
     chrome.permissions.contains.mockResolvedValue(false);
+
+    await expect(cloudGenerate('x')).rejects.toThrow(
+      /Chrome has not given AssisT access to Google Gemini, so nothing was sent.*Allow access to Google Gemini/
+    );
+    expect(mockGeminiGenerate).not.toHaveBeenCalled();
+    expect(chrome.permissions.contains).toHaveBeenCalledWith({
+      origins: ['https://generativelanguage.googleapis.com/*'],
+    });
+  });
+
+  it('sends to Google Gemini once both the yes and the permission are held', async () => {
+    stored.cloudProvider = 'google';
+    await recordConsent('google', true);
 
     await expect(cloudGenerate('x')).resolves.toMatchObject({ content: 'ok' });
     expect(mockGeminiGenerate).toHaveBeenCalledTimes(1);

@@ -133,20 +133,16 @@ describe('which services the step asks about', () => {
     expect(list).not.toContain('dictionary');
   });
 
-  // A clean setup switches off the popup's tools; the lecture companion is not one of them, so it
-  // is still on and still asked about.
-  it('after a clean setup asks only about Translate Page, which stays a button in the popup, and lecture capture', () => {
+  // A clean setup switches off the popup's tools and the lecture companion, so the microphone is
+  // not asked about.
+  it('after a clean setup asks only about Translate Page, which stays a button in the popup', () => {
     const { assist_settings: settings, ...local } = planWrites(cleanWrites(), {});
-    expect(destinationsForChoices({ settings, local })).toEqual([
-      'pageTranslation',
-      'lectureCapture',
-    ]);
+    expect(destinationsForChoices({ settings, local })).toEqual(['pageTranslation']);
   });
 
   it('asks about nothing when nothing switched on sends anything', () => {
     const { assist_settings: settings, ...local } = planWrites(cleanWrites(), {});
     settings.ui_visibility = { show_translation: false };
-    local.companionFeatures = { lecture: false };
     expect(destinationsForChoices({ settings, local })).toEqual([]);
   });
 });
@@ -249,9 +245,19 @@ describe('confirming the step', () => {
   });
 
   it('shows no Chrome prompt when nothing allowed needs an optional permission', async () => {
-    // Google Gemini is a required host permission (ADR 0006), like the dictionary's.
-    await confirmConsentChoices({ dictionary: true, google: true });
+    // The dictionary's and translation's hosts are required permissions (ADR 0006).
+    await confirmConsentChoices({ dictionary: true, translation: true });
     expect(chrome.permissions.request).not.toHaveBeenCalled();
+  });
+
+  it('asks Chrome for the Google Gemini host when Gemini is allowed (ADR 0007)', async () => {
+    const done = confirmConsentChoices({ dictionary: true, google: true });
+    expect(chrome.permissions.request).toHaveBeenCalledTimes(1);
+    expect(chrome.permissions.request).toHaveBeenCalledWith({
+      origins: ['https://generativelanguage.googleapis.com/*'],
+    });
+    await done;
+    await expect(getConsent('google')).resolves.toBe('granted');
   });
 
   it('asks Chrome once, in the same tick, for exactly the optional hosts of the allowed services', async () => {

@@ -1205,8 +1205,8 @@ async function saveSettings() {
 }
 
 /**
- * Ask Chrome for the chosen cloud provider's host, if it is an optional one (ADR 0006: Anthropic,
- * OpenAI and Perplexity). Must be called straight from the click, before anything is awaited:
+ * Ask Chrome for the chosen cloud provider's host (ADR 0006: Anthropic, OpenAI and Perplexity;
+ * ADR 0007: Google Gemini). Must be called straight from the click, before anything is awaited:
  * Chrome prompts only inside the gesture.
  * @returns {Promise<boolean>} true when the host is held afterwards, or none was needed
  */

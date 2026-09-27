@@ -624,9 +624,10 @@ describe('the step that asks about online services', () => {
 
     press(row('clean').querySelector('button'));
     await settle();
-    // Clean setup switched the dictionary, the menu and citations off; Translate Page stays, and
-    // so does the lecture companion, which is not one of the popup's tools.
-    expect(services()).toEqual(['pageTranslation', 'lectureCapture']);
+    // Clean setup switched the dictionary, the menu, citations and the lecture companion off;
+    // Translate Page stays, because it is a button in the popup.
+    expect(services()).toEqual(['pageTranslation']);
+    expect(stored.companionFeatures).toMatchObject({ lecture: false });
   });
 
   it('adds the cloud AI provider AI setup chose', async () => {

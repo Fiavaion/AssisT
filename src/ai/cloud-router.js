@@ -12,9 +12,10 @@
  * withdrawal in the popup stops the very next one. Consent is recorded where the student saves a
  * key (the popup's AI panel and the AI setup page), beside wording that names the provider.
  *
- * Anthropic, OpenAI and Perplexity are optional host permissions (ADR 0006), requested in the same
- * click that saves their key. A request to one of them whose permission Chrome does not hold is
- * refused here too, before anything is sent, with the words a student needs to give it. That is
+ * Anthropic, OpenAI, Google Gemini and Perplexity are optional host permissions (ADR 0006, and
+ * ADR 0007 for Gemini), requested in the same click that saves their key. A request to one of them
+ * whose permission Chrome does not hold is refused here too, before anything is sent, with the
+ * words a student needs to give it. That is
  * also how an install from before the change finds out: its consent carried over, its permission
  * did not, and the popup's AI Assist panel offers the button that asks Chrome for it.
  *

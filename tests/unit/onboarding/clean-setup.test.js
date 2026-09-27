@@ -83,6 +83,15 @@ describe('cleanWrites()', () => {
     expect(new Set(seen).size).toBe(seen.length);
   });
 
+  it('switches the lecture companion off, so its microphone is not asked about', () => {
+    // The lecture companion is a companion toggle, not a registry tool, and is on unless stored off.
+    expect(writeFor(writes, 'local', 'companionFeatures.lecture')).toEqual({
+      store: 'local',
+      path: 'companionFeatures.lecture',
+      value: false,
+    });
+  });
+
   it('works from a supplied tool list, so it is testable in isolation', () => {
     const only = cleanWrites([
       {
@@ -91,7 +100,10 @@ describe('cleanWrites()', () => {
         state: { store: 'settings', path: 'madeUp.enabled', default: true },
       },
     ]);
-    expect(only).toEqual([{ store: 'settings', path: 'madeUp.enabled', value: false }]);
+    expect(only).toEqual([
+      { store: 'settings', path: 'madeUp.enabled', value: false },
+      { store: 'local', path: 'companionFeatures.lecture', value: false },
+    ]);
   });
 });
 
@@ -120,6 +132,15 @@ describe('applyCleanSetup()', () => {
     expect(payload.aiMode).toBe('off');
     expect(payload.textStatsBadgeVisible).toBe(false);
     expect(payload.textStatsNotificationsEnabled).toBe(false);
+  });
+
+  it('switches the lecture companion off and keeps the other companion toggles', async () => {
+    chrome.storage.local.get.mockResolvedValue({
+      companionFeatures: { flashcards: false, lecture: true },
+    });
+    await applyCleanSetup();
+    const [payload] = chrome.storage.local.set.mock.calls[0];
+    expect(payload.companionFeatures).toEqual({ flashcards: false, lecture: false });
   });
 
   it('merges into the stored settings rather than replacing them', async () => {

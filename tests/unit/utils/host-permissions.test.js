@@ -30,12 +30,12 @@ afterAll(() => {
 });
 
 describe('which origins a destination needs', () => {
-  it('names the host of each keyed cloud AI provider, and nothing for Google, which is required', () => {
-    // ADR 0006: Anthropic, OpenAI and Perplexity are optional host permissions; Google stays required.
+  it('names the host of each keyed cloud AI provider', () => {
+    // ADR 0006 and 0007: all four keyed cloud AI providers are optional host permissions.
     expect(originsFor(['anthropic'])).toEqual(['https://api.anthropic.com/*']);
     expect(originsFor(['openai'])).toEqual(['https://api.openai.com/*']);
+    expect(originsFor(['google'])).toEqual(['https://generativelanguage.googleapis.com/*']);
     expect(originsFor(['perplexity'])).toEqual(['https://api.perplexity.ai/*']);
-    expect(originsFor(['google'])).toEqual([]);
   });
 
   it('names Semantic Scholar for online citation checking, and nothing for the required hosts', () => {
@@ -127,7 +127,7 @@ describe('whether the permission a destination needs is held', () => {
   });
 
   it('is true, without asking, for a destination that needs no optional permission', async () => {
-    await expect(holdsHostPermissions(['google'])).resolves.toBe(true);
+    await expect(holdsHostPermissions(['dictionary'])).resolves.toBe(true);
     expect(chrome.permissions.contains).not.toHaveBeenCalled();
   });
 

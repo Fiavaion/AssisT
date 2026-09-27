@@ -41,6 +41,29 @@ describe('host permissions', () => {
   });
 });
 
+describe('cloud AI hosts', () => {
+  // ADR 0007: every keyed cloud AI provider is asked for when the student chooses it, never at
+  // install. A student who never uses Gemini should not have granted access to it.
+  const CLOUD_AI_HOSTS = [
+    'https://api.anthropic.com/*',
+    'https://api.openai.com/*',
+    'https://generativelanguage.googleapis.com/*',
+    'https://api.perplexity.ai/*',
+  ];
+
+  it('asks for no cloud AI host at install', () => {
+    CLOUD_AI_HOSTS.forEach(pattern => {
+      expect(manifest.host_permissions).not.toContain(pattern);
+    });
+  });
+
+  it('offers each cloud AI host as optional', () => {
+    CLOUD_AI_HOSTS.forEach(pattern => {
+      expect(manifest.optional_host_permissions).toContain(pattern);
+    });
+  });
+});
+
 describe('content security policy', () => {
   const connectSrc = manifest.content_security_policy.extension_pages
     .split(';')

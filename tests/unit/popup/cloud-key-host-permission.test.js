@@ -3,8 +3,8 @@
  *
  * The popup's cloud AI panel is where the student's yes to a provider is given (ADR 0006): by
  * saving a key, or by pressing "Allow access to <provider>", beside wording that names the provider
- * and what is sent. Anthropic, OpenAI and Perplexity are also optional host permissions, which the
- * same press asks Chrome for.
+ * and what is sent. Anthropic, OpenAI, Google Gemini and Perplexity are also optional host
+ * permissions, which the same press asks Chrome for.
  *
  * Chrome's permission prompt can close the popup, and then a promise waiting on it never settles.
  * So the student's intent is persisted FIRST, in the same tick as the press (the key goes to the
@@ -161,16 +161,62 @@ describe('saving a cloud AI key in the popup', () => {
     expect(statusText(container)).toMatch(/Save failed/);
   });
 
-  it('asks nothing for Google, whose host is a required permission', async () => {
+  it('asks Chrome for the Google Gemini host in the same press, after the yes (ADR 0007)', async () => {
     const container = await renderPanel('google');
 
     saveKey(container, 'AIza-test-0105');
+
+    expect(order).toEqual([
+      'message:SAVE_API_KEY',
+      `set:${consentStorageKey('google')}`,
+      'permission',
+    ]);
+    expect(chrome.permissions.request).toHaveBeenCalledWith({
+      origins: ['https://generativelanguage.googleapis.com/*'],
+    });
+    await settle();
+    await expect(getConsent('google')).resolves.toBe('granted');
+  });
+});
+
+describe('a Gemini user whose Chrome grant did not survive the update (ADR 0007)', () => {
+  // Gemini's host moved from a required to an optional permission. Whether Chrome keeps the old
+  // grant is not relied on either way: without it, the panel offers the button, not an error.
+  it('shows "Allow access to Google Gemini" and says nothing can be sent yet', async () => {
+    getSecureAPIKey.mockResolvedValue('AIza-stored');
+    await recordConsent('google', true);
+    chrome.permissions.contains.mockResolvedValue(false);
+    const container = await renderPanel('google');
     await settle();
 
-    expect(chrome.permissions.request).not.toHaveBeenCalled();
-    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'SAVE_API_KEY', provider: 'google' })
+    const button = allowButton(container);
+    expect(button).toBeDefined();
+    expect(button.textContent).toBe('Allow access to Google Gemini');
+    expect(statusText(container)).toMatch(
+      /Chrome has not given AssisT access to Google Gemini, so nothing can be sent to it yet/
     );
+  });
+
+  it('the press asks Chrome for the Gemini host, and the button goes once it is given', async () => {
+    getSecureAPIKey.mockResolvedValue('AIza-stored');
+    await recordConsent('google', true);
+    chrome.permissions.contains.mockResolvedValue(false);
+    const container = await renderPanel('google');
+    await settle();
+    order.length = 0;
+
+    const button = allowButton(container);
+    button.focus();
+    chrome.permissions.contains.mockResolvedValue(true);
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+
+    expect(order).toEqual([`set:${consentStorageKey('google')}`, 'permission']);
+    expect(chrome.permissions.request).toHaveBeenCalledWith({
+      origins: ['https://generativelanguage.googleapis.com/*'],
+    });
+    await settle();
+    expect(allowButton(container)).toBeUndefined();
+    expect(statusText(container)).toMatch(/API key configured/);
   });
 });
 

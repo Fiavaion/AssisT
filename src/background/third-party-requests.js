@@ -49,14 +49,15 @@ const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
  * popup and the Verify citations online switch ask Chrome for these through utils/host-permissions.
  * The other destinations are required host permissions and need no request.
  *
- * The keyed cloud AI providers are here too (ADR 0006). Their requests are not made by this module
- * but by the cloud router, which refuses one whose permission is not held; Google Gemini stays a
- * required host permission.
+ * The keyed cloud AI providers are here too (ADR 0006, and ADR 0007 for Google Gemini). Their
+ * requests are not made by this module but by the cloud router, which refuses one whose permission
+ * is not held.
  */
 export const OPTIONAL_HOST_ORIGINS = Object.freeze({
   citationVerification: Object.freeze(['https://api.semanticscholar.org/*']),
   anthropic: Object.freeze(['https://api.anthropic.com/*']),
   openai: Object.freeze(['https://api.openai.com/*']),
+  google: Object.freeze(['https://generativelanguage.googleapis.com/*']),
   perplexity: Object.freeze(['https://api.perplexity.ai/*']),
 });
 

@@ -9962,9 +9962,9 @@ export class PopupController {
     container.appendChild(statusLine);
 
     // The yes to a provider (ADR 0006), for a key saved before consent existed, after a no, or
-    // without Chrome's permission for the provider's host (Anthropic, OpenAI and Perplexity are
-    // optional host permissions). Described by the note above, which names the provider and what
-    // is sent.
+    // without Chrome's permission for the provider's host (every cloud AI provider is an optional
+    // host permission: ADR 0006, and ADR 0007 for Gemini). Described by the note above, which names
+    // the provider and what is sent.
     const allowBtn = document.createElement('button');
     allowBtn.type = 'button';
     allowBtn.className = 'ai-panel-save-btn ai-panel-allow-btn';
@@ -10101,8 +10101,7 @@ export class PopupController {
       // Intent first, all before anything is awaited: the service worker saves the key (it
       // outlives the popup), the yes is written (saving the key, beside the note that names the
       // provider, is the student's yes), and only then is Chrome asked, inside this gesture. Its
-      // prompt can close the popup; what the student did is already on its way. A provider whose
-      // host is a required permission asks nothing and resolves true.
+      // prompt can close the popup; what the student did is already on its way.
       const saved = Promise.resolve(
         chrome.runtime.sendMessage({ action: 'SAVE_API_KEY', provider, apiKey: key })
       ).then(

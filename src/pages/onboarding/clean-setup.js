@@ -21,6 +21,9 @@
  *   - Controls inside a tool — a voice, a speed, a colour. A control of a tool that is off does
  *     nothing, and wiping them would mean a student who switches Read Aloud back on gets a
  *     stranger's default rather than the voice they had chosen.
+ *   - The companion toggles, except the lecture companion. Lecture capture is not a registry tool,
+ *     but it is on unless stored off and it listens to the whole room, so a clean setup that left it
+ *     on would still ask the student about their microphone (owner decision, 2026-09-27).
  *
  * @module pages/onboarding/clean-setup
  */
@@ -28,6 +31,10 @@
 import { TOOLS } from '../../popup/registry/tool-registry.js';
 import { mirrorTargets } from '../../popup/registry/tool-schema.js';
 import { applySettingWrites } from '../../utils/setting-writes.js';
+import { COMPANION_STORAGE_KEY } from '../../features/companion/companion-settings.js';
+
+/** The lecture companion's switch, in the shape `companion-settings.js` reads. */
+const LECTURE_COMPANION_PATH = `${COMPANION_STORAGE_KEY}.lecture`;
 
 /**
  * What "off" is for one tool.
@@ -76,6 +83,8 @@ export function cleanWrites(tools = TOOLS) {
     // writer that clears half of them leaves the badge on screen with its setting off.
     mirrorTargets(tool.state).forEach(mirror => add(mirror.store, mirror.path, value));
   });
+
+  add('local', LECTURE_COMPANION_PATH, false);
 
   return writes;
 }

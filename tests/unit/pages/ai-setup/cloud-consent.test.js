@@ -5,8 +5,9 @@
  * (ADR 0006), beside wording that names the provider and says what is sent. Only a key the worker
  * actually stored counts: a failed save records nothing.
  *
- * Anthropic, OpenAI and Perplexity are optional host permissions: the click that saves one of their
- * keys asks Chrome for the provider's host before anything is awaited, and a refusal saves nothing.
+ * Anthropic, OpenAI, Google Gemini (ADR 0007) and Perplexity are optional host permissions: the
+ * click that saves one of their keys asks Chrome for the provider's host before anything is
+ * awaited, and a refusal saves nothing.
  */
 
 import fs from 'fs';
@@ -130,6 +131,16 @@ describe('the AI setup page and cloud AI consent', () => {
       origins: ['https://api.perplexity.ai/*'],
     });
     await waitFor(async () => (await getConsent('perplexity')) === 'granted');
+  });
+
+  it('asks Chrome for the Google Gemini host inside the click that saves its key (ADR 0007)', async () => {
+    saveReply = { success: true };
+    useProvider('google');
+    saveKey('AIza-test-0010');
+    expect(chrome.permissions.request).toHaveBeenCalledWith({
+      origins: ['https://generativelanguage.googleapis.com/*'],
+    });
+    await waitFor(async () => (await getConsent('google')) === 'granted');
   });
 
   it('saves nothing and records nothing when Chrome is refused', async () => {

@@ -224,6 +224,8 @@ For download links and full release notes see the
   deleted at any time, instead of running with no control.
 - The popup's description of what leaves your device is now accurate: while personalised AI is on,
   a short line about how you like things explained travels with your question.
+- AssisT no longer asks for access to Google Gemini when it is installed. Chrome asks when you save a
+  Gemini key, and if you already use Gemini the popup shows an "Allow access" button if it is needed.
 
 ## [1.0.0] - 2026-09-13
 
