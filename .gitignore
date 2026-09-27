@@ -155,3 +155,6 @@ assist-tutorials/
 # Throwaway probe specs written by exploratory test passes, kept out of the repo.
 tests/e2e/overnight/
 tests/e2e/sweep/
+
+# CSL style and locale cache for scripts/csl-crosscheck.mjs (CC BY-SA files, never committed)
+.cache/csl/

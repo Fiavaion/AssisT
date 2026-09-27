@@ -12,6 +12,7 @@
     "test:a11y": "npm run build && pa11y --standard WCAG2AA ./.vite/src/popup/popup.html",
     "test:a11y:ci": "pa11y-ci",
     "verify:testids": "node tests/utils/verify-testids.cjs",
+    "csl:crosscheck": "node scripts/csl-crosscheck.mjs",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write \"src/**/*.{js,css,html}\"",
@@ -50,6 +51,7 @@
     "archiver": "^8.0.0",
     "babel-jest": "^30.2.0",
     "chrome-webstore-upload": "^6.0.0",
+    "citeproc": "^2.4.63",
     "cross-env": "^7.0.3",
     "dotenv": "^17.4.2",
     "eslint": "^9.12.0",
@@ -68,7 +70,6 @@
   "dependencies": {
     "@mlc-ai/web-llm": "^0.2.81",
     "@mozilla/readability": "^0.6.0",
-    "citeproc": "^2.4.63",
     "compromise": "^14.14.4",
     "crypto-js": "^4.2.0",
     "d3-drag": "^3.0.0",
