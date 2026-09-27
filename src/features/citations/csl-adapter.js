@@ -15,7 +15,7 @@
  * converts to a sensible flat record.
  */
 
-import { parseAuthor } from './citation-styles/shared.js';
+import { parseAuthor, shortTitle } from './citation-styles/shared.js';
 import { normalizeType, normalizeCitation } from './citation-types.js';
 import { extractYear } from './citation-model.js';
 import { notesWithQuote, splitQuoteNote } from './citation-quote-note.js';
@@ -130,6 +130,15 @@ export function toCSL(flat) {
     type: CANONICAL_TO_CSL[c.type] || 'document',
     title: c.title || '',
   };
+  // The short title the styles print in text, so a CSL processor can shorten a no-author work's
+  // citation the same way.
+  const short = shortTitle(c.title);
+  if (short && short !== String(c.title || '').trim()) {
+    csl['title-short'] = short;
+  }
+  // A video's platform is its publisher, with the genre "Video": the shape Zotero writes, and the
+  // one CSL styles print as "[Video]. YouTube." rather than as a container.
+  const isVideo = c.type === 'video';
   if (c.url) {
     csl.URL = c.url;
   }
@@ -142,12 +151,15 @@ export function toCSL(flat) {
   if (c.issn) {
     csl.ISSN = c.issn;
   }
-  if (c.siteName) {
+  if (c.siteName && !isVideo) {
     csl['container-title'] = c.siteName;
   }
   // A thesis names its institution where CSL expects a publisher, so a citeproc run or an export
   // shows the awarding body rather than nothing.
-  const publisher = c.publisher || (c.type === 'thesis' ? safeString(extra.institution) : '');
+  const publisher =
+    (isVideo && c.siteName) ||
+    c.publisher ||
+    (c.type === 'thesis' ? safeString(extra.institution) : '');
   if (publisher) {
     csl.publisher = publisher;
   }
@@ -167,6 +179,8 @@ export function toCSL(flat) {
   }
   if (extra.thesisType) {
     csl.genre = safeString(extra.thesisType);
+  } else if (isVideo) {
+    csl.genre = 'Video';
   }
   const issued = dateToCSL(c.publicationDate);
   if (issued) {
@@ -205,9 +219,12 @@ export function toCSL(flat) {
     projectId: c.projectId ?? null,
   };
   if (c.publisher !== (csl.publisher || '')) {
-    // A thesis lends its institution to the CSL publisher slot; the flat record kept them apart,
-    // so the flat value rides along and the round-trip stays exact.
+    // A thesis lends its institution, and a video its platform, to the CSL publisher slot; the
+    // flat record kept them apart, so the flat value rides along and the round-trip stays exact.
     overflow.publisher = c.publisher || '';
+  }
+  if ((c.siteName || '') !== (csl['container-title'] || '')) {
+    overflow.siteName = c.siteName || '';
   }
   if (c.id !== undefined) {
     overflow.id = c.id;
@@ -258,7 +275,8 @@ export function fromCSL(csl) {
     if (csl.edition) {
       extra.edition = String(csl.edition);
     }
-    if (csl.genre) {
+    // A video's genre ("Video") describes the medium, not a degree.
+    if (csl.genre && type !== 'video') {
       extra.thesisType = String(csl.genre);
     }
     if (type === 'thesis' && csl.publisher) {
@@ -273,6 +291,21 @@ export function fromCSL(csl) {
     }
   }
 
+  // A foreign video written as Zotero writes one names its platform as the publisher.
+  const platformAsPublisher =
+    !csl[OVERFLOW_KEY] && type === 'video' && !csl['container-title'] && csl.publisher;
+  let siteName = csl['container-title'] || '';
+  let publisher = csl.publisher || '';
+  if (ov.siteName !== undefined) {
+    siteName = ov.siteName;
+  } else if (platformAsPublisher) {
+    siteName = String(csl.publisher);
+    publisher = '';
+  }
+  if (ov.publisher !== undefined) {
+    publisher = ov.publisher;
+  }
+
   // The quote line our own export wrote into the note comes back as the quote, once.
   const { notes, quote, locator } = splitQuoteNote(csl.note);
   const captured = { notes, ...(quote ? { quote, locator } : {}) };
@@ -284,8 +317,8 @@ export function fromCSL(csl) {
     authors: namesFromCSL(csl.author),
     publicationDate: cslDateToString(csl.issued),
     accessDate: cslDateToString(csl.accessed),
-    publisher: ov.publisher !== undefined ? ov.publisher : csl.publisher || '',
-    siteName: csl['container-title'] || '',
+    publisher,
+    siteName,
     doi: csl.DOI || '',
     isbn: csl.ISBN || '',
     issn: csl.ISSN || '',

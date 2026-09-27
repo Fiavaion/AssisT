@@ -11,7 +11,10 @@
  *     the first 19, an ellipsis, then the last.
  *   - Same author, same year: 2020a, 2020b (undated: n.d.-a) — the registry assigns the letter.
  *   - No author: the title moves into the author position, italic where the title is normally
- *     italic; in text, the short title (in quotation marks when the title is roman).
+ *     italic; in text, the short title in title case (§8.14), in quotation marks when the title
+ *     is roman.
+ *   - An edition stored as a number prints as an ordinal: (2nd ed.). Page ranges take an en dash
+ *     and both numbers in full: 101–120.
  *   - A DOI is https://doi.org/…, last, with no full stop after it.
  *   - A different first author with the same surname (§8.20): different initials put the first
  *     author's initials in every in-text citation, whatever the years (J. Smith, 2020); the same
@@ -26,6 +29,7 @@
 
 import {
   degreeKind,
+  editionLabel,
   getYear,
   italic,
   dateParts,
@@ -35,7 +39,9 @@ import {
   safe,
   formatLocator,
   linkFor,
+  pageRange,
   shortTitle,
+  titleCase,
   namesakes,
   soleOrganisationIs,
   postHandle,
@@ -159,11 +165,13 @@ export function formatInText(citation, options = {}) {
   const year = getYear(citation);
   const authors = citation.authors;
   const fam = i => parseAuthor(authors[i]).family || safe(authors[i]);
-  const locator = formatLocator(options.locator, { pageLabels: true });
+  const locator = formatLocator(pageRange(options.locator, 'full'), { pageLabels: true });
   const suffix = locator ? `, ${locator}` : '';
 
   if (authors.length === 0) {
-    const short = shortTitle(citation.title);
+    // APA 7 §8.14: a title in the author position of a citation takes title case, although the
+    // reference list keeps it in sentence case.
+    const short = titleCase(shortTitle(citation.title));
     if (!short) {
       return `(${year}${suffix})`;
     }
@@ -231,7 +239,8 @@ function website(c, html) {
 }
 
 function book(c, html) {
-  const edition = c.extra && c.extra.edition ? ` (${c.extra.edition} ed.)` : '';
+  const label = editionLabel(c.extra && c.extra.edition, 'ed.');
+  const edition = label ? ` (${label})` : '';
   const head = lead(c, `${italic(c.title, html)}${edition}`);
   // A group author that is also the publisher is not named twice.
   if (soleOrganisationIs(c, c.publisher)) {
@@ -295,11 +304,12 @@ function chapter(c, html) {
   const bookTitle = safe(c.siteName) || 'Book title unknown';
 
   const inner = [];
-  if (ex.edition) {
-    inner.push(`${safe(ex.edition)} ed.`);
+  const edition = editionLabel(ex.edition, 'ed.');
+  if (edition) {
+    inner.push(edition);
   }
   if (ex.pages) {
-    inner.push(`pp. ${safe(ex.pages)}`);
+    inner.push(`pp. ${pageRange(ex.pages, 'full')}`);
   }
   const parenthetical = inner.length ? ` (${inner.join(', ')})` : '';
 
@@ -351,7 +361,7 @@ function journal(c, html) {
   const journalName = safe(c.siteName) || 'Journal name unknown';
   const volume = safe(c.extra && c.extra.volume);
   const issue = safe(c.extra && c.extra.issue);
-  const pages = safe(c.extra && c.extra.pages);
+  const pages = pageRange(c.extra && c.extra.pages, 'full');
 
   let ref = `${lead(c, safe(c.title))} ${italic(journalName, html)}`;
   if (volume) {
@@ -369,7 +379,7 @@ function journal(c, html) {
 function newspaper(c, html) {
   const paper = safe(c.siteName) || 'Newspaper name unknown';
   // A print edition carries a page number; APA sets it after the newspaper's own title.
-  const pages = formatLocator(c.extra && c.extra.pages, { pageLabels: true });
+  const pages = formatLocator(pageRange(c.extra && c.extra.pages, 'full'), { pageLabels: true });
   const pageSuffix = pages ? `, ${pages}` : '';
   return `${lead(c, safe(c.title), fullDated(c))} ${italic(paper, html)}${pageSuffix}.${linkTail(c)}`;
 }

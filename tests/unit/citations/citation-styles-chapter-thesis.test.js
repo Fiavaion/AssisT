@@ -66,22 +66,22 @@ const undatedFixture = {
 describe('book chapter — reference list', () => {
   test('Harvard', () => {
     expect(formatReference(chapterFixture, 'harvard')).toBe(
-      "Roe, R. (2015) 'Drawing as thinking', in Smith, A. and Jones, B. (eds.) The Handbook of Art Education. 2nd edn. London: Pub House, pp. 10-20."
+      "Roe, R. (2015) 'Drawing as thinking', in Smith, A. and Jones, B. (eds) The Handbook of Art Education. 2nd edn. London: Pub House, pp. 10–20."
     );
   });
   test('APA 7', () => {
     expect(formatReference(chapterFixture, 'apa7')).toBe(
-      'Roe, R. (2015). Drawing as thinking. In A. Smith & B. Jones (Eds.), The Handbook of Art Education (2nd ed., pp. 10-20). Pub House.'
+      'Roe, R. (2015). Drawing as thinking. In A. Smith & B. Jones (Eds.), The Handbook of Art Education (2nd ed., pp. 10–20). Pub House.'
     );
   });
   test('MLA 9', () => {
     expect(formatReference(chapterFixture, 'mla9')).toBe(
-      'Roe, Richard. "Drawing as thinking." The Handbook of Art Education, edited by Ann Smith and Bob Jones, 2nd ed., Pub House, 2015, pp. 10-20.'
+      'Roe, Richard. "Drawing as thinking." The Handbook of Art Education, edited by Ann Smith and Bob Jones, 2nd ed., Pub House, 2015, pp. 10–20.'
     );
   });
   test('Chicago 17', () => {
     expect(formatReference(chapterFixture, 'chicago17')).toBe(
-      'Roe, Richard. 2015. "Drawing as thinking." In The Handbook of Art Education, edited by Ann Smith and Bob Jones, 2nd ed., 10-20. London: Pub House.'
+      'Roe, Richard. 2015. "Drawing as thinking." In The Handbook of Art Education, edited by Ann Smith and Bob Jones, 2nd ed., 10–20. London: Pub House.'
     );
   });
 });
@@ -250,7 +250,7 @@ describe('undated source — the access date is never used as the publication ye
     expect(formatInText(undatedFixture, 'mla9')).toBe('(Roe)');
   });
   test('Chicago 17 in-text says "n.d."', () => {
-    expect(formatInText(undatedFixture, 'chicago17')).toBe('(Roe n.d.)');
+    expect(formatInText(undatedFixture, 'chicago17')).toBe('(Roe, n.d.)');
   });
 
   test('no style shows 2025 as the publication year', () => {
@@ -390,7 +390,7 @@ describe('book chapter — three or more editors', () => {
 
   test('Harvard names all three editors', () => {
     expect(formatReference(threeEditors, 'harvard')).toContain(
-      'in Smith, A., Jones, B. and Lee, C. (eds.)'
+      'in Smith, A., Jones, B. and Lee, C. (eds)'
     );
   });
 

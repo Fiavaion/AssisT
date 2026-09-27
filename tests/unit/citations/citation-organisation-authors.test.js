@@ -85,7 +85,7 @@ describe('the WHO report prints whole in every style', () => {
 
   test('Chicago 17 author-date', () => {
     expect(formatReference(WHO, 'chicago17')).toBe(
-      `World Health Organization. 2020. "World health statistics 2020." World Health Organization. Accessed September 20, 2026. ${WHO_URL}.`
+      `World Health Organization. 2020. "World health statistics 2020." World Health Organization. May 13, 2020. ${WHO_URL}.`
     );
     expect(formatInText(WHO, 'chicago17')).toBe('(World Health Organization 2020)');
   });

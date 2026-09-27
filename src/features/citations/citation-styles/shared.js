@@ -15,7 +15,7 @@ import { isNameSuffix } from '../author-names.js';
 /**
  * Resolve the citation's PUBLICATION year, or the style's marker for an undated source, with the
  * year letter the registry assigned when the same author has two works that year in the list
- * being output ("2020a"; undated: "n.d.-a" in APA, "no date a" in Harvard, "n.d.a" in Chicago).
+ * being output ("2020a"; undated: "n.d.-a" in APA and Chicago, "no date a" in Harvard).
  *
  * The access date is deliberately NOT a fallback: the day a student happened to open a page is
  * not the year it was published, and every style has its own way of saying "undated" — Harvard
@@ -445,6 +445,152 @@ export function safe(text) {
  */
 export function isHttpUrl(url) {
   return /^https?:\/\//i.test(safe(url));
+}
+
+/** @returns {string} "1st", "2nd", "3rd", "4th", "11th", "21st" for a positive integer */
+function ordinal(n) {
+  const lastTwo = n % 100;
+  if (lastTwo >= 11 && lastTwo <= 13) {
+    return `${n}th`;
+  }
+  return `${n}${{ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'}`;
+}
+
+/** A word the student may already have closed an edition with: "ed.", "edn", "edition". */
+const EDITION_WORD = /\s*\b(?:edition|edn|ed)\.?$/i;
+
+/**
+ * An edition as a style prints it, with that style's own abbreviation: "2" becomes "2nd ed."
+ * (APA, MLA, Chicago) or "2nd edn." (Cite Them Right). An edition written in words ("Revised",
+ * "2nd") keeps the student's wording, and one that already carries an edition word ("2nd ed.",
+ * "3rd edition") takes the style's abbreviation instead of a second one. '' when none is recorded.
+ * @param {*} edition
+ * @param {string} abbreviation - the style's word, "ed." or "edn."
+ * @returns {string}
+ */
+export function editionLabel(edition, abbreviation) {
+  const written = safe(edition).trim().replace(EDITION_WORD, '');
+  if (!written) {
+    return '';
+  }
+  const label = /^\d+$/.test(written) && Number(written) > 0 ? ordinal(Number(written)) : written;
+  return `${label} ${abbreviation}`;
+}
+
+/**
+ * Words APA 7 (§6.17) keeps lower case inside a title-case title: articles, and conjunctions and
+ * prepositions of three letters or fewer. Four-letter words ("With", "From") are capitalised.
+ */
+const TITLE_MINOR_WORDS = new Set(
+  'a an the and as but for if nor or so yet at by in of off on per to up via'.split(' ')
+);
+
+/** @returns {string} the word with its first letter capitalised, leading punctuation kept */
+function capitalised(word) {
+  return word.replace(/\p{L}/u, letter => letter.toUpperCase());
+}
+
+/**
+ * One word (or hyphenated part) of a title in title case. A word with a capital after its first
+ * letter ("NHS", "iPhone") is the student's own and kept as written.
+ * @param {string} word
+ * @param {boolean} minorAllowed - false for the first and last word and the first after a colon
+ * @returns {string}
+ */
+function titleWord(word, minorAllowed) {
+  const letters = word.replace(/[^\p{L}]/gu, '');
+  if (/\p{Lu}/u.test(letters.slice(1))) {
+    return word;
+  }
+  if (minorAllowed && TITLE_MINOR_WORDS.has(letters.toLowerCase())) {
+    return word.toLowerCase();
+  }
+  return capitalised(word);
+}
+
+/**
+ * A title in title case as APA 7 sets it (§6.17), for a title standing in the author position of
+ * an in-text citation (§8.14): major words capitalised, minor words lower case unless they are the
+ * first or last word or follow a colon, and every major part of a hyphenated compound capitalised
+ * ("Text-to-Speech"). Capitals the student typed inside a word are kept: acronyms, "iPhone".
+ * @param {string} title
+ * @returns {string}
+ */
+export function titleCase(title) {
+  const words = safe(title).split(/(\s+)/);
+  const lastWord = words.length - 1;
+  let afterColon = true;
+  return words
+    .map((token, i) => {
+      if (/^\s*$/.test(token)) {
+        return token;
+      }
+      const edge = afterColon || i === lastWord;
+      afterColon = /[:?!—–]["'”’]?$/.test(token);
+      const parts = token.split('-');
+      if (parts.length === 1) {
+        return titleWord(token, !edge);
+      }
+      // A hyphenated compound is a major word: its first part is capitalised, and later parts
+      // follow the minor-word rule ("Text-to-Speech", "On-Screen").
+      return parts
+        .map((part, j) => titleWord(part, j > 0 && !(edge && j === parts.length - 1)))
+        .join('-');
+    })
+    .join('');
+}
+
+/** A plain numeric page range, "101-120", "101 – 120": the only kind `pageRange` reshapes. */
+const NUMERIC_RANGE = /^\s*(\d+)\s*[-–—]\s*(\d+)\s*$/;
+
+/**
+ * The fewest trailing digits of `last` (at least `min`) that, written over the end of `first`,
+ * give `last` back: 101–120 needs "20", 1608–1774 needs "774".
+ * @param {string} first
+ * @param {string} last
+ * @param {number} min
+ * @returns {string}
+ */
+function changedDigits(first, last, min) {
+  for (let n = min; n < last.length; n++) {
+    if (first.slice(0, -n) + last.slice(-n) === last) {
+      return last.slice(-n);
+    }
+  }
+  return last;
+}
+
+/**
+ * A page range as a style prints it, always with an en dash. 'full' (APA 7, Cite Them Right) keeps
+ * both numbers whole: 101–120. 'mla' (MLA 9) gives the second number in full through 99, and
+ * otherwise only its last two digits unless more are needed: 101–20, 1608–774. 'chicago' (CMOS 17
+ * §9.61): all digits below 100 and from a multiple of 100 (71–72, 1100–1113); from 101–109 in a
+ * hundred, the changed part only (101–8, 808–33); from 110–199, two digits or more as needed
+ * (321–28, 1496–500). Anything that is not a plain ascending numeric range ("e12-e19", "xii-xv",
+ * "S1-S8") is left exactly as typed.
+ * @param {*} pages
+ * @param {'full'|'mla'|'chicago'} mode
+ * @returns {string}
+ */
+export function pageRange(pages, mode) {
+  const text = safe(pages);
+  const m = text.match(NUMERIC_RANGE);
+  if (!m || Number(m[2]) <= Number(m[1])) {
+    return text;
+  }
+  const [, first, last] = m;
+  const whole = `${first}–${last}`;
+  if (mode === 'full' || Number(first) < 100 || first.length !== last.length) {
+    return whole;
+  }
+  if (mode === 'chicago') {
+    const inHundred = Number(first) % 100;
+    if (inHundred === 0) {
+      return whole;
+    }
+    return `${first}–${changedDigits(first, last, inHundred < 10 ? 1 : 2)}`;
+  }
+  return `${first}–${changedDigits(first, last, 2)}`;
 }
 
 /**

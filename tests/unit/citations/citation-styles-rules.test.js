@@ -107,10 +107,10 @@ describe('same author, same year: Chicago 17 author-date', () => {
       'Smith, John. 2020a. The ants of Africa. Pub.'
     );
   });
-  test('undated works take n.d.a (by analogy, owner to confirm)', () => {
-    expect(formatInText(UNDATED_ANTS, 'chicago17', { set: UNDATED_PAIR })).toBe('(Smith n.d.a)');
+  test('undated works take n.d.-a, and a comma before n.d. in text (CMOS CSL style)', () => {
+    expect(formatInText(UNDATED_ANTS, 'chicago17', { set: UNDATED_PAIR })).toBe('(Smith, n.d.-a)');
     expect(formatReference(UNDATED_ZEBRAS, 'chicago17', { set: UNDATED_PAIR })).toBe(
-      'Smith, John. n.d.b. Zebras of the plain. Pub.'
+      'Smith, John. n.d.-b. Zebras of the plain. Pub.'
     );
   });
 });
@@ -195,10 +195,10 @@ describe('no author: the title takes the author position', () => {
     expect(formatReference(PAGE, 'apa7', { html: true })).toBe(
       '<em>Mystery page</em>. (2020, May 1). Site. https://x.example'
     );
-    expect(formatInText(PAGE, 'apa7')).toBe('(Mystery page, 2020)');
+    expect(formatInText(PAGE, 'apa7')).toBe('(Mystery Page, 2020)');
     expect(formatReference(ARTICLE, 'apa7')).toBe('Climate and health. (2021). The Lancet, 5.');
     expect(formatInText(ARTICLE, 'apa7', { locator: '3' })).toBe(
-      '("Climate and health," 2021, p. 3)'
+      '("Climate and Health," 2021, p. 3)'
     );
   });
   test('Harvard: the italic title leads the reference', () => {
@@ -218,7 +218,7 @@ describe('no author: the title takes the author position', () => {
   });
   test('Chicago 17: the title, then the year', () => {
     expect(formatReference(PAGE, 'chicago17')).toBe(
-      '"Mystery page." 2020. Site. https://x.example.'
+      '"Mystery page." 2020. Site. May 1, 2020. https://x.example.'
     );
     expect(formatInText(PAGE, 'chicago17')).toBe('("Mystery page" 2020)');
   });
@@ -228,7 +228,7 @@ describe('no author: the title takes the author position', () => {
       title: 'Reading support for dyslexic learners in the modern classroom: a review',
     };
     // The main title, cut where a noun phrase ends, never on a little word like "in the".
-    expect(formatInText(long, 'apa7')).toBe('(Reading support for dyslexic learners, 2020)');
+    expect(formatInText(long, 'apa7')).toBe('(Reading Support for Dyslexic Learners, 2020)');
   });
   test('with neither author nor title, the in-text citation is the date alone, never stray quotes', () => {
     const bare = { type: 'journal', authors: [], publicationDate: '2023' };
@@ -399,7 +399,7 @@ describe('DOI', () => {
     }
   });
   test('APA: last, with no full stop after it', () => {
-    expect(formatReference(ARTICLE, 'apa7')).toMatch(/45-60\. https:\/\/doi\.org\/10\.1\/x$/);
+    expect(formatReference(ARTICLE, 'apa7')).toMatch(/45–60\. https:\/\/doi\.org\/10\.1\/x$/);
   });
   test('MLA and Chicago: the final element, with a full stop', () => {
     expect(formatReference(ARTICLE, 'mla9')).toMatch(/ https:\/\/doi\.org\/10\.1\/x\.$/);
@@ -407,13 +407,13 @@ describe('DOI', () => {
   });
   test('Harvard: "Available at:" the DOI, with no accessed date', () => {
     expect(formatReference(ARTICLE, 'harvard')).toBe(
-      "Smith, J. (2021) 'Learning at scale', Journal of EdTech, 12(3), pp. 45-60. Available at: https://doi.org/10.1/x."
+      "Smith, J. (2021) 'Learning at scale', Journal of EdTech, 12(3), pp. 45–60. Available at: https://doi.org/10.1/x."
     );
   });
   test('Harvard: a URL without a DOI keeps its accessed date', () => {
     const online = { ...ARTICLE, doi: '', url: 'https://j.example/a' };
     expect(formatReference(online, 'harvard')).toBe(
-      "Smith, J. (2021) 'Learning at scale', Journal of EdTech, 12(3), pp. 45-60. Available at: https://j.example/a (Accessed: 24 November 2025)."
+      "Smith, J. (2021) 'Learning at scale', Journal of EdTech, 12(3), pp. 45–60. Available at: https://j.example/a (Accessed: 24 November 2025)."
     );
   });
   test('a book with a DOI prints it in every style', () => {
@@ -432,7 +432,7 @@ describe('DOI', () => {
       'Smith, J. (2020) A book. Pub. Available at: https://doi.org/10.1/b.'
     );
     expect(formatReference(ebook, 'mla9')).toBe(
-      'Smith, John. A book. Pub, 2020. https://doi.org/10.1/b.'
+      'Smith, John. A book. Pub, 2020, https://doi.org/10.1/b.'
     );
     expect(formatReference(ebook, 'chicago17')).toBe(
       'Smith, John. 2020. A book. Pub. https://doi.org/10.1/b.'

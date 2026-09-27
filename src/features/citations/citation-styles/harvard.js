@@ -15,12 +15,16 @@
  *   - A DOI is given as "Available at: https://doi.org/…" with no accessed date; a URL without a
  *     DOI keeps its "(Accessed: …)".
  *   - A different first author with the same surname and a work in the same year: initials after
- *     the surname in text, (Smith, J., 2020).
+ *     the surname in text, (Smith, J., 2020). The same initials too: the full given name, in the
+ *     list (Smith, John (2020)) and in text (John Smith, 2020), as the CTR CSL style prints it.
+ *   - An edition stored as a number prints as an ordinal, "2nd edn."; editors are "(ed.)" and
+ *     "(eds)"; page ranges take an en dash with both numbers in full, "pp. 101–120".
  *   - A social-media post: the handle after the name, the whole post in single quotation marks,
  *     the platform in square brackets, then the day posted.
  */
 
 import {
+  editionLabel,
   getYear,
   italic,
   dateParts,
@@ -31,6 +35,7 @@ import {
   isHttpUrl,
   formatLocator,
   doiUrl,
+  pageRange,
   shortTitle,
   withoutAnonymous,
   namesakes,
@@ -70,9 +75,30 @@ function authorName(raw) {
   return withSuffix(given ? `${family}, ${initials(given)}` : family, suffix);
 }
 
-/** Reference-list author list: "A, B. and C, D." / "A, B., C, D. and E, F." / "A, B. et al." */
-function formatAuthors(authors) {
-  const list = (authors || []).map(authorName).filter(Boolean);
+/** "Smith, John": family and the whole given name, for a first author who needs telling apart. */
+function givenName(raw) {
+  const { family, given, suffix } = parseAuthor(raw);
+  return given ? withSuffix(`${family}, ${given.trim()}`, suffix) : authorName(raw);
+}
+
+/**
+ * True when someone else with the first author's surname AND initials has a work in the same year:
+ * initials cannot tell the two apart, so the first author's given name is written out.
+ * @param {Object} citation
+ * @returns {boolean}
+ */
+function namedInFull(citation) {
+  return namesakes(citation).some(n => n.sameYear && n.sameInitials);
+}
+
+/**
+ * Reference-list author list: "A, B. and C, D." / "A, B., C, D. and E, F." / "A, B. et al.".
+ * With `fullFirst`, the first author's given name is written out: "Smith, John".
+ */
+function formatAuthors(authors, fullFirst = false) {
+  const list = (authors || [])
+    .map((author, i) => (fullFirst && i === 0 ? givenName(author) : authorName(author)))
+    .filter(Boolean);
   if (list.length === 1) {
     return list[0];
   }
@@ -145,7 +171,7 @@ function doiClause(citation) {
 function assemble(c, html, { titled, rest, descriptor = '' }) {
   const authors = authorsOf(c);
   if (authors.length > 0) {
-    return `${formatAuthors(authors)} (${pubYear(c)}) ${titled}${rest}`;
+    return `${formatAuthors(authors, namedInFull(c))} (${pubYear(c)}) ${titled}${rest}`;
   }
   const ref = `${italic(c.title, html)}${descriptor} (${pubYear(c)})${rest}`;
   return ref.endsWith('.') ? ref : `${ref}.`;
@@ -165,7 +191,7 @@ export function formatInText(citation, options = {}) {
   const year = pubYear(citation);
   const authors = authorsOf(citation);
   const fam = i => parseAuthor(authors[i]).family || safe(authors[i]);
-  const locator = formatLocator(options.locator, { pageLabels: true });
+  const locator = formatLocator(pageRange(options.locator, 'full'), { pageLabels: true });
   const suffix = locator ? `, ${locator}` : '';
 
   if (authors.length === 0) {
@@ -173,9 +199,15 @@ export function formatInText(citation, options = {}) {
     return title ? `(${title}, ${year}${suffix})` : `(${year}${suffix})`;
   }
   // Someone else with the same surname and a work in the same year: the first author's initials
-  // follow the surname, (Williams, A., 2009).
-  const namesake = namesakes(citation).some(n => n.sameYear && !n.sameInitials);
-  const first = namesake ? authorName(authors[0]) : fam(0);
+  // follow the surname, (Williams, A., 2009); with the same initials as well, the given name
+  // leads, (John Smith, 2021).
+  let first = fam(0);
+  if (namedInFull(citation)) {
+    const { family, given } = parseAuthor(authors[0]);
+    first = `${given.trim()} ${family}`;
+  } else if (namesakes(citation).some(n => n.sameYear && !n.sameInitials)) {
+    first = authorName(authors[0]);
+  }
   if (authors.length === 1) {
     return `(${first}, ${year}${suffix})`;
   }
@@ -212,7 +244,8 @@ function website(c, html) {
 }
 
 function book(c, html) {
-  const edition = c.extra && c.extra.edition ? ` ${c.extra.edition} edn.` : '';
+  const label = editionLabel(c.extra && c.extra.edition, 'edn.');
+  const edition = label ? ` ${label}` : '';
   const place = c.extra && c.extra.place ? `${c.extra.place}: ` : '';
   const publisher = safe(c.publisher) || 'Publisher unknown';
   return assemble(c, html, {
@@ -222,7 +255,8 @@ function book(c, html) {
 }
 
 /**
- * Editors of a containing book: "Smith, A. (ed.)" / "Smith, A. and Jones, B. (eds.)".
+ * Editors of a containing book: "Smith, A. (ed.)" / "Smith, A. and Jones, B. (eds)" — Cite Them
+ * Right closes "ed." with a full stop and "eds" without one, as it contracts rather than cuts it.
  * Empty when no editors are recorded, so the caller drops the whole clause.
  * @param {string[]} editors
  * @returns {string}
@@ -240,7 +274,7 @@ function editorClause(editors) {
   } else {
     joined = `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
   }
-  return `${joined} (${list.length === 1 ? 'ed.' : 'eds.'})`;
+  return `${joined} (${list.length === 1 ? 'ed.' : 'eds'})`;
 }
 
 /**
@@ -254,13 +288,14 @@ function chapter(c, html) {
   const bookTitle = safe(c.siteName) || 'Book title unknown';
 
   let rest = ` in ${editors ? `${editors} ` : ''}${italic(bookTitle, html)}.`;
-  if (ex.edition) {
-    rest += ` ${safe(ex.edition)} edn.`;
+  const edition = editionLabel(ex.edition, 'edn.');
+  if (edition) {
+    rest += ` ${edition}`;
   }
   const place = ex.place ? `${safe(ex.place)}: ` : '';
   rest += ` ${place}${safe(c.publisher) || 'Publisher unknown'}`;
   if (ex.pages) {
-    rest += `, pp. ${safe(ex.pages)}`;
+    rest += `, pp. ${pageRange(ex.pages, 'full')}`;
   }
   return assemble(c, html, { titled: `'${safe(c.title)}',`, rest: `${rest}.${doiClause(c)}` });
 }
@@ -286,7 +321,7 @@ function journal(c, html) {
   const journalName = safe(c.siteName) || 'Journal name unknown';
   const volume = safe(c.extra && c.extra.volume);
   const issue = safe(c.extra && c.extra.issue);
-  const pages = safe(c.extra && c.extra.pages);
+  const pages = pageRange(c.extra && c.extra.pages, 'full');
 
   let rest = ` ${italic(journalName, html)}`;
   if (volume) {
@@ -304,7 +339,7 @@ function journal(c, html) {
 function newspaper(c, html) {
   const paper = safe(c.siteName) || 'Newspaper name unknown';
   const date = dayMonth(c.publicationDate);
-  const pages = formatLocator(c.extra && c.extra.pages, { pageLabels: true });
+  const pages = formatLocator(pageRange(c.extra && c.extra.pages, 'full'), { pageLabels: true });
   let rest = ` ${italic(paper, html)}`;
   if (date) {
     rest += `, ${date}`;
@@ -339,7 +374,7 @@ function social(c) {
     return `${post}${platform} (${pubYear(c)})${rest}`;
   }
   const handle = postHandle(c);
-  const who = `${formatAuthors(authors)}${handle ? ` [${handle}]` : ''}`;
+  const who = `${formatAuthors(authors, namedInFull(c))}${handle ? ` [${handle}]` : ''}`;
   return `${who} (${pubYear(c)}) ${post}${platform}${rest}`;
 }
 

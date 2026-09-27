@@ -297,7 +297,7 @@ function report({ rows, exporterLosses }, files, verdicts) {
     out.push(`| ${s.id} | ${s.file} | ${info.title} | ${info.updated} | ${s.lang} |`);
   }
   out.push('');
-  out.push('Comparison is on plain text after normalising whitespace, curly quotes and ellipses; italics are not compared. Verdicts marked "capitals only" or "typography" are assigned automatically; every other verdict comes from csl-verdicts.json or reads "unreviewed". "Typography: dashes" means the only difference is a hyphen against an en or em dash: AssisT prints a page range as typed (101-120) where every CSL style prints an en dash (101–120), and MLA writes a repeated author as three hyphens where the MLA CSL uses em dashes. "Capitals" means the only difference is letter case: the MLA and Chicago CSL styles convert titles to title case, which AssisT leaves to the student (the capitals hint).');
+  out.push('Comparison is on plain text after normalising whitespace, curly quotes and ellipses; italics are not compared. Verdicts marked "capitals only" or "typography" are assigned automatically; every other verdict comes from csl-verdicts.json or reads "unreviewed". "Typography: dashes" means the only difference is a hyphen against an en or em dash, such as MLA\'s repeated author, which AssisT writes as three hyphens where the MLA CSL uses em dashes. "Capitals" means the only difference is letter case: the MLA and Chicago CSL styles convert titles to title case, which AssisT leaves to the student (the capitals hint).');
   out.push('');
 
   out.push('## Open rules (owner list)');

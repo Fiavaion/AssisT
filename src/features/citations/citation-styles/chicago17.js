@@ -11,16 +11,22 @@
  *   - Up to 10 authors listed in full; "and" before last; 11 or more: the first seven, then
  *     "et al." (STYLE-RULES.md marks this one for the owner to confirm against CMOS 17).
  *   - Year follows author block: "Author. Year. …"; same author, same year: 2020a, 2020b
- *     (undated: n.d.a), assigned by the registry.
+ *     (undated: n.d.-a, n.d.-b, as the CMOS CSL style prints them), assigned by the registry.
  *   - No author: the title moves into the author position: "Title." Year. …
- *   - In-text: (Family Year) — NO comma between name and year. Up to three authors named,
+ *   - In-text: (Family Year) — NO comma between name and year, except before n.d.:
+ *     (Walsh, n.d.), (Walsh, n.d.-a, 2). Up to three authors named,
  *     "(Smith, Doe, and Lee 2023)"; four or more "(Smith et al. 2023)"; no author, the short
  *     title: ("Short Title" 2023).
  *   - A DOI is https://doi.org/…, the final element, with a full stop.
+ *   - A web page with a publication date prints it in full after the site and gives no accessed
+ *     date; an accessed date only when the page is undated.
+ *   - An edition stored as a number prints as an ordinal, "2nd ed.". A page range takes an en dash
+ *     and is shortened as CMOS 17 §9.61 sets it: 71–72, 1100–1113, 101–8, 321–28, 1496–500.
  */
 
 import {
   degreeKind,
+  editionLabel,
   getYear,
   italic,
   dateParts,
@@ -30,12 +36,14 @@ import {
   formatLocator,
   doiUrl,
   linkFor,
+  pageRange,
   shortTitle,
   initials,
   namesakes,
   postPlatform,
   postHandle,
 } from './shared.js';
+import { extractYear } from '../citation-model.js';
 
 /** CMOS 17 lists every author up to this many; past it, the first LISTED_BEFORE_ET_AL then et al. */
 const MAX_LISTED = 10;
@@ -47,9 +55,9 @@ const POST_TITLE_CHARACTERS = 160;
 /** Types whose title Chicago sets in italics; every other title takes quotation marks. */
 const ITALIC_TITLE_TYPES = new Set(['book']);
 
-/** @returns {string} the publication year (lettered), or "n.d." / "n.d.a" */
+/** @returns {string} the publication year (lettered), or "n.d." / "n.d.-a" */
 function year(citation) {
-  return getYear(citation, 'n.d.', '');
+  return getYear(citation);
 }
 
 // ─── Author formatting ────────────────────────────────────────────────────────
@@ -156,15 +164,22 @@ function doiTail(c) {
   return doi ? ` ${doi}.` : '';
 }
 
+/**
+ * Web page (CMOS 17 §15.50–15.51, author-date): Author. Year. "Title." Site. Month Day, Year. URL.
+ * A publication date is given in full when it has more than the year; an accessed date only when
+ * the page has no publication date at all.
+ */
 function website(c, html) {
   const site = safe(c.siteName);
-  const accessed = accessedClause(c);
+  const published = dateParts(c.publicationDate);
   let ref = lead(c, `"${safe(c.title)}."`);
   if (site) {
     ref += ` ${italic(site, html)}.`;
   }
-  if (accessed) {
-    ref += ` ${accessed}`;
+  if (published && published.month) {
+    ref += ` ${fullDate(c.publicationDate)}.`;
+  } else if (!published) {
+    ref += ` ${accessedClause(c)}`;
   }
   return `${ref}${linkTail(c)}`;
 }
@@ -173,7 +188,7 @@ function journal(c, html) {
   const journalName = safe(c.siteName) || 'Journal name unknown';
   const volume = safe(c.extra && c.extra.volume);
   const issue = safe(c.extra && c.extra.issue);
-  const pages = safe(c.extra && c.extra.pages);
+  const pages = pageRange(c.extra && c.extra.pages, 'chicago');
 
   let ref = `${lead(c, `"${safe(c.title)}."`)} ${italic(journalName, html)}`;
   if (volume) {
@@ -195,7 +210,8 @@ function journal(c, html) {
  */
 function book(c, html) {
   const ex = c.extra || {};
-  const edition = ex.edition ? ` ${safe(ex.edition)} ed.` : '';
+  const label = editionLabel(ex.edition, 'ed.');
+  const edition = label ? ` ${label}` : '';
   const place = ex.place ? `${safe(ex.place)}: ` : '';
   const publisher = safe(c.publisher) || 'Publisher unknown';
   return `${lead(c, `${italic(c.title, html)}.`)}${edition} ${place}${publisher}.${doiTail(c)}`;
@@ -236,11 +252,12 @@ function chapter(c, html) {
   if (editors) {
     parts.push(`edited by ${editors}`);
   }
-  if (ex.edition) {
-    parts.push(`${safe(ex.edition)} ed.`);
+  const edition = editionLabel(ex.edition, 'ed.');
+  if (edition) {
+    parts.push(edition);
   }
   if (ex.pages) {
-    parts.push(safe(ex.pages));
+    parts.push(pageRange(ex.pages, 'chicago'));
   }
 
   let ref = `${lead(c, `"${safe(c.title)}."`)} In ${bookTitle}`;
@@ -285,7 +302,7 @@ function newspaper(c, html) {
     ref += `, ${date}`;
   }
   // Chicago sets a page number bare, as it does in a chapter entry.
-  const pages = safe(c.extra && c.extra.pages);
+  const pages = pageRange(c.extra && c.extra.pages, 'chicago');
   if (pages) {
     ref += `, ${pages}`;
   }
@@ -349,7 +366,8 @@ function tidy(s) {
 
 /**
  * Chicago 17 author–date in-text citation.
- * Format: (Family Year) — no comma. With a locator: (Family Year, 24) — page numbers
+ * Format: (Family Year) — no comma, except before n.d.: (Family, n.d.), ("Short Title," n.d.).
+ * With a locator: (Family Year, 24) — page numbers
  * follow a comma with NO "p." (CMOS 17 §15.23); non-numeric locators pass through verbatim.
  * Up to three authors are all named, "(Smith, Doe, and Lee 2023)"; four or more take the first
  * author plus "et al." (CMOS 17 §15.29).
@@ -362,17 +380,22 @@ export function formatInText(citation, options = {}) {
   const dated = year(citation);
   const authors = citation.authors;
   const fam = i => parseAuthor(authors[i]).family || safe(authors[i]);
-  const locator = formatLocator(options.locator);
+  const locator = formatLocator(pageRange(options.locator, 'chicago'));
   const suffix = locator ? `, ${locator}` : '';
   const short = shortTitle(citation.title);
   const italicTitle = ITALIC_TITLE_TYPES.has(citation.type);
+  // n.d. follows the name after a comma, as the CMOS CSL style prints it: (Walsh, n.d.).
+  const undated = !extractYear(citation.publicationDate);
 
   if (authors.length === 0) {
     if (!short) {
       return `(${dated}${suffix})`;
     }
-    const title = italicTitle ? italic(short, options.html === true) : `"${short}"`;
-    return `(${title} ${dated}${suffix})`;
+    if (italicTitle) {
+      return `(${italic(short, options.html === true)}${undated ? ',' : ''} ${dated}${suffix})`;
+    }
+    // A quoted title carries its comma inside the closing quotation mark.
+    return `("${short}${undated ? ',' : ''}" ${dated}${suffix})`;
   }
   const others = namesakes(citation);
   // A namesake with other initials: the first author is named with initials, "J. Smith".
@@ -393,7 +416,7 @@ export function formatInText(citation, options = {}) {
     const title = italicTitle ? `${italic(short, options.html === true)},` : `"${short},"`;
     return `(${who}, ${title} ${dated}${suffix})`;
   }
-  return `(${who} ${dated}${suffix})`;
+  return `(${who}${undated ? ',' : ''} ${dated}${suffix})`;
 }
 
 /** @returns {string} an author as the text names them with initials: "J. M. Smith" */

@@ -49,23 +49,23 @@ describe('reference output — journal across all styles', () => {
   // Cite Them Right gives a DOI as "Available at: https://doi.org/…" (STYLE-RULES.md, "DOI").
   test('Harvard', () => {
     expect(formatReference(journalFixture, 'harvard')).toBe(
-      "Smith, J.M. and Doe, J. (2021) 'Learning at scale', Journal of EdTech, 12(3), pp. 45-60. Available at: https://doi.org/10.1/x."
+      "Smith, J.M. and Doe, J. (2021) 'Learning at scale', Journal of EdTech, 12(3), pp. 45–60. Available at: https://doi.org/10.1/x."
     );
   });
   test('APA 7', () => {
     expect(formatReference(journalFixture, 'apa7')).toBe(
-      'Smith, J. M., & Doe, J. (2021). Learning at scale. Journal of EdTech, 12(3), 45-60. https://doi.org/10.1/x'
+      'Smith, J. M., & Doe, J. (2021). Learning at scale. Journal of EdTech, 12(3), 45–60. https://doi.org/10.1/x'
     );
   });
   test('MLA 9', () => {
     // MLA 9 §5.93 gives a DOI as a link the reader can follow, not as a bare identifier.
     expect(formatReference(journalFixture, 'mla9')).toBe(
-      'Smith, John Michael, and Jane Doe. "Learning at scale." Journal of EdTech, vol. 12, no. 3, 4 Mar. 2021, pp. 45-60. https://doi.org/10.1/x.'
+      'Smith, John Michael, and Jane Doe. "Learning at scale." Journal of EdTech, vol. 12, no. 3, 4 Mar. 2021, pp. 45–60, https://doi.org/10.1/x.'
     );
   });
   test('Chicago 17', () => {
     expect(formatReference(journalFixture, 'chicago17')).toBe(
-      'Smith, John Michael, and Jane Doe. 2021. "Learning at scale." Journal of EdTech 12 (3): 45-60. https://doi.org/10.1/x.'
+      'Smith, John Michael, and Jane Doe. 2021. "Learning at scale." Journal of EdTech 12 (3): 45–60. https://doi.org/10.1/x.'
     );
   });
 });
@@ -98,8 +98,8 @@ describe('n.d. and missing-date handling', () => {
   test('Harvard in-text uses (Title, no date) — Cite Them Right spells it out', () => {
     expect(formatInText(noDate, 'harvard')).toBe('(Mystery page, no date)');
   });
-  test('Chicago in-text uses ("Title" n.d.) with no comma', () => {
-    expect(formatInText(noDate, 'chicago17')).toBe('("Mystery page" n.d.)');
+  test('Chicago in-text puts a comma before n.d.: ("Title," n.d.)', () => {
+    expect(formatInText(noDate, 'chicago17')).toBe('("Mystery page," n.d.)');
   });
   test('Chicago reference has no double period and a space before the URL', () => {
     const ref = formatReference(noDate, 'chicago17');
@@ -312,10 +312,10 @@ describe('newspaper page numbers', () => {
 
   test('a page range takes the plural label where the style uses one', () => {
     const range = { ...printEdition, extra: { pages: '12-14' } };
-    expect(formatReference(range, 'harvard')).toContain(', pp. 12-14.');
-    expect(formatReference(range, 'apa7')).toContain('The Irish Times, pp. 12-14.');
-    expect(formatReference(range, 'mla9')).toContain(', pp. 12-14.');
-    expect(formatReference(range, 'chicago17')).toContain(', March 4, 2021, 12-14.');
+    expect(formatReference(range, 'harvard')).toContain(', pp. 12–14.');
+    expect(formatReference(range, 'apa7')).toContain('The Irish Times, pp. 12–14.');
+    expect(formatReference(range, 'mla9')).toContain(', pp. 12–14.');
+    expect(formatReference(range, 'chicago17')).toContain(', March 4, 2021, 12–14.');
   });
 
   test('an article with no recorded page reads exactly as before, with no dangling separator', () => {
@@ -357,7 +357,7 @@ describe('DOI normalisation across styles', () => {
 
   test.each(stored)('APA prints a resolvable link for a journal DOI stored as %p', doi => {
     expect(formatReference(journalWith(doi), 'apa7')).toBe(
-      'Smith, J. M., & Doe, J. (2021). Learning at scale. Journal of EdTech, 12(3), 45-60. https://doi.org/10.1037/abc'
+      'Smith, J. M., & Doe, J. (2021). Learning at scale. Journal of EdTech, 12(3), 45–60. https://doi.org/10.1037/abc'
     );
   });
 
@@ -375,7 +375,7 @@ describe('DOI normalisation across styles', () => {
   // Cite Them Right: "Available at: https://doi.org/…", no accessed date (STYLE-RULES.md, "DOI").
   test.each(stored)('Harvard prints a clean journal DOI stored as %p', doi => {
     expect(formatReference(journalWith(doi), 'harvard')).toBe(
-      "Smith, J.M. and Doe, J. (2021) 'Learning at scale', Journal of EdTech, 12(3), pp. 45-60. Available at: https://doi.org/10.1037/abc."
+      "Smith, J.M. and Doe, J. (2021) 'Learning at scale', Journal of EdTech, 12(3), pp. 45–60. Available at: https://doi.org/10.1037/abc."
     );
   });
 

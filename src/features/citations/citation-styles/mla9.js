@@ -18,13 +18,19 @@
  *  - No date: no placeholder at all; a web source keeps its access date.
  *  - Titles of short works (articles, posts, pages) in quotation marks; books, theses and
  *    containers (journals, sites, platforms) in italics.
- *  - A DOI is https://doi.org/…, the final element, with a full stop.
+ *  - A DOI is https://doi.org/…, the final element, with a full stop. The location (DOI or URL) is
+ *    the last element of its container, so it follows the page range after a comma: "pp. 101–20,
+ *    https://doi.org/…." (MLA 9 core-elements template).
+ *  - An edition stored as a number prints as an ordinal, "2nd ed.". A page range takes an en dash
+ *    and the second number in full through 99, else its last two digits unless more are needed:
+ *    21–48, 101–20, 1608–774 (MLA 9 number ranges).
  *  - Abbreviated months follow MLA style (Jan., Feb., Mar., Apr., May, June, July,
  *    Aug., Sept., Oct., Nov., Dec.).
  */
 
 import {
   degreeKind,
+  editionLabel,
   italic,
   dateParts,
   parseAuthor,
@@ -33,6 +39,7 @@ import {
   formatLocator,
   linkFor,
   doiUrl,
+  pageRange,
   shortTitle,
   namesakes,
   withoutPublishingOrganisation,
@@ -233,7 +240,7 @@ export function formatInText(citation, options = {}) {
   const html = options.html === true;
   const authors = authorsOf(citation);
   const fam = i => parseAuthor(authors[i]).family || safe(authors[i]);
-  const pages = formatLocator(options.locator);
+  const pages = formatLocator(pageRange(options.locator, 'mla'));
   const suffix = pages ? ` ${pages}` : '';
 
   if (authors.length === 0) {
@@ -269,15 +276,16 @@ function website(c, html) {
 }
 
 /**
- * Book (MLA 9 §5.30): Author. Title. Edition, Publisher, Year.
+ * Book (MLA 9 §5.30): Author. Title. Edition, Publisher, Year, DOI.
  * The edition is part of the entry — dropping it cited the wrong text, since a 2nd edition is
  * paginated differently from the 1st.
  */
 function book(c, html) {
   const ex = c.extra || {};
   const parts = [];
-  if (ex.edition) {
-    parts.push(`${safe(ex.edition)} ed.`);
+  const edition = editionLabel(ex.edition, 'ed.');
+  if (edition) {
+    parts.push(edition);
   }
   if (safe(c.publisher)) {
     parts.push(safe(c.publisher));
@@ -285,15 +293,13 @@ function book(c, html) {
   if (mlaYear(c)) {
     parts.push(mlaYear(c));
   }
+  // A DOI (and only a DOI) closes a print type found by it, as the container's location.
+  if (doiUrl(c.doi)) {
+    parts.push(doiUrl(c.doi));
+  }
   const title = endEntry(italic(c.title, html) || '');
   const ref = parts.length ? `${title} ${endEntry(parts.join(', '))}` : title;
-  return `${authorBlock(c)}${ref}${doiTail(c)}`;
-}
-
-/** A DOI (and only a DOI) closing a print type: a book found by its DOI. */
-function doiTail(c) {
-  const doi = doiUrl(c.doi);
-  return doi ? ` ${doi}.` : '';
+  return `${authorBlock(c)}${ref}`;
 }
 
 /**
@@ -321,7 +327,7 @@ function editorNames(editors) {
 /**
  * Chapter in an edited book (MLA 9 container model — the book is container 1):
  * Author. "Chapter Title." Book Title, edited by Editor Name, 2nd ed., Publisher, Year,
- * pp. x-y.
+ * pp. x–y, DOI.
  */
 function chapter(c, html) {
   const ex = c.extra || {};
@@ -332,8 +338,9 @@ function chapter(c, html) {
   if (editors) {
     parts.push(`edited by ${editors}`);
   }
-  if (ex.edition) {
-    parts.push(`${safe(ex.edition)} ed.`);
+  const edition = editionLabel(ex.edition, 'ed.');
+  if (edition) {
+    parts.push(edition);
   }
   if (safe(c.publisher)) {
     parts.push(safe(c.publisher));
@@ -342,10 +349,13 @@ function chapter(c, html) {
     parts.push(mlaYear(c));
   }
   if (ex.pages) {
-    parts.push(`pp. ${safe(ex.pages)}`);
+    parts.push(`pp. ${pageRange(ex.pages, 'mla')}`);
+  }
+  if (doiUrl(c.doi)) {
+    parts.push(doiUrl(c.doi));
   }
   const container = parts.length ? `${bookTitle}, ${parts.join(', ')}` : bookTitle;
-  return `${authorBlock(c)}"${safe(c.title)}." ${endEntry(container)}${doiTail(c)}`;
+  return `${authorBlock(c)}"${safe(c.title)}." ${endEntry(container)}`;
 }
 
 /**
@@ -376,7 +386,7 @@ function journal(c, html) {
   const ex = c.extra || {};
   const volume = safe(ex.volume);
   const issue = safe(ex.issue);
-  const pages = safe(ex.pages);
+  const pages = pageRange(ex.pages, 'mla');
 
   let ref = `${authorBlock(c)}${title} ${journalName}`;
   if (volume) {
@@ -393,8 +403,10 @@ function journal(c, html) {
   if (pages) {
     ref += `, pp. ${pages}`;
   }
-  // MLA 9 §5.93: a DOI is given as a link the reader can follow, not as a bare identifier.
-  return `${endEntry(ref)}${linkTail(c)}`;
+  // MLA 9 §5.93: a DOI is given as a link the reader can follow, not as a bare identifier. It is
+  // the container's location, so a comma, not a full stop, comes before it.
+  const link = linkFor(c);
+  return endEntry(link ? `${ref}, ${link}` : ref);
 }
 
 function newspaper(c, html) {
@@ -402,7 +414,7 @@ function newspaper(c, html) {
   const paper = italic(safe(c.siteName) || 'Newspaper name unknown', html);
   // Date, then page, then URL — MLA's container order, each part present only if recorded, so a
   // print-only article never trails a separator with nothing behind it.
-  const pages = formatLocator(c.extra && c.extra.pages, { pageLabels: true });
+  const pages = formatLocator(pageRange(c.extra && c.extra.pages, 'mla'), { pageLabels: true });
   const parts = [mlaDate(c.publicationDate), pages, linkFor(c)];
   const tail = parts.filter(Boolean).join(', ');
   return endEntry(`${authorBlock(c)}${title} ${paper}${tail ? `, ${tail}` : ''}`);

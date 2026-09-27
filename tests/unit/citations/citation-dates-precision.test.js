@@ -125,15 +125,22 @@ describe('MLA 9', () => {
 });
 
 describe('Chicago 17 author-date', () => {
-  test('web accessed date', () => {
+  test('web publication date, and the accessed date only for an undated page', () => {
     expect(formatReference(web('2020'), 'chicago17')).toBe(
-      'Smith, John. 2020. "Page." Site. Accessed 2020. https://ex.org/p.'
+      'Smith, John. 2020. "Page." Site. https://ex.org/p.'
     );
     expect(formatReference(web('2020-03'), 'chicago17')).toBe(
-      'Smith, John. 2020. "Page." Site. Accessed March 2020. https://ex.org/p.'
+      'Smith, John. 2020. "Page." Site. March 2020. https://ex.org/p.'
     );
     expect(formatReference(web('2020-03-04'), 'chicago17')).toBe(
-      'Smith, John. 2020. "Page." Site. Accessed March 4, 2020. https://ex.org/p.'
+      'Smith, John. 2020. "Page." Site. March 4, 2020. https://ex.org/p.'
+    );
+    const undated = accessed => ({ ...web(''), accessDate: accessed });
+    expect(formatReference(undated('2020'), 'chicago17')).toBe(
+      'Smith, John. n.d. "Page." Site. Accessed 2020. https://ex.org/p.'
+    );
+    expect(formatReference(undated('2020-03'), 'chicago17')).toBe(
+      'Smith, John. n.d. "Page." Site. Accessed March 2020. https://ex.org/p.'
     );
   });
   test('newspaper: a year alone is not repeated after the paper', () => {

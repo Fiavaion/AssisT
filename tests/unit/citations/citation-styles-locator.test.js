@@ -30,7 +30,7 @@ describe('formatLocator (shared helper)', () => {
     expect(formatLocator('24', { pageLabels: true })).toBe('p. 24');
     expect(formatLocator(' 24 ', { pageLabels: true })).toBe('p. 24');
   });
-  test('numeric range gets "pp." and keeps the dash the user typed', () => {
+  test('numeric range gets "pp."', () => {
     expect(formatLocator('24-26', { pageLabels: true })).toBe('pp. 24-26');
     expect(formatLocator('24–26', { pageLabels: true })).toBe('pp. 24–26');
   });
@@ -57,7 +57,7 @@ describe('APA 7 in-text locator', () => {
     expect(formatInText(one, 'apa7', { locator: '24' })).toBe('(Smith, 2023, p. 24)');
   });
   test('range', () => {
-    expect(formatInText(one, 'apa7', { locator: '24-26' })).toBe('(Smith, 2023, pp. 24-26)');
+    expect(formatInText(one, 'apa7', { locator: '24-26' })).toBe('(Smith, 2023, pp. 24–26)');
   });
   test('pre-labelled passes through', () => {
     expect(formatInText(one, 'apa7', { locator: 'pp. 24-26' })).toBe('(Smith, 2023, pp. 24-26)');
@@ -72,7 +72,7 @@ describe('APA 7 in-text locator', () => {
     expect(formatInText(one, 'apa7', { locator: '  ' })).toBe('(Smith, 2023)');
   });
   test('no author + locator', () => {
-    expect(formatInText(anon, 'apa7', { locator: '24' })).toBe('("Reading in class," 2023, p. 24)');
+    expect(formatInText(anon, 'apa7', { locator: '24' })).toBe('("Reading in Class," 2023, p. 24)');
   });
   test('two authors + locator', () => {
     expect(formatInText(two, 'apa7', { locator: '24' })).toBe('(Smith & Doe, 2023, p. 24)');
@@ -84,7 +84,7 @@ describe('Harvard in-text locator', () => {
     expect(formatInText(one, 'harvard', { locator: '24' })).toBe('(Smith, 2023, p. 24)');
   });
   test('range', () => {
-    expect(formatInText(one, 'harvard', { locator: '24-26' })).toBe('(Smith, 2023, pp. 24-26)');
+    expect(formatInText(one, 'harvard', { locator: '24-26' })).toBe('(Smith, 2023, pp. 24–26)');
   });
   test('pre-labelled passes through', () => {
     expect(formatInText(one, 'harvard', { locator: 'pp. 24-26' })).toBe('(Smith, 2023, pp. 24-26)');
@@ -109,7 +109,7 @@ describe('Chicago 17 in-text locator', () => {
     expect(formatInText(one, 'chicago17', { locator: '24' })).toBe('(Smith 2023, 24)');
   });
   test('range — bare numbers', () => {
-    expect(formatInText(one, 'chicago17', { locator: '24-26' })).toBe('(Smith 2023, 24-26)');
+    expect(formatInText(one, 'chicago17', { locator: '24-26' })).toBe('(Smith 2023, 24–26)');
   });
   test('non-numeric locator passes through after the comma', () => {
     expect(formatInText(one, 'chicago17', { locator: 'chap. 3' })).toBe('(Smith 2023, chap. 3)');
@@ -134,7 +134,7 @@ describe('MLA 9 in-text locator', () => {
     expect(formatInText(one, 'mla9', { locator: '24' })).toBe('(Smith 24)');
   });
   test('range — bare numbers', () => {
-    expect(formatInText(one, 'mla9', { locator: '24-26' })).toBe('(Smith 24-26)');
+    expect(formatInText(one, 'mla9', { locator: '24-26' })).toBe('(Smith 24–26)');
   });
   test('pre-labelled passes through verbatim', () => {
     expect(formatInText(one, 'mla9', { locator: 'pp. 24-26' })).toBe('(Smith pp. 24-26)');

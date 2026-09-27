@@ -196,3 +196,63 @@ describe('CSL adapter — chapter and thesis fields ride in CSL, not only in the
     expect(fromCSL(toCSL(suffixed)).authors).toEqual(['King, Martin Luther, Jr.']);
   });
 });
+
+describe('CSL adapter — the shapes a CSL processor reads', () => {
+  // The fields fromCSL always writes back, as a stored record carries them.
+  const stored = { isbn: '', issn: '', projectId: null };
+  const video = {
+    ...stored,
+    type: 'video',
+    title: 'Soft robotic gripper for jellyfish',
+    authors: ['Harvard University'],
+    siteName: 'YouTube',
+    url: 'https://www.youtube.com/watch?v=1',
+    publicationDate: '2019-08-28',
+    extra: { organisationAuthors: ['Harvard University'] },
+  };
+
+  it('writes a video’s platform as its publisher, with genre Video (the shape Zotero writes)', () => {
+    const csl = toCSL(video);
+    expect(csl.publisher).toBe('YouTube');
+    expect(csl.genre).toBe('Video');
+    expect(csl['container-title']).toBeUndefined();
+  });
+
+  it('round-trips a video, and a video that also records a publisher, without loss', () => {
+    const flat = normalizeCitation(video);
+    expect(fromCSL(toCSL(flat))).toEqual(flat);
+    const withPublisher = normalizeCitation({ ...video, publisher: 'Harvard Media' });
+    expect(fromCSL(toCSL(withPublisher))).toEqual(withPublisher);
+  });
+
+  it('imports a Zotero-shaped video: the publisher is the platform, and Video is no degree', () => {
+    const flat = fromCSL({
+      type: 'motion_picture',
+      title: 'A lecture',
+      publisher: 'YouTube',
+      genre: 'Video',
+    });
+    expect(flat.type).toBe('video');
+    expect(flat.siteName).toBe('YouTube');
+    expect(flat.publisher).toBe('');
+    expect(flat.extra.thesisType).toBeUndefined();
+  });
+
+  it('writes title-short with the short title the styles print in text', () => {
+    const page = {
+      ...stored,
+      type: 'website',
+      title: 'Climate change and public health: a review of the evidence',
+      url: 'https://example.org/stl1',
+    };
+    expect(toCSL(page)['title-short']).toBe('Climate change and public health');
+    const flat = normalizeCitation(page);
+    expect(fromCSL(toCSL(flat))).toEqual(flat);
+  });
+
+  it('writes no title-short when the title is already short', () => {
+    expect(toCSL({ type: 'website', title: 'Accessible fonts explained' })['title-short']).toBe(
+      undefined
+    );
+  });
+});

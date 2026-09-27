@@ -39,7 +39,8 @@ describe('same author means the same person', () => {
 
   test('John Smith and Jane Smith are not lettered in APA, Harvard or Chicago', () => {
     expect(formatInText(JOHN, 'apa7', { set: PAIR })).toBe('(Smith, 2020)');
-    expect(formatInText(JANE, 'harvard', { set: PAIR })).toBe('(Smith, 2020)');
+    // Harvard: the same initials in the same year name the person in full (CTR CSL style).
+    expect(formatInText(JANE, 'harvard', { set: PAIR })).toBe('(Jane Smith, 2020)');
     // Not lettered: told apart as namesakes instead (citation-styles-namesakes.test.js).
     expect(formatInText(JANE, 'chicago17', { set: PAIR })).toBe('(Smith, Beta, 2020)');
     for (const style of ['apa7', 'harvard', 'chicago17']) {
@@ -107,7 +108,7 @@ describe('sort and letter keys follow what the style prints', () => {
     const second = book('r2', [], 'Annual report', '2010', { publisher: 'South' });
     const set = [first, second];
     expect(formatInText(first, 'harvard', { set })).toBe('(Annual report, 2010a)');
-    expect(formatInText(second, 'apa7', { set })).toBe('(Annual report, 2010b)');
+    expect(formatInText(second, 'apa7', { set })).toBe('(Annual Report, 2010b)');
     expect(formatInText(first, 'chicago17', { set })).toBe('(Annual report 2010a)');
   });
 
@@ -131,7 +132,7 @@ describe('in-text citations have an HTML flavour', () => {
 
   test('an italic stand-in title is italic in APA, Harvard and Chicago', () => {
     expect(formatInText(GUIDE, 'apa7', { html: true })).toBe(
-      '(<em>The guide to note taking</em>, 2020)'
+      '(<em>The Guide to Note Taking</em>, 2020)'
     );
     expect(formatInText(GUIDE, 'harvard', { html: true })).toBe(
       '(<em>The guide to note taking</em>, 2020)'
@@ -142,7 +143,7 @@ describe('in-text citations have an HTML flavour', () => {
   });
 
   test('plain text stays plain', () => {
-    expect(formatInText(GUIDE, 'apa7')).toBe('(The guide to note taking, 2020)');
+    expect(formatInText(GUIDE, 'apa7')).toBe('(The Guide to Note Taking, 2020)');
     expect(formatInText(BELOVED, 'mla9', { set: [BELOVED, JAZZ] })).toBe('(Morrison, Beloved)');
   });
 
@@ -150,7 +151,7 @@ describe('in-text citations have an HTML flavour', () => {
     const risky = book('x1', ['AT&T<i>'], 'Tom', '2020');
     const marked = book('x2', [], `Tom ${String.fromCharCode(1)}bold`, '2020');
     expect(formatInText(risky, 'apa7', { html: true })).toBe('(AT&amp;T&lt;i&gt;, 2020)');
-    expect(formatInText(marked, 'apa7', { html: true })).toBe('(<em>Tom bold</em>, 2020)');
+    expect(formatInText(marked, 'apa7', { html: true })).toBe('(<em>Tom Bold</em>, 2020)');
   });
 });
 
@@ -226,7 +227,7 @@ describe('short titles end on a noun phrase', () => {
 
   test('in text, no author: APA and MLA', () => {
     const guide = book('g1', [], 'The guide to note taking');
-    expect(formatInText(guide, 'apa7')).toBe('(The guide to note taking, 2020)');
+    expect(formatInText(guide, 'apa7')).toBe('(The Guide to Note Taking, 2020)');
     expect(formatInText(guide, 'mla9')).toBe('(Guide to note taking)');
   });
 });
@@ -277,7 +278,7 @@ describe('dates and pages the styles print', () => {
       extra: { volume: '3', issue: '2', pages: '45-67' },
     };
     expect(formatReference(article, 'mla9')).toBe(
-      'Smith, John. "Article." Journal, vol. 3, no. 2, June 2020, pp. 45-67.'
+      'Smith, John. "Article." Journal, vol. 3, no. 2, June 2020, pp. 45–67.'
     );
   });
 

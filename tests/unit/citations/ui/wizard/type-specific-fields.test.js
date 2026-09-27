@@ -337,8 +337,8 @@ describe('CHECK step — the preview reads back what was typed', () => {
     type(wiz, 'Pages', '10-20');
     wiz.goToStep('check');
     expect(wiz.el.querySelector('.assist-cite-card__reference').textContent).toBe(
-      "Roe, R. (2015) 'Drawing as thinking', in Smith, A. and Jones, B. (eds.) " +
-        'The Handbook of Art Education. 2nd edn. London: Pub House, pp. 10-20.'
+      "Roe, R. (2015) 'Drawing as thinking', in Smith, A. and Jones, B. (eds) " +
+        'The Handbook of Art Education. 2nd edn. London: Pub House, pp. 10–20.'
     );
   });
 

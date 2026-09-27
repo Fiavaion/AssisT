@@ -82,6 +82,12 @@ For download links and full release notes see the
 
 ### Fixed
 
+- References follow each style's published rules more closely. A numbered edition reads "2nd ed."
+  or "2nd edn.", page ranges take an en dash and are shortened where MLA and Chicago shorten them, an
+  APA citation that names a work by its title gives that title capitals, MLA puts a DOI after a
+  comma, Chicago writes "n.d.-a" and "(Walsh, n.d.)" and gives a dated web page its date instead of
+  an access date, Harvard writes "(eds)" and tells apart two authors with the same name in the same
+  year by their first names, and exported CSL files carry a video's platform and a short title.
 - A setting you change in the popup no longer overwrites one you changed on the page a moment
   earlier. The popup used to save every setting at once, including the ones it had read before your
   other change happened; it now saves only what you actually changed.
