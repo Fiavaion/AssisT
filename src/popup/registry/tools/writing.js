@@ -22,7 +22,7 @@ export const WRITING_TOOLS = [
     state: { store: 'settings', path: 'stt.enabled', default: false },
     visibilityKey: 'show_stt',
     keywords:
-      'voice dictation talk type speak microphone dictate ' +
+      'stt voice dictation talk type speak microphone dictate ' +
       'write for me say it instead of typing spelling is hard typing hurts my hands',
     controls: [
       {
