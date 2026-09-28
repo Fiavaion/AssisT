@@ -8,116 +8,9 @@
   </head>
   <body>
     <div class="popup-container">
-      <!-- Header -->
-      <header class="popup-header">
-        <!-- Brand Row: Logo + Name -->
-        <div class="header-brand">
-          <img src="../../public/icons/assist-logo.png" alt="AssisT Logo" class="header-logo" />
-          <h1 class="header-title">AssisT</h1>
-        </div>
-
-        <p class="subtitle">Learning Support Tools</p>
-
-        <!-- Support Button -->
-        <a
-          href="https://www.fiavaion.com/support/"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="support-btn"
-          id="btn-support"
-          title="Support AssisT development"
-          aria-label="Support AssisT - opens in new tab"
-        >
-          <span class="support-icon" aria-hidden="true">💜</span>
-          <span class="support-text">Support Us</span>
-        </a>
-
-        <!-- Action Buttons Row -->
-        <div class="header-actions">
-          <button
-            id="btn-reset"
-            data-action="reset"
-            class="header-btn"
-            data-testid="reset-button"
-            title="Reset all settings to defaults"
-            aria-label="Reset settings"
-          >
-            <span class="header-btn-icon">🔄</span>
-          </button>
-          <button
-            id="btn-help"
-            data-destination="help"
-            class="header-btn"
-            data-testid="help-button"
-            title="Help and documentation"
-            aria-label="Open help documentation"
-          >
-            <span class="header-btn-icon">❓</span>
-          </button>
-          <button
-            id="btn-report-bug"
-            data-destination="feedback"
-            class="header-btn"
-            data-testid="report-bug-button"
-            title="Report a bug"
-            aria-label="Report a bug - opens GitHub Issues in a new tab"
-          >
-            <span class="header-btn-icon">🐛</span>
-          </button>
-          <button
-            id="btn-options"
-            data-action="settings"
-            class="header-btn"
-            data-testid="settings-button"
-            title="Advanced options"
-            aria-label="Open advanced options"
-          >
-            <span class="header-btn-icon">⚙️</span>
-          </button>
-          <button
-            id="btn-organize"
-            class="header-btn"
-            data-testid="organize-button"
-            title="Organize popup layout"
-            aria-label="Toggle organize mode"
-          >
-            <span class="header-btn-icon">📐</span>
-          </button>
-          <button
-            id="btn-hide-unused"
-            class="header-btn"
-            data-testid="hide-unused-button"
-            title="Show only the tools you have switched on"
-            aria-label="Hide tools that are switched off"
-            aria-pressed="false"
-          >
-            <span class="header-btn-icon">🎯</span>
-          </button>
-        </div>
-
-        <!-- Discovery Quiz Button -->
-        <button
-          id="btn-discovery"
-          class="discovery-btn"
-          data-testid="discovery-button"
-          title="Find the best tools for your learning style"
-          aria-label="Discover your tools"
-        >
-          <span class="discovery-icon" aria-hidden="true">🔍</span>
-          <span class="discovery-text">Discover Your Tools</span>
-        </button>
-      </header>
-
       <!--
-        Compact header — the new experience only (see .popup-container.flat-active in popup.css).
-
-        The classic header above stays in the document and keeps every one of its controls; this is
-        a look-and-layout change, so nothing here may be the only way to reach anything. Settings
-        stays a visible icon because it is the most used; Discover, Help, Report a bug, Support and
-        Reset fold into the menu. Organize and the hide-unused filter are absent on purpose: the
-        first rearranges accordion sections that Flat hides, and the second is superseded by Flat's
-        own filter and count. Both still work on the classic path, where they still have something
-        to act on.
+        The popup's header. Settings stays a visible icon because it is the most used; Discover,
+        Help, Report a bug, Support and Reset fold into the menu.
       -->
       <header class="popup-header-compact">
         <img
@@ -286,14 +179,6 @@
             Open Settings
           </button>
         </div>
-
-        <!-- Organize Mode Banner (hidden by default, shown in organize mode) -->
-        <div id="organize-banner" class="organize-banner hidden">
-          <span class="organize-banner-text"
-            >✨ Organize Mode - Drag to reorder, click eye to hide</span
-          >
-          <button id="btn-organize-done" class="organize-done-btn">Done</button>
-        </div>
       </section>
 
       <!-- Main Controls -->
@@ -394,42 +279,6 @@
                   <div class="slider-labels">
                     <span>Slower</span>
                     <span>Faster</span>
-                  </div>
-                </div>
-                <div id="speed-presets-container" class="speed-presets-container">
-                  <div class="preset-buttons">
-                    <button
-                      class="preset-btn"
-                      data-speed="0.5"
-                      data-testid="speed-preset-0.5"
-                      aria-label="Set speed to 0.5x"
-                    >
-                      0.5x
-                    </button>
-                    <button
-                      class="preset-btn"
-                      data-speed="1.0"
-                      data-testid="speed-preset-1.0"
-                      aria-label="Set speed to 1.0x"
-                    >
-                      1.0x
-                    </button>
-                    <button
-                      class="preset-btn"
-                      data-speed="1.5"
-                      data-testid="speed-preset-1.5"
-                      aria-label="Set speed to 1.5x"
-                    >
-                      1.5x
-                    </button>
-                    <button
-                      class="preset-btn"
-                      data-speed="2.0"
-                      data-testid="speed-preset-2.0"
-                      aria-label="Set speed to 2.0x"
-                    >
-                      2.0x
-                    </button>
                   </div>
                 </div>
               </section>
@@ -1219,35 +1068,8 @@
                   </div>
                 </div>
 
-                <!-- ── Advanced Settings (collapsible) ── -->
-                <button
-                  type="button"
-                  id="stt-advanced-toggle"
-                  aria-expanded="false"
-                  aria-controls="stt-advanced-section"
-                  style="
-                    width: 100%;
-                    margin-top: 12px;
-                    padding: 8px 12px;
-                    background: #f0f4f8;
-                    border: 1px solid #d1d9e0;
-                    border-radius: 6px;
-                    font-size: 12px;
-                    color: #555;
-                    cursor: pointer;
-                    text-align: left;
-                    display: flex;
-                    justify-content: space-between;
-                    align-items: center;
-                  "
-                >
-                  <span>Advanced Settings</span>
-                  <span class="advanced-arrow" aria-hidden="true">▶</span>
-                </button>
-
                 <div
                   id="stt-advanced-section"
-                  class="hidden"
                   style="
                     border: 1px solid #e5e7eb;
                     border-top: none;
@@ -1521,15 +1343,13 @@
                       </svg>
                       View Session Statistics
                     </button>
+                    <!--
+                      Shown in the Dictation statistics dialog (popup.js, setupSTTStats), so its
+                      colours come from that dialog's light and dark tokens.
+                    -->
                     <div
                       id="stt-stats-summary"
-                      style="
-                        margin-top: 8px;
-                        padding: 10px;
-                        background: #f8f9fa;
-                        border-radius: 8px;
-                        display: none;
-                      "
+                      style="margin-top: 8px; padding: 10px 0; display: none"
                     >
                       <div
                         style="
@@ -1540,19 +1360,19 @@
                         "
                       >
                         <div>
-                          <span style="color: #666">Words/min:</span>
+                          <span style="color: var(--yd-muted)">Words/min:</span>
                           <span id="stt-stats-wpm" style="font-weight: 600">0</span>
                         </div>
                         <div>
-                          <span style="color: #666">Accuracy:</span>
+                          <span style="color: var(--yd-muted)">Accuracy:</span>
                           <span id="stt-stats-accuracy" style="font-weight: 600">0%</span>
                         </div>
                         <div>
-                          <span style="color: #666">Total Words:</span>
+                          <span style="color: var(--yd-muted)">Total Words:</span>
                           <span id="stt-stats-words" style="font-weight: 600">0</span>
                         </div>
                         <div>
-                          <span style="color: #666">Duration:</span>
+                          <span style="color: var(--yd-muted)">Duration:</span>
                           <span id="stt-stats-duration" style="font-weight: 600">0m</span>
                         </div>
                       </div>
@@ -3095,9 +2915,7 @@
                   data-action="expand"
                   data-testid="expand-citations-button"
                   class="control-btn"
-                  aria-label="Expand citation panel"
-                  aria-expanded="false"
-                  aria-controls="citation-manager-panel"
+                  aria-label="Open citation quick view"
                   style="
                     width: 100%;
                     background: #fffbeb;
@@ -3107,8 +2925,7 @@
                     font-size: 11px;
                   "
                 >
-                  <span id="expand-citations-icon" style="font-size: 10px">▼</span>
-                  <span id="expand-citations-text">Quick View</span>
+                  <span>Quick View</span>
                   <span
                     id="citation-count-badge"
                     style="
@@ -3137,7 +2954,7 @@
             <section id="mind-map-section" class="control-section">
               <div class="toggle-control main-toggle">
                 <label for="mind-map-enabled" class="toggle-label">
-                  <span class="label-text">🧠 Mind Map <span class="beta-badge">Beta</span></span>
+                  <span class="label-text">🧠 Mind Map</span>
                   <div class="toggle-switch">
                     <input
                       type="checkbox"
@@ -3610,14 +3427,9 @@
                   <span>Delete this record</span>
                 </button>
                 <!--
-                  The standing warning is ordinary text. It used to sit inside the role="status"
-                  line, where the first message written by the buttons replaced it and nothing ever
-                  put it back. A live region holds what just happened; the rule that always applies
-                  belongs beside it.
+                  What just happened, and only that. The warning that deleting cannot be undone is
+                  in the dialog the delete button opens (popup.js, confirmDeleteLearningRecord).
                 -->
-                <p class="feature-description" id="learning-profile-delete-note">
-                  Deleting removes it from this device straight away. It cannot be undone.
-                </p>
                 <p
                   class="feature-description"
                   id="learning-profile-delete-status"
@@ -3741,29 +3553,6 @@
 
       <!-- Footer -->
       <footer class="popup-footer">
-        <!-- "Try the new AssisT" opt-in — changes the popup's look and layout ONLY, never which
-             features are available. Default OFF so the published how-to videos stay accurate. -->
-        <div class="new-experience-bar">
-          <div class="toggle-control">
-            <label for="new-experience-toggle" class="toggle-label">
-              <span class="label-text">✨ Try the new AssisT</span>
-              <div class="toggle-switch">
-                <input
-                  type="checkbox"
-                  id="new-experience-toggle"
-                  role="switch"
-                  aria-label="Try the new AssisT experience"
-                  aria-describedby="new-experience-desc-text"
-                />
-                <span class="toggle-slider"></span>
-              </div>
-            </label>
-            <p class="feature-description" id="new-experience-desc-text">
-              Preview the new look. This changes the layout only — every feature works the same
-              either way. You can switch back anytime.
-            </p>
-          </div>
-        </div>
         <div class="status-bar">
           <span class="status-indicator" id="status-indicator">Ready</span>
         </div>

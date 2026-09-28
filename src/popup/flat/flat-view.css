@@ -382,6 +382,23 @@
   overflow-wrap: anywhere;
 }
 
+/*
+ * A line the hidden accordion writes as the student works, shown here: a result ("Deleted."), a
+ * note ("Your computer is asking for less motion too"), what a slider's number means. In the quiet
+ * text colour, which is AA on both surfaces, with no fixed height so text spacing can grow.
+ */
+.assist-flat__status {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--flat-text-quiet);
+  overflow-wrap: anywhere;
+}
+
+.assist-flat__status[hidden] {
+  display: none;
+}
+
 .assist-flat__empty {
   margin: 0;
   padding: 16px 12px;
@@ -653,13 +670,20 @@
   color: var(--flat-text-quiet);
 }
 
-.assist-reg-chips {
+.assist-reg-chips,
+.assist-reg-presets {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
+/* A slider's presets sit under it, as chips: the same shape for the same kind of one-press choice. */
+.assist-reg-presets {
+  margin-top: 6px;
+}
+
 .assist-reg-chip,
+.assist-reg-preset,
 .assist-reg-action {
   min-height: 32px;
   padding: 4px 10px;
@@ -673,7 +697,8 @@
 
 /* Pressed state is a fill AND the aria-pressed attribute the selector keys off, so it is never
    colour alone. */
-.assist-reg-chip[aria-pressed='true'] {
+.assist-reg-chip[aria-pressed='true'],
+.assist-reg-preset[aria-pressed='true'] {
   background: var(--flat-accent);
   border-color: var(--flat-accent);
   color: var(--flat-accent-text);
@@ -695,6 +720,7 @@
   .assist-flat__jump-btn,
   .assist-flat__state,
   .assist-reg-chip,
+  .assist-reg-preset,
   .assist-reg-action,
   .assist-flat__slider,
   .assist-reg-switch__slider {
@@ -703,6 +729,7 @@
 
   .assist-flat__filter[aria-pressed='true'],
   .assist-reg-chip[aria-pressed='true'],
+  .assist-reg-preset[aria-pressed='true'],
   .assist-flat__theme-btn[aria-checked='true'] {
     border: 3px solid ButtonBorder;
   }

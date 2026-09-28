@@ -132,17 +132,3 @@ describe('opening and shutting a section', () => {
     expect(content.hasAttribute('inert')).toBe(true);
   });
 });
-
-describe('the collapsible sections nested inside them', () => {
-  it('hides the STT Advanced Settings block with display, which is inert in itself', () => {
-    const popup = mountPopup();
-    popup.setupSTTAdvancedToggle();
-    const nested = document.getElementById('stt-advanced-section');
-    expect(nested.classList.contains('hidden')).toBe(true);
-
-    // `.hidden` is `display: none` in popup.css — no tab stops and nothing in the accessibility
-    // tree — so the rule holds without a second mechanism.
-    const css = fs.readFileSync(path.join(ROOT, 'src/popup/popup.css'), 'utf8');
-    expect(css).toMatch(/\.hidden\s*\{\s*display:\s*none;/);
-  });
-});

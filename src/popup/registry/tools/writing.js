@@ -205,12 +205,10 @@ export const WRITING_TOOLS = [
       { id: 'btn-manage-vocabulary', label: 'Manage Vocabulary', visibilityKey: null },
       { id: 'btn-import-vocabulary', label: 'Import Vocabulary', visibilityKey: null },
       { id: 'btn-export-vocabulary', label: 'Export Vocabulary', visibilityKey: null },
-      // Disclosures, not settings — but a student reaches the voice-command list, the session
-      // stats and the advanced panel through them, so a registry-driven view has to know they
-      // exist or those three surfaces become unreachable from it.
+      // Not settings, but a student reaches the voice-command list and the session statistics
+      // through them, so a registry-driven view has to know they exist. Each opens a dialog.
       { id: 'stt-show-commands', label: 'View all voice commands', visibilityKey: null },
       { id: 'stt-show-stats', label: 'View session statistics', visibilityKey: null },
-      { id: 'stt-advanced-toggle', label: 'Advanced settings', visibilityKey: null },
     ],
   },
 

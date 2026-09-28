@@ -2,9 +2,8 @@
  * @jest-environment jsdom
  *
  * openLibrary() routing: the full-page library is the only citation library surface, so opening it
- * is an unconditional hand-off to the service worker. The retired in-page overlay (and the
- * new-experience gate that used to choose between them) is gone — the "Try the new AssisT" toggle
- * changes the popup's look, never which features a student can reach.
+ * is an unconditional hand-off to the service worker. The retired in-page overlay, and the gate
+ * that used to choose between them, are gone.
  *
  * NOTE: jest.config.cjs sets resetMocks:true, which wipes factory-provided implementations before
  * every test — so all mock return values are (re)established in beforeEach, not in the factories.

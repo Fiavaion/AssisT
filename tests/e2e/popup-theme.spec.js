@@ -105,7 +105,6 @@ test.describe('popup theme', () => {
   }) => {
     const page = await openPopup(context, extensionId);
     await page.emulateMedia({ colorScheme: 'light' });
-    await page.locator('#new-experience-toggle').check({ force: true });
     await page.waitForSelector('#flat-root .assist-flat__row');
 
     await page.locator('[data-theme-choice="dark"]').click();
@@ -130,7 +129,6 @@ test.describe('popup theme', () => {
     await page.reload();
     await page.waitForSelector('.popup-container');
     await page.waitForTimeout(800);
-    await page.locator('#new-experience-toggle').check({ force: true });
     await page.waitForSelector('#flat-root .assist-flat__row');
 
     const contrast = await page.evaluate(() => {

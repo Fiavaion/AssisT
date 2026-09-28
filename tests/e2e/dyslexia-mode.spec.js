@@ -94,31 +94,33 @@ test.describe('Dyslexia Mode - the popup controls', () => {
   }) => {
     await popupPage.waitForLoadState('domcontentloaded');
 
-    const toggle = popupPage.locator('#dyslexia-mode-enabled');
-    await toggle.scrollIntoViewIfNeeded();
-    await toggle.check({ force: true });
-    expect(await toggle.isChecked()).toBe(true);
+    // Flat is the popup's face. Its switch and radios drive the hidden accordion controls of the
+    // same ids, whose handlers do the work, so both are checked.
+    const toggle = popupPage.locator('#flat-dyslexia-mode');
+    await toggle.setChecked(true, { force: true });
+    await expect(popupPage.locator('#dyslexia-mode-enabled')).toBeChecked();
 
-    const bionic = popupPage.locator('#dyslexia-bionic');
-    const syllable = popupPage.locator('#dyslexia-syllable');
-    const grammar = popupPage.locator('#dyslexia-grammar');
-    for (const radio of [bionic, syllable, grammar]) {
-      await radio.scrollIntoViewIfNeeded();
-      await expect(radio).toBeVisible();
+    const flatRadio = id => popupPage.locator(`#flat-${id}`);
+    for (const id of ['dyslexia-bionic', 'dyslexia-syllable', 'dyslexia-grammar']) {
+      await flatRadio(id).scrollIntoViewIfNeeded();
+      await expect(flatRadio(id)).toBeVisible();
     }
 
-    await syllable.check({ force: true });
-    expect(await bionic.isChecked()).toBe(false);
-    expect(await grammar.isChecked()).toBe(false);
+    await flatRadio('dyslexia-syllable').check({ force: true });
+    await expect(popupPage.locator('#dyslexia-syllable')).toBeChecked();
+    expect(await popupPage.locator('#dyslexia-bionic').isChecked()).toBe(false);
+    expect(await popupPage.locator('#dyslexia-grammar').isChecked()).toBe(false);
 
-    await grammar.check({ force: true });
-    expect(await syllable.isChecked()).toBe(false);
+    await flatRadio('dyslexia-grammar').check({ force: true });
+    await expect(popupPage.locator('#dyslexia-grammar')).toBeChecked();
+    expect(await popupPage.locator('#dyslexia-syllable').isChecked()).toBe(false);
   });
 
   test('every variant radio has a label a screen reader can read', async ({ popupPage }) => {
     await popupPage.waitForLoadState('domcontentloaded');
 
-    for (const id of ['dyslexia-bionic', 'dyslexia-syllable', 'dyslexia-grammar']) {
+    // The radios a student meets are Flat's.
+    for (const id of ['flat-dyslexia-bionic', 'flat-dyslexia-syllable', 'flat-dyslexia-grammar']) {
       const named = await popupPage.evaluate(id => {
         const input = document.getElementById(id);
         // input.labels covers both a wrapping <label> and label[for], which is how the browser

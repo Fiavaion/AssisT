@@ -17,9 +17,9 @@
  * place that mode is chosen; `modes` below is where those words come from, and `actions` is where
  * it goes — the wizard while nothing has been set up, the AI settings once it has.
  *
- * It is also the last accordion section in popup.html, so everything after it — the footer's
- * "Try the new AssisT" toggle, the profile dialogs, the migration modal — sits outside `<main>`
- * and belongs to no section. The drift test bounds the last section at `</main>` for that reason.
+ * It is also the last accordion section in popup.html, so everything after it — the footer, the
+ * profile dialogs, the migration modal — sits outside `<main>` and belongs to no section. The
+ * drift test bounds the last section at `</main>` for that reason.
  */
 
 /** @type {Object[]} */

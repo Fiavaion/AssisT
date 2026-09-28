@@ -86,15 +86,15 @@ describe('the control the popup draws', () => {
   /**
    * A role="status" is for what just happened. The standing warning was shipped inside it, so the
    * first message either button wrote replaced the warning for good, and a screen reader also
-   * announced the warning on open as though it were news.
+   * announced the warning on open as though it were news. The warning now lives in the dialog the
+   * delete button opens (learning-data-controls.test.js).
    */
-  test('the live region ships empty, with the standing warning beside it', () => {
+  test('the live region ships empty', () => {
     const html = fs.readFileSync(POPUP_HTML, 'utf8');
 
     const live = html.match(/id="learning-profile-delete-status"[\s\S]{0,80}?<\/p>/);
     expect(live).not.toBeNull();
     expect(live[0].replace(/\s+/g, ' ')).toMatch(/> ?<\/p>$/);
-    expect(html).toMatch(/id="learning-profile-delete-note"[\s\S]{0,200}cannot be undone/);
   });
 
   test('popup.html loads the module that wires it', () => {

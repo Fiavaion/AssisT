@@ -221,6 +221,32 @@ describe('citation list — keyboard operability (SC 2.1.1)', () => {
     expect(cards.map(c => c.getAttribute('tabindex'))).toEqual(['0']);
   });
 
+  // Quick View opens in a dialog that Escape closes. Escape in a search that has words in it
+  // clears the search and goes no further; in an empty one it is left to close the dialog.
+  test('Escape clears a search without reaching the dialog around the panel', () => {
+    const heard = jest.fn();
+    document.addEventListener('keydown', heard);
+    const search = container.querySelector('.citation-search-input');
+    search.value = 'Zebra';
+
+    const event = press(search, 'Escape');
+
+    expect(search.value).toBe('');
+    expect(event.defaultPrevented).toBe(true);
+    expect(heard).not.toHaveBeenCalled();
+    document.removeEventListener('keydown', heard);
+  });
+
+  test('Escape in an empty search is left for the dialog to close', () => {
+    const heard = jest.fn();
+    document.addEventListener('keydown', heard);
+
+    press(container.querySelector('.citation-search-input'), 'Escape');
+
+    expect(heard).toHaveBeenCalledTimes(1);
+    document.removeEventListener('keydown', heard);
+  });
+
   test('choosing a project also leaves exactly one tab stop', () => {
     panel.citations = MANY;
     panel.projects = [{ id: 'p1', name: 'Thesis' }];

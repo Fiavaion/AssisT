@@ -6,8 +6,8 @@
  * what was stored in `assist_settings.ui_visibility`. Saving a change reloads the popup, so each
  * save waits for the new document to finish starting before it looks at anything.
  *
- * Tools inside a shut accordion section are hidden whatever their visibility setting, so every
- * check that a tool disappeared first opens its section and proves the tool was on screen.
+ * The popup draws its tools in the Flat view, one row per tool (`[data-tool]`), and a tool hidden
+ * here has no row. Every check that a tool disappeared first proves its row was on screen.
  */
 
 import { test, expect, getSettings } from './extension-fixture.js';
@@ -18,16 +18,9 @@ const whenReady = page =>
     timeout: 20000,
   });
 
-/**
- * An accordion reports itself open before its height transition has finished, and until it has,
- * the point at a switch's centre belongs to the section still growing over it.
- */
-const settled = page =>
-  page.waitForFunction(() => document.getAnimations().every(a => a.playState !== 'running'));
-
 async function openAdvancedOptions(page) {
   await whenReady(page);
-  await page.locator('#btn-options').click();
+  await page.locator('#btn-options-compact').click();
   const dialog = page.getByRole('dialog', { name: 'Advanced Options' });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -49,15 +42,8 @@ async function saveAndReload(page, dialog) {
   await whenReady(page);
 }
 
-/** Open an accordion section the way a student does, if it is not open already. */
-async function openSection(page, name) {
-  const header = page.locator(`[data-section="${name}"] .accordion-header`);
-  if ((await header.getAttribute('aria-expanded')) !== 'true') {
-    await header.click();
-  }
-  await expect(header).toHaveAttribute('aria-expanded', 'true');
-  await settled(page);
-}
+/** A tool's row in the Flat view. */
+const toolRow = (page, id) => page.locator(`#flat-root .assist-flat__row[data-tool="${id}"]`);
 
 /** Mark the document, so a later check can tell whether the popup reloaded. */
 const markDocument = page => page.evaluate(() => (window.__notReloaded = true));
@@ -65,7 +51,7 @@ const stillSameDocument = page => page.evaluate(() => window.__notReloaded === t
 
 test.describe('Feature Visibility - Core', () => {
   test('should have Features tab in advanced options', async ({ popupPage }) => {
-    const optionsButton = popupPage.locator('[data-testid="settings-button"]');
+    const optionsButton = popupPage.locator('[data-testid="settings-button-compact"]');
     await optionsButton.click();
 
     const modal = popupPage.locator('#advanced-options-modal');
@@ -76,7 +62,7 @@ test.describe('Feature Visibility - Core', () => {
   });
 
   test('should show feature visibility checkboxes', async ({ popupPage }) => {
-    const optionsButton = popupPage.locator('[data-testid="settings-button"]');
+    const optionsButton = popupPage.locator('[data-testid="settings-button-compact"]');
     await optionsButton.click();
 
     const modal = popupPage.locator('#advanced-options-modal');
@@ -122,9 +108,8 @@ test.describe('Feature Visibility - choosing what the popup shows', () => {
     popupPage,
   }) => {
     await whenReady(popupPage);
-    await openSection(popupPage, 'reading-aids');
-    const guide = popupPage.locator('#reading-guide-enabled');
-    const textCustomization = popupPage.locator('#text-customization-enabled');
+    const guide = toolRow(popupPage, 'reading-guide');
+    const textCustomization = toolRow(popupPage, 'text-customization');
     await expect(guide).toBeVisible();
 
     let dialog = await openAdvancedOptions(popupPage);
@@ -132,9 +117,8 @@ test.describe('Feature Visibility - choosing what the popup shows', () => {
     await featureBox(dialog, 'Reading Guide').uncheck();
     await saveAndReload(popupPage, dialog);
 
-    // The section is still open, so the guide's absence is the setting, not a shut accordion.
     await expect(textCustomization).toBeVisible();
-    await expect(guide).toBeHidden();
+    await expect(guide).toHaveCount(0);
 
     dialog = await openAdvancedOptions(popupPage);
     await featureBox(dialog, 'Reading Guide').check();
@@ -152,7 +136,7 @@ test.describe('Feature Visibility - choosing what the popup shows', () => {
     await popupPage.keyboard.press('Enter');
 
     await expect(popupPage.locator('#advanced-options-modal')).toHaveCount(0);
-    await expect(popupPage.locator('#btn-options')).toBeFocused();
+    await expect(popupPage.locator('#btn-options-compact')).toBeFocused();
     // Nothing was changed, so there is nothing to reload for.
     await popupPage.waitForTimeout(800);
     expect(await stillSameDocument(popupPage)).toBe(true);
@@ -190,33 +174,30 @@ test.describe('Feature Visibility - choosing what the popup shows', () => {
     popupPage,
   }) => {
     await whenReady(popupPage);
-    await openSection(popupPage, 'writing');
-    const stickyNotes = popupPage.locator('#annotations-enabled');
+    const stickyNotes = toolRow(popupPage, 'annotations');
     await expect(stickyNotes).toBeVisible();
 
     const dialog = await openAdvancedOptions(popupPage);
     await featureBox(dialog, 'Annotations & Sticky Notes').uncheck();
     await saveAndReload(popupPage, dialog);
 
-    await expect(popupPage.locator('#stt-enabled')).toBeVisible();
-    await expect(stickyNotes).toBeHidden();
+    await expect(toolRow(popupPage, 'stt')).toBeVisible();
+    await expect(stickyNotes).toHaveCount(0);
   });
 
   test('hiding Translation Features takes the translation controls out of the popup', async ({
     popupPage,
   }) => {
     await whenReady(popupPage);
-    await openSection(popupPage, 'lookup');
-    const translate = popupPage.locator('#btn-translate-page');
+    const translate = toolRow(popupPage, 'translation');
     await expect(translate).toBeVisible();
 
     const dialog = await openAdvancedOptions(popupPage);
     await featureBox(dialog, 'Translation Features').uncheck();
     await saveAndReload(popupPage, dialog);
 
-    await openSection(popupPage, 'lookup');
-    await expect(translate).toBeHidden();
-    await expect(popupPage.locator('#translation-target-language')).toBeHidden();
+    await expect(translate).toHaveCount(0);
+    await expect(popupPage.locator('#flat-btn-translate-page')).toHaveCount(0);
   });
 });
 
@@ -227,7 +208,7 @@ test.describe('Core Features Protection', () => {
     // Seventeen boxes unticked one at a time, then a save and a reload: past the 30s default.
     test.slow();
     await whenReady(popupPage);
-    await popupPage.locator('#tts-enabled').check({ force: true });
+    await popupPage.locator('#flat-tts').setChecked(true, { force: true });
     await expect.poll(async () => (await getSettings(popupPage))?.tts?.enabled).toBe(true);
 
     const dialog = await openAdvancedOptions(popupPage);
@@ -249,12 +230,11 @@ test.describe('Core Features Protection', () => {
 
     // The save happened...
     expect((await getSettings(popupPage))?.ui_visibility?.show_ocr).toBe(false);
-    // ...and reading aloud with highlighting is all still there.
-    await expect(popupPage.locator('#tts-enabled')).toBeVisible();
-    await expect(popupPage.locator('#tts-enabled')).toBeChecked();
-    await expect(popupPage.locator('#voice-select')).toBeVisible();
-    await expect(popupPage.locator('#rate-slider')).toBeVisible();
-    await expect(popupPage.locator('#highlight-enabled')).toBeVisible();
+    // ...and reading aloud is all still there, with its voice and speed.
+    await expect(popupPage.locator('#flat-tts')).toBeVisible();
+    await expect(popupPage.locator('#flat-tts')).toBeChecked();
+    await expect(popupPage.locator('#flat-voice-select')).toBeVisible();
+    await expect(popupPage.locator('#flat-rate-slider')).toBeVisible();
   });
 });
 
@@ -269,7 +249,7 @@ test.describe('Feature Visibility Modal Interaction', () => {
     await dialog.getByRole('button', { name: 'Cancel' }).click();
 
     await expect(popupPage.locator('#advanced-options-modal')).toHaveCount(0);
-    await expect(popupPage.locator('#btn-options')).toBeFocused();
+    await expect(popupPage.locator('#btn-options-compact')).toBeFocused();
     await popupPage.waitForTimeout(800);
     expect(await stillSameDocument(popupPage)).toBe(true);
     expect((await getSettings(popupPage))?.ui_visibility?.show_reading_guide).not.toBe(false);

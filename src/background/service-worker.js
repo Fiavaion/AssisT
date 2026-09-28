@@ -22,6 +22,8 @@ import {
   withdrawAzureSpeech,
   withdrawTranslationKeyField,
   resetUnchosenOnlineVoice,
+  forgetNewExperienceSwitch,
+  forgetClassicPopupLayout,
   markSettingsMigrationsDone,
 } from '../utils/settings-migrations.js';
 
@@ -340,6 +342,18 @@ chrome.runtime.onInstalled.addListener(async details => {
       }
     } catch (err) {
       console.warn('[AssisT] Read-aloud voice reset skipped:', err.message);
+    }
+
+    try {
+      await forgetNewExperienceSwitch();
+    } catch (err) {
+      console.warn('[AssisT] "Try the new AssisT" switch cleanup skipped:', err.message);
+    }
+
+    try {
+      await forgetClassicPopupLayout();
+    } catch (err) {
+      console.warn('[AssisT] Classic popup layout cleanup skipped:', err.message);
     }
   }
 

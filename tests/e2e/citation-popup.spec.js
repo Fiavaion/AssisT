@@ -41,17 +41,12 @@ async function popupReady(popup) {
   });
 }
 
-/** Open the School Tools section, which is inert until opened. */
-async function openSchoolTools(popup) {
-  await popup.locator('[data-section="school"] .accordion-header').dispatchEvent('mousedown');
-  await expect(popup.locator('[data-section="school"] .accordion-header')).toHaveAttribute(
-    'aria-expanded',
-    'true'
-  );
-  await expect(popup.locator('#school-content')).not.toHaveAttribute('inert');
-  // A background tab does not run its transitions to completion, so the settle check used in a
-  // foreground page could wait forever here; the proven short pause stands in for it.
-  await popup.waitForTimeout(400);
+/**
+ * Wait for the citation tools in Flat. Citations is on by default, so its buttons are drawn under
+ * its own row; each one presses the hidden accordion button of the same id (flat/flat-mount.js).
+ */
+async function openCitationTools(popup) {
+  await expect(popup.locator('#flat-btn-save-citation')).toBeVisible({ timeout: 15000 });
 }
 
 /** The course page, open and with the content script running. */
@@ -75,7 +70,7 @@ async function openPopupOn(context, extensionId, lms) {
   await lms.bringToFront();
   await popup.reload();
   await popupReady(popup);
-  await openSchoolTools(popup);
+  await openCitationTools(popup);
   return popup;
 }
 
@@ -97,11 +92,15 @@ async function openQuickView(context, extensionId) {
     record({ title: DEEP, authors: ['LeCun, Yann'], doi: '', url: 'https://example.org/deep' }),
   ]);
   const popup = await openPopupOn(context, extensionId, lms);
-  await press(popup, '#btn-expand-citations');
-  await expect(popup.locator('#btn-expand-citations')).toHaveAttribute('aria-expanded', 'true');
-  const panel = popup.getByRole('region', { name: 'Citation Manager' });
+  await press(popup, '#flat-btn-expand-citations');
+  // Quick View opens over the popup in a dialog of its own; the list is inside it, where the
+  // student can see it (the accordion that used to hold it is hidden).
+  const dialog = popup.getByRole('dialog', { name: 'Citation Quick View' });
+  await expect(dialog).toBeVisible();
+  const panel = dialog.getByRole('region', { name: 'Citation Manager' });
+  await expect(panel).toBeVisible();
   await expect(panel.locator('.citation-card')).toHaveCount(2, { timeout: 15000 });
-  return { lms, ext, popup, panel };
+  return { lms, ext, popup, panel, dialog };
 }
 
 test.beforeEach(() => {
@@ -115,7 +114,7 @@ test.describe('the popup citation tools', () => {
     const { lms, ext } = await openCoursePage(context, extensionId);
     const popup = await openPopupOn(context, extensionId, lms);
 
-    await press(popup, '#btn-save-citation');
+    await press(popup, '#flat-btn-save-citation');
     await expect(popup.locator('#status-indicator')).toHaveText('Citation saved!', {
       timeout: 20000,
     });
@@ -135,7 +134,7 @@ test.describe('the popup citation tools', () => {
     const popup = await openPopupOn(context, extensionId, lms);
 
     const opened = context.waitForEvent('page', { timeout: 30000 });
-    await press(popup, '#btn-citation-manager');
+    await press(popup, '#flat-btn-citation-manager');
 
     const prompt = lms.getByRole('dialog', { name: 'Set up your citation library' });
     await expect(prompt).toBeVisible({ timeout: 15000 });
@@ -152,9 +151,9 @@ test.describe('the popup citation tools', () => {
   // Fails if: the button is not wired, the service worker does not open the guide, or the guide
   // page does not render.
   test('"How to use citations" opens the guide', async ({ popupPage, context }) => {
-    await openSchoolTools(popupPage);
+    await openCitationTools(popupPage);
     const opened = context.waitForEvent('page', { timeout: 20000 });
-    await press(popupPage, '#btn-citation-guide');
+    await press(popupPage, '#flat-btn-citation-guide');
     const guide = await opened;
     await guide.waitForURL(/\/src\/pages\/citation-guide\/guide\.html$/, { timeout: 15000 });
     await expect(
@@ -241,5 +240,15 @@ test.describe('the popup citation tools', () => {
         .or(panel.getByRole('option', { name: title, exact: true }));
       await expect(operable, `no operable element named "${title}"`).toHaveCount(1);
     }
+  });
+
+  // Fails if: Quick View cannot be put away, or leaves the popup covered once it has gone.
+  test('Quick View closes and gives the popup back', async ({ context, extensionId }) => {
+    const { popup, dialog } = await openQuickView(context, extensionId);
+
+    await dialog.getByRole('button', { name: 'Close' }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(popup.locator('#flat-btn-expand-citations')).toBeVisible();
   });
 });

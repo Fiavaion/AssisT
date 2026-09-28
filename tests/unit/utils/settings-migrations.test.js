@@ -16,6 +16,8 @@ import {
   withdrawAzureSpeech,
   withdrawTranslationKeyField,
   resetUnchosenOnlineVoice,
+  forgetNewExperienceSwitch,
+  forgetClassicPopupLayout,
   markSettingsMigrationsDone,
 } from '../../../src/utils/settings-migrations.js';
 
@@ -75,18 +77,26 @@ describe('a fresh install, which has nothing to migrate', () => {
 
     disk.assist_settings.tts = { voice: 'Google UK English Female' };
     disk.assist_settings.translationSettings = { preferredEngine: 'google' };
+    disk.assist_settings.newExperience = { enabled: true };
+    disk.assist_settings.ui_layout = { sectionOrder: ['school'] };
+    disk.layout_mode = 'user-need';
 
     await resetUnchosenOcrAutoPlay();
     await forgetTextCustomizationSyncSwitch();
     await withdrawAzureSpeech();
     await withdrawTranslationKeyField();
     await resetUnchosenOnlineVoice();
+    await forgetNewExperienceSwitch();
+    await forgetClassicPopupLayout();
 
     expect(disk.assist_settings.ocr.autoTTS).toBe(true);
     expect(disk.textCustomSync).toBe(true);
     expect(disk.azure_api_key).toBe('written later');
     expect(disk.assist_settings.tts.voice).toBe('Google UK English Female');
     expect(disk.assist_settings.translationSettings).toEqual({ preferredEngine: 'google' });
+    expect(disk.assist_settings.newExperience).toEqual({ enabled: true });
+    expect(disk.assist_settings.ui_layout).toEqual({ sectionOrder: ['school'] });
+    expect(disk.layout_mode).toBe('user-need');
   });
 
   test('changes no setting itself', async () => {
@@ -194,6 +204,35 @@ describe('the withdrawn Google Translate key field', () => {
   });
 });
 
+describe('the withdrawn "Try the new AssisT" switch', () => {
+  // The new popup is the only popup now, so the switch that chose between the two is gone and its
+  // stored state means nothing.
+  test('its stored state is deleted, and every other setting kept', async () => {
+    disk.assist_settings = { tts: { rate: 1 }, newExperience: { enabled: true, seen: true } };
+
+    await forgetNewExperienceSwitch();
+
+    expect(disk.assist_settings).toEqual({ tts: { rate: 1 } });
+  });
+
+  test('an install that never stored it is left as it was', async () => {
+    disk.assist_settings = { tts: { rate: 1 } };
+
+    await forgetNewExperienceSwitch();
+
+    expect(disk.assist_settings).toEqual({ tts: { rate: 1 } });
+  });
+
+  test('it runs once', async () => {
+    await forgetNewExperienceSwitch();
+    disk.assist_settings = { newExperience: { enabled: true } };
+
+    await forgetNewExperienceSwitch();
+
+    expect(disk.assist_settings.newExperience).toEqual({ enabled: true });
+  });
+});
+
 describe('the online voice an earlier popup chose for the student', () => {
   // The old popup saved "Google UK English Female" the first time it opened, whatever the student
   // did. It is an online voice, so their read-aloud text went to Google without them choosing it.
@@ -246,5 +285,46 @@ describe('the online voice an earlier popup chose for the student', () => {
     await resetUnchosenOnlineVoice();
 
     expect(disk.assist_settings.tts.voice).toBe('Google UK English Female');
+  });
+});
+
+describe('the withdrawn layout controls of the classic popup', () => {
+  // Organize mode, the hide-unused filter and the Layout mode option arranged the accordion, which
+  // no student sees now that Flat is the popup's only face. What they stored means nothing.
+  test('their stored state is deleted, and every other setting kept', async () => {
+    disk.assist_settings = {
+      tts: { rate: 1 },
+      ui_visibility: { show_ocr: false },
+      ui_layout: { sectionOrder: ['school', 'reading'], sectionVisibility: { school: false } },
+    };
+    disk.layout_mode = 'disability-profile';
+    disk.popup_hide_unused = true;
+    disk.popupTheme = 'light';
+
+    await forgetClassicPopupLayout();
+
+    expect(disk.assist_settings).toEqual({ tts: { rate: 1 }, ui_visibility: { show_ocr: false } });
+    expect('layout_mode' in disk).toBe(false);
+    expect('popup_hide_unused' in disk).toBe(false);
+    expect(disk.popupTheme).toBe('light');
+  });
+
+  test('an install that never stored them is left as it was', async () => {
+    disk.assist_settings = { tts: { rate: 1 } };
+
+    await forgetClassicPopupLayout();
+
+    expect(disk.assist_settings).toEqual({ tts: { rate: 1 } });
+  });
+
+  test('it runs once', async () => {
+    await forgetClassicPopupLayout();
+    disk.layout_mode = 'user-need';
+    disk.assist_settings = { ui_layout: { sectionOrder: [] } };
+
+    await forgetClassicPopupLayout();
+
+    expect(disk.layout_mode).toBe('user-need');
+    expect(disk.assist_settings.ui_layout).toEqual({ sectionOrder: [] });
   });
 });

@@ -491,3 +491,59 @@ describe('settings-portability — withdrawn translation providers (ADR 0006)', 
     expect(written.translationSettings).toEqual({ cacheEnabled: false });
   });
 });
+
+describe('settings-portability — the withdrawn "Try the new AssisT" switch', () => {
+  test('an import from an older file does not bring it back', async () => {
+    chrome.storage.local.get.mockResolvedValue({});
+    const older = validFile({
+      assist_settings: { tts: { rate: 1.2 }, newExperience: { enabled: false } },
+    });
+
+    const result = await importSettingsFromText(older);
+
+    expect(result.ok).toBe(true);
+    const written = chrome.storage.local.set.mock.calls[0][0];
+    expect(written.assist_settings).toEqual({ tts: { rate: 1.2 } });
+  });
+
+  test('an export does not carry it', () => {
+    const payload = buildExportPayload({
+      assist_settings: { tts: { rate: 1 }, newExperience: { enabled: true } },
+    });
+
+    expect(payload.settings.assist_settings).toEqual({ tts: { rate: 1 } });
+  });
+});
+
+describe('settings-portability — the classic popup layout controls', () => {
+  // Organize mode, the hide-unused filter and the Layout mode option arranged the accordion, which
+  // no student sees now. An update migration deletes what they stored; files must not carry it.
+  test('an export does not carry what they stored', () => {
+    const payload = buildExportPayload({
+      assist_settings: { tts: { rate: 1 }, ui_layout: { sectionOrder: ['school'] } },
+      layout_mode: 'user-need',
+      popup_hide_unused: true,
+    });
+
+    expect(payload.settings.assist_settings).toEqual({ tts: { rate: 1 } });
+    expect('layout_mode' in payload.settings).toBe(false);
+    expect('popup_hide_unused' in payload.settings).toBe(false);
+  });
+
+  test('an import from an older file does not bring it back', async () => {
+    chrome.storage.local.get.mockResolvedValue({});
+    const older = validFile({
+      assist_settings: { tts: { rate: 1.2 }, ui_layout: { sectionOrder: ['school'] } },
+      layout_mode: 'user-need',
+      popup_hide_unused: true,
+    });
+
+    const result = await importSettingsFromText(older);
+
+    expect(result.ok).toBe(true);
+    const written = chrome.storage.local.set.mock.calls[0][0];
+    expect(written.assist_settings).toEqual({ tts: { rate: 1.2 } });
+    expect('layout_mode' in written).toBe(false);
+    expect('popup_hide_unused' in written).toBe(false);
+  });
+});

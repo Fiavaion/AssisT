@@ -161,6 +161,17 @@ export function validateControl(control) {
     }
   }
 
+  // Speed presets: buttons that set the slider to one value each. They only make sense on a
+  // slider, and only at values the slider itself can reach.
+  if (control.presets !== undefined) {
+    const presets = Array.isArray(control.presets) ? control.presets : [];
+    const reachable = value =>
+      typeof value === 'number' && value >= control.min && value <= control.max;
+    if (control.type !== 'range' || presets.length === 0 || !presets.every(reachable)) {
+      problems.push(`${where}: presets must be values a range can reach`);
+    }
+  }
+
   if (control.type === 'select') {
     const hasStaticOptions = Array.isArray(control.options) && control.options.length > 0;
     // Voices are enumerated by the speech engine at runtime, so a select may name its source
@@ -273,7 +284,39 @@ export function validateTool(tool) {
     }
   });
 
+  problems.push(...statusLineProblems(tool, where));
+
   return problems;
+}
+
+/**
+ * Check a tool's status lines.
+ *
+ * A status line is text the accordion writes as the student works: a result ("Deleted."), or a
+ * note that depends on something outside the popup ("Your computer is asking for less motion
+ * too"). The accordion is hidden, so Flat shows each declared line as a copy that follows the
+ * original. `id` is the element in popup.html; `after` places the copy under one of the tool's
+ * controls instead of on the tool's row.
+ *
+ * @param {Object} tool
+ * @param {string} where
+ * @returns {string[]}
+ */
+function statusLineProblems(tool, where) {
+  if (tool.statusLines === undefined) {
+    return [];
+  }
+  const controlIds = (tool.controls || []).map(control => control.id);
+  const lines = Array.isArray(tool.statusLines) ? tool.statusLines : null;
+  const wellFormed = line =>
+    line !== null &&
+    typeof line === 'object' &&
+    isNonEmptyString(line.id) &&
+    (line.after === undefined || controlIds.includes(line.after));
+  if (!lines || !lines.every(wellFormed)) {
+    return [`${where}: every status line needs an element id, and "after" must name its control`];
+  }
+  return [];
 }
 
 /**

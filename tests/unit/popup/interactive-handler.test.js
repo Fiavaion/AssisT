@@ -31,7 +31,7 @@ beforeAll(async () => {
 function wire() {
   document.body.innerHTML = POPUP_HTML.slice(POPUP_HTML.indexOf('<div class="popup-container">'));
   const popup = new PopupController();
-  const button = document.getElementById('btn-options');
+  const button = document.getElementById('btn-options-compact');
   const handler = jest.fn();
   popup.attachInteractiveHandler(button, 'Advanced options', handler);
   return { popup, button, handler };

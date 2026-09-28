@@ -80,6 +80,19 @@ For download links and full release notes see the
   delete and read-aloud buttons) now declare their purpose using WAI-Adapt attributes, for
   assistive tools that show symbols instead of words.
 
+### Changed
+
+- The new popup is now the only popup, and the "Try the new AssisT" switch is gone.
+- Deleting the record of how you work now asks first, in a box you can see and hear, with its own
+  Delete button. Cancel or Escape keeps the record, and what happened is said on the popup
+  afterwards.
+- Citation Quick View and the dictation statistics open over the popup where you can see them, and
+  Close or Escape takes you back to the button you pressed.
+- Read Aloud's four speed buttons are back under the speed slider.
+- The zoom slider in Read from Images says what the number means again, and Reduced Motion says
+  when your computer is keeping movement reduced.
+- The Layout mode option in Advanced Options has gone. It only rearranged the old popup.
+
 ### Fixed
 
 - References follow each style's published rules more closely. A numbered edition reads "2nd ed."

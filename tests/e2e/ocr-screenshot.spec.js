@@ -21,15 +21,15 @@
 
 import { test, expect } from './extension-fixture.js';
 
-/** Turn OCR on and wait for its options to render. */
+/**
+ * Turn OCR on in Flat and wait for its settings to be drawn under its row. Each Flat control
+ * (`#flat-<id>`) drives the hidden accordion control of the same id, whose handler saves it.
+ */
 async function enableOcr(popupPage) {
   await popupPage.waitForLoadState('domcontentloaded');
-  const toggle = popupPage.locator('#ocr-enabled');
-  await toggle.scrollIntoViewIfNeeded();
-  await toggle.check({ force: true });
-  expect(await toggle.isChecked()).toBe(true);
-  await popupPage.waitForTimeout(400);
-  await expect(popupPage.locator('#ocr-options-container')).toBeVisible();
+  await popupPage.locator('#flat-ocr').setChecked(true, { force: true });
+  await expect(popupPage.locator('#ocr-enabled')).toBeChecked();
+  await expect(popupPage.locator('#flat-root [data-settings-for="ocr"]')).toBeVisible();
 }
 
 /** Every OCR setting currently in chrome.storage, read from the popup's own realm. */
@@ -55,7 +55,7 @@ test.describe('OCR - the controls exist and are named', () => {
       'ocr-auto-reading-mode',
       'ocr-auto-tts',
     ]) {
-      await expect(popupPage.locator(`#${id}`)).toBeVisible();
+      await expect(popupPage.locator(`#flat-${id}`)).toBeVisible();
     }
   });
 
@@ -77,12 +77,12 @@ test.describe('OCR - the controls exist and are named', () => {
         return name.length === 0;
       });
     }, [
-      'ocr-language',
-      'ocr-confidence-threshold',
-      'ocr-upscale-factor',
-      'ocr-auto-reading-mode',
-      'ocr-auto-tts',
-      'ocr-enabled',
+      'flat-ocr-language',
+      'flat-ocr-confidence-threshold',
+      'flat-ocr-upscale-factor',
+      'flat-ocr-auto-reading-mode',
+      'flat-ocr-auto-tts',
+      'flat-ocr',
     ]);
 
     expect(unnamed).toEqual([]);
@@ -91,7 +91,7 @@ test.describe('OCR - the controls exist and are named', () => {
   test('the capture button is a real button, named for what it does', async ({ popupPage }) => {
     await enableOcr(popupPage);
 
-    const trigger = popupPage.locator('#btn-trigger-ocr');
+    const trigger = popupPage.locator('#flat-btn-trigger-ocr');
     await trigger.scrollIntoViewIfNeeded();
     await expect(trigger).toBeVisible();
 
@@ -129,7 +129,7 @@ test.describe('OCR - the language list', () => {
   test('choosing a language is saved where the capture path reads it', async ({ popupPage }) => {
     await enableOcr(popupPage);
 
-    await popupPage.locator('#ocr-language').selectOption('spa');
+    await popupPage.locator('#flat-ocr-language').selectOption('spa');
     await popupPage.waitForTimeout(500);
 
     expect((await storedOcrSettings(popupPage)).language).toBe('spa');
@@ -141,7 +141,7 @@ test.describe('OCR - the sliders', () => {
     popupPage,
   }) => {
     await enableOcr(popupPage);
-    const slider = popupPage.locator('#ocr-confidence-threshold');
+    const slider = popupPage.locator('#flat-ocr-confidence-threshold');
     await slider.scrollIntoViewIfNeeded();
 
     expect(await slider.getAttribute('min')).toBe('0');
@@ -159,27 +159,30 @@ test.describe('OCR - the sliders', () => {
   });
 
   test('the zoom slider tells the student what the number means', async ({ popupPage }) => {
-    // The number alone says nothing; the label has to say why a student would move it.
+    // The number alone says nothing; the words under the slider in the popup say why a student
+    // would move it, and the slider points at them so they are heard with it too.
     await enableOcr(popupPage);
-    const slider = popupPage.locator('#ocr-upscale-factor');
+    const slider = popupPage.locator('#flat-ocr-upscale-factor');
     await slider.scrollIntoViewIfNeeded();
+    await expect(slider).toHaveAttribute('aria-describedby', 'flat-ocr-upscale-label');
+    await expect(popupPage.locator('#flat-ocr-upscale-label')).toBeVisible();
 
     await slider.fill('1');
     await popupPage.waitForTimeout(400);
-    expect((await popupPage.locator('#ocr-upscale-label').textContent()).toLowerCase()).toContain(
+    expect((await popupPage.locator('#flat-ocr-upscale-label').textContent()).toLowerCase()).toContain(
       'none'
     );
 
     await slider.fill('2');
     await popupPage.waitForTimeout(400);
-    expect((await popupPage.locator('#ocr-upscale-label').textContent()).toLowerCase()).toContain(
+    expect((await popupPage.locator('#flat-ocr-upscale-label').textContent()).toLowerCase()).toContain(
       'high'
     );
     expect((await storedOcrSettings(popupPage)).upscaleFactor).toBe(2);
 
     await slider.fill('3');
     await popupPage.waitForTimeout(400);
-    expect((await popupPage.locator('#ocr-upscale-label').textContent()).toLowerCase()).toContain(
+    expect((await popupPage.locator('#flat-ocr-upscale-label').textContent()).toLowerCase()).toContain(
       'small text'
     );
   });
@@ -188,7 +191,7 @@ test.describe('OCR - the sliders', () => {
 test.describe('OCR - the switches and the defaults', () => {
   test('auto reading mode is saved both ways round', async ({ popupPage }) => {
     await enableOcr(popupPage);
-    const toggle = popupPage.locator('#ocr-auto-reading-mode');
+    const toggle = popupPage.locator('#flat-ocr-auto-reading-mode');
     await toggle.scrollIntoViewIfNeeded();
 
     await toggle.uncheck({ force: true });
@@ -223,8 +226,8 @@ test.describe('OCR - the switches and the defaults', () => {
 
   test('a changed setting is still there when the popup is opened again', async ({ popupPage }) => {
     await enableOcr(popupPage);
-    await popupPage.locator('#ocr-confidence-threshold').fill('45');
-    await popupPage.locator('#ocr-language').selectOption('fra');
+    await popupPage.locator('#flat-ocr-confidence-threshold').fill('45');
+    await popupPage.locator('#flat-ocr-language').selectOption('fra');
     await popupPage.waitForTimeout(600);
 
     await popupPage.reload();

@@ -41,7 +41,6 @@ describe('the popup', () => {
       '.text-stats-bar',
       '#permission-banner',
       '#file-access-banner',
-      '#organize-banner',
     ]) {
       const el = popup.querySelector(selector);
       expect(el).not.toBeNull();

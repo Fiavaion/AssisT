@@ -7,7 +7,7 @@
  * a failed write left the box showing "off" while the content script carried on recording — the one
  * outcome the control exists to prevent. And the destructive delete asked with `confirm()`, three
  * times over, in a popup that traps focus: a native dialog opened from inside a trap freezes the
- * tab, which is why the profile panel and the annotations editor both moved to two presses.
+ * tab. It now asks in a dialog the popup draws itself.
  */
 
 import fs from 'fs';
@@ -39,7 +39,6 @@ beforeAll(async () => {
 const el = id => document.getElementById(id);
 const status = () => el('learning-profile-delete-status').textContent;
 const deleteButton = () => el('btn-delete-learning-data');
-const deleteLabel = () => deleteButton().querySelector('span:not(.btn-icon)').textContent.trim();
 
 function press(button) {
   button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
@@ -143,46 +142,114 @@ describe('the opt-in when the write fails', () => {
 });
 
 describe('deleting the record', () => {
-  test('takes two presses and never opens a native dialog', async () => {
+  /**
+   * Flat draws this button and proxies each press to the real one, which sits in the hidden
+   * accordion. The old two-press arming kept its warning in that hidden accordion and was disarmed
+   * only by the real button losing focus, which it never had: two presses on Flat's copy deleted
+   * the record with nothing seen or heard in between. So the question is a dialog of the popup's
+   * own, on top of everything, with its own Delete button.
+   */
+  const dialog = () =>
+    [...document.querySelectorAll('[role="dialog"]')].find(
+      node =>
+        document.getElementById(node.getAttribute('aria-labelledby'))?.textContent ===
+        'Delete the record of how you work?'
+    ) || null;
+  const button = name =>
+    [...dialog().querySelectorAll('button')].find(b => b.textContent.trim() === name);
+
+  test('one press asks, visibly, and deletes nothing', async () => {
     mount();
     await flush();
 
     press(deleteButton());
     await flush();
-    expect(eraseProfileData).not.toHaveBeenCalled();
-    expect(deleteLabel()).toBe('Press again to delete');
-    expect(status()).toMatch(/press again/i);
 
-    press(deleteButton());
-    await flush();
-    expect(eraseProfileData).toHaveBeenCalledTimes(1);
-    expect(status()).toMatch(/deleted/i);
+    expect(eraseProfileData).not.toHaveBeenCalled();
+    expect(dialog()).not.toBeNull();
+    expect(dialog().getAttribute('aria-modal')).toBe('true');
+    const title = document.getElementById(dialog().getAttribute('aria-labelledby'));
+    expect(title.textContent).toBe('Delete the record of how you work?');
+    const body = document.getElementById(dialog().getAttribute('aria-describedby'));
+    expect(body.textContent).toContain(
+      'Deleting removes it from this device straight away. It cannot be undone.'
+    );
     expect(window.confirm).not.toHaveBeenCalled();
   });
 
-  test('the accessible name still starts with the visible words while armed (SC 2.5.3)', async () => {
+  test('a second press on the same button still deletes nothing', async () => {
     mount();
     await flush();
 
     press(deleteButton());
+    press(deleteButton());
     await flush();
 
-    const name = deleteButton().getAttribute('aria-label');
-    expect(name.toLowerCase()).toContain(deleteLabel().toLowerCase());
+    expect(eraseProfileData).not.toHaveBeenCalled();
+    expect(document.querySelectorAll('#delete-learning-record-dialog')).toHaveLength(1);
   });
 
-  test('moving away disarms it, so the record survives a stray press', async () => {
+  test('the keyboard starts on Cancel, the safe answer', async () => {
+    jest.useFakeTimers();
+    mount();
+    press(deleteButton());
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+
+    expect(document.activeElement).toBe(button('Cancel'));
+  });
+
+  test('Delete this record in the dialog deletes it, closes, and says so', async () => {
     mount();
     await flush();
 
     press(deleteButton());
+    press(button('Delete this record'));
     await flush();
-    deleteButton().dispatchEvent(new FocusEvent('blur'));
-    expect(deleteLabel()).toBe('Delete this record');
+
+    expect(eraseProfileData).toHaveBeenCalledTimes(1);
+    expect(dialog()).toBeNull();
+    expect(status()).toMatch(/deleted/i);
+  });
+
+  test('Cancel keeps the record', async () => {
+    mount();
+    await flush();
 
     press(deleteButton());
+    press(button('Cancel'));
     await flush();
+
     expect(eraseProfileData).not.toHaveBeenCalled();
+    expect(dialog()).toBeNull();
+  });
+
+  test('Escape keeps the record', async () => {
+    mount();
+    await flush();
+
+    press(deleteButton());
+    dialog().dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    );
+    await flush();
+
+    expect(eraseProfileData).not.toHaveBeenCalled();
+    expect(dialog()).toBeNull();
+  });
+
+  test('the keyboard goes back to the button the student pressed in Flat', async () => {
+    mount();
+    await flush();
+    // Flat's copy of the button, as the popup draws it: the real one is hidden and cannot take focus.
+    const copy = document.createElement('button');
+    copy.id = 'flat-btn-delete-learning-data';
+    document.body.appendChild(copy);
+
+    press(deleteButton());
+    press(button('Cancel'));
+
+    expect(document.activeElement).toBe(copy);
   });
 
   test('a delete that fails says the record is still there', async () => {
@@ -191,7 +258,7 @@ describe('deleting the record', () => {
     eraseProfileData.mockRejectedValue(new Error('locked'));
 
     press(deleteButton());
-    press(deleteButton());
+    press(button('Delete this record'));
     await flush();
 
     expect(status()).toMatch(/still here/i);

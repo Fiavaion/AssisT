@@ -48,21 +48,21 @@ test.describe('extension boot', () => {
 });
 
 test.describe('popup surfaces (this release)', () => {
-  test('Maths Support section: master toggle reveals sub-tools and persists', async ({
+  test('Maths Support: switching it on in the popup shows its tools and persists', async ({
     popupPage,
   }) => {
-    const master = popupPage.locator('#maths-enabled');
-    await expect(master).toBeAttached();
-    const options = popupPage.locator('#maths-options-container');
-    await expect(options).toHaveClass(/hidden/);
+    // Driven and read in Flat, the popup a student sees. Flat's switch drives the hidden accordion
+    // control of the same id, whose handler stores the setting.
+    const master = popupPage.locator('#flat-maths');
+    await expect(master).toBeVisible();
+    await expect(popupPage.locator('[data-settings-for="maths"]')).toHaveCount(0);
 
-    // Activate the control itself rather than a point on screen. The switch's input is visually
-    // hidden inside its label, and a forced pointer click at a zero-size box lands on whatever is
-    // painted there, which under full-suite load was sometimes nothing that toggles it.
-    await master.evaluate(el => el.click());
-    await expect(options).not.toHaveClass(/hidden/);
-    await expect(popupPage.locator('#maths-calculator')).toBeChecked();
-    await expect(popupPage.locator('#maths-number-format')).not.toBeChecked();
+    await master.setChecked(true, { force: true });
+    await expect(popupPage.locator('#maths-enabled')).toBeChecked();
+    const settings = popupPage.locator('[data-settings-for="maths"]');
+    await expect(settings).toBeVisible();
+    await expect(settings.locator('#flat-maths-calculator')).toBeChecked();
+    await expect(settings.locator('#flat-maths-number-format')).not.toBeChecked();
 
     const stored = await popupPage.evaluate(
       () =>
@@ -74,16 +74,16 @@ test.describe('popup surfaces (this release)', () => {
   });
 
   test('OCR accuracy-boost toggle exists, defaults off, persists on', async ({ popupPage }) => {
-    // The accuracy toggle lives in the OCR options panel, revealed once OCR is enabled.
-    const ocrMaster = popupPage.locator('#ocr-enabled');
-    if (!(await ocrMaster.isChecked())) {
-      await ocrMaster.evaluate(el => el.click());
-    }
-    const toggle = popupPage.locator('#ocr-offline-accuracy');
+    // The accuracy toggle is one of OCR's settings, drawn in Flat under the OCR row once OCR is
+    // on. Flat's controls drive the hidden accordion controls of the same ids.
+    await popupPage.locator('#flat-ocr').setChecked(true, { force: true });
+    await expect(popupPage.locator('#ocr-enabled')).toBeChecked();
+    const toggle = popupPage.locator('#flat-ocr-offline-accuracy');
     await expect(toggle).toBeVisible();
     await expect(toggle).not.toBeChecked();
 
-    await toggle.evaluate(el => el.click());
+    await toggle.setChecked(true, { force: true });
+    await expect(popupPage.locator('#ocr-offline-accuracy')).toBeChecked();
     const stored = await popupPage.evaluate(
       () =>
         new Promise(resolve =>

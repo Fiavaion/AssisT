@@ -343,3 +343,84 @@ describe('renderAction', () => {
     expect(invoked).toEqual(['btn-read-page', 'btn-read-page']);
   });
 });
+
+describe('range — presets', () => {
+  // Read Aloud's four speed presets: one press to a common speed, rather than a fine drag.
+  const control = {
+    type: 'range',
+    id: 'rate-slider',
+    label: 'Speed',
+    path: 'tts.rate',
+    default: 1,
+    min: 0.5,
+    max: 2,
+    step: 0.1,
+    unit: 'x',
+    presets: [0.5, 1, 1.5, 2],
+  };
+  const presetsIn = node => [...node.querySelectorAll('button')];
+  const pressWith = (button, init) =>
+    button.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+
+  it('draws one button per preset, in a group named for the slider it sets', () => {
+    const node = renderControl(tool, control, { value: 1, presets: control.presets });
+    const buttons = presetsIn(node);
+    expect(buttons.map(button => button.textContent)).toEqual(['0.5x', '1x', '1.5x', '2x']);
+    expect(buttons[0].closest('[role="group"]').getAttribute('aria-label')).toBe(
+      'Read Aloud — Speed presets'
+    );
+    expect(buttons[2].getAttribute('aria-label')).toBe('Read Aloud — Speed 1.5x');
+  });
+
+  it('says which preset the slider is on', () => {
+    const node = renderControl(tool, control, { value: 1.5, presets: control.presets });
+    expect(presetsIn(node).map(button => button.getAttribute('aria-pressed'))).toEqual([
+      'false',
+      'false',
+      'true',
+      'false',
+    ]);
+  });
+
+  it('a press moves the slider, reports the value, and marks itself', () => {
+    const changes = [];
+    const node = renderControl(tool, control, {
+      value: 1,
+      presets: control.presets,
+      onChange: value => changes.push(value),
+    });
+    const fast = presetsIn(node)[3];
+    fast.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+
+    expect(node.querySelector('input[type="range"]').value).toBe('2');
+    expect(node.querySelector('#flat-rate-slider-value').textContent).toBe('2x');
+    expect(changes).toEqual([2]);
+    expect(fast.getAttribute('aria-pressed')).toBe('true');
+    expect(presetsIn(node)[1].getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('works from the keyboard', () => {
+    const changes = [];
+    const node = renderControl(tool, control, {
+      value: 1,
+      presets: control.presets,
+      onChange: value => changes.push(value),
+    });
+    pressWith(presetsIn(node)[0], { key: 'Enter' });
+    expect(changes).toEqual([0.5]);
+  });
+
+  it('moving the slider moves the marking with it', () => {
+    const node = renderControl(tool, control, { value: 1, presets: control.presets });
+    const slider = node.querySelector('input[type="range"]');
+    slider.value = '1.5';
+    slider.dispatchEvent(new Event('input'));
+    expect(presetsIn(node)[2].getAttribute('aria-pressed')).toBe('true');
+    expect(presetsIn(node)[1].getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('draws none when the student has hidden them', () => {
+    const node = renderControl(tool, control, { value: 1, presets: [] });
+    expect(presetsIn(node)).toEqual([]);
+  });
+});

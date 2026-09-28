@@ -144,6 +144,9 @@ export const VISUAL_COMFORT_TOOLS = [
         default: true,
       },
     ],
+    // Said when the computer is asking for less motion as well, so movement stays reduced with
+    // the switch off and the student is not left thinking it is broken (popup.js).
+    statusLines: [{ id: 'reduced-motion-following-note' }],
     actions: [],
   },
 

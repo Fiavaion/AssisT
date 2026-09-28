@@ -315,3 +315,76 @@ describe('readSettingPath', () => {
     expect(readSettingPath(null, 'tts.rate')).toBeUndefined();
   });
 });
+
+describe('validateTool — status lines', () => {
+  // A line the accordion writes into (a result, a note that depends on the computer's settings) is
+  // hidden with the accordion. Declaring it is how Flat shows the student the same words.
+  const speed = {
+    type: 'range',
+    id: 'rate-slider',
+    label: 'Speed',
+    path: 'tts.rate',
+    default: 1,
+    min: 0.5,
+    max: 2,
+    step: 0.1,
+  };
+
+  it('accepts a line on the row, and a line under one of the tool’s own controls', () => {
+    const tool = {
+      ...baseTool(),
+      controls: [speed],
+      statusLines: [{ id: 'tts-note' }, { id: 'rate-words', after: 'rate-slider' }],
+    };
+    expect(validateTool(tool)).toEqual([]);
+  });
+
+  it('rejects a line with no element id', () => {
+    expect(validateTool({ ...baseTool(), statusLines: [{}] }).join(' ')).toContain('status line');
+  });
+
+  it('rejects a line placed under a control the tool does not have', () => {
+    const tool = { ...baseTool(), statusLines: [{ id: 'rate-words', after: 'nowhere' }] };
+    expect(validateTool(tool).join(' ')).toContain('status line');
+  });
+
+  it('rejects statusLines that is not a list', () => {
+    expect(validateTool({ ...baseTool(), statusLines: 'tts-note' }).join(' ')).toContain(
+      'status line'
+    );
+  });
+});
+
+describe('validateControl — presets', () => {
+  const range = () => ({
+    type: 'range',
+    id: 'rate-slider',
+    label: 'Speed',
+    path: 'tts.rate',
+    default: 1,
+    min: 0.5,
+    max: 2,
+    step: 0.1,
+  });
+
+  it('accepts presets inside the range', () => {
+    expect(validateControl({ ...range(), presets: [0.5, 1, 1.5, 2] })).toEqual([]);
+  });
+
+  it('rejects a preset the slider cannot reach', () => {
+    expect(validateControl({ ...range(), presets: [0.5, 3] }).join(' ')).toContain('preset');
+  });
+
+  it('rejects presets on a control that is not a range', () => {
+    const select = {
+      type: 'select',
+      id: 'voice',
+      label: 'Voice',
+      path: 'tts.voice',
+      default: '',
+      options: [{ value: 'a', label: 'A' }],
+      presets: [1],
+    };
+    expect(validateControl(select).join(' ')).toContain('preset');
+  });
+});

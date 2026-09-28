@@ -1,14 +1,13 @@
 /**
  * @jest-environment jsdom
  *
- * Tests for the compact header, and for the classic one surviving underneath it.
+ * Tests for the compact header, the only header the popup has.
  *
- * The compact header is a look-and-layout change behind the new-experience flag, and the standing
- * rule for that flag is that no capability may be reachable only when it is on — or only when it
- * is off. So the load-bearing assertions here are the pairings: every action the compact header
- * offers still has its classic control in the document, and every control the classic header had
- * is still there to be reached with the flag off. Both halves are read off the real popup.html,
- * because a fixture would prove nothing about the markup that actually ships.
+ * The classic header was deleted with Flat becoming the popup's only face. The load-bearing
+ * assertion here is that every action it offered is still reachable from the compact one, except
+ * the two that acted only on the accordion Flat hides (Organize and the hide-unused filter), which
+ * went with it. Everything is read off the real popup.html and popup.css, because a fixture would
+ * prove nothing about the markup that actually ships.
  */
 
 import fs from 'fs';
@@ -25,46 +24,18 @@ function load() {
 
 beforeEach(load);
 
-/**
- * Every action the header offers, and the control that reaches it on each path.
- *
- * `compact: null` means the action is deliberately absent from the compact header. That is only
- * allowed where the action does nothing under the new experience, and each one is justified in the
- * test that reads this table.
- */
+/** Every action the classic header offered that still means something, and its control now. */
 const ACTIONS = [
-  { action: 'Advanced options', classic: 'btn-options', compact: 'btn-options-compact' },
-  { action: 'Help', classic: 'btn-help', compact: 'menu-help' },
-  { action: 'Report a bug', classic: 'btn-report-bug', compact: 'menu-report-bug' },
-  { action: 'Discover your tools', classic: 'btn-discovery', compact: 'menu-discovery' },
-  { action: 'Reset settings', classic: 'btn-reset', compact: 'menu-reset' },
-  { action: 'Support us', classic: 'btn-support', compact: 'menu-support' },
-  { action: 'Organize layout', classic: 'btn-organize', compact: null },
-  { action: 'Hide unused tools', classic: 'btn-hide-unused', compact: null },
+  { action: 'Advanced options', control: 'btn-options-compact' },
+  { action: 'Help', control: 'menu-help' },
+  { action: 'Report a bug', control: 'menu-report-bug' },
+  { action: 'Discover your tools', control: 'menu-discovery' },
+  { action: 'Reset settings', control: 'menu-reset' },
+  { action: 'Support us', control: 'menu-support' },
 ];
 
-describe('the classic header keeps everything it had', () => {
-  it.each(ACTIONS)('$action is still in the document as #$classic', ({ classic }) => {
-    expect(document.getElementById(classic)).not.toBeNull();
-  });
-
-  it('still carries its heading, so the off path names itself as before', () => {
-    const header = document.querySelector('.popup-header');
-    expect(header.querySelector('h1').textContent.trim()).toBe('AssisT');
-  });
-
-  it('is still the six-button row the videos show', () => {
-    expect(document.querySelectorAll('.popup-header .header-actions .header-btn')).toHaveLength(6);
-  });
-});
-
 describe('the compact header', () => {
-  it('exists alongside the classic one rather than replacing it', () => {
-    expect(document.querySelector('.popup-header')).not.toBeNull();
-    expect(document.querySelector('.popup-header-compact')).not.toBeNull();
-  });
-
-  it('carries the heading, so hiding the classic header loses no accessible name', () => {
+  it('carries the popup’s heading', () => {
     const compact = document.querySelector('.popup-header-compact');
     expect(compact.querySelector('h1').textContent.trim()).toBe('AssisT');
   });
@@ -118,51 +89,38 @@ describe('the overflow menu', () => {
     });
   });
 
-  it('sends Support Us to the same place the classic button does', () => {
-    const classic = document.getElementById('btn-support');
+  it('sends Support Us to the support page, in a new tab that cannot reach back', () => {
     const item = document.getElementById('menu-support');
-    expect(item.getAttribute('href')).toBe(classic.getAttribute('href'));
+    expect(item.getAttribute('href')).toBe('https://www.fiavaion.com/support/');
+    expect(item.getAttribute('target')).toBe('_blank');
     expect(item.getAttribute('rel')).toContain('noopener');
   });
 });
 
-describe('every action reaches the same place on both paths', () => {
-  const paired = ACTIONS.filter(a => a.compact);
-
-  it.each(paired)('$action has a control on each path', ({ classic, compact }) => {
-    expect(document.getElementById(classic)).not.toBeNull();
-    expect(document.getElementById(compact)).not.toBeNull();
-  });
-
-  it('drops only the two actions that do nothing under the new experience', () => {
-    // Organize rearranges the accordion sections, and Flat hides those; the hide-unused filter is
-    // superseded by Flat's own filter and count. Both keep working on the off path, where they
-    // still have something to act on.
-    expect(ACTIONS.filter(a => !a.compact).map(a => a.classic)).toEqual([
-      'btn-organize',
-      'btn-hide-unused',
-    ]);
+describe('every header action is reachable from the compact header', () => {
+  it.each(ACTIONS)('$action has its control', ({ control }) => {
+    expect(document.querySelector(`.popup-header-compact #${control}`)).not.toBeNull();
   });
 });
 
-describe('the flag is what chooses between them', () => {
-  it('shows only the classic header by default', () => {
-    expect(POPUP_CSS).toMatch(/\.popup-header-compact\s*\{[^}]*display:\s*none/);
+describe('the compact header is the only one', () => {
+  it('has no classic header beside it', () => {
+    expect(document.querySelectorAll('header')).toHaveLength(1);
+    expect(document.querySelector('.popup-header')).toBeNull();
+    expect(POPUP_HTML).not.toMatch(/id="btn-(organize|hide-unused|options|help|reset|discovery)"/);
   });
 
-  it('hides the whole classic header once Flat is up', () => {
+  it('hides the accordion Flat drives', () => {
+    expect(POPUP_CSS).toMatch(/\.popup-container\s+\.popup-main\s*\{[^}]*display:\s*none/);
+  });
+
+  it('shows the compact header', () => {
     expect(POPUP_CSS).toMatch(
-      /\.popup-container\.flat-active\s+\.popup-header\b[^{]*\{[^}]*display:\s*none/
+      /\.popup-container\s+\.popup-header-compact\s*\{[^}]*display:\s*flex/
     );
   });
 
-  it('shows the compact header once Flat is up', () => {
-    expect(POPUP_CSS).toMatch(
-      /\.popup-container\.flat-active\s+\.popup-header-compact\s*\{[^}]*display:\s*flex/
-    );
-  });
-
-  it('no longer needs its own rule for the hide-unused button, now the header goes as a whole', () => {
-    expect(POPUP_CSS).not.toContain('.popup-container.flat-active #btn-hide-unused');
+  it('is not gated on any class, so nothing can bring the classic header back', () => {
+    expect(POPUP_CSS).not.toMatch(/\.flat-active|\.new-experience/);
   });
 });

@@ -138,19 +138,21 @@ test.describe('Reading Mode - the popup control', () => {
   test('the popup carries the Reading Mode switch and the button that opens it', async ({
     popupPage,
   }) => {
-    // Both are rendered from the tool registry (src/popup/registry/tools/reading.js:198-212).
-    // The reading section is collapsed and `inert` on first paint, so presence is what is checked
-    // here, not visibility.
+    // Both are declared in the tool registry (src/popup/registry/tools/reading.js). The accordion
+    // controls are hidden behind the Flat view, which drives them, so presence is what is checked
+    // for them, and Flat's own switch is what a student sees.
     await expect(popupPage.locator('#reading-mode-enabled')).toHaveCount(1);
     await expect(popupPage.locator('#btn-toggle-reading-mode')).toHaveCount(1);
+    await expect(popupPage.locator('#flat-reading-mode')).toBeVisible();
   });
 
-  test('the switch is a real checkbox with a label a screen reader can read', async ({
+  test('the switch is a real checkbox with a name a screen reader can read', async ({
     popupPage,
   }) => {
-    const toggle = popupPage.locator('#reading-mode-enabled');
+    const toggle = popupPage.locator('#flat-reading-mode');
     expect(await toggle.getAttribute('type')).toBe('checkbox');
-    await expect(popupPage.locator('label[for="reading-mode-enabled"]')).toHaveCount(1);
+    await expect(toggle).toHaveAttribute('role', 'switch');
+    await expect(toggle).toHaveAccessibleName(/\w/);
   });
 });
 

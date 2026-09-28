@@ -759,7 +759,11 @@ export class CitationManagerPanel {
       });
 
       searchInput.addEventListener('keydown', e => {
-        if (e.key === 'Escape') {
+        // Escape clears a search first. With nothing typed it is left to reach the Quick View
+        // dialog, which it closes.
+        if (e.key === 'Escape' && e.target.value !== '') {
+          e.preventDefault();
+          e.stopPropagation();
           e.target.value = '';
           this.searchQuery = '';
           this.applyFilters();

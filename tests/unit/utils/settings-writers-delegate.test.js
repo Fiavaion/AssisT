@@ -17,7 +17,6 @@ jest.mock('../../../src/utils/setting-writes.js', () => ({
 import { applySettingWrites } from '../../../src/utils/setting-writes.js';
 import { saveSetting } from '../../../src/content/utils/storage-utils.js';
 import { saveShortcuts } from '../../../src/utils/keyboard-shortcuts.js';
-import { setNewExperienceEnabled } from '../../../src/features/new-experience/new-experience.js';
 import { StorageManager } from '../../../src/utils/storage-manager.js';
 
 beforeEach(() => {
@@ -41,15 +40,6 @@ describe('settings writers delegate to the shared writer', () => {
 
     expect(applySettingWrites).toHaveBeenCalledWith([
       { path: 'keyboardShortcuts', value: { ocr_activate: 'Alt+O' } },
-    ]);
-    expect(chrome.storage.local.set).not.toHaveBeenCalled();
-  });
-
-  it('new-experience setNewExperienceEnabled()', async () => {
-    await setNewExperienceEnabled(true);
-
-    expect(applySettingWrites).toHaveBeenCalledWith([
-      { path: 'newExperience.enabled', value: true },
     ]);
     expect(chrome.storage.local.set).not.toHaveBeenCalled();
   });

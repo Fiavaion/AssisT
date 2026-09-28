@@ -1,12 +1,11 @@
 /**
  * @jest-environment jsdom
  *
- * The popup's route into the citation guide, on both layouts.
+ * The popup's route into the citation guide.
  *
- * The standing rule is that the new-experience toggle changes look and layout and never what the
- * extension can do, so a button that exists only in the accordion would be a capability reachable
- * on one layout and not the other. Flat draws a tool's actions from the registry and presses the
- * real accordion button behind them, so the declaration is what makes the two agree — and these
+ * The accordion is hidden behind the Flat view, so a button that exists only in the accordion is
+ * one no student can reach. Flat draws a tool's actions from the registry and presses the real
+ * accordion button behind them, so the declaration is what makes the button reachable, and these
  * are the assertions that hold it there.
  *
  * The gating is the other half: the button must sit inside the container the Citations switch

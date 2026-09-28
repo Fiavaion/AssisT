@@ -6,10 +6,8 @@
 import { test, expect } from './extension-fixture.js';
 
 async function openPreferences(popupPage) {
-  // The header offers the button directly on the wide layout and in the overflow menu on the
-  // compact one; either id opens the same modal.
-  const opener = popupPage.locator('#btn-options, #btn-options-compact').first();
-  await opener.click({ force: true });
+  // The gear in the popup's header.
+  await popupPage.locator('#btn-options-compact').click();
   await popupPage.locator('.modal-tab[data-tab="preferences"]').click();
   return popupPage.locator('#tab-preferences');
 }

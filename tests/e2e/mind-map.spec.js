@@ -147,7 +147,7 @@ async function openFixturePage(context) {
 }
 
 /**
- * Open the popup and put it into the new experience, the way flat-popup.spec.js does.
+ * Open the popup and wait for Flat, the way flat-popup.spec.js does.
  *
  * @param {import('@playwright/test').BrowserContext} context
  * @param {string} extensionId
@@ -163,11 +163,6 @@ async function openFlatPopup(context, extensionId) {
   await page.waitForSelector('.popup-container');
   await ready;
 
-  const toggle = page.locator('#new-experience-toggle');
-  await toggle.waitFor({ state: 'attached' });
-  if (!(await toggle.isChecked())) {
-    await toggle.check({ force: true });
-  }
   await page.waitForSelector('#flat-root .assist-flat__row', { timeout: 15000 });
   return page;
 }
@@ -1048,10 +1043,9 @@ test.describe('Mind map entry points', () => {
     // without a mouse — and it is also the reliable one here: the popup is deliberately in the
     // background, where Chrome does not guarantee hit testing for a synthesised mouse event, while
     // a key event goes straight to the focused element in the page.
-    // The button sits in the School Tools section, which is inert while closed.
-    await popup.locator('[data-section="school"] .accordion-header').dispatchEvent('mousedown');
-    await popup.waitForTimeout(400);
-    await popup.locator('#btn-map-this-page').focus();
+    // Flat draws the button under the Mind Map row, which is on by default.
+    await popup.waitForSelector('#flat-btn-map-this-page', { timeout: 15000 });
+    await popup.locator('#flat-btn-map-this-page').focus();
     await popup.keyboard.press('Enter');
     const editor = await opened;
 

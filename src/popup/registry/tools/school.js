@@ -46,8 +46,8 @@ export const SCHOOL_TOOLS = [
       { id: 'btn-save-citation', label: 'Save Citation', visibilityKey: null },
       { id: 'btn-citation-manager', label: 'Citation Library', visibilityKey: null },
       // Opens the citation how-to guide in its own tab. Declared here, rather than only written
-      // into popup.html, so the Flat view draws it too — a route that existed on one layout and
-      // not the other would make the look-and-layout toggle a feature gate.
+      // into popup.html, so the Flat view draws it: a button only in the hidden accordion is one
+      // the student cannot reach.
       { id: 'btn-citation-guide', label: 'How to use citations', visibilityKey: null },
       // Expands the in-popup quick-view list; the full-page library is the two buttons above.
       { id: 'btn-expand-citations', label: 'Quick View', visibilityKey: null },
@@ -328,6 +328,9 @@ export const SCHOOL_TOOLS = [
       { id: 'btn-see-learning-record', label: 'See what is recorded', visibilityKey: null },
       { id: 'btn-delete-learning-data', label: 'Delete this record', visibilityKey: null },
     ],
+    // What just happened: recording started or stopped, the record deleted, or why not. On the row,
+    // so it is seen whether or not recording is on.
+    statusLines: [{ id: 'learning-profile-delete-status' }],
   },
 
   {

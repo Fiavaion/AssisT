@@ -88,7 +88,12 @@ function el(tag, className, text) {
  * @param {(tool:Object, action:Object) => void} [options.onAction]
  * @param {(control:Object) => *} [options.valueOf] - the current value of a control
  * @param {(control:Object) => Array|undefined} [options.optionsFor] - runtime option lists
- * @returns {{mount:(root:Element)=>void, refresh:()=>void, destroy:()=>void}}
+ * @param {(control:Object) => number[]} [options.presetsFor] - a slider's presets, or none when the
+ *   student has hidden them; omitted, every declared preset is drawn
+ * @param {(id:string) => {text:string, live:boolean}} [options.statusOf] - what a status line in the
+ *   accordion says now, and whether it is announced there
+ * @returns {{mount:(root:Element)=>void, refresh:()=>void, destroy:()=>void,
+ *   syncTool:(toolId:string)=>void, syncStatus:(id:string)=>void}}
  */
 export function createFlatView({
   model,
@@ -98,6 +103,8 @@ export function createFlatView({
   onAction,
   valueOf,
   optionsFor,
+  presetsFor,
+  statusOf,
   theme,
 } = {}) {
   let root = null;
@@ -582,6 +589,50 @@ export function createFlatView({
     return button;
   }
 
+  /**
+   * Bring a drawn status line into line with the words the accordion holds for it.
+   *
+   * A live line is never hidden, only emptied: a live region that is out of the tree when its words
+   * arrive is not reliably announced, and an empty one in a column takes no room. A line that is
+   * not live is hidden while it has nothing to say.
+   *
+   * @param {HTMLElement} node
+   * @param {string} id - the accordion element the line mirrors
+   */
+  function paintStatus(node, id) {
+    const { text = '', live = false } = (statusOf && statusOf(id)) || {};
+    node.textContent = text;
+    node.hidden = !live && text === '';
+  }
+
+  /**
+   * A copy of a status line the accordion writes, announced the way the original is.
+   *
+   * @param {{id:string}} line
+   * @returns {HTMLElement}
+   */
+  function buildStatusLine(line) {
+    const node = el('p', `${CSS}__status`);
+    node.id = renderedId(line.id);
+    node.dataset.mirrors = line.id;
+    if (statusOf && statusOf(line.id)?.live) {
+      node.setAttribute('role', 'status');
+    }
+    paintStatus(node, line.id);
+    return node;
+  }
+
+  /**
+   * Redraw the words of every copy of one status line, in place.
+   * @param {string} id - the accordion element the line mirrors
+   */
+  function syncStatus(id) {
+    if (!root) {
+      return;
+    }
+    root.querySelectorAll(`[data-mirrors="${id}"]`).forEach(node => paintStatus(node, id));
+  }
+
   /** One support's row: what it is, and its switch. The same row nested or at the top level. */
   function buildRow(row) {
     const { tool, on } = row;
@@ -601,6 +652,11 @@ export function createFlatView({
     }
     naming.appendChild(nameLine);
     naming.appendChild(el('span', `${CSS}__desc`, tool.description));
+    // On the row rather than under the settings, so it is there whether the support is on or off:
+    // "movement stays reduced even with this off" is said precisely when it is off.
+    (tool.statusLines || [])
+      .filter(status => !status.after)
+      .forEach(status => naming.appendChild(buildStatusLine(status)));
     line.appendChild(naming);
 
     if (tool.actionOnly) {
@@ -687,6 +743,7 @@ export function createFlatView({
       control => ({
         value: valueOf ? valueOf(control) : control.default,
         options: optionsFor ? optionsFor(control) : undefined,
+        presets: control.presets && (presetsFor ? presetsFor(control) : control.presets),
         // A radio group reports through the handler of its first member, so it also passes back
         // the option the student actually chose. Everything else reports as itself.
         onChange: (value, chosen) => {
@@ -707,6 +764,20 @@ export function createFlatView({
     const wrap = el('div', `${CSS}__settings`);
     wrap.setAttribute('aria-label', `${tool.name} settings`);
     nodes.forEach(node => wrap.appendChild(node));
+
+    // A line that explains one control sits straight after it, and the control points at it, so
+    // "2.0× (high)" is heard with the zoom slider rather than somewhere below.
+    (tool.statusLines || [])
+      .filter(status => status.after)
+      .forEach(status => {
+        const control = wrap.querySelector(`[id="${renderedId(status.after)}"]`);
+        if (!control) {
+          return;
+        }
+        const line = buildStatusLine(status);
+        (control.closest('.assist-reg-control') || control).after(line);
+        control.setAttribute('aria-describedby', line.id);
+      });
 
     if (actions.length) {
       const strip = el('div', `${CSS}__actions`);
@@ -851,6 +922,9 @@ export function createFlatView({
   return {
     /** Patch one support's row after it has been switched, leaving the rest of the view alone. */
     syncTool,
+
+    /** Redraw one status line's words wherever Flat shows it. */
+    syncStatus,
 
     /**
      * Draw into a container. The container is emptied first — Flat owns it.

@@ -33,7 +33,9 @@ function openModal(tabId) {
   }));
   const popup = new PopupController();
   popup.settings = {};
-  const gear = document.getElementById('btn-options');
+  // The compact header's gear: the classic header is hidden with the accordion, so its gear can
+  // never take the keyboard back.
+  const gear = document.getElementById('btn-options-compact');
   popup.showAdvancedOptions(tabId);
   return { popup, modal: document.getElementById('advanced-options-modal'), gear };
 }

@@ -135,6 +135,7 @@ describe('a fresh install followed by an update', () => {
       migration_azureSpeechWithdrawn: true,
       migration_translationKeyFieldWithdrawn: true,
       migration_unchosenOnlineVoiceReset: true,
+      migration_newExperienceSwitchWithdrawn: true,
     });
   });
 
@@ -169,6 +170,14 @@ describe('a fresh install followed by an update', () => {
     await update();
 
     expect(disk.assist_settings.translationSettings).toEqual({ defaultTargetLanguage: 'es' });
+  });
+
+  it('deletes the stored "Try the new AssisT" switch on update', async () => {
+    disk.assist_settings = { tts: { rate: 1.1 }, newExperience: { enabled: true } };
+
+    await update();
+
+    expect(disk.assist_settings).toEqual({ tts: { rate: 1.1 } });
   });
 
   it('still migrates an install that came from an earlier version', async () => {

@@ -486,3 +486,75 @@ describe('proxying into a section that is shut and inert', () => {
     expect(heard).toEqual(['clicked']);
   });
 });
+
+describe('status lines the accordion writes', () => {
+  // The accordion is hidden, so words it writes as the student works (a result, a note) would be
+  // seen and heard by nobody. Flat shows a copy that follows the original.
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  it('shows what the accordion line says, announced the way the original is', () => {
+    const { controlsRoot, container, find } = setup();
+    controlsRoot.querySelector('#learning-profile-delete-status').textContent =
+      'Recording from now on.';
+    mountFlat({ find, container, getSettings: () => ({}) });
+
+    const copy = container.querySelector('#flat-learning-profile-delete-status');
+    expect(copy.textContent).toBe('Recording from now on.');
+    expect(copy.getAttribute('role')).toBe('status');
+  });
+
+  it('follows the words when the accordion changes them', async () => {
+    const { controlsRoot, container, find } = setup();
+    mountFlat({ find, container, getSettings: () => ({}) });
+
+    controlsRoot.querySelector('#learning-profile-delete-status').textContent =
+      'Deleted. Nothing about how you work is stored on this device.';
+    await settle();
+
+    expect(container.querySelector('#flat-learning-profile-delete-status').textContent).toBe(
+      'Deleted. Nothing about how you work is stored on this device.'
+    );
+  }, 30000);
+
+  it('stops watching the accordion once Flat is gone', () => {
+    const { container, find } = setup();
+    const disconnect = jest.spyOn(MutationObserver.prototype, 'disconnect');
+    const flat = mountFlat({ find, container, getSettings: () => ({}) });
+    expect(disconnect).not.toHaveBeenCalled();
+
+    flat.destroy();
+
+    expect(disconnect).toHaveBeenCalled();
+    disconnect.mockRestore();
+  });
+});
+
+describe('Read Aloud’s speed presets', () => {
+  const on = { tts: { enabled: true } };
+
+  function mountOn(controlsRoot, container, find, settings) {
+    controlsRoot.querySelector('#tts-enabled').checked = true;
+    return mountFlat({ find, container, getSettings: () => settings });
+  }
+
+  it('are drawn under the speed slider and drive the real one', () => {
+    const { controlsRoot, container, find } = setup();
+    mountOn(controlsRoot, container, find, on);
+    const real = controlsRoot.querySelector('#rate-slider');
+    const heard = [];
+    real.addEventListener('input', () => heard.push(real.value));
+
+    const presets = [...container.querySelectorAll('.assist-reg-preset')];
+    expect(presets.map(button => button.textContent)).toEqual(['0.5x', '1x', '1.5x', '2x']);
+    presets[2].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+
+    expect(real.value).toBe('1.5');
+    expect(heard).toEqual(['1.5']);
+  });
+
+  it('are left out when the student has hidden them in Advanced Options', () => {
+    const { controlsRoot, container, find } = setup();
+    mountOn(controlsRoot, container, find, { ...on, ui_visibility: { show_speed_presets: false } });
+    expect(container.querySelectorAll('.assist-reg-preset')).toHaveLength(0);
+  });
+});

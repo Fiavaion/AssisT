@@ -1,16 +1,14 @@
 /**
  * @jest-environment jsdom
  *
- * The popup's two collapsible surfaces, driven the way a keyboard-only student drives them.
+ * The popup's accordion headers, driven the way a keyboard-only student drives them.
  *
  * Overnight release testing found both dead or half-dead from the keyboard. The accordion headers
  * carried TWO activation paths — the popup's own helper binds Enter/Space, and setupAccordions
  * added a second keydown toggle — so every press toggled twice and `aria-expanded` never moved off
- * `false`; a student could not reach Speech-to-Text at all. The STT "Advanced Settings" section
- * starts hidden by a CLASS while its handler read `style.display`, so the first press "closed" an
- * already-closed section and it took two presses to open.
+ * `false`; a student could not reach Speech-to-Text at all.
  *
- * Both are one-toggle-per-press assertions for that reason: a test that only checks the end state
+ * These are one-toggle-per-press assertions for that reason: a test that only checks the end state
  * after a single press passes just as happily on a control that fires twice.
  */
 
@@ -103,71 +101,5 @@ describe('an accordion section header', () => {
     const { header } = writingSection();
     pressKey(header, 'Enter');
     expect(JSON.parse(localStorage.getItem('assist_accordion_state')).writing).toBe(true);
-  });
-});
-
-describe('the STT Advanced Settings toggle', () => {
-  /** @returns {{toggle: HTMLElement, section: HTMLElement, arrow: HTMLElement}} */
-  function advanced() {
-    const popup = mountPopup();
-    popup.setupSTTAdvancedToggle();
-    const toggle = document.getElementById('stt-advanced-toggle');
-    return {
-      toggle,
-      section: document.getElementById('stt-advanced-section'),
-      arrow: toggle.querySelector('.advanced-arrow'),
-    };
-  }
-
-  it('starts closed with the markup and the state agreeing', () => {
-    const { toggle, section } = advanced();
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(section.classList.contains('hidden')).toBe(true);
-  });
-
-  it('opens on the FIRST Enter', () => {
-    const { toggle, section } = advanced();
-    pressKey(toggle, 'Enter');
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(section.classList.contains('hidden')).toBe(false);
-  });
-
-  it('opens on the FIRST Space', () => {
-    const { toggle, section } = advanced();
-    pressKey(toggle, ' ');
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(section.classList.contains('hidden')).toBe(false);
-  });
-
-  it('opens on the first pointer press', () => {
-    const { toggle, section } = advanced();
-    pressPointer(toggle);
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(section.classList.contains('hidden')).toBe(false);
-  });
-
-  it('closes again on the second press', () => {
-    const { toggle, section } = advanced();
-    pressKey(toggle, 'Enter');
-    pressKey(toggle, 'Enter');
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(section.classList.contains('hidden')).toBe(true);
-  });
-
-  it('keeps the class as the only record of hidden, never an inline display', () => {
-    const { toggle, section } = advanced();
-    pressKey(toggle, 'Enter');
-    expect(section.style.display).toBe('');
-    pressKey(toggle, 'Enter');
-    expect(section.style.display).toBe('');
-  });
-
-  it('turns the arrow the way the section went', () => {
-    const { toggle, arrow } = advanced();
-    expect(arrow).not.toBeNull();
-    pressKey(toggle, 'Enter');
-    expect(arrow.textContent).toBe('▼');
-    pressKey(toggle, 'Enter');
-    expect(arrow.textContent).toBe('▶');
   });
 });

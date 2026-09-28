@@ -95,7 +95,7 @@ describe('the popup in dark mode', () => {
     expect(offenders).toEqual([]);
   });
 
-  test('the shortcut and beta chips clear AA on the lightest surface they sit over', () => {
+  test('the shortcut chip clears AA on the lightest surface it sits over', () => {
     const chipText = token(POPUP_CSS, '--dm-chip-text');
     // A chip's own background is white at 8% over whichever dark surface is behind it; the
     // lightest of those is the worst case, and the one axe measured at 3.67:1.
@@ -105,9 +105,9 @@ describe('the popup in dark mode', () => {
     );
     expect(contrastRatio(rgb(chipText), chipBackground)).toBeGreaterThanOrEqual(AA_TEXT);
 
-    for (const chip of ['.popup-container.dark-mode .shortcut-badge', '.popup-container.dark-mode .beta-badge']) {
-      expect(declaration(POPUP_CSS, chip, 'color')).toBe('var(--dm-chip-text)');
-    }
+    expect(declaration(POPUP_CSS, '.popup-container.dark-mode .shortcut-badge', 'color')).toBe(
+      'var(--dm-chip-text)'
+    );
   });
 });
 

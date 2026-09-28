@@ -57,6 +57,7 @@ export function renderedId(id) {
  * @typedef {Object} RenderOptions
  * @property {*} value - the control's current value
  * @property {(value:*) => void} [onChange] - called with the new value when the student changes it
+ * @property {number[]} [presets] - a range's one-press values, when the student has not hidden them
  */
 
 /**
@@ -143,7 +144,7 @@ function renderSwitch(tool, control, { value, onChange }) {
  * @param {RenderOptions} options
  * @returns {HTMLElement}
  */
-function renderRange(tool, control, { value, onChange }) {
+function renderRange(tool, control, { value, onChange, presets }) {
   const scale = typeof control.scale === 'number' && control.scale > 0 ? control.scale : 1;
   const wrap = el('div', `${CSS}-control ${CSS}-control--range`);
 
@@ -165,10 +166,14 @@ function renderRange(tool, control, { value, onChange }) {
   input.value = String(Number(current) * scale);
   input.setAttribute('aria-label', controlAriaLabel(tool, control));
 
+  const presetButtons = [];
   const show = () => {
     readout.textContent = `${input.value}${control.unit || ''}`;
+    presetButtons.forEach(({ button, stored }) => {
+      const on = Math.abs(Number(input.value) - stored * scale) < 1e-9;
+      button.setAttribute('aria-pressed', String(on));
+    });
   };
-  show();
 
   input.addEventListener('input', () => {
     show();
@@ -182,6 +187,34 @@ function renderRange(tool, control, { value, onChange }) {
   head.appendChild(readout);
   wrap.appendChild(head);
   wrap.appendChild(input);
+
+  // Presets are passed in rather than read off the declaration: the student can hide them in
+  // Advanced Options, and whether they have is the caller's to know.
+  if (Array.isArray(presets) && presets.length) {
+    const row = el('div', `${CSS}-presets`);
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', `${controlAriaLabel(tool, control)} presets`);
+    presets.forEach(stored => {
+      const words = `${stored}${control.unit || ''}`;
+      const button = el('button', `${CSS}-preset`, words);
+      button.type = 'button';
+      // Named with the slider it sets, so "1.5x" is never heard on its own. `aria-pressed` says
+      // which preset the slider is on now, in words rather than only by shading.
+      button.setAttribute('aria-label', `${controlAriaLabel(tool, control)} ${words}`);
+      attachAccessibleHandler(button, `${tool.name} — ${words}`, () => {
+        input.value = String(stored * scale);
+        show();
+        if (onChange) {
+          onChange(stored);
+        }
+      });
+      presetButtons.push({ button, stored });
+      row.appendChild(button);
+    });
+    wrap.appendChild(row);
+  }
+
+  show();
   return wrap;
 }
 

@@ -2,22 +2,21 @@
  * Flat popup — the Chrome gate.
  *
  * jsdom proves the modules agree with each other. This proves the extension actually works: the
- * real popup, loaded by a real Chrome with the real build, with the toggle flipped and a support
- * switched on through Flat rather than through the accordion.
+ * real popup, loaded by a real Chrome with the real build, with a support switched on through
+ * Flat, the popup's only face.
  *
  * The thing being verified is the design's one load-bearing claim — that Flat drives the controls
- * the accordion owns, so a change made on one face is a change made everywhere. If the ids ever
- * drift, this fails here rather than in a student's browser.
+ * the hidden accordion owns, so a change made in Flat is the change the accordion's handler makes.
+ * If the ids ever drift, this fails here rather than in a student's browser.
  */
 
 import { test, expect } from './extension-fixture.js';
 
 /**
- * Open the popup and put it into the new experience.
+ * Open the popup and wait for Flat.
  *
- * The toggle's change listener is attached at the end of the popup's own setup, which is several
- * async storage reads after the markup appears. Flipping the switch before then fires a change
- * event nobody is listening to, so wait for the popup to say it is ready first.
+ * Flat is drawn near the end of the popup's own setup, several async storage reads after the
+ * markup appears, so wait for the popup to say it is ready first.
  */
 async function openFlatPopup(context, extensionId) {
   const page = await context.newPage();
@@ -33,12 +32,6 @@ async function openFlatPopup(context, extensionId) {
   await page.waitForSelector('.popup-container');
   await ready;
 
-  // The toggle is the only supported way in, and it is what a student would use.
-  const toggle = page.locator('#new-experience-toggle');
-  await toggle.waitFor({ state: 'attached' });
-  if (!(await toggle.isChecked())) {
-    await toggle.check({ force: true });
-  }
   await page.waitForSelector('#flat-root .assist-flat__row', { timeout: 15000 });
   return page;
 }
@@ -148,15 +141,13 @@ test.describe('Flat popup', () => {
     await page.close();
   });
 
-  test('turning the toggle off gives the accordion popup back', async ({
-    context,
-    extensionId,
-  }) => {
+  test('there is no switch back to the accordion popup', async ({ context, extensionId }) => {
     const page = await openFlatPopup(context, extensionId);
 
-    await page.locator('#new-experience-toggle').uncheck({ force: true });
-    await expect(page.locator('#flat-root')).toHaveCount(0);
-    await expect(page.locator('.popup-main')).toBeVisible();
+    await expect(page.locator('#new-experience-toggle')).toHaveCount(0);
+    await expect(page.locator('.popup-main')).toBeHidden();
+    await expect(page.locator('.popup-header')).toHaveCount(0);
+    await expect(page.locator('.popup-header-compact')).toBeVisible();
     await page.close();
   });
 

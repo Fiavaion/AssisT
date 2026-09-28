@@ -232,6 +232,57 @@ export async function resetUnchosenOnlineVoice() {
   return writes.length > 0;
 }
 
+const NEW_EXPERIENCE_MARKER = 'migration_newExperienceSwitchWithdrawn';
+
+/**
+ * Forget the "Try the new AssisT" switch.
+ *
+ * It chose between the classic popup and the new one. The new popup is now the only popup, so the
+ * switch is gone and its stored state means nothing.
+ *
+ * @returns {Promise<void>}
+ */
+export async function forgetNewExperienceSwitch() {
+  const stored = await chrome.storage.local.get([NEW_EXPERIENCE_MARKER, 'assist_settings']);
+  if (stored[NEW_EXPERIENCE_MARKER]) {
+    return;
+  }
+  const writes =
+    stored.assist_settings && 'newExperience' in stored.assist_settings
+      ? [{ path: 'newExperience', value: undefined }]
+      : [];
+  await applySettingWrites(writes, { [NEW_EXPERIENCE_MARKER]: true });
+}
+
+const CLASSIC_LAYOUT_MARKER = 'migration_classicPopupLayoutWithdrawn';
+
+/** The top-level keys the classic popup's layout controls stored. */
+const CLASSIC_LAYOUT_KEYS = ['layout_mode', 'popup_hide_unused'];
+
+/**
+ * Forget what the classic popup's layout controls stored.
+ *
+ * Organize mode (`ui_layout`: section order, visibility and titles), the hide-unused filter
+ * (`popup_hide_unused`) and the Layout mode option (`layout_mode`) arranged the accordion. The new
+ * popup is the only popup and the accordion is never shown, so the controls are gone and what they
+ * stored means nothing. Hiding a tool in Advanced Options (`ui_visibility`) is a different feature
+ * and is kept.
+ *
+ * @returns {Promise<void>}
+ */
+export async function forgetClassicPopupLayout() {
+  const stored = await chrome.storage.local.get([CLASSIC_LAYOUT_MARKER, 'assist_settings']);
+  if (stored[CLASSIC_LAYOUT_MARKER]) {
+    return;
+  }
+  await chrome.storage.local.remove(CLASSIC_LAYOUT_KEYS);
+  const writes =
+    stored.assist_settings && 'ui_layout' in stored.assist_settings
+      ? [{ path: 'ui_layout', value: undefined }]
+      : [];
+  await applySettingWrites(writes, { [CLASSIC_LAYOUT_MARKER]: true });
+}
+
 /**
  * Record every migration in this module as done, without changing any setting. Run on a fresh
  * install, where nothing stored can come from an earlier version.
@@ -245,5 +296,7 @@ export async function markSettingsMigrationsDone() {
     [AZURE_SPEECH_MARKER]: true,
     [TRANSLATION_KEY_FIELD_MARKER]: true,
     [ONLINE_VOICE_MARKER]: true,
+    [NEW_EXPERIENCE_MARKER]: true,
+    [CLASSIC_LAYOUT_MARKER]: true,
   });
 }

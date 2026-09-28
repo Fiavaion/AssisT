@@ -2,8 +2,8 @@
  * Reading tool state from settings, via the registry.
  *
  * Until now the only way to answer "what has this student got switched on?" was to render the
- * popup and read the checkboxes back out of it — which is why the Console and the hide-unused
- * filter both walk the DOM. That works only where the DOM already exists, and it makes the
+ * popup and read the checkboxes back out of it, which is why the old Console and hide-unused
+ * filter both walked the DOM. That works only where the DOM already exists, and it makes the
  * rendered popup the source of truth about its own settings.
  *
  * These functions answer the same question from the settings object and the registry, so any

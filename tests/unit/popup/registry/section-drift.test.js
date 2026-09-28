@@ -77,7 +77,6 @@ function selectIds(markup) {
  * Ids of the section's buttons. Every button carrying an id must be accounted for, not only those
  * named `btn-*`: a disclosure button or a preset chip is as reachable as a labelled action, and one
  * the registry does not know about is one a registry-driven view cannot offer.
- * Buttons with no id at all are declared on the control they serve (see the speed presets).
  */
 function buttonIds(markup) {
   return (markup.match(/<button[\s\S]*?>/g) || []).map(idOf).filter(Boolean);
@@ -211,45 +210,10 @@ const SECTION_BOUNDS = SECTIONS.map(sectionBounds).filter(([start]) => start !==
 const STATEFUL_INPUT = /type="(checkbox|range|radio)"/;
 
 /**
- * A tool the registry marks beta has to say so in BOTH layouts.
- *
- * The Flat view reads `beta` off the declaration, so it cannot fall behind. The classic popup is
- * hand-written markup, and the look-and-layout toggle is a look-and-layout toggle: a student must
- * not be told a feature is early on one layout and nothing at all on the other.
- */
-describe('registry — a tool marked beta', () => {
-  const betaTools = DECLARED_SECTIONS.flatMap(section => toolsBySection(section)).filter(
-    tool => tool.beta
-  );
-
-  /** The markup of the toggle label a tool's switch belongs to. */
-  const labelFor = toggleId => {
-    const at = html.indexOf(`<label for="${toggleId}"`);
-    return at === -1 ? '' : html.slice(at, html.indexOf('</label>', at));
-  };
-
-  it('has something to check — the mind map is the one still being built', () => {
-    expect(betaTools.map(tool => tool.id)).toContain('mindmap');
-  });
-
-  it('draws the word beside the feature name in popup.html as well', () => {
-    betaTools.forEach(tool => {
-      const label = labelFor(tool.toggleId);
-      expect(label).toContain('class="beta-badge"');
-      expect(label).toContain('Beta');
-    });
-  });
-});
-
-/**
  * Stateful controls outside every accordion section, admitted as not being supports.
  * An entry earns its place by naming what the control actually is.
  */
-const NON_TOOL_CONTROLS = {
-  'new-experience-toggle':
-    'the look-and-layout preference the Flat view is itself gated behind — a setting about the ' +
-    'popup, not a support the student can use on a page',
-};
+const NON_TOOL_CONTROLS = {};
 
 /** Element ids of every stateful control drawn outside all of the accordion sections. */
 function statefulControlsOutsideSections() {
@@ -299,5 +263,97 @@ describe('registry — controls outside every accordion section', () => {
     // An id that has left popup.html must leave this list too, or the list slowly becomes a place
     // to park things rather than a short record of deliberate exceptions.
     expect(Object.keys(NON_TOOL_CONTROLS).filter(id => !found.includes(id))).toEqual([]);
+  });
+});
+
+/**
+ * The accordion is never shown: Flat is the popup's only face, and it reaches an accordion control
+ * only through a registry declaration (flat/flat-mount.js). An accordion control the registry does
+ * not declare is therefore a feature no student can reach.
+ *
+ * The per-section checks above hold switches, sliders, selects, radios and buttons with ids to the
+ * registry. This closes what they leave open: every other kind of interactive element in the
+ * accordion (text, number and other inputs, textareas, and controls with no id at all) must be
+ * declared too, or be admitted in `REACHED_ANOTHER_WAY` with the route a student takes to it.
+ */
+
+/**
+ * Accordion controls Flat does not draw, each with the way a student reaches what it does.
+ * Keyed by id, or by `name=` / `class=` for a control with no id.
+ */
+const REACHED_ANOTHER_WAY = {
+  'name=ai-quick-mode':
+    "AI Assist's four mode chips. Flat's AI Assist row opens the AI setup wizard, or Advanced " +
+    'Options, where the same four modes are offered (modal-ai-quick-mode)',
+};
+
+/** Every id the registry declares, whichever part of a tool declares it. */
+function everyDeclaredId() {
+  return new Set(
+    DECLARED_SECTIONS.flatMap(section => toolsBySection(section)).flatMap(tool => [
+      ...(tool.toggleId ? [tool.toggleId] : []),
+      ...tool.controls.flatMap(control => [
+        control.id,
+        ...(control.options || []).map(option => option.id).filter(Boolean),
+      ]),
+      ...tool.actions.map(action => action.id),
+    ])
+  );
+}
+
+/** How an accordion control is named here: its id, else its name, else its first class. */
+function controlKey(tag) {
+  const id = idOf(tag);
+  if (id) {
+    return id;
+  }
+  const name = tag.match(/\sname="([^"]+)"/);
+  if (name) {
+    return `name=${name[1]}`;
+  }
+  const cls = tag.match(/\sclass="([^"\s]+)/);
+  return cls ? `class=${cls[1]}` : tag;
+}
+
+describe('registry — every accordion control is reachable from Flat', () => {
+  const [first] = sectionBounds(SECTIONS[0]);
+  const last = html.indexOf('</main>', first);
+  const accordion = html.slice(first, last);
+  const keys = [
+    ...new Set(
+      (accordion.match(/<(?:input|select|textarea|button)\b[\s\S]*?>/g) || []).map(controlKey)
+    ),
+  ];
+  const declared = everyDeclaredId();
+
+  it('finds the controls it is meant to be looking at', () => {
+    expect(keys.length).toBeGreaterThan(100);
+  });
+
+  it('declares every one of them, or names the other way a student reaches it', () => {
+    const unreachable = keys.filter(key => !declared.has(key) && !(key in REACHED_ANOTHER_WAY));
+    expect(unreachable).toEqual([]);
+  });
+
+  it('keeps no stale admissions', () => {
+    expect(Object.keys(REACHED_ANOTHER_WAY).filter(key => !keys.includes(key))).toEqual([]);
+  });
+});
+
+/**
+ * A status line is words the accordion writes as the student works. Flat shows a copy that follows
+ * the original, found by its id, so an id that is not in popup.html is a copy that stays empty.
+ */
+describe('registry — every status line names an element in popup.html', () => {
+  const lines = DECLARED_SECTIONS.flatMap(section => toolsBySection(section)).flatMap(
+    tool => tool.statusLines || []
+  );
+
+  it('declares some', () => {
+    expect(lines.length).toBeGreaterThan(0);
+  });
+
+  it.each(lines.map(line => [line.id]))('%s', id => {
+    expect(html).toContain(`id="${id}"`);
   });
 });

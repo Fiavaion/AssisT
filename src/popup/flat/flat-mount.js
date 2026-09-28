@@ -9,9 +9,10 @@
  * That is the whole design, and it is deliberate. Read Aloud's own handler does three things when
  * it is switched on, only one of which is a storage write; there are thirty-two `sendCommandToTab`
  * calls in popup.js. A Flat view that wrote settings directly would reimplement all of that, and
- * every one it missed would be a capability that works on one layout and not the other. The
- * "Try the new AssisT" toggle changes look and layout only — so the two faces have to drive the
- * same controls, not merely aim at the same storage.
+ * every one it missed would be a capability that quietly stopped working. So Flat is the only face
+ * the student sees, and the accordion beneath it, hidden, is its backing store: every control
+ * Flat draws drives the accordion element of the same id, and a control the registry does not
+ * declare is one the student cannot reach at all.
  *
  * It also means the drift test is load-bearing at runtime: it is what guarantees the element ids
  * Flat reaches for are the ones that exist.
@@ -24,6 +25,8 @@
 
 import { createFlatModel } from './flat-model.js';
 import { createFlatView } from './flat-view.js';
+import { TOOLS } from '../registry/tool-registry.js';
+import { isToolVisible } from '../registry/tool-state.js';
 
 /**
  * Resolve real controls: search the popup's markup, never Flat's own.
@@ -221,8 +224,8 @@ export function mountFlat({ container, find, getSettings, getAiMode, optionsFor,
     model,
     theme,
     valueOf: control => {
-      // The live element is the truest answer while the popup is open — it is what the student
-      // last touched, whichever face they touched it on.
+      // The live element is the truest answer while the popup is open: its handler has already
+      // applied whatever the student last changed through Flat.
       const element = find(`[id="${control.id}"]`);
       if (!element) {
         return control.default;
@@ -249,6 +252,18 @@ export function mountFlat({ container, find, getSettings, getAiMode, optionsFor,
       return element.value;
     },
     optionsFor,
+    // A student can hide the speed presets in Advanced Options (ui_visibility), as they can a tool.
+    presetsFor: control =>
+      isToolVisible({ visibilityKey: control.presetsVisibilityKey }, read().visibility)
+        ? control.presets
+        : [],
+    statusOf: id => {
+      const source = find(`[id="${id}"]`);
+      return {
+        text: source ? source.textContent.trim() : '',
+        live: source ? source.getAttribute('role') === 'status' : false,
+      };
+    },
     onOpenTool: tool => {
       proxyOpen(find, tool);
     },
@@ -271,5 +286,26 @@ export function mountFlat({ container, find, getSettings, getAiMode, optionsFor,
 
   view.mount(container);
 
-  return { model, refresh, destroy: () => view.destroy() };
+  // The accordion writes its status lines as the student works, through handlers Flat never sees.
+  // Watching each one is how Flat's copy says the same words at the same moment.
+  const watchers = TOOLS.flatMap(tool => tool.statusLines || [])
+    .map(line => {
+      const source = find(`[id="${line.id}"]`);
+      if (!source) {
+        return null;
+      }
+      const watcher = new MutationObserver(() => view.syncStatus(line.id));
+      watcher.observe(source, { childList: true, characterData: true, subtree: true });
+      return watcher;
+    })
+    .filter(Boolean);
+
+  return {
+    model,
+    refresh,
+    destroy: () => {
+      watchers.forEach(watcher => watcher.disconnect());
+      view.destroy();
+    },
+  };
 }

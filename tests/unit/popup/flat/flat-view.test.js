@@ -1151,3 +1151,79 @@ describe('searching for a support that holds others', () => {
     );
   });
 });
+
+describe('status lines', () => {
+  // Words the hidden accordion writes as the student works. Flat draws each declared one where the
+  // student is looking, with the words the accordion holds now (flat-mount keeps them in step).
+  const words = {
+    'reduced-motion-following-note': {
+      text: 'Your computer is asking for less motion too, so movement stays reduced even with this off.',
+      live: true,
+    },
+    'ocr-upscale-label': { text: '1.5× (medium)', live: false },
+  };
+  const statusOf = id => words[id] || { text: '', live: false };
+
+  it('draws a line on its tool’s row, even while the tool is off, announced as the original is', () => {
+    const { container } = mount(settingsWith([]), { statusOf });
+    const line = container.querySelector(
+      '[data-tool="reduced-motion"] #flat-reduced-motion-following-note'
+    );
+    expect(line.textContent).toBe(words['reduced-motion-following-note'].text);
+    expect(line.getAttribute('role')).toBe('status');
+    expect(line.hidden).toBe(false);
+  });
+
+  it('keeps an empty live line in place, so its first words are heard', () => {
+    // A live region that is display:none when the words arrive is not reliably announced.
+    const { container } = mount(settingsWith([]), { statusOf: () => ({ text: '', live: true }) });
+    const line = container.querySelector('#flat-learning-profile-delete-status');
+    expect(line.getAttribute('role')).toBe('status');
+    expect(line.hidden).toBe(false);
+  });
+
+  it('draws a line declared under a control directly after it, describing it', () => {
+    const { container } = mount(settingsWith(['ocr']), { statusOf });
+    const slider = container.querySelector('#flat-ocr-upscale-factor');
+    const line = container.querySelector('#flat-ocr-upscale-label');
+    expect(line.textContent).toBe('1.5× (medium)');
+    expect(slider.closest('.assist-reg-control').nextElementSibling).toBe(line);
+    expect(slider.getAttribute('aria-describedby')).toBe('flat-ocr-upscale-label');
+    expect(line.getAttribute('role')).toBeNull();
+  });
+
+  it('hides an empty line that is not live', () => {
+    const { container } = mount(settingsWith(['ocr']), { statusOf: () => ({ text: '', live: false }) });
+    expect(container.querySelector('#flat-ocr-upscale-label').hidden).toBe(true);
+  });
+
+  it('follows new words in place, without redrawing the row', () => {
+    const current = { ...words };
+    const { view, container } = mount(settingsWith(['ocr']), {
+      statusOf: id => current[id] || { text: '', live: false },
+    });
+    const line = container.querySelector('#flat-ocr-upscale-label');
+    current['ocr-upscale-label'] = { text: '2.0× (high)', live: false };
+    view.syncStatus('ocr-upscale-label');
+    expect(container.querySelector('#flat-ocr-upscale-label')).toBe(line);
+    expect(line.textContent).toBe('2.0× (high)');
+  });
+});
+
+describe('slider presets', () => {
+  it('draws Read Aloud’s speed presets under the speed slider', () => {
+    const { container } = mount(settingsWith(['tts']), { presetsFor: control => control.presets });
+    const wrap = container.querySelector('#flat-rate-slider').closest('.assist-reg-control');
+    expect([...wrap.querySelectorAll('.assist-reg-preset')].map(b => b.textContent)).toEqual([
+      '0.5x',
+      '1x',
+      '1.5x',
+      '2x',
+    ]);
+  });
+
+  it('draws none when the student has hidden them', () => {
+    const { container } = mount(settingsWith(['tts']), { presetsFor: () => [] });
+    expect(container.querySelectorAll('.assist-reg-preset')).toHaveLength(0);
+  });
+});

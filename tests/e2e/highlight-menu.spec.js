@@ -107,19 +107,17 @@ async function openWith(context, extensionId, settings) {
 }
 
 test.describe('Highlight Menu - the popup controls', () => {
+  // Flat is the popup's face: a tool's settings are drawn under its row while it is on, and each
+  // one drives the hidden accordion control of the same id (`#flat-<id>` here, `#<id>` there).
+  const switchOn = async popupPage => {
+    await popupPage.locator('#flat-highlight-menu').setChecked(true, { force: true });
+    await expect(popupPage.locator('#highlight-menu-enabled')).toBeChecked();
+  };
+
   test('the switch, the five button toggles and the delay slider are all there', async ({
     popupPage,
   }) => {
-    await popupPage.waitForLoadState('domcontentloaded');
-
-    // The controls live in the Look Up section, which is `inert` until it is opened.
-    await popupPage.locator('[data-section="lookup"] .accordion-header').dispatchEvent('mousedown');
-    await popupPage.waitForTimeout(400);
-
-    const toggle = popupPage.locator('#highlight-menu-enabled');
-    await toggle.scrollIntoViewIfNeeded();
-    await toggle.check({ force: true });
-    expect(await toggle.isChecked()).toBe(true);
+    await switchOn(popupPage);
 
     for (const id of [
       'highlight-menu-show-tts',
@@ -128,21 +126,19 @@ test.describe('Highlight Menu - the popup controls', () => {
       'highlight-menu-show-annotate',
       'highlight-menu-show-speed-read',
     ]) {
-      await expect(popupPage.locator(`#${id}`)).toBeVisible();
+      await expect(popupPage.locator(`#flat-${id}`)).toBeVisible();
     }
 
-    const slider = popupPage.locator('#highlight-menu-auto-hide-delay');
+    const slider = popupPage.locator('#flat-highlight-menu-auto-hide-delay');
     await slider.scrollIntoViewIfNeeded();
     await expect(slider).toBeVisible();
     expect(parseInt(await slider.getAttribute('max'), 10)).toBeGreaterThan(0);
   });
 
-  test('the delay slider is named and its value is announced in words', async ({ popupPage }) => {
-    await popupPage.waitForLoadState('domcontentloaded');
-    await popupPage.locator('[data-section="lookup"] .accordion-header').dispatchEvent('mousedown');
-    await popupPage.waitForTimeout(400);
+  test('the delay slider is named and its value reaches the popup', async ({ popupPage }) => {
+    await switchOn(popupPage);
 
-    const slider = popupPage.locator('#highlight-menu-auto-hide-delay');
+    const slider = popupPage.locator('#flat-highlight-menu-auto-hide-delay');
     await slider.scrollIntoViewIfNeeded();
 
     const name = await slider.evaluate(input => {
@@ -152,28 +148,17 @@ test.describe('Highlight Menu - the popup controls', () => {
     expect(name.length).toBeGreaterThan(0);
 
     await slider.fill('3000');
-    await popupPage.waitForTimeout(200);
-    const shown = await popupPage
-      .locator('#highlight-menu-auto-hide-delay')
-      .evaluate(input => input.value);
-    expect(shown).toBe('3000');
+    await expect(popupPage.locator('#highlight-menu-auto-hide-delay')).toHaveValue('3000');
   });
 
-  test('turning the menu off hides its options', async ({ popupPage }) => {
-    await popupPage.waitForLoadState('domcontentloaded');
-    await popupPage.locator('[data-section="lookup"] .accordion-header').dispatchEvent('mousedown');
-    await popupPage.waitForTimeout(400);
+  test('turning the menu off takes its options away', async ({ popupPage }) => {
+    await switchOn(popupPage);
+    const options = popupPage.locator('#flat-root [data-settings-for="highlight-menu"]');
+    await expect(options).toBeVisible();
 
-    const toggle = popupPage.locator('#highlight-menu-enabled');
-    await toggle.scrollIntoViewIfNeeded();
-    await toggle.check({ force: true });
-    await popupPage.waitForTimeout(300);
-    await expect(popupPage.locator('#highlight-menu-options-container')).toBeVisible();
-
-    await toggle.uncheck({ force: true });
-    await popupPage.waitForTimeout(300);
-
-    await expect(popupPage.locator('#highlight-menu-options-container')).not.toBeVisible();
+    await popupPage.locator('#flat-highlight-menu').setChecked(false, { force: true });
+    await expect(popupPage.locator('#highlight-menu-enabled')).not.toBeChecked();
+    await expect(options).toHaveCount(0);
   });
 });
 

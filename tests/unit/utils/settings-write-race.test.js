@@ -123,22 +123,6 @@ describe('the writers that persist a setting', () => {
     expect(data.assist_settings.tts.rate).toBe(2);
   });
 
-  it('setNewExperienceEnabled() keeps a setting stored after it read', async () => {
-    const data = installStore({
-      assist_settings: { tts: { rate: 1 }, newExperience: { seen: true } },
-    });
-    const { setNewExperienceEnabled, isNewExperienceEnabled } = await import(
-      '../../../src/features/new-experience/new-experience.js'
-    );
-
-    await isNewExperienceEnabled();
-    await otherRealmWrites('tts.rate', 2);
-    await setNewExperienceEnabled(true);
-
-    expect(data.assist_settings.newExperience).toEqual({ seen: true, enabled: true });
-    expect(data.assist_settings.tts.rate).toBe(2);
-  });
-
   it('StorageManager.updateSetting() creates the branch a dotted path needs', async () => {
     const data = installStore({ assist_settings: {} });
     const { StorageManager } = await import('../../../src/utils/storage-manager.js');

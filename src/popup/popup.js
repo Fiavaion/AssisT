@@ -26,21 +26,18 @@ import {
   applyOllamaBaseUrlChange,
   ensureOllamaPermission,
 } from '../utils/ollama-url.js';
-import Sortable from 'sortablejs';
 import {
   getAIMode,
   checkAIAvailable,
   generateWithAI,
 } from '../features/shared/ai-feature-client.js';
 import { getCompatibleModels } from '../pages/ai-setup/ollama-catalog.js';
-import { initNewExperienceToggle, applyNewExperienceClass } from './new-experience-toggle.js';
-import { createConsolePanel } from './console/console-panel.js';
-import { readActiveTools, featureToggles } from './console/active-tools.js';
-import { applyHideUnused, hideUnusedSummary } from './hide-unused.js';
 import { createControlFinder, mountFlat } from './flat/flat-mount.js';
 import { THEMES, THEME_LABELS, loadAndApplyTheme, setThemePreference } from './theme.js';
 import { createHeaderMenu } from './header-menu.js';
 import { attachAccessibleHandler } from '../utils/event-handlers.js';
+import { Z } from '../utils/z-index.js';
+import { renderedId } from './registry/control-renderer.js';
 import { waitForVoices } from '../utils/speech-voice.js';
 import { renderVoiceOptions } from './voice-picker.js';
 import { debugLog } from '../utils/debug-log.js';
@@ -92,766 +89,6 @@ const RUNTIME_OPTION_SOURCES = {
   voices: 'voice-select',
   mindMaps: 'mind-map-target',
 };
-
-/**
- * Layout Mode Configurations
- * Defines how sections are organized in each layout mode
- */
-const LAYOUT_MODES = {
-  'feature-category': {
-    name: 'Feature Category',
-    description: 'Groups by what features do (Reading, Writing, Visual, etc.)',
-    sections: [
-      { id: 'reading', name: 'Reading Help', icon: '🔊' },
-      { id: 'writing', name: 'Writing Help', icon: '✍️' },
-      { id: 'lookup', name: 'Look Up Words', icon: '📚' },
-      { id: 'reading-aids', name: 'Reading Aids', icon: '👓' },
-      { id: 'pointer-zoom', name: 'Pointer & Zoom', icon: '🔍' },
-      { id: 'visual-comfort', name: 'Visual Comfort', icon: '👁️' },
-      { id: 'productivity', name: 'Productivity', icon: '⏱️' },
-      { id: 'school', name: 'School Tools', icon: '🎓' },
-      { id: 'ai-assist', name: 'AI Assist', icon: '✨' },
-    ],
-  },
-  'user-need': {
-    name: 'User Need',
-    description: 'Groups by what you need help with (Focus, Reading, Writing, etc.)',
-    sections: [
-      { id: 'focus-attention', name: 'Focus & Attention', icon: '🎯' },
-      { id: 'reading-support', name: 'Reading Support', icon: '📖' },
-      { id: 'writing-support', name: 'Writing Support', icon: '✍️' },
-      { id: 'visual-access', name: 'Visual Accessibility', icon: '👁️' },
-      { id: 'study-tools', name: 'Study Tools', icon: '🎓' },
-    ],
-  },
-  'disability-profile': {
-    name: 'Disability Profile',
-    description: 'Groups optimized for specific needs (ADHD, Dyslexia, Low Vision)',
-    sections: [
-      { id: 'adhd-tools', name: 'ADHD Tools', icon: '🎯' },
-      { id: 'dyslexia-tools', name: 'Dyslexia Tools', icon: '📖' },
-      { id: 'low-vision-tools', name: 'Low Vision Tools', icon: '👁️' },
-      { id: 'general-tools', name: 'General Tools', icon: '🔧' },
-    ],
-  },
-};
-
-/**
- * OrganizeMode - Manages drag-and-drop reordering and visibility of sections/features
- */
-class OrganizeMode {
-  constructor(popupController) {
-    this.popup = popupController;
-    this.isActive = false;
-    this.sectionSortable = null;
-    this.featureSortables = [];
-    this.originalState = null;
-    this.controlCleanupFns = []; // Track cleanup functions for control handlers
-
-    // Delegate to popup controller's event handler method
-    this.attachInteractiveHandler = this.popup.attachInteractiveHandler.bind(this.popup);
-  }
-
-  /**
-   * Attach handler to organize control using capture phase to ensure it fires first
-   * This prevents SortableJS and accordion handlers from intercepting the events
-   */
-  attachOrganizeControlHandler(element, label, handler) {
-    if (!element) {
-      console.warn(`[OrganizeMode] Element not found for: ${label}`);
-      return () => {};
-    }
-
-    const wrappedHandler = e => {
-      console.log(`[OrganizeMode] ${label} triggered (capture phase)`);
-      e.preventDefault();
-      e.stopPropagation();
-      e.stopImmediatePropagation(); // Prevent other listeners on same element
-
-      try {
-        handler(e);
-      } catch (error) {
-        console.error(`[OrganizeMode] ${label} error:`, error);
-      }
-    };
-
-    // Use capture phase to ensure we handle the event before it reaches other listeners
-    // mousedown only — registering click too would fire the handler twice per press
-    element.addEventListener('mousedown', wrappedHandler, true);
-
-    // Visual feedback
-    element.addEventListener('mouseenter', () => {
-      element.style.transform = 'scale(1.1)';
-    });
-    element.addEventListener('mouseleave', () => {
-      element.style.transform = 'scale(1)';
-    });
-
-    // Return cleanup function
-    const cleanup = () => {
-      element.removeEventListener('mousedown', wrappedHandler, true);
-    };
-
-    this.controlCleanupFns.push(cleanup);
-    return cleanup;
-  }
-
-  /**
-   * Toggle organize mode on/off
-   */
-  toggle() {
-    if (this.isActive) {
-      this.exit();
-    } else {
-      this.enter();
-    }
-  }
-
-  /**
-   * Enter organize mode
-   */
-  enter() {
-    this.isActive = true;
-    this.originalState = this.captureState();
-
-    // Add visual indicators
-    document.querySelector('.popup-container').classList.add('organize-mode');
-    document.getElementById('btn-organize').classList.add('active');
-    document.getElementById('organize-banner').classList.remove('hidden');
-
-    // Inject drag handles and visibility toggles into accordion headers
-    this.injectOrganizeControls();
-
-    // Initialize sortable
-    this.initSortables();
-
-    // Setup keyboard navigation
-    this.setupKeyboardNav();
-
-    console.log('[OrganizeMode] Entered organize mode');
-  }
-
-  /**
-   * Exit organize mode
-   */
-  exit() {
-    this.isActive = false;
-
-    // Remove visual indicators
-    document.querySelector('.popup-container').classList.remove('organize-mode');
-    document.getElementById('btn-organize').classList.remove('active');
-    document.getElementById('organize-banner').classList.add('hidden');
-
-    // Restore accordion header mousedown handlers overridden during injectOrganizeControls
-    document.querySelectorAll('.accordion-header').forEach(header => {
-      if ('_savedMousedown' in header) {
-        header.onmousedown = header._savedMousedown;
-        delete header._savedMousedown;
-      }
-    });
-
-    // Clean up control handlers
-    this.controlCleanupFns.forEach(cleanup => cleanup());
-    this.controlCleanupFns = [];
-
-    // Destroy sortables
-    this.destroySortables();
-
-    // Save layout
-    this.saveLayout();
-
-    // Show toast notification
-    this.showToast('Layout saved');
-
-    console.log('[OrganizeMode] Exited organize mode');
-  }
-
-  /**
-   * Inject drag handles and visibility toggles into accordion headers
-   */
-  injectOrganizeControls() {
-    const sections = document.querySelectorAll('.accordion-section');
-
-    sections.forEach(section => {
-      const header = section.querySelector('.accordion-header');
-      const titleSpan = header.querySelector('.accordion-title');
-      const sectionId = section.dataset.section;
-
-      // Skip if controls already exist
-      if (header.querySelector('.drag-handle')) {
-        return;
-      }
-
-      // Get current visibility from settings
-      const isVisible = this.popup.settings?.ui_layout?.sectionVisibility?.[sectionId] !== false;
-
-      // Create drag handle
-      const dragHandle = document.createElement('span');
-      dragHandle.className = 'drag-handle';
-      dragHandle.innerHTML = sanitizeHTML('⠿');
-      dragHandle.setAttribute('aria-hidden', 'true');
-
-      // Create visibility toggle
-      const visibilityToggle = document.createElement('button');
-      visibilityToggle.className = 'visibility-toggle';
-      visibilityToggle.setAttribute('aria-pressed', isVisible ? 'true' : 'false');
-      visibilityToggle.setAttribute('aria-label', isVisible ? 'Hide section' : 'Show section');
-      visibilityToggle.innerHTML = sanitizeHTML(
-        `<span class="visibility-icon">${isVisible ? '👁️' : '👁️‍🗨️'}</span>`
-      );
-      // Use mousedown with stopPropagation so:
-      // - the handler fires at target phase before any parent handlers run
-      // - stopPropagation prevents the event reaching the accordion header
-      // - the button's own opacity state never interferes with event dispatch
-      const visibilityMousedownHandler = e => {
-        e.preventDefault();
-        e.stopPropagation();
-        this.toggleSectionVisibility(sectionId, visibilityToggle);
-      };
-      visibilityToggle.addEventListener('mousedown', visibilityMousedownHandler);
-      this.controlCleanupFns.push(() =>
-        visibilityToggle.removeEventListener('mousedown', visibilityMousedownHandler)
-      );
-
-      // Create edit title button
-      const editTitleBtn = document.createElement('button');
-      editTitleBtn.className = 'edit-title-btn';
-      editTitleBtn.setAttribute('aria-label', 'Edit section title');
-      editTitleBtn.innerHTML = sanitizeHTML('✏️');
-      console.log('[OrganizeMode] Edit title button created for section:', sectionId);
-      this.attachOrganizeControlHandler(editTitleBtn, 'Edit Title', () => {
-        console.log('[OrganizeMode] Edit title clicked for section:', sectionId);
-        this.editSectionTitle(sectionId);
-      });
-
-      // Wrap title text for editing - find the text node (not whitespace-only)
-      let titleText = null;
-      for (let i = 0; i < titleSpan.childNodes.length; i++) {
-        const node = titleSpan.childNodes[i];
-        if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) {
-          titleText = node;
-          break;
-        }
-      }
-      if (titleText) {
-        const titleTextSpan = document.createElement('span');
-        titleTextSpan.className = 'accordion-title-text';
-        titleTextSpan.textContent = titleText.textContent.trim();
-        titleSpan.replaceChild(titleTextSpan, titleText);
-      }
-
-      // Create move buttons for keyboard accessibility
-      const moveButtons = document.createElement('div');
-      moveButtons.className = 'move-buttons';
-      moveButtons.innerHTML = sanitizeHTML(`
-        <button class="move-btn move-up" aria-label="Move section up" title="Move up">▲</button>
-        <button class="move-btn move-down" aria-label="Move section down" title="Move down">▼</button>
-      `);
-
-      const moveUpBtn = moveButtons.querySelector('.move-up');
-      const moveDownBtn = moveButtons.querySelector('.move-down');
-      console.log('[OrganizeMode] Move buttons created:', { moveUpBtn, moveDownBtn, sectionId });
-
-      this.attachOrganizeControlHandler(moveUpBtn, 'Move Up', () => {
-        console.log('[OrganizeMode] Move up clicked for section:', sectionId);
-        this.moveSection(section, 'up');
-      });
-      this.attachOrganizeControlHandler(moveDownBtn, 'Move Down', () => {
-        console.log('[OrganizeMode] Move down clicked for section:', sectionId);
-        this.moveSection(section, 'down');
-      });
-
-      // Insert controls
-      header.insertBefore(dragHandle, header.firstChild);
-      titleSpan.appendChild(editTitleBtn);
-      header.insertBefore(visibilityToggle, header.querySelector('.accordion-icon'));
-      header.insertBefore(moveButtons, header.querySelector('.accordion-icon'));
-
-      // Override the accordion header's mousedown handler so that:
-      // 1. Clicks on .drag-handle reach SortableJS (it listens on .popup-main via bubble)
-      // 2. Clicks on organize controls (.visibility-toggle etc.) don't call the accordion
-      //    handler's e.preventDefault(), which would suppress their click events
-      const savedMousedown = header.onmousedown;
-      header._savedMousedown = savedMousedown;
-      header.onmousedown = e => {
-        if (e.target.closest('.drag-handle, .visibility-toggle, .edit-title-btn, .move-buttons')) {
-          return; // let SortableJS or the control's own handler take over
-        }
-        if (savedMousedown) {
-          savedMousedown.call(header, e);
-        }
-      };
-
-      // Apply hidden state if section was hidden
-      if (!isVisible) {
-        section.classList.add('hidden-by-user');
-      }
-    });
-  }
-
-  /**
-   * Initialize SortableJS for sections and features
-   */
-  initSortables() {
-    const main = document.querySelector('.popup-main');
-    const dragHandles = document.querySelectorAll('.drag-handle');
-    console.log('[OrganizeMode] Initializing sortables. Main element:', main);
-    console.log('[OrganizeMode] Found', dragHandles.length, 'drag handles:', dragHandles);
-
-    // Section-level sortable
-    this.sectionSortable = new Sortable(main, {
-      handle: '.drag-handle',
-      draggable: '.accordion-section',
-      animation: 200,
-      ghostClass: 'section-ghost',
-      chosenClass: 'section-chosen',
-      dragClass: 'section-dragging',
-      filter: '.visibility-toggle, .edit-title-btn, .move-buttons',
-      onStart: e => {
-        console.log('[OrganizeMode] Section drag started:', e.item);
-      },
-      onEnd: () => {
-        console.log('[OrganizeMode] Section drag ended');
-        this.saveLayout();
-        this.announceForScreenReader('Section order updated');
-      },
-    });
-    console.log('[OrganizeMode] Section sortable initialized:', this.sectionSortable);
-
-    // Feature-level sortables (one per accordion content)
-    document.querySelectorAll('.accordion-content').forEach(content => {
-      // Inject feature drag handles
-      this.injectFeatureControls(content);
-
-      const sortable = new Sortable(content, {
-        handle: '.feature-drag-handle',
-        animation: 150,
-        ghostClass: 'feature-ghost',
-        chosenClass: 'feature-chosen',
-        filter: '.feature-visibility-toggle',
-        draggable: '.control-section',
-        onEnd: () => {
-          this.saveLayout();
-          this.announceForScreenReader('Feature order updated');
-        },
-      });
-      this.featureSortables.push(sortable);
-    });
-  }
-
-  /**
-   * Inject drag handles into feature control sections
-   */
-  injectFeatureControls(content) {
-    const features = content.querySelectorAll('.control-section');
-
-    features.forEach(feature => {
-      // Skip if already has controls or is a sub-option container
-      if (feature.querySelector('.feature-drag-handle')) {
-        return;
-      }
-      if (feature.classList.contains('hidden')) {
-        return;
-      }
-
-      const toggleControl = feature.querySelector('.toggle-control');
-      if (!toggleControl) {
-        return;
-      }
-
-      const label = toggleControl.querySelector('.toggle-label');
-      if (!label) {
-        return;
-      }
-
-      // Create feature drag handle
-      const dragHandle = document.createElement('span');
-      dragHandle.className = 'feature-drag-handle';
-      dragHandle.innerHTML = sanitizeHTML('⠿');
-      dragHandle.setAttribute('aria-hidden', 'true');
-
-      // Insert at start of label
-      label.insertBefore(dragHandle, label.firstChild);
-    });
-  }
-
-  /**
-   * Destroy all sortable instances
-   */
-  destroySortables() {
-    if (this.sectionSortable) {
-      this.sectionSortable.destroy();
-      this.sectionSortable = null;
-    }
-
-    this.featureSortables.forEach(sortable => sortable.destroy());
-    this.featureSortables = [];
-  }
-
-  /**
-   * Toggle section visibility
-   */
-  toggleSectionVisibility(sectionId, toggleBtn) {
-    console.log('[OrganizeMode] toggleSectionVisibility called for:', sectionId);
-    const section = document.querySelector(`[data-section="${sectionId}"]`);
-    const isCurrentlyVisible = toggleBtn.getAttribute('aria-pressed') === 'true';
-    const newVisibility = !isCurrentlyVisible;
-    console.log('[OrganizeMode] Current visibility:', isCurrentlyVisible, '-> New:', newVisibility);
-
-    // Update button state
-    toggleBtn.setAttribute('aria-pressed', newVisibility ? 'true' : 'false');
-    toggleBtn.setAttribute('aria-label', newVisibility ? 'Hide section' : 'Show section');
-    toggleBtn.querySelector('.visibility-icon').textContent = newVisibility ? '👁️' : '👁️‍🗨️';
-
-    // Update section class
-    if (newVisibility) {
-      section.classList.remove('hidden-by-user');
-    } else {
-      section.classList.add('hidden-by-user');
-    }
-
-    // Save to settings
-    this.saveLayout();
-    this.announceForScreenReader(`Section ${newVisibility ? 'shown' : 'hidden'}`);
-  }
-
-  /**
-   * Edit section title inline
-   */
-  editSectionTitle(sectionId) {
-    const section = document.querySelector(`[data-section="${sectionId}"]`);
-    let titleTextSpan = section.querySelector('.accordion-title-text');
-
-    // Create span if missing
-    if (!titleTextSpan) {
-      const titleSpan = section.querySelector('.accordion-title');
-      const iconSpan = titleSpan.querySelector('.accordion-icon-left');
-
-      // Get the full text content and remove the icon emoji
-      const fullText = titleSpan.textContent;
-      const iconText = iconSpan ? iconSpan.textContent : '';
-      const titleText = fullText.replace(iconText, '').trim();
-
-      // Create wrapper span for the title text
-      titleTextSpan = document.createElement('span');
-      titleTextSpan.className = 'accordion-title-text';
-      titleTextSpan.textContent = titleText;
-
-      // Clear all text nodes and re-add structured content
-      // Remove all child nodes except the icon
-      while (titleSpan.childNodes.length > 1) {
-        titleSpan.removeChild(titleSpan.lastChild);
-      }
-
-      // Add space and the new title span after icon
-      titleSpan.appendChild(document.createTextNode(' '));
-      titleSpan.appendChild(titleTextSpan);
-    }
-
-    const currentTitle = titleTextSpan.textContent;
-
-    // Create input
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.value = currentTitle;
-    input.className = 'title-edit-input';
-    input.setAttribute('aria-label', 'Edit section title');
-
-    // Replace span with input
-    titleTextSpan.replaceWith(input);
-    input.focus();
-    input.select();
-
-    // Handle save on blur or enter
-    const saveEdit = () => {
-      const newTitle = input.value.trim() || currentTitle;
-
-      // Create new span
-      const newSpan = document.createElement('span');
-      newSpan.className = 'accordion-title-text';
-      newSpan.textContent = newTitle;
-
-      input.replaceWith(newSpan);
-
-      // Save to settings
-      if (!this.popup.settings.ui_layout) {
-        this.popup.settings.ui_layout = {};
-      }
-      if (!this.popup.settings.ui_layout.sectionTitles) {
-        this.popup.settings.ui_layout.sectionTitles = {};
-      }
-      this.popup.settings.ui_layout.sectionTitles[sectionId] = newTitle;
-      this.saveLayout();
-
-      this.announceForScreenReader(`Section renamed to ${newTitle}`);
-    };
-
-    input.addEventListener('blur', saveEdit);
-    input.addEventListener('keydown', e => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        input.blur();
-      } else if (e.key === 'Escape') {
-        input.value = currentTitle;
-        input.blur();
-      }
-    });
-  }
-
-  /**
-   * Move section up or down (keyboard accessibility)
-   */
-  moveSection(section, direction) {
-    const main = document.querySelector('.popup-main');
-    const sections = Array.from(main.querySelectorAll('.accordion-section'));
-    const currentIndex = sections.indexOf(section);
-
-    if (direction === 'up' && currentIndex > 0) {
-      main.insertBefore(section, sections[currentIndex - 1]);
-    } else if (direction === 'down' && currentIndex < sections.length - 1) {
-      main.insertBefore(sections[currentIndex + 1], section);
-    }
-
-    this.saveLayout();
-    this.updateMoveButtons();
-    this.announceForScreenReader(`Section moved ${direction}`);
-  }
-
-  /**
-   * Update move button disabled states
-   */
-  updateMoveButtons() {
-    const sections = document.querySelectorAll('.accordion-section');
-    sections.forEach((section, index) => {
-      const moveUp = section.querySelector('.move-up');
-      const moveDown = section.querySelector('.move-down');
-      if (moveUp) {
-        moveUp.disabled = index === 0;
-      }
-      if (moveDown) {
-        moveDown.disabled = index === sections.length - 1;
-      }
-    });
-  }
-
-  /**
-   * Setup keyboard navigation for organize mode
-   */
-  setupKeyboardNav() {
-    this.keyHandler = e => {
-      if (!this.isActive) {
-        return;
-      }
-
-      // Escape to exit
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        this.exit();
-        return;
-      }
-
-      // Alt+Up/Down to move focused section
-      if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-        const focused = document.activeElement.closest('.accordion-section');
-        if (focused) {
-          e.preventDefault();
-          this.moveSection(focused, e.key === 'ArrowUp' ? 'up' : 'down');
-        }
-      }
-    };
-
-    document.addEventListener('keydown', this.keyHandler);
-  }
-
-  /**
-   * Capture current state for potential undo
-   */
-  captureState() {
-    return {
-      sectionOrder: this.getSectionOrder(),
-      sectionVisibility: { ...this.popup.settings?.ui_layout?.sectionVisibility },
-      sectionTitles: { ...this.popup.settings?.ui_layout?.sectionTitles },
-    };
-  }
-
-  /**
-   * Get current section order from DOM
-   */
-  getSectionOrder() {
-    const sections = document.querySelectorAll('.accordion-section');
-    return Array.from(sections).map(s => s.dataset.section);
-  }
-
-  /**
-   * Get current feature order from DOM
-   */
-  getFeatureOrder() {
-    const featureOrder = {};
-    document.querySelectorAll('.accordion-section').forEach(section => {
-      const sectionId = section.dataset.section;
-      const content = section.querySelector('.accordion-content');
-      if (content) {
-        const features = content.querySelectorAll('.control-section[id]');
-        featureOrder[sectionId] = Array.from(features).map(f => {
-          // Extract feature ID from section ID (e.g., 'tts-section' -> 'tts')
-          return f.id.replace('-section', '');
-        });
-      }
-    });
-    return featureOrder;
-  }
-
-  /**
-   * Save current layout to settings
-   */
-  async saveLayout() {
-    // Initialize ui_layout if needed
-    if (!this.popup.settings.ui_layout) {
-      this.popup.settings.ui_layout = {};
-    }
-
-    // Update section order
-    this.popup.settings.ui_layout.sectionOrder = this.getSectionOrder();
-
-    // Update section visibility
-    if (!this.popup.settings.ui_layout.sectionVisibility) {
-      this.popup.settings.ui_layout.sectionVisibility = {};
-    }
-    document.querySelectorAll('.accordion-section').forEach(section => {
-      const sectionId = section.dataset.section;
-      this.popup.settings.ui_layout.sectionVisibility[sectionId] =
-        !section.classList.contains('hidden-by-user');
-    });
-
-    // Update feature order
-    this.popup.settings.ui_layout.featureOrder = this.getFeatureOrder();
-
-    // Save settings
-    await this.popup.saveSettings();
-    console.log('[OrganizeMode] Layout saved:', this.popup.settings.ui_layout);
-  }
-
-  /**
-   * Apply saved layout on popup load
-   */
-  applyLayout() {
-    console.log('[OrganizeMode][applyLayout] Starting layout application...');
-    const layout = this.popup.settings?.ui_layout;
-    if (!layout) {
-      console.log('[OrganizeMode][applyLayout] No layout settings found, using defaults');
-      return;
-    }
-
-    console.log('[OrganizeMode][applyLayout] Layout settings:', layout);
-
-    const main = document.querySelector('.popup-main');
-    if (!main) {
-      console.error('[OrganizeMode][applyLayout] ❌ .popup-main element not found!');
-      return;
-    }
-
-    // Apply section order
-    if (layout.sectionOrder) {
-      console.log('[OrganizeMode][applyLayout] Applying section order:', layout.sectionOrder);
-      layout.sectionOrder.forEach(sectionId => {
-        const section = document.querySelector(`[data-section="${sectionId}"]`);
-        if (section) {
-          main.appendChild(section);
-        } else {
-          console.warn('[OrganizeMode][applyLayout] Section not found:', sectionId);
-        }
-      });
-    }
-
-    // Apply section visibility
-    if (layout.sectionVisibility) {
-      console.log(
-        '[OrganizeMode][applyLayout] Applying section visibility:',
-        layout.sectionVisibility
-      );
-      Object.entries(layout.sectionVisibility).forEach(([sectionId, visible]) => {
-        const section = document.querySelector(`[data-section="${sectionId}"]`);
-        if (section) {
-          section.classList.toggle('hidden-by-user', !visible);
-        }
-      });
-    }
-
-    // Apply custom titles
-    if (layout.sectionTitles) {
-      console.log(
-        '[OrganizeMode][applyLayout] Applying custom titles:',
-        Object.keys(layout.sectionTitles).length
-      );
-      Object.entries(layout.sectionTitles).forEach(([sectionId, title]) => {
-        const section = document.querySelector(`[data-section="${sectionId}"]`);
-        if (section) {
-          const titleSpan = section.querySelector('.accordion-title');
-          if (titleSpan) {
-            // Check if title-text span exists
-            const titleTextSpan = titleSpan.querySelector('.accordion-title-text');
-            if (titleTextSpan) {
-              titleTextSpan.textContent = title;
-            } else {
-              // Replace text node
-              const textNode = Array.from(titleSpan.childNodes).find(
-                n => n.nodeType === Node.TEXT_NODE && n.textContent.trim()
-              );
-              if (textNode) {
-                textNode.textContent = ' ' + title;
-              }
-            }
-          }
-        }
-      });
-    }
-
-    console.log('[OrganizeMode][applyLayout] ✓ Layout applied successfully');
-  }
-
-  /**
-   * Show toast notification
-   */
-  showToast(message) {
-    const toast = document.createElement('div');
-    toast.className = 'layout-toast';
-    toast.textContent = message;
-    toast.setAttribute('role', 'status');
-    toast.setAttribute('aria-live', 'polite');
-    document.body.appendChild(toast);
-
-    // Remove after animation
-    setTimeout(() => toast.remove(), 1500);
-  }
-
-  /**
-   * Announce message for screen readers
-   */
-  announceForScreenReader(message) {
-    ensureLiveRegion().textContent = message;
-  }
-}
-
-/**
- * The popup's single polite live region, created empty.
- *
- * A screen reader announces a live region when its contents change, so a region that is added to
- * the page with its message already in it usually says nothing: there was no earlier state for the
- * change to be measured against. The popup mounts this empty and writes into it later.
- *
- * @returns {HTMLElement} The region, created on the first call and reused after that.
- */
-export function ensureLiveRegion() {
-  let region = document.querySelector('.sr-live-region');
-  if (!region) {
-    region = document.createElement('div');
-    region.className = 'sr-live-region';
-    region.setAttribute('aria-live', 'polite');
-    region.setAttribute('aria-atomic', 'true');
-    document.body.appendChild(region);
-  }
-  return region;
-}
 
 /**
  * The keyboard listener `attachInteractiveHandler` last put on an element.
@@ -966,7 +203,6 @@ export class PopupController {
     this.currentTab = null;
     this.isInitialized = false;
     this.citationPanel = null;
-    this.citationPanelExpanded = false;
     // One pending "now make it inert" per section, so re-opening a section mid-collapse cancels
     // the shutting rather than racing it.
     this.accordionCloseTimers = new Map();
@@ -974,7 +210,6 @@ export class PopupController {
     this.settingsRetryTimer = null;
     this.settingsRetryUsed = false;
     this.controlsDisabledByFailure = null;
-    this.organizeMode = new OrganizeMode(this);
   }
 
   /**
@@ -1054,9 +289,13 @@ export class PopupController {
    * @param {string} options.labelledBy - id of the heading that names the dialog.
    * @param {HTMLElement} [options.opener] - the control the student opened this from.
    * @param {HTMLElement} [options.initialFocus] - where the keyboard lands.
+   * @param {() => void} [options.onClose] - runs once the dialog has gone, however it was closed.
    * @returns {() => void} Closes the dialog, once, whoever calls it.
    */
-  openPopupDialog({ backdrop, dialog, labelledBy, opener, initialFocus }) {
+  openPopupDialog({ backdrop, dialog, labelledBy, opener: pressed, initialFocus, onClose }) {
+    // A dialog opened through Flat is opened by the hidden accordion control Flat passed the press
+    // on to. Flat's copy is the one on screen, so that is the one to give the keyboard back to.
+    const opener = this.visibleCopyOf(pressed);
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
     dialog.setAttribute('aria-labelledby', labelledBy);
@@ -1080,6 +319,9 @@ export class PopupController {
       closed = true;
       release(); // restores focus to the opener
       backdrop.remove();
+      if (onClose) {
+        onClose();
+      }
     };
 
     // A press on the backdrop dismisses. Deliberately a plain mousedown listener and not
@@ -1096,12 +338,164 @@ export class PopupController {
     return close;
   }
 
+  /**
+   * The control a student actually pressed to reach `element`.
+   *
+   * Flat draws its own copy of each accordion control and passes every press on to the original,
+   * which stays hidden and so can never take the keyboard. A dialog opened from one of those
+   * originals hands the keyboard back to Flat's copy, the one on screen (SC 2.4.3).
+   *
+   * @param {HTMLElement} [element] - the accordion control whose handler is running
+   * @returns {HTMLElement|undefined}
+   */
+  visibleCopyOf(element) {
+    const copy = element?.id ? document.getElementById(renderedId(element.id)) : null;
+    return copy?.isConnected ? copy : element;
+  }
+
+  /**
+   * The backdrop and panel of a dialog opened from Flat, before `openPopupDialog` makes it modal.
+   *
+   * It takes the look of the Your data confirmation, which has its own AA colour tokens in light
+   * and dark and no fixed heights, so text spacing can grow (SC 1.4.12), rather than adding another.
+   *
+   * @param {string} id - the dialog's id; its heading is `${id}-title`
+   * @param {string} heading
+   * @returns {{backdrop: HTMLElement, dialog: HTMLElement, actions: HTMLElement, titleId: string}}
+   */
+  buildPopupSheet(id, heading) {
+    const backdrop = document.createElement('div');
+    backdrop.className = 'your-data-confirm';
+    backdrop.style.zIndex = String(Z.MODAL);
+
+    const dialog = document.createElement('div');
+    dialog.className = 'your-data-confirm__dialog';
+    dialog.id = id;
+
+    const title = document.createElement('h2');
+    title.className = 'your-data-confirm__title';
+    title.id = `${id}-title`;
+    title.textContent = heading;
+
+    const actions = document.createElement('div');
+    actions.className = 'your-data-confirm__actions';
+
+    dialog.append(title, actions);
+    backdrop.appendChild(dialog);
+    return { backdrop, dialog, actions, titleId: title.id };
+  }
+
+  /**
+   * One button in a popup sheet, wired for pointer and keyboard.
+   * @param {string} label
+   * @param {() => void} run
+   * @param {boolean} [danger]
+   * @returns {HTMLButtonElement}
+   */
+  sheetButton(label, run, danger = false) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = danger ? 'your-data__btn your-data__btn--danger' : 'your-data__btn';
+    button.textContent = label;
+    attachAccessibleHandler(button, label, run, { enableVisualFeedback: false });
+    return button;
+  }
+
+  /**
+   * Ask before deleting the record of how the student works.
+   *
+   * A dialog with its own Delete button, never a second press on the button that asked. Flat
+   * passes each press on its copy of that button to the hidden original, so the old two-press
+   * arming showed its warning nowhere and let a double press delete for good.
+   *
+   * @param {HTMLElement} opener - the accordion button whose handler asked
+   * @param {() => Promise<void>} onDelete
+   */
+  confirmDeleteLearningRecord(opener, onDelete) {
+    const id = 'delete-learning-record-dialog';
+    if (document.getElementById(id)) {
+      return;
+    }
+    const { backdrop, dialog, actions, titleId } = this.buildPopupSheet(
+      id,
+      'Delete the record of how you work?'
+    );
+
+    const warning = document.createElement('p');
+    warning.id = `${id}-warning`;
+    warning.textContent =
+      'Deleting removes it from this device straight away. It cannot be undone.';
+    dialog.insertBefore(warning, actions);
+    dialog.setAttribute('aria-describedby', warning.id);
+
+    let close = () => {};
+    const cancel = this.sheetButton('Cancel', () => close());
+    const confirm = this.sheetButton(
+      'Delete this record',
+      async () => {
+        close();
+        await onDelete();
+      },
+      true
+    );
+    actions.append(cancel, confirm);
+
+    close = this.openPopupDialog({
+      backdrop,
+      dialog,
+      labelledBy: titleId,
+      opener,
+      // Cancel is the safe answer, so it is where the keyboard starts.
+      initialFocus: cancel,
+    });
+  }
+
+  /**
+   * Show a panel from the hidden accordion in a dialog, and put it back when the dialog closes.
+   *
+   * Citation Quick View and the dictation statistics each unfold a panel the accordion holds. The
+   * accordion is hidden while Flat is the popup's face, so the panel is lent to a dialog on top of
+   * everything instead, then returned, with its own handlers still attached.
+   *
+   * @param {Object} options
+   * @param {string} options.id - the dialog's id
+   * @param {string} options.heading - the dialog's name
+   * @param {HTMLElement} options.panel - the accordion panel to show
+   * @param {HTMLElement} options.opener - the accordion button whose handler is running
+   * @returns {boolean} whether a dialog opened; false when this one is already open
+   */
+  showPanelInSheet({ id, heading, panel, opener }) {
+    if (document.getElementById(id)) {
+      return false;
+    }
+    const { backdrop, dialog, actions, titleId } = this.buildPopupSheet(id, heading);
+    const home = panel.parentNode;
+    const nextSibling = panel.nextSibling;
+    dialog.insertBefore(panel, actions);
+    panel.style.display = 'block';
+
+    let close = () => {};
+    actions.appendChild(this.sheetButton('Close', () => close()));
+    // The panel itself takes the keyboard, so the dialog is announced by its heading and the
+    // student reads from the top rather than landing part-way down.
+    dialog.tabIndex = -1;
+
+    close = this.openPopupDialog({
+      backdrop,
+      dialog,
+      labelledBy: titleId,
+      opener,
+      initialFocus: dialog,
+      onClose: () => {
+        panel.style.display = 'none';
+        home.insertBefore(panel, nextSibling);
+      },
+    });
+    return true;
+  }
+
   async initialize() {
     console.log('[Popup] Initializing...');
-
-    // Before anything else, and before anything has been announced: an empty region on the page
-    // from the start is the difference between the first announcement being heard and being lost.
-    ensureLiveRegion();
 
     try {
       // Get current tab
@@ -1162,24 +556,8 @@ export class PopupController {
     this.loadVoices();
     console.log('[Popup] Step 6: ✓ Voices loaded');
 
-    // Apply saved layout (section order, visibility, custom titles)
-    console.log('[Popup] Step 7: Applying saved layout...');
-    this.organizeMode.applyLayout();
-    console.log('[Popup] Step 7: ✓ Layout applied');
-
-    // Setup organize mode event listeners
-    console.log('[Popup] Step 8: Setting up organize mode listeners...');
-    this.setupOrganizeModeListeners();
-    console.log('[Popup] Step 8: ✓ Organize mode listeners setup');
-
-    // The Console and the hide-unused filter are both wired back in step 3, before updateUI()
-    // fills the switches and before the saved layout decides which sections are visible.
-    // Programmatic `checked = …` does not fire `change`, so nothing would have told them —
-    // re-run both once the real state is on screen.
-    this.refreshConsole();
-    if (this.refreshHideUnused) {
-      this.refreshHideUnused();
-    }
+    // Flat reads the accordion's switches, so it is drawn only once updateUI() has filled them.
+    this.mountFlatView();
 
     // A student who pressed Open Settings on an AI panel asked for a particular screen, and the
     // worker could only leave a note saying which — this is where that note is honoured.
@@ -1252,25 +630,6 @@ export class PopupController {
     content.classList.add('active');
     // The tab is where the student's attention has just been sent, so send the keyboard there too.
     tab.focus();
-  }
-
-  /**
-   * Setup event listeners for organize mode
-   */
-  setupOrganizeModeListeners() {
-    // Organize button in header
-    this.attachInteractiveHandler(
-      document.getElementById('btn-organize'),
-      'Organize Mode Toggle',
-      () => this.organizeMode.toggle()
-    );
-
-    // Done button in organize banner
-    this.attachInteractiveHandler(
-      document.getElementById('btn-organize-done'),
-      'Organize Mode Done',
-      () => this.organizeMode.exit()
-    );
   }
 
   /**
@@ -1749,7 +1108,6 @@ export class PopupController {
     toggleSection('highlight-menu-section', 'show_highlight_menu'); // Highlight Menu section
     toggleSection('dictionary-section', 'show_dictionary'); // Dictionary section
     toggleSection('highlight-options-container', 'show_highlighting');
-    toggleSection('speed-presets-container', 'show_speed_presets');
     toggleSection('text-customization-section', 'show_text_customization');
     toggleSection('reading-guide-section', 'show_reading_guide');
     toggleSection('focus-mode-section', 'show_focus_mode');
@@ -1957,74 +1315,22 @@ export class PopupController {
   }
 
   /**
-   * Mount or unmount the Console home screen. New-experience only — with the toggle off the popup
-   * is byte-unchanged, which is the whole point of that toggle.
-   * @param {boolean} enabled
+   * Draw the Flat view: every support on one screen.
+   *
+   * Flat is the popup's face, and it drives the accordion beneath it: that markup stays in the
+   * document, hidden, and every control Flat draws proxies to the accordion element of the same id,
+   * whose handler does the real work (see flat/flat-mount.js).
    */
-  /**
-   * Show or remove the Flat view — every support on one screen — as the flag changes.
-   *
-   * Flat is a second face on the SAME controls: the accordion markup stays in the document,
-   * hidden, and Flat drives it. That is what keeps the two layouts identical in what they can do,
-   * which is the whole point of a toggle that changes look and layout only.
-   *
-   * It supersedes the Console home screen and the header's hide-unused button, both of which
-   * answered "what have I got on?" for a navigation model this replaces, so neither is mounted
-   * alongside it.
-   *
-   * @param {boolean} enabled
-   */
-  setFlatEnabled(enabled) {
+  mountFlatView() {
     const container = document.querySelector('.popup-container');
     const main = document.querySelector('.popup-main');
-    if (!container || !main) {
-      return;
-    }
-
-    // The flag lives inside assist_settings, and this popup writes that whole object back on every
-    // settings change. Without keeping the in-memory copy current, the first switch a student
-    // touched would save a settings object with no `newExperience` in it — turning the new
-    // experience off under them and taking whatever it was showing with it.
-    this.settings = this.settings || {};
-    this.settings.newExperience = {
-      ...(this.settings.newExperience || {}),
-      enabled: enabled === true,
-    };
-
-    // Every assist_settings write notifies this listener, so most calls are echoes of a change
-    // this popup just made. Only a real transition is worth acting on: redrawing on an echo would
-    // replace the control the student is still touching.
-    if (this.newExperienceOn === enabled) {
-      return;
-    }
-    this.newExperienceOn = enabled;
-
-    if (!enabled) {
-      if (this.flat) {
-        this.flat.destroy();
-        this.flat = null;
-      }
-      if (this.flatRoot) {
-        this.flatRoot.remove();
-        this.flatRoot = null;
-      }
-      container.classList.remove('flat-active');
-      this.setConsoleEnabled(false);
-      return;
-    }
-
-    // Console and Flat both answer the same question; only one of them should be on screen.
-    this.setConsoleEnabled(false);
-
-    if (this.flat) {
-      this.flat.refresh();
+    if (!container || !main || this.flat) {
       return;
     }
 
     this.flatRoot = document.createElement('div');
     this.flatRoot.id = 'flat-root';
     main.parentNode.insertBefore(this.flatRoot, main);
-    container.classList.add('flat-active');
 
     // Search the whole popup, because not every support's switch is inside an accordion section —
     // Show Text Stats sits in the bar above `<main>` — but never search Flat's own markup, which
@@ -2058,107 +1364,6 @@ export class PopupController {
         set: preference => this.setThemePreference(preference),
       },
     });
-  }
-
-  setConsoleEnabled(enabled) {
-    if (!enabled) {
-      this.teardownConsole();
-      return;
-    }
-    if (this.consolePanel) {
-      this.refreshConsole();
-      return;
-    }
-
-    const main = document.querySelector('.popup-main');
-    if (!main) {
-      return;
-    }
-
-    this.consolePanel = createConsolePanel({
-      onOpenSection: tool => this.openSectionFromConsole(tool),
-      onToggleOff: tool => this.switchSectionOff(tool),
-    });
-    main.insertBefore(this.consolePanel.el, main.firstChild);
-
-    // Any switch anywhere in the popup changes what is running, so re-read on every change rather
-    // than trying to enumerate which controls matter.
-    this.consoleChangeHandler = () => this.refreshConsole();
-    main.addEventListener('change', this.consoleChangeHandler);
-
-    this.refreshConsole();
-  }
-
-  /** Remove the Console and release everything it attached. */
-  teardownConsole() {
-    const main = document.querySelector('.popup-main');
-    if (main && this.consoleChangeHandler) {
-      main.removeEventListener('change', this.consoleChangeHandler);
-    }
-    this.consoleChangeHandler = null;
-
-    if (this.consolePanel) {
-      this.consolePanel.destroy();
-      this.consolePanel.el.remove();
-      this.consolePanel = null;
-    }
-  }
-
-  /**
-   * Re-read live state and repaint the Console. Guarded by a sequence number: the aiMode read is
-   * async, so two rapid changes could otherwise resolve out of order and paint stale state.
-   */
-  async refreshConsole() {
-    if (!this.consolePanel) {
-      return;
-    }
-    const seq = (this.consoleRefreshSeq = (this.consoleRefreshSeq || 0) + 1);
-
-    let aiMode;
-    try {
-      ({ aiMode } = await chrome.storage.local.get('aiMode'));
-    } catch {
-      aiMode = undefined; // AI Assist simply reads as off if the mode can't be read
-    }
-
-    if (seq !== this.consoleRefreshSeq || !this.consolePanel) {
-      return; // superseded by a newer refresh, or the Console was unmounted mid-read
-    }
-    this.consolePanel.update(readActiveTools(document.querySelector('.popup-main'), { aiMode }));
-  }
-
-  /**
-   * Chip activated — expand that section and move to it. The accordion stays the settings surface,
-   * so no existing control is rewired.
-   * @param {Object} tool
-   */
-  openSectionFromConsole(tool) {
-    const header = tool.el && tool.el.querySelector('.accordion-header');
-    const content = tool.el && tool.el.querySelector('.accordion-content');
-    if (!header || !content) {
-      return;
-    }
-
-    if (header.getAttribute('aria-expanded') !== 'true') {
-      this.setAccordionState(header, content, true);
-    }
-
-    const reduceMotion =
-      window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    tool.el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
-    header.focus(); // keyboard and screen-reader users land where they navigated to
-  }
-
-  /**
-   * Switch a running tool off from the Console by clicking that section's own master switches —
-   * every existing change handler then fires exactly as if the student had done it by hand.
-   * @param {Object} tool
-   */
-  switchSectionOff(tool) {
-    featureToggles(tool.el)
-      .filter(cb => cb.checked)
-      .forEach(cb => cb.click());
-    this.refreshConsole();
   }
 
   loadAccordionState() {
@@ -2680,12 +1885,9 @@ export class PopupController {
 
             if (response && response.success) {
               this.updateStatus('Citation saved!', 'success');
-              // Refresh citation count
+              // Refresh citation count. Quick View is a modal dialog, so it cannot be open behind
+              // this button, and it loads the list afresh each time it opens.
               await this.updateCitationCount();
-              // Refresh panel if expanded
-              if (this.citationPanelExpanded && this.citationPanel) {
-                await this.citationPanel.loadCitations();
-              }
             } else {
               this.updateStatus('Failed to save citation', 'error');
             }
@@ -2759,11 +1961,7 @@ export class PopupController {
         this.settings.tts.rate = rate;
         this.saveSettings();
         this.sendCommandToTab('setRate', { rate });
-        this.updatePresetButtonStates(rate);
       });
-
-      // Setup speed presets
-      this.setupSpeedPresets();
 
       // Pitch slider
       const pitchSlider = document.getElementById('pitch-slider');
@@ -3002,25 +2200,6 @@ export class PopupController {
         });
       }
 
-      // "Try the new AssisT" opt-in toggle — gates the new 1.0 experience (default OFF).
-      // The controller owns its own state read, persistence and cross-context sync.
-      this.newExperienceToggleCleanup = initNewExperienceToggle({
-        checkbox: document.getElementById('new-experience-toggle'),
-        onStatus: message => this.updateStatus(message),
-      });
-
-      // Reflect the flag onto the popup root so CSS can present the new experience (e.g. the
-      // simplified School Tools). Kept live so flipping the toggle restyles without a reopen.
-      this.newExperienceClassCleanup = applyNewExperienceClass({
-        root: document.querySelector('.popup-container'),
-        // Mount the Console home screen on the same subscription, so flipping the toggle adds or
-        // removes it live without a second storage listener for the same key.
-        onChange: enabled => this.setFlatEnabled(enabled),
-      });
-
-      // Minimize UI Clutter toggle button
-      this.setupHideUnusedButton();
-
       // Apply the saved popup dark-mode theme on load (the control lives in Advanced Options).
       this.applyPopupThemeOnLoad();
 
@@ -3053,72 +2232,8 @@ export class PopupController {
     }
   }
 
-  setupSpeedPresets() {
-    const presetButtons = document.querySelectorAll('.preset-btn');
-    const rateSlider = document.getElementById('rate-slider');
-    const rateValue = document.getElementById('rate-value');
-
-    // Add click handlers to preset buttons
-    presetButtons.forEach(btn => {
-      this.attachInteractiveHandler(btn, 'Rate Preset Button', () => {
-        const speed = parseFloat(btn.getAttribute('data-speed'));
-
-        // Update slider and value display
-        rateSlider.value = speed;
-        rateValue.textContent = `${speed}x`;
-
-        // Save to settings
-        this.settings.tts.rate = speed;
-        this.saveSettings();
-        this.sendCommandToTab('setRate', { rate: speed });
-
-        // Update button states
-        this.updatePresetButtonStates(speed);
-      });
-    });
-
-    // Initialize button states based on current rate
-    const currentRate = this.settings?.tts?.rate || 1.0;
-    this.updatePresetButtonStates(currentRate);
-  }
-
-  updatePresetButtonStates(currentRate) {
-    const presetButtons = document.querySelectorAll('.preset-btn');
-
-    presetButtons.forEach(btn => {
-      const btnSpeed = parseFloat(btn.getAttribute('data-speed'));
-
-      // Check if this button's speed matches current rate (with tolerance for floating point)
-      if (Math.abs(btnSpeed - currentRate) < 0.01) {
-        btn.classList.add('active');
-      } else {
-        btn.classList.remove('active');
-      }
-    });
-  }
-
   /**
-   * Setup the "hide unused" header toggle.
-   *
-   * Replaces the retired Minimize-UI-Clutter button. That one was a convenience macro over
-   * several ui_overlay.* flags, each of which still has its own control in Advanced Options, so
-   * no capability was lost with it.
-   *
-   * Deliberately NOT re-applied on every change: switching a tool off while the filter is active
-   * must not make its control vanish under the student. It runs on open and on press.
-   */
-  /**
-   * Wire the header's actions, on both headers at once.
-   *
-   * There are two headers in the document: the classic one, and the compact one the new experience
-   * shows in its place. That is a look-and-layout change, and the standing rule for it is that no
-   * capability may be reachable on only one of the two paths — so an action is written down once
-   * here and attached to whichever of its controls exist. The two headers cannot drift into
-   * offering different things, because there is only one definition of what they offer.
-   *
-   * Organize and the hide-unused filter are wired elsewhere and appear only on the classic header:
-   * Organize rearranges accordion sections that Flat hides, and Flat carries its own filter and
-   * count. Neither has anything to act on under the new experience, and both still work without it.
+   * Wire the header's actions: the settings gear, and the overflow menu beside it.
    */
   setupHeaderActions() {
     this.headerMenu = createHeaderMenu({
@@ -3129,19 +2244,19 @@ export class PopupController {
     const actions = [
       {
         label: 'Options Button',
-        ids: ['btn-options', 'btn-options-compact'],
+        id: 'btn-options-compact',
         run: () => this.showAdvancedOptions(),
       },
       {
-        // WCAG 2.2 SC 3.2.6 Consistent Help — in the header on both paths, folded into the menu
-        // on the compact one but never further than one press away.
+        // WCAG 2.2 SC 3.2.6 Consistent Help: folded into the header menu, never further than one
+        // press away.
         label: 'Help Button',
-        ids: ['btn-help', 'menu-help'],
+        id: 'menu-help',
         run: () => chrome.tabs.create({ url: chrome.runtime.getURL('src/pages/help/help.html') }),
       },
       {
         label: 'Report a Bug Button',
-        ids: ['btn-report-bug', 'menu-report-bug'],
+        id: 'menu-report-bug',
         run: () =>
           chrome.tabs.create({
             url: 'https://github.com/Fiavaion/AssisT/issues/new?template=bug_report.md',
@@ -3149,7 +2264,7 @@ export class PopupController {
       },
       {
         label: 'Discovery Quiz Button',
-        ids: ['btn-discovery', 'menu-discovery'],
+        id: 'menu-discovery',
         run: () => {
           chrome.runtime.sendMessage({ action: 'OPEN_DISCOVERY_QUIZ' });
           window.close();
@@ -3158,92 +2273,34 @@ export class PopupController {
       {
         // resetToDefaults asks for confirmation itself, so the button must not ask a second time.
         label: 'Reset Button',
-        ids: ['btn-reset', 'menu-reset'],
+        id: 'menu-reset',
         run: () => this.resetToDefaults(),
       },
     ];
 
-    actions.forEach(({ label, ids, run }) => {
-      ids.forEach(id => {
-        const element = document.getElementById(id);
-        if (!element) {
-          return;
-        }
+    actions.forEach(({ label, id, run }) => {
+      const element = document.getElementById(id);
+      if (!element) {
+        return;
+      }
 
-        if (element.closest('#header-menu')) {
-          // Put the menu away first, or it stays open over whatever the action just opened.
-          attachAccessibleHandler(
-            element,
-            label,
-            () => {
-              this.headerMenu.close({ refocus: true });
-              run();
-            },
-            // A full-width row swelling against the panel edge reads as a glitch; the row's hover
-            // background is the feedback, and it is drawn in forced colours too.
-            { enableVisualFeedback: false }
-          );
-          return;
-        }
+      if (element.closest('#header-menu')) {
+        // Put the menu away first, or it stays open over whatever the action just opened.
+        attachAccessibleHandler(
+          element,
+          label,
+          () => {
+            this.headerMenu.close({ refocus: true });
+            run();
+          },
+          // A full-width row swelling against the panel edge reads as a glitch; the row's hover
+          // background is the feedback, and it is drawn in forced colours too.
+          { enableVisualFeedback: false }
+        );
+        return;
+      }
 
-        this.attachInteractiveHandler(element, label, run);
-      });
-    });
-  }
-
-  setupHideUnusedButton() {
-    const btn = document.getElementById('btn-hide-unused');
-    const main = document.querySelector('.popup-main');
-    if (!btn || !main) {
-      return;
-    }
-
-    // Hiding every switched-off control also hides the means of switching anything ON, so the
-    // filter must always announce itself and offer one click back.
-    const status = document.createElement('div');
-    status.className = 'hide-unused-status';
-    status.hidden = true;
-
-    const label = document.createElement('span');
-    label.setAttribute('role', 'status');
-
-    const showAll = document.createElement('button');
-    showAll.type = 'button';
-    showAll.className = 'hide-unused-status__show-all';
-    showAll.textContent = 'Show all';
-
-    status.append(label, showAll);
-    main.insertBefore(status, main.firstChild);
-    this.hideUnusedStatus = { status, label };
-
-    const render = () => {
-      const active = this.hideUnusedActive === true;
-      const counts = applyHideUnused(main, active);
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-pressed', String(active));
-      btn.title = active
-        ? 'Showing only the tools you use — click to show every tool'
-        : 'Show only the tools you have switched on';
-      label.textContent = active ? hideUnusedSummary(counts) : '';
-      status.hidden = !active;
-    };
-    this.refreshHideUnused = render;
-
-    const setActive = active => {
-      this.hideUnusedActive = active;
-      chrome.storage.local.set({ popup_hide_unused: active });
-      render();
-      this.updateStatus(active ? 'Showing tools in use' : 'Showing every tool');
-    };
-
-    this.attachInteractiveHandler(btn, 'Hide Unused Toggle', () => {
-      setActive(!(this.hideUnusedActive === true));
-    });
-    this.attachInteractiveHandler(showAll, 'Show All Tools', () => setActive(false));
-
-    chrome.storage.local.get(['popup_hide_unused'], result => {
-      this.hideUnusedActive = result.popup_hide_unused === true;
-      render();
+      this.attachInteractiveHandler(element, label, run);
     });
   }
 
@@ -3936,40 +2993,6 @@ export class PopupController {
               <p id="institution-branding-status" role="status" aria-live="polite" style="font-size:12px; color:#555; margin-top:8px;"></p>
             </div>
 
-            <!-- Layout Organization Section -->
-            <div class="preferences-section" style="margin-top: 24px; padding-top: 24px; border-top: 1px solid #e0e0e0;">
-              <h4>📐 Section Organization</h4>
-              <p style="font-size: 13px; color: #666; margin-bottom: 16px;">
-                Choose how features are grouped in the popup. Different layouts work better for different needs.
-              </p>
-
-              <div class="option-group">
-                <label for="layout-mode-select">Organize Sections By:</label>
-                <div class="option-control" style="flex-direction: column; align-items: flex-start; gap: 8px;">
-                  <select id="layout-mode-select" class="voice-select" style="width: 100%;">
-                    <option value="feature-category">Feature Category (Default)</option>
-                    <option value="user-need">User Need</option>
-                    <option value="disability-profile">Disability Profile</option>
-                  </select>
-                  <div id="layout-mode-description" style="font-size: 12px; color: #666; line-height: 1.4;">
-                    <strong>Feature Category:</strong> Groups by what features do (Reading, Writing, Visual, etc.)
-                  </div>
-                </div>
-              </div>
-
-              <div class="layout-mode-preview" style="margin-top: 16px; padding: 12px; background: #f8f9fa; border-radius: 8px; font-size: 12px;">
-                <strong style="display: block; margin-bottom: 8px;">Current Sections:</strong>
-                <div id="layout-sections-preview" style="display: flex; flex-wrap: wrap; gap: 6px;">
-                  <!-- Populated dynamically -->
-                </div>
-              </div>
-
-              <button id="btn-apply-layout" class="profile-btn profile-btn-primary" style="margin-top: 12px; width: 100%;">
-                <span class="profile-btn-icon">✨</span>
-                Apply Layout
-              </button>
-            </div>
-
             <!-- UI Overlay Visibility Section -->
             <div class="preferences-section" style="margin-top: 24px; padding-top: 24px; border-top: 1px solid #e0e0e0;">
               <h4>🎨 UI Overlay Visibility</h4>
@@ -4213,12 +3236,12 @@ export class PopupController {
     // behind it, and Escape left it open with focus dropped somewhere underneath. The shared
     // helper names it, traps Tab, closes on Escape and on a press outside, appends it to the
     // document — which every `document.getElementById` in the loaders below depends on — and hands
-    // the keyboard back to the gear on the way out.
+    // the keyboard back to the gear on the way out: the compact header's, the one on screen.
     const closeModal = this.openPopupDialog({
       backdrop: modal,
       dialog: modal.querySelector('.modal-content'),
       labelledBy: 'advanced-options-title',
-      opener: document.getElementById('btn-options'),
+      opener: document.getElementById('btn-options-compact'),
       initialFocus: modal.querySelector(`#tab-btn-${tabId}`) || modal.querySelector('.modal-tab'),
     });
     this.closeAdvancedOptions = () => {
@@ -4251,9 +3274,6 @@ export class PopupController {
 
     // Setup profiles tab
     this.setupProfilesTab(modal);
-
-    // Setup layout mode selector
-    this.setupLayoutModeSelector(modal);
 
     // Setup AI tab
     console.log('[Popup] About to call setupAITab');
@@ -4396,136 +3416,6 @@ export class PopupController {
     // Initialize profile description
     const currentProfile = this.currentProfileName || 'Default';
     this.updateProfileDescription(modal, currentProfile);
-  }
-
-  /**
-   * Setup the layout mode selector in the Preferences tab
-   * @param {HTMLElement} modal - The modal element
-   */
-  setupLayoutModeSelector(modal) {
-    const layoutSelect = modal.querySelector('#layout-mode-select');
-    const descriptionEl = modal.querySelector('#layout-mode-description');
-    const previewEl = modal.querySelector('#layout-sections-preview');
-    const applyBtn = modal.querySelector('#btn-apply-layout');
-
-    if (!layoutSelect) {
-      console.log('[Popup] Layout mode selector not found');
-      return;
-    }
-
-    // Load current layout mode from storage
-    chrome.storage.local.get('layout_mode', result => {
-      const currentMode = result.layout_mode || 'feature-category';
-      layoutSelect.value = currentMode;
-      this.updateLayoutModeUI(descriptionEl, previewEl, currentMode);
-    });
-
-    // Handle layout mode selection change
-    layoutSelect.addEventListener('change', () => {
-      const selectedMode = layoutSelect.value;
-      this.updateLayoutModeUI(descriptionEl, previewEl, selectedMode);
-    });
-
-    // Handle apply button
-    if (applyBtn) {
-      this.attachInteractiveHandler(applyBtn, 'Apply Layout Button', async () => {
-        const selectedMode = layoutSelect.value;
-        await this.applyLayoutMode(selectedMode);
-        // Show confirmation
-        applyBtn.innerHTML = '<span class="profile-btn-icon">✓</span> Applied!';
-        setTimeout(() => {
-          applyBtn.innerHTML = '<span class="profile-btn-icon">✨</span> Apply Layout';
-        }, 2000);
-      });
-    }
-
-    console.log('[Popup] Layout mode selector initialized');
-  }
-
-  /**
-   * Update layout mode description and preview
-   */
-  updateLayoutModeUI(descriptionEl, previewEl, mode) {
-    const config = LAYOUT_MODES[mode];
-    if (!config) {
-      return;
-    }
-
-    // Update description
-    // SECURITY: Sanitize even trusted content for defense-in-depth
-    if (descriptionEl) {
-      descriptionEl.innerHTML = sanitizeHTML(
-        `<strong>${config.name}:</strong> ${config.description}`
-      );
-    }
-
-    // Update sections preview
-    // SECURITY: Sanitize even trusted content for defense-in-depth
-    if (previewEl) {
-      previewEl.innerHTML = sanitizeHTML(
-        config.sections
-          .map(
-            section =>
-              `<span style="background: #e2e8f0; padding: 4px 8px; border-radius: 4px; font-size: 11px;">${section.icon} ${section.name}</span>`
-          )
-          .join('')
-      );
-    }
-  }
-
-  /**
-   * Apply the selected layout mode
-   * @param {string} mode - The layout mode to apply
-   */
-  async applyLayoutMode(mode) {
-    console.log(`[Popup] Applying layout mode: ${mode}`);
-
-    // Save the layout mode
-    await chrome.storage.local.set({ layout_mode: mode });
-
-    // For now, we'll just show/hide sections based on the current HTML structure
-    // A full implementation would reorganize or rebuild sections dynamically
-    const config = LAYOUT_MODES[mode];
-    if (!config) {
-      console.error(`[Popup] Unknown layout mode: ${mode}`);
-      return;
-    }
-
-    // If switching to a different layout mode than feature-category,
-    // we need to reorganize the sections
-    if (mode === 'feature-category') {
-      // Show all default sections, hide alternative layout sections
-      this.showDefaultSections();
-    } else {
-      // For user-need and disability-profile modes,
-      // we show a message that this feature is coming soon
-      // In a full implementation, we would dynamically reorganize sections
-      console.log(`[Popup] Layout mode "${mode}" selected - section reorganization coming soon`);
-      alert(
-        `Layout mode "${config.name}" has been saved.\n\n` +
-          `Note: Dynamic section reorganization will be fully implemented in a future update. ` +
-          `For now, you can use Organize Mode to manually reorder and hide sections.`
-      );
-    }
-
-    // Notify that layout changed
-    console.log(`[Popup] Layout mode "${mode}" applied`);
-  }
-
-  /**
-   * Show the default feature-category sections
-   */
-  showDefaultSections() {
-    const defaultSections = LAYOUT_MODES['feature-category'].sections.map(s => s.id);
-    const allSections = document.querySelectorAll('.accordion-section[data-section]');
-
-    allSections.forEach(section => {
-      const sectionId = section.getAttribute('data-section');
-      // Show if it's a default section, respect hidden-by-user class
-      if (defaultSections.includes(sectionId) && !section.classList.contains('hidden-by-user')) {
-        section.style.display = '';
-      }
-    });
   }
 
   /**
@@ -6582,42 +5472,9 @@ export class PopupController {
     });
 
     if (deleteButton) {
-      // Two presses, not confirm(). A native dialog blocks the window it was opened from, and this
-      // popup traps focus while it is open, so a confirm() here freezes the tab the same way it did
-      // in the profile panel and the annotations editor — both of which moved off it.
-      const deleteLabel = deleteButton.querySelector('span:not(.btn-icon)');
-      const restingLabel = deleteLabel?.textContent.trim() || 'Delete this record';
-      const restingName = deleteButton.getAttribute('aria-label') || restingLabel;
-      let armed = false;
-
-      // The accessible name always starts with the visible words, in both states (SC 2.5.3).
-      const relabel = (visible, name) => {
-        if (deleteLabel) {
-          deleteLabel.textContent = visible;
-        }
-        deleteButton.setAttribute('aria-label', name);
-      };
-
-      const disarm = () => {
-        if (armed) {
-          armed = false;
-          relabel(restingLabel, restingName);
-        }
-      };
-
-      attachAccessibleHandler(deleteButton, 'Delete learning record', async () => {
-        if (!armed) {
-          armed = true;
-          relabel('Press again to delete', 'Press again to delete the record of how I work');
-          say('This cannot be undone. Press again to delete the record, or move away to keep it.');
-          return;
-        }
-        disarm();
-        await deleteRecord();
-      });
-
-      // Moving away is the way out: nothing is deleted unless the second press lands.
-      deleteButton.addEventListener('blur', disarm);
+      attachAccessibleHandler(deleteButton, 'Delete learning record', () =>
+        this.confirmDeleteLearningRecord(deleteButton, deleteRecord)
+      );
     }
   }
 
@@ -7143,37 +6000,36 @@ export class PopupController {
   }
 
   /**
-   * Wire the collapsible "Advanced Settings" block inside Speech-to-Text.
-   *
-   * One record of whether it is open: the `hidden` class the markup ships it closed with. The
-   * handler used to read `style.display`, which is empty on first paint, so it read "open",
-   * "closed" it, and the section took two presses to appear. Nothing here writes
-   * `style.display` — an inline display would then outrank the class and the section could never
-   * be hidden again.
-   *
-   * It also used a bare `click`, which the house standard does not allow; the popup's own helper
-   * binds mousedown for the pointer and Enter/Space for the keyboard.
+   * Wire View Session Statistics: the words per minute, accuracy, word count and time of the
+   * dictation on this page, asked of the page and shown in a dialog.
    */
-  setupSTTAdvancedToggle() {
-    const toggle = document.getElementById('stt-advanced-toggle');
-    const section = document.getElementById('stt-advanced-section');
-    if (!toggle || !section) {
+  setupSTTStats() {
+    const showStatsBtn = document.getElementById('stt-show-stats');
+    const statsSummary = document.getElementById('stt-stats-summary');
+    if (!showStatsBtn || !statsSummary) {
       return;
     }
 
-    const arrow = toggle.querySelector('.advanced-arrow');
-    const render = expanded => {
-      section.classList.toggle('hidden', !expanded);
-      toggle.setAttribute('aria-expanded', String(expanded));
-      if (arrow) {
-        arrow.textContent = expanded ? '▼' : '▶';
+    this.attachInteractiveHandler(showStatsBtn, 'STT Show Stats Button', async () => {
+      const opened = this.showPanelInSheet({
+        id: 'stt-stats-dialog',
+        heading: 'Dictation statistics',
+        panel: statsSummary,
+        opener: showStatsBtn,
+      });
+      if (!opened) {
+        return;
       }
-    };
-
-    render(!section.classList.contains('hidden'));
-
-    this.attachInteractiveHandler(toggle, 'STT Advanced Settings Toggle', () => {
-      render(section.classList.contains('hidden'));
+      try {
+        const response = await chrome.tabs.sendMessage(this.currentTab.id, {
+          type: 'GET_STT_STATS',
+        });
+        if (response && response.stats) {
+          this.updateSTTStatsDisplay(response.stats);
+        }
+      } catch {
+        console.log('[STT Stats] No response from content script');
+      }
     });
   }
 
@@ -7366,7 +6222,7 @@ export class PopupController {
       });
     }
 
-    this.setupSTTAdvancedToggle();
+    this.setupSTTStats();
 
     // Confidence Feedback
     const confidenceFeedbackCheckbox = document.getElementById('stt-confidence-feedback');
@@ -7375,8 +6231,6 @@ export class PopupController {
     const confidenceThresholdSection = document.getElementById('confidence-threshold-section');
     const highlightLowConfidenceCheckbox = document.getElementById('stt-highlight-low-confidence');
     const showAlternativesCheckbox = document.getElementById('stt-show-alternatives');
-    const showStatsBtn = document.getElementById('stt-show-stats');
-    const statsSummary = document.getElementById('stt-stats-summary');
 
     if (confidenceFeedbackCheckbox) {
       // Initialize confidence settings if not present
@@ -7493,31 +6347,6 @@ export class PopupController {
               showAlternatives: e.target.checked,
             },
           });
-        });
-      }
-
-      // Show stats button handler
-      if (showStatsBtn) {
-        this.attachInteractiveHandler(showStatsBtn, 'STT Show Stats Button', async () => {
-          // Toggle stats summary visibility
-          if (statsSummary) {
-            const isVisible = statsSummary.style.display !== 'none';
-            statsSummary.style.display = isVisible ? 'none' : 'block';
-
-            if (!isVisible) {
-              // Request stats from content script
-              try {
-                const response = await chrome.tabs.sendMessage(this.currentTab.id, {
-                  type: 'GET_STT_STATS',
-                });
-                if (response && response.stats) {
-                  this.updateSTTStatsDisplay(response.stats);
-                }
-              } catch {
-                console.log('[STT Stats] No response from content script');
-              }
-            }
-          }
         });
       }
     }
@@ -8340,11 +7169,9 @@ export class PopupController {
       wpmEl.textContent = stats.wordsPerMinute || 0;
     }
     if (accuracyEl) {
-      const accuracy = stats.averageConfidence || 0;
-      accuracyEl.textContent = `${accuracy}%`;
-      // Color based on accuracy
-      const color = accuracy >= 85 ? '#22c55e' : accuracy >= 60 ? '#eab308' : '#ef4444';
-      accuracyEl.style.color = color;
+      // The number says it; the green, amber and red it used to be painted in were under 3:1 on
+      // the panel's background.
+      accuracyEl.textContent = `${stats.averageConfidence || 0}%`;
     }
     if (wordsEl) {
       wordsEl.textContent = stats.totalWords || 0;
@@ -9622,8 +8449,6 @@ export class PopupController {
   setupCitationPanel() {
     const expandBtn = document.getElementById('btn-expand-citations');
     const panelContainer = document.getElementById('citation-manager-panel');
-    const expandIcon = document.getElementById('expand-citations-icon');
-    const expandText = document.getElementById('expand-citations-text');
 
     if (!expandBtn || !panelContainer) {
       console.log('[Popup] Citation panel elements not found');
@@ -9639,25 +8464,15 @@ export class PopupController {
     // Load citation count initially
     this.updateCitationCount();
 
-    // Expand/collapse button handler
-    this.attachInteractiveHandler(expandBtn, 'Citation Panel Expand Button', async () => {
-      this.citationPanelExpanded = !this.citationPanelExpanded;
-
-      if (this.citationPanelExpanded) {
-        // Expand
-        panelContainer.style.display = 'block';
-        expandIcon.style.transform = 'rotate(180deg)';
-        expandText.textContent = 'Hide Quick View';
-        expandBtn.setAttribute('aria-expanded', 'true');
-
-        // Initialize and show panel
+    this.attachInteractiveHandler(expandBtn, 'Citation Quick View Button', async () => {
+      const opened = this.showPanelInSheet({
+        id: 'citation-quick-view-dialog',
+        heading: 'Citation Quick View',
+        panel: panelContainer,
+        opener: expandBtn,
+      });
+      if (opened) {
         await this.citationPanel.initialize();
-      } else {
-        // Collapse
-        panelContainer.style.display = 'none';
-        expandIcon.style.transform = 'rotate(0deg)';
-        expandText.textContent = 'Show Quick View';
-        expandBtn.setAttribute('aria-expanded', 'false');
       }
     });
 

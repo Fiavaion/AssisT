@@ -9,9 +9,8 @@
  * tests and broke the library in Chrome.
  *
  * Two house rules this file depends on:
- *   - A shut accordion section is `inert`. Its controls cannot be clicked or focused, so a section
- *     is opened (or shut) by dispatching `mousedown` on its header — the popup binds mousedown, not
- *     click (see src/utils/event-handlers.js).
+ *   - The accordion is hidden behind the Flat view, which drives its controls. A student reaches
+ *     every support through Flat, so the cases here do too.
  *   - A card's formatted reference now carries the style's italics, so the title appears twice on a
  *     card. Cards are matched by their heading (`getByRole('heading')`), never by loose text.
  */
@@ -26,13 +25,12 @@ const DISCOVERY = id => `chrome-extension://${id}/src/pages/discovery/discovery.
 const LIBRARY = id => `chrome-extension://${id}/src/pages/citation-library/library.html`;
 
 /**
- * Open the popup and wait for the whole init sequence. Step 5 writes every control's state back
- * from settings, so anything done before "INITIALIZATION COMPLETE" is silently undone.
+ * Open the popup and wait for the whole init sequence and for Flat. Step 5 writes every control's
+ * state back from settings, so anything done before "INITIALIZATION COMPLETE" is silently undone.
  * @param {import('@playwright/test').BrowserContext} context
  * @param {string} extensionId
- * @param {{flat?: boolean}} [options] - flat:true switches into the new experience first
  */
-async function openPopup(context, extensionId, options = {}) {
+async function openPopup(context, extensionId) {
   const page = await context.newPage();
   await page.setViewportSize({ width: 400, height: 600 });
   const ready = page.waitForEvent('console', {
@@ -41,14 +39,7 @@ async function openPopup(context, extensionId, options = {}) {
   });
   await page.goto(POPUP(extensionId));
   await ready;
-
-  if (options.flat) {
-    const toggle = page.locator('#new-experience-toggle');
-    if (!(await toggle.isChecked())) {
-      await toggle.check({ force: true });
-    }
-    await page.waitForSelector('#flat-root .assist-flat__row', { timeout: 15000 });
-  }
+  await page.waitForSelector('#flat-root .assist-flat__row', { timeout: 15000 });
   return page;
 }
 
@@ -65,9 +56,7 @@ const focusNow = page =>
       tag: active.tagName,
       id: active.id,
       label: (active.getAttribute('aria-label') || active.textContent || '').trim().slice(0, 40),
-      section: active.closest('.accordion-section')?.dataset.section || null,
-      isHeader: active.classList.contains('accordion-header'),
-      inert: !!active.closest('[inert]'),
+      hidden: !!active.closest('.popup-main'),
       inTray: !!active.closest('.assist-action-tray'),
       cardTitle: card ? card.querySelector('.assist-cite-card__title').textContent : null,
       cards: document.querySelectorAll('.assist-cite-card').length,
@@ -158,32 +147,26 @@ async function tabToCardRemove(page, max = 50) {
 }
 
 test.describe('Release pass: popup and pages', () => {
-  test('a shut section holds no tab stops, and its switches cannot be pressed', async ({
+  test('the hidden accordion holds no tab stops, and its switches cannot be pressed', async ({
     context,
     extensionId,
   }) => {
     test.setTimeout(90000);
     const page = await openPopup(context, extensionId);
 
-    // Reading is the one section open on a fresh profile; shutting it is what puts a section the
-    // student can see directly above the next header.
-    const reading = page.locator('[data-section="reading"] .accordion-header');
-    await reading.dispatchEvent('mousedown');
-    await expect(reading).toHaveAttribute('aria-expanded', 'false');
-    await expect(page.locator('[data-section="reading"] .accordion-content')).toHaveAttribute(
-      'inert',
-      ''
-    );
+    // Walk the whole popup by keyboard: every stop is somewhere a student can see.
+    await page.locator('#flat-search').focus();
+    for (let i = 0; i < 60; i += 1) {
+      await page.keyboard.press('Tab');
+      const landed = await focusNow(page);
+      if (landed.body) {
+        break;
+      }
+      expect(landed.hidden).toBe(false);
+    }
 
-    await reading.evaluate(header => header.focus());
-    await page.keyboard.press('Tab');
-    const landed = await focusNow(page);
-    expect(landed.inert).toBe(false);
-    expect(landed.isHeader).toBe(true);
-    expect(landed.section).toBe('writing');
-
-    // Speech-to-Text sits in the shut Writing section. It used to take Space and switch itself on
-    // with the section still closed — a setting changed where the student could not see it.
+    // Speech-to-Text's accordion switch is the one Flat drives. It cannot take the keyboard itself,
+    // so it cannot change a setting where the student cannot see it.
     const before = await getSettings(page);
     await page.locator('#stt-enabled').evaluate(box => box.focus());
     expect((await focusNow(page)).id).not.toBe('stt-enabled');
@@ -200,7 +183,7 @@ test.describe('Release pass: popup and pages', () => {
     test.setTimeout(90000);
     const page = await openPopup(context, extensionId);
 
-    await page.locator('#btn-options').click();
+    await page.locator('#btn-options-compact').click();
     const dialog = page.locator('#advanced-options-modal .modal-content');
     await expect(dialog).toHaveAttribute('role', 'dialog');
     await expect(dialog).toHaveAttribute('aria-modal', 'true');
@@ -220,7 +203,7 @@ test.describe('Release pass: popup and pages', () => {
 
     await page.keyboard.press('Escape');
     await expect(page.locator('#advanced-options-modal')).toHaveCount(0);
-    expect((await focusNow(page)).id).toBe('btn-options');
+    expect((await focusNow(page)).id).toBe('btn-options-compact');
     await page.close();
   });
 
@@ -278,7 +261,7 @@ test.describe('Release pass: popup and pages', () => {
     extensionId,
   }) => {
     test.setTimeout(90000);
-    const page = await openPopup(context, extensionId, { flat: true });
+    const page = await openPopup(context, extensionId);
     const search = page.locator('#flat-search');
 
     // "quiet" used to return nothing at all, with the two supports that make a page quiet sitting

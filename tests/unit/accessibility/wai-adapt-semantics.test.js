@@ -52,14 +52,10 @@ const DESTINATION_TOKENS = new Set([
 
 /** Every popup control that carries a purpose, by id, with the attribute it must carry. */
 const POPUP_BY_ID = {
-  // Header and its overflow menu — the same five affordances in two presentations.
-  'btn-reset': ['data-action', 'reset'],
+  // The header and its overflow menu.
   'menu-reset': ['data-action', 'reset'],
-  'btn-help': ['data-destination', 'help'],
   'menu-help': ['data-destination', 'help'],
-  'btn-report-bug': ['data-destination', 'feedback'],
   'menu-report-bug': ['data-destination', 'feedback'],
-  'btn-options': ['data-action', 'settings'],
   'btn-options-compact': ['data-action', 'settings'],
   'btn-open-extension-settings': ['data-action', 'settings'],
 

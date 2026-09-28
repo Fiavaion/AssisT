@@ -51,7 +51,8 @@ export const READING_TOOLS = [
         max: 2.0,
         step: 0.1,
         unit: 'x',
-        // The four preset buttons beside the slider. They have no element ids of their own.
+        // One-press speeds, drawn as buttons under the slider; each sets the slider, so its own
+        // handler stores the rate and tells the page. Hidden with ui_visibility.show_speed_presets.
         presets: [0.5, 1.0, 1.5, 2.0],
         presetsVisibilityKey: 'show_speed_presets',
       },
@@ -345,6 +346,9 @@ export const READING_TOOLS = [
         default: false,
       },
     ],
+    // What the zoom number means ("2.0× (high)"), which the accordion writes beside its slider as
+    // it moves (popup.js).
+    statusLines: [{ id: 'ocr-upscale-label', after: 'ocr-upscale-factor' }],
     actions: [{ id: 'btn-trigger-ocr', label: 'Scan this page', visibilityKey: null }],
   },
 

@@ -64,7 +64,7 @@ export const MIN_SUPPORTED_SCHEMA_VERSION = 1;
  * their machine — check it holds no credential and no user content first.
  */
 export const EXPORTED_KEYS = Object.freeze([
-  // The master settings object: every feature toggle, ui_visibility, newExperience, keyboard
+  // The master settings object: every feature toggle, ui_visibility, keyboard
   // shortcuts, and the TTS/STT/dyslexia/reading/OCR/maths/citation/LMS preference blocks.
   'assist_settings',
 
@@ -114,10 +114,9 @@ export const EXPORTED_KEYS = Object.freeze([
   'citationStyle',
   'annotationStorageMode',
 
-  // Popup presentation.
+  // Popup presentation. The classic popup's 'layout_mode' and 'popup_hide_unused' are withdrawn
+  // (settings-migrations.js, forgetClassicPopupLayout), so an older file's copies are not read.
   'popupTheme',
-  'layout_mode',
-  'popup_hide_unused',
   'featureNotificationsEnabled',
 
   // Saved profiles and the setup profile that drives the presets.
@@ -243,11 +242,15 @@ export function stripSecrets(value, depth = 0) {
  * them, and off when they are done. A second switch was considered and rejected — `debugLog()`
  * deliberately has one switch, and two would only mean two things to get wrong.
  *
- * `translationSettings.provider` is the other: it chose between MyMemory, DeepL and Azure
+ * `translationSettings.provider` is another: it chose between MyMemory, DeepL and Azure
  * Translator, and the last two were withdrawn (ADR 0006). An older file must not write it back.
+ *
+ * `assist_settings.newExperience` held the withdrawn "Try the new AssisT" switch, and
+ * `assist_settings.ui_layout` the classic popup's section order. The new popup is the only popup
+ * now, and update migrations delete both; an older file must not write them back either.
  */
 const LOCAL_ONLY_FIELDS = Object.freeze({
-  assist_settings: [['appearance', 'debug_mode']],
+  assist_settings: [['appearance', 'debug_mode'], ['newExperience'], ['ui_layout']],
   translationSettings: [['provider']],
 });
 

@@ -117,7 +117,7 @@ describe('when the settings cannot be fetched', () => {
     await popup.initialize();
 
     expect(document.getElementById('tts-enabled').disabled).toBe(true);
-    expect(document.getElementById('btn-options').disabled).toBe(true);
+    expect(document.getElementById('btn-options-compact').disabled).toBe(true);
     // Except the one way out.
     expect(document.querySelector('.settings-failure__retry').disabled).toBe(false);
   });
