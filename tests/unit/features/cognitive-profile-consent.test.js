@@ -18,6 +18,8 @@ const ADDENDUM = '../../../src/features/companion/profile-addendum.js';
 const COMPANION = '../../../src/features/companion/companion-settings.js';
 
 jest.mock('../../../src/features/companion/companion-settings.js', () => ({
+  // The popup registry this file reads declares a tool per companion feature, from the real list.
+  ...jest.requireActual('../../../src/features/companion/companion-settings.js'),
   isCompanionEnabled: jest.fn(async () => true),
   COMPANION_STORAGE_KEY: 'assist_companion',
 }));

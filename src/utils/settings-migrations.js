@@ -283,6 +283,32 @@ export async function forgetClassicPopupLayout() {
   await applySettingWrites(writes, { [CLASSIC_LAYOUT_MARKER]: true });
 }
 
+const STUCK_READER_MARKER = 'migration_stuckReaderSwitchWithdrawn';
+
+/**
+ * Forget the "Stuck-reader rescue" companion switch.
+ *
+ * It did nothing on its own. The help it named is offered by "Offer help when reading gets hard"
+ * (`struggleDetectionSettings`), and it only worked while that was on too, with nothing linking
+ * the two. That switch is now the only one, so what this one stored means nothing. The other
+ * companion switches are kept.
+ *
+ * @returns {Promise<void>}
+ */
+export async function forgetStuckReaderSwitch() {
+  const stored = await chrome.storage.local.get([STUCK_READER_MARKER, 'companionFeatures']);
+  if (stored[STUCK_READER_MARKER]) {
+    return;
+  }
+  const companion = stored.companionFeatures;
+  const items = { [STUCK_READER_MARKER]: true };
+  if (companion && typeof companion === 'object' && 'stuckReader' in companion) {
+    const { stuckReader: _withdrawn, ...kept } = companion;
+    items.companionFeatures = kept;
+  }
+  await chrome.storage.local.set(items);
+}
+
 /**
  * Record every migration in this module as done, without changing any setting. Run on a fresh
  * install, where nothing stored can come from an earlier version.
@@ -298,5 +324,6 @@ export async function markSettingsMigrationsDone() {
     [ONLINE_VOICE_MARKER]: true,
     [NEW_EXPERIENCE_MARKER]: true,
     [CLASSIC_LAYOUT_MARKER]: true,
+    [STUCK_READER_MARKER]: true,
   });
 }

@@ -24,6 +24,7 @@ import {
   resetUnchosenOnlineVoice,
   forgetNewExperienceSwitch,
   forgetClassicPopupLayout,
+  forgetStuckReaderSwitch,
   markSettingsMigrationsDone,
 } from '../utils/settings-migrations.js';
 
@@ -354,6 +355,12 @@ chrome.runtime.onInstalled.addListener(async details => {
       await forgetClassicPopupLayout();
     } catch (err) {
       console.warn('[AssisT] Classic popup layout cleanup skipped:', err.message);
+    }
+
+    try {
+      await forgetStuckReaderSwitch();
+    } catch (err) {
+      console.warn('[AssisT] Stuck-reader switch cleanup skipped:', err.message);
     }
   }
 

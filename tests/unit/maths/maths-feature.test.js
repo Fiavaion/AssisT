@@ -120,6 +120,29 @@ describe('createMathsApplier', () => {
     expect(document.getElementById(MATHS_FORMAT_STYLE_ID)).toBeNull();
   });
 
+  it('exposes openCalculator on window.assistFeatures.maths only while the calculator is mounted', async () => {
+    const handle = { open: jest.fn() };
+    calc.mountMathCalculator.mockReturnValue(handle);
+    delete window.assistFeatures;
+
+    await applier.applySettings({ enabled: true });
+    window.assistFeatures.maths.openCalculator();
+    expect(handle.open).toHaveBeenCalledTimes(1);
+
+    await applier.applySettings({ enabled: false });
+    expect(window.assistFeatures.maths).toBeUndefined();
+  });
+
+  it('registers a maths entry without openCalculator while Maths Support is on and the calculator is off', async () => {
+    delete window.assistFeatures;
+    await applier.applySettings({ enabled: true, calculator: false });
+    expect(window.assistFeatures.maths).toBeDefined();
+    expect(window.assistFeatures.maths.openCalculator).toBeUndefined();
+
+    await applier.applySettings({ enabled: false, calculator: false });
+    expect(window.assistFeatures.maths).toBeUndefined();
+  });
+
   it('a loader failure degrades quietly and never throws', async () => {
     const broken = createMathsApplier({
       loadCalculator: jest.fn(async () => {

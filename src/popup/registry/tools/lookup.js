@@ -7,15 +7,16 @@
  * no markup left in popup.html: `toggleSection('dictionary-section', 'show_dictionary')` in
  * popup.js targets an element id that no longer exists. Dead wiring, not something to transcribe.
  *
- * The "🧩 Companion (preview)" and "🧠 Study tools" cards also live in this section's markup, but
- * their checkboxes (`companion-${feature.key}`, built in `setupCompanionSection()`) are created
- * with `document.createElement` at runtime — they are not text in popup.html, so the drift test
- * cannot see them and they are left out of this file rather than declared unverifiably.
+ * The companion features' switches also live in this section's markup, between the two. They are
+ * declared in companion.js, from the list the features themselves are started from, and drawn here
+ * in markup order.
  *
  * Translation has no on/off checkbox at all (`toggleId: null`, matching AI Assist in reading.js) —
  * see the state comment on the `translation` tool below for what popup.js actually does with
  * `translation.enabled`.
  */
+
+import { COMPANION_TOOLS } from './companion.js';
 
 /** @type {Object[]} */
 export const LOOKUP_TOOLS = [
@@ -69,6 +70,8 @@ export const LOOKUP_TOOLS = [
     ],
     actions: [{ id: 'btn-translate-page', label: 'Translate Page', visibilityKey: null }],
   },
+
+  ...COMPANION_TOOLS,
 
   {
     id: 'highlight-menu',

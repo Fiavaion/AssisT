@@ -33,6 +33,7 @@ import {
 } from '../features/shared/ai-feature-client.js';
 import { getCompatibleModels } from '../pages/ai-setup/ollama-catalog.js';
 import { createControlFinder, mountFlat } from './flat/flat-mount.js';
+import { bindCompanionSwitches } from './companion-switches.js';
 import { THEMES, THEME_LABELS, loadAndApplyTheme, setThemePreference } from './theme.js';
 import { createHeaderMenu } from './header-menu.js';
 import { attachAccessibleHandler } from '../utils/event-handlers.js';
@@ -7181,110 +7182,18 @@ export class PopupController {
     }
   }
 
+  /**
+   * Fill the companion checkboxes from storage and store their changes (companion-switches.js),
+   * then redraw Flat, which drew its switches from these checkboxes before storage answered.
+   */
   async setupCompanionSection() {
-    const list = document.getElementById('companion-feature-list');
-    if (!list) {
-      return;
-    }
-
     try {
-      const { COMPANION_FEATURES, getCompanionSettings, setCompanionEnabled } = await import(
-        '../features/companion/companion-settings.js'
-      );
-      const settings = await getCompanionSettings();
-
-      for (const feature of COMPANION_FEATURES) {
-        const row = document.createElement('div');
-        row.className = 'toggle-control';
-        row.style.marginBottom = '6px';
-
-        const label = document.createElement('label');
-        label.className = 'toggle-label';
-        label.htmlFor = `companion-${feature.key}`;
-
-        const text = document.createElement('span');
-        text.className = 'label-text';
-        text.style.fontSize = '12px';
-        text.textContent = feature.label;
-        text.title = feature.description;
-
-        const toggle = document.createElement('div');
-        toggle.className = 'toggle-switch';
-
-        const input = document.createElement('input');
-        input.type = 'checkbox';
-        input.id = `companion-${feature.key}`;
-        input.setAttribute('role', 'switch');
-        input.setAttribute('aria-label', `${feature.label} — ${feature.description}`);
-        input.checked = settings[feature.key] === true;
-        input.addEventListener('change', async () => {
-          await setCompanionEnabled(feature.key, input.checked);
-          // Popup surfaces owned by a toggle follow it live
-          if (feature.key === 'studySuite') {
-            const card = document.getElementById('companion-study-tools');
-            if (card) {
-              card.style.display = input.checked ? '' : 'none';
-            }
-          }
-          if (feature.key === 'summaryDial') {
-            const dial = document.getElementById('companion-reading-level-row');
-            if (dial) {
-              dial.style.display = input.checked ? '' : 'none';
-            }
-          }
-        });
-
-        const slider = document.createElement('span');
-        slider.className = 'toggle-slider';
-
-        toggle.appendChild(input);
-        toggle.appendChild(slider);
-        label.appendChild(text);
-        label.appendChild(toggle);
-        row.appendChild(label);
-        list.appendChild(row);
+      await bindCompanionSwitches(document);
+      if (this.flat) {
+        this.flat.refresh();
       }
-
-      // Study-tools info card visibility follows the studySuite toggle
-      const studyCard = document.getElementById('companion-study-tools');
-      if (studyCard) {
-        studyCard.style.display = settings.studySuite === true ? '' : 'none';
-      }
-
-      // Reading-level dial for AI summaries/simplification (follows the summaryDial toggle)
-      const { READING_LEVELS, getReadingLevel, setReadingLevel } = await import(
-        '../features/companion/reading-level.js'
-      );
-      const dialRow = document.createElement('div');
-      dialRow.id = 'companion-reading-level-row';
-      dialRow.className = 'toggle-control';
-      dialRow.style.marginTop = '8px';
-      dialRow.style.display = settings.summaryDial === true ? '' : 'none';
-      const dialLabel = document.createElement('label');
-      dialLabel.className = 'label-text';
-      dialLabel.style.fontSize = '12px';
-      dialLabel.htmlFor = 'companion-reading-level';
-      dialLabel.textContent = 'AI writing level';
-      const dialSelect = document.createElement('select');
-      dialSelect.id = 'companion-reading-level';
-      dialSelect.setAttribute('aria-label', 'Reading level for AI summaries and simplification');
-      for (const level of READING_LEVELS) {
-        const option = document.createElement('option');
-        option.value = level.id;
-        option.textContent = level.label;
-        dialSelect.appendChild(option);
-      }
-      dialSelect.value = await getReadingLevel();
-      dialSelect.addEventListener('change', async () => {
-        await setReadingLevel(dialSelect.value);
-      });
-      dialRow.appendChild(dialLabel);
-      dialRow.appendChild(dialSelect);
-      list.appendChild(dialRow);
-
-      console.log('[Popup] Companion section initialized');
     } catch (error) {
-      console.error('[Popup] Companion section failed to initialize:', error);
+      console.error('[Popup] Companion switches failed to load:', error);
     }
   }
 

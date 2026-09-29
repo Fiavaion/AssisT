@@ -13,6 +13,7 @@ import {
   applyCleanSetup,
 } from '../../../src/pages/onboarding/clean-setup.js';
 import { TOOLS, toolById } from '../../../src/popup/registry/tool-registry.js';
+import { COMPANION_FEATURES } from '../../../src/features/companion/companion-settings.js';
 
 /** The write for one store/path, or undefined. */
 function writeFor(writes, store, path) {
@@ -83,12 +84,14 @@ describe('cleanWrites()', () => {
     expect(new Set(seen).size).toBe(seen.length);
   });
 
-  it('switches the lecture companion off, so its microphone is not asked about', () => {
-    // The lecture companion is a companion toggle, not a registry tool, and is on unless stored off.
-    expect(writeFor(writes, 'local', 'companionFeatures.lecture')).toEqual({
-      store: 'local',
-      path: 'companionFeatures.lecture',
-      value: false,
+  it('switches every companion feature off, the lecture companion and its microphone included', () => {
+    // Each companion feature has its own switch in the popup, so "everything off" includes them.
+    COMPANION_FEATURES.forEach(feature => {
+      expect(writeFor(writes, 'local', `companionFeatures.${feature.key}`)).toEqual({
+        store: 'local',
+        path: `companionFeatures.${feature.key}`,
+        value: false,
+      });
     });
   });
 
@@ -100,10 +103,7 @@ describe('cleanWrites()', () => {
         state: { store: 'settings', path: 'madeUp.enabled', default: true },
       },
     ]);
-    expect(only).toEqual([
-      { store: 'settings', path: 'madeUp.enabled', value: false },
-      { store: 'local', path: 'companionFeatures.lecture', value: false },
-    ]);
+    expect(only).toEqual([{ store: 'settings', path: 'madeUp.enabled', value: false }]);
   });
 });
 
@@ -134,13 +134,15 @@ describe('applyCleanSetup()', () => {
     expect(payload.textStatsNotificationsEnabled).toBe(false);
   });
 
-  it('switches the lecture companion off and keeps the other companion toggles', async () => {
+  it('switches every companion feature off', async () => {
     chrome.storage.local.get.mockResolvedValue({
       companionFeatures: { flashcards: false, lecture: true },
     });
     await applyCleanSetup();
     const [payload] = chrome.storage.local.set.mock.calls[0];
-    expect(payload.companionFeatures).toEqual({ flashcards: false, lecture: false });
+    expect(payload.companionFeatures).toEqual(
+      Object.fromEntries(COMPANION_FEATURES.map(feature => [feature.key, false]))
+    );
   });
 
   it('merges into the stored settings rather than replacing them', async () => {

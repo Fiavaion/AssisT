@@ -10,9 +10,9 @@
  */
 
 jest.mock('../../../src/core/ui/toast.js', () => ({ showToast: jest.fn() }));
-jest.mock('../../../src/features/companion/companion-settings.js', () => ({
-  isCompanionEnabled: jest.fn(async () => true),
-}));
+
+const fs = require('fs');
+const path = require('path');
 
 const FEATURE = '../../../src/features/struggleDetection/struggleDetection.js';
 const SETTINGS_KEY = 'struggleDetectionSettings';
@@ -121,5 +121,14 @@ describe('opting in, then out', () => {
     mod.struggle_trackToolUsage('dictionary');
 
     expect(mod.struggle_getMetrics().dictionaryLookups).toBe(0);
+  });
+});
+
+describe('one switch', () => {
+  test('offering help depends only on its own switch, not a second companion toggle', () => {
+    // A companion "Stuck-reader rescue" switch once had to be on as well, and nothing linked the
+    // two, so a student who switched this on could still never be offered help.
+    const source = fs.readFileSync(path.join(__dirname, FEATURE), 'utf8');
+    expect(source).not.toMatch(/stuckReader|companion-settings/);
   });
 });

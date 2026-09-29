@@ -25,18 +25,17 @@ beforeEach(() => {
 });
 
 describe('COMPANION_FEATURES', () => {
-  test('covers the nine platform-neutral features with unique keys and numbers', () => {
+  test('covers the eight platform-neutral features with unique keys and numbers', () => {
     // The Canvas-specific features are parked on feature/canvas-companion-parked.
-    expect(COMPANION_FEATURES).toHaveLength(9);
+    expect(COMPANION_FEATURES).toHaveLength(8);
     const keys = COMPANION_FEATURES.map(f => f.key);
     const nums = COMPANION_FEATURES.map(f => f.num);
-    expect(new Set(keys).size).toBe(9);
-    expect(new Set(nums).size).toBe(9);
+    expect(new Set(keys).size).toBe(8);
+    expect(new Set(nums).size).toBe(8);
     expect(keys).toEqual([
       'studySuite',
       'personalisedAi',
       'mathReadAloud',
-      'stuckReader',
       'authorship',
       'flashcards',
       'summaryDial',

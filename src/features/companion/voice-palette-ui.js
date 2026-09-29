@@ -14,6 +14,7 @@ import { isCompanionEnabled } from './companion-settings.js';
 import { createCompanionCard } from './companion-ui.js';
 import { showToast } from '../../core/ui/toast.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
+import { extractMainContent } from '../../core/content/readPage.js';
 
 const HELP_CARD_ID = 'assist-companion-voice-help';
 const BIND_RETRY_MS = 3000;
@@ -26,7 +27,7 @@ function getController() {
 }
 
 /** Try a list of method names on a window.assistFeatures entry; true if one ran. */
-function callFeature(key, methods) {
+function callFeature(key, methods, args = []) {
   const feature = window.assistFeatures && window.assistFeatures[key];
   if (!feature) {
     return false;
@@ -34,7 +35,7 @@ function callFeature(key, methods) {
   for (const name of methods) {
     if (typeof feature[name] === 'function') {
       try {
-        feature[name]();
+        feature[name](...args);
         return true;
       } catch {
         return false;
@@ -42,6 +43,10 @@ function callFeature(key, methods) {
     }
   }
   return false;
+}
+
+function selectedText() {
+  return (window.getSelection?.()?.toString() || '').trim();
 }
 
 function readPageAloud() {
@@ -57,7 +62,7 @@ function readPageAloud() {
   }
   window.speechSynthesis.cancel();
   createSavedUtterance(text).then(utterance => window.speechSynthesis.speak(utterance));
-  showToast('Reading this page — say "stop reading" to stop');
+  showToast('Reading this page. Say "stop reading" to stop.');
 }
 
 function showHelpCard() {
@@ -69,7 +74,7 @@ function showHelpCard() {
   const list = document.createElement('ul');
   for (const { example, description } of COMMAND_HELP) {
     const item = document.createElement('li');
-    item.textContent = `“${example}” — ${description}`;
+    item.textContent = `“${example}” - ${description}`;
     list.appendChild(item);
   }
   body.appendChild(list);
@@ -99,30 +104,31 @@ async function execute(command) {
         showToast('The citation library is not available on this page');
       }
       return;
-    // 'whats-due' and 'start-focus' belong to the Canvas companion surfaces parked on
-    // feature/canvas-companion-parked — until that lands, point at what exists today.
-    case 'whats-due':
-      showToast('Check your course dashboard for due dates — a spoken answer is coming');
-      return;
-    case 'start-focus':
-      showToast('Use the Pomodoro timer in the AssisT popup for a focus session');
-      return;
-    case 'summarize':
-      if (!callFeature('summarization', ['start', 'open', 'run', 'show', 'summarize', 'toggle'])) {
+    case 'summarize': {
+      const text = selectedText() || extractMainContent().text.trim();
+      if (!text || !callFeature('summarization', ['start'], [text])) {
         showToast('Select some text first, then use the ✨ toolbar to summarize');
       }
       return;
-    case 'simplify':
-      if (
-        !callFeature('textSimplification', ['start', 'open', 'run', 'show', 'simplify', 'toggle'])
-      ) {
+    }
+    case 'simplify': {
+      const text = selectedText();
+      if (!text || !callFeature('textSimplification', ['start'], [text])) {
         showToast('Select some text first, then use the ✨ toolbar to simplify');
       }
       return;
+    }
     case 'open-calculator':
-      if (!callFeature('maths', ['openCalculator', 'open', 'toggle'])) {
-        showToast('Turn on Maths Support in the AssisT popup to use the calculator');
+      if (callFeature('maths', ['openCalculator'])) {
+        return;
       }
+      // Maths Support publishes an entry while it is on; without openCalculator its
+      // "Calculator & scratchpad" switch is the one that is off.
+      showToast(
+        window.assistFeatures?.maths
+          ? 'Turn on Calculator & scratchpad under Maths Support in the AssisT popup'
+          : 'Turn on Maths Support in the AssisT popup to use the calculator'
+      );
       return;
     case 'help':
       showHelpCard();

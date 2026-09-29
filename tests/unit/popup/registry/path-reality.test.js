@@ -18,7 +18,19 @@ import { TOOLS } from '../../../../src/popup/registry/tool-registry.js';
 import { mirrorTargets } from '../../../../src/popup/registry/tool-schema.js';
 
 const SRC = path.join(__dirname, '../../../../src');
-const popupJs = fs.readFileSync(path.join(SRC, 'popup/popup.js'), 'utf8');
+/**
+ * The popup's own handlers, and the modules it hands a write to whole. The companion switches are
+ * stored by companion-settings.js and the reading level by reading-level.js, which is where their
+ * keys are named; popup.js never spells them out.
+ */
+const WRITES_THROUGH = [
+  'popup/popup.js',
+  'features/companion/companion-settings.js',
+  'features/companion/reading-level.js',
+];
+const popupJs = WRITES_THROUGH.map(file => fs.readFileSync(path.join(SRC, file), 'utf8')).join(
+  '\n'
+);
 
 /** Every declared path, with the tool and control it came from. */
 function declaredPaths() {

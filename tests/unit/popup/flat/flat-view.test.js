@@ -15,6 +15,7 @@ import path from 'path';
 import { createFlatView } from '../../../../src/popup/flat/flat-view.js';
 import { createFlatModel } from '../../../../src/popup/flat/flat-model.js';
 import { toolById } from '../../../../src/popup/registry/tool-registry.js';
+import { COMPANION_FEATURES } from '../../../../src/features/companion/companion-settings.js';
 
 const DEFAULT_ON = [
   'highlight',
@@ -38,6 +39,11 @@ const settingsWith = ids => {
   DEFAULT_ON.filter(id => !ids.includes(id)).forEach(id => write(settings, id, false));
   ids.forEach(id => write(settings, id, true));
   return settings;
+};
+
+/** The companion features are on out of the box as well, and live in chrome.storage.local. */
+const COMPANION_OFF = {
+  companionFeatures: Object.fromEntries(COMPANION_FEATURES.map(feature => [feature.key, false])),
 };
 
 /**
@@ -79,7 +85,7 @@ const settle = () => jest.advanceTimersByTime(PAST_DEBOUNCE_MS);
 
 /** Mount a view over a model and return both, plus the container. */
 function mount(settings = {}, handlers = {}) {
-  const model = createFlatModel({ settings });
+  const model = createFlatModel({ settings, local: COMPANION_OFF });
   const view = createFlatView({ model, valueOf: control => control.default, ...handlers });
   const container = document.createElement('div');
   document.body.appendChild(container);

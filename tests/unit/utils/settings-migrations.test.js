@@ -18,6 +18,7 @@ import {
   resetUnchosenOnlineVoice,
   forgetNewExperienceSwitch,
   forgetClassicPopupLayout,
+  forgetStuckReaderSwitch,
   markSettingsMigrationsDone,
 } from '../../../src/utils/settings-migrations.js';
 
@@ -80,6 +81,7 @@ describe('a fresh install, which has nothing to migrate', () => {
     disk.assist_settings.newExperience = { enabled: true };
     disk.assist_settings.ui_layout = { sectionOrder: ['school'] };
     disk.layout_mode = 'user-need';
+    disk.companionFeatures = { stuckReader: false };
 
     await resetUnchosenOcrAutoPlay();
     await forgetTextCustomizationSyncSwitch();
@@ -88,6 +90,7 @@ describe('a fresh install, which has nothing to migrate', () => {
     await resetUnchosenOnlineVoice();
     await forgetNewExperienceSwitch();
     await forgetClassicPopupLayout();
+    await forgetStuckReaderSwitch();
 
     expect(disk.assist_settings.ocr.autoTTS).toBe(true);
     expect(disk.textCustomSync).toBe(true);
@@ -97,6 +100,7 @@ describe('a fresh install, which has nothing to migrate', () => {
     expect(disk.assist_settings.newExperience).toEqual({ enabled: true });
     expect(disk.assist_settings.ui_layout).toEqual({ sectionOrder: ['school'] });
     expect(disk.layout_mode).toBe('user-need');
+    expect(disk.companionFeatures).toEqual({ stuckReader: false });
   });
 
   test('changes no setting itself', async () => {
@@ -326,5 +330,34 @@ describe('the withdrawn layout controls of the classic popup', () => {
 
     expect(disk.layout_mode).toBe('user-need');
     expect(disk.assist_settings.ui_layout).toEqual({ sectionOrder: [] });
+  });
+});
+
+describe('the withdrawn "Stuck-reader rescue" companion switch', () => {
+  // It did nothing on its own: the help it named is offered by "Offer help when reading gets hard"
+  // (struggleDetectionSettings), which is now the one switch for it.
+  test('its stored state is deleted, and every other companion switch kept', async () => {
+    disk.companionFeatures = { stuckReader: false, flashcards: false, lecture: true };
+
+    await forgetStuckReaderSwitch();
+
+    expect(disk.companionFeatures).toEqual({ flashcards: false, lecture: true });
+  });
+
+  test('an install that never stored it is left as it was', async () => {
+    disk.companionFeatures = { flashcards: false };
+
+    await forgetStuckReaderSwitch();
+
+    expect(disk.companionFeatures).toEqual({ flashcards: false });
+  });
+
+  test('it runs once', async () => {
+    await forgetStuckReaderSwitch();
+    disk.companionFeatures = { stuckReader: true };
+
+    await forgetStuckReaderSwitch();
+
+    expect(disk.companionFeatures).toEqual({ stuckReader: true });
   });
 });

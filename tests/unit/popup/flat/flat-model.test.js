@@ -8,6 +8,7 @@
 
 import { createFlatModel } from '../../../../src/popup/flat/flat-model.js';
 import { toolById } from '../../../../src/popup/registry/tool-registry.js';
+import { COMPANION_FEATURES } from '../../../../src/features/companion/companion-settings.js';
 
 /**
  * Eight supports are on out of the box — highlighting, OCR, Look Up Words, Citations, Mind Map and
@@ -39,6 +40,14 @@ const settingsWith = ids => {
   return settings;
 };
 
+/** The companion features are on out of the box as well, and live in chrome.storage.local. */
+const COMPANION_OFF = {
+  companionFeatures: Object.fromEntries(COMPANION_FEATURES.map(feature => [feature.key, false])),
+};
+
+/** Settings and local keys in which exactly these supports are on. */
+const stateWith = ids => ({ settings: settingsWith(ids), local: COMPANION_OFF });
+
 describe('createFlatModel — what it shows', () => {
   it('shows every visible support when not filtering', () => {
     const model = createFlatModel({ settings: {} });
@@ -64,7 +73,7 @@ describe('createFlatModel — what it shows', () => {
 
 describe('createFlatModel — the filter', () => {
   it('collapses to what is switched on', () => {
-    const model = createFlatModel({ settings: settingsWith(['tts', 'pomodoro']) });
+    const model = createFlatModel(stateWith(['tts', 'pomodoro']));
     model.toggleFilter();
     const ids = model.visibleRows().map(row => row.tool.id);
     expect(ids).toContain('tts');
@@ -101,7 +110,7 @@ describe('createFlatModel — the filter', () => {
   });
 
   it('restores everything in one press', () => {
-    const model = createFlatModel({ settings: settingsWith(['tts']) });
+    const model = createFlatModel(stateWith(['tts']));
     const total = model.allRows().length;
     model.toggleFilter();
     expect(model.visibleRows().length).toBeLessThan(total);
@@ -117,7 +126,7 @@ describe('createFlatModel — the count', () => {
   });
 
   it('states what is shown and what is hidden while filtering', () => {
-    const model = createFlatModel({ settings: settingsWith(['tts', 'pomodoro']) });
+    const model = createFlatModel(stateWith(['tts', 'pomodoro']));
     model.toggleFilter();
     const { shown, hidden } = model.counts();
     expect(model.summary()).toBe(`Showing ${shown} in use — ${hidden} hidden`);
@@ -126,7 +135,7 @@ describe('createFlatModel — the count', () => {
 
   it('says so plainly when the filter leaves nothing', () => {
     // Silence here would read as a broken popup, and the student would have no way back.
-    const model = createFlatModel({ settings: settingsWith([]) });
+    const model = createFlatModel(stateWith([]));
     model.toggleFilter();
     expect(model.summary()).toMatch(/Nothing in use/);
     expect(model.emptyMessage()).toMatch(/Show all/);
@@ -134,7 +143,7 @@ describe('createFlatModel — the count', () => {
 
   it('offers every wording it can produce, so the bar can hold space for the widest', () => {
     // The bar draws all of these at once, invisibly, to stop the press changing the line's size.
-    const model = createFlatModel({ settings: settingsWith(['tts']) });
+    const model = createFlatModel(stateWith(['tts']));
     const { total } = model.counts();
     const variants = model.summaryVariants();
 
@@ -151,7 +160,7 @@ describe('createFlatModel — the count', () => {
   });
 
   it('tells the filter button what pressing it will do', () => {
-    const model = createFlatModel({ settings: settingsWith(['tts']) });
+    const model = createFlatModel(stateWith(['tts']));
     expect(model.filterLabel()).toMatch(/^Show only the \d+ supports in use$/);
     model.toggleFilter();
     expect(model.filterLabel()).toMatch(/^Show all \d+ supports$/);
@@ -166,7 +175,7 @@ describe('createFlatModel — groups', () => {
 
   it('offers no jump to a group with nothing in it', () => {
     // A jump button to an empty heading is a control that does nothing.
-    const model = createFlatModel({ settings: settingsWith(['pomodoro']) });
+    const model = createFlatModel(stateWith(['pomodoro']));
     model.toggleFilter();
     expect(model.liveGroups()).toEqual(['Focus']);
   });
@@ -191,8 +200,8 @@ describe('createFlatModel — supports that live inside another', () => {
   const HIGHLIGHT_ON_TTS_OFF = { tts: { enabled: false, highlightEnabled: true } };
 
   it('keeps a dependent out of its group, whatever its parent is doing', () => {
-    const on = createFlatModel({ settings: settingsWith(['tts', 'highlight']) });
-    const off = createFlatModel({ settings: settingsWith([]) });
+    const on = createFlatModel(stateWith(['tts', 'highlight']));
+    const off = createFlatModel(stateWith([]));
     [on, off].forEach(model => {
       const ids = model.rowsInGroup('Reading').map(row => row.tool.id);
       expect(ids).toContain('tts');
@@ -202,7 +211,7 @@ describe('createFlatModel — supports that live inside another', () => {
   });
 
   it('hands them over as the children of the support they depend on', () => {
-    const model = createFlatModel({ settings: settingsWith(['tts', 'highlight']) });
+    const model = createFlatModel(stateWith(['tts', 'highlight']));
     const children = model.childRowsOf('tts');
     expect(children.map(row => row.tool.id)).toEqual(['highlight', 'word-by-word']);
     expect(children[0].on).toBe(true);
@@ -211,7 +220,7 @@ describe('createFlatModel — supports that live inside another', () => {
   });
 
   it('names them for a parent that is off and therefore hiding them', () => {
-    const model = createFlatModel({ settings: settingsWith([]) });
+    const model = createFlatModel(stateWith([]));
     expect(model.childNamesOf('tts')).toEqual(['Highlight While Reading', 'Word by Word']);
   });
 
@@ -227,7 +236,7 @@ describe('createFlatModel — supports that live inside another', () => {
   it('still counts them among the supports there are', () => {
     // Nesting changes where they are drawn, not whether they exist. "All 29 supports" has to stay
     // the truth about what the student has.
-    const model = createFlatModel({ settings: settingsWith([]) });
+    const model = createFlatModel(stateWith([]));
     const ids = model.allRows().map(row => row.tool.id);
     expect(ids).toContain('highlight');
     expect(ids).toContain('word-by-word');
@@ -263,7 +272,7 @@ describe('createFlatModel — supports that live inside another', () => {
   it('shows the support that HOLDS one the query matched', () => {
     // "karaoke" is Highlight While Reading's word, and that support is drawn inside Read Aloud.
     // Returning the child alone would leave the view with nowhere to put it.
-    const model = createFlatModel({ settings: settingsWith(['tts', 'highlight']) });
+    const model = createFlatModel(stateWith(['tts', 'highlight']));
     model.setQuery('karaoke');
     const ids = model.visibleRows().map(row => row.tool.id);
     expect(ids).toContain('highlight');
@@ -276,7 +285,7 @@ describe('createFlatModel — supports that live inside another', () => {
     // The narrowing has to run both ways. A query that named the PARENT — "read aloud", "narrate" —
     // and dropped its children would take two supports out of the popup with nothing saying where
     // they went: the nested group is only built from `childRowsOf`, so an empty answer erases it.
-    const model = createFlatModel({ settings: settingsWith(['tts', 'highlight']) });
+    const model = createFlatModel(stateWith(['tts', 'highlight']));
     model.setQuery('read aloud');
     expect(model.rowsInGroup('Reading').map(row => row.tool.id)).toContain('tts');
     expect(model.childRowsOf('tts').map(row => row.tool.id)).toEqual(['highlight', 'word-by-word']);
@@ -285,7 +294,7 @@ describe('createFlatModel — supports that live inside another', () => {
   it('does not pull in a sibling the query never mentioned', () => {
     // The other direction of the same rule: "karaoke" is about one of the two supports inside Read
     // Aloud, and widening it to both would answer a question the student did not ask.
-    const model = createFlatModel({ settings: settingsWith(['tts', 'highlight']) });
+    const model = createFlatModel(stateWith(['tts', 'highlight']));
     model.setQuery('karaoke');
     expect(model.childRowsOf('tts').map(row => row.tool.id)).toEqual(['highlight']);
   });
@@ -294,7 +303,7 @@ describe('createFlatModel — supports that live inside another', () => {
     // With Read Aloud off there is no room inside it, so the only thing that can tell the student
     // where the support they searched for lives is the parent row's own wording — and the count must
     // agree with the one row on screen, not with the two the search touched.
-    const model = createFlatModel({ settings: settingsWith([]) });
+    const model = createFlatModel(stateWith([]));
     model.setQuery('karaoke');
     expect(model.visibleRows().map(row => row.tool.id)).toEqual(['tts']);
     expect(model.counts().shown).toBe(1);
@@ -351,7 +360,7 @@ describe('createFlatModel — the search', () => {
   it('narrows what the filter is showing rather than replacing it', () => {
     // Search composes with the filter: a support that is not in use stays out of the list even
     // when the query describes it perfectly.
-    const model = createFlatModel({ settings: settingsWith(['pomodoro']) });
+    const model = createFlatModel(stateWith(['pomodoro']));
     model.toggleFilter();
     model.setQuery('read to me');
     expect(model.visibleRows()).toEqual([]);

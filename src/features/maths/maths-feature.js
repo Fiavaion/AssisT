@@ -72,6 +72,7 @@ export function createMathsApplier(deps = {}) {
   } = deps;
 
   let state = { calculator: false, numberFormat: false, placeValue: false };
+  let calculatorHandle = null;
   // Serialise applies so a rapid toggle flurry can't interleave mounts/unmounts.
   let queue = Promise.resolve();
 
@@ -95,10 +96,25 @@ export function createMathsApplier(deps = {}) {
     }
     const mod = await loadCalculator();
     if (next.calculator) {
-      mod.mountMathCalculator();
+      calculatorHandle = mod.mountMathCalculator();
     } else {
       mod.unmountMathCalculator();
+      calculatorHandle = null;
     }
+  }
+
+  /**
+   * Publish window.assistFeatures.maths while Maths Support is on, so the voice command
+   * "open calculator" can open the panel, or tell the student which switch is off.
+   */
+  function publishEntry(enabled) {
+    if (!enabled) {
+      delete window.assistFeatures?.maths;
+      return;
+    }
+    const handle = calculatorHandle;
+    window.assistFeatures = window.assistFeatures || {};
+    window.assistFeatures.maths = handle ? { openCalculator: () => handle.open() } : {};
   }
 
   async function applyNumberFormat(next) {
@@ -117,7 +133,7 @@ export function createMathsApplier(deps = {}) {
     }
   }
 
-  async function converge(next) {
+  async function converge(next, enabled) {
     // Each tool converges independently — one failed lazy chunk must not block the other.
     try {
       await applyCalculator(next);
@@ -130,13 +146,15 @@ export function createMathsApplier(deps = {}) {
       console.warn('[Maths] number formatting failed:', error?.message);
     }
     state = { ...next };
+    publishEntry(enabled);
   }
 
   return {
     /** Apply a raw settings block; safe to call repeatedly, never rejects. */
     applySettings(settings) {
       const next = resolveMathsState(settings);
-      queue = queue.then(() => converge(next));
+      const enabled = settings?.enabled === true;
+      queue = queue.then(() => converge(next, enabled));
       return queue;
     },
     getState: () => ({ ...state }),

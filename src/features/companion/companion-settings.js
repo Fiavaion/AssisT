@@ -1,10 +1,8 @@
 /**
- * Companion settings — per-feature toggles for the C20 evaluation branch.
+ * Companion settings: one on/off switch per companion feature, stored under companionFeatures.
  *
- * Every feature built on feature/competitive-20 is individually switchable here, so a feature can
- * be removed behaviourally (toggle OFF) without touching code, or removed entirely by reverting
- * its [C20-##] commit. Defaults are ON on this branch so behaviour is visible during evaluation;
- * defaults get re-decided before any merge to dev.
+ * Each feature is on by default and has its own switch in the popup (src/popup/registry/tools/
+ * companion.js builds those switches from this list). Clean setup switches them all off.
  *
  * @module features/companion/companion-settings
  */
@@ -16,25 +14,19 @@ export const COMPANION_FEATURES = [
     num: 1,
     key: 'studySuite',
     label: 'Study tools discovery',
-    description: 'Popup cards and a first-run tip for the select-text AI study tools',
+    description: 'A one-time tip that shows the AI study tools in the select-text menu',
   },
   {
     num: 2,
     key: 'personalisedAi',
     label: 'Personalised AI',
-    description: 'Your learning profile shapes every AI feature, not just two',
+    description: 'Your learning profile shapes the answers every AI feature gives you',
   },
   {
     num: 3,
     key: 'mathReadAloud',
-    label: 'Equation read-aloud sync',
-    description: 'Equations join the synchronized-highlight reading flow',
-  },
-  {
-    num: 4,
-    key: 'stuckReader',
-    label: 'Stuck-reader rescue',
-    description: 'A gentle offer of help when the same passage keeps getting reread',
+    label: 'Read equations aloud',
+    description: 'Read aloud speaks equations and highlights them along with the rest of the page',
   },
   {
     num: 6,

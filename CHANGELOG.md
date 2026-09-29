@@ -95,6 +95,8 @@ For download links and full release notes see the
 
 ### Fixed
 
+- The companion features, such as Flashcards, Lecture companion and Voice commands, can be switched on and off in the popup again. Stuck-reader rescue is gone, because "Offer help when reading gets hard" is the one switch for that help.
+- The voice command "open calculator" now opens the Maths Support calculator, and two voice commands that did nothing, "what's due this week" and "start a focus session", are gone from the list of things you can say. "Summarize this page" and "simplify this" now work, using the selected text or, for a summary, the page itself.
 - References follow each style's published rules more closely. A numbered edition reads "2nd ed."
   or "2nd edn.", page ranges take an en dash and are shortened where MLA and Chicago shorten them, an
   APA citation that names a work by its title gives that title capitals, MLA puts a DOI after a

@@ -166,7 +166,6 @@ const COMPANION_KEYS = [
   'studySuite',
   'personalisedAi',
   'mathReadAloud',
-  'stuckReader',
   'authorship',
   'flashcards',
   'summaryDial',

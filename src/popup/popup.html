@@ -1626,31 +1626,84 @@
             </section>
 
             <!-- Highlight Menu -->
-            <!-- Companion (preview) Section — per-feature toggles for the new helpers -->
+            <!-- Companion features. Flat draws a switch for each and drives these checkboxes. -->
             <section id="companion-section" class="control-section">
-              <div class="toggle-control main-toggle">
-                <span class="label-text">🧩 Companion (preview)</span>
+              <div class="toggle-control">
+                <label for="companion-studySuite" class="toggle-label">
+                  <span class="label-text">Study tools discovery</span>
+                  <div class="toggle-switch">
+                    <input type="checkbox" id="companion-studySuite" role="switch" checked />
+                    <span class="toggle-slider"></span>
+                  </div>
+                </label>
               </div>
-              <p class="feature-description">
-                New helpers being evaluated — switch any of them off here
-              </p>
-              <div id="companion-feature-list" aria-label="Companion features"></div>
-            </section>
-
-            <!-- Study tools discovery card (visibility follows the studySuite companion toggle) -->
-            <section id="companion-study-tools" class="control-section">
-              <div class="toggle-control main-toggle">
-                <span class="label-text">🧠 Study tools</span>
+              <div class="toggle-control">
+                <label for="companion-personalisedAi" class="toggle-label">
+                  <span class="label-text">Personalised AI</span>
+                  <div class="toggle-switch">
+                    <input type="checkbox" id="companion-personalisedAi" role="switch" checked />
+                    <span class="toggle-slider"></span>
+                  </div>
+                </label>
               </div>
-              <p class="feature-description">
-                Select text on any page and a small toolbar appears with AI study helpers:
-              </p>
-              <ul class="feature-description" style="margin: 4px 0 0 18px; padding: 0">
-                <li>📝 Summarize &amp; 🪄 Simplify — shorter or plainer versions</li>
-                <li>🧑‍🏫 Tutor — guided questions, not answers</li>
-                <li>🗂️ Tasks — an assignment broken into steps</li>
-                <li>🕸️ Graph &amp; 📚 Study path — how ideas connect, and a revision plan</li>
-              </ul>
+              <div class="toggle-control">
+                <label for="companion-mathReadAloud" class="toggle-label">
+                  <span class="label-text">Read equations aloud</span>
+                  <div class="toggle-switch">
+                    <input type="checkbox" id="companion-mathReadAloud" role="switch" checked />
+                    <span class="toggle-slider"></span>
+                  </div>
+                </label>
+              </div>
+              <div class="toggle-control">
+                <label for="companion-authorship" class="toggle-label">
+                  <span class="label-text">Authorship Shield</span>
+                  <div class="toggle-switch">
+                    <input type="checkbox" id="companion-authorship" role="switch" checked />
+                    <span class="toggle-slider"></span>
+                  </div>
+                </label>
+              </div>
+              <div class="toggle-control">
+                <label for="companion-flashcards" class="toggle-label">
+                  <span class="label-text">Flashcards</span>
+                  <div class="toggle-switch">
+                    <input type="checkbox" id="companion-flashcards" role="switch" checked />
+                    <span class="toggle-slider"></span>
+                  </div>
+                </label>
+              </div>
+              <div class="toggle-control">
+                <label for="companion-summaryDial" class="toggle-label">
+                  <span class="label-text">Summary reading level</span>
+                  <div class="toggle-switch">
+                    <input type="checkbox" id="companion-summaryDial" role="switch" checked />
+                    <span class="toggle-slider"></span>
+                  </div>
+                </label>
+              </div>
+              <div class="toggle-control">
+                <label for="companion-lecture" class="toggle-label">
+                  <span class="label-text">Lecture companion</span>
+                  <div class="toggle-switch">
+                    <input type="checkbox" id="companion-lecture" role="switch" checked />
+                    <span class="toggle-slider"></span>
+                  </div>
+                </label>
+              </div>
+              <div class="toggle-control">
+                <label for="companion-voiceCommands" class="toggle-label">
+                  <span class="label-text">Voice commands</span>
+                  <div class="toggle-switch">
+                    <input type="checkbox" id="companion-voiceCommands" role="switch" checked />
+                    <span class="toggle-slider"></span>
+                  </div>
+                </label>
+              </div>
+              <div class="toggle-control">
+                <label for="companion-reading-level" class="label-text">AI writing level</label>
+                <select id="companion-reading-level" class="voice-select"></select>
+              </div>
             </section>
 
             <section id="highlight-menu-section" class="control-section">

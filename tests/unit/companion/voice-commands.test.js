@@ -59,60 +59,17 @@ describe('voice-commands: open-library', () => {
   });
 });
 
-describe('voice-commands: whats-due', () => {
-  test("\"what's due\" matches whats-due", () => {
-    expect(parseCommand("what's due").action).toBe('whats-due');
-  });
-
-  test('"what is due this week" matches whats-due', () => {
-    expect(parseCommand('what is due this week').action).toBe('whats-due');
-  });
-
-  test('"show deadlines" matches whats-due', () => {
-    expect(parseCommand('show deadlines').action).toBe('whats-due');
-  });
-});
-
-describe('voice-commands: start-focus (no duration)', () => {
-  test('"start a focus session" matches start-focus with no args', () => {
-    const result = parseCommand('start a focus session');
-    expect(result.action).toBe('start-focus');
-    expect(result.args).toBeUndefined();
-  });
-
-  test('"start pomodoro" matches start-focus with no args', () => {
-    const result = parseCommand('start pomodoro');
-    expect(result.action).toBe('start-focus');
-    expect(result.args).toBeUndefined();
-  });
-});
-
-describe('voice-commands: start-focus (with duration)', () => {
-  test('digit minutes: "focus for 25 minutes" -> args.minutes = 25', () => {
-    const result = parseCommand('focus for 25 minutes');
-    expect(result.action).toBe('start-focus');
-    expect(result.args).toEqual({ minutes: 25 });
-  });
-
-  test('number word: "focus for five minutes" -> args.minutes = 5', () => {
-    const result = parseCommand('focus for five minutes');
-    expect(result.args).toEqual({ minutes: 5 });
-  });
-
-  test('number word: "start a pomodoro for ten minutes" -> args.minutes = 10', () => {
-    const result = parseCommand('start a pomodoro for ten minutes');
-    expect(result.action).toBe('start-focus');
-    expect(result.args).toEqual({ minutes: 10 });
-  });
-
-  test('compound number word: "focus for twenty five minutes" -> args.minutes = 25', () => {
-    const result = parseCommand('focus for twenty five minutes');
-    expect(result.args).toEqual({ minutes: 25 });
-  });
-
-  test('"start a focus session for 15 minutes" -> args.minutes = 15', () => {
-    const result = parseCommand('start a focus session for 15 minutes');
-    expect(result.args).toEqual({ minutes: 15 });
+describe('voice-commands: retired due-date and focus phrases stay dictation', () => {
+  test.each([
+    "what's due",
+    'what is due this week',
+    'show deadlines',
+    'start a focus session',
+    'start pomodoro',
+    'focus for 25 minutes',
+    'start a focus session for 15 minutes',
+  ])('%s returns null', (phrase) => {
+    expect(parseCommand(phrase)).toBeNull();
   });
 });
 
@@ -225,14 +182,6 @@ describe('voice-commands: non-matching input returns null', () => {
   test('unrelated dictation returns null', () => {
     expect(parseCommand('banana banana')).toBeNull();
   });
-
-  test('focus command with an unparseable duration returns null', () => {
-    expect(parseCommand('focus for a while minutes')).toBeNull();
-  });
-
-  test('focus command with a zero duration returns null', () => {
-    expect(parseCommand('focus for zero minutes')).toBeNull();
-  });
 });
 
 describe('COMMAND_HELP', () => {
@@ -243,8 +192,6 @@ describe('COMMAND_HELP', () => {
       'stop-reading',
       'save-citation',
       'open-library',
-      'whats-due',
-      'start-focus',
       'summarize',
       'simplify',
       'open-calculator',

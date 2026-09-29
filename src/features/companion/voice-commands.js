@@ -21,8 +21,6 @@ const WAKE_WORD = 'assist';
 const FILLERS = ['could you', 'can you', 'please', 'hey'];
 
 // Exact-phrase commands: normalized utterance -> action.
-// (start-focus phrases WITHOUT a spoken duration also live here; the
-// duration-bearing forms are matched separately via FOCUS_ARG_RE.)
 const PHRASE_ACTIONS = {
   // read-page
   'read this page': 'read-page',
@@ -52,21 +50,6 @@ const PHRASE_ACTIONS = {
   'open my citations': 'open-library',
   'open citations': 'open-library',
 
-  // whats-due
-  'whats due': 'whats-due',
-  'what is due': 'whats-due',
-  'whats due this week': 'whats-due',
-  'what is due this week': 'whats-due',
-  'show deadlines': 'whats-due',
-  'show my deadlines': 'whats-due',
-
-  // start-focus (no duration spoken)
-  'start a focus session': 'start-focus',
-  'start focus session': 'start-focus',
-  'focus session': 'start-focus',
-  'start a pomodoro': 'start-focus',
-  'start pomodoro': 'start-focus',
-
   // summarize
   'summarize this': 'summarize',
   'summarize this page': 'summarize',
@@ -86,46 +69,6 @@ const PHRASE_ACTIONS = {
   'what can i say': 'help',
   'show help': 'help',
   'voice commands help': 'help',
-};
-
-// start-focus WITH a spoken duration: "focus for five minutes",
-// "start a pomodoro for 10 minutes", "start a focus session for
-// twenty five minutes".
-const FOCUS_ARG_RE =
-  /^(?:start (?:a )?focus session for|start (?:a )?pomodoro for|focus for|pomodoro for)\s+(.+?)\s+minutes?$/;
-
-const ONES = {
-  zero: 0,
-  one: 1,
-  two: 2,
-  three: 3,
-  four: 4,
-  five: 5,
-  six: 6,
-  seven: 7,
-  eight: 8,
-  nine: 9,
-  ten: 10,
-  eleven: 11,
-  twelve: 12,
-  thirteen: 13,
-  fourteen: 14,
-  fifteen: 15,
-  sixteen: 16,
-  seventeen: 17,
-  eighteen: 18,
-  nineteen: 19,
-};
-
-const TENS = {
-  twenty: 20,
-  thirty: 30,
-  forty: 40,
-  fifty: 50,
-  sixty: 60,
-  seventy: 70,
-  eighty: 80,
-  ninety: 90,
 };
 
 /**
@@ -149,12 +92,6 @@ export const COMMAND_HELP = [
     description: 'Save a citation for the current page or selection.',
   },
   { action: 'open-library', example: 'Open my library', description: 'Open the citation library.' },
-  { action: 'whats-due', example: "What's due this week", description: 'Show upcoming deadlines.' },
-  {
-    action: 'start-focus',
-    example: 'Start a focus session for 25 minutes',
-    description: 'Start a focus/pomodoro timer, optionally with a spoken duration.',
-  },
   {
     action: 'summarize',
     example: 'Summarize this page',
@@ -233,50 +170,9 @@ function stripLeadIns(normalized) {
 }
 
 /**
- * Parse a spoken number phrase ("five", "twenty five") or a literal digit
- * string ("25") into an integer.
- * @param {string} phrase
- * @returns {number|null}
- */
-function parseNumberPhrase(phrase) {
-  const trimmed = phrase.trim();
-  if (!trimmed) {
-    return null;
-  }
-
-  if (/^\d+$/.test(trimmed)) {
-    return parseInt(trimmed, 10);
-  }
-
-  const words = trimmed.split(/\s+/).filter(Boolean);
-
-  if (words.length === 1) {
-    if (Object.prototype.hasOwnProperty.call(ONES, words[0])) {
-      return ONES[words[0]];
-    }
-    if (Object.prototype.hasOwnProperty.call(TENS, words[0])) {
-      return TENS[words[0]];
-    }
-    return null;
-  }
-
-  if (
-    words.length === 2 &&
-    Object.prototype.hasOwnProperty.call(TENS, words[0]) &&
-    Object.prototype.hasOwnProperty.call(ONES, words[1]) &&
-    ONES[words[1]] > 0 &&
-    ONES[words[1]] < 10
-  ) {
-    return TENS[words[0]] + ONES[words[1]];
-  }
-
-  return null;
-}
-
-/**
  * Parse a final STT transcript into a companion voice command.
  * @param {string} transcript - a FINAL transcript (not interim/partial).
- * @returns {{action: string, args?: Object, matchedPhrase: string}|null}
+ * @returns {{action: string, matchedPhrase: string}|null}
  *   null means "not a recognised command" — treat as dictation.
  */
 export function parseCommand(transcript) {
@@ -294,18 +190,6 @@ export function parseCommand(transcript) {
     return null;
   }
 
-  const exactAction = PHRASE_ACTIONS[stripped];
-  if (exactAction) {
-    return { action: exactAction, matchedPhrase: stripped };
-  }
-
-  const focusMatch = stripped.match(FOCUS_ARG_RE);
-  if (focusMatch) {
-    const minutes = parseNumberPhrase(focusMatch[1]);
-    if (minutes !== null && minutes > 0) {
-      return { action: 'start-focus', args: { minutes }, matchedPhrase: stripped };
-    }
-  }
-
-  return null;
+  const action = PHRASE_ACTIONS[stripped];
+  return action ? { action, matchedPhrase: stripped } : null;
 }
