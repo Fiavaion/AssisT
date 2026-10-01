@@ -130,6 +130,23 @@ describe('opening it from the popup control', () => {
     expect(panel().getAttribute('aria-label')).toMatch(/record/i);
   });
 
+  // The sanitiser drops a <style> that leads its markup, which left the panel as loose text at the
+  // foot of the page, wider than the screen.
+  test('it keeps its stylesheet, so it opens fixed over the page', async () => {
+    chrome.storage.local.get.mockResolvedValue({
+      [SETTINGS_KEY]: { enabled: true },
+      [PROFILE_KEY]: recordedProfile(),
+    });
+    await loadFeature();
+    sendShow();
+
+    const css = Array.from(panel().querySelectorAll('style'))
+      .map(style => style.textContent)
+      .join('\n');
+    expect(css).toMatch(/#assist-profile-panel\s*\{[^}]*position:\s*fixed/);
+    expect(panel().querySelector('.assist-profile-header')).toBeTruthy();
+  });
+
   test('nothing opens while the record is switched off, and the popup is told why', async () => {
     await loadFeature();
 

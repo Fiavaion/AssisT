@@ -400,8 +400,10 @@ function profile_createPanel() {
   // student is dropped on a control; Tab from there walks the panel's own buttons.
   panel.setAttribute('tabindex', '-1');
 
-  panel.innerHTML = sanitizeHTML(`
-    <style>
+  // The panel's own CSS goes in as an element, not through the sanitiser: DOMPurify drops a
+  // <style> that leads its markup, which left this panel as loose text at the foot of the page.
+  const style = document.createElement('style');
+  style.textContent = `
       #assist-profile-panel {
         position: fixed;
         top: 50%;
@@ -545,8 +547,9 @@ function profile_createPanel() {
         background: #5a6fd6;
       }
 
-    </style>
+  `;
 
+  panel.innerHTML = sanitizeHTML(`
     <div class="assist-profile-header">
       <div class="assist-profile-title">
         <span aria-hidden="true">📓</span>
@@ -572,6 +575,7 @@ function profile_createPanel() {
       </button>
     </div>
   `);
+  panel.prepend(style);
 
   // Close button
   attachAccessibleHandler(

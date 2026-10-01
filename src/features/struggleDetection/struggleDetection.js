@@ -389,8 +389,10 @@ function struggle_showAssistancePanel(message, action) {
   struggle_panel = document.createElement('div');
   struggle_panel.id = 'assist-struggle-panel';
 
-  struggle_panel.innerHTML = sanitizeHTML(`
-    <style>
+  // The panel's own CSS goes in as an element, not through the sanitiser: DOMPurify drops a
+  // <style> that leads its markup, which left this panel as loose text at the foot of the page.
+  const style = document.createElement('style');
+  style.textContent = `
       #assist-struggle-panel {
         position: fixed;
         bottom: 20px;
@@ -523,8 +525,9 @@ function struggle_showAssistancePanel(message, action) {
         height: 100%;
         transition: width 0.3s, background 0.3s;
       }
-    </style>
+  `;
 
+  struggle_panel.innerHTML = sanitizeHTML(`
     <div class="struggle-header">
       <div class="struggle-title">
         <span>🤔</span>
@@ -545,6 +548,7 @@ function struggle_showAssistancePanel(message, action) {
       </div>
     </div>
   `);
+  struggle_panel.prepend(style);
 
   document.body.appendChild(struggle_panel);
 

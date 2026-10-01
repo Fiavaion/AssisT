@@ -1650,15 +1650,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       break;
 
     default:
-      // Handle undefined or unknown message types gracefully
-      if (message.type === undefined) {
-        // Silently ignore messages without a type (e.g., from other extensions or browser)
-        console.log('[AssisT] Ignoring message without type property');
-        sendResponse({ success: true, ignored: true });
-      } else {
-        console.warn('[AssisT] Unknown message type:', message.type);
-        sendResponse({ success: false, error: 'Unknown message type' });
-      }
+      // Not ours: feature modules register their own listeners (the learning record, the
+      // annotation sidebar, image descriptions). Chrome keeps only the first reply, and this
+      // router is registered first, so answering here would drop the feature's own answer.
+      return false;
   }
 
   return true; // Keep message channel open for async response
