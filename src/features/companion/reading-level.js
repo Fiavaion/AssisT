@@ -24,7 +24,9 @@ export const READING_LEVELS = [
     id: 'very-plain',
     label: 'Very plain',
     addendum:
-      'Write as plainly as possible: very short sentences, everyday words only, one idea per sentence, and explain any technical term in brackets right after it.',
+      // Swap, never add: asking for each technical term to be explained in brackets pulled against
+      // a 1-2 sentence summary, and a small local model kept the brackets and dropped the brevity.
+      'Write as plainly as possible: very short sentences, everyday words only, one idea per sentence. Use an everyday word in place of a technical term.',
   },
 ];
 

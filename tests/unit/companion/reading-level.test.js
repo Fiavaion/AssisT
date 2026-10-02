@@ -31,6 +31,15 @@ test('defaults to standard with an empty addendum', async () => {
   await expect(getReadingLevelAddendum()).resolves.toBe('');
 });
 
+// It used to ask for every technical term to be explained in brackets. That pulls against a
+// "1-2 sentences" summary, and llama3.2:3b kept the brackets and dropped the brevity in 5 of 5 runs.
+test('very plain swaps hard words for everyday ones rather than adding explanations', () => {
+  const veryPlain = READING_LEVELS.find(level => level.id === 'very-plain').addendum;
+
+  expect(veryPlain).not.toMatch(/bracket|explain/i);
+  expect(veryPlain).toMatch(/everyday word in place of a technical term/);
+});
+
 test('round-trips a level and produces its addendum', async () => {
   await setReadingLevel('very-plain');
   await expect(getReadingLevel()).resolves.toBe('very-plain');

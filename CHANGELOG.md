@@ -95,6 +95,7 @@ For download links and full release notes see the
 
 ### Fixed
 
+- "Very plain" summaries are short and in everyday words again. It used to ask for every technical term to be explained in brackets, which made brief summaries longer and harder, and summaries no longer open by repeating the instruction back ("Here is a summary of the main point…").
 - "See what is recorded" opens the record as a proper dialog over the page again, and the popup closes itself instead of saying it could not open your record. The "Offer help when reading gets hard" prompt has its styling back too.
 - The companion features, such as Flashcards, Lecture companion and Voice commands, can be switched on and off in the popup again. Stuck-reader rescue is gone, because "Offer help when reading gets hard" is the one switch for that help.
 - The voice command "open calculator" now opens the Maths Support calculator, and two voice commands that did nothing, "what's due this week" and "start a focus session", are gone from the list of things you can say. "Summarize this page" and "simplify this" now work, using the selected text or, for a summary, the page itself.
