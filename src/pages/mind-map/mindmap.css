@@ -1092,9 +1092,14 @@ body {
   font-style: italic;
 }
 
-/* Wide enough that the longest description takes two lines, and still fits a narrow window. */
+/*
+ * Wide enough that the longest description takes two lines, and still fits a narrow window. The
+ * scroll padding keeps a focused control clear of the action bar below: in a short window the link
+ * in the opening paragraph sat under it when Tab reached it.
+ */
 .assist-mm-dialog.assist-mm-shortcuts {
   max-width: min(64em, calc(100% - 2em));
+  scroll-padding-bottom: 6em;
 }
 
 /*
