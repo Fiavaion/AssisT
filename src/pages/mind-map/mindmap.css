@@ -1092,17 +1092,28 @@ body {
   font-style: italic;
 }
 
+/* Wide enough that the longest description takes two lines, and still fits a narrow window. */
+.assist-mm-dialog.assist-mm-shortcuts {
+  max-width: min(64em, calc(100vw - 2em));
+}
+
 .assist-mm-shortcuts__group {
   margin: 18px 0 6px;
   color: var(--mm-strong);
   font-size: 1rem;
 }
 
+/*
+ * The same two tracks in every group, so the columns line up down the dialog. Sized to the widest
+ * term, the key column took most of the width and every description wrapped onto three or four
+ * lines; now a long term wraps between its chords instead. The key column never goes narrower than
+ * its widest chord, so on a narrow window a chip cannot spill into the description.
+ */
 .assist-mm-shortcuts__list {
   display: grid;
   margin: 0;
   gap: 4px 14px;
-  grid-template-columns: minmax(9em, auto) 1fr;
+  grid-template-columns: minmax(min-content, 1fr) minmax(0, 2fr);
 }
 
 .assist-mm-shortcuts__list dt,
@@ -1112,6 +1123,7 @@ body {
 
 .assist-mm-shortcuts kbd {
   padding: 1px 6px;
+  white-space: nowrap;
   border: 1px solid var(--mm-line-strong);
   border-radius: 4px;
   background: var(--mm-sunken);

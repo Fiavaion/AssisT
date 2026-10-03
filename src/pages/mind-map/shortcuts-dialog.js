@@ -207,6 +207,37 @@ export function missingRegistryRows() {
 }
 
 /**
+ * One chord in a written term: modifiers joined to a key by "+", where the key is a named key, a
+ * function key, a mouse click, or a single capital or symbol standing on its own. A capital that
+ * starts an ordinary word ("Drag") is not a key, so the match must not run on into a letter.
+ */
+const CHORD =
+  /(?<![\w+])(?:(?:Ctrl|Alt|Shift)\+)*(?:Enter|Escape|Delete|Space|Tab|Home|End|Left|Right|Up|Down|click|F\d{1,2}|[A-Z?])(?![\w+])/g;
+
+/**
+ * Split a written term into its chords and the words between them, so each chord can be drawn as a
+ * chip that never breaks and the words ("and", "on the canvas") are where a long term wraps.
+ *
+ * @param {string} term - e.g. "Shift+Home and Shift+End"
+ * @returns {Array<{chord: string}|{text: string}>} the parts in order
+ */
+export function chordParts(term) {
+  const parts = [];
+  let last = 0;
+  for (const match of term.matchAll(CHORD)) {
+    if (match.index > last) {
+      parts.push({ text: term.slice(last, match.index) });
+    }
+    parts.push({ chord: match[0] });
+    last = match.index + match[0].length;
+  }
+  if (last < term.length) {
+    parts.push({ text: term.slice(last) });
+  }
+  return parts;
+}
+
+/**
  * Build the shortcuts dialog inside a host element.
  *
  * @param {HTMLElement} host
@@ -281,9 +312,18 @@ export function mountShortcutsDialog(host, options = {}) {
           term.textContent = 'Not set';
           description.textContent = `${entry.does}. You have switched this key off in Settings`;
         } else {
-          const keyEl = doc.createElement('kbd');
-          keyEl.textContent = chord;
-          term.appendChild(keyEl);
+          // A key from Settings is one chord however it is written; a written term is split so a
+          // long one wraps between its chords rather than widening the key column.
+          const parts = entry.registry ? [{ chord }] : chordParts(chord);
+          for (const part of parts) {
+            if (part.chord) {
+              const keyEl = doc.createElement('kbd');
+              keyEl.textContent = part.chord;
+              term.appendChild(keyEl);
+            } else {
+              term.append(part.text);
+            }
+          }
           description.textContent = entry.does;
           if (entry.registry && customised(entry.registry)) {
             const note = doc.createElement('span');

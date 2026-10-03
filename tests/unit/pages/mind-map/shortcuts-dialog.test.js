@@ -5,7 +5,10 @@
  * the keyboard itself and has to hand focus back where it came from.
  */
 
-import { mountShortcutsDialog } from '../../../../src/pages/mind-map/shortcuts-dialog.js';
+import {
+  chordParts,
+  mountShortcutsDialog,
+} from '../../../../src/pages/mind-map/shortcuts-dialog.js';
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function showModal() {
@@ -133,7 +136,7 @@ it('writes down the keys that choose more than one node, and what the canvas doe
   );
   expect(groups).toContain('Choosing more than one node');
 
-  const keys = [...element().querySelectorAll('kbd')].map(key => key.textContent);
+  const keys = [...element().querySelectorAll('dt')].map(term => term.textContent);
   expect(keys).toEqual(
     expect.arrayContaining([
       'Shift+Up and Shift+Down',
@@ -165,4 +168,68 @@ it('writes down the keys that choose more than one node, and what the canvas doe
     'Always the one node you are on. With several selected, the rest are dropped and you are told so'
   );
   expect(element().textContent).not.toContain('Everything in this list');
+});
+
+/*
+ * A term like "Shift+Home and Shift+End" was one chip, so the key column grew to the widest term and
+ * squeezed every description onto three or four lines. Each chord is now its own chip that never
+ * breaks, and the words between chords are text the line can wrap at.
+ */
+describe('a term is drawn as chords and the words between them', () => {
+  it('splits two chords at "and"', () => {
+    expect(chordParts('Shift+Home and Shift+End')).toEqual([
+      { chord: 'Shift+Home' },
+      { text: ' and ' },
+      { chord: 'Shift+End' },
+    ]);
+  });
+
+  it('keeps the words after a chord as text', () => {
+    expect(chordParts('Ctrl+click on the canvas')).toEqual([
+      { chord: 'Ctrl+click' },
+      { text: ' on the canvas' },
+    ]);
+  });
+
+  it('reads a list of chords, a single key and a lone symbol', () => {
+    expect(chordParts('Enter, Shift+Enter and F2')).toEqual([
+      { chord: 'Enter' },
+      { text: ', ' },
+      { chord: 'Shift+Enter' },
+      { text: ' and ' },
+      { chord: 'F2' },
+    ]);
+    expect(chordParts('?')).toEqual([{ chord: '?' }]);
+    expect(
+      chordParts('Tab, Shift+Tab, Alt+Up, Alt+Down, Delete, Space, Left, Right and Alt+M').filter(
+        part => part.chord
+      )
+    ).toHaveLength(9);
+  });
+
+  it('does not take the start of an ordinary word for a key', () => {
+    expect(chordParts('Drag any selected node')).toEqual([{ text: 'Drag any selected node' }]);
+    expect(chordParts('Left and Right, on the divider between the outline and the map')).toEqual([
+      { chord: 'Left' },
+      { text: ' and ' },
+      { chord: 'Right' },
+      { text: ', on the divider between the outline and the map' },
+    ]);
+  });
+
+  it('draws one chip per chord, and the term still reads as written', () => {
+    const term = [...element().querySelectorAll('dt')].find(
+      dt => dt.textContent === 'Shift+Home and Shift+End'
+    );
+    expect([...term.querySelectorAll('kbd')].map(key => key.textContent)).toEqual([
+      'Shift+Home',
+      'Shift+End',
+    ]);
+  });
+
+  it('keeps a key from Settings as one chip, however it is written', () => {
+    const term = element().querySelector('dt[data-shortcut-key="mm_undo"]');
+    expect(term.querySelectorAll('kbd')).toHaveLength(1);
+    expect(term.querySelector('kbd').textContent).toBe(term.textContent);
+  });
 });
