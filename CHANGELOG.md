@@ -102,7 +102,7 @@ For download links and full release notes see the
 
 ### Fixed
 
-- The mind map's Keyboard shortcuts list is easier to read. Keys take a third of the width and descriptions the rest, the columns line up in every group, a long key list wraps between keys rather than mid-key, and no description runs past two lines on a normal screen. It opens at its title, with the keyboard on Close.
+- The mind map's Keyboard shortcuts list is easier to read. Keys take a third of the width and descriptions the rest, the columns line up in every group, a long key list wraps between keys rather than mid-key, and no description runs past two lines on a normal screen. It opens at its title with the keyboard on Close, which stays in view at the foot of the list as it scrolls.
 - Moving a mind map node with "Move to…" straight after searching for its new place is announced. The count of matching places used to be read out over "Moved…", so a screen reader never said the move had worked.
 - Pressing Escape in the Maths Support calculator clears the entry and then closes it on Canvas pages too. On some Canvas pages the page also acted on that Escape and took the keyboard out of the calculator.
 - Simplified text no longer opens with "Here is a simplified version of the text:", which read as part of your text. Very plain simplified text still explains each technical term in brackets.

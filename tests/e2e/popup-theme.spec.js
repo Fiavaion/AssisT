@@ -13,11 +13,6 @@
 
 import { test, expect, openReadyPopup } from './extension-fixture.js';
 
-/** Open the popup, wait until it has finished setting itself up. */
-async function openPopup(context, extensionId) {
-  return openReadyPopup(context, extensionId);
-}
-
 /** What the popup is actually painting. */
 async function readTheme(page) {
   return page.evaluate(() => ({
@@ -28,7 +23,7 @@ async function readTheme(page) {
 
 test.describe('popup theme', () => {
   test('follows the system when the student has not chosen', async ({ context, extensionId }) => {
-    const page = await openPopup(context, extensionId);
+    const page = await openReadyPopup(context, extensionId);
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.reload();
     await page.waitForSelector('.popup-container');
@@ -43,7 +38,7 @@ test.describe('popup theme', () => {
     extensionId,
   }) => {
     // This is the exact combination that produced the split interface.
-    const page = await openPopup(context, extensionId);
+    const page = await openReadyPopup(context, extensionId);
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.evaluate(
       () => new Promise(r => chrome.storage.local.set({ popupTheme: 'light' }, r))
@@ -61,7 +56,7 @@ test.describe('popup theme', () => {
   });
 
   test('an explicit dark choice holds on a light machine', async ({ context, extensionId }) => {
-    const page = await openPopup(context, extensionId);
+    const page = await openReadyPopup(context, extensionId);
     await page.emulateMedia({ colorScheme: 'light' });
     await page.evaluate(
       () => new Promise(r => chrome.storage.local.set({ popupTheme: 'dark' }, r))
@@ -75,7 +70,7 @@ test.describe('popup theme', () => {
   });
 
   test('an old Dark Mode choice survives the migration', async ({ context, extensionId }) => {
-    const page = await openPopup(context, extensionId);
+    const page = await openReadyPopup(context, extensionId);
     await page.emulateMedia({ colorScheme: 'light' });
     await page.evaluate(
       () =>
@@ -97,7 +92,7 @@ test.describe('popup theme', () => {
     context,
     extensionId,
   }) => {
-    const page = await openPopup(context, extensionId);
+    const page = await openReadyPopup(context, extensionId);
     await page.emulateMedia({ colorScheme: 'light' });
     await page.waitForSelector('#flat-root .assist-flat__row');
 
@@ -118,7 +113,7 @@ test.describe('popup theme', () => {
     extensionId,
   }) => {
     // The reported symptom, stated as a check: Flat must never be one theme inside another.
-    const page = await openPopup(context, extensionId);
+    const page = await openReadyPopup(context, extensionId);
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.evaluate(
       () => new Promise(r => chrome.storage.local.set({ popupTheme: 'light' }, r))

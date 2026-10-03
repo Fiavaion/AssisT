@@ -134,10 +134,15 @@ export async function openReadyPopup(context, extensionId, { viewport } = {}) {
     await page.setViewportSize(viewport);
   }
   await page.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
+  await waitForPopupReady(page);
+  return page;
+}
+
+/** Wait until a popup page has finished starting, as after a reload. */
+export async function waitForPopupReady(page) {
   await page.waitForFunction(() => document.documentElement.dataset.popupReady === 'true', null, {
     timeout: 20000,
   });
-  return page;
 }
 
 /**

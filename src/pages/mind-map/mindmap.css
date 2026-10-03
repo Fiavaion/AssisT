@@ -1097,6 +1097,23 @@ body {
   max-width: min(64em, calc(100% - 2em));
 }
 
+/*
+ * The list is taller than most windows and opens at its title with focus on Close, so Close stays in
+ * view at the foot of the dialog as the list scrolls: focus is never on something the student cannot
+ * see (SC 2.4.11). The bar takes in the dialog's own padding at the sides and foot, and its shadow
+ * paints the surface past its lower edge (the dialog clips it), so no row peeks out beneath it where
+ * Chrome rounds the sticky position short of the edge.
+ */
+.assist-mm-shortcuts .assist-mm-dialog__actions {
+  position: sticky;
+  bottom: -20px;
+  margin: 16px -20px -20px;
+  padding: 12px 20px 20px;
+  border-top: 1px solid var(--mm-line-strong);
+  background: var(--mm-surface);
+  box-shadow: 0 8px 0 var(--mm-surface);
+}
+
 .assist-mm-shortcuts__group {
   margin: 18px 0 6px;
   color: var(--mm-strong);

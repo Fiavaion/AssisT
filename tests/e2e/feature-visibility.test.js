@@ -10,16 +10,10 @@
  * here has no row. Every check that a tool disappeared first proves its row was on screen.
  */
 
-import { test, expect, getSettings } from './extension-fixture.js';
-
-/** The popup sets this once start-up has finished and nothing will move under the pointer. */
-const whenReady = page =>
-  page.waitForFunction(() => document.documentElement.dataset.popupReady === 'true', null, {
-    timeout: 20000,
-  });
+import { test, expect, getSettings, waitForPopupReady } from './extension-fixture.js';
 
 async function openAdvancedOptions(page) {
-  await whenReady(page);
+  await waitForPopupReady(page);
   await page.locator('#btn-options-compact').click();
   const dialog = page.getByRole('dialog', { name: 'Advanced Options' });
   await expect(dialog).toBeVisible();
@@ -39,7 +33,7 @@ async function saveAndReload(page, dialog) {
   const reloaded = page.waitForEvent('load');
   await dialog.getByRole('button', { name: 'Save Changes' }).click();
   await reloaded;
-  await whenReady(page);
+  await waitForPopupReady(page);
 }
 
 /** A tool's row in the Flat view. */
@@ -107,7 +101,7 @@ test.describe('Feature Visibility - choosing what the popup shows', () => {
   test('unticking a tool and saving takes it out of the popup, ticking brings it back', async ({
     popupPage,
   }) => {
-    await whenReady(popupPage);
+    await waitForPopupReady(popupPage);
     const guide = toolRow(popupPage, 'reading-guide');
     const textCustomization = toolRow(popupPage, 'text-customization');
     await expect(guide).toBeVisible();
@@ -173,7 +167,7 @@ test.describe('Feature Visibility - choosing what the popup shows', () => {
   test('hiding Annotations & Sticky Notes takes the Sticky Notes switch out of the popup', async ({
     popupPage,
   }) => {
-    await whenReady(popupPage);
+    await waitForPopupReady(popupPage);
     const stickyNotes = toolRow(popupPage, 'annotations');
     await expect(stickyNotes).toBeVisible();
 
@@ -188,7 +182,7 @@ test.describe('Feature Visibility - choosing what the popup shows', () => {
   test('hiding Translation Features takes the translation controls out of the popup', async ({
     popupPage,
   }) => {
-    await whenReady(popupPage);
+    await waitForPopupReady(popupPage);
     const translate = toolRow(popupPage, 'translation');
     await expect(translate).toBeVisible();
 
@@ -207,7 +201,7 @@ test.describe('Core Features Protection', () => {
   }) => {
     // Seventeen boxes unticked one at a time, then a save and a reload: past the 30s default.
     test.slow();
-    await whenReady(popupPage);
+    await waitForPopupReady(popupPage);
     await popupPage.locator('#flat-tts').setChecked(true, { force: true });
     await expect.poll(async () => (await getSettings(popupPage))?.tts?.enabled).toBe(true);
 

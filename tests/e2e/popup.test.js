@@ -7,13 +7,7 @@
  * accordion control of the same id (`#<id>`), whose handler does the work.
  */
 
-import { test, expect, getSettings } from './extension-fixture.js';
-
-/** The popup sets this once start-up has finished and nothing will move under the pointer. */
-const whenReady = page =>
-  page.waitForFunction(() => document.documentElement.dataset.popupReady === 'true', null, {
-    timeout: 20000,
-  });
+import { test, expect, getSettings, waitForPopupReady } from './extension-fixture.js';
 
 /** Switch Read Aloud on and wait until the choice is stored. */
 async function switchOnReadAloud(page) {
@@ -55,7 +49,7 @@ test.describe('Popup UI - controls keep their word', () => {
   test('Reset asks first: No changes nothing, Yes puts settings back to their defaults', async ({
     popupPage,
   }) => {
-    await whenReady(popupPage);
+    await waitForPopupReady(popupPage);
     await switchOnReadAloud(popupPage);
     await popupPage.locator('#flat-rate-slider').fill('1.5');
     await expect.poll(async () => (await getSettings(popupPage))?.tts?.rate).toBe(1.5);
@@ -91,7 +85,7 @@ test.describe('Popup UI - controls keep their word', () => {
     const reloaded = popupPage.waitForEvent('load');
     await reset.click();
     await reloaded;
-    await whenReady(popupPage);
+    await waitForPopupReady(popupPage);
 
     const settings = await getSettings(popupPage);
     expect(settings?.tts?.rate).toBe(1);
@@ -102,7 +96,7 @@ test.describe('Popup UI - controls keep their word', () => {
   });
 
   test('the gear opens Advanced Options from the keyboard', async ({ popupPage }) => {
-    await whenReady(popupPage);
+    await waitForPopupReady(popupPage);
     const gear = popupPage.getByRole('button', { name: 'Open advanced options' });
     await expect(gear).toBeVisible();
 
@@ -121,7 +115,7 @@ test.describe('Popup UI - controls keep their word', () => {
   test('switching Text Highlighting off hides its colour options and is remembered', async ({
     popupPage,
   }) => {
-    await whenReady(popupPage);
+    await waitForPopupReady(popupPage);
     await switchOnReadAloud(popupPage);
     const highlighting = popupPage.locator('#flat-highlight');
     const colour = popupPage.locator('#flat-highlight-color');
@@ -136,7 +130,7 @@ test.describe('Popup UI - controls keep their word', () => {
       .toBe(false);
 
     await popupPage.reload();
-    await whenReady(popupPage);
+    await waitForPopupReady(popupPage);
     await expect(highlighting).not.toBeChecked();
     await expect(colour).toBeHidden();
 
@@ -150,7 +144,7 @@ test.describe('Popup UI - controls keep their word', () => {
   test('switching Text Customization on shows the font and spacing controls', async ({
     popupPage,
   }) => {
-    await whenReady(popupPage);
+    await waitForPopupReady(popupPage);
 
     const textCustomization = popupPage.locator('#flat-text-customization');
     const font = popupPage.locator('#flat-text-font-family');
@@ -173,7 +167,7 @@ test.describe('Popup UI - controls keep their word', () => {
   test('a chosen reading speed is stored and shown again after reopening', async ({
     popupPage,
   }) => {
-    await whenReady(popupPage);
+    await waitForPopupReady(popupPage);
     await switchOnReadAloud(popupPage);
 
     await popupPage.locator('#flat-rate-slider').fill('1.5');
@@ -181,7 +175,7 @@ test.describe('Popup UI - controls keep their word', () => {
     await expect.poll(async () => (await getSettings(popupPage))?.tts?.rate).toBe(1.5);
 
     await popupPage.reload();
-    await whenReady(popupPage);
+    await waitForPopupReady(popupPage);
 
     // Read Aloud was remembered too, so the speed control is on screen without switching it on.
     await expect(popupPage.locator('#flat-tts')).toBeChecked();
@@ -196,7 +190,7 @@ test.describe('Popup UI - it holds still once it is ready', () => {
   // pushing every control down by about 160px, so a click aimed at a switch landed on whatever
   // slid into its place.
   test('no control moves after the popup says it is ready', async ({ popupPage }) => {
-    await popupPage.waitForFunction(() => document.documentElement.dataset.popupReady === 'true');
+    await waitForPopupReady(popupPage);
     const tops = () =>
       popupPage.evaluate(() =>
         // Flat's switches: the accordion's are hidden, and a hidden element never moves.

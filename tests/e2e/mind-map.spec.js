@@ -16,11 +16,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { test, expect, openReadyPopup } from './extension-fixture.js';
+import { test, expect, openReadyPopup, waitForPopupReady } from './extension-fixture.js';
 import { buildZip } from '../unit/utils/zip-fixtures.js';
 
 const EDITOR = id => `chrome-extension://${id}/src/pages/mind-map/mindmap.html`;
-const POPUP = id => `chrome-extension://${id}/src/popup/popup.html`;
 
 /** Downloads and the import file land here and are removed again; overridable for CI. */
 const SCRATCH = process.env.ASSIST_E2E_SCRATCH || path.join(os.tmpdir(), 'assist-mind-map-e2e');
@@ -1017,20 +1016,13 @@ test.describe('Mind map entry points', () => {
 
   test('Map this page turns the page headings into branches', async ({ context, extensionId }) => {
     const lms = await openFixturePage(context);
-    const popup = await context.newPage();
-    await popup.goto(POPUP(extensionId));
+    const popup = await openReadyPopup(context, extensionId);
 
     // The popup reads the active tab once, at startup. Opening it took the foreground, so the page
     // under test is put back in front and the popup is re-initialised against it.
     await lms.bringToFront();
     await popup.reload();
-    await popup.waitForFunction(
-      () => document.documentElement.dataset.popupReady === 'true',
-      null,
-      {
-        timeout: 20000,
-      }
-    );
+    await waitForPopupReady(popup);
 
     const opened = context.waitForEvent('page', { timeout: 20000 });
     // Activated from the keyboard. It is the honest test — a student has to be able to map a page

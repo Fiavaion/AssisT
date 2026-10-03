@@ -10,7 +10,7 @@
  * hit test.
  */
 
-import { test, expect } from './extension-fixture.js';
+import { test, expect, waitForPopupReady } from './extension-fixture.js';
 import {
   SOURCE,
   articleHtml,
@@ -34,12 +34,6 @@ const LIBRARY = id => `chrome-extension://${id}/src/pages/citation-library/libra
 
 const NUMPY = 'Array programming with NumPy';
 const DEEP = 'Deep learning';
-
-async function popupReady(popup) {
-  await popup.waitForFunction(() => document.documentElement.dataset.popupReady === 'true', null, {
-    timeout: 20000,
-  });
-}
 
 /**
  * Wait for the citation tools in Flat. Citations is on by default, so its buttons are drawn under
@@ -66,10 +60,10 @@ async function openPopupOn(context, extensionId, lms) {
   const popup = await context.newPage();
   await popup.addInitScript(CLIPBOARD_TAP);
   await popup.goto(POPUP(extensionId));
-  await popupReady(popup);
+  await waitForPopupReady(popup);
   await lms.bringToFront();
   await popup.reload();
-  await popupReady(popup);
+  await waitForPopupReady(popup);
   await openCitationTools(popup);
   return popup;
 }

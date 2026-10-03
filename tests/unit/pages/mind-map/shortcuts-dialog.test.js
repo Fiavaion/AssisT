@@ -241,8 +241,11 @@ describe('a term is drawn as chords and the words between them', () => {
     ]);
   });
 
+  // Ctrl+/ is the shipped key for this list, and "/" is not a key the term splitter knows: drawn
+  // through it, the chord would lose its chip.
   it('keeps a key from Settings as one chip, however it is written', () => {
-    const term = element().querySelector('dt[data-shortcut-key="mm_undo"]');
+    const term = element().querySelector('dt[data-shortcut-key="mm_shortcuts_help"]');
+    expect(term.textContent).toBe('Ctrl+/');
     expect(term.querySelectorAll('kbd')).toHaveLength(1);
     expect(term.querySelector('kbd').textContent).toBe(term.textContent);
   });
