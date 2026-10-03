@@ -10,7 +10,7 @@
  * If the ids ever drift, this fails here rather than in a student's browser.
  */
 
-import { test, expect } from './extension-fixture.js';
+import { test, expect, openReadyPopup } from './extension-fixture.js';
 
 /**
  * Open the popup and wait for Flat.
@@ -19,19 +19,7 @@ import { test, expect } from './extension-fixture.js';
  * markup appears, so wait for the popup to say it is ready first.
  */
 async function openFlatPopup(context, extensionId) {
-  const page = await context.newPage();
-
-  // Wait for the whole init sequence, not just handler binding: a later step writes control
-  // state back from settings and would undo a click that landed too early.
-  const ready = page.waitForEvent('console', {
-    predicate: message => message.text().includes('INITIALIZATION COMPLETE'),
-    timeout: 20000,
-  });
-
-  await page.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
-  await page.waitForSelector('.popup-container');
-  await ready;
-
+  const page = await openReadyPopup(context, extensionId);
   await page.waitForSelector('#flat-root .assist-flat__row', { timeout: 15000 });
   return page;
 }
@@ -104,9 +92,9 @@ test.describe('Flat popup', () => {
     // Off: not on the screen at all, and Read Aloud's own row says what it is holding.
     await page.locator('#flat-tts').setChecked(false, { force: true });
     await expect(page.locator('#flat-root [data-nested-under="tts"]')).toHaveCount(0);
-    await expect(
-      page.locator('#flat-root [data-tool="tts"] .assist-flat__holds')
-    ).toContainText('Highlight While Reading');
+    await expect(page.locator('#flat-root [data-tool="tts"] .assist-flat__holds')).toContainText(
+      'Highlight While Reading'
+    );
 
     await page.locator('#flat-tts').setChecked(true, { force: true });
 

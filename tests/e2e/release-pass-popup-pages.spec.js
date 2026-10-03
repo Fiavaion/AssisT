@@ -15,7 +15,7 @@
  *     card. Cards are matched by their heading (`getByRole('heading')`), never by loose text.
  */
 
-import { test, expect, getSettings } from './extension-fixture.js';
+import { test, expect, getSettings, openReadyPopup } from './extension-fixture.js';
 import { DEFAULT_SHORTCUTS, SHORTCUT_LABELS } from '../../src/utils/keyboard-shortcuts.js';
 
 const POPUP = id => `chrome-extension://${id}/src/popup/popup.html`;
@@ -25,20 +25,15 @@ const DISCOVERY = id => `chrome-extension://${id}/src/pages/discovery/discovery.
 const LIBRARY = id => `chrome-extension://${id}/src/pages/citation-library/library.html`;
 
 /**
- * Open the popup and wait for the whole init sequence and for Flat. Step 5 writes every control's
- * state back from settings, so anything done before "INITIALIZATION COMPLETE" is silently undone.
+ * Open the popup and wait for the whole start-up and for Flat. Start-up writes every control's
+ * state back from settings, so anything done before it has finished is silently undone.
  * @param {import('@playwright/test').BrowserContext} context
  * @param {string} extensionId
  */
 async function openPopup(context, extensionId) {
-  const page = await context.newPage();
-  await page.setViewportSize({ width: 400, height: 600 });
-  const ready = page.waitForEvent('console', {
-    predicate: message => message.text().includes('INITIALIZATION COMPLETE'),
-    timeout: 20000,
+  const page = await openReadyPopup(context, extensionId, {
+    viewport: { width: 400, height: 600 },
   });
-  await page.goto(POPUP(extensionId));
-  await ready;
   await page.waitForSelector('#flat-root .assist-flat__row', { timeout: 15000 });
   return page;
 }

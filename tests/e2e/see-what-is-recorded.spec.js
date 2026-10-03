@@ -13,7 +13,7 @@
  * the test can see the popup chose to close.
  */
 
-import { test, expect } from './extension-fixture.js';
+import { test, expect, openReadyPopup } from './extension-fixture.js';
 import { renderedId } from '../../src/popup/registry/control-renderer.js';
 
 const LMS_ORIGIN = 'https://record.instructure.com';
@@ -26,14 +26,7 @@ const PAGE_HTML = `<!doctype html>
 </main></body></html>`;
 
 async function openFlatPopup(context, extensionId) {
-  const page = await context.newPage();
-  const ready = page.waitForEvent('console', {
-    predicate: message => message.text().includes('INITIALIZATION COMPLETE'),
-    timeout: 20000,
-  });
-  await page.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
-  await page.waitForSelector('.popup-container');
-  await ready;
+  const page = await openReadyPopup(context, extensionId);
   await page.waitForSelector('#flat-root .assist-flat__row', { timeout: 15000 });
   return page;
 }
@@ -88,9 +81,7 @@ test.describe('See what is recorded', () => {
     );
     // Switched on in the popup first, as a student would, so the page starts with the record on.
     const popup = await openFlatPopup(context, extensionId);
-    await popup
-      .locator('#flat-learning-profile')
-      .setChecked(true, { force: true });
+    await popup.locator('#flat-learning-profile').setChecked(true, { force: true });
     await expect
       .poll(() =>
         popup.evaluate(() =>

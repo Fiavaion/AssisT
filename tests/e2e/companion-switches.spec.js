@@ -7,7 +7,7 @@
  * off, reopens the popup and checks it is still off, in the popup and in storage.
  */
 
-import { test, expect } from './extension-fixture.js';
+import { test, expect, openReadyPopup } from './extension-fixture.js';
 import { COMPANION_FEATURES } from '../../src/features/companion/companion-settings.js';
 import { renderedId } from '../../src/popup/registry/control-renderer.js';
 
@@ -15,14 +15,7 @@ const flatSwitchId = key => `#${renderedId(`companion-${key}`)}`;
 
 /** Open the popup and wait until its setup, and Flat, are finished. */
 async function openFlatPopup(context, extensionId) {
-  const page = await context.newPage();
-  const ready = page.waitForEvent('console', {
-    predicate: message => message.text().includes('INITIALIZATION COMPLETE'),
-    timeout: 20000,
-  });
-  await page.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
-  await page.waitForSelector('.popup-container');
-  await ready;
+  const page = await openReadyPopup(context, extensionId);
   await page.waitForSelector('#flat-root .assist-flat__row', { timeout: 15000 });
   return page;
 }

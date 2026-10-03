@@ -22,7 +22,7 @@
  * content script, as in tests/e2e/annotations.spec.js and tests/e2e/reading-mode.test.js.
  */
 
-import { test, expect } from './extension-fixture.js';
+import { test, expect, openReadyPopup } from './extension-fixture.js';
 
 const LMS_ORIGIN = 'https://dyslexia-spec.instructure.com';
 const PAGE_URL = `${LMS_ORIGIN}/courses/1/pages/decoding`;
@@ -56,8 +56,7 @@ async function routeLms(context) {
  * @param {'bionic'|'syllable'|'grammar'|null} variant - The variant to select, or null for off.
  */
 async function setVariant(context, extensionId, variant) {
-  const page = await context.newPage();
-  await page.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
+  const page = await openReadyPopup(context, extensionId);
   await page.evaluate(
     variant =>
       new Promise(resolve => {
@@ -220,8 +219,9 @@ test.describe('Dyslexia Mode - on a Canvas page', () => {
     expect(await page.locator('#para1 [data-assist-grammar="verb"]').count()).toBeGreaterThan(2);
 
     // Painted, not merely styled.
-    const nounBackground = await page.$eval('#para1 [data-assist-grammar="noun"]', span =>
-      getComputedStyle(span).backgroundColor
+    const nounBackground = await page.$eval(
+      '#para1 [data-assist-grammar="noun"]',
+      span => getComputedStyle(span).backgroundColor
     );
     expect(nounBackground).not.toBe('rgba(0, 0, 0, 0)');
 

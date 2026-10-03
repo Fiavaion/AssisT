@@ -24,23 +24,35 @@ const extensionPath = process.env.ASSIST_EXT_DIR || path.join(__dirname, '..', '
  */
 function allSitesCopy() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'assist-all-sites-'));
-  fs.cpSync(extensionPath, dir, { recursive: true });
-  const manifestPath = path.join(dir, 'manifest.json');
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  manifest.host_permissions = [...new Set([...(manifest.host_permissions || []), '<all_urls>'])];
-  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
-  return dir;
+  try {
+    fs.cpSync(extensionPath, dir, { recursive: true });
+    const manifestPath = path.join(dir, 'manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    manifest.host_permissions = [...new Set([...(manifest.host_permissions || []), '<all_urls>'])];
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+    return dir;
+  } catch (error) {
+    removeCopy(dir);
+    throw error;
+  }
+}
+
+/** Windows can hold a file in the copy for a moment after Chrome closes, so retry before giving up. */
+function removeCopy(dir) {
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
 /**
  * The ID Chrome gives an unpacked extension: the first 32 hex digits of a SHA-256 of its folder's
- * absolute path, each digit written as a letter a-p. Chrome hashes the path as UTF-16 on Windows
- * (checked against a real load) and as UTF-8 bytes of the resolved path elsewhere.
+ * absolute path, each digit written as a letter a-p. Chrome hashes the path as UTF-16 on Windows,
+ * with a lower-case drive letter raised to upper case (checked against a real load: only the
+ * upper-case form matched), and as UTF-8 bytes of the resolved path elsewhere.
  */
 function unpackedExtensionId(dir) {
+  const windowsPath = path.resolve(dir).replace(/^[a-z]:/, drive => drive.toUpperCase());
   const bytes =
     process.platform === 'win32'
-      ? Buffer.from(path.resolve(dir), 'utf16le')
+      ? Buffer.from(windowsPath, 'utf16le')
       : Buffer.from(fs.realpathSync(dir), 'utf8');
   const hex = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 32);
   return [...hex].map(digit => 'abcdefghijklmnop'[parseInt(digit, 16)]).join('');
@@ -60,7 +72,7 @@ export const test = base.extend({
       await use(dir);
     } finally {
       if (allSites) {
-        fs.rmSync(dir, { recursive: true, force: true });
+        removeCopy(dir);
       }
     }
   },
@@ -114,9 +126,13 @@ export { expect } from '@playwright/test';
  * Seed storage through this, never through a popup that has only loaded. The popup writes while it
  * starts (it copies `ui_overlay` into `textStatsBadgeVisible`, for one), so a seed written into a
  * half-started popup could be overwritten, and the test failed only on the runs where it was.
+ * `viewport` sizes the page before the popup lays itself out.
  */
-export async function openReadyPopup(context, extensionId) {
+export async function openReadyPopup(context, extensionId, { viewport } = {}) {
   const page = await context.newPage();
+  if (viewport) {
+    await page.setViewportSize(viewport);
+  }
   await page.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
   await page.waitForFunction(() => document.documentElement.dataset.popupReady === 'true', null, {
     timeout: 20000,

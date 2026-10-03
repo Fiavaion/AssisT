@@ -11,19 +11,11 @@
  * light.
  */
 
-import { test, expect } from './extension-fixture.js';
+import { test, expect, openReadyPopup } from './extension-fixture.js';
 
 /** Open the popup, wait until it has finished setting itself up. */
 async function openPopup(context, extensionId) {
-  const page = await context.newPage();
-  const ready = page.waitForEvent('console', {
-    predicate: m => m.text().includes('Event listener setup complete'),
-    timeout: 20000,
-  });
-  await page.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
-  await page.waitForSelector('.popup-container');
-  await ready;
-  return page;
+  return openReadyPopup(context, extensionId);
 }
 
 /** What the popup is actually painting. */
@@ -71,7 +63,9 @@ test.describe('popup theme', () => {
   test('an explicit dark choice holds on a light machine', async ({ context, extensionId }) => {
     const page = await openPopup(context, extensionId);
     await page.emulateMedia({ colorScheme: 'light' });
-    await page.evaluate(() => new Promise(r => chrome.storage.local.set({ popupTheme: 'dark' }, r)));
+    await page.evaluate(
+      () => new Promise(r => chrome.storage.local.set({ popupTheme: 'dark' }, r))
+    );
     await page.reload();
     await page.waitForSelector('.popup-container');
     await page.waitForTimeout(800);
@@ -119,7 +113,10 @@ test.describe('popup theme', () => {
     await page.close();
   });
 
-  test('Flat and the popup around it are painted the same way', async ({ context, extensionId }) => {
+  test('Flat and the popup around it are painted the same way', async ({
+    context,
+    extensionId,
+  }) => {
     // The reported symptom, stated as a check: Flat must never be one theme inside another.
     const page = await openPopup(context, extensionId);
     await page.emulateMedia({ colorScheme: 'dark' });

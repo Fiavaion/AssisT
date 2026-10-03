@@ -23,7 +23,7 @@
  * script, as in tests/e2e/annotations.spec.js.
  */
 
-import { test, expect } from './extension-fixture.js';
+import { test, expect, openReadyPopup } from './extension-fixture.js';
 
 const LMS_ORIGIN = 'https://highlight-menu-spec.instructure.com';
 const PAGE_URL = `${LMS_ORIGIN}/courses/1/pages/selection`;
@@ -52,8 +52,7 @@ async function routeLms(context) {
  * @param {Object} settings - The settings object to store.
  */
 async function storeMenuSettings(context, extensionId, settings) {
-  const page = await context.newPage();
-  await page.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
+  const page = await openReadyPopup(context, extensionId);
   await page.evaluate(
     settings =>
       new Promise(resolve => {
