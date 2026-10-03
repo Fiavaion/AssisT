@@ -38,7 +38,7 @@ const PRESENTATION = {
     icon: '➗',
     group: 'Reading',
     keywords:
-      'maths math equations formula sums numbers symbols read aloud highlight ' +
+      'maths math equations formula numbers symbols read aloud highlight ' +
       'read the equations out loud',
   },
   authorship: {
