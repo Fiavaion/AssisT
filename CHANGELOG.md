@@ -95,6 +95,7 @@ For download links and full release notes see the
 
 ### Fixed
 
+- Simplified text no longer opens with "Here is a simplified version of the text:", which read as part of your text. Very plain simplified text still explains each technical term in brackets.
 - "Very plain" summaries are short and in everyday words again: they swap a technical term for an everyday word instead of explaining it in brackets, which made brief summaries longer and harder. Simplified text at Very plain still keeps the proper term and explains it in brackets, so you learn the word. Summaries no longer open by repeating the instruction back ("Here is a summary of the main point…").
 - "See what is recorded" opens the record as a proper dialog over the page again, and the popup closes itself instead of saying it could not open your record. The "Offer help when reading gets hard" prompt has its styling back too.
 - The companion features, such as Flashcards, Lecture companion and Voice commands, can be switched on and off in the popup again. Stuck-reader rescue is gone, because "Offer help when reading gets hard" is the one switch for that help.

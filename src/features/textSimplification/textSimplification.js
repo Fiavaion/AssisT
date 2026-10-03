@@ -56,15 +56,25 @@ const simplification_settings = {
   showTermDefinitions: true,
 };
 
-async function simplification_generate(text, level = 'moderate', modelKey = 'local') {
-  const isWebLLM =
-    modelKey.startsWith('llama-') ||
-    modelKey.startsWith('phi-') ||
-    modelKey.startsWith('qwen') ||
-    modelKey.startsWith('gemma-') ||
-    modelKey.startsWith('mistral-');
-  const isGemini = modelKey === 'gemini';
-  const isCloud = modelKey !== 'local' && !isWebLLM && !isGemini;
+// Asked for after the passage, where a small local model still has it in view: without it,
+// llama3.2:3b opened simplified text with "Here is a simplified version of the text:".
+const REPLY_ONLY = 'Reply with only the simplified text, with no opening line.';
+
+/**
+ * The Simplify prompt for a level.
+ *
+ * The profile and reading-level addenda go after the passage, next to the reply-only line. At the
+ * top of this long prompt a small local model lost them: llama3.2:3b dropped Very plain's bracketed
+ * explanations in 5 of 5 runs once the reply-only line was added, and kept them in 5 of 5 here.
+ *
+ * @param {string} text - the passage
+ * @param {string} level - basic, moderate or academic; anything else is moderate
+ * @param {boolean} isCloud - cloud prompts reason step by step and take the full text
+ * @param {string} [addenda] - profile and reading-level instructions, or ''
+ * @returns {string}
+ */
+function simplification_buildPrompt(text, level, isCloud, addenda = '') {
+  const closing = addenda ? `${addenda}\n\n${REPLY_ONLY}` : REPLY_ONLY;
 
   // Optimized prompts: CoT for cloud (50B+ benefits), direct for local (faster, similar quality)
   // Research: https://www.promptingguide.ai/techniques/cot - "CoT benefits large models (50B+)"
@@ -84,6 +94,8 @@ Output: "We feel uncomfortable when what we believe and what we do don't match. 
 TEXT:
 ${inputText}
 
+${closing}
+
 FULL SIMPLIFIED VERSION (cover all points, 2-3+ sentences):`,
 
     moderate: `Rewrite this text to be clearer. Keep academic terms but add brief definitions in parentheses.
@@ -95,6 +107,8 @@ Output: "The phenomenological approach (studying direct experience) emphasizes w
 TEXT:
 ${inputText}
 
+${closing}
+
 CLEAR VERSION:`,
 
     academic: `Rewrite this text to be clearer while keeping all academic vocabulary. Add brief definitions in parentheses for difficult terms.
@@ -105,6 +119,8 @@ Output: "Ontological reframing (reconceptualising what something fundamentally i
 
 TEXT:
 ${inputText}
+
+${closing}
 
 IMPROVED VERSION:`,
   };
@@ -133,6 +149,8 @@ RULES:
 TEXT TO SIMPLIFY:
 ${text}
 
+${closing}
+
 FULL SIMPLIFIED VERSION (cover all points, very simple English):`,
 
     moderate: `You are an educational accessibility specialist. Simplify academic text while keeping important terms with definitions.
@@ -156,6 +174,8 @@ RULES:
 
 TEXT TO SIMPLIFY:
 ${text}
+
+${closing}
 
 SIMPLIFIED VERSION:`,
 
@@ -181,17 +201,28 @@ RULES:
 TEXT TO SIMPLIFY:
 ${text}
 
+${closing}
+
 IMPROVED VERSION:`,
   };
 
   const promptSet = isCloud ? cloudPrompts : localPrompts;
-  let prompt = promptSet[level] || promptSet.moderate;
-  const profileAddendum = await getProfileAddendum();
-  const readingAddendum = await getReadingLevelAddendum('simplify');
-  const addenda = `${profileAddendum}${readingAddendum}`.trim();
-  if (addenda) {
-    prompt = `${addenda}\n\n${prompt}`;
-  }
+  return promptSet[level] || promptSet.moderate;
+}
+
+async function simplification_generate(text, level = 'moderate', modelKey = 'local') {
+  const isWebLLM =
+    modelKey.startsWith('llama-') ||
+    modelKey.startsWith('phi-') ||
+    modelKey.startsWith('qwen') ||
+    modelKey.startsWith('gemma-') ||
+    modelKey.startsWith('mistral-');
+  const isGemini = modelKey === 'gemini';
+  const isCloud = modelKey !== 'local' && !isWebLLM && !isGemini;
+
+  const addenda =
+    `${await getProfileAddendum()}${await getReadingLevelAddendum('simplify')}`.trim();
+  const prompt = simplification_buildPrompt(text, level, isCloud, addenda);
   // Cloud: 1200-1500 tokens (API has no sendMessage timeout).
   // Local/WebLLM: 800 tokens — Chrome's sendMessage has a ~30s hard timeout;
   // at typical Ollama speeds (10-15 tok/s) 1200+ tokens reliably exceeds it.
@@ -1351,5 +1382,6 @@ export {
   simplification_show,
   simplification_hide,
   simplification_simplify,
+  simplification_buildPrompt,
   simplification_settings,
 };
