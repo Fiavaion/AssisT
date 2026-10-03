@@ -119,7 +119,9 @@ test.describe('Dyslexia Mode - the popup controls', () => {
   test('every variant radio has a label a screen reader can read', async ({ popupPage }) => {
     await popupPage.waitForLoadState('domcontentloaded');
 
-    // The radios a student meets are Flat's.
+    // The radios a student meets are Flat's, drawn under the support once it is switched on.
+    await popupPage.locator('#flat-dyslexia-mode').setChecked(true, { force: true });
+    await expect(popupPage.locator('#flat-dyslexia-bionic')).toBeAttached();
     for (const id of ['flat-dyslexia-bionic', 'flat-dyslexia-syllable', 'flat-dyslexia-grammar']) {
       const named = await popupPage.evaluate(id => {
         const input = document.getElementById(id);

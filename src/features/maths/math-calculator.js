@@ -622,6 +622,9 @@ export function mountMathCalculator(opts = {}) {
 
     if (e.key === 'Escape') {
       e.preventDefault();
+      // The key is the calculator's now. On the live Canvas login page the page's own Escape
+      // handler moved focus to the body, so the second press never reached the calculator.
+      e.stopPropagation();
       if (inScratch) {
         close();
         return;

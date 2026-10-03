@@ -92,9 +92,17 @@ For download links and full release notes see the
 - The zoom slider in Read from Images says what the number means again, and Reduced Motion says
   when your computer is keeping movement reduced.
 - The Layout mode option in Advanced Options has gone. It only rearranged the old popup.
+- Two supports that track how you read — how often you scroll back, how long you linger, how many
+  words you look up — are off by default, described in plain words, and can be turned off and
+  deleted at any time, instead of running with no control.
+- The popup's description of what leaves your device is now accurate: while personalised AI is on,
+  a short line about how you like things explained travels with your question.
+- AssisT no longer asks for access to Google Gemini when it is installed. Chrome asks when you save a
+  Gemini key, and if you already use Gemini the popup shows an "Allow access" button if it is needed.
 
 ### Fixed
 
+- Pressing Escape in the Maths Support calculator clears the entry and then closes it on Canvas pages too. On some Canvas pages the page also acted on that Escape and took the keyboard out of the calculator.
 - Simplified text no longer opens with "Here is a simplified version of the text:", which read as part of your text. Very plain simplified text still explains each technical term in brackets.
 - "Very plain" summaries are short and in everyday words again: they swap a technical term for an everyday word instead of explaining it in brackets, which made brief summaries longer and harder. Simplified text at Very plain still keeps the proper term and explains it in brackets, so you learn the word. Summaries no longer open by repeating the instruction back ("Here is a summary of the main point…").
 - "See what is recorded" opens the record as a proper dialog over the page again, and the popup closes itself instead of saying it could not open your record. The "Offer help when reading gets hard" prompt has its styling back too.
@@ -241,16 +249,6 @@ For download links and full release notes see the
 - Reading Mode can no longer be opened twice at once. Doing so used to leave a stuck overlay that
   Escape could not close.
 
-### Changed
-
-- Two supports that track how you read — how often you scroll back, how long you linger, how many
-  words you look up — are off by default, described in plain words, and can be turned off and
-  deleted at any time, instead of running with no control.
-- The popup's description of what leaves your device is now accurate: while personalised AI is on,
-  a short line about how you like things explained travels with your question.
-- AssisT no longer asks for access to Google Gemini when it is installed. Chrome asks when you save a
-  Gemini key, and if you already use Gemini the popup shows an "Allow access" button if it is needed.
-
 ## [1.0.0] - 2026-09-13
 
 First stable release. Everything here has landed since 0.9.3, including the 0.10.0
@@ -278,9 +276,8 @@ work that was prepared but never published.
     read. Study mode hides children for recall practice and turns misses into flashcards.
     A node can link a citation from the library and keep the source URL and quote it came
     from.
-- **A new popup layout**, opt-in behind "Try the new AssisT" — flat navigation that puts all
-  29 supports on one screen with search, and a light and dark theme. The toggle changes look
-  and layout only: every feature, default and setting behaves identically either way.
+- **A new popup** — flat navigation that puts every support on one screen with search, and a
+  light and dark theme.
 - **The citation manager, rebuilt** into a writing companion:
   - In-text citations with page and paragraph locators, copied in both a rich-text and a
     plain-text flavour so they paste correctly into an editor or a plain field.
@@ -315,7 +312,7 @@ work that was prepared but never published.
   accessible formatted result view with read-aloud and an AI proofread pass, a progress bar
   during recognition, page furniture stripped from full-page captures, and adaptive chunking
   so a long capture can be cleaned by a local model.
-- **Companion previews**, each individually switchable in the popup: a study-tools discovery
+- **Companion features**, each individually switchable in the popup: a study-tools discovery
   card, AI output shaped by the learning profile rather than by one or two features, equation
   read-aloud joined to the synchronised-highlight reading flow, a gentle offer of help when
   the same passage keeps being reread, Authorship Shield (a private local writing history
@@ -356,9 +353,6 @@ work that was prepared but never published.
   page's own tab order.
 - The citation Copy and Open buttons now carry explicit accessible names, so a screen
   reader announces them by name instead of falling back to the tooltip.
-
----
-
 - Floating on-page controls no longer sit on top of each other. The Maths tools button, the
   citation capture bar, the lecture companion toggle and the Authorship Shield indicator
   shared the bottom-left corner, so whichever appeared last swallowed the others' presses;

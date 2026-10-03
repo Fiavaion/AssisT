@@ -219,6 +219,24 @@ describe('Escape behaviour', () => {
     expect(document.activeElement).toBe(fab);
   });
 
+  // On the live Canvas login page the page's own Escape handler moved focus to the body as the
+  // calculator cleared its entry, so the second Escape never reached the calculator.
+  it('keeps an Escape it uses from reaching the page', () => {
+    mountMathCalculator();
+    press(q('.assist-mathcalc__fab'));
+    const panel = q('.assist-mathcalc__panel');
+    const pageHeard = jest.fn();
+    document.addEventListener('keydown', pageHeard);
+    try {
+      keydown(panel, '5');
+      keydown(panel, 'Escape'); // clears
+      keydown(q('.assist-mathcalc__scratch'), 'Escape'); // closes from the scratchpad
+      expect(pageHeard.mock.calls.filter(([e]) => e.key === 'Escape')).toHaveLength(0);
+    } finally {
+      document.removeEventListener('keydown', pageHeard);
+    }
+  });
+
   it('closes from within the scratchpad', () => {
     mountMathCalculator();
     press(q('.assist-mathcalc__fab'));

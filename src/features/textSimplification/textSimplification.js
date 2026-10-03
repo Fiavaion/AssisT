@@ -237,9 +237,6 @@ async function simplification_generate(text, level = 'moderate', modelKey = 'loc
   });
   debugLog('[TextSimplification] Prompt:', prompt);
 
-  // TEMPORARILY DISABLED: For local models with complex/long text, use two-stage processing
-  // const isComplexText = !isCloud && text.length > 300 && detectComplexity(text) > 0.6;
-
   try {
     let response;
 
