@@ -382,7 +382,10 @@ export function mountShortcutsDialog(host, options = {}) {
       const active = doc.activeElement;
       opener = active && active !== doc.body ? active : null;
       dialog.showModal();
-      closeButton.focus();
+      // Focus on Close without scrolling to it: the list opens at its title and first groups, and a
+      // list scrolled down last time starts at the top again.
+      closeButton.focus({ preventScroll: true });
+      dialog.scrollTop = 0;
     },
 
     /** Close the list. */

@@ -73,6 +73,20 @@ it('is closed until it is asked for', () => {
   expect(dialog.isOpen()).toBe(true);
 });
 
+// Focus on Close scrolled the dialog to its foot, so it opened with the title and the first groups
+// out of sight; and a list scrolled down last time opened there again.
+it('opens at its title, with focus on Close', () => {
+  const close = element().querySelector('[data-command="close"]');
+  const focus = jest.spyOn(close, 'focus');
+  element().scrollTop = 400;
+
+  dialog.open();
+
+  expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  expect(document.activeElement).toBe(close);
+  expect(element().scrollTop).toBe(0);
+});
+
 it('gives focus back to whatever opened it', () => {
   const opener = document.createElement('button');
   document.body.appendChild(opener);
