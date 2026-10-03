@@ -809,7 +809,7 @@ async function summarization_summarize(text, level = 'brief') {
       return;
     }
 
-    const addenda = `${await getProfileAddendum()}${await getReadingLevelAddendum()}`;
+    const addenda = `${await getProfileAddendum()}${await getReadingLevelAddendum('summary')}`;
     const prompt = summarization_buildPrompt(level, text, addenda);
     // Cloud: full budget. Local: cap at 600 — "5-7 sentences" is ~200 tokens;
     // 600 is generous headroom without risking the ~30s Chrome sendMessage window.

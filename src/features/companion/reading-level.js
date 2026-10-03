@@ -12,21 +12,29 @@ import { isCompanionEnabled } from './companion-settings.js';
 
 const READING_LEVEL_KEY = 'companionReadingLevel';
 
+/** The features a reading level shapes. */
+const FEATURES = ['summary', 'simplify'];
+
+const PLAIN =
+  'Write in plain language: short sentences, common words, one idea per sentence, and keep any list to a few items.';
+
+// Very plain differs by feature. A summary is short, so it swaps hard words for everyday ones:
+// asking for each term to be explained in brackets pulled against a 1-2 sentence summary, and a
+// small local model kept the brackets and dropped the brevity. Simplified text is a full rewrite a
+// student reads to learn from, so it keeps the proper term and explains it.
+const VERY_PLAIN =
+  'Write as plainly as possible: very short sentences, everyday words only, one idea per sentence.';
+
 export const READING_LEVELS = [
-  { id: 'standard', label: 'Standard', addendum: '' },
-  {
-    id: 'plain',
-    label: 'Plain language',
-    addendum:
-      'Write in plain language: short sentences, common words, one idea per sentence, and keep any list to a few items.',
-  },
+  { id: 'standard', label: 'Standard', addendum: { summary: '', simplify: '' } },
+  { id: 'plain', label: 'Plain language', addendum: { summary: PLAIN, simplify: PLAIN } },
   {
     id: 'very-plain',
     label: 'Very plain',
-    addendum:
-      // Swap, never add: asking for each technical term to be explained in brackets pulled against
-      // a 1-2 sentence summary, and a small local model kept the brackets and dropped the brevity.
-      'Write as plainly as possible: very short sentences, everyday words only, one idea per sentence. Use an everyday word in place of a technical term.',
+    addendum: {
+      summary: `${VERY_PLAIN} Use an everyday word in place of a technical term.`,
+      simplify: `${VERY_PLAIN} Explain any technical term in brackets right after it.`,
+    },
   },
 ];
 
@@ -44,17 +52,26 @@ export async function setReadingLevel(id) {
 }
 
 /**
- * The prompt addendum for the current level ('' when off or standard).
+ * The prompt addendum for the current level and feature ('' when off or standard).
+ * @param {'summary'|'simplify'} feature - which feature's wording to use
  * @returns {Promise<string>}
  */
-export async function getReadingLevelAddendum() {
+export async function getReadingLevelAddendum(feature) {
+  if (!FEATURES.includes(feature)) {
+    throw new Error(`Reading level has no wording for the feature: ${feature}`);
+  }
   try {
     if (!(await isCompanionEnabled('summaryDial'))) {
       return '';
     }
     const level = await getReadingLevel();
     const found = READING_LEVELS.find(l => l.id === level);
-    return found && found.addendum ? `\n\n${found.addendum}` : '';
+    const addendum = found ? found.addendum[feature] : '';
+    return addendum
+      ? `
+
+${addendum}`
+      : '';
   } catch {
     return '';
   }

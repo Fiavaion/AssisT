@@ -28,29 +28,59 @@ beforeEach(() => {
 
 test('defaults to standard with an empty addendum', async () => {
   await expect(getReadingLevel()).resolves.toBe('standard');
-  await expect(getReadingLevelAddendum()).resolves.toBe('');
+  await expect(getReadingLevelAddendum('summary')).resolves.toBe('');
 });
 
-// It used to ask for every technical term to be explained in brackets. That pulls against a
+// Very plain means something different in each feature. A summary is short, so hard words are
+// swapped for everyday ones: asking for each term to be explained in brackets pulled against a
 // "1-2 sentences" summary, and llama3.2:3b kept the brackets and dropped the brevity in 5 of 5 runs.
-test('very plain swaps hard words for everyday ones rather than adding explanations', () => {
-  const veryPlain = READING_LEVELS.find(level => level.id === 'very-plain').addendum;
+// Simplified text is a full rewrite the student reads to learn from, so it keeps the proper term
+// and explains it in brackets right after.
+describe('very plain, per feature', () => {
+  beforeEach(async () => {
+    await setReadingLevel('very-plain');
+  });
 
-  expect(veryPlain).not.toMatch(/bracket|explain/i);
-  expect(veryPlain).toMatch(/everyday word in place of a technical term/);
+  test('a summary swaps hard words for everyday ones rather than adding explanations', async () => {
+    const addendum = await getReadingLevelAddendum('summary');
+
+    expect(addendum).toContain('everyday words');
+    expect(addendum).toMatch(/everyday word in place of a technical term/);
+    expect(addendum).not.toMatch(/bracket|explain/i);
+  });
+
+  test('simplified text keeps the proper term and explains it in brackets', async () => {
+    const addendum = await getReadingLevelAddendum('simplify');
+
+    expect(addendum).toContain('everyday words');
+    expect(addendum).toMatch(/explain any technical term in brackets right after it/i);
+    expect(addendum).not.toMatch(/in place of a technical term/);
+  });
 });
 
-test('round-trips a level and produces its addendum', async () => {
+test('plain reads the same in both features', async () => {
+  await setReadingLevel('plain');
+
+  const summary = await getReadingLevelAddendum('summary');
+  expect(summary).toContain('plain language');
+  await expect(getReadingLevelAddendum('simplify')).resolves.toBe(summary);
+});
+
+test('round-trips a level', async () => {
   await setReadingLevel('very-plain');
   await expect(getReadingLevel()).resolves.toBe('very-plain');
-  const addendum = await getReadingLevelAddendum();
-  expect(addendum).toContain('everyday words');
+});
+
+test('an unknown feature is refused rather than given the wrong wording', async () => {
+  await setReadingLevel('very-plain');
+  await expect(getReadingLevelAddendum('translate')).rejects.toThrow(/feature/i);
 });
 
 test('empty addendum when the summaryDial toggle is off', async () => {
   await setReadingLevel('plain');
   isCompanionEnabled.mockResolvedValue(false);
-  await expect(getReadingLevelAddendum()).resolves.toBe('');
+  await expect(getReadingLevelAddendum('summary')).resolves.toBe('');
+  await expect(getReadingLevelAddendum('simplify')).resolves.toBe('');
 });
 
 test('rejects unknown levels and falls back on corrupt storage', async () => {

@@ -187,7 +187,7 @@ IMPROVED VERSION:`,
   const promptSet = isCloud ? cloudPrompts : localPrompts;
   let prompt = promptSet[level] || promptSet.moderate;
   const profileAddendum = await getProfileAddendum();
-  const readingAddendum = await getReadingLevelAddendum();
+  const readingAddendum = await getReadingLevelAddendum('simplify');
   const addenda = `${profileAddendum}${readingAddendum}`.trim();
   if (addenda) {
     prompt = `${addenda}\n\n${prompt}`;
