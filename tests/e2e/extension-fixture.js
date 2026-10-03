@@ -4,6 +4,9 @@
  */
 
 import { test as base, chromium } from '@playwright/test';
+import crypto from 'crypto';
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -15,34 +18,79 @@ const __dirname = path.dirname(__filename);
 const extensionPath = process.env.ASSIST_EXT_DIR || path.join(__dirname, '..', '..', '.vite');
 
 /**
+ * A copy of the build whose manifest grants every site: the state of a student who has allowed
+ * AssisT on all sites. Chrome grants an optional permission only from a real click on its own
+ * prompt, which a test cannot press, so the grant is written into a copy instead.
+ */
+function allSitesCopy() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'assist-all-sites-'));
+  fs.cpSync(extensionPath, dir, { recursive: true });
+  const manifestPath = path.join(dir, 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  manifest.host_permissions = [...new Set([...(manifest.host_permissions || []), '<all_urls>'])];
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+  return dir;
+}
+
+/**
+ * The ID Chrome gives an unpacked extension: the first 32 hex digits of a SHA-256 of its folder's
+ * absolute path, each digit written as a letter a-p. Chrome hashes the path as UTF-16 on Windows
+ * (checked against a real load) and as UTF-8 bytes of the resolved path elsewhere.
+ */
+function unpackedExtensionId(dir) {
+  const bytes =
+    process.platform === 'win32'
+      ? Buffer.from(path.resolve(dir), 'utf16le')
+      : Buffer.from(fs.realpathSync(dir), 'utf8');
+  const hex = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 32);
+  return [...hex].map(digit => 'abcdefghijklmnop'[parseInt(digit, 16)]).join('');
+}
+
+/**
  * Extended test with extension context
  */
 export const test = base.extend({
+  // `test.use({ allSites: true })` runs a spec against a build granted every site.
+  allSites: [false, { option: true }],
+
+  // The folder Chrome loads the extension from.
+  extensionDir: async ({ allSites }, use) => {
+    const dir = allSites ? allSitesCopy() : extensionPath;
+    try {
+      await use(dir);
+    } finally {
+      if (allSites) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  },
+
   // Extension context fixture
-  context: async ({}, use) => {
+  context: async ({ extensionDir }, use) => {
     const context = await chromium.launchPersistentContext('', {
       headless: false, // Extension testing requires headed mode
       args: [
-        `--disable-extensions-except=${extensionPath}`,
-        `--load-extension=${extensionPath}`,
-        '--no-sandbox'
-      ]
+        `--disable-extensions-except=${extensionDir}`,
+        `--load-extension=${extensionDir}`,
+        '--no-sandbox',
+      ],
     });
 
     await use(context);
     await context.close();
   },
 
-  // Extension ID fixture
-  extensionId: async ({ context }, use) => {
-    // Get extension ID from chrome://extensions page
+  // The worker's own address names the extension when Playwright sees it start. A worker that
+  // started before Playwright was watching is never reported, and waiting for it hung a test until
+  // its time ran out, so after a short wait the ID comes from the folder instead.
+  extensionId: async ({ context, extensionDir }, use) => {
     let [background] = context.serviceWorkers();
     if (!background) {
-      background = await context.waitForEvent('serviceworker');
+      background = await context
+        .waitForEvent('serviceworker', { timeout: 10000 })
+        .catch(() => null);
     }
-
-    const extensionId = background.url().split('/')[2];
-    await use(extensionId);
+    await use(background ? background.url().split('/')[2] : unpackedExtensionId(extensionDir));
   },
 
   // Popup page fixture. Hands the test a popup that has finished initialising, not merely one
@@ -50,20 +98,31 @@ export const test = base.extend({
   // state back from settings, so a click that landed between the two was silently undone. That is
   // how the maths and OCR toggle gates each failed about one run in three.
   popupPage: async ({ context, extensionId }, use) => {
-    const popupPage = await context.newPage();
-    await popupPage.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
-    // The popup sets this once start-up has finished: settings painted, listeners attached, the
-    // permission banner settled and a student's clicks no longer held. Anything earlier is a race.
-    await popupPage.waitForFunction(() => document.documentElement.dataset.popupReady === 'true', null, {
-      timeout: 20000,
-    });
+    const popupPage = await openReadyPopup(context, extensionId);
 
     await use(popupPage);
     await popupPage.close();
-  }
+  },
 });
 
 export { expect } from '@playwright/test';
+
+/**
+ * Open the popup as a page and wait until its start-up has finished: settings painted, listeners
+ * attached, the permission banner settled and a student's clicks no longer held.
+ *
+ * Seed storage through this, never through a popup that has only loaded. The popup writes while it
+ * starts (it copies `ui_overlay` into `textStatsBadgeVisible`, for one), so a seed written into a
+ * half-started popup could be overwritten, and the test failed only on the runs where it was.
+ */
+export async function openReadyPopup(context, extensionId) {
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
+  await page.waitForFunction(() => document.documentElement.dataset.popupReady === 'true', null, {
+    timeout: 20000,
+  });
+  return page;
+}
 
 /**
  * Helper: Wait for storage to be initialized
@@ -71,8 +130,8 @@ export { expect } from '@playwright/test';
 export async function waitForStorage(page, timeout = 5000) {
   await page.waitForFunction(
     () => {
-      return new Promise((resolve) => {
-        chrome.storage.local.get('assist_settings', (result) => {
+      return new Promise(resolve => {
+        chrome.storage.local.get('assist_settings', result => {
           resolve(!!result.assist_settings);
         });
       });
@@ -86,8 +145,8 @@ export async function waitForStorage(page, timeout = 5000) {
  */
 export async function getSettings(page) {
   return await page.evaluate(() => {
-    return new Promise((resolve) => {
-      chrome.storage.local.get('assist_settings', (result) => {
+    return new Promise(resolve => {
+      chrome.storage.local.get('assist_settings', result => {
         resolve(result.assist_settings);
       });
     });
@@ -98,8 +157,8 @@ export async function getSettings(page) {
  * Helper: Set settings in storage
  */
 export async function setSettings(page, settings) {
-  await page.evaluate((settings) => {
-    return new Promise((resolve) => {
+  await page.evaluate(settings => {
+    return new Promise(resolve => {
       chrome.storage.local.set({ assist_settings: settings }, () => {
         resolve();
       });
@@ -112,7 +171,7 @@ export async function setSettings(page, settings) {
  */
 export async function clearStorage(page) {
   await page.evaluate(() => {
-    return new Promise((resolve) => {
+    return new Promise(resolve => {
       chrome.storage.local.clear(() => {
         resolve();
       });
@@ -127,6 +186,6 @@ export async function screenshotWithTimestamp(page, name) {
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   await page.screenshot({
     path: `screenshots/${name}-${timestamp}.png`,
-    fullPage: true
+    fullPage: true,
   });
 }

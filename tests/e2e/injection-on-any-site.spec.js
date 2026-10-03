@@ -8,12 +8,13 @@
  * worker shutdown discards. A unit gate now forbids the timer; this is the test that judges the
  * behaviour, because only a real browser can shut a real service worker down.
  *
- * Run against a build whose manifest carries `<all_urls>` in host_permissions, which is the state of
- * a student who has granted access to all sites:
- *   ASSIST_EXT_DIR=/c/tmp/assist-verify-allurls npx playwright test tests/e2e/injection-on-any-site.spec.js
+ * It runs against a copy of the build granted every site (`allSites` in extension-fixture.js), the
+ * state of a student who has allowed AssisT on all sites.
  */
 
 import { test, expect } from './extension-fixture.js';
+
+test.use({ allSites: true });
 
 /** A host the manifest does not match, so only the service worker can get AssisT into it. */
 const HOST = 'https://not-a-learning-platform.test';

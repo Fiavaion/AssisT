@@ -10,14 +10,13 @@
  * Observed through the content script's own console lines, which are the one signal that does not
  * depend on speech synthesis being audible in a test browser.
  */
-import { test, expect } from './extension-fixture.js';
+import { test, expect, openReadyPopup } from './extension-fixture.js';
 
 const CLEANED_UP = '[AssisT] Content script cleaned up for SPA navigation';
 const READ_STARTED = '[AssisT][Click] Calling readChunked()';
 
 async function enableTts(context, extensionId) {
-  const popup = await context.newPage();
-  await popup.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
+  const popup = await openReadyPopup(context, extensionId);
   await popup.evaluate(async () => {
     const { assist_settings = {} } = await chrome.storage.local.get('assist_settings');
     assist_settings.tts = { ...(assist_settings.tts || {}), enabled: true };

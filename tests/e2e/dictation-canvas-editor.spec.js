@@ -18,7 +18,7 @@
  * records the essay in its on-device log, which the last test reads back from an extension page.
  */
 
-import { test, expect } from './extension-fixture.js';
+import { test, expect, openReadyPopup } from './extension-fixture.js';
 import { clickConsentButton, consentPanelTitle } from './fixtures/consent-panel.js';
 
 const LMS_ORIGIN = 'https://rce.instructure.com';
@@ -64,8 +64,7 @@ async function routeLms(context, main) {
  * extension page, which is the only realm with chrome.storage.
  */
 async function store(context, extensionId, features) {
-  const page = await context.newPage();
-  await page.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
+  const page = await openReadyPopup(context, extensionId);
   await page.evaluate(
     patches =>
       new Promise(resolve => {

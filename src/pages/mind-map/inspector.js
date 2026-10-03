@@ -1021,6 +1021,9 @@ export function mountInspector(host, options = {}) {
 
   /** Move every selected node where the two pickers say, as one undo step. */
   function applyMove() {
+    // Whatever Move says next replaces the match count. Left to its timer, a count still pending
+    // from the typing landed after "Moved…" and a screen reader never said the move had happened.
+    sayMoveMatches.cancel();
     const map = history.current();
     const ids = selection.ids();
     const reason = moveReason(map, ids);

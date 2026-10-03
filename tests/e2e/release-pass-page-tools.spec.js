@@ -10,7 +10,7 @@
  * Kept deliberately narrow — one defect per test, the exact id, role or sentence the fix shipped.
  */
 
-import { test, expect } from './extension-fixture.js';
+import { test, expect, openReadyPopup } from './extension-fixture.js';
 
 const LMS_ORIGIN = 'https://releasepass.instructure.com';
 const PAGE_URL = `${LMS_ORIGIN}/courses/1/assignments/5`;
@@ -85,8 +85,7 @@ async function routeLms(context, main = ARTICLE_HTML) {
  * top-level keys — from an extension page, which is the only realm with chrome.storage.
  */
 async function store(context, extensionId, { features = {}, top = {} } = {}) {
-  const page = await context.newPage();
-  await page.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
+  const page = await openReadyPopup(context, extensionId);
   await page.evaluate(
     ({ features, top }) =>
       new Promise(resolve => {
@@ -479,7 +478,12 @@ test.describe('Release pass: page tools', () => {
     context,
     extensionId,
   }) => {
-    await store(context, extensionId, { top: { textStatsBadgeVisible: true } });
+    // The setting and the key the page watches, as the popup's switch writes them: the popup copies
+    // the setting onto the key whenever it opens, so seeding the key alone does not hold.
+    await store(context, extensionId, {
+      features: { ui_overlay: { show_text_stats_badge: true } },
+      top: { textStatsBadgeVisible: true },
+    });
     await routeLms(context);
     const { page } = await openLmsPage(context);
     const details = page.locator('#assist-textstats-details');

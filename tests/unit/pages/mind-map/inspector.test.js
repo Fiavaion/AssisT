@@ -723,6 +723,22 @@ describe('inspector', () => {
       ]);
     });
 
+    // A student who types, chooses and presses Move quickly used to hear the match count land after
+    // the move and replace "Moved…", so a screen reader never said the move had happened.
+    it('a move made before the match count is said is not talked over by it', () => {
+      selection.set('ev', { source: 'outline' });
+      typeInto(filter(), 'sour');
+      parent().value = 'src';
+      parent().dispatchEvent(new window.Event('change', { bubbles: true }));
+      place().value = 'last';
+
+      activate(moveButton());
+      settle();
+
+      expect(announce).toHaveBeenLastCalledWith("Moved 'Evidence' into 'Sources'.");
+      expect(announce).not.toHaveBeenCalledWith('1 place matches "sour".');
+    });
+
     it('moves the node under a new parent in one undo step, and says so', () => {
       selection.set('ev', { source: 'outline' });
       open();

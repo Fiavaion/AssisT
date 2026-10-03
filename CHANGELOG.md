@@ -102,6 +102,7 @@ For download links and full release notes see the
 
 ### Fixed
 
+- Moving a mind map node with "Move to…" straight after searching for its new place is announced. The count of matching places used to be read out over "Moved…", so a screen reader never said the move had worked.
 - Pressing Escape in the Maths Support calculator clears the entry and then closes it on Canvas pages too. On some Canvas pages the page also acted on that Escape and took the keyboard out of the calculator.
 - Simplified text no longer opens with "Here is a simplified version of the text:", which read as part of your text. Very plain simplified text still explains each technical term in brackets.
 - "Very plain" summaries are short and in everyday words again: they swap a technical term for an everyday word instead of explaining it in brackets, which made brief summaries longer and harder. Simplified text at Very plain still keeps the proper term and explains it in brackets, so you learn the word. Summaries no longer open by repeating the instruction back ("Here is a summary of the main point…").

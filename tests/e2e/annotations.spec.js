@@ -24,7 +24,7 @@
  * tests/e2e/reading-mode.test.js:97-126 does for Reading Mode.
  */
 
-import { test, expect } from './extension-fixture.js';
+import { test, expect, openReadyPopup } from './extension-fixture.js';
 
 const LMS_ORIGIN = 'https://annotations-spec.instructure.com';
 const PAGE_URL_PART = 'annotations-test';
@@ -61,8 +61,7 @@ async function routeLms(context) {
  * an extension page, which is the only realm with chrome.storage.
  */
 async function store(context, extensionId, features) {
-  const page = await context.newPage();
-  await page.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
+  const page = await openReadyPopup(context, extensionId);
   await page.evaluate(
     features =>
       new Promise(resolve => {
