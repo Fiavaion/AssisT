@@ -1094,7 +1094,7 @@ body {
 
 /* Wide enough that the longest description takes two lines, and still fits a narrow window. */
 .assist-mm-dialog.assist-mm-shortcuts {
-  max-width: min(64em, calc(100vw - 2em));
+  max-width: min(64em, calc(100% - 2em));
 }
 
 .assist-mm-shortcuts__group {
