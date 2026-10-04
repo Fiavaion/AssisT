@@ -131,12 +131,12 @@ afterEach(() => {
 
 describe('language', () => {
   test('the saved language is the one the recognition worker is created for', async () => {
-    // A student reading a Spanish handout with the engine loaded for English gets nonsense back,
-    // and nothing in the UI would say why.
-    await ocr_recognizeText(IMAGE, { lang: 'spa', upscaleFactor: 1.0 });
+    // A handout read with the engine loaded for another language comes back as nonsense, and
+    // nothing in the UI would say why.
+    await ocr_recognizeText(IMAGE, { lang: 'eng', upscaleFactor: 1.0 });
 
     expect(mockCreateWorker).toHaveBeenCalledTimes(1);
-    expect(mockCreateWorker.mock.calls[0][0]).toBe('spa');
+    expect(mockCreateWorker.mock.calls[0][0]).toBe('eng');
   });
 
   test('English is the fallback when no language is given', async () => {
@@ -145,13 +145,23 @@ describe('language', () => {
     expect(mockCreateWorker.mock.calls[0][0]).toBe('eng');
   });
 
+  test('the popup offers exactly the languages whose model ships in the package', () => {
+    // A language offered without its model would be read as English, or fetched from a CDN,
+    // without the student knowing (ADR 0008).
+    const { TOOLS } = require('../../../src/popup/registry/tool-registry.js');
+    const { OCR_LANGUAGES } = require('../../../src/features/ocr/ocr-engine-files.js');
+    const control = TOOLS.find(tool => tool.id === 'ocr').controls.find(c => c.id === 'ocr-language');
+
+    expect(control.options.map(option => option.value)).toEqual(OCR_LANGUAGES);
+  });
+
   test('every language the popup offers is a code the engine is asked for verbatim', async () => {
     // The popup's list and the engine's argument must be the same vocabulary. A label-to-code
     // mismatch would look like a recognition failure rather than a wiring one.
     const { TOOLS } = require('../../../src/popup/registry/tool-registry.js');
     const control = TOOLS.find(tool => tool.id === 'ocr').controls.find(c => c.id === 'ocr-language');
 
-    expect(control.options.length).toBeGreaterThan(1);
+    expect(control.options.length).toBeGreaterThan(0);
     for (const option of control.options) {
       mockCreateWorker.mockClear();
       await ocr_recognizeText(IMAGE, { lang: option.value, upscaleFactor: 1.0 });

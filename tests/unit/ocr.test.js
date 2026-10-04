@@ -368,19 +368,6 @@ describe('OCR Feature', () => {
   });
 
   describe('OCR Language Support', () => {
-    test('should support multiple languages', () => {
-      const supportedLanguages = [
-        'eng', 'spa', 'fra', 'deu', 'ita', 'por',
-        'nld', 'pol', 'rus', 'chi_sim', 'chi_tra',
-        'jpn', 'kor', 'ara',
-      ];
-
-      expect(supportedLanguages.length).toBe(14);
-      expect(supportedLanguages).toContain('eng');
-      expect(supportedLanguages).toContain('spa');
-      expect(supportedLanguages).toContain('chi_sim');
-    });
-
     test('should use English as default', () => {
       const defaultLang = 'eng';
       expect(defaultLang).toBe('eng');

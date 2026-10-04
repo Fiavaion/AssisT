@@ -7,7 +7,7 @@
  * - Lazy loading of Tesseract.js (only loads when OCR is first used)
  * - Screenshot capture (full page and region selection)
  * - PDF text extraction
- * - Multi-language support
+ * - Engine and language model ship in the package; nothing is fetched (ADR 0008)
  * - Confidence threshold filtering
  * - TTS integration for extracted text
  * - Export to clipboard and TXT file
@@ -50,6 +50,7 @@ import {
   getUnavailableStatusMessage,
 } from '../shared/ai-feature-client.js';
 import { getPrompt } from '../../ai/prompts/registry.js';
+import { ocrWorkerOptions, packagedLanguage } from './ocr-engine-files.js';
 
 let ocr_tesseractInstance = null;
 let ocr_isInitialized = false;
@@ -1104,9 +1105,15 @@ async function ocr_recognizeText(imageDataUrl, options = {}) {
     // Lazy load Tesseract
     const Tesseract = await ocr_loadTesseract();
 
-    // Create worker with improved settings
+    // Only the shipped model can be read; nothing is fetched (ADR 0008).
+    const workerLang = packagedLanguage(lang);
+    if (workerLang !== lang) {
+      console.log(`[OCR] No ${lang} model in this version, reading as ${workerLang}`);
+    }
+
     console.log('[OCR] Creating Tesseract worker...');
-    const worker = await Tesseract.createWorker(lang, 1, {
+    const worker = await Tesseract.createWorker(workerLang, 1, {
+      ...ocrWorkerOptions(workerLang),
       logger: m => {
         if (m.status === 'recognizing text') {
           if (typeof onProgress === 'function') {
