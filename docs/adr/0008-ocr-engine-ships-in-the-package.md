@@ -1,6 +1,6 @@
 # ADR 0008: The text-recognition engine ships in the package
 
-Date: 2026-10-04. Status: accepted for the code; the language-data scope is pending the owner.
+Date: 2026-10-04. Status: accepted (language data decided by the owner the same day).
 
 Applies ADR 0006 to Read from Images (OCR).
 
@@ -77,32 +77,51 @@ them. The unpacked build before this change was 13,506,707 B.
    2.95 MB. Nothing leaves the device. A student who had picked another language reads in English.
 2. **All 14 in the package.** Adds 27.1 MB, roughly tripling the extension for a choice most students
    never make. Nothing leaves the device and nothing is lost.
-3. **English in the package, the others fetched by the service worker after consent.** The ADR 0006
-   route: `cdn.jsdelivr.net` declared as a host, added to `connect-src`, a consent panel naming it,
-   and the model handed to the worker as bytes rather than a URL (tesseract.js accepts
-   `{ code, data }` in place of a language code) and cached in the extension's own storage. It needs
-   a manifest permission change, which is the owner's decision, not an implementation detail.
-4. **Leave non-English languages on jsDelivr.** Rejected: it keeps exactly the undeclared,
-   unconsented contact this ADR exists to remove, and ADR 0006's gate cannot see it because the host
-   name lives inside the library.
+3. **English in the package, the others downloaded on request.** The ADR 0006 route: the first time
+   a student reads in another language they are asked, the service worker downloads that one file,
+   and it is kept in the extension's own storage. Needs `cdn.jsdelivr.net` as an optional host
+   permission and in `connect-src`.
+4. **Leave non-English languages on jsDelivr, fetched by tesseract.js.** Rejected: it keeps exactly
+   the undeclared, unconsented contact this ADR exists to remove, and ADR 0006's gate cannot see it
+   because the host name lives inside the library.
 
 ## Decision
 
 **The code ships in the package.** The worker script and the two LSTM cores are listed in
 `web_accessible_resources` under their `node_modules/` paths, which the build copies verbatim, as it
 already does for the PDF worker. `createWorker` is always given `workerPath`, `corePath` (the
-directory, so tesseract.js still chooses SIMD or not) and `langPath`, all from
-`chrome.runtime.getURL`. The legacy cores are not shipped, since OEM 1 never loads them.
+directory, so tesseract.js still chooses SIMD or not) and `langPath`, and `cacheMethod: 'none'`, so
+nothing is ever written to the visited site's IndexedDB. The legacy cores are not shipped, since
+OEM 1 never loads them.
 
-**English ships in the package, as option 1, pending the owner.** The model comes from the
-`@tesseract.js-data/eng` package, pinned at 1.0.0, the same file jsDelivr served. `cacheMethod` is
-`none`: the file is already on disk, and caching it would write into the host site's IndexedDB. The
-language picker offers what the package holds, and a stored choice it no longer holds is read as
-English, which is also what the picker then shows. Option 3 is the recommended next step; it is a
-feature with its own consent string, not part of this fix.
+**English ships in the package; the other 13 languages are downloaded on request (option 3, owner
+decision 2026-10-04).** English comes from the `@tesseract.js-data/eng` package, pinned at 1.0.0, and
+is read from `chrome-extension://`. The picker offers all 14 languages again.
 
-A guard test keeps every `createWorker` call on extension paths, and a build test checks the files it
-names are emitted and web-accessible.
+For any other language:
+
+- **Consent.** A new destination, `ocrLanguages`, named jsDelivr, asked once for all 13 languages in
+  the ADR 0006 way: the first-run wizard when OCR is on in another language, otherwise the first OCR
+  run that needs a file. The question says that only the language file is downloaded and that no
+  image and no text from the page is sent. Allowing it asks Chrome for
+  `https://cdn.jsdelivr.net/*` in the same press (ADR 0009 says how, from a content script).
+- **Download.** The service worker's request module, the one route off the device, builds the URL
+  itself from an allowlisted language code: `@tesseract.js-data/<lang>@1.0.0/4.0.0_best_int/`. The
+  version is pinned and each file's SHA-256 is pinned beside it, so a changed file is refused, not
+  run through the engine. Only these 13 files can be fetched; the request names a language, never a
+  URL.
+- **Storage.** The file is kept in the extension origin's IndexedDB, written by the service worker,
+  so it is downloaded once per language. The visited site never holds it.
+- **Into the engine.** The content script receives the bytes from the worker, makes a `blob:` URL of
+  them and hands it to tesseract.js as `langPath`, followed by `#`. tesseract.js appends
+  `/<lang>.traineddata.gz` to `langPath`; after `#` that is a fragment, which a fetch ignores, so the
+  engine reads the blob. tesseract.js 5.1.1's own `{ code, data }` form cannot be used: its
+  `initialize` joins `data` instead of `code`, so initialisation fails and `createWorker` never
+  settles. The bytes are data the engine reads, never code, and the blob URL is revoked once the
+  worker has them.
+- **No answer, a no, or no network.** Nothing is downloaded. OCR says that the language file is not
+  on this device and why, and reads nothing rather than reading in the wrong language; the notice
+  offers Allow where the student declined.
 
 ## Consequences
 
@@ -110,11 +129,14 @@ The unpacked extension grows by 10.95 MB: 7.88 MB of cores, 0.12 MB of worker, 2
 Dropping the non-SIMD core would save 3.94 MB at the cost of OCR failing outright on processors
 without SSE4.1; that trade is left to the owner.
 
-Read from Images works offline and on a fresh install, with no first-use download and no network
-request at all.
+English OCR works offline and on a fresh install, with no network request at all. Another language
+makes one request, once, after a yes, and jsDelivr sees an extension request for a public file and
+nothing else.
 
 The worker is still a blob worker in the page's origin, so a page whose content-security policy blocks
-`blob:` workers or WebAssembly compilation still stops OCR. That was true before and is not changed
-here; moving recognition into the offscreen document would remove it.
+`blob:` workers, `blob:` fetches or WebAssembly compilation still stops OCR. That was true before and
+is not changed here; moving recognition into the offscreen document would remove it.
 
-Students who chose one of the 13 other languages lose that choice until option 2 or 3 is taken.
+The blob-and-fragment hand-over depends on how tesseract.js 5 builds the language URL. A unit test
+reads that line from the installed package, so an upgrade that changes it fails the suite rather than
+OCR.
