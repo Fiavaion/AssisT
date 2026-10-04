@@ -79,6 +79,10 @@ describe('injecting one tab from two callers at once', () => {
   let toasted;
   let tabs;
   let realChrome;
+  // Tabs whose current page has AssisT in it, so asks it is there. A navigation empties it.
+  let present;
+  // The settings read the install handler starts with; a test can hold it open.
+  let settingsRead;
 
   beforeEach(() => {
     realChrome = global.chrome;
@@ -86,12 +90,14 @@ describe('injecting one tab from two callers at once', () => {
     injectedFiles = [];
     toasted = [];
     ping = deferred();
+    present = new Set();
+    settingsRead = null;
     tabs = [{ id: 7, url: 'https://example.com/article' }];
 
     chromeFake = fakeChrome({
       'runtime.getManifest': () => ({ content_scripts: [{ js: [CONTENT_SCRIPT] }] }),
       // The worker reads its settings as it starts; empty storage is enough for this suite.
-      'storage.local.get': () => Promise.resolve({}),
+      'storage.local.get': () => settingsRead || Promise.resolve({}),
       'storage.sync.get': () => Promise.resolve({}),
       'storage.session.get': () => Promise.resolve({}),
       'permissions.contains': () => Promise.resolve(true),
@@ -99,10 +105,12 @@ describe('injecting one tab from two callers at once', () => {
       'tabs.get': tabId => Promise.resolve(tabs.find(tab => tab.id === tabId)),
       // The page is asked whether AssisT is already there. Held open until the test releases it,
       // which is what lets a second caller arrive mid-injection.
-      'tabs.sendMessage': () => ping.promise,
+      'tabs.sendMessage': tabId =>
+        present.has(tabId) ? Promise.resolve({ loaded: true }) : ping.promise,
       'scripting.executeScript': options => {
         if (options.files) {
           injectedFiles.push(options.target.tabId);
+          present.add(options.target.tabId);
         } else {
           toasted.push(options.target.tabId);
         }
@@ -177,5 +185,49 @@ describe('injecting one tab from two callers at once', () => {
 
     expect(injectedFiles).toEqual([]);
     expect(toasted).toEqual([]);
+  });
+
+  /*
+   * A page that finishes loading while an injection is still running for its tab is a new page, and
+   * the attempt in flight may have gone into the one it replaced. The tab used to be skipped as
+   * "already being handled", so that page never got AssisT. It is now checked again afterwards.
+   */
+  it('checks a tab again when it finishes loading while an injection is still running', async () => {
+    const first = chromeFake.listener('tabs.onUpdated')(7, { status: 'complete' }, tabs[0]);
+    // The page navigates and finishes loading again before the first attempt is done.
+    const second = chromeFake.listener('tabs.onUpdated')(7, { status: 'complete' }, tabs[0]);
+
+    await releasePing();
+    await second;
+    // The first attempt's injection went into the page that has just been replaced.
+    present.delete(7);
+    await first;
+
+    expect(injectedFiles).toEqual([7, 7]);
+  });
+
+  it('a second load that finds AssisT already there does not add another copy', async () => {
+    const first = chromeFake.listener('tabs.onUpdated')(7, { status: 'complete' }, tabs[0]);
+    const second = chromeFake.listener('tabs.onUpdated')(7, { status: 'complete' }, tabs[0]);
+
+    await releasePing();
+    await Promise.all([first, second]);
+
+    expect(injectedFiles).toEqual([7]);
+  });
+
+  /*
+   * Pages already open when AssisT installs, the Canvas page a student was reading among them, wait
+   * for the catch-up sweep. It used to start only after the default settings, the migrations and the
+   * welcome page, which took seconds under load. It does not depend on any of them.
+   */
+  it('reaches pages already open on install without waiting for the default settings', async () => {
+    settingsRead = new Promise(() => {});
+    chromeFake.listener('runtime.onInstalled')({ reason: 'install' });
+
+    await releasePing();
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(injectedFiles).toEqual([7]);
   });
 });

@@ -102,6 +102,7 @@ For download links and full release notes see the
 
 ### Fixed
 
+- Pages already open when AssisT is installed, such as the Canvas page you were reading, get AssisT straight away instead of after the rest of the setup. A page that finishes loading again while AssisT is still being added to it is no longer skipped, so it does not end up without AssisT.
 - The mind map's Keyboard shortcuts list is easier to read. Keys take a third of the width and descriptions the rest, the columns line up in every group, a long key list wraps between keys rather than mid-key, and no description runs past two lines on a normal screen. It opens at its title with the keyboard on Close, which stays in view at the foot of the list as it scrolls.
 - Moving a mind map node with "Move to…" straight after searching for its new place is announced. The count of matching places used to be read out over "Moved…", so a screen reader never said the move had worked.
 - Pressing Escape in the Maths Support calculator clears the entry and then closes it on Canvas pages too. On some Canvas pages the page also acted on that Escape and took the keyboard out of the calculator.

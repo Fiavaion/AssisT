@@ -269,102 +269,107 @@ setupContextMenus();
 chrome.runtime.onInstalled.addListener(async details => {
   console.log('[AssisT] Extension installed:', details.reason);
 
-  if (details.reason === 'install') {
-    // Initialize default settings on first install
-    await StorageManager.initializeDefaults();
+  // Pages already open at this moment, including the very first page of a brand-new install and the
+  // Canvas page a student was reading, never produced a tab event this worker was listening for, so
+  // offer AssisT to them now. Started first and awaited last: the sweep needs none of the setup
+  // below, and waiting for it made those pages wait seconds under load.
+  const sweep = injectIntoOpenTabs(`extension ${details.reason}`);
+  try {
+    if (details.reason === 'install') {
+      // Initialize default settings on first install
+      await StorageManager.initializeDefaults();
 
-    // Nothing here came from an earlier version, so no update migration may ever treat a choice
-    // the student makes from now on as a leftover to reset.
-    try {
-      await markSettingsMigrationsDone();
-    } catch (err) {
-      console.warn('[AssisT] Settings migrations not marked done:', err.message);
+      // Nothing here came from an earlier version, so no update migration may ever treat a choice
+      // the student makes from now on as a leftover to reset.
+      try {
+        await markSettingsMigrationsDone();
+      } catch (err) {
+        console.warn('[AssisT] Settings migrations not marked done:', err.message);
+      }
+
+      console.log('[AssisT] Installation complete! Opening the welcome front door...');
+
+      // First run opens the welcome front door, where AI setup and Discover your tools are two of
+      // the guides on offer. Skipped when onboarding already finished (a re-install keeps storage).
+      const storage = await chrome.storage.local.get('onboardingComplete');
+      if (!storage.onboardingComplete) {
+        chrome.tabs.create({
+          url: chrome.runtime.getURL('src/pages/welcome/welcome.html'),
+        });
+      }
     }
 
-    console.log('[AssisT] Installation complete! Opening the welcome front door...');
+    if (details.reason === 'update') {
+      console.log('[AssisT] Extension updated from', details.previousVersion);
 
-    // First run opens the welcome front door, where AI setup and Discover your tools are two of
-    // the guides on offer. Skipped when onboarding already finished (a re-install keeps storage).
-    const storage = await chrome.storage.local.get('onboardingComplete');
-    if (!storage.onboardingComplete) {
-      chrome.tabs.create({
-        url: chrome.runtime.getURL('src/pages/welcome/welcome.html'),
-      });
+      // SECURITY: encrypt legacy plain-text API keys and delete the keys of withdrawn providers.
+      // Imported statically: Chrome refuses import() in a service worker.
+      try {
+        const stats = await migrateLegacyKeys();
+        if (stats.migrated > 0) {
+          console.log(`[AssisT] Migrated ${stats.migrated} credentials to encrypted storage`);
+        }
+      } catch (err) {
+        console.warn('[AssisT] Security initialization skipped:', err.message);
+      }
+
+      try {
+        if (await resetUnchosenOcrAutoPlay()) {
+          console.log('[AssisT] OCR auto-play set to its new default, off');
+        }
+      } catch (err) {
+        console.warn('[AssisT] OCR auto-play default not applied:', err.message);
+      }
+
+      try {
+        await forgetTextCustomizationSyncSwitch();
+      } catch (err) {
+        console.warn('[AssisT] Text Customization switch cleanup skipped:', err.message);
+      }
+
+      try {
+        await withdrawAzureSpeech();
+      } catch (err) {
+        console.warn('[AssisT] Azure Speech cleanup skipped:', err.message);
+      }
+
+      try {
+        await withdrawTranslationKeyField();
+      } catch (err) {
+        console.warn('[AssisT] Translation key field cleanup skipped:', err.message);
+      }
+
+      try {
+        if (await resetUnchosenOnlineVoice()) {
+          console.log('[AssisT] Read-aloud voice set back to the automatic choice');
+        }
+      } catch (err) {
+        console.warn('[AssisT] Read-aloud voice reset skipped:', err.message);
+      }
+
+      try {
+        await forgetNewExperienceSwitch();
+      } catch (err) {
+        console.warn('[AssisT] "Try the new AssisT" switch cleanup skipped:', err.message);
+      }
+
+      try {
+        await forgetClassicPopupLayout();
+      } catch (err) {
+        console.warn('[AssisT] Classic popup layout cleanup skipped:', err.message);
+      }
+
+      try {
+        await forgetStuckReaderSwitch();
+      } catch (err) {
+        console.warn('[AssisT] Stuck-reader switch cleanup skipped:', err.message);
+      }
     }
+
+    // Context menus are now set up in setupContextMenus() above
+  } finally {
+    await sweep;
   }
-
-  // Pages already open at this moment — including the very first page of a brand-new install — never
-  // produced a tab event this worker was listening for, so offer AssisT to them now.
-  await injectIntoOpenTabs(`extension ${details.reason}`);
-
-  if (details.reason === 'update') {
-    console.log('[AssisT] Extension updated from', details.previousVersion);
-
-    // SECURITY: encrypt legacy plain-text API keys and delete the keys of withdrawn providers.
-    // Imported statically: Chrome refuses import() in a service worker.
-    try {
-      const stats = await migrateLegacyKeys();
-      if (stats.migrated > 0) {
-        console.log(`[AssisT] Migrated ${stats.migrated} credentials to encrypted storage`);
-      }
-    } catch (err) {
-      console.warn('[AssisT] Security initialization skipped:', err.message);
-    }
-
-    try {
-      if (await resetUnchosenOcrAutoPlay()) {
-        console.log('[AssisT] OCR auto-play set to its new default, off');
-      }
-    } catch (err) {
-      console.warn('[AssisT] OCR auto-play default not applied:', err.message);
-    }
-
-    try {
-      await forgetTextCustomizationSyncSwitch();
-    } catch (err) {
-      console.warn('[AssisT] Text Customization switch cleanup skipped:', err.message);
-    }
-
-    try {
-      await withdrawAzureSpeech();
-    } catch (err) {
-      console.warn('[AssisT] Azure Speech cleanup skipped:', err.message);
-    }
-
-    try {
-      await withdrawTranslationKeyField();
-    } catch (err) {
-      console.warn('[AssisT] Translation key field cleanup skipped:', err.message);
-    }
-
-    try {
-      if (await resetUnchosenOnlineVoice()) {
-        console.log('[AssisT] Read-aloud voice set back to the automatic choice');
-      }
-    } catch (err) {
-      console.warn('[AssisT] Read-aloud voice reset skipped:', err.message);
-    }
-
-    try {
-      await forgetNewExperienceSwitch();
-    } catch (err) {
-      console.warn('[AssisT] "Try the new AssisT" switch cleanup skipped:', err.message);
-    }
-
-    try {
-      await forgetClassicPopupLayout();
-    } catch (err) {
-      console.warn('[AssisT] Classic popup layout cleanup skipped:', err.message);
-    }
-
-    try {
-      await forgetStuckReaderSwitch();
-    } catch (err) {
-      console.warn('[AssisT] Stuck-reader switch cleanup skipped:', err.message);
-    }
-  }
-
-  // Context menus are now set up in setupContextMenus() above
 });
 
 // Context menu click handler
@@ -1810,24 +1815,41 @@ function isSystemPage(url) {
  * Nothing in the page stops a second evaluation, so a duplicate means two of every listener and two
  * of every floating control.
  *
- * Losing the set to a worker shutdown costs nothing: the worst case is a fresh attempt, and the
+ * Losing the map to a worker shutdown costs nothing: the worst case is a fresh attempt, and the
  * first thing an attempt does is ask the page whether the script is already there.
+ *
+ * Each entry holds the attempt to run once the current one finishes, if another caller arrived
+ * meanwhile.
  */
-const injecting = new Set();
+const injecting = new Map();
 
 /**
- * Run one injection attempt for a tab, unless another is already running for it.
+ * Run injection attempts for a tab one at a time, and never drop one.
+ *
+ * A caller that arrives while an attempt is running for the tab is queued, not turned away: the
+ * page may have navigated and finished loading again, and the attempt in flight may have gone into
+ * the page it replaced. Turned away, that page never got AssisT. Only the latest queued attempt
+ * runs, since it carries the newest view of the tab, and it starts by asking the page whether the
+ * script is already there, so a queued attempt never adds a second copy. It runs inside the first
+ * caller's await, which keeps the worker alive until it is done.
  *
  * @param {number} tabId
  * @param {() => Promise<void>} attempt
  */
 async function withTabInjectionGuard(tabId, attempt) {
-  if (injecting.has(tabId)) {
+  const running = injecting.get(tabId);
+  if (running) {
+    running.next = attempt;
     return;
   }
-  injecting.add(tabId);
+  const entry = { next: attempt };
+  injecting.set(tabId, entry);
   try {
-    await attempt();
+    while (entry.next) {
+      const current = entry.next;
+      entry.next = null;
+      await current();
+    }
   } finally {
     injecting.delete(tabId);
   }

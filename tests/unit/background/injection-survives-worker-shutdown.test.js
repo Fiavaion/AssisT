@@ -61,10 +61,12 @@ describe('injecting into an ordinary page', () => {
     expect(listener).toMatch(/changeInfo\.status\s*!==\s*'complete'/);
   });
 
+  // One attempt at a time per tab; a caller arriving meanwhile is queued, not dropped (that
+  // behaviour is driven for real in injection-race.test.js).
   it('still guards against two attempts at once for one tab', () => {
     expect(listener).toMatch(/withTabInjectionGuard\(tabId,/);
-    expect(source).toMatch(/injecting\.has\(tabId\)/);
-    expect(source).toMatch(/injecting\.add\(tabId\)/);
+    expect(source).toMatch(/injecting\.get\(tabId\)/);
+    expect(source).toMatch(/injecting\.set\(tabId,/);
     expect(source).toMatch(/injecting\.delete\(tabId\)/);
   });
 
@@ -74,7 +76,7 @@ describe('injecting into an ordinary page', () => {
 
   it('keeps that guard as the one gate every caller passes through', () => {
     // The catch-up sweep must share it, or a sweep and a tab load can inject the same page twice.
-    expect(source.match(/injecting\.add\(/g)).toHaveLength(1);
+    expect(source.match(/injecting\.set\(/g)).toHaveLength(1);
     expect(source.match(/withTabInjectionGuard\(/g).length).toBeGreaterThanOrEqual(3);
   });
 
