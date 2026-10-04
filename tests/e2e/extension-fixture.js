@@ -59,11 +59,36 @@ function unpackedExtensionId(dir) {
 }
 
 /**
+ * Wait for the install to open its welcome page, then close it.
+ *
+ * Every test starts from a fresh install, and the install ends by opening the welcome page in a new
+ * active tab. When the install ran slowly that tab opened in the middle of a test and took the focus
+ * from the page under test, so whichever focus check came next failed. Waiting for it here also
+ * turns an install that never finishes into one clear failure instead of a stray one later.
+ */
+async function closeInstallWelcome(context) {
+  const isWelcome = page => page.url().endsWith('/src/pages/welcome/welcome.html');
+  const deadline = Date.now() + 20000;
+  let welcome = context.pages().find(isWelcome);
+  while (!welcome && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    welcome = context.pages().find(isWelcome);
+  }
+  if (!welcome) {
+    throw new Error('The extension did not finish installing: its welcome page never opened.');
+  }
+  await welcome.close();
+}
+
+/**
  * Extended test with extension context
  */
 export const test = base.extend({
   // `test.use({ allSites: true })` runs a spec against a build granted every site.
   allSites: [false, { option: true }],
+
+  // `test.use({ keepWelcomeTab: true })` leaves the install's welcome page open, for a test of it.
+  keepWelcomeTab: [false, { option: true }],
 
   // The folder Chrome loads the extension from.
   extensionDir: async ({ allSites }, use) => {
@@ -78,7 +103,7 @@ export const test = base.extend({
   },
 
   // Extension context fixture
-  context: async ({ extensionDir }, use) => {
+  context: async ({ extensionDir, keepWelcomeTab }, use) => {
     const context = await chromium.launchPersistentContext('', {
       headless: false, // Extension testing requires headed mode
       args: [
@@ -87,6 +112,9 @@ export const test = base.extend({
         '--no-sandbox',
       ],
     });
+    if (!keepWelcomeTab) {
+      await closeInstallWelcome(context);
+    }
 
     await use(context);
     await context.close();

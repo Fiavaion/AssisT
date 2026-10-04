@@ -5,6 +5,8 @@
 
 import { test, expect } from './extension-fixture.js';
 
+test.use({ keepWelcomeTab: true });
+
 test('a fresh install opens the welcome front door', async ({ context, extensionId }) => {
   await expect
     .poll(() => context.pages().map(p => p.url()), { timeout: 15000 })
