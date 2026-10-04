@@ -33,6 +33,7 @@ import {
 import { originsFor, requestHostPermissions } from '../../utils/host-permissions.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { COMPANION_STORAGE_KEY } from '../../features/companion/companion-settings.js';
+import { BUNDLED_OCR_LANGUAGES } from '../../features/ocr/ocr-engine-files.js';
 
 export const CONSENT_STEP_ID = 'consent';
 
@@ -101,6 +102,15 @@ export function destinationsForChoices({ settings = {}, local = {} } = {}) {
     list.push('citations');
     if (resolveValue(control(citation, 'citation-verify-online'), sources) === true) {
       list.push('citationVerification');
+    }
+  }
+
+  // Reading images in a language other than English downloads that language's file (ADR 0008).
+  const ocr = toolById('ocr');
+  if (isToolOn(ocr, sources)) {
+    const language = resolveValue(control(ocr, 'ocr-language'), sources);
+    if (typeof language === 'string' && !BUNDLED_OCR_LANGUAGES.includes(language)) {
+      list.push('ocrLanguages');
     }
   }
 

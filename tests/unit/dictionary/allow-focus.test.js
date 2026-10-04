@@ -6,18 +6,8 @@
  * it, because each dictionary dialog took focus only on a timer after it was drawn, so for a
  * moment focus sat on the page behind (and before the panel opened, the panel could remember the
  * page rather than the dialog as the place to go back to). Driven with the real dictionary and
- * the real consent panel; only the panel's check that a press came from real input is relaxed,
- * because jsdom cannot produce a trusted event.
+ * the real consent route, which from a page is the consent window (ADR 0009).
  */
-
-jest.mock('../../../src/utils/consent-panel.js', () => {
-  const actual = jest.requireActual('../../../src/utils/consent-panel.js');
-  return {
-    ...actual,
-    askForConsent: (destination, options) =>
-      actual.askForConsent(destination, { ...options, acceptsEvent: () => true }),
-  };
-});
 
 const settle = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -53,23 +43,22 @@ afterEach(() => {
   hide();
 });
 
-function button(label) {
-  const { shadowRootForTests } = jest.requireActual('../../../src/utils/consent-panel.js');
-  const root = shadowRootForTests(document.querySelector('[data-assist-consent-panel]'));
-  return [...(root ? root.querySelectorAll('button') : [])].find(
-    b => b.textContent === label
-  );
-}
-
-test('Allow leaves the keyboard in the definition', async () => {
+test('Allow in the consent window leaves the keyboard in the definition', async () => {
+  // A page has no chrome.permissions, so the question comes from the consent window (ADR 0009);
+  // its answer arrives as a message, and focus has to land in the definition all the same.
+  let windowAnswer;
+  chrome.runtime.onMessage.addListener.mockImplementation(listener => {
+    windowAnswer = listener;
+  });
   chrome.runtime.sendMessage = jest
     .fn()
     .mockResolvedValueOnce({ success: false, code: 'consent-unasked', destination: 'dictionary' })
+    .mockResolvedValueOnce({ success: true, request: 'r1' })
     .mockResolvedValueOnce(DEFINITION);
 
   const done = lookup('dyslexia', { returnFocus: document.getElementById('para') });
   await settle();
-  button('Allow').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  windowAnswer({ type: 'CONSENT_WINDOW_ANSWER', request: 'r1', answer: 'granted' });
   await done;
 
   // The moment the definition is on screen, not a tick later: in Chrome a check made as soon as

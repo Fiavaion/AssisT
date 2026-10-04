@@ -32,7 +32,8 @@ export async function lookUpDOI(doi, { ask = true } = {}) {
   if (reply.success) {
     return { status: 'found', metadata: parseCrossRefResponse({ message: reply.data.work }) };
   }
-  if (reply.code === 'consent-declined' || reply.code === 'consent-unasked') {
+  // A host Chrome does not hold is no consent (ADR 0009); it only arrives here with ask: false.
+  if (['consent-declined', 'consent-unasked', 'permission-missing'].includes(reply.code)) {
     return { status: 'declined', metadata: null };
   }
   if (reply.code === 'not-found') {

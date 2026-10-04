@@ -23,25 +23,26 @@
  * The notice's Allow does not record a yes itself, because the notice sits in a feature surface in
  * the page's DOM: it opens this panel, and the yes is given here.
  *
+ * A service that also needs a Chrome host (ADR 0009: all of them except dictation) is asked for in
+ * the same press as the consent. In an extension page the panel's Allow asks Chrome before anything
+ * is awaited. A content script has no `chrome.permissions`, so there the question is asked instead
+ * in a small extension window the service worker opens (`background/consent-window.js`), which the
+ * page cannot reach at all; the window records the answer and this module only waits for it.
+ *
  * Built with createElement and textContent throughout: the only page-derived text shown (the
  * word or passage being sent) never passes through markup.
  *
  * @module utils/consent-panel
  */
 
-import { DESTINATIONS, recordConsent } from './consent.js';
-import { originsFor } from './host-permissions.js';
+import { DESTINATIONS, describeConsentQuestion, recordConsent } from './consent.js';
+import { originsFor, requestHostPermissions } from './host-permissions.js';
 import { attachAccessibleHandler } from './event-handlers.js';
 import { trapFocus } from './focus-trap.js';
 import { returnFocusAfterDialog } from './dialog-return-focus.js';
 import { Z } from './z-index.js';
 
 const NOTICE_STYLE_ID = 'assist-consent-notice-styles';
-const DETAIL_MAX_CHARS = 100;
-
-/** Where a student allows a service the content side cannot ask Chrome for. */
-export const YOUR_DATA_DIRECTIONS =
-  'To allow it, open the AssisT popup and choose Advanced options (the gear button), then Your data.';
 
 /**
  * The host's own box, set inline and !important: a page stylesheet cannot outrank an inline
@@ -148,6 +149,57 @@ let idCounter = 0;
 
 /** One open question per destination, so two lookups at once share a panel and an answer. */
 const pending = new Map();
+
+/** Whether this realm can ask Chrome for a host: an extension page can, a content script cannot. */
+function canAskChrome() {
+  return typeof chrome !== 'undefined' && !!chrome.permissions;
+}
+
+/**
+ * Ask in the consent window the service worker opens (ADR 0009), and wait for its answer. The
+ * window records the answer itself; here a closed window, or one that could not be opened, is a
+ * no with nothing recorded.
+ *
+ * @param {string} destination
+ * @param {{detail?: string, detailLabel?: string, declinedBefore?: boolean}} question
+ * @returns {Promise<'granted'|'declined'>}
+ */
+function askInWindow(destination, { detail, detailLabel, declinedBefore }) {
+  return new Promise(resolve => {
+    let request = null;
+    const listener = message => {
+      if (message?.type !== 'CONSENT_WINDOW_ANSWER' || request === null) {
+        return;
+      }
+      if (message.request === request) {
+        done(message.answer === 'granted' ? 'granted' : 'declined');
+      }
+    };
+    function done(result) {
+      chrome.runtime.onMessage.removeListener(listener);
+      resolve(result);
+    }
+    chrome.runtime.onMessage.addListener(listener);
+    Promise.resolve()
+      .then(() =>
+        chrome.runtime.sendMessage({
+          type: 'CONSENT_WINDOW_OPEN',
+          destination,
+          detail,
+          detailLabel,
+          declinedBefore,
+        })
+      )
+      .then(reply => {
+        if (reply?.success === true && typeof reply.request === 'string') {
+          request = reply.request;
+        } else {
+          done('declined');
+        }
+      })
+      .catch(() => done('declined'));
+  });
+}
 
 /**
  * Each panel's closed root, by host. Only this module holds it; page scripts run in another world
@@ -294,11 +346,6 @@ function element(tag, className, text) {
   return node;
 }
 
-function shorten(text) {
-  const flat = String(text).replace(/\s+/g, ' ').trim();
-  return flat.length > DETAIL_MAX_CHARS ? `${flat.slice(0, DETAIL_MAX_CHARS - 1)}…` : flat;
-}
-
 /**
  * The feature dialog still open under the panel, if any: the last modal dialog in the document
  * that is not hidden and is actually rendered (a stylesheet can hide one without the attribute).
@@ -384,6 +431,21 @@ export function askForConsent(destination, options = {}) {
     acceptsEvent = isGenuineEvent,
   } = options;
 
+  const origins = originsFor([destination]);
+  if (origins.length > 0 && !canAskChrome()) {
+    const fromWindow = askInWindow(destination, { detail, detailLabel, declinedBefore }).then(
+      result => {
+        pending.delete(destination);
+        // As for the panel: back into the feature dialog that asked, if one is open.
+        returnFocusAfterDialog(openDialogBeneath());
+        returnFocusAfterDialog(returnFocus);
+        return result;
+      }
+    );
+    pending.set(destination, fromWindow);
+    return fromWindow;
+  }
+
   const answer = new Promise(resolve => {
     const id = `assist-consent-${++idCounter}`;
 
@@ -404,39 +466,27 @@ export function askForConsent(destination, options = {}) {
     dialog.setAttribute('aria-labelledby', `${id}-title`);
     dialog.setAttribute('aria-describedby', `${id}-body`);
 
-    const title = element('h2', 'assist-consent-title', `Use ${description.service}?`);
+    const question = describeConsentQuestion(destination, { detail, detailLabel, declinedBefore });
+    const title = element('h2', 'assist-consent-title', question.title);
     title.id = `${id}-title`;
 
     const body = element('div');
     body.id = `${id}-body`;
-    if (declinedBefore) {
-      body.appendChild(
-        element('p', '', 'Earlier you chose not to allow this, so nothing was sent.')
-      );
+    if (question.earlier) {
+      body.appendChild(element('p', '', question.earlier));
     }
-    body.appendChild(
-      element(
-        'p',
-        '',
-        `To ${description.action}, AssisT sends ${description.sends} to ${description.service}, an online service.`
-      )
-    );
-    if (typeof detail === 'string' && detail.trim()) {
-      const label =
-        typeof detailLabel === 'string' && detailLabel.trim() ? detailLabel : 'This time that is:';
-      const what = element('p', '', label);
-      const quoted = element('span', 'assist-consent-detail', `“${shorten(detail)}”`);
+    body.appendChild(element('p', '', question.purpose));
+    if (question.note) {
+      body.appendChild(element('p', '', question.note));
+    }
+    if (question.detail) {
+      const what = element('p', '', question.detailLabel);
+      const quoted = element('span', 'assist-consent-detail', question.detail);
       quoted.setAttribute('data-assist-consent-detail', '');
       what.appendChild(quoted);
       body.appendChild(what);
     }
-    body.appendChild(
-      element(
-        'p',
-        'assist-consent-muted',
-        'Nothing else is sent: not your name, not your account. You can change your mind later.'
-      )
-    );
+    body.appendChild(element('p', 'assist-consent-muted', question.reassurance));
 
     const actions = element('div', 'assist-consent-actions');
     const allow = makeButton('Allow', true);
@@ -476,11 +526,12 @@ export function askForConsent(destination, options = {}) {
     let release = () => {};
 
     /**
-     * @param {boolean} granted
+     * @param {boolean|Promise<boolean>} decision - the answer, or Chrome's answer still to come:
+     *   the panel closes in the press, and the answer is recorded once Chrome has given it
      * @param {{record?: boolean}} [how] - record: false when the student gave no answer (the page
      *   tampered with the panel), so nothing is stored and nothing is sent
      */
-    async function finish(granted, { record = true } = {}) {
+    async function finish(decision, { record = true } = {}) {
       if (finished) {
         return;
       }
@@ -497,6 +548,7 @@ export function askForConsent(destination, options = {}) {
       // to go when nothing is left open.
       returnFocusAfterDialog(openDialogBeneath());
       returnFocusAfterDialog(returnFocus);
+      const granted = (await decision) === true;
       pending.delete(destination);
       if (record) {
         try {
@@ -549,7 +601,9 @@ export function askForConsent(destination, options = {}) {
         // A covered or faded Allow is not a yes (clickjacking). The press is judged now, on what
         // Chrome has already reported, and answered in this same task.
         if (visibility.ready() && visibility.visibleNow() && isStudentsYes(event, context)) {
-          finish(true);
+          // Where a host is needed, Chrome is asked in this press, before anything is awaited: a
+          // gesture does not survive an await. A refused prompt is a no.
+          finish(origins.length === 0 ? true : requestHostPermissions(origins));
         }
       }),
       attachAccessibleHandler(notNow, `Consent Not Now (${destination})`, () => finish(false))
@@ -569,10 +623,8 @@ export function askForConsent(destination, options = {}) {
  * The message a feature shows after a "not now": what did not happen, why, and a way to allow it
  * without going anywhere else.
  *
- * Its Allow opens the consent panel, where the yes is given: the notice sits in a feature surface
- * in the page's DOM, which the page can reach. A service that also needs a Chrome permission
- * (Semantic Scholar) cannot be allowed from a page at all, because only the popup may ask Chrome,
- * so its notice says where to allow it instead of offering a button that could not finish the job.
+ * Its Allow asks the question again (the panel, or from a page the consent window), where the yes
+ * is given: the notice sits in a feature surface in the page's DOM, which the page can reach.
  *
  * @param {string} destination - a key of DESTINATIONS
  * @param {Object} options
@@ -593,11 +645,6 @@ export function createDeclinedNotice(destination, { onAllowed, panelOptions = {}
       `Nothing was sent. You chose not to use ${description.service} to ${description.action}.`
     )
   );
-
-  if (originsFor([destination]).length > 0) {
-    notice.appendChild(element('p', '', YOUR_DATA_DIRECTIONS));
-    return notice;
-  }
 
   const actions = element('div', 'assist-consent-actions');
   const allow = makeButton(`Allow ${description.service}`, true);

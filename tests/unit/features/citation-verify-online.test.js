@@ -163,7 +163,9 @@ test('nothing found anywhere still says so', async () => {
   expect(slot().textContent).toMatch(/Not found in CrossRef or Semantic Scholar/);
 });
 
-test('Semantic Scholar without Chrome access says so and where to allow it, never "not found"', async () => {
+test('Semantic Scholar without Chrome access is asked again, and a no offers Allow in place', async () => {
+  // ADR 0009: a missing host is no consent. The question asks for both, and refusing it ends as
+  // the usual notice, never "not found" and never a trip to the popup.
   worker({
     citationVerification: {
       success: false,
@@ -171,14 +173,16 @@ test('Semantic Scholar without Chrome access says so and where to allow it, neve
       destination: 'citationVerification',
     },
   });
+  askForConsent.mockResolvedValue('declined');
 
   await mod.citation_startVerification(WITHOUT_DOI);
 
+  expect(askForConsent).toHaveBeenCalledWith('citationVerification', expect.any(Object));
   expect(global.fetch).not.toHaveBeenCalled();
   expect(slot().textContent).not.toMatch(/Not found/);
-  expect(slot().textContent).toMatch(/Chrome has not given AssisT access to Semantic Scholar/);
-  expect(slot().textContent).toMatch(/Advanced options \(the gear button\), then Your data/);
-  expect(slot().querySelector('button')).toBeNull();
+  expect(slot().querySelector('[data-assist-consent-notice] button').textContent).toBe(
+    'Allow Semantic Scholar'
+  );
 });
 
 test('a publication year from a service is shown as text, never as markup', async () => {

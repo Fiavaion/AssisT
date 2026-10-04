@@ -70,6 +70,14 @@ export const DESTINATIONS = Object.freeze({
     sends: 'the DOI of the source (a code like 10.1000/xyz123)',
     action: 'fill in source details from a DOI',
   }),
+  // Reading images in a language other than English needs that language's file, which is not in
+  // the package (ADR 0008). It is a download, not a sending: the request names a public file.
+  ocrLanguages: Object.freeze({
+    service: 'jsDelivr',
+    sends: 'only a request for the language file (no image and no text from the page)',
+    action: 'read text in images in a language other than English',
+    note: 'The file is downloaded once and kept in AssisT on this device.',
+  }),
   citationVerification: Object.freeze({
     service: 'Semantic Scholar',
     sends: 'the first few words of the title of the source',
@@ -118,6 +126,49 @@ export function describeCloudConsent(provider) {
     'You can stop it at any time in the AssisT popup: Advanced options (the gear button), ' +
     'then Your data.'
   );
+}
+
+const DETAIL_MAX_CHARS = 100;
+
+function shorten(text) {
+  const flat = String(text).replace(/\s+/g, ' ').trim();
+  return flat.length > DETAIL_MAX_CHARS ? `${flat.slice(0, DETAIL_MAX_CHARS - 1)}…` : flat;
+}
+
+/**
+ * The words of the first-use question, for the in-page panel and the consent window alike, so a
+ * student reads the same question wherever it is asked.
+ *
+ * @param {string} destination - a key of DESTINATIONS
+ * @param {Object} [options]
+ * @param {string} [options.detail] - the exact thing that would be sent, shortened here
+ * @param {string} [options.detailLabel] - the words before it, when "This time that is:" is untrue
+ * @param {boolean} [options.declinedBefore] - the student said no before
+ * @returns {{title: string, earlier: string|null, purpose: string, note: string|null,
+ *   detailLabel: string|null, detail: string|null, reassurance: string}|null} null for an unknown
+ *   destination
+ */
+export function describeConsentQuestion(destination, options = {}) {
+  if (!isKnownDestination(destination)) {
+    return null;
+  }
+  const { service, sends, action, note } = DESTINATIONS[destination];
+  const { detail, detailLabel, declinedBefore } = options;
+  const hasDetail = typeof detail === 'string' && detail.trim().length > 0;
+  return {
+    title: `Use ${service}?`,
+    earlier: declinedBefore ? 'Earlier you chose not to allow this, so nothing was sent.' : null,
+    purpose: `To ${action}, AssisT sends ${sends} to ${service}, an online service.`,
+    note: note || null,
+    detailLabel: hasDetail
+      ? typeof detailLabel === 'string' && detailLabel.trim()
+        ? detailLabel
+        : 'This time that is:'
+      : null,
+    detail: hasDetail ? `“${shorten(detail)}”` : null,
+    reassurance:
+      'Nothing else is sent: not your name, not your account. You can change your mind later.',
+  };
 }
 
 /** @typedef {'granted'|'declined'|'unasked'} ConsentState */

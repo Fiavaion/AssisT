@@ -14,10 +14,12 @@ import {
   releaseHostPermissions,
   holdsHostPermissions,
 } from '../../../src/utils/host-permissions.js';
+import { consentStorageKey } from '../../../src/utils/consent.js';
 
 const SEMANTIC_SCHOLAR = 'https://api.semanticscholar.org/*';
 
 beforeEach(() => {
+  chrome.storage.local.get.mockResolvedValue({});
   chrome.permissions = {
     request: jest.fn().mockResolvedValue(true),
     remove: jest.fn().mockResolvedValue(true),
@@ -38,9 +40,18 @@ describe('which origins a destination needs', () => {
     expect(originsFor(['perplexity'])).toEqual(['https://api.perplexity.ai/*']);
   });
 
-  it('names Semantic Scholar for online citation checking, and nothing for the required hosts', () => {
+  it('names Semantic Scholar for online citation checking, and nothing for dictation', () => {
     expect(originsFor(['citationVerification'])).toEqual([SEMANTIC_SCHOLAR]);
-    expect(originsFor(['dictionary', 'translation', 'citations'])).toEqual([]);
+    expect(originsFor(['dictation', 'lectureCapture'])).toEqual([]);
+  });
+
+  it('names the host of each outside service with no key (ADR 0009)', () => {
+    expect(originsFor(['dictionary'])).toEqual(['https://api.dictionaryapi.dev/*']);
+    expect(originsFor(['citations'])).toEqual(['https://api.crossref.org/*']);
+    expect(originsFor(['ocrLanguages'])).toEqual(['https://cdn.jsdelivr.net/*']);
+    expect(originsFor(['translation', 'pageTranslation'])).toEqual([
+      'https://api.mymemory.translated.net/*',
+    ]);
   });
 
   it('ignores names it does not know and never repeats an origin', () => {
@@ -82,13 +93,33 @@ describe('asking Chrome', () => {
 
 describe('giving a permission back', () => {
   it('removes exactly the origins of the destinations named', async () => {
-    await releaseHostPermissions(['citationVerification', 'dictionary']);
+    await releaseHostPermissions(['citationVerification', 'dictation']);
     expect(chrome.permissions.remove).toHaveBeenCalledWith({ origins: [SEMANTIC_SCHOLAR] });
   });
 
   it('calls nothing when the destinations hold no optional permission', async () => {
-    await releaseHostPermissions(['dictionary']);
+    await releaseHostPermissions(['dictation']);
     expect(chrome.permissions.remove).not.toHaveBeenCalled();
+  });
+
+  it('keeps a host another allowed service still uses', async () => {
+    // Selection translation and Translate Page both reach MyMemory. Withdrawing one must not take
+    // the host from the other, which would then be refused for a student who still allows it.
+    chrome.storage.local.get.mockResolvedValue({
+      [consentStorageKey('pageTranslation')]: { granted: true, at: '2026-10-04T10:00:00.000Z' },
+    });
+    await releaseHostPermissions(['translation']);
+    expect(chrome.permissions.remove).not.toHaveBeenCalled();
+  });
+
+  it('gives a shared host back once no allowed service uses it', async () => {
+    chrome.storage.local.get.mockResolvedValue({
+      [consentStorageKey('pageTranslation')]: { granted: false, at: '2026-10-04T10:00:00.000Z' },
+    });
+    await releaseHostPermissions(['translation']);
+    expect(chrome.permissions.remove).toHaveBeenCalledWith({
+      origins: ['https://api.mymemory.translated.net/*'],
+    });
   });
 
   it('swallows an error from Chrome', async () => {
@@ -127,7 +158,7 @@ describe('whether the permission a destination needs is held', () => {
   });
 
   it('is true, without asking, for a destination that needs no optional permission', async () => {
-    await expect(holdsHostPermissions(['dictionary'])).resolves.toBe(true);
+    await expect(holdsHostPermissions(['dictation'])).resolves.toBe(true);
     expect(chrome.permissions.contains).not.toHaveBeenCalled();
   });
 

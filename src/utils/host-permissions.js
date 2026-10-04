@@ -17,6 +17,7 @@
  */
 
 import { OPTIONAL_HOST_ORIGINS } from '../background/third-party-requests.js';
+import { listConsents } from './consent.js';
 
 function permissionsApi() {
   return typeof chrome !== 'undefined' && chrome.permissions ? chrome.permissions : null;
@@ -89,12 +90,18 @@ export async function holdsHostPermissions(destinations) {
 }
 
 /**
- * Give back the optional origins of these destinations, once nothing needs them.
+ * Give back the optional origins of these destinations, once nothing needs them: an origin another
+ * allowed destination still uses is kept (selection and page translation share MyMemory).
  * @param {string[]} destinations
  * @returns {Promise<boolean>} true when there was nothing to give back or Chrome removed them
  */
 export async function releaseHostPermissions(destinations) {
-  const origins = originsFor(destinations);
+  const named = Array.isArray(destinations) ? destinations : [];
+  const stillAllowed = (await listConsents())
+    .filter(entry => entry.state === 'granted' && !named.includes(entry.destination))
+    .map(entry => entry.destination);
+  const inUse = originsFor(stillAllowed);
+  const origins = originsFor(named).filter(origin => !inUse.includes(origin));
   if (origins.length === 0) {
     return true;
   }

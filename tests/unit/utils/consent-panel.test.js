@@ -104,6 +104,9 @@ beforeEach(() => {
     return out;
   });
   chrome.storage.local.set = jest.fn(async values => Object.assign(stored, values));
+  // An extension page, where the panel itself can ask Chrome for a host (ADR 0009). The tests for
+  // a page, where it cannot, remove this.
+  chrome.permissions = { request: jest.fn().mockResolvedValue(true) };
   document.body.innerHTML = '<button id="opener">Look up</button>';
   document.getElementById('opener').focus();
 });
@@ -112,6 +115,7 @@ afterEach(() => {
   if (panel()) {
     press('Escape');
   }
+  delete chrome.permissions;
   jest.useRealTimers();
 });
 
@@ -577,11 +581,107 @@ describe('the message after a "not now"', () => {
     expect(onAllowed).not.toHaveBeenCalled();
   });
 
-  test('for a service only the popup can give Chrome access to, it says where to allow it', () => {
+  test('a service that needs a Chrome host is offered in place too, never sent elsewhere', () => {
+    // ADR 0009: the question that comes with a host can be asked from a page (in a window), so the
+    // notice no longer sends the student off to the popup.
     const notice = createDeclinedNotice('citationVerification', { onAllowed: jest.fn() });
     document.body.appendChild(notice);
     expect(notice.textContent).toMatch(/Semantic Scholar/);
-    expect(notice.textContent).toMatch(/Advanced options \(the gear button\), then Your data/);
-    expect(notice.querySelector('button')).toBeNull();
+    expect(notice.querySelector('button').textContent).toBe('Allow Semantic Scholar');
+  });
+});
+
+describe('a service that needs a Chrome host (ADR 0009)', () => {
+  test('in an extension page, Allow asks Chrome for the host in the same press', async () => {
+    const answer = askForConsent('dictionary', { acceptsEvent: trusted });
+    await settle();
+
+    mousedown(button('Allow'));
+
+    // Asked before anything was awaited: a gesture does not survive an await.
+    expect(chrome.permissions.request).toHaveBeenCalledWith({
+      origins: ['https://api.dictionaryapi.dev/*'],
+    });
+    await settle();
+    await expect(answer).resolves.toBe('granted');
+    expect(stored[consentStorageKey('dictionary')].granted).toBe(true);
+  });
+
+  test('in an extension page, a refused Chrome prompt is a no', async () => {
+    chrome.permissions.request.mockResolvedValue(false);
+    const answer = askForConsent('dictionary', { acceptsEvent: trusted });
+    await settle();
+
+    mousedown(button('Allow'));
+    await settle();
+
+    await expect(answer).resolves.toBe('declined');
+    expect(stored[consentStorageKey('dictionary')].granted).toBe(false);
+  });
+
+  describe('from a page, where there is no chrome.permissions', () => {
+    let onAnswer;
+
+    function answerFromWindow(message) {
+      onAnswer(message, { id: chrome.runtime.id }, () => {});
+    }
+
+    beforeEach(() => {
+      delete chrome.permissions;
+      chrome.runtime.sendMessage = jest.fn().mockResolvedValue({ success: true, request: 'r1' });
+      chrome.runtime.onMessage.addListener.mockImplementation(listener => {
+        onAnswer = listener;
+      });
+    });
+
+    test('asks in an extension window instead of drawing a panel the page could reach', async () => {
+      const opener = document.getElementById('opener');
+      askForConsent('dictionary', { detail: 'dyslexia', returnFocus: opener });
+      await settle();
+
+      expect(panel()).toBeNull();
+      expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+        type: 'CONSENT_WINDOW_OPEN',
+        destination: 'dictionary',
+        detail: 'dyslexia',
+      });
+      answerFromWindow({ type: 'CONSENT_WINDOW_ANSWER', request: 'r1', answer: 'dismissed' });
+      await settle();
+    });
+
+    test('the answer given in the window is the answer, and the listener goes', async () => {
+      const answer = askForConsent('dictionary', {});
+      await settle();
+
+      answerFromWindow({ type: 'CONSENT_WINDOW_ANSWER', request: 'other', answer: 'granted' });
+      answerFromWindow({ type: 'CONSENT_WINDOW_ANSWER', request: 'r1', answer: 'granted' });
+
+      await expect(answer).resolves.toBe('granted');
+      expect(chrome.runtime.onMessage.removeListener).toHaveBeenCalledWith(onAnswer);
+      // The window records the answer itself; the page records nothing.
+      expect(noAnswerStored()).toBe(true);
+    });
+
+    test('a window closed without an answer is a no, and nothing is recorded', async () => {
+      const answer = askForConsent('dictionary', {});
+      await settle();
+
+      answerFromWindow({ type: 'CONSENT_WINDOW_ANSWER', request: 'r1', answer: 'dismissed' });
+
+      await expect(answer).resolves.toBe('declined');
+      expect(noAnswerStored()).toBe(true);
+    });
+
+    test('a window that could not be opened is a no, not a hang', async () => {
+      chrome.runtime.sendMessage.mockResolvedValue({ success: false });
+      await expect(askForConsent('dictionary', {})).resolves.toBe('declined');
+    });
+
+    test('a service with no host (dictation) is still asked in the page', async () => {
+      askForConsent('dictation', { acceptsEvent: trusted });
+      await settle();
+      expect(dialog()).not.toBeNull();
+      expect(chrome.runtime.sendMessage).not.toHaveBeenCalled();
+    });
   });
 });

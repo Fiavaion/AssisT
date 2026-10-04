@@ -50,8 +50,13 @@ describe('the destinations a student can be asked about', () => {
       expect(destination.service.length).toBeGreaterThan(2);
       expect(destination.sends).toEqual(expect.any(String));
       expect(destination.action).toEqual(expect.any(String));
-      // Only what a screen shows: nothing reads a field that is not there.
-      expect(Object.keys(destination).sort()).toEqual(['action', 'sends', 'service']);
+      // Only what a screen shows: nothing reads a field that is not there. `note` is the one
+      // optional line, shown by the panel and the consent window when a service has one.
+      expect(Object.keys(destination).filter(key => key !== 'note').sort()).toEqual([
+        'action',
+        'sends',
+        'service',
+      ]);
     }
   });
 

@@ -382,6 +382,9 @@ async function fullPageTranslate_translateNodes(textNodes, targetLang, sourceLan
 
   let processedNodes = 0;
   let declined = null;
+  // The first passage sent may ask, and is asked about only when Chrome does not hold MyMemory's
+  // host (ADR 0009: a yes without it is no consent). Every later passage never asks.
+  let firstSent = true;
 
   // Process each node sequentially to avoid rate limiting (was causing HTTP 429 errors)
   for (let i = 0; i < textNodes.length; i++) {
@@ -408,8 +411,9 @@ async function fullPageTranslate_translateNodes(textNodes, targetLang, sourceLan
       // answer withdrawn mid-run) ends the run rather than asking again per passage.
       const result = await translationAPI.translate(originalText, targetLang, sourceLang, {
         destination: 'pageTranslation',
-        ask: false,
+        ask: firstSent,
       });
+      firstSent = false;
 
       // The student said no to sending the page: one refusal answers for the whole page.
       if (result.consentDeclined) {

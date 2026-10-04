@@ -658,10 +658,13 @@ describe('the step that asks about online services', () => {
     expect(stored.assist_consent_translation.granted).toBe(false);
     expect(stored.assist_consent_citations).toBeUndefined();
     expect(row('consent').className).toContain('hub-step--done');
-    expect(chrome.permissions.request).not.toHaveBeenCalled();
+    // Only the host of the service allowed is asked for (ADR 0009).
+    expect(chrome.permissions.request).toHaveBeenCalledWith({
+      origins: ['https://api.dictionaryapi.dev/*'],
+    });
   });
 
-  it('asks Chrome once for Semantic Scholar, from the save press itself', async () => {
+  it('asks Chrome once, from the save press itself, for the hosts of what was allowed', async () => {
     stored.assist_settings = { citation: { verifyOnline: true } };
     await mountPage();
     await pressContinue();
@@ -671,7 +674,7 @@ describe('the step that asks about online services', () => {
 
     expect(chrome.permissions.request).toHaveBeenCalledTimes(1);
     expect(chrome.permissions.request).toHaveBeenCalledWith({
-      origins: ['https://api.semanticscholar.org/*'],
+      origins: ['https://api.dictionaryapi.dev/*', 'https://api.semanticscholar.org/*'],
     });
     await settle();
     await settle();

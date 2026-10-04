@@ -110,6 +110,10 @@ export default defineConfig({
         // Mind map library and editor. Bundled so it can open the Dexie database and import the
         // Chrome-free core directly; opened in its own tab, so no web_accessible_resources entry.
         'mind-map': 'src/pages/mind-map/mindmap.html',
+        // Consent window (ADR 0009): the service worker opens it in a popup window when a page
+        // feature first needs a service that comes with a Chrome host. Bundled so it can import
+        // the consent modules; opened by chrome.windows.create, so no web_accessible_resources.
+        consent: 'src/pages/consent/consent.html',
         // Feature demo, opened from the discovery quiz. It reached the build only as a raw copy of
         // its directory, emitted because web_accessible_resources listed `src/pages/demo/*`, and its
         // one import resolved purely by luck: `src/utils/event-handlers.js` happened to be listed

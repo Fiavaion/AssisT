@@ -64,6 +64,30 @@ describe('cloud AI hosts', () => {
   });
 });
 
+describe('outside services with no key', () => {
+  // ADR 0009: the dictionary, translation, Crossref and the OCR language files are asked for in the
+  // same press as their consent, never at install. 0.9.3 held none of them, so asking at install
+  // would have shown every existing user a new-permission prompt on update.
+  const SERVICE_HOSTS = [
+    'https://api.dictionaryapi.dev/*',
+    'https://api.mymemory.translated.net/*',
+    'https://api.crossref.org/*',
+    'https://cdn.jsdelivr.net/*',
+  ];
+
+  it('asks for none of them at install', () => {
+    SERVICE_HOSTS.forEach(pattern => {
+      expect(manifest.host_permissions).not.toContain(pattern);
+    });
+  });
+
+  it('offers each as optional', () => {
+    SERVICE_HOSTS.forEach(pattern => {
+      expect(manifest.optional_host_permissions).toContain(pattern);
+    });
+  });
+});
+
 describe('content security policy', () => {
   const connectSrc = manifest.content_security_policy.extension_pages
     .split(';')
@@ -72,6 +96,10 @@ describe('content security policy', () => {
 
   it('lets extension pages reach CrossRef, for add-by-DOI and citation verification', () => {
     expect(connectSrc).toContain('https://api.crossref.org');
+  });
+
+  it('lets the service worker download an OCR language file from jsDelivr', () => {
+    expect(connectSrc).toContain('https://cdn.jsdelivr.net');
   });
 
   it('lets extension pages reach a local Ollama, both spellings', () => {

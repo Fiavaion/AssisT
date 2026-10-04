@@ -97,10 +97,15 @@ test('every passage goes as a whole-page translation, never asking again per pas
 
   expect(askForConsent).not.toHaveBeenCalled();
   expect(translate).toHaveBeenCalledTimes(2);
-  translate.mock.calls.forEach(([, target, source, options]) => {
+  translate.mock.calls.forEach(([, target, source]) => {
     expect([target, source]).toEqual(['es', 'en']);
-    expect(options).toEqual({ destination: 'pageTranslation', ask: false });
   });
+  // Only the first passage may ask, and the client asks only when Chrome does not hold MyMemory's
+  // host (ADR 0009): a yes recorded without it is no consent. Every later passage never asks.
+  expect(translate.mock.calls.map(([, , , options]) => options)).toEqual([
+    { destination: 'pageTranslation', ask: true },
+    { destination: 'pageTranslation', ask: false },
+  ]);
 });
 
 test('a yes to translating a selection is not a yes to the whole page', async () => {

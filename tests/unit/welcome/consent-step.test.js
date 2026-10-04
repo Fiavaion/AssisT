@@ -101,6 +101,19 @@ describe('which services the step asks about', () => {
     expect(destinationsForChoices({ settings: {} })).not.toContain('dictation');
   });
 
+  it('asks about jsDelivr only when OCR reads in a language that is downloaded (ADR 0008)', () => {
+    expect(destinationsForChoices({ settings: {} })).not.toContain('ocrLanguages');
+    expect(destinationsForChoices({ settings: { ocr: { language: 'eng' } } })).not.toContain(
+      'ocrLanguages'
+    );
+    expect(destinationsForChoices({ settings: { ocr: { language: 'spa' } } })).toContain(
+      'ocrLanguages'
+    );
+    expect(
+      destinationsForChoices({ settings: { ocr: { enabled: false, language: 'spa' } } })
+    ).not.toContain('ocrLanguages');
+  });
+
   it('adds Semantic Scholar only when online citation checking is on', () => {
     const on = destinationsForChoices({ settings: { citation: { verifyOnline: true } } });
     expect(on).toContain('citationVerification');
@@ -245,13 +258,30 @@ describe('confirming the step', () => {
   });
 
   it('shows no Chrome prompt when nothing allowed needs an optional permission', async () => {
-    // The dictionary's and translation's hosts are required permissions (ADR 0006).
-    await confirmConsentChoices({ dictionary: true, translation: true });
+    // Dictation goes through Chrome's own speech service, so AssisT needs no host for it.
+    await confirmConsentChoices({ dictation: true, lectureCapture: true });
     expect(chrome.permissions.request).not.toHaveBeenCalled();
   });
 
+  it('asks for the dictionary, MyMemory and Crossref hosts with their answers (ADR 0009)', () => {
+    confirmConsentChoices({
+      dictionary: true,
+      translation: true,
+      pageTranslation: true,
+      citations: true,
+    });
+    expect(chrome.permissions.request).toHaveBeenCalledTimes(1);
+    expect(chrome.permissions.request).toHaveBeenCalledWith({
+      origins: [
+        'https://api.dictionaryapi.dev/*',
+        'https://api.mymemory.translated.net/*',
+        'https://api.crossref.org/*',
+      ],
+    });
+  });
+
   it('asks Chrome for the Google Gemini host when Gemini is allowed (ADR 0007)', async () => {
-    const done = confirmConsentChoices({ dictionary: true, google: true });
+    const done = confirmConsentChoices({ dictation: true, google: true });
     expect(chrome.permissions.request).toHaveBeenCalledTimes(1);
     expect(chrome.permissions.request).toHaveBeenCalledWith({
       origins: ['https://generativelanguage.googleapis.com/*'],
@@ -262,7 +292,7 @@ describe('confirming the step', () => {
 
   it('asks Chrome once, in the same tick, for exactly the optional hosts of the allowed services', async () => {
     const done = confirmConsentChoices({
-      dictionary: true,
+      dictation: true,
       citationVerification: true,
       anthropic: true,
     });
@@ -284,9 +314,9 @@ describe('confirming the step', () => {
 
   it('records a no for the service whose Chrome prompt was refused, and keeps the other answers', async () => {
     chrome.permissions.request.mockResolvedValue(false);
-    const result = await confirmConsentChoices({ dictionary: true, citationVerification: true });
+    const result = await confirmConsentChoices({ dictation: true, citationVerification: true });
     await expect(getConsent('citationVerification')).resolves.toBe('declined');
-    await expect(getConsent('dictionary')).resolves.toBe('granted');
+    await expect(getConsent('dictation')).resolves.toBe('granted');
     expect(result.permissionRefused).toBe(true);
   });
 

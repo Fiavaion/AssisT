@@ -3,8 +3,9 @@
  * (ADR 0006). It never fetches: it asks the service worker, which owns every third-party request
  * (`background/third-party-requests.js`), and it is where the first-use question is asked.
  *
- *   - Unanswered destination: the consent panel opens. Allow completes the request the student
- *     made; Not now sends nothing and comes back as consent-declined.
+ *   - Unanswered destination, or one whose host Chrome does not hold (ADR 0009): the question is
+ *     asked (the panel, or from a page the consent window). Allow completes the request the
+ *     student made; Not now sends nothing and comes back as consent-declined.
  *   - Recorded no: comes straight back as consent-declined, with no panel, so nobody is nagged.
  *   - `ask: false`, for lookups the student did not start (a badge checking itself on render):
  *     never opens the panel.
@@ -17,8 +18,11 @@
 
 import { askForConsent } from './consent-panel.js';
 
-/** Longer than the slowest request the worker makes (15 s), so the worker's own timeout wins. */
-const ROUND_TRIP_TIMEOUT_MS = 30000;
+/** Longer than the slowest request the worker makes, so the worker's own timeout wins. */
+const ROUND_TRIP_TIMEOUT_MS = 90000;
+
+/** Worker refusals that mean "not asked yet": no answer, or a yes whose host Chrome does not hold. */
+const NEEDS_ASKING = ['consent-unasked', 'permission-missing'];
 
 async function askWorker(destination, params) {
   let timer;
@@ -58,7 +62,8 @@ async function askWorker(destination, params) {
 export async function requestThirdParty(destination, params, options = {}) {
   const { ask = true, ...panelOptions } = options;
   const reply = await askWorker(destination, params);
-  if (reply.code !== 'consent-unasked' || !ask) {
+  // A host Chrome does not hold is no consent (ADR 0009): the question asks for both.
+  if (!NEEDS_ASKING.includes(reply.code) || !ask) {
     return reply;
   }
 

@@ -7,7 +7,7 @@
  * - Lazy loading of Tesseract.js (only loads when OCR is first used)
  * - Screenshot capture (full page and region selection)
  * - PDF text extraction
- * - Engine and language model ship in the package; nothing is fetched (ADR 0008)
+ * - Engine and English ship in the package; other languages download once on request (ADR 0008)
  * - Confidence threshold filtering
  * - TTS integration for extracted text
  * - Export to clipboard and TXT file
@@ -50,7 +50,8 @@ import {
   getUnavailableStatusMessage,
 } from '../shared/ai-feature-client.js';
 import { getPrompt } from '../../ai/prompts/registry.js';
-import { ocrWorkerOptions, packagedLanguage } from './ocr-engine-files.js';
+import { bundledLanguagePath, ocrWorkerOptions } from './ocr-engine-files.js';
+import { prepareOcrLanguage } from './ocr-language-data.js';
 
 let ocr_tesseractInstance = null;
 let ocr_isInitialized = false;
@@ -1068,7 +1069,8 @@ async function ocr_prepareCanvas(imageDataUrl) {
  *
  * @param {string} imageDataUrl - Image data URL to process
  * @param {Object} options - OCR options
- * @param {string} options.lang - Language code (default: 'eng')
+ * @param {{code: string, langPath: string}} [options.language] - the language to read in, as
+ *   `prepareOcrLanguage` gives it (default: English, from the package)
  * @param {number} options.confidenceThreshold - Minimum confidence (0-100, default: 50)
  * @param {boolean} options.filterNoise - Remove UI clutter (default: from settings)
  * @param {number} options.upscaleFactor - Image upscaling factor for better accuracy (default: 1.5)
@@ -1077,7 +1079,7 @@ async function ocr_prepareCanvas(imageDataUrl) {
  */
 async function ocr_recognizeText(imageDataUrl, options = {}) {
   const {
-    lang = 'eng',
+    language = { code: 'eng', langPath: bundledLanguagePath('eng') },
     confidenceThreshold = 50,
     upscaleFactor = 1.5,
     skipUpscaling = false,
@@ -1087,7 +1089,7 @@ async function ocr_recognizeText(imageDataUrl, options = {}) {
 
   try {
     console.log(
-      `[OCR] Starting text recognition (lang: ${lang}, threshold: ${confidenceThreshold}%, upscale: ${skipUpscaling ? 'skipped' : upscaleFactor + 'x'})`
+      `[OCR] Starting text recognition (lang: ${language.code}, threshold: ${confidenceThreshold}%, upscale: ${skipUpscaling ? 'skipped' : upscaleFactor + 'x'})`
     );
 
     // Upscale image for better OCR accuracy (unless it's already high-quality like PDF.js renders)
@@ -1105,15 +1107,10 @@ async function ocr_recognizeText(imageDataUrl, options = {}) {
     // Lazy load Tesseract
     const Tesseract = await ocr_loadTesseract();
 
-    // Only the shipped model can be read; nothing is fetched (ADR 0008).
-    const workerLang = packagedLanguage(lang);
-    if (workerLang !== lang) {
-      console.log(`[OCR] No ${lang} model in this version, reading as ${workerLang}`);
-    }
-
+    // Every file the worker loads comes from the extension or the prepared language (ADR 0008).
     console.log('[OCR] Creating Tesseract worker...');
-    const worker = await Tesseract.createWorker(workerLang, 1, {
-      ...ocrWorkerOptions(workerLang),
+    const worker = await Tesseract.createWorker(language.code, 1, {
+      ...ocrWorkerOptions(language.langPath),
       logger: m => {
         if (m.status === 'recognizing text') {
           if (typeof onProgress === 'function') {
@@ -1473,6 +1470,8 @@ function ocr_showRecognitionProgress() {
  * @returns {Promise<Object>} OCR result
  */
 async function ocr_performOCR(options = {}) {
+  // Lets the page's copy of a downloaded language file go once the capture is over (ADR 0008).
+  let releaseLanguage = () => {};
   try {
     console.log('[OCR] Starting OCR workflow...');
 
@@ -1539,6 +1538,12 @@ async function ocr_performOCR(options = {}) {
       return null;
     }
 
+    // The language is ready before recognition starts: English from the package, another language
+    // downloaded once on request, or English with a note saying why (ADR 0008).
+    const prepared = await prepareOcrLanguage(mergedOptions.lang);
+    releaseLanguage = prepared.release;
+    const recognitionOptions = { ...mergedOptions, language: prepared.language };
+
     // Handle multi-page PDF (array of images) vs single image (string)
     let result;
     if (Array.isArray(imageDataUrl)) {
@@ -1552,7 +1557,7 @@ async function ocr_performOCR(options = {}) {
       const startTime = Date.now();
 
       // PDF.js already renders at 2.0x scale, so skip upscaling for PDF pages
-      const pdfOptions = { ...mergedOptions, skipUpscaling: true };
+      const pdfOptions = { ...recognitionOptions, skipUpscaling: true };
 
       try {
         for (let i = 0; i < imageDataUrl.length; i++) {
@@ -1598,13 +1603,17 @@ async function ocr_performOCR(options = {}) {
       const progressUI = ocr_showRecognitionProgress();
       try {
         result = await ocr_recognizeText(imageDataUrl, {
-          ...mergedOptions,
+          ...recognitionOptions,
           onStage: label => progressUI.stage(label),
           onProgress: progress => progressUI.update(progress),
         });
       } finally {
         progressUI.close();
       }
+    }
+
+    if (prepared.notice) {
+      result.languageNotice = prepared.notice;
     }
 
     // Show result modal (use first page image for multi-page PDFs). Auto-play reads through the
@@ -1627,6 +1636,8 @@ async function ocr_performOCR(options = {}) {
     console.error('[OCR] OCR workflow failed:', error);
     ocr_notify(`OCR failed: ${error.message}`, true);
     return null;
+  } finally {
+    releaseLanguage();
   }
 }
 
@@ -1944,6 +1955,15 @@ async function ocr_showLayoutResultModal(result, imageDataUrl, { autoPlay = fals
     // Body: collapsible screenshot, rendered preview, editable source.
     const body = document.createElement('div');
     body.style.cssText = 'padding:20px;flex:1;overflow-y:auto;background:#fff;';
+
+    // Why this was read as English, when the chosen language's file could not be used (ADR 0008).
+    if (result.languageNotice) {
+      const note = document.createElement('p');
+      note.textContent = result.languageNotice;
+      note.style.cssText =
+        'margin:0 0 16px;padding:10px 12px;border-left:4px solid #1a56db;background:#eff6ff;color:#1a1a1a;font-size:14px;line-height:1.5;';
+      body.appendChild(note);
+    }
 
     if (imageDataUrl) {
       const details = document.createElement('details');

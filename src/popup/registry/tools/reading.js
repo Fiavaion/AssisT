@@ -303,8 +303,20 @@ export const READING_TOOLS = [
         path: 'ocr.language',
         default: 'eng',
         options: [
-          // Only languages whose model ships in the package (ADR 0008, OCR_LANGUAGES).
           { value: 'eng', label: 'English' },
+          { value: 'spa', label: 'Spanish' },
+          { value: 'fra', label: 'French' },
+          { value: 'deu', label: 'German' },
+          { value: 'ita', label: 'Italian' },
+          { value: 'por', label: 'Portuguese' },
+          { value: 'nld', label: 'Dutch' },
+          { value: 'pol', label: 'Polish' },
+          { value: 'rus', label: 'Russian' },
+          { value: 'chi_sim', label: 'Chinese (Simplified)' },
+          { value: 'chi_tra', label: 'Chinese (Traditional)' },
+          { value: 'jpn', label: 'Japanese' },
+          { value: 'kor', label: 'Korean' },
+          { value: 'ara', label: 'Arabic' },
         ],
       },
       {

@@ -445,6 +445,15 @@
         </div>
 
         <div class="service-card">
+            <h4>jsDelivr (text-recognition language files)</h4>
+            <ul>
+                <li><strong>Data sent:</strong> only a request for one public language file. No image and no text from the page is sent</li>
+                <li><strong>When:</strong> the first time Read from Images is used in a language other than English, after you allow it. English is built into AssisT and needs nothing. Each language is downloaded once and kept inside AssisT on your device</li>
+                <li><strong>Website:</strong> <a href="https://www.jsdelivr.com/terms/privacy-policy-jsdelivr-net" target="_blank" rel="noopener noreferrer">jsdelivr.com</a></li>
+            </ul>
+        </div>
+
+        <div class="service-card">
             <h4>Semantic Scholar</h4>
             <ul>
                 <li><strong>Data sent:</strong> up to 120 characters of a citation's title</li>
@@ -579,7 +588,7 @@
             <li><strong>Requested only when you choose "Enable Everywhere"</strong> &mdash; never automatically</li>
             <li><strong>Revocable at any time</strong> in Chrome Settings &rarr; Extensions &rarr; AssisT &rarr; Site access</li>
         </ul>
-        <p>The services in Section 4 that need their own host permission are requested the same way: the ones serving in-page features with no key (Dictionary, Translation, Crossref) are requested at install; the ones that need a choice first (Semantic Scholar, Ollama's loopback address, and the cloud AI providers in Section 4.1) are requested only when you turn that feature on or save a key, alongside the consent question.</p>
+        <p>The services in Section 4 that need their own host permission are requested the same way: none is requested at install. Each one (Dictionary, Translation, Crossref, jsDelivr, Semantic Scholar, Ollama's loopback address, and the cloud AI providers in Section 4.1) is requested only when you allow that service or save a key, in the same step as the consent question. Withdrawing your consent under Your data gives the permission back.</p>
 
         <hr>
 

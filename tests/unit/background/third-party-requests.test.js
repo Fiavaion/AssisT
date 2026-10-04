@@ -36,6 +36,10 @@ beforeAll(() => {
   }
 });
 
+afterAll(() => {
+  delete chrome.permissions;
+});
+
 beforeEach(() => {
   stored = {};
   chrome.storage.local.get = jest.fn(async key => {
@@ -49,6 +53,9 @@ beforeEach(() => {
     return out;
   });
   chrome.storage.local.set = jest.fn(async values => Object.assign(stored, values));
+  // Every destination is behind an optional host (ADR 0009); here Chrome holds them all, and
+  // outside-service-permissions.test.js covers it not holding one.
+  chrome.permissions = { contains: jest.fn().mockResolvedValue(true) };
   global.fetch = jest.fn();
   jest.spyOn(console, 'error').mockImplementation(() => {});
   jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -356,11 +363,6 @@ describe('citations (Crossref)', () => {
 describe('citation verification (Semantic Scholar)', () => {
   beforeEach(() => {
     grant('citationVerification');
-    // Its host is an optional permission; semantic-scholar-permission.test.js covers it missing.
-    chrome.permissions = { contains: jest.fn().mockResolvedValue(true) };
-  });
-  afterEach(() => {
-    delete chrome.permissions;
   });
 
   it('searches by a short, punctuation-free title and returns the first paper', async () => {

@@ -21,6 +21,9 @@ const HOSTS = [
   'api.mymemory.translated.net',
   'api.crossref.org',
   'api.semanticscholar.org',
+  // OCR language files (ADR 0008). tesseract.js falls back to this CDN for its own code when not
+  // given paths, so a mention anywhere else is also a sign of a worker built without them.
+  'cdn.jsdelivr.net',
 ];
 
 function walk(dir, out = []) {

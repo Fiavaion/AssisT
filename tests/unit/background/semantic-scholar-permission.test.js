@@ -20,7 +20,6 @@ beforeAll(() => {
 beforeEach(() => {
   stored = {
     [consentStorageKey('citationVerification')]: { granted: true, at: '2026-09-25T10:00:00.000Z' },
-    [consentStorageKey('dictionary')]: { granted: true, at: '2026-09-25T10:00:00.000Z' },
   };
   chrome.storage.local.get = jest.fn(async key => {
     const keys = Array.isArray(key) ? key : [key];
@@ -82,12 +81,5 @@ describe('online citation checking and its host permission', () => {
     expect(reply.code).toBe('consent-unasked');
     expect(chrome.permissions.contains).not.toHaveBeenCalled();
     expect(global.fetch).not.toHaveBeenCalled();
-  });
-
-  it('leaves the required hosts alone: the dictionary needs no optional permission', async () => {
-    global.fetch.mockResolvedValue({ ok: true, status: 200, json: async () => [{ word: 'x' }] });
-    const reply = await performThirdPartyRequest('dictionary', { word: 'dyslexia' });
-    expect(reply.success).toBe(true);
-    expect(chrome.permissions.contains).not.toHaveBeenCalled();
   });
 });

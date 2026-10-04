@@ -129,29 +129,23 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+/** The worker's reply to a language-file request: a few gzip bytes, as base64. */
+const LANGUAGE_FILE = { success: true, data: { base64: btoa('\x1f\x8b\x08\x00') } };
+
 describe('language', () => {
-  test('the saved language is the one the recognition worker is created for', async () => {
-    // A handout read with the engine loaded for another language comes back as nonsense, and
-    // nothing in the UI would say why.
-    await ocr_recognizeText(IMAGE, { lang: 'eng', upscaleFactor: 1.0 });
-
-    expect(mockCreateWorker).toHaveBeenCalledTimes(1);
-    expect(mockCreateWorker.mock.calls[0][0]).toBe('eng');
-  });
-
   test('English is the fallback when no language is given', async () => {
     await ocr_recognizeText(IMAGE, { upscaleFactor: 1.0 });
 
     expect(mockCreateWorker.mock.calls[0][0]).toBe('eng');
   });
 
-  test('the popup offers exactly the languages whose model ships in the package', () => {
-    // A language offered without its model would be read as English, or fetched from a CDN,
-    // without the student knowing (ADR 0008).
+  test('the popup offers every language the engine can read: English and the 13 on request', () => {
+    // English ships in the package and the others are downloaded on request (ADR 0008).
     const { TOOLS } = require('../../../src/popup/registry/tool-registry.js');
     const { OCR_LANGUAGES } = require('../../../src/features/ocr/ocr-engine-files.js');
     const control = TOOLS.find(tool => tool.id === 'ocr').controls.find(c => c.id === 'ocr-language');
 
+    expect(OCR_LANGUAGES).toHaveLength(14);
     expect(control.options.map(option => option.value)).toEqual(OCR_LANGUAGES);
   });
 
@@ -159,12 +153,16 @@ describe('language', () => {
     // The popup's list and the engine's argument must be the same vocabulary. A label-to-code
     // mismatch would look like a recognition failure rather than a wiring one.
     const { TOOLS } = require('../../../src/popup/registry/tool-registry.js');
+    const { prepareOcrLanguage } = require('../../../src/features/ocr/ocr-language-data.js');
     const control = TOOLS.find(tool => tool.id === 'ocr').controls.find(c => c.id === 'ocr-language');
+    chrome.runtime.sendMessage.mockResolvedValue(LANGUAGE_FILE);
+    URL.createObjectURL = jest.fn(() => 'blob:https://page.example/1');
+    URL.revokeObjectURL = jest.fn();
 
-    expect(control.options.length).toBeGreaterThan(0);
     for (const option of control.options) {
       mockCreateWorker.mockClear();
-      await ocr_recognizeText(IMAGE, { lang: option.value, upscaleFactor: 1.0 });
+      const { language } = await prepareOcrLanguage(option.value);
+      await ocr_recognizeText(IMAGE, { language, upscaleFactor: 1.0 });
       expect(mockCreateWorker.mock.calls[0][0]).toBe(option.value);
     }
   });
@@ -369,6 +367,33 @@ describe('auto-play of the recognised text', () => {
     window.speechSynthesis = originalSynth;
     delete global.SpeechSynthesisUtterance;
     delete window.assistFeatures.readingMode;
+  });
+
+  test('the saved language is the one the recognition worker is created for', async () => {
+    // A handout read with the engine loaded for another language comes back as nonsense, and
+    // nothing in the UI would say why. Spanish is downloaded on request, through the worker.
+    stored.ocr.language = 'spa';
+    chrome.runtime.sendMessage.mockImplementation(message =>
+      Promise.resolve(
+        message?.type === 'THIRD_PARTY_REQUEST' ? LANGUAGE_FILE : { dataUrl: IMAGE }
+      )
+    );
+    URL.createObjectURL = jest.fn(() => 'blob:https://page.example/1');
+    URL.revokeObjectURL = jest.fn();
+
+    const { done } = await capture();
+    closeDialog();
+    await done;
+
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+      type: 'THIRD_PARTY_REQUEST',
+      destination: 'ocrLanguages',
+      params: { lang: 'spa' },
+    });
+    expect(mockCreateWorker.mock.calls[0][0]).toBe('spa');
+    expect(mockCreateWorker.mock.calls[0][2].langPath).toBe('blob:https://page.example/1#');
+    // The page's copy of the file is let go once recognition is over.
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:https://page.example/1');
   });
 
   test('with the setting on, the recognised text is read aloud once the dialog opens', async () => {

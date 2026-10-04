@@ -21,6 +21,7 @@ const PAGES = [
   ['the welcome wizard', 'src/pages/welcome/welcome.html'],
   ['the Discovery quiz', 'src/pages/discovery/discovery.html'],
   ['AI setup', 'src/pages/ai-setup/ai-setup.html'],
+  ['the consent window', 'src/pages/consent/consent.html'],
 ];
 
 function pageOf(file) {

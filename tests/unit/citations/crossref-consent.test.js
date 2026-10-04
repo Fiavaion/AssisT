@@ -66,6 +66,21 @@ test('a lookup the student did not start never opens the panel', async () => {
   expect(metadata).toBeNull();
 });
 
+test('a lookup nobody started, with no Crossref host, reads as not allowed, not a failure', async () => {
+  // ADR 0009: a host Chrome does not hold is no consent. A badge checking itself must say "not
+  // allowed", the same as an unasked lookup, and never log it as a failed request.
+  chrome.runtime.sendMessage.mockResolvedValue({
+    success: false,
+    code: 'permission-missing',
+    destination: 'citations',
+  });
+  const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+  const result = await lookUpDOI('10.1000/xyz123', { ask: false });
+  expect(askForConsent).not.toHaveBeenCalled();
+  expect(result).toEqual({ status: 'declined', metadata: null });
+  expect(errors).not.toHaveBeenCalled();
+});
+
 test('a DOI Crossref does not know is not found; a failure is a failure', async () => {
   chrome.runtime.sendMessage.mockResolvedValueOnce({ success: false, code: 'not-found' });
   await expect(lookUpDOI('10.1000/nope')).resolves.toEqual({ status: 'not-found', metadata: null });

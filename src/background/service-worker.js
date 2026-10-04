@@ -15,6 +15,7 @@ import { checkGeminiAvailability, generateText as geminiGenerateText } from '../
 import { handleMindMapMessage } from './mindmap-handlers.js';
 import { handlePopupOpenMessage } from './popup-open-handler.js';
 import { handleThirdPartyMessage } from './third-party-requests.js';
+import { handleConsentWindowMessage, handleConsentWindowClosed } from './consent-window.js';
 import { debugLog } from '../utils/debug-log.js';
 import {
   resetUnchosenOcrAutoPlay,
@@ -461,6 +462,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // Every request to a third-party service (dictionary, translation, CrossRef, Semantic Scholar)
   // goes through here, behind the student's consent for that service (ADR 0006).
   if (handleThirdPartyMessage(message, sendResponse)) {
+    return true; // async response
+  }
+
+  // A page feature's first-use question for a service that needs a Chrome host is asked in an
+  // extension window, the only place its Allow can ask Chrome (ADR 0009).
+  if (handleConsentWindowMessage(message, sender, sendResponse)) {
     return true; // async response
   }
 
@@ -2127,6 +2134,13 @@ chrome.permissions.onAdded.addListener(async permissions => {
 
 chrome.permissions.onRemoved.addListener(permissions => {
   console.log('[AssisT] Permissions removed:', permissions);
+});
+
+// A consent window closed without an answer: the page that asked hears "no answer" (ADR 0009).
+chrome.windows.onRemoved.addListener(windowId => {
+  handleConsentWindowClosed(windowId).catch(error => {
+    console.error('[AssisT] Could not close out a consent question:', error);
+  });
 });
 
 console.log('[AssisT] Background service worker initialized');

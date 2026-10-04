@@ -38,7 +38,7 @@ import { trapFocus } from '../../utils/focus-trap.js';
 import { returnFocusAfterDialog, selectionContainer } from '../../utils/dialog-return-focus.js';
 import { Z } from '../../utils/z-index.js';
 import { requestThirdParty } from '../../utils/third-party-client.js';
-import { createDeclinedNotice, YOUR_DATA_DIRECTIONS } from '../../utils/consent-panel.js';
+import { createDeclinedNotice } from '../../utils/consent-panel.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
 
 let citation_panel = null;
@@ -220,13 +220,12 @@ function citation_isConsentRefusal(reply) {
  *
  * @param {string|null} doi
  * @param {string|null} searchText
- * @returns {Promise<{result: Object|null, declined: string|null, noAccess: string|null}>} what
- *   was found; when nothing was, the first destination the student has not allowed, and the one
- *   Chrome has not given access to
+ * @returns {Promise<{result: Object|null, declined: string|null}>} what was found; when nothing
+ *   was, the first destination the student has not allowed (a host Chrome does not hold is asked
+ *   about with the consent, ADR 0009, so it ends as an allow or a refusal too)
  */
 async function citation_lookUpOnline(doi, searchText) {
   let declined = null;
-  let noAccess = null;
 
   if (doi) {
     const reply = await requestThirdParty('citations', { doi }, { detail: doi });
@@ -234,7 +233,6 @@ async function citation_lookUpOnline(doi, searchText) {
       const work = reply.data.work;
       return {
         declined: null,
-        noAccess: null,
         result: {
           source: 'crossref',
           doi: work.DOI,
@@ -260,7 +258,6 @@ async function citation_lookUpOnline(doi, searchText) {
       const paper = reply.data.paper;
       return {
         declined: null,
-        noAccess: null,
         result: {
           source: 'semanticscholar',
           doi: paper.doi,
@@ -273,12 +270,10 @@ async function citation_lookUpOnline(doi, searchText) {
     }
     if (citation_isConsentRefusal(reply)) {
       declined = declined || 'citationVerification';
-    } else if (reply.code === 'permission-missing') {
-      noAccess = 'citationVerification';
     }
   }
 
-  return { result: null, declined, noAccess };
+  return { result: null, declined };
 }
 
 /**
@@ -305,7 +300,7 @@ async function citation_startVerification(text) {
 
   const doi = citation_extractDOI(text);
   const searchText = citation_extractSearchTitle(text);
-  const { result, declined, noAccess } = await citation_lookUpOnline(doi, searchText);
+  const { result, declined } = await citation_lookUpOnline(doi, searchText);
 
   const body = slot.querySelector('.assist-citation-verify-body');
   if (!body) {
@@ -323,26 +318,6 @@ async function citation_startVerification(text) {
         },
       })
     );
-    return;
-  }
-
-  if (!result && noAccess) {
-    // Nothing was looked up because Chrome has not given AssisT access to the service. Only the
-    // popup can ask Chrome, so this says where, and does not pretend the source was not found.
-    body.textContent = '';
-    const notice = document.createElement('div');
-    notice.className = 'assist-citation-muted';
-    notice.style.cssText = 'font-size:12px;padding:4px 0;';
-    [
-      'Chrome has not given AssisT access to Semantic Scholar, so this was not checked there.',
-      YOUR_DATA_DIRECTIONS,
-    ].forEach(sentence => {
-      const line = document.createElement('p');
-      line.style.margin = '0 0 4px';
-      line.textContent = sentence;
-      notice.appendChild(line);
-    });
-    body.appendChild(notice);
     return;
   }
 

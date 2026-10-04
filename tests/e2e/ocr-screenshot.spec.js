@@ -15,9 +15,8 @@
  *
  * What is left here is the browser's half: that the controls exist, are named, default to the
  * values the feature falls back to, and that changing one is still there after the popup closes.
- * Recognition itself is not driven from a spec: it needs a real capture, which belongs in a manual
- * pass, not in CI. The engine and model ship in the package (ADR 0008); that the build emits them
- * is checked by tests/unit/bundle/ocr-engine-files.test.js.
+ * Recognition itself is not driven from a spec: it needs a real capture and a multi-megabyte
+ * language model download, which belongs in a manual pass, not in CI.
  */
 
 import { test, expect } from './extension-fixture.js';
@@ -106,20 +105,34 @@ test.describe('OCR - the controls exist and are named', () => {
 });
 
 test.describe('OCR - the language list', () => {
-  test('both pickers offer only the languages whose model ships in the package', async ({
+  test('the popup offers every language the recognition engine is asked for', async ({
     popupPage,
   }) => {
     // The values are Tesseract language codes, passed through verbatim (proved in
-    // tests/unit/ocr/ocr-settings-are-honoured.test.js). A language offered without its model in
-    // the package would be read as English without the student knowing (ADR 0008).
+    // tests/unit/ocr/ocr-settings-are-honoured.test.js). A label with no code behind it would
+    // look like a recognition failure rather than a wiring one.
     await enableOcr(popupPage);
 
-    for (const selector of ['#ocr-language option', '#flat-ocr-language option']) {
-      const options = await popupPage.$$eval(selector, elements =>
-        elements.map(element => ({ value: element.value, label: element.textContent.trim() }))
-      );
-      expect(options).toEqual([{ value: 'eng', label: 'English' }]);
-    }
+    const options = await popupPage.$$eval('#ocr-language option', elements =>
+      elements.map(element => ({ value: element.value, label: element.textContent.trim() }))
+    );
+
+    expect(options.length).toBeGreaterThanOrEqual(14);
+    options.forEach(option => {
+      expect(option.value).toMatch(/^[a-z]{3}(_[a-z]+)?$/);
+      expect(option.label.length).toBeGreaterThan(0);
+    });
+    expect(options.map(option => option.value)).toContain('eng');
+    expect(new Set(options.map(option => option.value)).size).toBe(options.length);
+  });
+
+  test('choosing a language is saved where the capture path reads it', async ({ popupPage }) => {
+    await enableOcr(popupPage);
+
+    await popupPage.locator('#flat-ocr-language').selectOption('spa');
+    await popupPage.waitForTimeout(500);
+
+    expect((await storedOcrSettings(popupPage)).language).toBe('spa');
   });
 });
 

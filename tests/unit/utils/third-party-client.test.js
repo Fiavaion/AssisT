@@ -63,6 +63,30 @@ test('"not now" sends nothing more and reports the refusal', async () => {
   expect(reply).toMatchObject({ success: false, code: 'consent-declined' });
 });
 
+test('a missing host is asked about like no answer at all, and a yes completes the request', async () => {
+  // ADR 0009: the host comes with the yes. A yes recorded before the host was optional, or a host
+  // given back, means the student is asked again, never a silent failure.
+  const MISSING = { success: false, code: 'permission-missing', destination: 'translation' };
+  chrome.runtime.sendMessage.mockResolvedValueOnce(MISSING).mockResolvedValueOnce(OK);
+  askForConsent.mockResolvedValue('granted');
+
+  const reply = await requestThirdParty('translation', PARAMS, { detail: 'Hello' });
+
+  expect(askForConsent).toHaveBeenCalledWith('translation', { detail: 'Hello' });
+  expect(reply).toEqual(OK);
+});
+
+test('a missing host that is then refused comes back as declined', async () => {
+  const MISSING = { success: false, code: 'permission-missing', destination: 'translation' };
+  chrome.runtime.sendMessage.mockResolvedValueOnce(MISSING);
+  askForConsent.mockResolvedValue('declined');
+
+  const reply = await requestThirdParty('translation', PARAMS);
+
+  expect(chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
+  expect(reply).toMatchObject({ success: false, code: 'consent-declined' });
+});
+
 test('a recorded no is not asked about again', async () => {
   chrome.runtime.sendMessage.mockResolvedValue(DECLINED);
   const reply = await requestThirdParty('translation', PARAMS);

@@ -7,14 +7,15 @@
  * and its parameters, through `utils/third-party-client.js`.
  *
  * This is deliberately not a fetch proxy. A caller never supplies a URL, a header or a method: it
- * names a destination and hands over a word, a text and a language pair, a DOI, or a short title.
+ * names a destination and hands over a word, a text and a language pair, a DOI, a short title, or
+ * an OCR language code.
  * The request builder for that destination checks the parameters, builds the exact URL itself, and
  * picks out of the answer only the fields the caller shows. For every request, in this order:
  *
  *   1. unknown destination            -> refused, nothing read, nothing sent
  *   2. parameters malformed           -> refused, consent not even read
  *   3. consent not given (read fresh) -> refused with consent-unasked or consent-declined
- *   4. optional host permission not held (Semantic Scholar) -> refused with permission-missing
+ *   4. its optional host permission not held -> refused with permission-missing
  *   5. fetch, then pick
  *
  * Replies use the worker's usual shape: { success: true, data } or
@@ -26,6 +27,7 @@
 import { getConsent } from '../utils/consent.js';
 import { cleanDOI, isValidDOI } from '../utils/doi.js';
 import { sanitizeError } from '../utils/sanitize-error.js';
+import { readStoredLanguage, storeLanguage } from './ocr-language-store.js';
 
 /** A dictionary looks up a word or a short phrase; the content side already stops at three words. */
 const MAX_DICTIONARY_WORDS = 3;
@@ -43,17 +45,90 @@ const SENT_TITLE_CHARS = 120;
 
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 
+/** The @tesseract.js-data release every OCR language file is downloaded from (ADR 0008). */
+const OCR_LANGUAGE_DATA_VERSION = '1.0.0';
+
 /**
- * The destinations whose host is an OPTIONAL host permission in the manifest, and its origins.
- * Listed here because this is the only module allowed to name a third-party host; the wizard, the
- * popup and the Verify citations online switch ask Chrome for these through utils/host-permissions.
- * The other destinations are required host permissions and need no request.
+ * Every OCR language file AssisT downloads, with the size and SHA-256 measured from that release on
+ * 2026-10-04. English is in the package and is not here. A file that does not match is refused,
+ * so a changed file on the CDN never reaches the engine.
+ */
+export const OCR_LANGUAGE_DOWNLOADS = Object.freeze({
+  spa: {
+    bytes: 2100190,
+    sha256: '40be52f97b5d4eb7460073dc1f94cd546b27150333c0bf854ed7e7132db6bceb',
+  },
+  fra: {
+    bytes: 707406,
+    sha256: 'd611139672b3752c7097e671e4a1d9209dfd37f2aeb081ef6487fba3351e9255',
+  },
+  deu: {
+    bytes: 1333102,
+    sha256: '306c4280d0cbed46fbff727486bd43b92730181bae80f56941a091f363bdf28b',
+  },
+  ita: {
+    bytes: 1660998,
+    sha256: 'f702fcfad297ce028ede3626d1467b67939f23ff23595f9badd54681cf25a4d3',
+  },
+  por: {
+    bytes: 1392239,
+    sha256: 'dacebc1386ddaaf8389f81094236cca0d690897cde693d48cbdaa881c86e2b4c',
+  },
+  nld: {
+    bytes: 3005696,
+    sha256: 'a2d904b6ddc4feb0d31ecfcd7361a554102e7aa2e278c54f4fc029e0d0815571',
+  },
+  pol: {
+    bytes: 2642356,
+    sha256: 'a20fdec4ff99d8f8e84c708da3e42a4e935c26863055a0ed88aef5c66a59b91b',
+  },
+  rus: {
+    bytes: 2679598,
+    sha256: 'f51f5edc992249ff9b70a227b22f242dfa47b2b1bbc7ae0ea74908640c101f6a',
+  },
+  chi_sim: {
+    bytes: 1718768,
+    sha256: 'b8a23f10c7de500891eb458a8adc9cc58ab7f242f08b7d149f5e9aea4ad5db7c',
+  },
+  chi_tra: {
+    bytes: 1656239,
+    sha256: '11fe2610dab05d8a880d02f193ce70203f4c4bbe061b987d5529a2c038a22743',
+  },
+  jpn: {
+    bytes: 2030256,
+    sha256: '2b63ebfbf1484de4a08ce53b29ef98a1c17658a93cbd38acb665d7d316d0be88',
+  },
+  kor: {
+    bytes: 1572336,
+    sha256: '78c21276ab14c9bb734d83be1055d9fe5469a4e7e977c51ad385be5737e61126',
+  },
+  ara: {
+    bytes: 1661906,
+    sha256: 'f4746c44b02342dd5b3d4f0198000f47d7c49f1a229e63e0f436c0592dcd9639',
+  },
+});
+
+/** A 3 MB file on a slow school connection. */
+const OCR_LANGUAGE_TIMEOUT_MS = 60000;
+
+/**
+ * Every destination's host, each an OPTIONAL host permission in the manifest (ADR 0009). Listed here
+ * because this is the only module allowed to name a third-party host; the wizard, the popup, the
+ * consent panel and the consent window ask Chrome for these through utils/host-permissions, in the
+ * same press as the consent.
  *
  * The keyed cloud AI providers are here too (ADR 0006, and ADR 0007 for Google Gemini). Their
  * requests are not made by this module but by the cloud router, which refuses one whose permission
  * is not held.
  */
+const MYMEMORY_ORIGINS = Object.freeze(['https://api.mymemory.translated.net/*']);
+
 export const OPTIONAL_HOST_ORIGINS = Object.freeze({
+  dictionary: Object.freeze(['https://api.dictionaryapi.dev/*']),
+  translation: MYMEMORY_ORIGINS,
+  pageTranslation: MYMEMORY_ORIGINS,
+  citations: Object.freeze(['https://api.crossref.org/*']),
+  ocrLanguages: Object.freeze(['https://cdn.jsdelivr.net/*']),
   citationVerification: Object.freeze(['https://api.semanticscholar.org/*']),
   anthropic: Object.freeze(['https://api.anthropic.com/*']),
   openai: Object.freeze(['https://api.openai.com/*']),
@@ -127,7 +202,8 @@ function httpsOrEmpty(value) {
   return typeof value === 'string' && value.startsWith('https://') ? value : '';
 }
 
-async function getJson(url, timeoutMs) {
+/** A GET with no credentials, refused unless it answers 2xx. */
+async function getOk(url, timeoutMs) {
   let response;
   try {
     response = await fetch(url, {
@@ -146,11 +222,30 @@ async function getJson(url, timeoutMs) {
   if (!response.ok) {
     refuse('http-error', `The service answered ${response.status}`);
   }
+  return response;
+}
+
+async function getJson(url, timeoutMs) {
+  const response = await getOk(url, timeoutMs);
   try {
     return await response.json();
   } catch {
     return refuse('http-error', 'The service sent an answer that could not be read');
   }
+}
+
+async function sha256Hex(bytes) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return [...digest].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** Bytes as base64, for a runtime message, which carries JSON only. Chunked: a file is ~3 MB. */
+function base64FromBytes(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
 }
 
 /**
@@ -290,6 +385,37 @@ const BUILDERS = Object.freeze({
     },
   },
 
+  // An OCR language file (ADR 0008): a public file, named by a language from a fixed list, checked
+  // against its pinned hash and kept so it is downloaded once. Nothing from the page is sent.
+  ocrLanguages: {
+    validate(params) {
+      const lang = params.lang;
+      if (typeof lang !== 'string' || !Object.hasOwn(OCR_LANGUAGE_DOWNLOADS, lang)) {
+        refuse('invalid-params', 'A language AssisT can download is required');
+      }
+      return { lang };
+    },
+    async request({ lang }) {
+      const kept = await readStoredLanguage(lang);
+      if (kept) {
+        return { lang, base64: base64FromBytes(kept) };
+      }
+      const pinned = OCR_LANGUAGE_DOWNLOADS[lang];
+      const response = await getOk(
+        `https://cdn.jsdelivr.net/npm/@tesseract.js-data/${lang}@${OCR_LANGUAGE_DATA_VERSION}` +
+          `/4.0.0_best_int/${lang}.traineddata.gz`,
+        OCR_LANGUAGE_TIMEOUT_MS
+      );
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.byteLength !== pinned.bytes || (await sha256Hex(bytes)) !== pinned.sha256) {
+        refuse('integrity', 'The language file was not the one AssisT expects');
+      }
+      // A file that could not be kept is still used; it is downloaded again next time.
+      await storeLanguage(lang, bytes);
+      return { lang, base64: base64FromBytes(bytes) };
+    },
+  },
+
   citationVerification: {
     validate(params) {
       const title = params.title;
@@ -364,7 +490,7 @@ export async function performThirdPartyRequest(destination, params) {
       };
     }
 
-    // A destination behind an optional host permission (Semantic Scholar) also needs Chrome to
+    // Every destination is behind an optional host permission (ADR 0009) and needs Chrome to
     // hold it, so the manifest's "optional" means the request does not happen without it.
     if (!(await holdsHostPermission(destination))) {
       return {

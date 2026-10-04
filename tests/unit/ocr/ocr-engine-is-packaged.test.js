@@ -45,25 +45,26 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-async function workerOptionsFor(lang) {
-  await ocr_recognizeText(IMAGE, { lang, upscaleFactor: 1.0 });
+/** The worker built for the language a caller gives no other: English, from the package. */
+async function workerOptionsFor() {
+  await ocr_recognizeText(IMAGE, { upscaleFactor: 1.0 });
   expect(mockCreateWorker).toHaveBeenCalledTimes(1);
   return mockCreateWorker.mock.calls[0];
 }
 
 describe('the recognition worker is built from the package', () => {
   test('the worker script is the copy shipped with the extension', async () => {
-    const [, , options] = await workerOptionsFor('eng');
+    const [, , options] = await workerOptionsFor();
     expect(options.workerPath).toBe(`${EXTENSION}node_modules/tesseract.js/dist/worker.min.js`);
   });
 
   test('the WebAssembly core comes from the shipped directory, so tesseract still picks SIMD', async () => {
-    const [, , options] = await workerOptionsFor('eng');
+    const [, , options] = await workerOptionsFor();
     expect(options.corePath).toBe(`${EXTENSION}node_modules/tesseract.js-core`);
   });
 
   test('the English model is read from the package', async () => {
-    const [lang, , options] = await workerOptionsFor('eng');
+    const [lang, , options] = await workerOptionsFor();
     expect(lang).toBe('eng');
     expect(options.langPath).toBe(`${EXTENSION}node_modules/@tesseract.js-data/eng/4.0.0_best_int`);
   });
@@ -71,27 +72,21 @@ describe('the recognition worker is built from the package', () => {
   test('nothing is cached in the visited site’s IndexedDB', async () => {
     // The default cache writes the model into the page origin's IndexedDB, leaving the host site a
     // record that the student used the extension. The file is on disk already.
-    const [, , options] = await workerOptionsFor('eng');
+    const [, , options] = await workerOptionsFor();
     expect(options.cacheMethod).toBe('none');
   });
 
   test('the engine runs LSTM only, the mode the shipped cores are built for', async () => {
-    const [, oem] = await workerOptionsFor('eng');
+    const [, oem] = await workerOptionsFor();
     expect(oem).toBe(1);
   });
 
   test('every path handed to the worker is inside the extension', async () => {
-    const [, , options] = await workerOptionsFor('eng');
+    const [, , options] = await workerOptionsFor();
     for (const key of ['workerPath', 'corePath', 'langPath']) {
       expect(options[key].startsWith(EXTENSION)).toBe(true);
     }
   });
 });
 
-describe('a language the package does not hold', () => {
-  test('a saved choice from an earlier version is read as English, never fetched', async () => {
-    const [lang, , options] = await workerOptionsFor('spa');
-    expect(lang).toBe('eng');
-    expect(options.langPath).toBe(`${EXTENSION}node_modules/@tesseract.js-data/eng/4.0.0_best_int`);
-  });
-});
+// Another language's file is downloaded on request: ocr-language-on-request.test.js.

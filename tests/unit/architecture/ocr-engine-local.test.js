@@ -63,10 +63,6 @@ describe('Tesseract workers run only packaged code', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('no source file names the CDN tesseract.js falls back to', () => {
-    const offenders = walk(SRC)
-      .filter(file => fs.readFileSync(file, 'utf8').includes('cdn.jsdelivr.net'))
-      .map(file => path.relative(SRC, file).replace(/\\/g, '/'));
-    expect(offenders).toEqual([]);
-  });
+  // That no file but the worker's request module names cdn.jsdelivr.net is held by
+  // third-party-hosts.test.js, with the other outside services.
 });
