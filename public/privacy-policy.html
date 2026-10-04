@@ -499,7 +499,7 @@
         <h3>4.2 Local AI: nothing leaves the device</h3>
         <ul>
             <li><strong>Ollama</strong> runs on your own computer, reached over the loopback address (<code>localhost</code>). AssisT asks Chrome for permission to reach it, but no student text goes anywhere else</li>
-            <li><strong>WebLLM</strong> (in-browser AI) downloads a model file once from Hugging Face or GitHub, then runs entirely in your browser tab. After the download, no student text leaves the device</li>
+            <li><strong>WebLLM</strong> (in-browser AI) downloads a model's weights once from Hugging Face, then runs entirely in your browser tab. The code that runs the model is built into AssisT and is never downloaded. After the download, no student text leaves the device</li>
         </ul>
 
         <div class="important-box">

@@ -17,11 +17,32 @@
  *   here → all:  { action: 'WEBLLM_PROGRESS', source: 'webllm-offscreen', modelKey, progress }
  */
 
-import { CreateMLCEngine } from '@mlc-ai/web-llm';
+import { CreateMLCEngine, prebuiltAppConfig } from '@mlc-ai/web-llm';
 import { REGISTRY } from '../../ai/model-registry.js';
+import { webllmModelLibPath } from '../../ai/webllm-model-libs.js';
 import { getOffscreenStorage } from './offscreen-storage.js';
 
 const MODEL_CONFIGS = REGISTRY.webllm.models;
+
+/**
+ * The engine's model list: web-llm's own description of each model AssisT ships a library for,
+ * with `model_lib`, the compiled WebGPU code, pointing at the copy in the package instead of
+ * GitHub (ADR 0010). The weights (`model`) still come from Hugging Face. This document is an
+ * extension page, so it reads the package directly, with no web_accessible_resources entry.
+ *
+ * @returns {Object} an appConfig for CreateMLCEngine
+ */
+function localAppConfig() {
+  return {
+    ...prebuiltAppConfig,
+    model_list: prebuiltAppConfig.model_list
+      .filter(record => webllmModelLibPath(record.model_id) !== null)
+      .map(record => ({
+        ...record,
+        model_lib: chrome.runtime.getURL(webllmModelLibPath(record.model_id)),
+      })),
+  };
+}
 
 let engine = null;
 let currentModel = null;
@@ -94,11 +115,12 @@ async function handleInitialize(modelKey, requestId) {
 
   try {
     // Offscreen documents are extension pages and share host_permissions with the
-    // service worker — they can fetch from huggingface.co / raw.githubusercontent.com
-    // directly. No fetch proxy is needed or wanted: the proxy approach requires the
-    // service worker to download entire model shards (hundreds of MB each) before
+    // service worker — they fetch the weights from huggingface.co directly, and the model
+    // library from the package. No fetch proxy is needed or wanted: the proxy approach requires
+    // the service worker to download entire model shards (hundreds of MB each) before
     // responding, and MV3 service workers are killed mid-transfer, causing the error.
     engine = await CreateMLCEngine(modelConfig.id, {
+      appConfig: localAppConfig(),
       initProgressCallback: progress => {
         const pct = Math.round((progress.progress || 0) * 100);
         chrome.runtime

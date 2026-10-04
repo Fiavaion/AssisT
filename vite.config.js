@@ -21,6 +21,7 @@ import { defineConfig } from 'vite';
 import { crx } from '@crxjs/vite-plugin';
 import manifest from './manifest.json' with { type: 'json' };
 import pkg from './package.json' with { type: 'json' };
+import { webllmModelLibs } from './scripts/webllm-model-libs.js';
 
 // package.json is the single source of truth for the version. Override the manifest's
 // version at build time so the shipped extension version can never drift from
@@ -48,7 +49,10 @@ if (isFirefox) {
 
 export default defineConfig({
   plugins: [
-    crx({ manifest: activeManifest })
+    crx({ manifest: activeManifest }),
+    // Browser AI's compiled model libraries, pinned and checked, so no code is fetched at run time
+    // (ADR 0010). Cached in .cache/webllm-libs/; a build with an empty cache needs network once.
+    webllmModelLibs()
   ],
 
   build: {

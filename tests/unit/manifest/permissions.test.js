@@ -88,6 +88,18 @@ describe('outside services with no key', () => {
   });
 });
 
+describe('Browser AI model libraries (ADR 0010)', () => {
+  // The compiled libraries ship in the package, so nothing reaches GitHub at run time.
+  it('asks for no access to GitHub raw content', () => {
+    const everyHost = [...manifest.host_permissions, ...manifest.optional_host_permissions];
+    expect(everyHost.filter(pattern => pattern.includes('githubusercontent'))).toEqual([]);
+  });
+
+  it('allows no connection to GitHub raw content', () => {
+    expect(manifest.content_security_policy.extension_pages).not.toMatch(/githubusercontent/);
+  });
+});
+
 describe('content security policy', () => {
   const connectSrc = manifest.content_security_policy.extension_pages
     .split(';')
