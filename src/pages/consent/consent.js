@@ -37,6 +37,22 @@ function makeButton(doc, label, primary) {
   return node;
 }
 
+/**
+ * Whether an event is a press that answers, as in the in-page panel: the primary mouse button, or
+ * a key that is not being held down. A right-click or a repeating key says nothing.
+ * @param {Event} [event]
+ * @returns {boolean}
+ */
+function isAnswerPress(event) {
+  if (!event) {
+    return true;
+  }
+  if (event.type === 'mousedown' || event.type === 'click') {
+    return event.button === 0;
+  }
+  return !event.repeat;
+}
+
 function showClosed(doc) {
   doc.title = 'AssisT: question closed';
   doc.getElementById('consent-title').textContent = 'This question is no longer open';
@@ -124,9 +140,9 @@ export async function initConsentWindow(doc = document, search = window.location
     }
   }
 
-  // A key held down is not an answer, as in the in-page panel.
+  // A right-click or a key held down is not an answer, as in the in-page panel.
   attachAccessibleHandler(allow, `Consent window Allow (${destination})`, event => {
-    if (answering || event?.repeat) {
+    if (answering || !isAnswerPress(event)) {
       return;
     }
     answering = true;
@@ -138,7 +154,7 @@ export async function initConsentWindow(doc = document, search = window.location
   });
 
   const decline = event => {
-    if (answering || event?.repeat) {
+    if (answering || !isAnswerPress(event)) {
       return;
     }
     answering = true;

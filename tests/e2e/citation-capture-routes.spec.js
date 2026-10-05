@@ -8,6 +8,11 @@
  * the content script) with Highwire meta tags; Crossref is answered from a fixture and consent for
  * the `citations` destination is granted first, so a lookup behind the ADR 0006 gate or in front
  * of it gives the same record. What is stored is read back through the store's own relay.
+ *
+ * Crossref's host is an optional permission that comes with the consent (ADR 0009), so the build
+ * under test already holds it, as it would after a student allowed Crossref. Without it, a capture
+ * asks the consent question in its own window first; that asking is covered by
+ * third-party-consent.spec.js, and this file is about what capture does once Crossref is allowed.
  */
 
 import { test, expect } from './extension-fixture.js';
@@ -76,6 +81,8 @@ function expectArticleRecord(saved) {
   expect(saved.siteName).toBe(SOURCE.journal);
   expect(String(saved.publicationDate)).toMatch(/^2021/);
 }
+
+test.use({ grantedHosts: ['https://api.crossref.org/*'] });
 
 test.beforeEach(() => {
   test.setTimeout(120000);

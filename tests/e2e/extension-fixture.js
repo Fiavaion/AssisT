@@ -18,17 +18,27 @@ const __dirname = path.dirname(__filename);
 const extensionPath = process.env.ASSIST_EXT_DIR || path.join(__dirname, '..', '..', '.vite');
 
 /**
- * A copy of the build whose manifest grants every site: the state of a student who has allowed
- * AssisT on all sites. Chrome grants an optional permission only from a real click on its own
- * prompt, which a test cannot press, so the grant is written into a copy instead.
+ * A copy of the build whose manifest grants permissions a student would have granted: every site
+ * (`allSites`), or the optional hosts of outside services they have allowed (`grantedHosts`, ADR
+ * 0009). Chrome grants an optional permission only from a real click on its own prompt, which a
+ * test cannot press, so the grant is written into a copy instead: each granted host moves from
+ * optional_host_permissions to host_permissions. A host the manifest does not offer as optional
+ * is an error, so a spec cannot grant something the extension never asks for.
  */
-function allSitesCopy() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'assist-all-sites-'));
+function grantedCopy({ allSites, grantedHosts }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'assist-granted-'));
   try {
     fs.cpSync(extensionPath, dir, { recursive: true });
     const manifestPath = path.join(dir, 'manifest.json');
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    manifest.host_permissions = [...new Set([...(manifest.host_permissions || []), '<all_urls>'])];
+    const optional = manifest.optional_host_permissions || [];
+    const unknown = grantedHosts.filter(host => !optional.includes(host));
+    if (unknown.length > 0) {
+      throw new Error(`grantedHosts not offered as optional in the manifest: ${unknown.join(', ')}`);
+    }
+    const granted = [...grantedHosts, ...(allSites ? ['<all_urls>'] : [])];
+    manifest.host_permissions = [...new Set([...(manifest.host_permissions || []), ...granted])];
+    manifest.optional_host_permissions = optional.filter(host => !grantedHosts.includes(host));
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
     return dir;
   } catch (error) {
@@ -87,16 +97,22 @@ export const test = base.extend({
   // `test.use({ allSites: true })` runs a spec against a build granted every site.
   allSites: [false, { option: true }],
 
+  // `test.use({ grantedHosts: ['https://api.crossref.org/*'] })` runs a spec against a build that
+  // already holds those optional hosts, as after a student allowed the service (ADR 0009). For
+  // specs about what a service does once allowed; the asking itself is third-party-consent.spec.js.
+  grantedHosts: [[], { option: true }],
+
   // `test.use({ keepWelcomeTab: true })` leaves the install's welcome page open, for a test of it.
   keepWelcomeTab: [false, { option: true }],
 
   // The folder Chrome loads the extension from.
-  extensionDir: async ({ allSites }, use) => {
-    const dir = allSites ? allSitesCopy() : extensionPath;
+  extensionDir: async ({ allSites, grantedHosts }, use) => {
+    const copied = allSites || grantedHosts.length > 0;
+    const dir = copied ? grantedCopy({ allSites, grantedHosts }) : extensionPath;
     try {
       await use(dir);
     } finally {
-      if (allSites) {
+      if (copied) {
         removeCopy(dir);
       }
     }

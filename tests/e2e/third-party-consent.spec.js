@@ -1,34 +1,34 @@
 /**
- * Consent before anything leaves the device (ADR 0006), in real Chrome.
+ * Consent before anything leaves the device (ADR 0006, ADR 0009), in real Chrome.
  *
- * The first time a student uses the dictionary or translation, a panel names the service and says
- * what would be sent. Allow completes the lookup; Not now (or Escape) sends nothing and the feature
- * says so, with Allow in place. The panel is in a closed shadow root, which Playwright locators do
- * not pierce, so it is read and pressed through fixtures/consent-panel.js (Chrome DevTools protocol,
- * real mouse and keyboard input). jsdom cannot show any of this honestly: which element really has
- * focus, what paints, and above all that a click the PAGE manufactures cannot say yes, because
- * only real input is trusted by the browser.
+ * The first time a student uses the dictionary or translation on a course page, the question is
+ * asked in a small extension window: it names the service and says what would be sent. Allow asks
+ * Chrome for the service's host and records the yes in the same press, and the lookup completes;
+ * Not now (or Escape, or closing the window) sends nothing and the feature says so, with Allow in
+ * place. The window belongs to the extension, so the page cannot read, cover or press it. jsdom
+ * cannot show any of this honestly: which element really has focus, what paints, and that the page
+ * has no way to answer.
+ *
+ * Chrome's own permission prompt cannot be pressed by a test. So most tests run against a build
+ * that already holds the dictionary and MyMemory hosts (fixture `grantedHosts`): the question is
+ * still asked, because the student has not answered it, and Allow then needs no Chrome prompt. One
+ * describe runs without the hosts, to show the window asks the same and a no sends nothing.
  *
  * Every request leaves from the service worker. The services are answered with context.route, which
  * sees worker requests when PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS is set, and records each
- * call here. A fetch wrapped inside the worker would not do: Chrome stops an idle worker, and the
- * wrapper dies with it.
+ * call here.
  */
 
 import { test, expect } from './extension-fixture.js';
-import {
-  inConsentPanel,
-  consentPanelTitle,
-  consentPanelText,
-  focusedConsentButton,
-  clickConsentButton,
-  clippedInConsentPanel,
-} from './fixtures/consent-panel.js';
 
 process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS = '1';
 
 const LMS_ORIGIN = 'https://consent.instructure.com';
 const PAGE_URL = `${LMS_ORIGIN}/courses/1/pages/reading`;
+const CONSENT_PAGE = '/src/pages/consent/consent.html';
+
+const DICTIONARY_HOST = 'https://api.dictionaryapi.dev/*';
+const MYMEMORY_HOST = 'https://api.mymemory.translated.net/*';
 
 const PAGE_HTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Reading - Canvas</title>
@@ -68,7 +68,7 @@ async function routeThirdParty(context) {
   });
 }
 
-async function thirdPartyCalls(context) {
+function thirdPartyCalls(context) {
   return callsByContext.get(context) || [];
 }
 
@@ -80,7 +80,7 @@ async function storedConsent(context, extensionId) {
   await page.close();
   const answers = {};
   Object.entries(all).forEach(([key, value]) => {
-    if (key.startsWith('assist_consent_')) {
+    if (key.startsWith('assist_consent_') && !key.startsWith('assist_consent_window')) {
       answers[key.slice('assist_consent_'.length)] = value;
     }
   });
@@ -104,34 +104,63 @@ async function define(page) {
   await page.locator('#assist-highlight-menu button[aria-label="Dictionary Lookup"]').click();
 }
 
-/** Wait until the consent panel with this title is open (or, with null, until none is). */
-async function panelTitled(page, title) {
-  await expect.poll(() => consentPanelTitle(page)).toBe(title);
+const isConsentWindow = candidate => candidate.url().includes(CONSENT_PAGE);
+
+/**
+ * Do what should open the consent window, and hand back the window once its question is drawn.
+ * @returns {Promise<import('@playwright/test').Page>}
+ */
+async function askedInWindow(context, act, title) {
+  const opened = context.waitForEvent('page', { predicate: isConsentWindow, timeout: 20000 });
+  await act();
+  const win = await opened;
+  await expect(win.locator('h1')).toHaveText(title, { timeout: 15000 });
+  return win;
 }
 
+/** No consent window opens within a moment of the act. */
+async function noWindowFor(context, act) {
+  const before = context.pages().filter(isConsentWindow).length;
+  await act();
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  expect(context.pages().filter(isConsentWindow).length).toBe(before);
+}
+
+async function answerAndWaitForClose(win, act) {
+  const closed = win.waitForEvent('close', { timeout: 15000 });
+  await act();
+  await closed;
+}
+
+const allowIn = win => win.getByRole('button', { name: 'Allow', exact: true });
+const notNowIn = win => win.getByRole('button', { name: 'Not now' });
+
 test.describe('Consent before a lookup leaves the device', () => {
-  test('first use shows the panel, names the service and the word, and sends nothing yet', async ({
+  test.use({ grantedHosts: [DICTIONARY_HOST, MYMEMORY_HOST] });
+
+  test('first use asks in its own window, names the service and the word, and sends nothing yet', async ({
     context,
   }) => {
     const page = await openPage(context);
-    await define(page);
+    const win = await askedInWindow(context, () => define(page), 'Use Free Dictionary?');
 
-    await panelTitled(page, 'Use Free Dictionary?');
-    const text = await consentPanelText(page);
-    expect(text).toContain('Free Dictionary');
-    expect(text).toContain('dyslexia');
-    // Focus is in the panel, on the choice that sends nothing.
-    await expect.poll(() => focusedConsentButton(page)).toBe('Not now');
-    expect(await thirdPartyCalls(context)).toEqual([]);
+    await expect(win.locator('main')).toContainText('Free Dictionary');
+    await expect(win.locator('main')).toContainText('dyslexia');
+    // Focus starts on the choice that sends nothing.
+    await expect(notNowIn(win)).toBeFocused();
+    // The page says where the question is, in a polite status (SC 4.1.3).
+    await expect(page.locator('[data-assist-consent-window-status]')).toContainText(
+      'separate window'
+    );
+    expect(thirdPartyCalls(context)).toEqual([]);
   });
 
   test('Allow completes the lookup the student asked for', async ({ context, extensionId }) => {
     const page = await openPage(context);
-    await define(page);
-    await panelTitled(page, 'Use Free Dictionary?');
-    await clickConsentButton(page, 'Allow');
+    const win = await askedInWindow(context, () => define(page), 'Use Free Dictionary?');
 
-    await panelTitled(page, null);
+    await answerAndWaitForClose(win, () => allowIn(win).click());
+
     await expect(page.locator('#assist-dictionary-modal')).toContainText(
       'A test definition of dyslexia'
     );
@@ -141,7 +170,8 @@ test.describe('Consent before a lookup leaves the device', () => {
         document.getElementById('assist-dictionary-modal').contains(document.activeElement)
       )
     ).toBe(true);
-    const calls = await thirdPartyCalls(context);
+    await expect(page.locator('[data-assist-consent-window-status]')).toHaveCount(0);
+    const calls = thirdPartyCalls(context);
     expect(calls).toHaveLength(1);
     expect(calls[0]).toContain('/entries/en/dyslexia');
     expect((await storedConsent(context, extensionId)).dictionary.granted).toBe(true);
@@ -152,31 +182,33 @@ test.describe('Consent before a lookup leaves the device', () => {
     extensionId,
   }) => {
     const page = await openPage(context);
-    await define(page);
-    await panelTitled(page, 'Use Free Dictionary?');
-    await clickConsentButton(page, 'Not now');
+    const win = await askedInWindow(context, () => define(page), 'Use Free Dictionary?');
+    await answerAndWaitForClose(win, () => notNowIn(win).click());
 
     const modal = page.locator('#assist-dictionary-modal');
     await expect(modal).toContainText('Nothing was sent');
     const allow = modal.getByRole('button', { name: 'Allow Free Dictionary' });
     await expect(allow).toBeFocused();
-    expect(await thirdPartyCalls(context)).toEqual([]);
+    expect(thirdPartyCalls(context)).toEqual([]);
     expect((await storedConsent(context, extensionId)).dictionary.granted).toBe(false);
 
-    // Close and look the word up again: no panel this time, the same plain message.
+    // Close and look the word up again: no question this time, the same plain message.
     await page.keyboard.press('Escape');
-    await define(page);
+    await noWindowFor(context, () => define(page));
     await expect(modal).toContainText('Nothing was sent');
-    await panelTitled(page, null);
-    expect(await thirdPartyCalls(context)).toEqual([]);
+    expect(thirdPartyCalls(context)).toEqual([]);
 
-    // Allow in the message opens the panel, where the yes is given; that completes the lookup.
-    await modal.getByRole('button', { name: 'Allow Free Dictionary' }).click();
-    await panelTitled(page, 'Use Free Dictionary?');
-    expect(await thirdPartyCalls(context)).toEqual([]);
-    await clickConsentButton(page, 'Allow');
+    // Allow in the message asks again, where the yes is given; that completes the lookup.
+    const again = await askedInWindow(
+      context,
+      () => modal.getByRole('button', { name: 'Allow Free Dictionary' }).click(),
+      'Use Free Dictionary?'
+    );
+    await expect(again.locator('main')).toContainText('Earlier you chose not to allow this');
+    expect(thirdPartyCalls(context)).toEqual([]);
+    await answerAndWaitForClose(again, () => allowIn(again).click());
     await expect(modal).toContainText('A test definition of dyslexia');
-    expect(await thirdPartyCalls(context)).toHaveLength(1);
+    expect(thirdPartyCalls(context)).toHaveLength(1);
   });
 
   test('Escape is "not now", and focus returns into the dictionary', async ({
@@ -184,132 +216,137 @@ test.describe('Consent before a lookup leaves the device', () => {
     extensionId,
   }) => {
     const page = await openPage(context);
-    await define(page);
-    await panelTitled(page, 'Use Free Dictionary?');
+    const win = await askedInWindow(context, () => define(page), 'Use Free Dictionary?');
 
-    await page.keyboard.press('Escape');
+    await answerAndWaitForClose(win, () => win.keyboard.press('Escape'));
 
-    await panelTitled(page, null);
     await expect(
       page.locator('#assist-dictionary-modal').getByRole('button', { name: 'Allow Free Dictionary' })
     ).toBeFocused();
-    expect(await thirdPartyCalls(context)).toEqual([]);
+    expect(thirdPartyCalls(context)).toEqual([]);
     expect((await storedConsent(context, extensionId)).dictionary.granted).toBe(false);
 
     // Closing the dictionary gives focus back to the words the student selected.
     await page.keyboard.press('Escape');
     await expect(page.locator('#assist-dictionary-modal')).toHaveCount(0);
-    expect(await page.evaluate(() => document.getElementById('para').contains(document.activeElement))).toBe(
-      true
-    );
+    expect(
+      await page.evaluate(() => document.getElementById('para').contains(document.activeElement))
+    ).toBe(true);
+  });
+
+  test('closing the window is no answer: nothing is sent and nothing is recorded', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openPage(context);
+    const win = await askedInWindow(context, () => define(page), 'Use Free Dictionary?');
+
+    await win.close();
+
+    await expect(page.locator('#assist-dictionary-modal')).toContainText('Nothing was sent');
+    expect(thirdPartyCalls(context)).toEqual([]);
+    expect((await storedConsent(context, extensionId)).dictionary).toBeUndefined();
   });
 
   test('Allow works from the keyboard', async ({ context }) => {
     const page = await openPage(context);
-    await define(page);
-    await panelTitled(page, 'Use Free Dictionary?');
-    await expect.poll(() => focusedConsentButton(page)).toBe('Not now');
+    const win = await askedInWindow(context, () => define(page), 'Use Free Dictionary?');
+    await expect(notNowIn(win)).toBeFocused();
 
-    await page.keyboard.press('Shift+Tab');
-    expect(await focusedConsentButton(page)).toBe('Allow');
-    // Until Chrome has reported Allow visible, the panel says it is getting ready and Enter does
-    // nothing; a student waits for that to clear, so the test does too.
-    await expect
-      .poll(() =>
-        inConsentPanel(page, root =>
-          [...root.querySelectorAll('button')]
-            .find(b => b.textContent.trim() === 'Allow')
-            .getAttribute('aria-disabled')
-        )
-      )
-      .toBeNull();
-    await page.keyboard.press('Enter');
+    await win.keyboard.press('Shift+Tab');
+    await expect(allowIn(win)).toBeFocused();
+    await answerAndWaitForClose(win, () => win.keyboard.press('Enter'));
 
     await expect(page.locator('#assist-dictionary-modal')).toContainText(
       'A test definition of dyslexia'
     );
   });
 
-  test('the page cannot reach the panel, and cannot say yes for the student', async ({
+  test('asking again while the window is open brings that window forward, not a second one', async ({
+    context,
+  }) => {
+    const page = await openPage(context);
+    const win = await askedInWindow(context, () => define(page), 'Use Free Dictionary?');
+
+    await page.bringToFront();
+    await page.keyboard.press('Escape');
+    await noWindowFor(context, () => define(page));
+    expect(context.pages().filter(isConsentWindow)).toHaveLength(1);
+    await expect(page.locator('[data-assist-consent-window-status]')).toContainText(
+      'separate window'
+    );
+    expect(thirdPartyCalls(context)).toEqual([]);
+    await answerAndWaitForClose(win, () => notNowIn(win).click());
+  });
+
+  test('the page cannot reach the question, and cannot say yes for the student', async ({
     context,
     extensionId,
   }) => {
     const page = await openPage(context);
-    await define(page);
-    await panelTitled(page, 'Use Free Dictionary?');
+    const win = await askedInWindow(context, () => define(page), 'Use Free Dictionary?');
 
-    // The host page's own script, in the main world, tries every route it has.
+    // The host page's own script, in the main world, tries every route it has: it finds no
+    // question in its own document, no extension messaging, and a forged answer goes nowhere.
     const reached = await page.evaluate(() => {
-      const host = document.querySelector('[data-assist-consent-panel]');
-      const found = {
-        shadowRoot: host.shadowRoot !== null,
-        buttons: document.querySelectorAll('[data-assist-consent-panel] button').length,
+      const forged = { type: 'CONSENT_WINDOW_ANSWER', request: 'anything', answer: 'granted' };
+      window.postMessage(forged, '*');
+      document.dispatchEvent(new CustomEvent('CONSENT_WINDOW_ANSWER', { detail: forged }));
+      return {
+        panel: document.querySelectorAll('[data-assist-consent-panel]').length,
+        allowButtons: [...document.querySelectorAll('button')].filter(
+          b => b.textContent.trim() === 'Allow'
+        ).length,
+        runtime: typeof globalThis.chrome?.runtime?.sendMessage,
       };
-      // Pre-empting the panel's styles, restyling its host, and pressing on the host itself.
-      const style = document.createElement('style');
-      style.id = 'assist-consent-styles';
-      style.textContent = '[data-assist-consent-panel] { opacity: 0 !important; }';
-      document.head.appendChild(style);
-      host.style.opacity = '0';
-      host.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-      host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-      host.click();
-      return found;
     });
     await page.waitForTimeout(500);
 
-    expect(reached).toEqual({ shadowRoot: false, buttons: 0 });
-    // Still open, still visible, still unanswered.
-    await panelTitled(page, 'Use Free Dictionary?');
-    expect(
-      await page.evaluate(
-        () => getComputedStyle(document.querySelector('[data-assist-consent-panel]')).opacity
-      )
-    ).toBe('1');
-    expect(await thirdPartyCalls(context)).toEqual([]);
+    expect(reached).toEqual({ panel: 0, allowButtons: 0, runtime: 'undefined' });
+    // Still open, still asking, still unanswered.
+    expect(win.isClosed()).toBe(false);
+    await expect(win.locator('h1')).toHaveText('Use Free Dictionary?');
+    expect(thirdPartyCalls(context)).toEqual([]);
     expect(await storedConsent(context, extensionId)).toEqual({});
+    await answerAndWaitForClose(win, () => notNowIn(win).click());
   });
 
   test('a right-click on Allow is not a yes', async ({ context, extensionId }) => {
     const page = await openPage(context);
-    await define(page);
-    await panelTitled(page, 'Use Free Dictionary?');
-    await page.waitForTimeout(300);
+    const win = await askedInWindow(context, () => define(page), 'Use Free Dictionary?');
 
-    const centre = await inConsentPanel(page, root => {
-      const allow = [...root.querySelectorAll('button')].find(b => b.textContent.trim() === 'Allow');
-      const box = allow.getBoundingClientRect();
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    });
-    await page.mouse.click(centre.x, centre.y, { button: 'right' });
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(300);
+    await allowIn(win).click({ button: 'right' });
+    await win.waitForTimeout(300);
+    expect(win.isClosed()).toBe(false);
+    await answerAndWaitForClose(win, () => win.keyboard.press('Escape'));
 
-    expect(await thirdPartyCalls(context)).toEqual([]);
+    expect(thirdPartyCalls(context)).toEqual([]);
     expect((await storedConsent(context, extensionId)).dictionary?.granted).not.toBe(true);
   });
 
-  test('the panel keeps its words readable with text spacing overridden (SC 1.4.12)', async ({
+  test('the window keeps its words readable with text spacing overridden (SC 1.4.12)', async ({
     context,
   }) => {
     const page = await openPage(context);
-    await define(page);
-    await panelTitled(page, 'Use Free Dictionary?');
+    const win = await askedInWindow(context, () => define(page), 'Use Free Dictionary?');
 
-    await page.addStyleTag({
+    await win.addStyleTag({
       content:
         '* { line-height: 1.5 !important; letter-spacing: 0.12em !important; ' +
         'word-spacing: 0.16em !important; } p { margin-bottom: 2em !important; }',
     });
 
-    expect(await clippedInConsentPanel(page)).toBe(0);
-    expect(
-      await inConsentPanel(page, root => {
-        const allow = [...root.querySelectorAll('button')].find(b => b.textContent.trim() === 'Allow');
-        const box = allow.getBoundingClientRect();
-        return box.width > 0 && box.height >= 44;
-      })
-    ).toBe(true);
+    const clipped = await win.evaluate(
+      () =>
+        [...document.querySelectorAll('h1, p, button, span')].filter(
+          el => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1
+        ).length
+    );
+    expect(clipped).toBe(0);
+    const box = await allowIn(win).boundingBox();
+    expect(box.width).toBeGreaterThan(0);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    await answerAndWaitForClose(win, () => notNowIn(win).click());
   });
 
   test('translation asks about MyMemory, and Not now says nothing was sent', async ({ context }) => {
@@ -324,23 +361,83 @@ test.describe('Consent before a lookup leaves the device', () => {
     await expect(modal.locator('#assist-translation-message')).toContainText('already in English');
     await expect(modal.locator('#assist-translation-translate-btn')).toBeEnabled();
     await modal.locator('#assist-translation-target-lang').selectOption('fr');
-    await modal.locator('#assist-translation-translate-btn').click();
 
-    await panelTitled(page, 'Use MyMemory?');
-    expect(await consentPanelText(page)).toContain('Good morning');
-    expect(await consentPanelText(page)).not.toContain('whole page');
-    await clickConsentButton(page, 'Not now');
+    const win = await askedInWindow(
+      context,
+      () => modal.locator('#assist-translation-translate-btn').click(),
+      'Use MyMemory?'
+    );
+    await expect(win.locator('main')).toContainText('Good morning');
+    await expect(win.locator('main')).not.toContainText('whole page');
+    // The note that the question is in another window is said inside the translation dialog,
+    // where a screen reader can hear it past aria-modal.
+    await expect(modal.locator('[data-assist-consent-window-status]')).toContainText(
+      'separate window'
+    );
+    await answerAndWaitForClose(win, () => notNowIn(win).click());
 
     await expect(modal.locator('[data-assist-consent-notice]')).toContainText('Nothing was sent');
     await expect(modal.getByRole('button', { name: 'Allow MyMemory' })).toBeVisible();
-    expect(await thirdPartyCalls(context)).toEqual([]);
+    expect(thirdPartyCalls(context)).toEqual([]);
 
-    await modal.getByRole('button', { name: 'Allow MyMemory' }).click();
-    await panelTitled(page, 'Use MyMemory?');
-    await clickConsentButton(page, 'Allow');
+    const again = await askedInWindow(
+      context,
+      () => modal.getByRole('button', { name: 'Allow MyMemory' }).click(),
+      'Use MyMemory?'
+    );
+    await answerAndWaitForClose(again, () => allowIn(again).click());
     await expect(modal.locator('#assist-translation-translated-text')).toHaveText(
       'Bonjour à toute la classe.'
     );
-    expect(await thirdPartyCalls(context)).toHaveLength(1);
+    expect(thirdPartyCalls(context)).toHaveLength(1);
+  });
+});
+
+test.describe('Consent when Chrome does not hold the host yet', () => {
+  // The build as installed: the host comes only with a yes. A test cannot press Chrome's own
+  // prompt, so this covers everything up to it: the same question, and a no that sends nothing.
+  test('the window asks the same question, and Not now sends nothing and records a no', async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await openPage(context);
+    const win = await askedInWindow(context, () => define(page), 'Use Free Dictionary?');
+    await expect(notNowIn(win)).toBeFocused();
+
+    await answerAndWaitForClose(win, () => notNowIn(win).click());
+
+    await expect(page.locator('#assist-dictionary-modal')).toContainText('Nothing was sent');
+    expect(thirdPartyCalls(context)).toEqual([]);
+    expect((await storedConsent(context, extensionId)).dictionary.granted).toBe(false);
+  });
+
+  test('outside a dialog, the page note can be dismissed, so it never has to cover a control', async ({
+    context,
+    extensionId,
+  }) => {
+    // Translate Page asks with no feature dialog open, so its note sits on the page (SC 2.4.11).
+    // It is started the way the popup's button starts it: a TRANSLATE_PAGE message to the tab.
+    const page = await openPage(context);
+    const win = await askedInWindow(
+      context,
+      async () => {
+        const ext = await context.newPage();
+        await ext.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
+        await ext.evaluate(async url => {
+          const [tab] = await chrome.tabs.query({ url });
+          // Not awaited: the reply comes only once the question is answered.
+          chrome.tabs.sendMessage(tab.id, { type: 'TRANSLATE_PAGE', targetLang: 'fr' }).catch(() => {});
+        }, PAGE_URL);
+        await ext.close();
+      },
+      'Use MyMemory?'
+    );
+    const note = page.locator('[data-assist-consent-window-note]');
+    await expect(note).toContainText('separate window');
+    await page.bringToFront();
+    await note.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(note).toHaveCount(0);
+    await answerAndWaitForClose(win, () => notNowIn(win).click());
+    expect(thirdPartyCalls(context)).toEqual([]);
   });
 });

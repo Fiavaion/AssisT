@@ -119,6 +119,8 @@ describe('answering', () => {
   function status() {
     return document.getElementById('consent-status');
   }
+  const allowButton = () => button('Allow');
+  const notNowButton = () => button('Not now');
 
   test('Allow asks Chrome for the host in the same press, then hands the yes to the worker', async () => {
     await open();
@@ -149,6 +151,21 @@ describe('answering', () => {
     button('Allow').focus();
     press('Enter');
     expect(chrome.permissions.request).toHaveBeenCalledTimes(1);
+  });
+
+  test('a right-click or middle-click is not an answer', async () => {
+    // As in the in-page panel: only the primary button says yes, or no.
+    await open();
+    for (const button of [1, 2]) {
+      [allowButton(), notNowButton()].forEach(target =>
+        target.dispatchEvent(
+          new window.MouseEvent('mousedown', { bubbles: true, cancelable: true, button })
+        )
+      );
+    }
+    await settle();
+    expect(chrome.permissions.request).not.toHaveBeenCalled();
+    expect(chrome.runtime.sendMessage).not.toHaveBeenCalled();
   });
 
   test('a key held down is not an answer', async () => {

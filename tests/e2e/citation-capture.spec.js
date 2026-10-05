@@ -19,6 +19,11 @@ const ORIGIN = 'https://citation-capture.instructure.com';
 const PAGE = `${ORIGIN}/courses/1/pages/numpy`;
 const LIBRARY = id => `chrome-extension://${id}/src/pages/citation-library/library.html`;
 
+// Crossref's host is an optional permission that comes with the consent (ADR 0009). These tests
+// grant the consent in storage, so the build under test also holds the host, as it would after a
+// student allowed Crossref; asking for both is covered by third-party-consent.spec.js.
+test.use({ grantedHosts: ['https://api.crossref.org/*'] });
+
 const META = {
   citation_title: 'Array programming with NumPy',
   citation_author: 'Harris, Charles R.',

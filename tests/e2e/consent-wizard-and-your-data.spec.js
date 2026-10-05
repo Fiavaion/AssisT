@@ -17,6 +17,8 @@
 import { test, expect } from './extension-fixture.js';
 
 const SEMANTIC_SCHOLAR = 'https://api.semanticscholar.org/*';
+// Every outside service's host is an optional permission, requested with its consent (ADR 0009).
+const DICTIONARY = 'https://api.dictionaryapi.dev/*';
 
 function url(extensionId, page) {
   return `chrome-extension://${extensionId}/src/${page}`;
@@ -130,10 +132,12 @@ test.describe('the welcome wizard consent step', () => {
     ]);
   });
 
-  test('records the ones allowed and the ones declined, and asks Chrome for nothing', async ({
+  test('records the ones allowed and the ones declined, and asks Chrome only for the allowed host', async ({
     context,
     extensionId,
   }) => {
+    // ADR 0009: the dictionary's host is optional now, so allowing it asks Chrome for it in the
+    // same click. MyMemory was declined, so its host is not asked for; nothing else is.
     const page = await reachConsentStep(context, extensionId);
     await stubPermissionRequest(page, true);
     await answer(page, 'dictionary', 'Allow');
@@ -145,7 +149,7 @@ test.describe('the welcome wizard consent step', () => {
     expect(consent.dictionary.granted).toBe(true);
     expect(consent.translation.granted).toBe(false);
     expect(consent.citations).toBeUndefined();
-    expect(await permissionRequests(page)).toEqual([]);
+    expect(await permissionRequests(page)).toEqual([{ origins: [DICTIONARY], active: true }]);
   });
 
   test('makes one permission request, inside the click, for exactly the optional hosts allowed', async ({
@@ -165,31 +169,40 @@ test.describe('the welcome wizard consent step', () => {
     await expect(page.locator('li[data-track-id="consent"].hub-step--done')).toBeVisible();
 
     const requests = await permissionRequests(page);
-    // The cloud AI providers are optional permissions too, so the one prompt names both.
+    // Every allowed service with a host is in the one prompt: the dictionary (ADR 0009), Semantic
+    // Scholar, and the cloud AI provider (ADR 0006/0007), in the order the step lists them.
     expect(requests).toEqual([
-      { origins: [SEMANTIC_SCHOLAR, 'https://api.anthropic.com/*'], active: true },
+      { origins: [DICTIONARY, SEMANTIC_SCHOLAR, 'https://api.anthropic.com/*'], active: true },
     ]);
     const consent = await consentAnswers(page);
     expect(consent.citationVerification.granted).toBe(true);
     expect(consent.anthropic.granted).toBe(true);
   });
 
-  test('records Semantic Scholar as not allowed when the Chrome prompt is refused', async ({
+  test('a refused Chrome prompt is a no for every service that needed a host', async ({
     context,
     extensionId,
   }) => {
+    // One prompt asks for every allowed host together. Refused, Chrome holds none of them, so
+    // each service that needed one is recorded as not allowed: Semantic Scholar and, since ADR
+    // 0009, the dictionary too. Dictation needs no host from AssisT, so its yes stands.
     const page = await reachConsentStep(context, extensionId, {
-      assist_settings: { citation: { verifyOnline: true } },
+      assist_settings: { citation: { verifyOnline: true }, stt: { enabled: true } },
     });
     await stubPermissionRequest(page, false);
     await answer(page, 'citationVerification', 'Allow');
     await answer(page, 'dictionary', 'Allow');
+    await answer(page, 'dictation', 'Allow');
     await page.getByRole('button', { name: 'Save my choices' }).click();
     await expect(page.locator('li[data-track-id="consent"].hub-step--done')).toBeVisible();
 
     const consent = await consentAnswers(page);
     expect(consent.citationVerification.granted).toBe(false);
-    expect(consent.dictionary.granted).toBe(true);
+    expect(consent.dictionary.granted).toBe(false);
+    expect(consent.dictation.granted).toBe(true);
+    expect(await permissionRequests(page)).toEqual([
+      { origins: [DICTIONARY, SEMANTIC_SCHOLAR], active: true },
+    ]);
   });
 
   test('skipping records nothing', async ({ context, extensionId }) => {

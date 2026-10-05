@@ -84,6 +84,11 @@ const card = (page, title) =>
     has: page.getByRole('heading', { name: title, exact: true }),
   });
 
+// Crossref's host is an optional permission that comes with the consent (ADR 0009). These tests
+// grant the consent in storage, so the build under test also holds the host, as it would after a
+// student allowed Crossref; asking for both is covered by third-party-consent.spec.js.
+test.use({ grantedHosts: ['https://api.crossref.org/*'] });
+
 test.beforeEach(() => {
   test.setTimeout(120000);
 });
