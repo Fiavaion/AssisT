@@ -187,6 +187,18 @@ describe('the panel', () => {
     expect(groups[1].querySelector('legend').textContent).toContain('OpenAI');
   });
 
+  // MyMemory and Google speech recognition each answer two questions; titled by service alone,
+  // the two cards looked like the same question asked twice.
+  it('titles each card with the service and what it is used for, so no two titles match', () => {
+    const panel = createConsentPanel(
+      choicesFor(['translation', 'pageTranslation', 'dictation', 'lectureCapture']),
+      {}
+    );
+    const titles = [...panel.querySelectorAll('legend')].map(legend => legend.textContent);
+    expect(titles[1]).toBe('MyMemory: translate the whole page');
+    expect(new Set(titles).size).toBe(titles.length);
+  });
+
   it('offers Allow and Don’t allow for each service, with neither chosen for one never asked', () => {
     const panel = createConsentPanel(choicesFor(['dictionary']), {});
     const radios = [...panel.querySelectorAll('input[type="radio"]')];

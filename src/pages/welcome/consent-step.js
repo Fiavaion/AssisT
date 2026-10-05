@@ -192,12 +192,11 @@ function createChoice(choice) {
   const whatId = `consent-${choice.destination}-what`;
   fieldset.setAttribute('aria-describedby', whatId);
 
-  fieldset.appendChild(element('legend', 'consent-choice__name', choice.service));
-  const what = element(
-    'p',
-    'consent-choice__what',
-    `Used to ${choice.action}. AssisT sends ${choice.sends}.`
+  // Service and purpose together: MyMemory and Google speech recognition each answer two questions.
+  fieldset.appendChild(
+    element('legend', 'consent-choice__name', `${choice.service}: ${choice.action}`)
   );
+  const what = element('p', 'consent-choice__what', `AssisT sends ${choice.sends}.`);
   what.id = whatId;
   fieldset.appendChild(what);
 

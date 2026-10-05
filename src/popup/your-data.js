@@ -153,12 +153,11 @@ function createService(entry, status, options) {
   const describedBy = `your-data-${destination}-what your-data-${destination}-state`;
   fieldset.setAttribute('aria-describedby', describedBy);
 
-  fieldset.appendChild(element('legend', 'your-data__service-name', entry.service));
-  const what = element(
-    'p',
-    'your-data__what',
-    `Used to ${entry.action}. AssisT sends ${entry.sends}.`
+  // Service and purpose together: MyMemory and Google speech recognition each answer two questions.
+  fieldset.appendChild(
+    element('legend', 'your-data__service-name', `${entry.service}: ${entry.action}`)
   );
+  const what = element('p', 'your-data__what', `AssisT sends ${entry.sends}.`);
   what.id = `your-data-${destination}-what`;
   const state = element('p', 'your-data__state');
   state.id = `your-data-${destination}-state`;

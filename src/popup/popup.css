@@ -5260,11 +5260,19 @@ body.dark-mode .your-data-confirm__dialog {
   background: var(--yd-surface);
 }
 
+/* Floated so the title sits inside the card as its heading, not cut into the top border. */
 .your-data__service-name {
-  padding: 0 4px;
+  float: left;
+  width: 100%;
+  margin: 0 0 4px;
+  padding: 0;
   font-size: 14px;
   font-weight: 600;
   color: var(--yd-text);
+}
+
+.your-data__what {
+  clear: both;
 }
 
 .your-data__what,

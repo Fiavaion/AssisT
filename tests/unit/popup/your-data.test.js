@@ -111,6 +111,17 @@ describe('what the student has allowed', () => {
     expect(groupFor(panel, 'citations').querySelector('input:checked')).toBeNull();
   });
 
+  // MyMemory and Google speech recognition each answer two questions; titled by service alone,
+  // the two rows looked like the same question twice.
+  it('titles each service with what it is used for, so no two titles match', async () => {
+    const panel = await render();
+    const titles = [...panel.querySelectorAll('legend')].map(legend => legend.textContent);
+    expect(groupFor(panel, 'pageTranslation').querySelector('legend').textContent).toBe(
+      'MyMemory: translate the whole page'
+    );
+    expect(new Set(titles).size).toBe(titles.length);
+  });
+
   it('withdraws at once when the student switches an answer to no', async () => {
     consentAt('dictionary', true);
     const panel = await render();

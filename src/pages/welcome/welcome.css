@@ -543,14 +543,19 @@ body {
   border-color: var(--color-primary);
 }
 
+/* Floated so the title sits inside the card as its heading, not cut into the top border. */
 .consent-choice__name {
-  padding: 0 var(--space-xs);
+  float: left;
+  width: 100%;
+  margin: 0 0 var(--space-xs);
+  padding: 0;
   font-weight: 600;
   font-size: var(--font-size-base);
   color: var(--color-text);
 }
 
 .consent-choice__what {
+  clear: both;
   margin: 0 0 var(--space-sm);
   font-size: var(--font-size-sm);
   line-height: 1.5;
