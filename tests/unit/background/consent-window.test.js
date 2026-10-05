@@ -27,7 +27,11 @@ function reply(message, sender) {
 }
 
 const FROM_TAB = { id: 'test-extension-id', tab: { id: 7 }, frameId: 3, url: 'https://x.edu/' };
-const FROM_WINDOW = { id: 'test-extension-id', url: `${PAGE}?request=r1` };
+const FROM_WINDOW = {
+  id: 'test-extension-id',
+  url: `${PAGE}?request=r1`,
+  tab: { id: 99, windowId: 42 },
+};
 
 beforeEach(() => {
   session = {};
@@ -76,17 +80,19 @@ describe('opening the window', () => {
     expect(chrome.windows.create).toHaveBeenCalledWith(
       expect.objectContaining({ url: `${PAGE}?request=r1`, type: 'popup', focused: true })
     );
-    expect(Object.values(session)).toEqual([
-      {
+    // The question is written once and never rewritten, so nothing can bring it back; which
+    // window shows it is a key of its own.
+    expect(session).toEqual({
+      assist_consent_window_r1: {
         destination: 'dictionary',
         detail: 'dyslexia',
         detailLabel: '',
         declinedBefore: false,
         tabId: 7,
         frameId: 3,
-        windowId: 42,
       },
-    ]);
+      assist_consent_windowid_42: 'r1',
+    });
   });
 
   it('keeps the page text out of the window address', async () => {
@@ -108,7 +114,7 @@ describe('opening the window', () => {
     expect(session).toEqual({});
   });
 
-  it('a question answered before its window was recorded is not brought back', async () => {
+  it('a question answered before its window was recorded is not brought back, and its window goes', async () => {
     // The window can answer, and the worker forget the question, before windows.create returns.
     chrome.windows.create.mockImplementation(async () => {
       session = {};
@@ -116,6 +122,7 @@ describe('opening the window', () => {
     });
     await reply({ type: 'CONSENT_WINDOW_OPEN', destination: 'dictionary' }, FROM_TAB);
     expect(session).toEqual({});
+    expect(chrome.windows.remove).toHaveBeenCalledWith(42);
   });
 
   it('a window closed before it was recorded still tells the page "no answer"', async () => {
@@ -157,6 +164,16 @@ describe('passing the answer back', () => {
     );
     expect(session).toEqual({});
     expect(chrome.windows.remove).toHaveBeenCalledWith(42);
+  });
+
+  it('closes the window the answer came from, even before its id was kept', async () => {
+    delete session.assist_consent_windowid_42;
+    const fromAnotherWindow = { ...FROM_WINDOW, tab: { id: 99, windowId: 77 } };
+    await reply(
+      { type: 'CONSENT_WINDOW_ANSWERED', request: 'r1', answer: 'granted' },
+      fromAnotherWindow
+    );
+    expect(chrome.windows.remove).toHaveBeenCalledWith(77);
   });
 
   it('records the answer itself, only for a question it still holds', async () => {

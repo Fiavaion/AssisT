@@ -417,6 +417,37 @@ describe('auto-play of the recognised text', () => {
     await done;
   });
 
+  test('an Allow that lands after the dialog was closed starts nothing', async () => {
+    // The consent window can be answered long after the student closed the OCR result; a capture
+    // appearing out of nowhere then would be a surprise (SC 3.2.2).
+    stored.ocr.language = 'spa';
+    let windowAnswer;
+    chrome.runtime.onMessage.addListener.mockImplementation(listener => {
+      windowAnswer = listener;
+    });
+    chrome.runtime.sendMessage.mockImplementation(message => {
+      if (message?.type === 'THIRD_PARTY_REQUEST') {
+        return Promise.resolve({ success: false, code: 'consent-declined' });
+      }
+      if (message?.type === 'CONSENT_WINDOW_OPEN') {
+        return Promise.resolve({ success: true, request: 'r1' });
+      }
+      return Promise.resolve({ dataUrl: IMAGE });
+    });
+
+    const { done } = await capture();
+    const allow = document.querySelector('[data-assist-consent-notice="ocrLanguages"] button');
+    press(allow);
+    await waitFor(() => windowAnswer);
+    closeDialog();
+    await done;
+
+    windowAnswer({ type: 'CONSENT_WINDOW_ANSWER', request: 'r1', answer: 'granted' });
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    expect(document.getElementById('assist-ocr-visible')).toBeNull();
+  });
+
   test('with the setting on, the recognised text is read aloud once the dialog opens', async () => {
     const { done } = await capture();
 

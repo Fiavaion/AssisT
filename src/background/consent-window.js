@@ -22,6 +22,7 @@ import { OPTIONAL_HOST_ORIGINS } from './third-party-requests.js';
 
 const PAGE = 'src/pages/consent/consent.html';
 const KEY_PREFIX = 'assist_consent_window_';
+const WINDOW_KEY_PREFIX = 'assist_consent_windowid_';
 
 /** Room for the question at the default text size and with text spacing increased (SC 1.4.12). */
 const WINDOW_SIZE = Object.freeze({ width: 520, height: 560 });
@@ -52,6 +53,22 @@ function fromConsentPage(sender) {
   );
 }
 
+/**
+ * The session key that says which question a window shows. A key of its own, written after the
+ * window opens, so the question itself is written once and never again: an answer that removes
+ * it cannot be undone by a late write.
+ * @param {number} windowId
+ * @returns {string}
+ */
+function windowQuestionKey(windowId) {
+  return `${WINDOW_KEY_PREFIX}${windowId}`;
+}
+
+async function questionFor(request) {
+  const key = consentWindowKey(request);
+  return (await chrome.storage.session.get(key))[key] || null;
+}
+
 async function openWindow(message, sender) {
   if (!needsWindow(message.destination) || typeof sender?.tab?.id !== 'number') {
     return { success: false };
@@ -66,34 +83,38 @@ async function openWindow(message, sender) {
     tabId: sender.tab.id,
     frameId: typeof sender.frameId === 'number' ? sender.frameId : 0,
   };
+  let created;
   try {
     // Kept before the window opens, so the window always finds its question.
     await chrome.storage.session.set({ [key]: question });
-    const created = await chrome.windows.create({
+    created = await chrome.windows.create({
       url: `${chrome.runtime.getURL(PAGE)}?request=${request}`,
       type: 'popup',
       focused: true,
       ...WINDOW_SIZE,
     });
-    // The window may already have answered, and its question been forgotten; never bring it back.
-    const current = (await chrome.storage.session.get(key))[key];
-    if (current) {
-      await chrome.storage.session.set({ [key]: { ...current, windowId: created.id } });
-      // A window closed before its id was kept went unmatched by windows.onRemoved.
-      const stillOpen = await chrome.windows.get(created.id).then(
-        () => true,
-        () => false
-      );
-      if (!stillOpen) {
-        await handleConsentWindowClosed(created.id);
-      }
-    }
-    return { success: true, request };
   } catch (error) {
     console.error('[AssisT] Could not open the consent window:', error);
     await chrome.storage.session.remove(key).catch(() => {});
     return { success: false };
   }
+
+  await chrome.storage.session.set({ [windowQuestionKey(created.id)]: request });
+  // Answered before the window was known: the answer could not close it, so close it here.
+  if (!(await questionFor(request))) {
+    await chrome.storage.session.remove(windowQuestionKey(created.id));
+    await chrome.windows.remove(created.id).catch(() => {});
+    return { success: true, request };
+  }
+  // Closed before the window was known: windows.onRemoved found nothing, so say it now.
+  const stillOpen = await chrome.windows.get(created.id).then(
+    () => true,
+    () => false
+  );
+  if (!stillOpen) {
+    await handleConsentWindowClosed(created.id);
+  }
+  return { success: true, request };
 }
 
 /** Tell the frame that asked, and forget the question. A tab that has gone is not an error. */
@@ -114,8 +135,7 @@ async function answered(message, sender) {
   if (!fromConsentPage(sender) || typeof message.request !== 'string') {
     return { success: false };
   }
-  const key = consentWindowKey(message.request);
-  const question = (await chrome.storage.session.get(key))[key];
+  const question = await questionFor(message.request);
   if (!question) {
     return { success: false };
   }
@@ -124,8 +144,11 @@ async function answered(message, sender) {
   const granted = message.answer === 'granted';
   await recordConsent(question.destination, granted);
   await settle(message.request, question, granted ? 'granted' : 'declined');
-  if (typeof question.windowId === 'number') {
-    await chrome.windows.remove(question.windowId).catch(() => {});
+  // The window the answer came from, which Chrome names whether or not its id was kept yet.
+  const windowId = sender.tab?.windowId;
+  if (typeof windowId === 'number') {
+    await chrome.storage.session.remove(windowQuestionKey(windowId));
+    await chrome.windows.remove(windowId).catch(() => {});
   }
   return { success: true };
 }
@@ -135,13 +158,22 @@ async function focusWindow(message, sender) {
   if (typeof message.request !== 'string') {
     return { success: false };
   }
-  const key = consentWindowKey(message.request);
-  const question = (await chrome.storage.session.get(key))[key];
-  if (!question || question.tabId !== sender?.tab?.id || typeof question.windowId !== 'number') {
+  const question = await questionFor(message.request);
+  if (!question || question.tabId !== sender?.tab?.id) {
+    return { success: false };
+  }
+  const all = await chrome.storage.session.get(null);
+  const windowKey = Object.keys(all || {}).find(
+    key => key.startsWith(WINDOW_KEY_PREFIX) && all[key] === message.request
+  );
+  if (!windowKey) {
     return { success: false };
   }
   try {
-    await chrome.windows.update(question.windowId, { focused: true, drawAttention: true });
+    await chrome.windows.update(Number(windowKey.slice(WINDOW_KEY_PREFIX.length)), {
+      focused: true,
+      drawAttention: true,
+    });
     return { success: true };
   } catch {
     return { success: false };
@@ -181,10 +213,14 @@ export function handleConsentWindowMessage(message, sender, sendResponse) {
  * @returns {Promise<void>}
  */
 export async function handleConsentWindowClosed(windowId) {
-  const all = await chrome.storage.session.get(null);
-  for (const [key, question] of Object.entries(all || {})) {
-    if (key.startsWith(KEY_PREFIX) && question?.windowId === windowId) {
-      await settle(key.slice(KEY_PREFIX.length), question, 'dismissed');
-    }
+  const windowKey = windowQuestionKey(windowId);
+  const request = (await chrome.storage.session.get(windowKey))[windowKey];
+  if (typeof request !== 'string') {
+    return;
+  }
+  await chrome.storage.session.remove(windowKey);
+  const question = await questionFor(request);
+  if (question) {
+    await settle(request, question, 'dismissed');
   }
 }

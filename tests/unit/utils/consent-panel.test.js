@@ -717,6 +717,58 @@ describe('a service that needs a Chrome host (ADR 0009)', () => {
       await expect(first).resolves.toBe('granted');
     });
 
+    test('asked from inside an open dialog, the status is said inside it, where it is heard', async () => {
+      // aria-modal hides everything outside the dialog from a screen reader, a status included.
+      const dialogEl = document.createElement('div');
+      dialogEl.setAttribute('role', 'dialog');
+      dialogEl.setAttribute('aria-modal', 'true');
+      document.body.appendChild(dialogEl);
+
+      askForConsent('dictionary', {});
+      await settle();
+      afterNextFrame();
+
+      expect(dialogEl.contains(windowStatus())).toBe(true);
+      expect(windowStatus().textContent).toMatch(/separate window/);
+      // In the dialog's own flow, not laid over it.
+      expect(windowStatus().getAttribute('style') || '').not.toMatch(/position:\s*fixed/);
+
+      answerFromWindow({ type: 'CONSENT_WINDOW_ANSWER', request: 'r1', answer: 'dismissed' });
+      await settle();
+    });
+
+    test('on the page itself, the status can be dismissed, so it never has to hide a control', async () => {
+      // SC 2.4.11: a fixed note at the bottom of the page could cover what has focus.
+      askForConsent('dictionary', {});
+      await settle();
+      afterNextFrame();
+
+      const dismiss = button('Dismiss');
+      expect(dismiss).toBeDefined();
+      press('Enter', dismiss);
+      expect(windowStatus()).toBeNull();
+
+      answerFromWindow({ type: 'CONSENT_WINDOW_ANSWER', request: 'r1', answer: 'dismissed' });
+      await settle();
+    });
+
+    test('pressing the notice’s Allow again while the window asks brings the window forward', async () => {
+      const notice = createDeclinedNotice('dictionary', { onAllowed: jest.fn() });
+      document.body.appendChild(notice);
+
+      press('Enter', notice.querySelector('button'));
+      await settle();
+      press('Enter', notice.querySelector('button'));
+      await settle();
+
+      expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+        type: 'CONSENT_WINDOW_FOCUS',
+        request: 'r1',
+      });
+      answerFromWindow({ type: 'CONSENT_WINDOW_ANSWER', request: 'r1', answer: 'dismissed' });
+      await settle();
+    });
+
     test('a window that could not be opened is a no, not a hang', async () => {
       chrome.runtime.sendMessage.mockResolvedValue({ success: false });
       await expect(askForConsent('dictionary', {})).resolves.toBe('declined');

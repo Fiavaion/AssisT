@@ -1976,6 +1976,11 @@ async function ocr_showLayoutResultModal(
     if (typeof onLanguageAllowed === 'function') {
       const declined = createDeclinedNotice('ocrLanguages', {
         onAllowed: () => {
+          // The yes can come long after the student closed this dialog; a capture starting then
+          // would come out of nowhere.
+          if (!overlay.isConnected) {
+            return;
+          }
           close();
           onLanguageAllowed();
         },

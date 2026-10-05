@@ -153,14 +153,19 @@ const pending = new Map();
 /** For a question asked in the consent window: its request id, once the worker has given one. */
 const windowRequests = new Map();
 
-const WINDOW_STATUS_STYLE = [
+/** The note on the page itself: kept clear of the edges, and dismissable (SC 2.4.11). */
+const WINDOW_TOAST_STYLE = [
   'position: fixed',
   'bottom: 24px',
   'left: 50%',
   'transform: translateX(-50%)',
-  'max-width: min(30em, calc(100% - 32px))',
+  'display: flex',
+  'flex-wrap: wrap',
+  'align-items: center',
+  'gap: 0.75em',
+  'max-width: min(32em, calc(100% - 32px))',
   'margin: 0',
-  'padding: 0.75em 1.25em',
+  'padding: 0.75em 1em 0.75em 1.25em',
   'border-radius: 8px',
   'background: #1e293b',
   'color: #ffffff',
@@ -169,34 +174,83 @@ const WINDOW_STATUS_STYLE = [
   `z-index: ${Z.TOAST}`,
 ].join('; ');
 
+const WINDOW_TOAST_BUTTON_STYLE = [
+  'min-height: 44px',
+  'min-width: 44px',
+  'padding: 0.25em 1em',
+  'border: 2px solid #ffffff',
+  'border-radius: 6px',
+  'background: transparent',
+  'color: #ffffff',
+  'font: inherit',
+  'font-weight: 600',
+  'cursor: pointer',
+].join('; ');
+
+/** The note inside a feature dialog: part of its flow, in the dialog's own colours. */
+const WINDOW_NOTE_STYLE =
+  'margin: 0.75em 0; padding: 0.5em 0.75em; border-left: 4px solid currentColor;';
+
+/** Everything the window note added for a destination, so it can all be taken away. */
+const windowNotes = new Map();
+
+function clearWindowQuestion(destination) {
+  windowNotes.get(destination)?.();
+  windowNotes.delete(destination);
+}
+
 /**
  * Say, politely, where the question is while the consent window asks it (SC 4.1.3): a window can
- * fall behind Chrome, and without this the tool that asked looks dead. The region is in place,
- * empty, before its words arrive on the next frame, so a screen reader announces them; calling it
- * again says it again.
+ * fall behind Chrome, and without this the tool that asked looks dead. Calling it again says it
+ * again.
+ *
+ * Inside an open feature dialog the note goes in the dialog, because aria-modal hides everything
+ * outside it from a screen reader; there it is part of the dialog's flow. Otherwise it sits at the
+ * foot of the page with a Dismiss button, so it never has to stay over a control that has focus
+ * (SC 2.4.11). Either way the region is in place, empty, before its words arrive on the next
+ * frame, so a screen reader announces them.
  * @param {string} destination
  */
 function announceWindowQuestion(destination) {
-  let status = document.querySelector(`[data-assist-consent-window-status="${destination}"]`);
-  if (!status) {
-    status = element('p');
-    status.setAttribute('data-assist-consent-window-status', destination);
-    status.setAttribute('role', 'status');
-    status.setAttribute('aria-live', 'polite');
-    status.setAttribute('style', WINDOW_STATUS_STYLE);
-    document.body.appendChild(status);
+  clearWindowQuestion(destination);
+
+  const status = element('p');
+  status.setAttribute('data-assist-consent-window-status', destination);
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+
+  const dialog = openDialogBeneath();
+  if (dialog) {
+    status.setAttribute('style', WINDOW_NOTE_STYLE);
+    dialog.appendChild(status);
+    windowNotes.set(destination, () => status.remove());
+  } else {
+    status.setAttribute('style', 'margin: 0; flex: 1 1 16em;');
+    const toast = element('div');
+    toast.setAttribute('data-assist-consent-window-note', destination);
+    toast.setAttribute('style', WINDOW_TOAST_STYLE);
+    const dismiss = element('button', '', 'Dismiss');
+    dismiss.type = 'button';
+    dismiss.setAttribute('style', WINDOW_TOAST_BUTTON_STYLE);
+    const detach = attachAccessibleHandler(
+      dismiss,
+      `Dismiss consent window note (${destination})`,
+      () => clearWindowQuestion(destination)
+    );
+    toast.append(status, dismiss);
+    document.body.appendChild(toast);
+    windowNotes.set(destination, () => {
+      detach();
+      toast.remove();
+    });
   }
-  status.textContent = '';
+
   const { service } = DESTINATIONS[destination];
   afterNextFrame(() => {
     if (status.isConnected) {
       status.textContent = `AssisT is asking about ${service} in a separate window. If you cannot see it, it may be behind this one.`;
     }
   });
-}
-
-function clearWindowQuestion(destination) {
-  document.querySelector(`[data-assist-consent-window-status="${destination}"]`)?.remove();
 }
 
 /** Whether this realm can ask Chrome for a host: an extension page can, a content script cannot. */
@@ -718,6 +772,8 @@ export function createDeclinedNotice(destination, { onAllowed, panelOptions = {}
   let busy = false;
   attachAccessibleHandler(allow, `Consent Allow From Notice (${destination})`, async () => {
     if (busy) {
+      // Asked again while the question is open: the same question, brought forward.
+      askForConsent(destination, { returnFocus: allow, ...panelOptions });
       return;
     }
     busy = true;
