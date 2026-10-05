@@ -18,13 +18,10 @@
 
 import 'dotenv/config';
 import chromeWebstoreUpload from 'chrome-webstore-upload';
+import { ZipArchive } from 'archiver';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createRequire } from 'module';
-
-const require = createRequire(import.meta.url);
-const archiver = require('archiver');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -57,7 +54,7 @@ function createZip(version) {
   const zipPath = path.join(ROOT, `assist-v${version}.zip`);
   return new Promise((resolve, reject) => {
     const output = fs.createWriteStream(zipPath);
-    const archive = archiver('zip', { zlib: { level: 9 } });
+    const archive = new ZipArchive({ zlib: { level: 9 } });
 
     output.on('close', () => {
       const kb = Math.round(archive.pointer() / 1024);
