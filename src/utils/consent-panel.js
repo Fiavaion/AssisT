@@ -748,7 +748,8 @@ export function askForConsent(destination, options = {}) {
  * @param {Object} options
  * @param {Function} options.onAllowed - runs once the student has said yes in the panel; the
  *   feature retries here
- * @param {Object} [options.panelOptions] - passed to askForConsent (detail, acceptsEvent)
+ * @param {Object} [options.panelOptions] - passed to askForConsent (detail, acceptsEvent), with
+ *   declinedBefore set: the question says the earlier answer was no
  * @returns {HTMLElement}
  */
 export function createDeclinedNotice(destination, { onAllowed, panelOptions = {} }) {
@@ -769,15 +770,17 @@ export function createDeclinedNotice(destination, { onAllowed, panelOptions = {}
   actions.appendChild(allow);
   notice.appendChild(actions);
 
+  // The notice only ever shows after a no, so the question it asks says so, panel or window.
+  const askOptions = { declinedBefore: true, ...panelOptions, returnFocus: allow };
   let busy = false;
   attachAccessibleHandler(allow, `Consent Allow From Notice (${destination})`, async () => {
     if (busy) {
       // Asked again while the question is open: the same question, brought forward.
-      askForConsent(destination, { returnFocus: allow, ...panelOptions });
+      askForConsent(destination, askOptions);
       return;
     }
     busy = true;
-    const answer = await askForConsent(destination, { returnFocus: allow, ...panelOptions });
+    const answer = await askForConsent(destination, askOptions);
     busy = false;
     if (answer === 'granted') {
       onAllowed();

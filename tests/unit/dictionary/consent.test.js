@@ -109,6 +109,28 @@ test('a recorded no is not asked again, and still explains itself', async () => 
   expect(modal().textContent).toMatch(/nothing was sent/i);
 });
 
+test('Allow in the message asks again saying the earlier answer was no, with the word', async () => {
+  // The question asked from the message must carry what the first one did: the word that would
+  // be sent, and that the student said no before (the consent window shows both).
+  chrome.runtime.sendMessage.mockResolvedValue(DECLINED);
+  await lookup('Spelling');
+  await flush();
+
+  // The notice asks through the real panel module, which from a page opens the consent window.
+  const allow = modal().querySelector('[data-assist-consent-notice] button');
+  allow.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await flush();
+
+  expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: 'CONSENT_WINDOW_OPEN',
+      destination: 'dictionary',
+      detail: 'spelling',
+      declinedBefore: true,
+    })
+  );
+});
+
 test('a word the dictionary does not know is still "not found"', async () => {
   chrome.runtime.sendMessage.mockResolvedValue({ success: false, code: 'not-found' });
 

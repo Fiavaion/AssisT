@@ -501,6 +501,8 @@ function dictionary_showDeclined(word) {
 
   const notice = createDeclinedNotice('dictionary', {
     onAllowed: () => dictionary_lookup(word),
+    // The question asked again shows the word that would be sent, as the first one did.
+    panelOptions: { detail: word.trim().toLowerCase() },
   });
 
   const close = document.createElement('button');

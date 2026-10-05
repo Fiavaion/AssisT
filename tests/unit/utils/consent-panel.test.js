@@ -752,6 +752,29 @@ describe('a service that needs a Chrome host (ADR 0009)', () => {
       await settle();
     });
 
+    test('the notice’s Allow asks in the window saying the earlier answer was no', async () => {
+      // The notice only ever shows after a no, so the window must say so, as the panel does.
+      const notice = createDeclinedNotice('dictionary', {
+        onAllowed: jest.fn(),
+        panelOptions: { detail: 'dyslexia' },
+      });
+      document.body.appendChild(notice);
+
+      press('Enter', notice.querySelector('button'));
+      await settle();
+
+      expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'CONSENT_WINDOW_OPEN',
+          destination: 'dictionary',
+          detail: 'dyslexia',
+          declinedBefore: true,
+        })
+      );
+      answerFromWindow({ type: 'CONSENT_WINDOW_ANSWER', request: 'r1', answer: 'dismissed' });
+      await settle();
+    });
+
     test('pressing the notice’s Allow again while the window asks brings the window forward', async () => {
       const notice = createDeclinedNotice('dictionary', { onAllowed: jest.fn() });
       document.body.appendChild(notice);
