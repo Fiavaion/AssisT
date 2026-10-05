@@ -674,13 +674,15 @@ test.describe('Mind map pointer parity', () => {
   async function buildBranches(page, names) {
     const items = page.locator('[role="tree"] [role="treeitem"]');
     await items.first().focus();
-    for (const name of names) {
+    for (const [index, name] of names.entries()) {
       await page.keyboard.press('Enter');
       await expect(page.getByTestId('outline-row-edit')).toBeFocused();
       await page.keyboard.type(name);
       await page.keyboard.press('Control+Enter');
+      // Each branch is committed before the next Enter, so a loaded machine cannot run two together.
+      await expect(page.getByTestId('outline-row-edit')).toHaveCount(0);
+      await expect(items).toHaveCount(index + 2);
     }
-    await expect(items).toHaveCount(names.length + 1);
     return items.evaluateAll(list => list.map(item => item.dataset.id));
   }
 
@@ -1250,13 +1252,15 @@ test.describe('Mind map more than one node at a time', () => {
   async function buildBranches(page, names) {
     const items = page.locator('[role="tree"] [role="treeitem"]');
     await items.first().focus();
-    for (const name of names) {
+    for (const [index, name] of names.entries()) {
       await page.keyboard.press('Enter');
       await expect(page.getByTestId('outline-row-edit')).toBeFocused();
       await page.keyboard.type(name);
       await page.keyboard.press('Control+Enter');
+      // Each branch is committed before the next Enter, so a loaded machine cannot run two together.
+      await expect(page.getByTestId('outline-row-edit')).toHaveCount(0);
+      await expect(items).toHaveCount(index + 2);
     }
-    await expect(items).toHaveCount(names.length + 1);
     return items.evaluateAll(list => list.map(item => item.dataset.id));
   }
 
