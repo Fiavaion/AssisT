@@ -396,6 +396,27 @@ describe('auto-play of the recognised text', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:https://page.example/1');
   });
 
+  test('a language the student declined is explained in the result, with Allow in place', async () => {
+    stored.ocr.language = 'spa';
+    chrome.runtime.sendMessage.mockImplementation(message =>
+      Promise.resolve(
+        message?.type === 'THIRD_PARTY_REQUEST'
+          ? { success: false, code: 'consent-declined' }
+          : { dataUrl: IMAGE }
+      )
+    );
+
+    const { done } = await capture();
+
+    const modal = document.getElementById('assist-ocr-layout-modal');
+    expect(modal.textContent).toMatch(/Spanish/);
+    expect(modal.textContent).toMatch(/read as English/);
+    const notice = modal.querySelector('[data-assist-consent-notice="ocrLanguages"]');
+    expect(notice.querySelector('button').textContent).toBe('Allow jsDelivr');
+    closeDialog();
+    await done;
+  });
+
   test('with the setting on, the recognised text is read aloud once the dialog opens', async () => {
     const { done } = await capture();
 

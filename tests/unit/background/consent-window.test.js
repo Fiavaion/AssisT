@@ -15,6 +15,7 @@ import {
 
 const PAGE = 'chrome-extension://test-id/src/pages/consent/consent.html';
 let session;
+let local;
 
 function reply(message, sender) {
   return new Promise(resolve => {
@@ -46,9 +47,13 @@ beforeEach(() => {
   };
   chrome.windows = {
     create: jest.fn().mockResolvedValue({ id: 42 }),
+    get: jest.fn().mockResolvedValue({ id: 42 }),
+    update: jest.fn().mockResolvedValue({ id: 42 }),
     remove: jest.fn().mockResolvedValue(undefined),
   };
   chrome.tabs.sendMessage = jest.fn().mockResolvedValue(undefined);
+  local = {};
+  chrome.storage.local.set = jest.fn(async values => Object.assign(local, values));
   // jsdom has no randomUUID; the service worker does.
   Object.defineProperty(globalThis.crypto, 'randomUUID', { value: () => 'r1', configurable: true });
 });
@@ -103,6 +108,28 @@ describe('opening the window', () => {
     expect(session).toEqual({});
   });
 
+  it('a question answered before its window was recorded is not brought back', async () => {
+    // The window can answer, and the worker forget the question, before windows.create returns.
+    chrome.windows.create.mockImplementation(async () => {
+      session = {};
+      return { id: 42 };
+    });
+    await reply({ type: 'CONSENT_WINDOW_OPEN', destination: 'dictionary' }, FROM_TAB);
+    expect(session).toEqual({});
+  });
+
+  it('a window closed before it was recorded still tells the page "no answer"', async () => {
+    // windows.onRemoved found no question for it, so the page would wait for ever.
+    chrome.windows.get.mockRejectedValue(new Error('No window with id: 42'));
+    await reply({ type: 'CONSENT_WINDOW_OPEN', destination: 'dictionary' }, FROM_TAB);
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
+      7,
+      { type: 'CONSENT_WINDOW_ANSWER', request: 'r1', answer: 'dismissed' },
+      { frameId: 3 }
+    );
+    expect(session).toEqual({});
+  });
+
   it('reports a window Chrome would not open as a failure, and forgets the question', async () => {
     chrome.windows.create.mockRejectedValue(new Error('no'));
     const answer = await reply({ type: 'CONSENT_WINDOW_OPEN', destination: 'dictionary' }, FROM_TAB);
@@ -130,6 +157,42 @@ describe('passing the answer back', () => {
     );
     expect(session).toEqual({});
     expect(chrome.windows.remove).toHaveBeenCalledWith(42);
+  });
+
+  it('records the answer itself, only for a question it still holds', async () => {
+    // Validate and record in one place: a window whose question is gone records nothing.
+    await reply({ type: 'CONSENT_WINDOW_ANSWERED', request: 'r1', answer: 'granted' }, FROM_WINDOW);
+    expect(local.assist_consent_dictionary).toEqual({ granted: true, at: expect.any(String) });
+
+    local = {};
+    const late = await reply(
+      { type: 'CONSENT_WINDOW_ANSWERED', request: 'r1', answer: 'granted' },
+      FROM_WINDOW
+    );
+    expect(late).toEqual({ success: false });
+    expect(local).toEqual({});
+  });
+
+  it('records a no as a no', async () => {
+    await reply({ type: 'CONSENT_WINDOW_ANSWERED', request: 'r1', answer: 'declined' }, FROM_WINDOW);
+    expect(local.assist_consent_dictionary.granted).toBe(false);
+  });
+
+  it('brings the open window forward when the page asks again', async () => {
+    const answer = await reply({ type: 'CONSENT_WINDOW_FOCUS', request: 'r1' }, FROM_TAB);
+    expect(answer).toEqual({ success: true });
+    expect(chrome.windows.update).toHaveBeenCalledWith(42, { focused: true, drawAttention: true });
+  });
+
+  it('brings nothing forward for another tab, or a question it does not hold', async () => {
+    const otherTab = { ...FROM_TAB, tab: { id: 8 } };
+    expect(await reply({ type: 'CONSENT_WINDOW_FOCUS', request: 'r1' }, otherTab)).toEqual({
+      success: false,
+    });
+    expect(await reply({ type: 'CONSENT_WINDOW_FOCUS', request: 'gone' }, FROM_TAB)).toEqual({
+      success: false,
+    });
+    expect(chrome.windows.update).not.toHaveBeenCalled();
   });
 
   it('passes on only a yes or a no', async () => {

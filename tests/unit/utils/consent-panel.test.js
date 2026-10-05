@@ -672,6 +672,51 @@ describe('a service that needs a Chrome host (ADR 0009)', () => {
       expect(noAnswerStored()).toBe(true);
     });
 
+    function windowStatus() {
+      return document.querySelector('[data-assist-consent-window-status]');
+    }
+
+    test('while the window asks, the page says where the question is, politely', async () => {
+      askForConsent('dictionary', {});
+      await settle();
+      afterNextFrame();
+
+      const status = windowStatus();
+      expect(status.getAttribute('role')).toBe('status');
+      expect(status.getAttribute('aria-live')).toBe('polite');
+      expect(status.textContent).toMatch(/separate window/);
+      expect(status.textContent).toMatch(/Free Dictionary/);
+
+      answerFromWindow({ type: 'CONSENT_WINDOW_ANSWER', request: 'r1', answer: 'dismissed' });
+      await settle();
+      expect(windowStatus()).toBeNull();
+    });
+
+    test('asking again while the window is open brings it forward, not a dead tool', async () => {
+      // A window that has fallen behind Chrome would otherwise leave the second press doing
+      // nothing at all.
+      const first = askForConsent('dictionary', {});
+      await settle();
+      afterNextFrame();
+
+      const second = askForConsent('dictionary', {});
+      // Cleared at once and said again on the next frame, so a screen reader hears it on the
+      // second press too.
+      expect(windowStatus().textContent).toBe('');
+      await settle();
+      afterNextFrame();
+
+      expect(second).toBe(first);
+      expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+        type: 'CONSENT_WINDOW_FOCUS',
+        request: 'r1',
+      });
+      expect(windowStatus().textContent).toMatch(/separate window/);
+
+      answerFromWindow({ type: 'CONSENT_WINDOW_ANSWER', request: 'r1', answer: 'granted' });
+      await expect(first).resolves.toBe('granted');
+    });
+
     test('a window that could not be opened is a no, not a hang', async () => {
       chrome.runtime.sendMessage.mockResolvedValue({ success: false });
       await expect(askForConsent('dictionary', {})).resolves.toBe('declined');

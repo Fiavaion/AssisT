@@ -27,7 +27,7 @@
  * the same press as the consent. In an extension page the panel's Allow asks Chrome before anything
  * is awaited. A content script has no `chrome.permissions`, so there the question is asked instead
  * in a small extension window the service worker opens (`background/consent-window.js`), which the
- * page cannot reach at all; the window records the answer and this module only waits for it.
+ * page cannot reach at all; the worker records the answer and this module only waits for it.
  *
  * Built with createElement and textContent throughout: the only page-derived text shown (the
  * word or passage being sent) never passes through markup.
@@ -150,6 +150,55 @@ let idCounter = 0;
 /** One open question per destination, so two lookups at once share a panel and an answer. */
 const pending = new Map();
 
+/** For a question asked in the consent window: its request id, once the worker has given one. */
+const windowRequests = new Map();
+
+const WINDOW_STATUS_STYLE = [
+  'position: fixed',
+  'bottom: 24px',
+  'left: 50%',
+  'transform: translateX(-50%)',
+  'max-width: min(30em, calc(100% - 32px))',
+  'margin: 0',
+  'padding: 0.75em 1.25em',
+  'border-radius: 8px',
+  'background: #1e293b',
+  'color: #ffffff',
+  'font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif',
+  'box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3)',
+  `z-index: ${Z.TOAST}`,
+].join('; ');
+
+/**
+ * Say, politely, where the question is while the consent window asks it (SC 4.1.3): a window can
+ * fall behind Chrome, and without this the tool that asked looks dead. The region is in place,
+ * empty, before its words arrive on the next frame, so a screen reader announces them; calling it
+ * again says it again.
+ * @param {string} destination
+ */
+function announceWindowQuestion(destination) {
+  let status = document.querySelector(`[data-assist-consent-window-status="${destination}"]`);
+  if (!status) {
+    status = element('p');
+    status.setAttribute('data-assist-consent-window-status', destination);
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    status.setAttribute('style', WINDOW_STATUS_STYLE);
+    document.body.appendChild(status);
+  }
+  status.textContent = '';
+  const { service } = DESTINATIONS[destination];
+  afterNextFrame(() => {
+    if (status.isConnected) {
+      status.textContent = `AssisT is asking about ${service} in a separate window. If you cannot see it, it may be behind this one.`;
+    }
+  });
+}
+
+function clearWindowQuestion(destination) {
+  document.querySelector(`[data-assist-consent-window-status="${destination}"]`)?.remove();
+}
+
 /** Whether this realm can ask Chrome for a host: an extension page can, a content script cannot. */
 function canAskChrome() {
   return typeof chrome !== 'undefined' && !!chrome.permissions;
@@ -157,8 +206,8 @@ function canAskChrome() {
 
 /**
  * Ask in the consent window the service worker opens (ADR 0009), and wait for its answer. The
- * window records the answer itself; here a closed window, or one that could not be opened, is a
- * no with nothing recorded.
+ * worker records the answer the window gives; here a closed window, or one that could not be
+ * opened, is a no with nothing recorded.
  *
  * @param {string} destination
  * @param {{detail?: string, detailLabel?: string, declinedBefore?: boolean}} question
@@ -167,6 +216,7 @@ function canAskChrome() {
 function askInWindow(destination, { detail, detailLabel, declinedBefore }) {
   return new Promise(resolve => {
     let request = null;
+    windowRequests.set(destination, () => request);
     const listener = message => {
       if (message?.type !== 'CONSENT_WINDOW_ANSWER' || request === null) {
         return;
@@ -420,6 +470,17 @@ export function askForConsent(destination, options = {}) {
     return Promise.resolve('declined');
   }
   if (pending.has(destination)) {
+    // Asked again while the consent window is open: it may have fallen behind Chrome, so bring it
+    // forward and say where it is, rather than a press that does nothing.
+    const openRequest = windowRequests.get(destination)?.();
+    if (openRequest) {
+      Promise.resolve()
+        .then(() =>
+          chrome.runtime.sendMessage({ type: 'CONSENT_WINDOW_FOCUS', request: openRequest })
+        )
+        .catch(() => {});
+      announceWindowQuestion(destination);
+    }
     return pending.get(destination);
   }
 
@@ -433,9 +494,12 @@ export function askForConsent(destination, options = {}) {
 
   const origins = originsFor([destination]);
   if (origins.length > 0 && !canAskChrome()) {
+    announceWindowQuestion(destination);
     const fromWindow = askInWindow(destination, { detail, detailLabel, declinedBefore }).then(
       result => {
         pending.delete(destination);
+        windowRequests.delete(destination);
+        clearWindowQuestion(destination);
         // As for the panel: back into the feature dialog that asked, if one is open.
         returnFocusAfterDialog(openDialogBeneath());
         returnFocusAfterDialog(returnFocus);

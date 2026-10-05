@@ -113,16 +113,17 @@ describe('another language', () => {
     expect(options.cacheMethod).toBe('none');
   });
 
-  test('a no reads the image as English and says why, and where to allow it', async () => {
+  test('a no reads the image as English, says why, and is marked for an in-place Allow', async () => {
     requestThirdParty.mockResolvedValue({ success: false, code: 'consent-declined' });
 
     const prepared = await prepareOcrLanguage('spa');
 
     expect(prepared.language).toEqual({ code: 'eng', langPath: ENGLISH_PATH });
+    expect(prepared.declined).toBe(true);
     expect(prepared.notice).toMatch(/Spanish/);
-    expect(prepared.notice).toMatch(/jsDelivr/);
     expect(prepared.notice).toMatch(/read as English/);
-    expect(prepared.notice).toMatch(/Your data/);
+    // The way to allow it is the notice's own Allow button, not directions to the popup.
+    expect(prepared.notice).not.toMatch(/Your data|Advanced options/);
     expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
 
@@ -132,6 +133,7 @@ describe('another language', () => {
     const prepared = await prepareOcrLanguage('jpn');
 
     expect(prepared.language.code).toBe('eng');
+    expect(prepared.declined).toBe(false);
     expect(prepared.notice).toMatch(/Japanese/);
     expect(prepared.notice).toMatch(/could not be downloaded/);
   });

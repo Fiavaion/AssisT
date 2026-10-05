@@ -52,6 +52,7 @@ import {
 import { getPrompt } from '../../ai/prompts/registry.js';
 import { bundledLanguagePath, ocrWorkerOptions } from './ocr-engine-files.js';
 import { prepareOcrLanguage } from './ocr-language-data.js';
+import { createDeclinedNotice } from '../../utils/consent-panel.js';
 
 let ocr_tesseractInstance = null;
 let ocr_isInitialized = false;
@@ -1618,11 +1619,13 @@ async function ocr_performOCR(options = {}) {
 
     // Show result modal (use first page image for multi-page PDFs). Auto-play reads through the
     // dialog's own player, so its pause, stop and close control it; closing stops the voice before
-    // reading mode (if it was entered for the capture) is left below.
+    // reading mode (if it was entered for the capture) is left below. After a no to the language
+    // file, the dialog offers Allow in place, and a yes starts a new capture in that language.
     const displayImage = Array.isArray(imageDataUrl) ? imageDataUrl[0] : imageDataUrl;
     await ocr_showLayoutResultModal(result, displayImage, {
       autoPlay: shouldAutoPlay,
       rate: savedRate,
+      onLanguageAllowed: prepared.declined ? () => ocr_performOCR(options) : null,
     });
 
     // Exit reading mode if we activated it
@@ -1840,9 +1843,15 @@ async function ocr_visionLayout(imageDataUrl) {
  * @param {Object} [player] - read-aloud options
  * @param {boolean} [player.autoPlay=false] - start reading the text as soon as the dialog opens
  * @param {number} [player.rate] - the student's saved speaking rate; 1 when absent or invalid
+ * @param {Function|null} [player.onLanguageAllowed] - set when the chosen language was declined:
+ *   the dialog shows the declined notice, and a yes closes it and runs this
  * @returns {Promise<void>} resolves when the modal closes
  */
-async function ocr_showLayoutResultModal(result, imageDataUrl, { autoPlay = false, rate } = {}) {
+async function ocr_showLayoutResultModal(
+  result,
+  imageDataUrl,
+  { autoPlay = false, rate, onLanguageAllowed = null } = {}
+) {
   const initialRate = Number.isFinite(rate) && rate > 0 ? rate : 1.0;
   return new Promise(resolve => {
     const previouslyFocused = document.activeElement;
@@ -1963,6 +1972,16 @@ async function ocr_showLayoutResultModal(result, imageDataUrl, { autoPlay = fals
       note.style.cssText =
         'margin:0 0 16px;padding:10px 12px;border-left:4px solid #1a56db;background:#eff6ff;color:#1a1a1a;font-size:14px;line-height:1.5;';
       body.appendChild(note);
+    }
+    if (typeof onLanguageAllowed === 'function') {
+      const declined = createDeclinedNotice('ocrLanguages', {
+        onAllowed: () => {
+          close();
+          onLanguageAllowed();
+        },
+      });
+      declined.style.cssText = 'margin:0 0 16px;';
+      body.appendChild(declined);
     }
 
     if (imageDataUrl) {

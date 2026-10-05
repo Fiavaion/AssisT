@@ -5,7 +5,8 @@
  * needs an outside service that comes with a Chrome host permission. It asks the same question as
  * the in-page panel, in the same words (`describeConsentQuestion`), and its Allow asks Chrome for
  * the host before anything is awaited, so the press that says yes is the gesture Chrome needs. The
- * answer is recorded here and passed back through the worker; a refused Chrome prompt is a no.
+ * answer goes to the worker, which records it only if the question is still open; a refused Chrome
+ * prompt is a no.
  *
  * The window belongs to the extension, so a page cannot cover, restyle or click it, and none of the
  * in-page panel's defences are needed. Page text arrives through `chrome.storage.session`, never
@@ -14,7 +15,7 @@
  * @module pages/consent
  */
 
-import { describeConsentQuestion, recordConsent } from '../../utils/consent.js';
+import { describeConsentQuestion } from '../../utils/consent.js';
 import { originsFor, requestHostPermissions } from '../../utils/host-permissions.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { consentWindowKey } from '../../background/consent-window.js';
@@ -94,12 +95,15 @@ export async function initConsentWindow(doc = document, search = window.location
 
   const allow = makeButton(doc, 'Allow', true);
   const notNow = makeButton(doc, 'Not now', false);
-  doc.getElementById('consent-actions').append(allow, notNow);
+  const actions = doc.getElementById('consent-actions');
+  actions.append(allow, notNow);
+  const status = doc.getElementById('consent-status');
 
   let answering = false;
 
+  // The worker records the answer, once it has checked the question is still open, and closes
+  // this window. If the question had already closed, nothing was recorded, and this says so.
   async function answer(granted) {
-    await recordConsent(destination, granted);
     let reply = null;
     try {
       reply = await chrome.runtime.sendMessage({
@@ -110,25 +114,31 @@ export async function initConsentWindow(doc = document, search = window.location
     } catch {
       reply = null;
     }
-    // The worker closes the window once it has passed the answer on; if it could not, the window
-    // closes itself rather than staying open on a question already answered.
     if (reply?.success !== true) {
-      window.close();
+      status.textContent =
+        'This question was already closed, so nothing was recorded. You can close this window.';
+      const close = makeButton(doc, 'Close', true);
+      attachAccessibleHandler(close, 'Close consent window', () => window.close());
+      actions.replaceChildren(close);
+      close.focus();
     }
   }
 
-  attachAccessibleHandler(allow, `Consent window Allow (${destination})`, () => {
-    if (answering) {
+  // A key held down is not an answer, as in the in-page panel.
+  attachAccessibleHandler(allow, `Consent window Allow (${destination})`, event => {
+    if (answering || event?.repeat) {
       return;
     }
     answering = true;
     // Chrome is asked in this press, before anything is awaited: a gesture does not survive an
     // await. A refused prompt is a no.
-    requestHostPermissions(originsFor([destination])).then(granted => answer(granted));
+    const access = requestHostPermissions(originsFor([destination]));
+    status.textContent = 'Asking Chrome for access…';
+    access.then(granted => answer(granted));
   });
 
-  const decline = () => {
-    if (answering) {
+  const decline = event => {
+    if (answering || event?.repeat) {
       return;
     }
     answering = true;
@@ -138,7 +148,7 @@ export async function initConsentWindow(doc = document, search = window.location
   doc.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
       event.preventDefault();
-      decline();
+      decline(event);
     }
   });
 

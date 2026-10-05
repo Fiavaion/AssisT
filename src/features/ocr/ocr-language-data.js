@@ -9,7 +9,7 @@
  * are data the engine reads, never code.
  *
  * A no, or no connection, reads the capture as English and says why, so Read from Images always
- * does something.
+ * does something; after a no, the result offers Allow in place.
  *
  * @module features/ocr/ocr-language-data
  */
@@ -30,6 +30,7 @@ function bundled(code) {
     language: { code, langPath: bundledLanguagePath(code) },
     release: nothing,
     notice: null,
+    declined: false,
   };
 }
 
@@ -43,7 +44,8 @@ function bytesFromBase64(base64) {
 }
 
 /**
- * What a student is told when their language could not be used.
+ * What a student is told when their language could not be used. After a no, the result dialog
+ * shows the declined notice under this, with its own Allow, so this does not say where to go.
  * @param {string} code - the worker's refusal code
  * @param {string} name - the language, in English
  * @returns {string}
@@ -51,9 +53,8 @@ function bytesFromBase64(base64) {
 function noticeFor(code, name) {
   if (code === 'consent-declined') {
     return (
-      `The ${name} language file is not on this device, because jsDelivr is not allowed, so this ` +
-      'was read as English. Nothing was sent. To allow it, open the AssisT popup and choose ' +
-      'Advanced options (the gear button), then Your data.'
+      `The ${name} language file is not on this device, so this was read as English. ` +
+      `To read it in ${name}, allow jsDelivr below and capture it again.`
     );
   }
   return (
@@ -67,8 +68,9 @@ function noticeFor(code, name) {
  *
  * @param {string} code - a Tesseract language code, as the student chose it
  * @returns {Promise<{language: {code: string, langPath: string}, release: () => void,
- *   notice: string|null}>} the language to read in; `release` lets the page's copy of a downloaded
- *   file go once recognition is over; `notice` says why it is English, when it had to be
+ *   notice: string|null, declined: boolean}>} the language to read in; `release` lets the page's
+ *   copy of a downloaded file go once recognition is over; `notice` says why it is English, when it
+ *   had to be; `declined` is true when that was the student's no, which the dialog offers to change
  */
 export async function prepareOcrLanguage(code) {
   const name = Object.hasOwn(OCR_LANGUAGE_NAMES, code) ? OCR_LANGUAGE_NAMES[code] : null;
@@ -85,7 +87,11 @@ export async function prepareOcrLanguage(code) {
     { detail: name, detailLabel: 'The language is:' }
   );
   if (!reply.success || typeof reply.data?.base64 !== 'string') {
-    return { ...bundled(ENGLISH), notice: noticeFor(reply.code, name) };
+    return {
+      ...bundled(ENGLISH),
+      notice: noticeFor(reply.code, name),
+      declined: reply.code === 'consent-declined',
+    };
   }
 
   const url = URL.createObjectURL(
@@ -95,5 +101,6 @@ export async function prepareOcrLanguage(code) {
     language: { code, langPath: `${url}#` },
     release: () => URL.revokeObjectURL(url),
     notice: null,
+    declined: false,
   };
 }

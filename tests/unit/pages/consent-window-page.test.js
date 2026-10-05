@@ -29,8 +29,10 @@ function mousedown(target) {
   );
 }
 
-function press(key, target = document.activeElement) {
-  target.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+function press(key, target = document.activeElement, init = {}) {
+  target.dispatchEvent(
+    new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })
+  );
 }
 
 async function settle() {
@@ -114,7 +116,11 @@ describe('what the window says', () => {
 });
 
 describe('answering', () => {
-  test('Allow asks Chrome for the host in the same press, then records yes and answers', async () => {
+  function status() {
+    return document.getElementById('consent-status');
+  }
+
+  test('Allow asks Chrome for the host in the same press, then hands the yes to the worker', async () => {
     await open();
     mousedown(button('Allow'));
 
@@ -122,12 +128,20 @@ describe('answering', () => {
       origins: ['https://api.dictionaryapi.dev/*'],
     });
     await settle();
-    expect(stored[consentStorageKey('dictionary')].granted).toBe(true);
+    // The worker records it, once it has checked the question is still open; the page does not.
+    expect(stored[consentStorageKey('dictionary')]).toBeUndefined();
     expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
       type: 'CONSENT_WINDOW_ANSWERED',
       request: 'r1',
       answer: 'granted',
     });
+  });
+
+  test('says it is asking Chrome while Chrome’s own prompt is up', async () => {
+    chrome.permissions.request.mockReturnValue(new Promise(() => {}));
+    await open();
+    mousedown(button('Allow'));
+    expect(status().textContent).toBe('Asking Chrome for access…');
   });
 
   test('Allow from the keyboard does the same', async () => {
@@ -137,12 +151,21 @@ describe('answering', () => {
     expect(chrome.permissions.request).toHaveBeenCalledTimes(1);
   });
 
-  test('a refused Chrome prompt is recorded and answered as a no', async () => {
+  test('a key held down is not an answer', async () => {
+    await open();
+    button('Allow').focus();
+    press('Enter', button('Allow'), { repeat: true });
+    press('Escape', document.activeElement, { repeat: true });
+    await settle();
+    expect(chrome.permissions.request).not.toHaveBeenCalled();
+    expect(chrome.runtime.sendMessage).not.toHaveBeenCalled();
+  });
+
+  test('a refused Chrome prompt is answered as a no', async () => {
     chrome.permissions.request.mockResolvedValue(false);
     await open();
     mousedown(button('Allow'));
     await settle();
-    expect(stored[consentStorageKey('dictionary')].granted).toBe(false);
     expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({ answer: 'declined' })
     );
@@ -151,17 +174,28 @@ describe('answering', () => {
   test.each([
     ['Not now', () => mousedown(button('Not now'))],
     ['Escape', () => press('Escape')],
-  ])('%s records a no, asks Chrome nothing, and answers', async (_, act) => {
+  ])('%s answers no and asks Chrome nothing', async (_, act) => {
     await open();
     act();
     await settle();
     expect(chrome.permissions.request).not.toHaveBeenCalled();
-    expect(stored[consentStorageKey('dictionary')].granted).toBe(false);
     expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
       type: 'CONSENT_WINDOW_ANSWERED',
       request: 'r1',
       answer: 'declined',
     });
+  });
+
+  test('a question the worker no longer holds says so, with only Close', async () => {
+    chrome.runtime.sendMessage.mockResolvedValue({ success: false });
+    await open();
+    mousedown(button('Not now'));
+    await settle();
+    expect(status().textContent).toBe(
+      'This question was already closed, so nothing was recorded. You can close this window.'
+    );
+    expect(button('Allow')).toBeUndefined();
+    expect(button('Close')).toBeDefined();
   });
 
   test('a second press while the first is answered does nothing more', async () => {

@@ -4,10 +4,11 @@
  * Every outside service but dictation needs a Chrome host permission, asked for in the same press
  * as the consent. A content script has no `chrome.permissions`, so when a page feature asks first,
  * `utils/consent-panel.js` sends CONSENT_WINDOW_OPEN here and this module opens
- * `pages/consent/consent.html` in a small popup window. The window asks Chrome and records the
- * answer in the student's press, then sends CONSENT_WINDOW_ANSWERED; this module passes the answer
- * to the frame that asked and closes the window. A window closed without an answer is passed on as
- * "dismissed": nothing was recorded.
+ * `pages/consent/consent.html` in a small popup window. The window asks Chrome for the host in the
+ * student's press, then sends CONSENT_WINDOW_ANSWERED; this module records the answer, only for a
+ * question it still holds, passes it to the frame that asked and closes the window. A window closed
+ * without an answer is passed on as "dismissed": nothing was recorded. A page that asks again while
+ * its window is open sends CONSENT_WINDOW_FOCUS, and the window is brought forward.
  *
  * The question (which service, the word or passage it concerns, who asked) waits in
  * `chrome.storage.session`, which content scripts cannot read and which outlives a worker restart.
@@ -16,7 +17,7 @@
  * @module background/consent-window
  */
 
-import { DESTINATIONS } from '../utils/consent.js';
+import { DESTINATIONS, recordConsent } from '../utils/consent.js';
 import { OPTIONAL_HOST_ORIGINS } from './third-party-requests.js';
 
 const PAGE = 'src/pages/consent/consent.html';
@@ -74,7 +75,19 @@ async function openWindow(message, sender) {
       focused: true,
       ...WINDOW_SIZE,
     });
-    await chrome.storage.session.set({ [key]: { ...question, windowId: created.id } });
+    // The window may already have answered, and its question been forgotten; never bring it back.
+    const current = (await chrome.storage.session.get(key))[key];
+    if (current) {
+      await chrome.storage.session.set({ [key]: { ...current, windowId: created.id } });
+      // A window closed before its id was kept went unmatched by windows.onRemoved.
+      const stillOpen = await chrome.windows.get(created.id).then(
+        () => true,
+        () => false
+      );
+      if (!stillOpen) {
+        await handleConsentWindowClosed(created.id);
+      }
+    }
     return { success: true, request };
   } catch (error) {
     console.error('[AssisT] Could not open the consent window:', error);
@@ -106,16 +119,38 @@ async function answered(message, sender) {
   if (!question) {
     return { success: false };
   }
-  await settle(message.request, question, message.answer === 'granted' ? 'granted' : 'declined');
+  // Recorded here, for a question this worker still holds, so a window whose question has closed
+  // can never record an answer nobody asked for.
+  const granted = message.answer === 'granted';
+  await recordConsent(question.destination, granted);
+  await settle(message.request, question, granted ? 'granted' : 'declined');
   if (typeof question.windowId === 'number') {
     await chrome.windows.remove(question.windowId).catch(() => {});
   }
   return { success: true };
 }
 
+/** The page asked again while its window is open: bring the window forward. */
+async function focusWindow(message, sender) {
+  if (typeof message.request !== 'string') {
+    return { success: false };
+  }
+  const key = consentWindowKey(message.request);
+  const question = (await chrome.storage.session.get(key))[key];
+  if (!question || question.tabId !== sender?.tab?.id || typeof question.windowId !== 'number') {
+    return { success: false };
+  }
+  try {
+    await chrome.windows.update(question.windowId, { focused: true, drawAttention: true });
+    return { success: true };
+  } catch {
+    return { success: false };
+  }
+}
+
 /**
- * The worker's handler for CONSENT_WINDOW_OPEN (from a content script) and
- * CONSENT_WINDOW_ANSWERED (from the consent window).
+ * The worker's handler for CONSENT_WINDOW_OPEN and CONSENT_WINDOW_FOCUS (from a content script)
+ * and CONSENT_WINDOW_ANSWERED (from the consent window).
  *
  * @param {Object} message
  * @param {chrome.runtime.MessageSender} sender
@@ -129,6 +164,10 @@ export function handleConsentWindowMessage(message, sender, sendResponse) {
   }
   if (message?.type === 'CONSENT_WINDOW_ANSWERED') {
     answered(message, sender).then(sendResponse);
+    return true;
+  }
+  if (message?.type === 'CONSENT_WINDOW_FOCUS') {
+    focusWindow(message, sender).then(sendResponse);
     return true;
   }
   return false;

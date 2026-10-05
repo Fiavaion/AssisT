@@ -234,6 +234,36 @@ async function getJson(url, timeoutMs) {
   }
 }
 
+/**
+ * A response body, read no further than `limit` bytes: a body announced as longer is refused
+ * before any of it is read, and one that runs past the limit is cancelled, so a wrong file is never
+ * buffered whole.
+ * @param {Response} response
+ * @param {number} limit
+ * @returns {Promise<Uint8Array>}
+ */
+async function readAtMost(response, limit) {
+  const announced = Number(response.headers?.get('content-length'));
+  if (Number.isFinite(announced) && announced > limit) {
+    refuse('integrity', 'The language file was not the one AssisT expects');
+  }
+  const reader = response.body.getReader();
+  const bytes = new Uint8Array(limit);
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      return bytes.subarray(0, length);
+    }
+    if (length + value.byteLength > limit) {
+      await reader.cancel().catch(() => {});
+      refuse('integrity', 'The language file was not the one AssisT expects');
+    }
+    bytes.set(value, length);
+    length += value.byteLength;
+  }
+}
+
 async function sha256Hex(bytes) {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   return [...digest].map(byte => byte.toString(16).padStart(2, '0')).join('');
@@ -406,7 +436,7 @@ const BUILDERS = Object.freeze({
           `/4.0.0_best_int/${lang}.traineddata.gz`,
         OCR_LANGUAGE_TIMEOUT_MS
       );
-      const bytes = new Uint8Array(await response.arrayBuffer());
+      const bytes = await readAtMost(response, pinned.bytes);
       if (bytes.byteLength !== pinned.bytes || (await sha256Hex(bytes)) !== pinned.sha256) {
         refuse('integrity', 'The language file was not the one AssisT expects');
       }

@@ -37,12 +37,39 @@ function spanishSizedBytes() {
   return new Uint8Array(OCR_LANGUAGE_DOWNLOADS.spa.bytes).fill(7);
 }
 
-function respondWithBytes(bytes, { ok = true, status = 200 } = {}) {
+/** A response whose body arrives in chunks, as a fetch body does, and records what was read. */
+function respondWithBytes(bytes, { ok = true, status = 200, contentLength, chunk = 65536 } = {}) {
+  const reads = { count: 0, cancelled: false };
   global.fetch.mockResolvedValue({
     ok,
     status,
-    arrayBuffer: async () => bytes.buffer.slice(0),
+    headers: {
+      get: name =>
+        name.toLowerCase() === 'content-length' && contentLength !== undefined
+          ? String(contentLength)
+          : null,
+    },
+    body: {
+      getReader() {
+        let offset = 0;
+        return {
+          read: async () => {
+            reads.count += 1;
+            if (offset >= bytes.length) {
+              return { done: true, value: undefined };
+            }
+            const value = bytes.subarray(offset, offset + chunk);
+            offset += value.length;
+            return { done: false, value };
+          },
+          cancel: async () => {
+            reads.cancelled = true;
+          },
+        };
+      },
+    },
   });
+  return reads;
 }
 
 /** Makes the digest of anything equal the pinned hash, as the real Spanish file's is. */
@@ -150,6 +177,30 @@ describe('downloading', () => {
 
     expect(reply).toMatchObject({ success: false, code: 'integrity' });
     expect(digest).not.toHaveBeenCalled();
+  });
+
+  it('refuses a file announced as larger than the pin without reading any of it', async () => {
+    const reads = respondWithBytes(spanishSizedBytes(), {
+      contentLength: OCR_LANGUAGE_DOWNLOADS.spa.bytes + 1,
+    });
+
+    const reply = await performThirdPartyRequest('ocrLanguages', { lang: 'spa' });
+
+    expect(reply).toMatchObject({ success: false, code: 'integrity' });
+    expect(reads.count).toBe(0);
+  });
+
+  it('stops reading a body that runs past the pinned size', async () => {
+    // No Content-Length (or a false one): the cap is enforced on what actually arrives.
+    const tooLong = new Uint8Array(OCR_LANGUAGE_DOWNLOADS.spa.bytes * 3);
+    const reads = respondWithBytes(tooLong, { chunk: 1000000 });
+
+    const reply = await performThirdPartyRequest('ocrLanguages', { lang: 'spa' });
+
+    expect(reply).toMatchObject({ success: false, code: 'integrity' });
+    expect(reads.cancelled).toBe(true);
+    expect(reads.count).toBeLessThanOrEqual(4);
+    expect(storeLanguage).not.toHaveBeenCalled();
   });
 
   it('reads a file it already has from its own storage and downloads nothing', async () => {
