@@ -64,7 +64,12 @@ import {
   pauseHighlighting,
   resumeHighlighting,
 } from '../core/dom/highlighting.js';
-import { resolveReadingTarget } from '../core/dom/scope-resolver.js';
+import {
+  resolveReadingTarget,
+  resolveSelectionTarget,
+  leafSlice,
+  leafText,
+} from '../core/dom/scope-resolver.js';
 import { extractMainContent } from '../core/content/readPage.js';
 import { registerShortcut, reloadShortcuts } from '../utils/keyboard-shortcuts.js';
 import { applySettingWrites } from '../utils/setting-writes.js';
@@ -874,11 +879,12 @@ function _splitAndQueueLeaves(resolvedElement, leaves) {
   let currentLen = 0;
 
   for (const leaf of leaves) {
-    const leafText = leaf.textContent?.trim() || '';
-    const addLen = currentLen === 0 ? leafText.length : leafText.length + 2; // +2 for '\n\n'
+    const text = leafText(leaf);
+    const addLen = currentLen === 0 ? text.length : text.length + 2; // +2 for '\n\n'
     if (currentLen > 0 && currentLen + addLen > MAX_UTTERANCE_CHARS) {
-      const text = currentLeaves.map(l => l.textContent.trim()).join('\n\n');
-      chunks.push({ text, element: currentLeaves[0], leaves: [...currentLeaves] });
+      const chunkText = currentLeaves.map(leafText).join('\n\n');
+      const element = leafSlice(currentLeaves[0]).element;
+      chunks.push({ text: chunkText, element, leaves: [...currentLeaves] });
       currentLeaves = [];
       currentLen = 0;
     }
@@ -886,8 +892,9 @@ function _splitAndQueueLeaves(resolvedElement, leaves) {
     currentLen += addLen;
   }
   if (currentLeaves.length > 0) {
-    const text = currentLeaves.map(l => l.textContent.trim()).join('\n\n');
-    chunks.push({ text, element: currentLeaves[0], leaves: [...currentLeaves] });
+    const chunkText = currentLeaves.map(leafText).join('\n\n');
+    const element = leafSlice(currentLeaves[0]).element;
+    chunks.push({ text: chunkText, element, leaves: [...currentLeaves] });
   }
   return chunks;
 }
@@ -908,6 +915,22 @@ function readChunked(resolved) {
   _speechQueue = chunks;
   _queueRunning = false;
   _drainQueue();
+}
+
+/**
+ * Read the words in a selection Range aloud, with the same word-by-word
+ * highlighting, chunking and voice settings as reading on click.
+ *
+ * @param {Range} range
+ * @returns {boolean} false when the selection holds nothing readable
+ */
+function readSelection(range) {
+  const resolved = resolveSelectionTarget(range);
+  if (!resolved) {
+    return false;
+  }
+  readChunked(resolved);
+  return true;
 }
 
 // Main click detection for reading text on click
@@ -1659,8 +1682,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true; // Keep message channel open for async response
 });
 
-// Expose readText function for Highlight Menu TTS integration
+// readText serves features that read their own text; the Highlight Menu reads a selection.
 window.readText = readText;
+window.readSelection = readSelection;
 
 // Expose showToast function for copy notifications
 if (typeof showToast !== 'undefined') {

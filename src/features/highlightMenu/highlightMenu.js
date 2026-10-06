@@ -747,28 +747,14 @@ function highlightMenu_handleKeyboardNav(event) {
 }
 
 /**
- * Handles TTS action
+ * Reads the selected words aloud through the content script's selection
+ * reader, which highlights them word by word in the tightest block holding them.
  */
 function highlightMenu_handleTTS() {
-  console.log('[HighlightMenu] TTS action triggered');
-
-  // Check if TTS is available via readText function in content-simple.js
-  if (typeof window.readText === 'function') {
-    // Create a temporary element to pass to readText
-    // Since we're reading selected text, we'll use the selection range
-    let targetElement = document.body;
-
-    // Try to get the element that contains the selection
-    if (highlightMenu_selectionRange) {
-      const container = highlightMenu_selectionRange.commonAncestorContainer;
-      // If it's a text node, get its parent element
-      targetElement = container.nodeType === Node.TEXT_NODE ? container.parentElement : container;
-    }
-
-    window.readText(highlightMenu_selectedText, targetElement);
-  } else {
-    console.warn('[HighlightMenu] TTS not available');
-    alert('TTS feature not available. Please reload the page.');
+  if (typeof window.readSelection !== 'function') {
+    highlightMenu_tell('Read Aloud is not ready on this page yet. Reload the page and try again.');
+  } else if (!highlightMenu_selectionRange || !window.readSelection(highlightMenu_selectionRange)) {
+    highlightMenu_tell('There is no readable text in that selection to read aloud.');
   }
 
   highlightMenu_dismiss();
