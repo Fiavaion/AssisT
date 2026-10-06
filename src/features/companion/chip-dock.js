@@ -639,6 +639,10 @@ function reorderChips() {
  */
 export function dockChip(id, el) {
   mountDock();
+  const previous = chips.get(id);
+  if (previous && previous !== el) {
+    previous.remove();
+  }
   chips.set(id, el);
   reorderChips();
   applyDockState();

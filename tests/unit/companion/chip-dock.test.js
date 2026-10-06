@@ -116,6 +116,24 @@ describe('the cluster', () => {
     expect(document.getElementById(DOCK_ID)).toBeNull();
   });
 
+  test('re-docking a chip id replaces the old element rather than leaving it behind', () => {
+    const first = chip('lecture', '🎙️ lecture');
+    const second = chip('lecture-2', '🎙️ lecture');
+    dockChip('lecture-toggle', first);
+    dockChip('lecture-toggle', second);
+
+    expect([...document.querySelectorAll(`${CHIPS} > *`)]).toEqual([second]);
+    expect(first.isConnected).toBe(false);
+  });
+
+  test('re-docking the same element keeps it in the dock', () => {
+    const lecture = chip('lecture', '🎙️ lecture');
+    dockChip('lecture-toggle', lecture);
+    dockChip('lecture-toggle', lecture);
+
+    expect([...document.querySelectorAll(`${CHIPS} > *`)]).toEqual([lecture]);
+  });
+
   test('there is no collapse control: put away and the handle are the only ways to shrink it', () => {
     // Two controls for shrinking one corner confused the student who reported it, and the
     // collapse one looked broken: pressing it changed nothing on screen.
