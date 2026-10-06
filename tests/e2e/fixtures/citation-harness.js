@@ -331,18 +331,13 @@ export async function contentWorld(page) {
 }
 
 /**
- * Wait until the content script has mounted the capture bar, opening the chip dock first if it
- * started collapsed for want of room.
+ * Wait until the content script has mounted the capture bar.
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<import('@playwright/test').Locator>} the "Cite this source" button
  */
 export async function captureButton(page) {
   const bar = page.getByRole('group', { name: 'Capture a citation' });
   await bar.waitFor({ state: 'attached', timeout: 30000 });
-  const show = page.getByRole('button', { name: 'Show AssisT controls' });
-  if (await show.isVisible()) {
-    await show.click();
-  }
   const cite = bar.getByRole('button', { name: 'Cite this source' });
   await cite.waitFor({ state: 'visible', timeout: 10000 });
   return cite;

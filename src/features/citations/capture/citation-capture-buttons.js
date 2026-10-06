@@ -61,7 +61,7 @@ export function createCaptureButtons(options = {}) {
   el.appendChild(citeBtn);
   el.appendChild(voiceBtn);
 
-  // The chip dock decides where the bar sits: one collapsible cluster for all the small chips,
+  // The chip dock decides where the bar sits: one cluster for all the small chips,
   // lifted clear of the page's own controls (see src/features/companion/chip-dock.js).
   dockChip('citation-capture-bar', el);
 

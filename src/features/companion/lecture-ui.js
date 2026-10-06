@@ -398,7 +398,7 @@ function mountToggleButton() {
 
   attachAccessibleHandler(btn, 'Lecture companion toggle', toggleCard);
 
-  // The chip dock owns where the small chips sit: one collapsible cluster that lifts clear of
+  // The chip dock owns where the small chips sit: one cluster that lifts clear of
   // the page's own controls (see src/features/companion/chip-dock.js).
   dockChip('lecture-toggle', btn);
 }

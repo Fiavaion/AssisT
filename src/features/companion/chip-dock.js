@@ -10,8 +10,9 @@
  *
  * Two things fix that, and both belong in one place rather than in each chip:
  *
- *   1. One cluster instead of a column — a single row that the student can collapse to one small
- *      control, with the choice remembered. One footprint to keep clear of, not three.
+ *   1. One cluster instead of a column — a single row, on screen only while at least one chip in
+ *      it is. One footprint to keep clear of, not three, and none at all when every chip is
+ *      hidden.
  *   2. The cluster steps aside. Before it settles it looks at what is underneath: if a focusable
  *      control of the page's own would be behind it, the cluster lifts above that control, and it
  *      re-checks whenever the page scrolls or the window resizes.
@@ -19,17 +20,19 @@
  * A later browser pass, the first onto sites outside a learning platform, found the half of that
  * which was missing: the page's *text* is content too, and lifting cannot escape it. On English
  * Wikipedia the bottom-left corner is the Contents column, on GitHub it is the file list, and both
- * run the full height of the viewport, so the collapsed pill sat on a contents entry and cut a
- * folder name down to a fragment. Two more things follow from that, in the same order a student
+ * run the full height of the viewport, so the dock sat on a contents entry and cut a folder name
+ * down to a fragment. Two more things follow from that, in the same order a student
  * would want them tried:
  *
  *   3. When there is no offset on this edge to lift to, the dock goes looking. It asks the browser
  *      what is actually painted down each edge of the screen (pageContentBoxes) and hands the
  *      rectangles to findClearSpot, which walks the home edge, then the very margin, then the
  *      facing edge - the mirror image, and usually the clear one on a right-to-left page.
- *   4. The student has the last word. "Put AssisT away" leaves one small handle in the corner and
- *      is remembered for that site; the handle brings everything back. Measuring covers the pages
- *      it can; this covers the ones it cannot.
+ *   4. The student has the last word. "Put AssisT away" (✕) leaves one small handle in the corner
+ *      and is remembered for that site; the handle brings everything back. Measuring covers the
+ *      pages it can; this covers the ones it cannot. It is the only way to shrink the dock: a
+ *      second, collapse control used to sit beside it, and the dock re-collapsed itself on every
+ *      layout it could not lift clear of, so pressing that control changed nothing on screen.
  *
  * Placement still comes from the shared rail (src/utils/corner-slots.js) so the dock cannot land
  * on the Maths tools FAB; the rail gives the base offset and this module only ever lifts from it.
@@ -58,7 +61,6 @@ import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 const DOCK_ID = 'assist-companion-dock';
 const CHIPS_ID = 'assist-companion-dock-chips';
 const STYLE_ID = 'assist-companion-dock-styles';
-const COLLAPSED_KEY = 'companionDockCollapsed';
 const AWAY_KEY = 'companionDockAwaySites';
 
 /**
@@ -72,15 +74,8 @@ const FOCUSABLE_PAGE_CONTROL =
   'a[href], button, input:not([type="hidden"]), select, textarea, summary, ' +
   '[role="button"], [role="link"], [role="checkbox"], [role="tab"], [tabindex]';
 
-/** How far up the viewport the dock may lift itself before it gives up and shrinks instead. */
+/** How far up the viewport the dock may lift itself before it gives up and moves instead. */
 const MAX_LIFT_RATIO = 0.5;
-
-/**
- * At or below this width the dock starts collapsed unless the student has said otherwise. On a
- * 320px screen an expanded row of chips wraps over the labels and text of the fields beside it,
- * so the default there is the one small control.
- */
-const NARROW_VIEWPORT_PX = 480;
 
 /**
  * The grid the dock probes the page with when it has to find somewhere clear. Three columns
@@ -92,18 +87,14 @@ const PROBE_ROWS = 6;
 
 let dock = null;
 let chipRow = null;
-let toggleBtn = null;
 let awayBtn = null;
 let handleBtn = null;
-let toggleCleanup = null;
 let awayCleanup = null;
 let handleCleanup = null;
-/** The student's remembered choice. */
-let collapsed = false;
+/** Watches the docked chips for one showing or hiding itself. */
+let chipWatcher = null;
 /** Put away by the student on this site, remembered per site. */
 let away = false;
-/** Collapsed because there was no room to lift clear — not the student's choice, never stored. */
-let forcedCollapse = false;
 let frameRequest = null;
 let viewportListening = false;
 
@@ -127,6 +118,11 @@ function injectDockStyles() {
       margin: 0;
       z-index: ${Z.CONTROLS};
     }
+    /* The dock's own display:flex beats the UA's [hidden] rule, so a dock with no chip on screen
+       would keep its put-away control in the corner without this. */
+    .assist-companion-dock[hidden] {
+      display: none;
+    }
     .assist-companion-dock__chips {
       display: flex;
       flex-wrap: wrap;
@@ -134,15 +130,14 @@ function injectDockStyles() {
       gap: 6px;
       max-width: calc(100vw - ${EDGE_INSET * 2 + 56}px);
     }
-    /* An author-level display:flex beats the UA's [hidden] rule, so collapsing would leave the
-       chips on screen without this. */
+    /* An author-level display:flex beats the UA's [hidden] rule, so putting AssisT away would
+       leave the chips on screen without this. */
     .assist-companion-dock__chips[hidden] {
       display: none;
     }
     .assist-companion-dock__chips > * {
       min-height: 32px;
     }
-    .assist-companion-dock__toggle,
     .assist-companion-dock__away,
     .assist-companion-dock__handle {
       display: inline-flex;
@@ -156,7 +151,7 @@ function injectDockStyles() {
       background: #ffffff;
       color: #33525b;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 700;
       line-height: 1;
       cursor: pointer;
@@ -164,32 +159,21 @@ function injectDockStyles() {
     }
     /* Same trap as the chip row: an author-level display:inline-flex beats the UA's [hidden]
        rule, so a put-away dock would keep its controls on screen without this. */
-    .assist-companion-dock__toggle[hidden],
     .assist-companion-dock__away[hidden],
     .assist-companion-dock__handle[hidden] {
       display: none;
     }
-    .assist-companion-dock__away,
-    .assist-companion-dock__handle {
-      font-size: 12px;
-    }
-    .assist-companion-dock__toggle:focus-visible,
     .assist-companion-dock__away:focus-visible,
     .assist-companion-dock__handle:focus-visible {
       outline: 3px solid #1f6feb;
       outline-offset: 2px;
     }
     @media (forced-colors: active) {
-      .assist-companion-dock__toggle,
       .assist-companion-dock__away,
       .assist-companion-dock__handle { border: 1px solid ButtonText; }
     }
   `;
   document.head.appendChild(style);
-}
-
-function isCollapsed() {
-  return collapsed || forcedCollapse;
 }
 
 /** The site the student's put-away choice is remembered against. */
@@ -214,19 +198,42 @@ function homeInlineEdge() {
   return direction === 'rtl' ? 'right' : 'left';
 }
 
-function applyCollapsedState() {
-  if (!chipRow || !toggleBtn || !awayBtn || !handleBtn) {
+/**
+ * Is this docked chip something the student can see? Read from the chip's own state rather than
+ * measured, because a put-away dock hides the whole row and every chip in it would measure 0x0.
+ * A chip with nothing in it counts as hidden: an empty pill is a sliver in the corner, not a
+ * control.
+ */
+function isChipShown(el) {
+  if (el.hidden) {
+    return false;
+  }
+  const style = getComputedStyle(el);
+  if (style.display === 'none' || style.visibility === 'hidden') {
+    return false;
+  }
+  return el.textContent.trim() !== '' || el.querySelector('img, svg, canvas, input') !== null;
+}
+
+function applyDockState() {
+  if (!dock) {
     return;
   }
   handleBtn.hidden = !away;
-  toggleBtn.hidden = away;
   awayBtn.hidden = away;
-
-  const hidden = away || isCollapsed();
-  chipRow.hidden = hidden;
-  toggleBtn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
-  toggleBtn.setAttribute('aria-label', hidden ? 'Show AssisT controls' : 'Hide AssisT controls');
-  toggleBtn.textContent = hidden ? 'AssisT ▸' : 'AssisT ▾';
+  // Written only on a change: the row is what chipWatcher observes, and setting an attribute
+  // queues a mutation even when its value is unchanged, which would call this again forever.
+  if (chipRow.hidden !== away) {
+    chipRow.hidden = away;
+  }
+  // The corner is left to the page unless at least one chip in the dock is actually there to
+  // see - a put-away handle with nothing behind it would bring back nothing.
+  const shown = [...chips.values()].some(isChipShown);
+  if (dock.hidden === shown) {
+    dock.hidden = !shown;
+    // A hidden member takes no place on the rail, so the rail has to hear about the change.
+    layoutRail(CORNER.BOTTOM_LEFT);
+  }
 }
 
 /**
@@ -392,8 +399,8 @@ function applySpot(inline, inlineOffset, blockOffset) {
 }
 
 /**
- * Settle the dock: take the offset the rail assigned, lift clear of what is underneath, and
- * shrink and go looking along the edges of the screen when lifting alone cannot clear it.
+ * Settle the dock: take the offset the rail assigned, lift clear of what is underneath, and go
+ * looking along the edges of the screen when lifting alone cannot clear it.
  */
 function settlePlacement() {
   if (!dock) {
@@ -405,24 +412,7 @@ function settlePlacement() {
   const height = dock.offsetHeight || box.height || 0;
   const viewportHeight = window.innerHeight || 0;
 
-  let result = liftClearOf(base, height, box, obstructions, viewportHeight);
-
-  if (!result.fits && !isCollapsed()) {
-    // Nowhere to lift to: the smallest footprint AssisT has is the collapsed toggle on its own.
-    forcedCollapse = true;
-    applyCollapsedState();
-    const shrunk = dock.getBoundingClientRect();
-    result = liftClearOf(
-      base,
-      dock.offsetHeight || shrunk.height || 0,
-      shrunk,
-      obstructions,
-      viewportHeight
-    );
-  } else if (result.fits && forcedCollapse) {
-    forcedCollapse = false;
-    applyCollapsedState();
-  }
+  const result = liftClearOf(base, height, box, obstructions, viewportHeight);
 
   if (result.fits) {
     applySpot('left', EDGE_INSET, result.offset);
@@ -486,14 +476,6 @@ function stopViewportWatch() {
   frameRequest = null;
 }
 
-async function storeCollapsed(value) {
-  try {
-    await chrome.storage.local.set({ [COLLAPSED_KEY]: value });
-  } catch {
-    // The choice still applies for this page; remembering it is a convenience.
-  }
-}
-
 /** Remember, or forget, that the student put AssisT away on this site. */
 async function storeAway(value) {
   try {
@@ -513,23 +495,38 @@ async function storeAway(value) {
 async function loadRememberedState() {
   let stored;
   try {
-    stored = await chrome.storage.local.get([COLLAPSED_KEY, AWAY_KEY]);
+    stored = await chrome.storage.local.get(AWAY_KEY);
   } catch {
-    // No remembered choice: fall through to the width-based default.
+    // No remembered choice: the dock stays as it is.
   }
-  const remembered = stored ? stored[COLLAPSED_KEY] : undefined;
   const nextAway = (stored?.[AWAY_KEY] || {})[siteKey()] === true;
-  const nextCollapsed =
-    typeof remembered === 'boolean'
-      ? remembered
-      : (window.innerWidth || 0) > 0 && window.innerWidth <= NARROW_VIEWPORT_PX;
-
-  if (nextCollapsed !== collapsed || nextAway !== away) {
-    collapsed = nextCollapsed;
+  if (dock && nextAway !== away) {
     away = nextAway;
-    applyCollapsedState();
+    applyDockState();
     layoutRail(CORNER.BOTTOM_LEFT);
   }
+}
+
+/** Page controls a chip may be, or hold, for focus to land on. */
+const FOCUSABLE_IN_CHIP =
+  'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), ' +
+  'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * The first control in the first chip on screen: what takes the handle's place when the student
+ * brings AssisT back. Falls back to the put-away control, which is always there with the chips.
+ */
+function firstChipControl() {
+  for (const el of chipRow.children) {
+    if (!isChipShown(el)) {
+      continue;
+    }
+    const control = el.matches(FOCUSABLE_IN_CHIP) ? el : el.querySelector(FOCUSABLE_IN_CHIP);
+    if (control) {
+      return control;
+    }
+  }
+  return awayBtn;
 }
 
 function mountDock() {
@@ -558,11 +555,6 @@ function mountDock() {
   handleBtn.title = 'Show AssisT controls on this site';
   handleBtn.setAttribute('aria-label', 'Show AssisT controls on this site');
 
-  toggleBtn = document.createElement('button');
-  toggleBtn.type = 'button';
-  toggleBtn.className = 'assist-companion-dock__toggle';
-  toggleBtn.setAttribute('aria-controls', CHIPS_ID);
-
   chipRow = document.createElement('div');
   chipRow.id = CHIPS_ID;
   chipRow.className = 'assist-companion-dock__chips';
@@ -576,22 +568,15 @@ function mountDock() {
   awayBtn.setAttribute('aria-label', 'Put AssisT away on this site');
 
   dock.appendChild(handleBtn);
-  dock.appendChild(toggleBtn);
   dock.appendChild(chipRow);
   dock.appendChild(awayBtn);
-  applyCollapsedState();
-
-  toggleCleanup = attachAccessibleHandler(toggleBtn, 'AssisT controls', () => {
-    collapsed = !isCollapsed();
-    forcedCollapse = false;
-    applyCollapsedState();
-    layoutRail(CORNER.BOTTOM_LEFT);
-    storeCollapsed(collapsed);
-  });
+  // Hidden until a chip that is actually on screen arrives (applyDockState decides).
+  dock.hidden = true;
+  applyDockState();
 
   awayCleanup = attachAccessibleHandler(awayBtn, 'Put AssisT away', () => {
     away = true;
-    applyCollapsedState();
+    applyDockState();
     layoutRail(CORNER.BOTTOM_LEFT);
     // Focus follows the control that replaced the one the student just pressed, so a keyboard
     // student is never left with focus on a button that has gone (SC 3.2.2).
@@ -601,11 +586,22 @@ function mountDock() {
 
   handleCleanup = attachAccessibleHandler(handleBtn, 'Show AssisT', () => {
     away = false;
-    forcedCollapse = false;
-    applyCollapsedState();
+    applyDockState();
     layoutRail(CORNER.BOTTOM_LEFT);
-    toggleBtn.focus();
+    firstChipControl().focus();
     storeAway(false);
+  });
+
+  // A chip can show or hide itself after it is docked (the writing-history indicator, a chip
+  // whose feature is switched off), so the dock follows the chips rather than each chip telling
+  // it. Only the dock's own state is written back, outside the watched row, so this cannot loop.
+  chipWatcher = new MutationObserver(applyDockState);
+  chipWatcher.observe(chipRow, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ['hidden', 'style', 'class'],
   });
 
   document.body.appendChild(dock);
@@ -645,6 +641,7 @@ export function dockChip(id, el) {
   mountDock();
   chips.set(id, el);
   reorderChips();
+  applyDockState();
   layoutRail(CORNER.BOTTOM_LEFT);
   return () => undockChip(id);
 }
@@ -665,16 +662,17 @@ export function undockChip(id) {
     unmountDock();
     return;
   }
+  applyDockState();
   layoutRail(CORNER.BOTTOM_LEFT);
 }
 
 /**
  * How far the dock reaches up from the bottom edge, in px — what a wide floating surface has to
- * clear to avoid covering the chips. 0 when no dock is on the page.
+ * clear to avoid covering the chips. 0 when no dock is on screen.
  * @returns {number}
  */
 export function dockExtent() {
-  if (!dock) {
+  if (!dock || dock.hidden) {
     return 0;
   }
   const bottom = parseFloat(dock.style.bottom) || EDGE_INSET;
@@ -687,10 +685,10 @@ export function dockExtent() {
 /** Remove the dock and everything in it. Idempotent. */
 export function unmountDock() {
   stopViewportWatch();
-  toggleCleanup?.();
+  chipWatcher?.disconnect();
+  chipWatcher = null;
   awayCleanup?.();
   handleCleanup?.();
-  toggleCleanup = null;
   awayCleanup = null;
   handleCleanup = null;
   releaseFromRail('chip-dock');
@@ -699,11 +697,8 @@ export function unmountDock() {
   document.getElementById(STYLE_ID)?.remove();
   dock = null;
   chipRow = null;
-  toggleBtn = null;
   awayBtn = null;
   handleBtn = null;
-  forcedCollapse = false;
-  // The next dock reads the remembered choices from storage for itself.
-  collapsed = false;
+  // The next dock reads the remembered choice from storage for itself.
   away = false;
 }

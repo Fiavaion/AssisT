@@ -421,8 +421,8 @@ test.describe('Release pass: page tools', () => {
     expect(atCentre).toBe('bottom');
 
     const positions = await dock
-      // The collapse toggle comes first in the tab order by convention; the chips must follow the screen.
-      .locator('button:not(.assist-companion-dock__toggle), [tabindex]:not([tabindex="-1"])')
+      // The put-away handle is hidden while the chips show; everything else must follow the screen.
+      .locator('button:not([hidden]), [tabindex]:not([tabindex="-1"])')
       .evaluateAll(elements =>
         elements.map(el => {
           const box = el.getBoundingClientRect();

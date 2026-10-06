@@ -1,16 +1,16 @@
 /**
  * @jest-environment jsdom
  *
- * The chip dock — one collapsible cluster for AssisT's small floating chips.
+ * The chip dock — one cluster for AssisT's small floating chips.
  *
  * What is under test is what real Chrome caught and jsdom could not: the chips covered the page's
  * own Submit button, so a real click never reached it. The placement maths is therefore exercised
  * as a pure function with real rectangles (jsdom reports every box as 0x0), and the dock's own
- * behaviour — one cluster, fixed order, a keyboard-operable collapse that is remembered — is
- * exercised against the DOM.
+ * behaviour — one cluster, fixed order, on screen only while a chip in it is, a keyboard-operable
+ * put-away that is remembered per site — is exercised against the DOM.
  *
- * EVENT DISPATCH NOTE: the collapse control uses attachAccessibleHandler(), which wires mousedown
- * plus Enter/Space. Trigger it with a mousedown or a keydown, never a click.
+ * EVENT DISPATCH NOTE: the put-away control and the handle use attachAccessibleHandler(), which
+ * wires mousedown plus Enter/Space. Trigger them with a mousedown or a keydown, never a click.
  */
 
 import {
@@ -33,7 +33,6 @@ import {
 } from '../../../src/utils/corner-slots.js';
 
 const DOCK_ID = 'assist-companion-dock';
-const TOGGLE = '.assist-companion-dock__toggle';
 const CHIPS = '#assist-companion-dock-chips';
 const AWAY = '.assist-companion-dock__away';
 const HANDLE = '.assist-companion-dock__handle';
@@ -84,7 +83,7 @@ describe('the cluster', () => {
   });
 
   test('the tab order through the dock is the order the dock is read in', () => {
-    // On screen the dock is one row: the collapse control, then the chips. Tab follows the document,
+    // On screen the dock is one row: the chips, then the put-away control. Tab follows the document,
     // so the document order has to be that order - the chips used to be three separate elements
     // mounted in whatever order their features happened to start in, and Tab visited them in that
     // order rather than the one on screen (SC 2.4.3).
@@ -99,7 +98,6 @@ describe('the cluster', () => {
       ...document.getElementById(DOCK_ID).querySelectorAll('button:not([hidden])'),
     ];
     expect(focusable).toEqual([
-      document.querySelector(TOGGLE),
       cite,
       history,
       lecture,
@@ -117,67 +115,33 @@ describe('the cluster', () => {
     undockChip('citation-capture-bar');
     expect(document.getElementById(DOCK_ID)).toBeNull();
   });
-});
 
-describe('collapsing', () => {
-  test('the collapse control is a named, keyboard-operable button with a 24px target', () => {
+  test('there is no collapse control: put away and the handle are the only ways to shrink it', () => {
+    // Two controls for shrinking one corner confused the student who reported it, and the
+    // collapse one looked broken: pressing it changed nothing on screen.
     dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
-    const toggle = document.querySelector(TOGGLE);
+    const dock = document.getElementById(DOCK_ID);
 
-    expect(toggle.tagName).toBe('BUTTON');
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(toggle.getAttribute('aria-label')).toBe('Hide AssisT controls');
-    expect(toggle.getAttribute('aria-controls')).toBe('assist-companion-dock-chips');
-    // The 24px floor (SC 2.5.8) is set in the dock's own stylesheet, not inline.
-    const styles = document.getElementById('assist-companion-dock-styles').textContent;
-    expect(styles).toContain('min-height: 32px');
-    // The row's own display:flex would otherwise beat the UA's [hidden] rule and collapsing
-    // would leave the chips on screen.
-    expect(styles).toContain('.assist-companion-dock__chips[hidden]');
+    expect(dock.querySelector('.assist-companion-dock__toggle')).toBeNull();
+    expect(dock.querySelector('[aria-expanded]')).toBeNull();
+    expect(document.getElementById('assist-companion-dock-styles').textContent).not.toContain(
+      '__toggle'
+    );
   });
 
-  test('Enter on the collapse control hides the chips and remembers the choice', () => {
+  test('a collapsed state remembered by an older version is ignored', async () => {
+    chrome.storage.local.get.mockResolvedValue({ companionDockCollapsed: true });
     dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
-    const toggle = document.querySelector(TOGGLE);
-
-    toggle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-
-    expect(document.querySelector(CHIPS).hidden).toBe(true);
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(toggle.getAttribute('aria-label')).toBe('Show AssisT controls');
-    expect(chrome.storage.local.set).toHaveBeenCalledWith({ companionDockCollapsed: true });
-  });
-
-  test('a second press expands it again', () => {
-    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
-    const toggle = document.querySelector(TOGGLE);
-
-    toggle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    toggle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    for (let i = 0; i < 4; i++) {
+      await Promise.resolve();
+    }
 
     expect(document.querySelector(CHIPS).hidden).toBe(false);
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(chrome.storage.local.set).toHaveBeenLastCalledWith({ companionDockCollapsed: false });
   });
 
-  test('a 320px screen starts collapsed, so nothing covers the fields beside it', async () => {
+  test('a 320px screen shows the chips too: the student puts them away if they are in the way', async () => {
     const width = window.innerWidth;
     window.innerWidth = 320;
-    try {
-      dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
-      for (let i = 0; i < 4; i++) {
-        await Promise.resolve();
-      }
-      expect(document.querySelector(CHIPS).hidden).toBe(true);
-    } finally {
-      window.innerWidth = width;
-    }
-  });
-
-  test('a student who expanded it on a narrow screen keeps it expanded', async () => {
-    const width = window.innerWidth;
-    window.innerWidth = 320;
-    chrome.storage.local.get.mockResolvedValue({ companionDockCollapsed: false });
     try {
       dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
       for (let i = 0; i < 4; i++) {
@@ -188,17 +152,82 @@ describe('collapsing', () => {
       window.innerWidth = width;
     }
   });
+});
 
-  test('a remembered collapsed state is restored on the next page', async () => {
-    chrome.storage.local.get.mockResolvedValue({ companionDockCollapsed: true });
-    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+describe('on screen only while a chip is', () => {
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
+  test('a dock holding only a hidden chip leaves the corner to the page', () => {
+    const lecture = chip('lecture', '🎙️ lecture');
+    lecture.hidden = true;
+    dockChip('lecture-toggle', lecture);
+
+    const dock = document.getElementById(DOCK_ID);
+    expect(dock.hidden).toBe(true);
+    expect(dockExtent()).toBe(0);
+    // An author-level display:flex beats the UA's [hidden] rule, so the dock needs its own.
+    expect(document.getElementById('assist-companion-dock-styles').textContent).toContain(
+      '.assist-companion-dock[hidden]'
+    );
+  });
+
+  test('a chip with nothing in it does not count as shown', () => {
+    dockChip('citation-capture-bar', document.createElement('div'));
+
+    expect(document.getElementById(DOCK_ID).hidden).toBe(true);
+  });
+
+  test('a chip that hides itself with display:none takes the dock with it', async () => {
+    const lecture = chip('lecture', '🎙️ lecture');
+    dockChip('lecture-toggle', lecture);
+    const dock = document.getElementById(DOCK_ID);
+    expect(dock.hidden).toBe(false);
+
+    lecture.style.display = 'none';
+    await settle();
+    expect(dock.hidden).toBe(true);
+
+    lecture.style.display = '';
+    await settle();
+    expect(dock.hidden).toBe(false);
+  });
+
+  test('the dock comes back when a hidden chip shows itself', async () => {
+    const history = chip('history', '✍️ history');
+    history.hidden = true;
+    dockChip('authorship-indicator', history);
+    const dock = document.getElementById(DOCK_ID);
+
+    history.hidden = false;
+    await settle();
+
+    expect(dock.hidden).toBe(false);
+  });
+
+  test('one shown chip is enough, whatever the others are doing', () => {
+    const hiddenChip = chip('lecture', '🎙️ lecture');
+    hiddenChip.hidden = true;
+    dockChip('lecture-toggle', hiddenChip);
+    dockChip('citation-capture-bar', chip('cite', 'Cite this source'));
+
+    expect(document.getElementById(DOCK_ID).hidden).toBe(false);
+  });
+
+  test('a put-away dock with nothing to bring back shows no handle either', async () => {
+    chrome.storage.local.get.mockResolvedValue({
+      companionDockAwaySites: { [location.origin]: true },
+    });
+    const lecture = chip('lecture', '🎙️ lecture');
+    dockChip('lecture-toggle', lecture);
     for (let i = 0; i < 4; i++) {
       await Promise.resolve();
     }
+    expect(document.querySelector(HANDLE).hidden).toBe(false);
 
-    expect(document.querySelector(CHIPS).hidden).toBe(true);
-    expect(document.querySelector(TOGGLE).getAttribute('aria-expanded')).toBe('false');
+    lecture.hidden = true;
+    await settle();
+
+    expect(document.getElementById(DOCK_ID).hidden).toBe(true);
   });
 });
 
@@ -296,7 +325,7 @@ describe('staying off them once the dock is on a page', () => {
     window.innerHeight = realHeight;
   });
 
-  test('the whole dock, toggle included, lifts off a button underneath it', () => {
+  test('the whole dock, put-away control included, lifts off a button underneath it', () => {
     const el = dockOverSubmit();
 
     layoutRail(CORNER.BOTTOM_LEFT);
@@ -418,15 +447,20 @@ describe('staying off the page own content', () => {
     expect(overlapArea(dockRect, box(1024, 656, 1264, 704))).toBe(0);
   });
 
-  test('it shrinks to the pill before it moves, so it asks for as little room as it can', () => {
+  test('it moves with its chips showing, never hiding them because the corner is busy', () => {
+    // The dock used to hide its chips whenever it could not lift clear, and re-hid them on every
+    // layout - so on a page with a full-height column, pressing the old collapse control to show
+    // them changed nothing on screen.
     contentsColumn();
     dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
     const el = document.getElementById(DOCK_ID);
     measureDockAs(el, PILL);
 
     layoutRail(CORNER.BOTTOM_LEFT);
+    layoutRail(CORNER.BOTTOM_LEFT);
 
-    expect(document.querySelector(CHIPS).hidden).toBe(true);
+    expect(document.querySelector(CHIPS).hidden).toBe(false);
+    expect(el.hidden).toBe(false);
   });
 });
 
@@ -454,7 +488,6 @@ describe('putting AssisT away', () => {
 
     const handle = document.querySelector(HANDLE);
     expect(handle.hidden).toBe(false);
-    expect(document.querySelector(TOGGLE).hidden).toBe(true);
     expect(document.querySelector(AWAY).hidden).toBe(true);
     expect(document.querySelector(CHIPS).hidden).toBe(true);
     expect(document.activeElement).toBe(handle);
@@ -478,7 +511,8 @@ describe('putting AssisT away', () => {
   });
 
   test('the way back brings it all back, and forgets the choice', async () => {
-    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    const lecture = chip('lecture', '🎙️ lecture');
+    dockChip('lecture-toggle', lecture);
     document
       .querySelector(AWAY)
       .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
@@ -494,8 +528,11 @@ describe('putting AssisT away', () => {
     }
 
     expect(document.querySelector(HANDLE).hidden).toBe(true);
-    expect(document.querySelector(TOGGLE).hidden).toBe(false);
-    expect(document.activeElement).toBe(document.querySelector(TOGGLE));
+    expect(document.querySelector(CHIPS).hidden).toBe(false);
+    expect(document.querySelector(AWAY).hidden).toBe(false);
+    // Focus moves to the first control that replaced the handle, so a keyboard student is never
+    // left on a button that has gone (SC 3.2.2).
+    expect(document.activeElement).toBe(lecture);
     expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
       companionDockAwaySites: { 'https://elsewhere.example': true },
     });
@@ -512,7 +549,7 @@ describe('putting AssisT away', () => {
     }
 
     expect(document.querySelector(HANDLE).hidden).toBe(false);
-    expect(document.querySelector(TOGGLE).hidden).toBe(true);
+    expect(document.querySelector(CHIPS).hidden).toBe(true);
   });
 
   test('another site is unaffected by a put-away elsewhere', async () => {
@@ -526,6 +563,25 @@ describe('putting AssisT away', () => {
     }
 
     expect(document.querySelector(HANDLE).hidden).toBe(true);
-    expect(document.querySelector(TOGGLE).hidden).toBe(false);
+    expect(document.querySelector(CHIPS).hidden).toBe(false);
+  });
+
+  test('the way back focuses the first button inside a chip that is a group of them', () => {
+    const bar = document.createElement('div');
+    bar.setAttribute('role', 'group');
+    const cite = chip('cite', 'Cite this source');
+    bar.appendChild(cite);
+    bar.appendChild(chip('voice', 'Voice capture'));
+    dockChip('citation-capture-bar', bar);
+    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+
+    document
+      .querySelector(AWAY)
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    document
+      .querySelector(HANDLE)
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+
+    expect(document.activeElement).toBe(cite);
   });
 });
