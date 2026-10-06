@@ -32,6 +32,7 @@ let highlightMenu_selectionRange = null;
 let highlightMenu_autoHideTimeout = null;
 let highlightMenu_currentFocusIndex = 0;
 let highlightMenu_returnFocus = null; // where keyboard focus was before Tab entered the menu
+let highlightMenu_announceTimeout = null;
 /**
  * The buttons activate on mousedown, but the menu is shown from a document-level mouseup.
  * Without this, the mouseup that completes the very same click found the selection still in
@@ -548,14 +549,50 @@ function highlightMenu_createButton(icon, shortLabel, fullLabel, onClick, index)
 }
 
 /**
+ * Speaks a short message to screen readers through a visually hidden polite
+ * status region that lives outside the menu, so rebuilding the menu does not
+ * re-announce it. The text is written a tick after the region exists, so a
+ * region created on this call is still announced. An empty message clears it,
+ * so the next opening is a change that gets announced.
+ *
+ * @param {string} message - Text to announce, or '' to clear
+ */
+function highlightMenu_announce(message) {
+  clearTimeout(highlightMenu_announceTimeout);
+  let region = document.getElementById('assist-hm-status');
+  if (!region && !message) {
+    return;
+  }
+  if (!region) {
+    region = document.createElement('div');
+    region.id = 'assist-hm-status';
+    region.setAttribute('role', 'status');
+    region.setAttribute('aria-live', 'polite');
+    region.style.cssText =
+      'position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;' +
+      'overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;';
+    document.body.appendChild(region);
+  }
+  if (!message) {
+    region.textContent = '';
+    return;
+  }
+  highlightMenu_announceTimeout = setTimeout(() => {
+    region.textContent = message;
+  }, 50);
+}
+
+/**
  * Shows the toolbar at the specified position
  *
  * @param {DOMRect} selectionRect - Selection bounding rectangle
  */
 function highlightMenu_show(selectionRect) {
-  // Remove existing toolbar
+  // Remove existing toolbar; a menu that was already open is not announced again
   if (highlightMenu_toolbar) {
     highlightMenu_toolbar.remove();
+  } else {
+    highlightMenu_announce('AssisT tools available. Press Tab to use them, Escape to close.');
   }
 
   // Create new toolbar
@@ -640,6 +677,7 @@ function highlightMenu_hide() {
   highlightMenu_selectionRange = null;
   highlightMenu_currentFocusIndex = 0;
   highlightMenu_returnFocus = null;
+  highlightMenu_announce('');
 
   if (highlightMenu_autoHideTimeout) {
     clearTimeout(highlightMenu_autoHideTimeout);
