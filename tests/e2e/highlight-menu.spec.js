@@ -249,19 +249,28 @@ test.describe('Highlight Menu - on a Canvas page', () => {
     await page.close();
   });
 
-  test('the arrow keys move focus along the menu and Escape closes it', async ({
+  // Tab enters the menu; arrow keys pressed on the page stay the page's, so Shift+Arrow can still
+  // extend the selection that opened it.
+  test('Tab enters the menu, the arrow keys move along it, and Escape closes it', async ({
     context,
     extensionId,
   }) => {
     const page = await openWith(context, extensionId, defaults({ autoHideDelay: 0 }));
     await selectParagraph(page);
     await expect(page.locator('#assist-highlight-menu')).toBeVisible();
+    const focusedLabel = () =>
+      page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? null);
 
     await page.keyboard.press('ArrowRight');
-    const focused = await page.evaluate(
-      () => document.activeElement && document.activeElement.getAttribute('aria-label')
-    );
-    expect(focused).toBeTruthy();
+    expect(await focusedLabel()).toBeNull();
+
+    await page.keyboard.press('Tab');
+    const first = await focusedLabel();
+    expect(first).toBeTruthy();
+    await page.keyboard.press('ArrowRight');
+    const second = await focusedLabel();
+    expect(second).toBeTruthy();
+    expect(second).not.toBe(first);
 
     await page.keyboard.press('Escape');
     await expect(page.locator('#assist-highlight-menu')).toHaveCount(0);
