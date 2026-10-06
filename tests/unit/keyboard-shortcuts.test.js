@@ -17,6 +17,7 @@ import {
   validateShortcut,
   eventToShortcut,
   matchesShortcut,
+  isFocusedControl,
   loadShortcuts,
   registerShortcut,
   unregisterShortcut,
@@ -29,6 +30,41 @@ function storedSettings(settings) {
     callback(settings === undefined ? {} : { assist_settings: settings })
   );
 }
+
+describe('isFocusedControl — single-key page shortcuts leave focused controls alone', () => {
+  function el(html) {
+    document.body.innerHTML = html;
+    return document.getElementById('t');
+  }
+
+  test.each([
+    ['a button', '<button id="t">Go</button>'],
+    ['a link', '<a id="t" href="/x">Link</a>'],
+    ['a select', '<select id="t"><option>1</option></select>'],
+    ['a checkbox', '<input id="t" type="checkbox">'],
+    ['a text input', '<input id="t" type="text">'],
+    ['a textarea', '<textarea id="t"></textarea>'],
+    ['a summary', '<details><summary id="t">More</summary></details>'],
+    ['an ARIA button', '<div id="t" role="button" tabindex="0">Go</div>'],
+    ['an ARIA tab', '<div id="t" role="tab" tabindex="0">Tab</div>'],
+    ['an ARIA menu item', '<div id="t" role="menuitem" tabindex="-1">Item</div>'],
+    ['a contenteditable', '<div id="t" contenteditable="true">Draft</div>'],
+    ['inside a contenteditable', '<div contenteditable=""><p id="t">Draft</p></div>'],
+    ['a plaintext-only editor', '<div id="t" contenteditable="plaintext-only">x</div>'],
+  ])('%s is a focused control', (_name, html) => {
+    expect(isFocusedControl(el(html))).toBe(true);
+  });
+
+  test.each([
+    ['the page body', null],
+    ['a paragraph', '<p id="t">Text</p>'],
+    ['a link with no href', '<a id="t">Anchor</a>'],
+    ['a non-editable region', '<div id="t" contenteditable="false">Text</div>'],
+  ])('%s is not', (_name, html) => {
+    const target = html === null ? document.body : el(html);
+    expect(isFocusedControl(target)).toBe(false);
+  });
+});
 
 describe('Keyboard Shortcuts', () => {
   describe('Configuration', () => {

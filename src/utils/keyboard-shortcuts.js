@@ -612,6 +612,50 @@ export async function resetShortcuts() {
   return defaults;
 }
 
+// Elements that own Space (and other single keys) while they have focus.
+const FOCUSED_CONTROL_SELECTOR = [
+  'a[href]',
+  'button',
+  'input',
+  'select',
+  'textarea',
+  'summary',
+  '[contenteditable]:not([contenteditable="false"])',
+  ...[
+    'button',
+    'link',
+    'checkbox',
+    'radio',
+    'switch',
+    'tab',
+    'menuitem',
+    'menuitemcheckbox',
+    'menuitemradio',
+    'option',
+    'slider',
+    'spinbutton',
+    'combobox',
+    'textbox',
+    'treeitem',
+    'gridcell',
+  ].map(role => `[role="${role}"]`),
+].join(', ');
+
+/**
+ * Whether a key event's target is a control that needs the key itself, so a
+ * single-key page shortcut (e.g. Space to pause reading) must not take it
+ * (SC 2.1.1, 2.1.4).
+ *
+ * @param {EventTarget} target - The keydown target (the focused element)
+ * @returns {boolean}
+ */
+export function isFocusedControl(target) {
+  if (!(target instanceof Element)) {
+    return false;
+  }
+  return target.isContentEditable === true || target.closest(FOCUSED_CONTROL_SELECTOR) !== null;
+}
+
 /**
  * Converts a keyboard event to a shortcut string
  *

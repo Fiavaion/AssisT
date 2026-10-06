@@ -71,7 +71,11 @@ import {
   leafText,
 } from '../core/dom/scope-resolver.js';
 import { extractMainContent } from '../core/content/readPage.js';
-import { registerShortcut, reloadShortcuts } from '../utils/keyboard-shortcuts.js';
+import {
+  registerShortcut,
+  reloadShortcuts,
+  isFocusedControl,
+} from '../utils/keyboard-shortcuts.js';
 import { applySettingWrites } from '../utils/setting-writes.js';
 import { chooseVoice, pageLanguage, resolveSpeech } from '../utils/speech-voice.js';
 
@@ -1002,8 +1006,8 @@ function onDocumentKeydown(e) {
     return;
   }
 
-  // Space - pause/resume
-  if (e.key === ' ' || e.code === 'Space') {
+  // Space - pause/resume, unless a focused control (button, link, menu...) owns Space
+  if ((e.key === ' ' || e.code === 'Space') && !isFocusedControl(target)) {
     // Only handle if we have an active utterance
     if (currentUtterance) {
       e.preventDefault();

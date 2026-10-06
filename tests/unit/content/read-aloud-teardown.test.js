@@ -286,6 +286,37 @@ describe('Escape stops read-aloud', () => {
   });
 });
 
+describe('Space pauses reading only when no control owns the key (SC 2.1.1, 2.1.4)', () => {
+  test('Space on the page pauses the read', async () => {
+    const paragraph = givenParagraph('Working memory holds only a little at a time.');
+    await readAloud(paragraph);
+
+    const event = pressKey(' ');
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(synth.paused).toBe(true);
+  });
+
+  test.each([
+    ['a button', '<button>Read Aloud</button>'],
+    ['a link', '<a href="/next">Next</a>'],
+    ['an ARIA button', '<div role="button" tabindex="0">Go</div>'],
+  ])('Space on %s is left to that control', async (_name, html) => {
+    const paragraph = givenParagraph('Working memory holds only a little at a time.');
+    await readAloud(paragraph);
+    const holder = document.createElement('div');
+    holder.innerHTML = html;
+    document.body.appendChild(holder);
+    const control = holder.firstElementChild;
+    control.focus();
+
+    const event = pressKey(' ', control);
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(synth.paused).toBe(false);
+  });
+});
+
 describe('a normal stop restores the paragraph exactly', () => {
   test('leaves no style attribute where the page had none', async () => {
     const paragraph = givenParagraph('Working memory holds only a little at a time.');
