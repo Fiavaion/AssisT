@@ -31,6 +31,7 @@ let highlightMenu_selectedText = '';
 let highlightMenu_selectionRange = null;
 let highlightMenu_autoHideTimeout = null;
 let highlightMenu_currentFocusIndex = 0;
+let highlightMenu_returnFocus = null; // where keyboard focus was before Tab entered the menu
 /**
  * The buttons activate on mousedown, but the menu is shown from a document-level mouseup.
  * Without this, the mouseup that completes the very same click found the selection still in
@@ -528,12 +529,17 @@ function highlightMenu_createButton(icon, shortLabel, fullLabel, onClick, index)
   labelSpan.textContent = shortLabel;
   button.appendChild(labelSpan);
 
-  // Attach event handler using shared utility (provides race-condition prevention, logging, error handling)
+  // Mousedown (with preventDefault, so the page selection survives) plus Enter/Space.
   attachAccessibleHandler(
     button,
     `HighlightMenu ${fullLabel}`,
-    () => {
+    event => {
       onClick();
+      // Only a mouse press has a mouseup still to come; after Enter or Space the student's
+      // next mouse selection must open the menu.
+      if (event.type === 'keydown') {
+        highlightMenu_suppressNextSelection = false;
+      }
     },
     { enableVisualFeedback: false }
   );
@@ -563,6 +569,9 @@ function highlightMenu_show(selectionRect) {
       highlightMenu_autoHideTimeout = null;
     }
   };
+
+  // A keyboard user inside the menu gets as long as they need (SC 2.2.1).
+  highlightMenu_toolbar.addEventListener('focusin', highlightMenu_toolbar.onmouseenter);
 
   // Resume auto-hide when mouse leaves toolbar
   highlightMenu_toolbar.onmouseleave = () => {
@@ -614,17 +623,23 @@ function highlightMenu_show(selectionRect) {
 }
 
 /**
- * Hides the toolbar
+ * Hides the toolbar. If keyboard focus was inside it, focus goes back to where it was before
+ * the student entered the menu; a dialog an action opens afterwards still takes focus itself.
  */
 function highlightMenu_hide() {
   if (highlightMenu_toolbar) {
+    const focusWasInside = highlightMenu_toolbar.contains(document.activeElement);
     highlightMenu_toolbar.remove();
     highlightMenu_toolbar = null;
+    if (focusWasInside && highlightMenu_returnFocus?.isConnected) {
+      highlightMenu_returnFocus.focus({ preventScroll: true });
+    }
   }
 
   highlightMenu_selectedText = '';
   highlightMenu_selectionRange = null;
   highlightMenu_currentFocusIndex = 0;
+  highlightMenu_returnFocus = null;
 
   if (highlightMenu_autoHideTimeout) {
     clearTimeout(highlightMenu_autoHideTimeout);
@@ -676,7 +691,10 @@ function highlightMenu_openDialog(action) {
 }
 
 /**
- * Handles keyboard navigation within the toolbar
+ * Keyboard support, following the WAI-ARIA toolbar pattern: Tab enters the menu on its
+ * current button, arrow keys and Home/End move inside it, Enter and Space activate (bound on
+ * each button), Tab or Escape leaves. Keys pressed outside the menu are left to the page, so
+ * Shift+Arrow can keep extending the selection.
  *
  * @param {KeyboardEvent} event - Keyboard event
  */
@@ -686,63 +704,75 @@ function highlightMenu_handleKeyboardNav(event) {
   }
 
   const buttons = Array.from(highlightMenu_toolbar.querySelectorAll('.assist-hm-btn'));
-  const totalButtons = buttons.length;
+  if (buttons.length === 0) {
+    return;
+  }
+  const inside = highlightMenu_toolbar.contains(document.activeElement);
 
-  if (totalButtons === 0) {
+  if (event.key === 'Escape') {
+    if (inside) {
+      event.preventDefault();
+    }
+    highlightMenu_hide();
     return;
   }
 
-  let handled = false;
-
-  switch (event.key) {
-    case 'Tab':
+  if (!inside) {
+    if (event.key === 'Tab' && !event.shiftKey) {
       event.preventDefault();
-      if (event.shiftKey) {
-        // Shift+Tab: move backward
-        highlightMenu_currentFocusIndex =
-          (highlightMenu_currentFocusIndex - 1 + totalButtons) % totalButtons;
-      } else {
-        // Tab: move forward
-        highlightMenu_currentFocusIndex = (highlightMenu_currentFocusIndex + 1) % totalButtons;
-      }
-      handled = true;
-      break;
-
-    case 'ArrowRight':
-      event.preventDefault();
-      highlightMenu_currentFocusIndex = (highlightMenu_currentFocusIndex + 1) % totalButtons;
-      handled = true;
-      break;
-
-    case 'ArrowLeft':
-      event.preventDefault();
-      highlightMenu_currentFocusIndex =
-        (highlightMenu_currentFocusIndex - 1 + totalButtons) % totalButtons;
-      handled = true;
-      break;
-
-    case 'Escape':
-      event.preventDefault();
-      highlightMenu_hide();
-      handled = true;
-      break;
-
-    case 'Enter':
-    case ' ':
-      // Let the focused button handle the event
-      break;
+      highlightMenu_returnFocus = document.activeElement;
+      highlightMenu_focusButton(buttons, highlightMenu_currentFocusIndex);
+    }
+    return;
   }
 
-  if (handled) {
-    // Update tabindex and focus
-    buttons.forEach((btn, idx) => {
-      if (idx === highlightMenu_currentFocusIndex) {
-        btn.setAttribute('tabindex', '0');
-        btn.focus();
-      } else {
-        btn.setAttribute('tabindex', '-1');
-      }
-    });
+  const next = (highlightMenu_currentFocusIndex + 1) % buttons.length;
+  const previous = (highlightMenu_currentFocusIndex - 1 + buttons.length) % buttons.length;
+  const moves = {
+    ArrowRight: next,
+    ArrowDown: next,
+    ArrowLeft: previous,
+    ArrowUp: previous,
+    Home: 0,
+    End: buttons.length - 1,
+  };
+
+  if (event.key === 'Tab') {
+    event.preventDefault();
+    highlightMenu_hide();
+  } else if (event.key in moves) {
+    event.preventDefault();
+    highlightMenu_focusButton(buttons, moves[event.key]);
+  }
+}
+
+/**
+ * Roving tabindex: exactly one button is in the tab order, and it gets focus.
+ *
+ * @param {HTMLElement[]} buttons - Toolbar buttons in order
+ * @param {number} index - Button to focus
+ */
+function highlightMenu_focusButton(buttons, index) {
+  highlightMenu_currentFocusIndex = index;
+  buttons.forEach((btn, idx) => btn.setAttribute('tabindex', idx === index ? '0' : '-1'));
+  buttons[index].focus();
+}
+
+/**
+ * Opens the menu for a selection made from the keyboard (Shift+Arrow, Shift+Home/End,
+ * Ctrl/Cmd+A), without moving focus.
+ *
+ * @param {KeyboardEvent} event - Keyboard event
+ */
+function highlightMenu_handleKeyboardSelection(event) {
+  if (highlightMenu_toolbar?.contains(document.activeElement)) {
+    return;
+  }
+  const extendsSelection =
+    event.shiftKey && /^(Arrow(Left|Right|Up|Down)|Home|End|PageUp|PageDown)$/.test(event.key);
+  const selectsAll = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a';
+  if (extendsSelection || selectsAll) {
+    highlightMenu_handleSelection(event);
   }
 }
 
@@ -768,7 +798,6 @@ function highlightMenu_handleDictionary() {
     if (window.assistFeatures?.dictionary?.lookup) {
       window.assistFeatures.dictionary.lookup(text, { returnFocus });
     } else {
-      console.warn('[HighlightMenu] Dictionary feature not loaded');
       highlightMenu_tell(
         'The dictionary is not ready on this page yet. Reload the page and try again.'
       );
@@ -780,14 +809,11 @@ function highlightMenu_handleDictionary() {
  * Handles Translate action
  */
 function highlightMenu_handleTranslate() {
-  console.log('[HighlightMenu] Translate action triggered');
-
   highlightMenu_openDialog((text, range, returnFocus) => {
     if (window.assistFeatures?.translationUI) {
       // No explicit language args: the dialog uses the pair the student last chose.
       window.assistFeatures.translationUI.openModal(text, null, null, { returnFocus });
     } else {
-      console.warn('[HighlightMenu] Translation UI not loaded');
       highlightMenu_tell(
         'Translation is not ready on this page yet. Reload the page and try again.'
       );
@@ -799,11 +825,8 @@ function highlightMenu_handleTranslate() {
  * Handles Annotate action
  */
 function highlightMenu_handleAnnotate() {
-  console.log('[HighlightMenu] Annotate action triggered');
-
   highlightMenu_openDialog((text, range) => {
     if (!window.assistFeatures?.inlineAnnotations) {
-      console.warn('[HighlightMenu] Inline Annotations feature not loaded');
       highlightMenu_tell(
         'Annotations are not ready on this page yet. Reload the page and try again.'
       );
@@ -813,7 +836,6 @@ function highlightMenu_handleAnnotate() {
     const { openAnnotationModal, getPositionFromRange } = window.assistFeatures.inlineAnnotations;
 
     if (!range) {
-      console.warn('[HighlightMenu] No selection range available');
       highlightMenu_tell('Select the text again to annotate it.');
       return;
     }
@@ -827,8 +849,6 @@ function highlightMenu_handleAnnotate() {
  * Handles Save Citation action — saves selected text + page metadata to citation manager
  */
 function highlightMenu_handleSaveCitation() {
-  console.log('[HighlightMenu] Save Citation action triggered');
-
   highlightMenu_openDialog(text => {
     if (window.assistFeatures?.citation) {
       window.assistFeatures.citation.saveCitationFromCurrentPage(text).catch(err => {
@@ -837,7 +857,6 @@ function highlightMenu_handleSaveCitation() {
         }
       });
     } else {
-      console.warn('[HighlightMenu] Citation feature not loaded');
       highlightMenu_tell(
         'Citations are not ready on this page yet. Reload the page and try again.'
       );
@@ -855,8 +874,6 @@ function highlightMenu_handleSaveCitation() {
  * a label is one line.
  */
 function highlightMenu_handleAddToMindMap() {
-  console.log('[HighlightMenu] Add to mind map action triggered');
-
   const { text, quote } = captureFromSelection(highlightMenu_selectedText);
 
   chrome.runtime
@@ -895,8 +912,6 @@ function highlightMenu_handleAddToMindMap() {
  * to show for it.
  */
 function highlightMenu_handleFlashcard() {
-  console.log('[HighlightMenu] Make a flashcard action triggered');
-
   const text = highlightMenu_selectedText;
   highlightMenu_dismiss();
 
@@ -918,8 +933,6 @@ function highlightMenu_handleFlashcard() {
  * Handles Summarize action (AI-powered summarization)
  */
 function highlightMenu_handleSummarize() {
-  console.log('[HighlightMenu] Summarize action triggered');
-
   // Check if summarization feature is available
   if (window.assistFeatures?.summarization) {
     // Get selection rectangle for positioning
@@ -929,12 +942,7 @@ function highlightMenu_handleSummarize() {
 
     window.assistFeatures.summarization.start(highlightMenu_selectedText, rect);
   } else {
-    console.warn('[HighlightMenu] Summarization feature not loaded');
-    if (window.showToast) {
-      window.showToast('Summarization feature not available. Enable LLM Edition.');
-    } else {
-      alert('Summarization feature not available. Please enable LLM Edition.');
-    }
+    highlightMenu_tell('Summarize is not ready on this page yet. Reload the page and try again.');
   }
 
   highlightMenu_dismiss();
@@ -944,8 +952,6 @@ function highlightMenu_handleSummarize() {
  * Handles Simplify action (AI-powered text simplification)
  */
 function highlightMenu_handleSimplify() {
-  console.log('[HighlightMenu] Simplify action triggered');
-
   // Check if text simplification feature is available
   if (window.assistFeatures?.textSimplification) {
     // Get selection rectangle for positioning
@@ -955,12 +961,9 @@ function highlightMenu_handleSimplify() {
 
     window.assistFeatures.textSimplification.start(highlightMenu_selectedText, rect);
   } else {
-    console.warn('[HighlightMenu] Text Simplification feature not loaded');
-    if (window.showToast) {
-      window.showToast('Text Simplification feature not available.');
-    } else {
-      alert('Text Simplification feature not available. Please reload the page.');
-    }
+    highlightMenu_tell(
+      'Simplify Text is not ready on this page yet. Reload the page and try again.'
+    );
   }
 
   highlightMenu_dismiss();
@@ -970,8 +973,6 @@ function highlightMenu_handleSimplify() {
  * Handles Breakdown action (AI-powered assignment breakdown)
  */
 function highlightMenu_handleBreakdown() {
-  console.log('[HighlightMenu] Breakdown action triggered');
-
   // Check if assignment breakdown feature is available
   if (window.assistFeatures?.assignmentBreakdown) {
     // Get selection rectangle for positioning
@@ -981,12 +982,9 @@ function highlightMenu_handleBreakdown() {
 
     window.assistFeatures.assignmentBreakdown.start(highlightMenu_selectedText, rect);
   } else {
-    console.warn('[HighlightMenu] Assignment Breakdown feature not loaded');
-    if (window.showToast) {
-      window.showToast('Assignment Breakdown feature not available.');
-    } else {
-      alert('Assignment Breakdown feature not available. Please reload the page.');
-    }
+    highlightMenu_tell(
+      'Assignment Breakdown is not ready on this page yet. Reload the page and try again.'
+    );
   }
 
   highlightMenu_dismiss();
@@ -996,18 +994,13 @@ function highlightMenu_handleBreakdown() {
  * Handles Socratic Tutor action (AI-powered questioning)
  */
 function highlightMenu_handleSocraticTutor() {
-  console.log('[HighlightMenu] Socratic Tutor action triggered');
-
   // Check if socratic tutor feature is available
   if (window.assistFeatures?.socraticTutor) {
     window.assistFeatures.socraticTutor.start(highlightMenu_selectedText);
   } else {
-    console.warn('[HighlightMenu] Socratic Tutor feature not loaded');
-    if (window.showToast) {
-      window.showToast('Socratic Tutor feature not available.');
-    } else {
-      alert('Socratic Tutor feature not available. Please reload the page.');
-    }
+    highlightMenu_tell(
+      'Socratic Tutor is not ready on this page yet. Reload the page and try again.'
+    );
   }
 
   highlightMenu_dismiss();
@@ -1017,18 +1010,13 @@ function highlightMenu_handleSocraticTutor() {
  * Handles Knowledge Graph action (concept visualization)
  */
 function highlightMenu_handleKnowledgeGraph() {
-  console.log('[HighlightMenu] Knowledge Graph action triggered');
-
   // Check if knowledge graph feature is available
   if (window.assistFeatures?.knowledgeGraph) {
     window.assistFeatures.knowledgeGraph.start(highlightMenu_selectedText);
   } else {
-    console.warn('[HighlightMenu] Knowledge Graph feature not loaded');
-    if (window.showToast) {
-      window.showToast('Knowledge Graph feature not available.');
-    } else {
-      alert('Knowledge Graph feature not available. Please reload the page.');
-    }
+    highlightMenu_tell(
+      'Knowledge Graph is not ready on this page yet. Reload the page and try again.'
+    );
   }
 
   highlightMenu_dismiss();
@@ -1038,15 +1026,12 @@ function highlightMenu_handleKnowledgeGraph() {
  * Handles Speed Read action (RSVP) - Calls new modular RSVP API
  */
 function highlightMenu_handleSpeedRead() {
-  console.log('[HighlightMenu] Speed Read (RSVP) action triggered');
-
   // A full-screen modal, so it goes through openDialog like the others: the menu is taken down
   // first and the overlay is told where to put focus back, since this button will be gone.
   highlightMenu_openDialog((text, _range, returnFocus) => {
     if (window.assistFeatures?.rsvp) {
       window.assistFeatures.rsvp.start(text, { returnFocus });
     } else {
-      console.warn('[HighlightMenu] RSVP feature not loaded');
       highlightMenu_tell(
         'Speed Read is not ready on this page yet. Reload the page and try again.'
       );
@@ -1058,18 +1043,13 @@ function highlightMenu_handleSpeedRead() {
  * Handles Citation Analyzer action (AI source evaluation)
  */
 function highlightMenu_handleCitationAnalyzer() {
-  console.log('[HighlightMenu] Citation Analyzer action triggered');
-
   // Check if citation analyzer feature is available
   if (window.assistFeatures?.citationAnalyzer) {
     window.assistFeatures.citationAnalyzer.start(highlightMenu_selectedText);
   } else {
-    console.warn('[HighlightMenu] Citation Analyzer feature not loaded');
-    if (window.showToast) {
-      window.showToast('Citation Analyzer feature not available.');
-    } else {
-      alert('Citation Analyzer feature not available. Please reload the page.');
-    }
+    highlightMenu_tell(
+      'Citation Analyzer is not ready on this page yet. Reload the page and try again.'
+    );
   }
 
   highlightMenu_dismiss();
@@ -1079,19 +1059,14 @@ function highlightMenu_handleCitationAnalyzer() {
  * Handles Multi-Document Compare action (add selection to comparison)
  */
 function highlightMenu_handleMultiDocCompare() {
-  console.log('[HighlightMenu] Multi-Doc Compare action triggered');
-
   // Check if multi-doc compare feature is available
   if (window.assistFeatures?.multiDocCompare) {
     // Show panel with current selection added
     window.assistFeatures.multiDocCompare.show(highlightMenu_selectedText);
   } else {
-    console.warn('[HighlightMenu] Multi-Document Compare feature not loaded');
-    if (window.showToast) {
-      window.showToast('Multi-Document Compare feature not available.');
-    } else {
-      alert('Multi-Document Compare feature not available. Please reload the page.');
-    }
+    highlightMenu_tell(
+      'Compare Documents is not ready on this page yet. Reload the page and try again.'
+    );
   }
 
   highlightMenu_dismiss();
@@ -1101,19 +1076,12 @@ function highlightMenu_handleMultiDocCompare() {
  * Handles Study Path Generator action (generate learning path from content)
  */
 function highlightMenu_handleStudyPath() {
-  console.log('[HighlightMenu] Study Path Generator action triggered');
-
   // Check if study path generator feature is available
   if (window.assistFeatures?.studyPathGenerator) {
     // Show panel and generate path from selected text
     window.assistFeatures.studyPathGenerator.show(highlightMenu_selectedText);
   } else {
-    console.warn('[HighlightMenu] Study Path Generator feature not loaded');
-    if (window.showToast) {
-      window.showToast('Study Path Generator feature not available.');
-    } else {
-      alert('Study Path Generator feature not available. Please reload the page.');
-    }
+    highlightMenu_tell('Study Path is not ready on this page yet. Reload the page and try again.');
   }
 
   highlightMenu_dismiss();
@@ -1128,8 +1096,9 @@ function highlightMenu_init() {
   // Add mouseup listener for text selection
   document.addEventListener('mouseup', highlightMenu_handleSelection);
 
-  // Add keyboard navigation listener
+  // Add keyboard navigation listener, and open the menu for keyboard selections
   document.addEventListener('keydown', highlightMenu_handleKeyboardNav);
+  document.addEventListener('keyup', highlightMenu_handleKeyboardSelection);
 
   // Hide toolbar when clicking outside (bubble phase - runs AFTER button handlers)
   document.addEventListener('mousedown', e => {
@@ -1307,6 +1276,7 @@ function highlightMenu_cleanup() {
   highlightMenu_hide();
   document.removeEventListener('mouseup', highlightMenu_handleSelection);
   document.removeEventListener('keydown', highlightMenu_handleKeyboardNav);
+  document.removeEventListener('keyup', highlightMenu_handleKeyboardSelection);
 }
 
 // Auto-initialize when script loads
