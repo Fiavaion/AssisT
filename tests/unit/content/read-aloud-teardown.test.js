@@ -74,7 +74,11 @@ function findContentScriptListener() {
 }
 
 function sendTtsCommand(command, data = {}) {
-  messageListener({ type: 'TTS_COMMAND', data: { command, ...data } }, { id: chrome.runtime.id }, () => {});
+  messageListener(
+    { type: 'TTS_COMMAND', data: { command, ...data } },
+    { id: chrome.runtime.id },
+    () => {}
+  );
 }
 
 /** Put one readable paragraph on the page and return it. */
@@ -280,6 +284,56 @@ describe('Escape stops read-aloud', () => {
     document.body.appendChild(input);
 
     const event = pressKey('Escape', input);
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(synth.cancelCount).toBe(0);
+  });
+});
+
+/**
+ * News sites leave cookie and sign-up dialogs in the page: closed but still in the DOM, or open
+ * and ignored. A page dialog only owns Escape while the student is in it; otherwise Escape is the
+ * one key that stops a read, and a dialog merely being there took it away.
+ */
+describe("Escape and the host page's own dialogs", () => {
+  function addPageDialog(attributes) {
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    dialog.className = 'cookie-consent';
+    Object.entries(attributes).forEach(([name, value]) => dialog.setAttribute(name, value));
+    const accept = document.createElement('button');
+    accept.textContent = 'Accept cookies';
+    dialog.appendChild(accept);
+    document.body.appendChild(dialog);
+    return dialog;
+  }
+
+  test.each([
+    ['closed with display: none', { style: 'display: none;' }],
+    [
+      'faded out and hidden from assistive technology',
+      { style: 'opacity: 0;', 'aria-hidden': 'true' },
+    ],
+    ['visible but not focused', { 'aria-modal': 'false' }],
+  ])('a page dialog %s does not stop Escape ending the read', async (_name, attributes) => {
+    const paragraph = givenParagraph('Working memory holds only a little at a time.');
+    await readAloud(paragraph);
+    addPageDialog(attributes);
+
+    const event = pressKey('Escape');
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(synth.cancelCount).toBe(1);
+    expect(paragraph.getAttribute('style')).toBeNull();
+  });
+
+  test('a page dialog the student is working in keeps its Escape', async () => {
+    const paragraph = givenParagraph('Working memory holds only a little at a time.');
+    await readAloud(paragraph);
+    const accept = addPageDialog({}).querySelector('button');
+    accept.focus();
+
+    const event = pressKey('Escape', accept);
 
     expect(event.defaultPrevented).toBe(false);
     expect(synth.cancelCount).toBe(0);

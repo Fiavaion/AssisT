@@ -125,6 +125,7 @@ import { canvas_reinit } from '../features/lms/canvas.js'; // Self-initializing 
 import { moodle_reinit } from '../features/lms/moodle.js'; // Self-initializing module with Chrome storage listeners
 import { googleClassroom_reinit } from '../features/lms/googleClassroom.js'; // Self-initializing module with Chrome storage listeners
 import { companion_reinit, companion_cleanup } from '../features/companion/companion-init.js'; // Self-initializing companion features (per-feature toggles)
+import { assistOverlayIsOpen } from '../utils/assist-overlay-state.js';
 
 /**
  * Re-detect the page and re-mount the LMS integrations after an SPA navigation.
@@ -571,16 +572,18 @@ function isReading() {
 }
 
 /**
- * The AssisT surfaces that own the Escape key while they are open. Every AssisT modal carries
- * role="dialog"; the overlays that are not dialogs are named. Escape closes the last thing the
- * student opened, so read-aloud may only claim it when none of these is on screen.
+ * AssisT overlays that own the Escape key while they are on screen. AssisT's dialogs are found
+ * by assistOverlayIsOpen(); these are named because they are not all dialogs.
  */
-const ESCAPE_OWNING_UI = [
-  '[role="dialog"]',
-  '#assist-rsvp-overlay',
-  '#assist-highlight-menu',
-  '#assist-knowledge-graph',
-].join(', ');
+const ESCAPE_OWNING_OVERLAYS =
+  '#assist-rsvp-overlay, #assist-highlight-menu, #assist-knowledge-graph';
+
+/**
+ * Where focus means Escape is someone else's: an AssisT surface (the consent panel's dialog is in
+ * a closed shadow root, so focus reads as its host), or any dialog the student is working in.
+ */
+const ESCAPE_OWNING_FOCUS =
+  '[id^="assist-"], [data-assist-consent-panel], [role="dialog"], [role="alertdialog"], dialog';
 
 /**
  * Is this element, and every ancestor of it, actually rendered? A closed AssisT panel is often
@@ -600,9 +603,10 @@ function isElementOnScreen(element) {
 }
 
 /**
- * Does something other than read-aloud own Escape right now — an open dialog or overlay, or an
- * AssisT panel the student is focused inside (the annotation sidebar and the calculator handle
- * Escape on themselves)?
+ * Does something other than read-aloud own Escape right now — an open AssisT dialog or overlay,
+ * an AssisT panel the student is focused inside (the annotation sidebar and the calculator handle
+ * Escape on themselves), or a page dialog holding focus? A page dialog that is merely in the DOM,
+ * such as a cookie banner left behind, does not: Escape is the one key that stops a read.
  *
  * @returns {boolean}
  */
@@ -612,11 +616,14 @@ function escapeBelongsToOtherUI() {
     focused &&
     focused !== document.body &&
     typeof focused.closest === 'function' &&
-    focused.closest('[id^="assist-"]')
+    focused.closest(ESCAPE_OWNING_FOCUS)
   ) {
     return true;
   }
-  return Array.from(document.querySelectorAll(ESCAPE_OWNING_UI)).some(isElementOnScreen);
+  return (
+    assistOverlayIsOpen() ||
+    Array.from(document.querySelectorAll(ESCAPE_OWNING_OVERLAYS)).some(isElementOnScreen)
+  );
 }
 
 /**
