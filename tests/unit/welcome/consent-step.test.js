@@ -284,6 +284,15 @@ describe('the panel', () => {
       });
     });
 
+    it('clears the status once a single answer is changed, since it is no longer true', () => {
+      const panel = createConsentPanel(three(), {});
+      mousedown(bulkButton(panel, 'Allow all'));
+      const status = panel.querySelector('.consent-step__bulk-status');
+      expect(status.textContent).not.toBe('');
+      choose(panel, 'translation', false);
+      expect(status.textContent).toBe('');
+    });
+
     it('is not offered for a single question, nor when there is nothing to ask', () => {
       expect(bulk(createConsentPanel(choicesFor(['dictionary']), {}))).toBeNull();
       expect(bulk(createConsentPanel([], {}))).toBeNull();

@@ -240,6 +240,12 @@ function createBulkChoices(panel, count) {
     });
     group.appendChild(button);
   });
+
+  // Setting `checked` from a button fires no change event, so only the student's own change of a
+  // single answer lands here, and "All N set to…" is no longer true once one differs.
+  panel.addEventListener('change', () => {
+    status.textContent = '';
+  });
   return [group, status];
 }
 
