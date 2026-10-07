@@ -20,7 +20,7 @@ import {
   pickDefaultChatModel,
   isReasoningModel,
 } from '../../utils/ollama-models.js';
-import { getCompatibleModels } from './ollama-catalog.js';
+import { getCompatibleModels, isCatalogModelInstalled } from './ollama-catalog.js';
 import { ollamaPanelState } from './ollama-status.js';
 import { ensureOllamaPermission } from '../../utils/ollama-url.js';
 import { resolveAiMode } from './setup-mode.js';
@@ -559,7 +559,6 @@ function renderOllamaModelCatalog(installedModels, hasOllama) {
   container.hidden = false;
 
   const ramGB = state.assessment?.memory?.ramGB || navigator.deviceMemory || 4;
-  const installSet = new Set(installedModels.map(m => m.toLowerCase().split(':')[0]));
   const compatible = getCompatibleModels(ramGB);
 
   const heading = hasOllama ? 'Get more models' : 'Download a model to get started';
@@ -580,8 +579,7 @@ function renderOllamaModelCatalog(installedModels, hasOllama) {
   container.appendChild(list);
 
   compatible.forEach(model => {
-    const baseName = model.name.split(':')[0];
-    const isInstalled = installSet.has(baseName) || installSet.has(model.name.toLowerCase());
+    const isInstalled = isCatalogModelInstalled(model, installedModels);
 
     const card = document.createElement('div');
     card.className = `ollama-model-card${isInstalled ? ' installed' : ''}`;
@@ -593,7 +591,7 @@ function renderOllamaModelCatalog(installedModels, hasOllama) {
       </div>
       <p class="ollama-model-desc">${escapeHtml(model.description)}</p>
       <div class="ollama-model-footer">
-        <span class="ollama-model-meta">${escapeHtml(model.size)} · ${model.ramRequired} GB RAM</span>
+        <span class="ollama-model-meta">${escapeHtml(model.size)} download</span>
         <span class="ollama-model-action"></span>
       </div>
       <div class="ollama-model-progress" hidden>
@@ -628,7 +626,7 @@ function renderOllamaModelCatalog(installedModels, hasOllama) {
 
 /**
  * Trigger an Ollama model pull and update the card with live progress.
- * @param {string}      modelName  Ollama model tag, e.g. 'llama3.1:8b'.
+ * @param {string}      modelName  Ollama model tag, e.g. 'qwen3.5:9b'.
  * @param {HTMLElement} cardEl     The .ollama-model-card element.
  */
 function downloadOllamaModel(modelName, cardEl) {

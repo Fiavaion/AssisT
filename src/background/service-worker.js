@@ -11,7 +11,12 @@ import { sanitizeError } from '../utils/sanitize-error.js';
 import { getOllamaBaseUrl, hasOllamaPermission } from '../utils/ollama-url.js';
 import {
   askOllama,
+  answersWithThinkingOff,
   matchesModelFamily,
+  pickVisionModel,
+  DEFAULT_CHAT_MODEL,
+  RECOMMENDED_PULL_MODEL,
+  VISION_MODEL,
   REASONED_WITHOUT_ANSWER_MESSAGE,
 } from '../utils/ollama-models.js';
 import { createOllamaModelChooser } from '../ai/ollama-model-choice.js';
@@ -759,7 +764,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({
           success: false,
           error: isTimeout
-            ? 'Local AI timed out. Your hardware may be too slow for this request. Try a smaller model (phi3:mini or llama3.2:3b) or switch to Browser AI (WebLLM) in the popup.'
+            ? `Local AI timed out. Your hardware may be too slow for this request. Try the smaller model ${RECOMMENDED_PULL_MODEL} or switch to Browser AI (WebLLM) in the popup.`
             : sanitizeError(error),
         });
       } finally {
@@ -1153,7 +1158,7 @@ async function checkOllamaAvailability() {
     if (response.ok) {
       const data = await response.json();
       const models = data.models?.map(m => m.name) || [];
-      const visionAvailable = models.some(m => m.includes('llava') || m.includes('bakllava'));
+      const visionAvailable = Boolean(pickVisionModel(models));
 
       console.log('[LLM Bridge] Ollama available. Models:', models);
 
@@ -1220,10 +1225,7 @@ async function findInstalledModel(requestedModel) {
     }
 
     // Try fallback models based on current VRAM tier
-    const tierFallback = getTierFallbackModels();
-    console.log(`[LLM Bridge] Using ${currentVramTier} tier fallback models:`, tierFallback);
-
-    for (const fallback of tierFallback) {
+    for (const fallback of FALLBACK_MODELS) {
       const fallbackMatch = status.models.find(
         m => m === fallback || m.startsWith(`${fallback}:`) || m.startsWith(fallback)
       );
@@ -1324,56 +1326,58 @@ const MODEL_OPTIMIZATION_PROFILES = {
 };
 
 /**
- * Task-to-Model Routing Configuration
- * Routes each feature type to optimal models based on benchmarked strengths
+ * Task-to-Model Routing Configuration: which installed model each feature prefers, best first.
+ *
+ * qwen3.5 leads everywhere: with thinking off it answers directly and quickly (measured on Ollama
+ * 0.33.3: about a second for a short answer, 136 tokens for the tutor's JSON). The small qwen3
+ * model AssisT offers follows. The rest are models students installed from earlier versions, kept
+ * so their AssisT still picks a sensible one. Names are matched by family (matchesModelFamily), so
+ * the qwen3 entry also matches a qwen3:4b or qwen3:8b the student already has.
  */
+const OFFERED_MODELS = [DEFAULT_CHAT_MODEL, RECOMMENDED_PULL_MODEL];
 const TASK_OPTIMAL_MODELS = {
-  // Speed-critical tasks → smaller, faster models
+  // Speed-critical tasks: a small model that does not think first beats a larger one that does.
   summarization: {
-    priority: ['llama3.2:3b', 'llama3.2', 'phi3:mini', 'gemma3:4b'],
+    priority: [DEFAULT_CHAT_MODEL, 'llama3.2:3b', 'gemma3:4b', RECOMMENDED_PULL_MODEL],
     reason: 'Summarization benefits from fast inference; quality differences minimal',
   },
-  // Formatting tasks → structured output
   assignmentBreakdown: {
-    priority: ['qwen3:8b-q4_K_M', 'gemma3:4b', 'mistral:7b-instruct'],
-    reason: 'Qwen3 and Gemma produce reliable structured output',
+    priority: [...OFFERED_MODELS, 'gemma3:4b', 'mistral:7b-instruct'],
+    reason: 'Structured output',
   },
   textSimplification: {
     basic: {
-      priority: ['llama3.2:3b', 'phi3:mini', 'gemma3:4b'],
+      priority: [DEFAULT_CHAT_MODEL, 'llama3.2:3b', 'gemma3:4b', RECOMMENDED_PULL_MODEL],
       reason: 'Basic simplification needs speed over complexity',
     },
     moderate: {
-      priority: ['gemma3:4b', 'qwen3:8b-q4_K_M', 'mistral:7b-instruct'],
+      priority: [...OFFERED_MODELS, 'gemma3:4b', 'mistral:7b-instruct'],
       reason: 'Moderate simplification needs balanced capability',
     },
     academic: {
-      priority: ['qwen3:8b-q4_K_M', 'mistral:7b-instruct', 'gemma3:4b'],
+      priority: [...OFFERED_MODELS, 'mistral:7b-instruct', 'gemma3:4b'],
       reason: 'Academic simplification needs strong reasoning + vocabulary',
     },
   },
-  // Structured JSON extraction → Qwen3 has best JSON compliance at 8B
   knowledgeGraph: {
-    priority: ['gemma3:4b', 'llama3.2:3b', 'mistral:7b-instruct', 'qwen3:8b-q4_K_M'],
-    reason: 'Mistral 7B: fast structured JSON without thinking overhead; gemma3:4b fallback',
+    priority: [DEFAULT_CHAT_MODEL, 'gemma3:4b', 'llama3.2:3b', 'mistral:7b-instruct'],
+    reason: 'Structured JSON without thinking overhead',
   },
-  // Reasoning-heavy tasks → Qwen3 excels
   socraticTutor: {
-    priority: ['qwen3:8b-q4_K_M', 'mistral:7b-instruct', 'gemma3:4b'],
+    priority: [...OFFERED_MODELS, 'mistral:7b-instruct', 'gemma3:4b'],
     reason: 'Socratic questioning requires strong reasoning/pedagogy',
   },
   citationAnalyzer: {
-    priority: ['qwen3:8b-q4_K_M', 'mistral:7b-instruct', 'gemma3:4b'],
+    priority: [...OFFERED_MODELS, 'mistral:7b-instruct', 'gemma3:4b'],
     reason: 'Citation analysis requires analytical reasoning',
   },
   studyPathGenerator: {
-    priority: ['qwen3:8b-q4_K_M', 'mistral:7b-instruct', 'gemma3:4b'],
+    priority: [...OFFERED_MODELS, 'mistral:7b-instruct', 'gemma3:4b'],
     reason: 'Study path generation needs structured planning capability',
   },
-  // Default fallback
   default: {
-    priority: ['qwen3:8b-q4_K_M', 'mistral:7b-instruct', 'gemma3:4b', 'llama3.2:3b'],
-    reason: 'Qwen3 as primary default for best instruction following',
+    priority: [...OFFERED_MODELS, 'mistral:7b-instruct', 'gemma3:4b', 'llama3.2:3b'],
+    reason: 'The models AssisT offers first, then earlier installs',
   },
 };
 
@@ -1493,13 +1497,6 @@ function getModelProfile(model) {
   return MODEL_OPTIMIZATION_PROFILES['default'];
 }
 
-/**
- * VRAM Tier Configuration
- * Allows demo mode to simulate different hardware capabilities
- */
-// Fixed: the only writer was a message handler nothing ever sent, so this never changed at runtime.
-const currentVramTier = '8gb';
-
 // User model preferences by task type (general, academic, vision, code)
 let userModelPreferences = {
   general: 'auto',
@@ -1516,59 +1513,25 @@ let userModelPreferences = {
   }
 })();
 
-const VRAM_TIER_MODELS = {
-  auto: {
-    default: 'qwen3:8b-q4_K_M',
-    fallback: ['qwen3:8b-q4_K_M', 'mistral:7b-instruct', 'gemma3:4b', 'llama3.2:3b', 'phi3:mini'],
-  },
-  '2gb': {
-    default: 'phi3:mini',
-    fallback: ['phi3:mini', 'llama3.2', 'llama3.2:1b', 'tinyllama'],
-  },
-  '4gb': {
-    default: 'gemma3:4b',
-    fallback: ['gemma3:4b', 'qwen3:4b', 'llama3.2:3b', 'llama3.2', 'phi3:mini'],
-  },
-  '8gb': {
-    default: 'qwen3:8b-q4_K_M',
-    fallback: ['qwen3:8b-q4_K_M', 'mistral:7b-instruct', 'mistral:7b', 'gemma3:4b', 'llama3.2:3b'],
-  },
-  '12gb': {
-    default: 'llama3.1:8b',
-    fallback: ['llama3.1:8b', 'mixtral:8x7b', 'mistral:7b-instruct', 'qwen2.5:7b'],
-  },
-  '16gb': {
-    default: 'qwen2.5:14b',
-    fallback: ['qwen2.5:14b', 'llama3.1:70b-q4', 'llama3.1:8b', 'mixtral:8x7b'],
-  },
-  '24gb': {
-    default: 'llama3.1:70b',
-    fallback: ['llama3.1:70b', 'mixtral:8x22b', 'qwen2.5:14b', 'llama3.1:8b'],
-  },
-};
-
 /**
- * Get the default model for the current VRAM tier
+ * Installed models to fall back on, best first, when the one asked for is not installed. The two
+ * AssisT offers come first; the rest are models students installed from earlier versions.
  */
-function getDefaultModel() {
-  const tierConfig = VRAM_TIER_MODELS[currentVramTier] || VRAM_TIER_MODELS['8gb'];
-  return tierConfig.default;
-}
-
-/**
- * Get the fallback model list for the current VRAM tier
- */
-function getTierFallbackModels() {
-  const tierConfig = VRAM_TIER_MODELS[currentVramTier] || VRAM_TIER_MODELS['8gb'];
-  return tierConfig.fallback;
-}
+const FALLBACK_MODELS = [
+  DEFAULT_CHAT_MODEL,
+  RECOMMENDED_PULL_MODEL,
+  'gemma3:4b',
+  'llama3.1:8b',
+  'mistral:7b',
+  'llama3.2:3b',
+];
 
 /**
  * Generate text with Ollama (Optimized)
  * Uses model-specific profiles for num_ctx, temperature, etc.
  */
 async function ollamaGenerate(prompt, options = {}) {
-  const requestedModel = options.model || getDefaultModel();
+  const requestedModel = options.model || DEFAULT_CHAT_MODEL;
   const model = await findInstalledModel(requestedModel);
 
   // Get model-specific optimization profile
@@ -1647,7 +1610,8 @@ async function ollamaGenerate(prompt, options = {}) {
  * Vision model generation with Ollama
  */
 async function ollamaVision(imageBase64, prompt, options = {}) {
-  const requestedModel = options.model || 'llava';
+  const status = await checkOllamaAvailability();
+  const requestedModel = options.model || pickVisionModel(status.models) || VISION_MODEL;
   const model = await findInstalledModel(requestedModel);
 
   const response = await ollamaFetch('/api/generate', {
@@ -1658,6 +1622,9 @@ async function ollamaVision(imageBase64, prompt, options = {}) {
       prompt,
       images: [imageBase64],
       stream: false,
+      // Measured: qwen3.5 describes an image in about a second with thinking off, and spends
+      // 650 tokens thinking first without it.
+      ...(answersWithThinkingOff(model) ? { think: false } : {}),
       options: {
         temperature: options.temperature ?? 0.5,
         num_predict: options.maxTokens ?? 1000,

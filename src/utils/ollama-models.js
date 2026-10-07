@@ -13,15 +13,46 @@
  * @module utils/ollama-models
  */
 
-/** Project default chat model (best JSON compliance on the user's hardware). */
-export const DEFAULT_CHAT_MODEL = 'qwen3:8b-q4_K_M';
+/**
+ * Project default chat model, for a graphics card with 8 GB or more. Measured on Ollama 0.33.3 on
+ * an 8 GB RTX 3080 Laptop: with thinking off it answers a short question in about a second and
+ * writes the tutor's JSON in 136 tokens. A 6.6 GB download.
+ */
+export const DEFAULT_CHAT_MODEL = 'qwen3.5:9b';
 
 /**
- * What to tell a student to install when nothing they have can generate text. Small, fast, and
- * the tag really exists on the Ollama library, which the project default's quantised tag does not
- * on an ordinary machine.
+ * What to tell a student to install when nothing they have can generate text, and the model for a
+ * computer without a strong graphics card. A 2.5 GB download, and the instruct build answers
+ * without a thinking step (the tag is listed on ollama.com/library/qwen3).
  */
-export const RECOMMENDED_PULL_MODEL = 'llama3.2:3b';
+export const RECOMMENDED_PULL_MODEL = 'qwen3:4b-instruct-2507-q4_K_M';
+
+/**
+ * The model to install for reading images. Measured on Ollama 0.33.3: qwen3.5 described a test
+ * image on /api/generate with thinking off in 1.2 seconds, so one download covers text and images.
+ */
+export const VISION_MODEL = 'qwen3.5:9b';
+
+/** Installed models that can read images, best first. */
+const VISION_FAMILIES = [/^qwen3\.5(?::|$)/i, /^llava(?::|$)/i, /^llama3\.2-vision/i, /^bakllava/i];
+
+/**
+ * The installed model to describe an image with, or '' when none can.
+ * @param {string[]} models  Installed model names.
+ * @returns {string}
+ */
+export function pickVisionModel(models) {
+  if (!Array.isArray(models)) {
+    return '';
+  }
+  for (const family of VISION_FAMILIES) {
+    const match = models.find(m => typeof m === 'string' && family.test(m));
+    if (match) {
+      return match;
+    }
+  }
+  return '';
+}
 
 /**
  * Said to the student when Ollama is running but holds no model that can write text, in place of
@@ -33,8 +64,8 @@ export const MISSING_CHAT_MODEL_MESSAGE = `Local AI is on, but Ollama has no mod
 /**
  * True when an installed model is the one wanted, allowing for the tag.
  *
- * A wanted name is written with the tag the project measured against (qwen3:8b-q4_K_M), while a
- * student has whatever size and quantisation they pulled (qwen3:4b). Those are the same model to
+ * A wanted name is written with the tag the project offers (qwen3.5:9b), while a student has
+ * whatever size and quantisation they pulled (qwen3.5:latest). Those are the same model to
  * everyone except an exact-string comparison, and treating them as different is what sent requests
  * to a model nobody had. The family name is compared whole, so qwen3.5 is not read as a qwen3.
  *

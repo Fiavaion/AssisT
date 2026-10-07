@@ -1,7 +1,7 @@
 /**
  * Image Understanding Feature
  *
- * Uses AI vision models (LLaVA) to describe images, read text in photos,
+ * Uses AI vision models (cloud, or a local Ollama model such as qwen3.5) to describe images, read text in photos,
  * and explain diagrams. Essential for making visual content accessible.
  *
  * Features:
@@ -20,6 +20,7 @@ import { sanitizeHTML as _sanitizeHTML, sanitizeURL } from '../../utils/sanitize
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { debugLog } from '../../utils/debug-log.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
+import { VISION_MODEL } from '../../utils/ollama-models.js';
 
 let imageUI_panel = null;
 let imageUI_currentImage = null;
@@ -185,7 +186,7 @@ async function imageUI_checkCloudAvailable() {
 }
 
 /**
- * Check if local vision model (LLaVA) is available.
+ * Check if a local model that can read images is installed.
  * @returns {Promise<boolean>}
  */
 async function imageUI_checkLocalVision() {
@@ -257,10 +258,12 @@ async function imageUI_describe(base64Image, prompt) {
     );
   }
 
-  // Local mode: use Ollama/LLaVA
+  // Local mode: an Ollama model that can read images
   const localAvailable = await imageUI_checkLocalVision();
   if (!localAvailable) {
-    throw new Error('Vision model (LLaVA) is not available. Run: ollama pull llava');
+    throw new Error(
+      `No local vision model that can read images is installed. Run: ollama pull ${VISION_MODEL}`
+    );
   }
 
   const response = await chrome.runtime.sendMessage({
@@ -636,14 +639,13 @@ function imageUI_renderError(message) {
     return;
   }
 
-  const isLocalError =
-    message.includes('LLaVA') || message.includes('ollama') || message.includes('vision model');
+  const isLocalError = message.includes('ollama') || message.includes('vision model');
   const hint = isLocalError
     ? `<div class="assist-image-no-vision">
         <div class="assist-image-no-vision-title">💡 Vision Model Required</div>
         <div class="assist-image-no-vision-text">
-          To use local image understanding, install the LLaVA vision model:<br>
-          <code style="background:#f0f0f0; padding:2px 6px; border-radius:4px;">ollama pull llava</code><br>
+          To use local image understanding, install a model that can read images:<br>
+          <code style="background:#f0f0f0; padding:2px 6px; border-radius:4px;">ollama pull ${VISION_MODEL}</code><br>
           Or enable Cloud AI in Advanced Options → AI tab.
         </div>
       </div>`

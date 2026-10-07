@@ -30,7 +30,7 @@ export function sanitizeError(err) {
     msg.includes('does not support chat') ||
     msg.includes('embedding')
   ) {
-    return "This local model can't generate text — pick a different Ollama model (e.g. qwen3 or llama3.2). Embedding models like nomic-embed-text can't chat.";
+    return "This local model can't generate text — pick a different Ollama model (e.g. qwen3.5:9b). Embedding models like nomic-embed-text can't chat.";
   }
   if (msg.includes('RESOURCE_EXHAUSTED')) {
     return 'Gemini API quota unavailable — your API key does not have active quota. Check your plan at console.cloud.google.com.';

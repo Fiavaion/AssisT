@@ -22,6 +22,9 @@ import {
   answersWithThinkingOff,
   shouldRetryWithThinkingOff,
   askOllama,
+  DEFAULT_CHAT_MODEL,
+  VISION_MODEL,
+  pickVisionModel,
 } from '../../../src/utils/ollama-models.js';
 
 describe('isEmbeddingModel', () => {
@@ -122,14 +125,14 @@ describe('filterChatModels', () => {
 });
 
 describe('pickDefaultChatModel', () => {
-  test('prefers the project default qwen3 when installed', () => {
-    const models = ['llama3.2:3b', 'qwen3:8b-q4_K_M', 'nomic-embed-text:latest'];
-    expect(pickDefaultChatModel(models)).toBe('qwen3:8b-q4_K_M');
+  test('prefers the project default qwen3.5 when installed', () => {
+    const models = ['llama3.2:3b', 'qwen3:4b', 'qwen3.5:9b', 'nomic-embed-text:latest'];
+    expect(pickDefaultChatModel(models)).toBe('qwen3.5:9b');
   });
 
   test('matches the preferred model by base name regardless of tag', () => {
-    const models = ['nomic-embed-text', 'qwen3:latest'];
-    expect(pickDefaultChatModel(models)).toBe('qwen3:latest');
+    const models = ['nomic-embed-text', 'qwen3:4b', 'qwen3.5:latest'];
+    expect(pickDefaultChatModel(models)).toBe('qwen3.5:latest');
   });
 
   test('falls back to the first chat model when the preferred is absent', () => {
@@ -425,6 +428,32 @@ describe('MISSING_CHAT_MODEL_MESSAGE', () => {
 
   test('recommends a model Ollama can actually generate with', () => {
     expect(filterChatModels([RECOMMENDED_PULL_MODEL])).toEqual([RECOMMENDED_PULL_MODEL]);
+  });
+});
+
+describe('the models AssisT names', () => {
+  test('the default is qwen3.5 (9B), and the small model answers without a thinking step', () => {
+    expect(DEFAULT_CHAT_MODEL).toBe('qwen3.5:9b');
+    expect(RECOMMENDED_PULL_MODEL).toBe('qwen3:4b-instruct-2507-q4_K_M');
+  });
+
+  test('qwen3.5 is the vision model: measured to describe an image with thinking off', () => {
+    expect(VISION_MODEL).toBe('qwen3.5:9b');
+  });
+});
+
+describe('pickVisionModel', () => {
+  test('prefers qwen3.5, then the older vision models', () => {
+    expect(pickVisionModel(['llava:latest', 'qwen3.5:latest'])).toBe('qwen3.5:latest');
+    expect(pickVisionModel(['qwen3:4b', 'llava:latest'])).toBe('llava:latest');
+    expect(pickVisionModel(['llama3.2-vision:latest'])).toBe('llama3.2-vision:latest');
+    expect(pickVisionModel(['bakllava:7b'])).toBe('bakllava:7b');
+  });
+
+  test('returns "" when nothing installed can read images', () => {
+    expect(pickVisionModel(['qwen3:4b', 'llama3.2:3b', 'nomic-embed-text:latest'])).toBe('');
+    expect(pickVisionModel([])).toBe('');
+    expect(pickVisionModel(undefined)).toBe('');
   });
 });
 

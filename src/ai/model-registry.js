@@ -105,38 +105,29 @@ const PERPLEXITY_MODELS = {
   },
 };
 
+// The same three models the AI setup page offers (pages/ai-setup/ollama-catalog.js).
 const OLLAMA_MODELS = {
-  'phi3:mini': {
-    id: 'phi3:mini',
-    name: 'Phi-3 Mini',
-    size: '3.8B',
-    description: 'Fast responses for real-time tasks',
-    bestFor: ['state-detection', 'quick-responses', 'simple-queries'],
-    avgResponseTime: 500,
+  'qwen3:4b-instruct-2507-q4_K_M': {
+    id: 'qwen3:4b-instruct-2507-q4_K_M',
+    name: 'Qwen 3 Instruct (4B)',
+    size: '4B',
+    description: 'Small and quick; answers without a thinking step',
+    bestFor: ['quick-responses', 'summaries', 'simple-queries'],
   },
-  'llama3.2': {
-    id: 'llama3.2',
-    name: 'Llama 3.2',
-    size: '8B',
-    description: 'Balanced performance for most tasks',
-    bestFor: ['conversation', 'summaries', 'analysis', 'tutoring'],
-    avgResponseTime: 1500,
+  'qwen3.5:9b': {
+    id: 'qwen3.5:9b',
+    name: 'Qwen 3.5 (9B)',
+    size: '9B',
+    description: 'Recommended for an 8 GB graphics card; reads images too',
+    bestFor: ['conversation', 'tutoring', 'analysis', 'image-description'],
+    isVision: true,
   },
-  mistral: {
-    id: 'mistral',
-    name: 'Mistral 7B',
-    size: '7B',
-    description: 'Excellent instruction following',
-    bestFor: ['complex-analysis', 'writing-help', 'detailed-explanations'],
-    avgResponseTime: 1200,
-  },
-  llava: {
-    id: 'llava',
-    name: 'LLaVA',
-    size: '7B',
-    description: 'Vision + Language model',
-    bestFor: ['image-description', 'page-analysis', 'visual-understanding'],
-    avgResponseTime: 2000,
+  'qwen3.5:27b': {
+    id: 'qwen3.5:27b',
+    name: 'Qwen 3.5 (27B)',
+    size: '27B',
+    description: 'Most capable; needs a graphics card with 20 GB or more',
+    bestFor: ['complex-analysis', 'detailed-explanations', 'image-description'],
     isVision: true,
   },
 };
@@ -298,9 +289,9 @@ export const REGISTRY = {
   },
   ollama: {
     models: OLLAMA_MODELS,
-    defaultModel: 'llama3.2',
-    fastModel: 'phi3:mini',
-    visionModel: 'llava',
+    defaultModel: 'qwen3.5:9b',
+    fastModel: 'qwen3:4b-instruct-2507-q4_K_M',
+    visionModel: 'qwen3.5:9b',
   },
   webllm: {
     models: WEBLLM_MODELS,

@@ -25,6 +25,7 @@ import { Z } from '../../utils/z-index.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { debugLog } from '../../utils/debug-log.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
+import { VISION_MODEL } from '../../utils/ollama-models.js';
 import { reconstructLayout, linesFromTesseract } from './ocr-layout.js';
 import { renderMarkdownToHtml, stripMarkdownForSpeech } from './ocr-markdown.js';
 import {
@@ -1770,7 +1771,7 @@ function ocr_visionMediaType(base64) {
  * High-fidelity OCR via a cloud/local vision model. Sends the captured image (not the
  * Tesseract text) to the configured vision model with the structure-preserving `ocrLayout` prompt and
  * returns format-preserving Markdown. Routes by the user's AI mode: cloud → Claude vision, local →
- * Ollama LLaVA. Reuses the existing vision pipeline — no new endpoint or permission.
+ * a local Ollama vision model. Reuses the existing vision pipeline — no new endpoint or permission.
  *
  * @param {string} imageDataUrl - the captured image as a data URL
  * @returns {Promise<string>} format-preserving Markdown
@@ -1825,7 +1826,9 @@ async function ocr_visionLayout(imageDataUrl) {
     if (response?.success) {
       return response.data;
     }
-    throw new Error(response?.error || 'Local vision model unavailable — run: ollama pull llava');
+    throw new Error(
+      response?.error || `Local vision model unavailable — run: ollama pull ${VISION_MODEL}`
+    );
   }
 
   throw new Error(

@@ -19,7 +19,12 @@ import {
 import { migrateAnnotations } from '../features/annotations/migration-manager.js';
 import { CitationManagerPanel } from './citation-manager-panel.js';
 import { sanitizeHTML, sanitizeText } from '../utils/sanitize.js';
-import { filterChatModels, pickDefaultChatModel } from '../utils/ollama-models.js';
+import {
+  filterChatModels,
+  pickDefaultChatModel,
+  DEFAULT_CHAT_MODEL,
+  RECOMMENDED_PULL_MODEL,
+} from '../utils/ollama-models.js';
 import {
   DEFAULT_OLLAMA_BASE_URL,
   getOllamaBaseUrl,
@@ -31,7 +36,7 @@ import {
   checkAIAvailable,
   generateWithAI,
 } from '../features/shared/ai-feature-client.js';
-import { getCompatibleModels } from '../pages/ai-setup/ollama-catalog.js';
+import { getCompatibleModels, isCatalogModelInstalled } from '../pages/ai-setup/ollama-catalog.js';
 import { createControlFinder, mountFlat } from './flat/flat-mount.js';
 import { bindCompanionSwitches } from './companion-switches.js';
 import { THEMES, THEME_LABELS, loadAndApplyTheme, setThemePreference } from './theme.js';
@@ -3581,7 +3586,7 @@ export class PopupController {
    */
 
   showInstallModelDialog() {
-    const modelName = prompt('Enter model name to install (e.g., llama3.2):');
+    const modelName = prompt(`Enter model name to install (e.g., ${DEFAULT_CHAT_MODEL}):`);
     if (modelName) {
       alert(
         `Installing model: ${modelName}\n\nRun this in your terminal:\n\nollama pull ${modelName}`
@@ -9404,7 +9409,7 @@ export class PopupController {
       // Exclude embeddings-only models (e.g. nomic-embed-text) — they can't
       // generate text and would 400 if auto-selected as the active model.
       const detected = filterChatModels(detectedModels);
-      const models = detected.length > 0 ? detected : ['llama3.2', 'phi3:mini', 'mistral', 'llava'];
+      const models = detected.length > 0 ? detected : [DEFAULT_CHAT_MODEL, RECOMMENDED_PULL_MODEL];
       const defaultModel = savedModel || pickDefaultChatModel(models) || models[0];
       models.forEach(name => {
         const opt = document.createElement('option');
@@ -9551,7 +9556,6 @@ export class PopupController {
       catalogBody.dataset.built = '1';
 
       const ramGB = navigator.deviceMemory || 4;
-      const installSet = new Set(lastDetectedModels.map(m => m.toLowerCase().split(':')[0]));
       const compatible = getCompatibleModels(ramGB);
 
       if (compatible.length === 0) {
@@ -9563,8 +9567,7 @@ export class PopupController {
       }
 
       compatible.forEach(model => {
-        const baseName = model.name.split(':')[0];
-        const isInstalled = installSet.has(baseName) || installSet.has(model.name.toLowerCase());
+        const isInstalled = isCatalogModelInstalled(model, lastDetectedModels);
 
         const row = document.createElement('div');
         row.className = 'ollama-popup-model-row';

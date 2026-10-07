@@ -1,0 +1,86 @@
+/**
+ * The Local AI models AssisT offers to download.
+ *
+ * Three, one per kind of computer: a small model that answers without a thinking step, the
+ * default for an 8 GB graphics card, and a large one for 20 GB and up. Sizes are the download
+ * sizes listed on ollama.com. The old list offered models that are a generation behind and
+ * labelled Llama 3.2 as 8B.
+ */
+
+import {
+  OLLAMA_MODEL_CATALOG,
+  getCompatibleModels,
+  isCatalogModelInstalled,
+} from '../../../../src/pages/ai-setup/ollama-catalog.js';
+import { REGISTRY } from '../../../../src/ai/model-registry.js';
+import {
+  DEFAULT_CHAT_MODEL,
+  RECOMMENDED_PULL_MODEL,
+  VISION_MODEL,
+} from '../../../../src/utils/ollama-models.js';
+
+describe('the Local AI model catalog', () => {
+  test('offers the small, default and large models, in that order', () => {
+    expect(OLLAMA_MODEL_CATALOG.map(m => m.name)).toEqual([
+      'qwen3:4b-instruct-2507-q4_K_M',
+      'qwen3.5:9b',
+      'qwen3.5:27b',
+    ]);
+  });
+
+  test('names the download sizes ollama.com lists', () => {
+    const size = Object.fromEntries(OLLAMA_MODEL_CATALOG.map(m => [m.name, m.size]));
+    expect(size['qwen3:4b-instruct-2507-q4_K_M']).toBe('2.5 GB');
+    expect(size['qwen3.5:9b']).toBe('6.6 GB');
+    expect(size['qwen3.5:27b']).toBe('17 GB');
+  });
+
+  test('offers none of the retired models', () => {
+    const names = OLLAMA_MODEL_CATALOG.map(m => m.name).join(' ');
+    expect(names).not.toMatch(/phi3|llama3\.2|mistral|llava/);
+  });
+
+  test('every entry says plainly what it is good for and what it needs', () => {
+    for (const model of OLLAMA_MODEL_CATALOG) {
+      expect(model.label).toBeTruthy();
+      expect(model.description).toMatch(/graphics card|memory/i);
+    }
+  });
+
+  test('agrees with the defaults the rest of the extension uses', () => {
+    const names = OLLAMA_MODEL_CATALOG.map(m => m.name);
+    expect(names).toContain(DEFAULT_CHAT_MODEL);
+    expect(names).toContain(RECOMMENDED_PULL_MODEL);
+    expect(names).toContain(VISION_MODEL);
+  });
+
+  test('a low-memory computer is offered the small model only', () => {
+    expect(getCompatibleModels(4).map(m => m.name)).toEqual([RECOMMENDED_PULL_MODEL]);
+  });
+});
+
+describe('isCatalogModelInstalled', () => {
+  const small = OLLAMA_MODEL_CATALOG[0];
+  const nine = OLLAMA_MODEL_CATALOG[1];
+  const large = OLLAMA_MODEL_CATALOG[2];
+
+  test('a different model of the same family is not the one on offer', () => {
+    // qwen3:4b thinks before it answers; the instruct build on offer does not.
+    expect(isCatalogModelInstalled(small, ['qwen3:4b'])).toBe(false);
+    expect(isCatalogModelInstalled(large, ['qwen3.5:9b'])).toBe(false);
+  });
+
+  test('the exact tag is installed', () => {
+    expect(isCatalogModelInstalled(small, ['QWEN3:4b-instruct-2507-q4_K_M'])).toBe(true);
+    expect(isCatalogModelInstalled(nine, ['llama3.2:3b', 'qwen3.5:9b'])).toBe(true);
+  });
+});
+
+describe('the model registry Local AI entry', () => {
+  test('lists the same three models and their roles', () => {
+    expect(Object.keys(REGISTRY.ollama.models)).toEqual(OLLAMA_MODEL_CATALOG.map(m => m.name));
+    expect(REGISTRY.ollama.defaultModel).toBe(DEFAULT_CHAT_MODEL);
+    expect(REGISTRY.ollama.fastModel).toBe(RECOMMENDED_PULL_MODEL);
+    expect(REGISTRY.ollama.visionModel).toBe(VISION_MODEL);
+  });
+});
