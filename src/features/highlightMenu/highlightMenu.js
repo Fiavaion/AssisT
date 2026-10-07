@@ -67,12 +67,45 @@ const highlightMenu_settings = {
   webllmEnabled: false, // Browser AI (WebLLM) enabled
 };
 
+/** AssisT surfaces named by id or by a marker attribute; any element inside one is AssisT's. */
+const HIGHLIGHT_MENU_ASSIST_SURFACES =
+  '[id^="assist-"], [data-assist-consent-panel], [data-assist-consent-window-note]';
+
+/** Reading Mode's copy of the article is the page's text, shown larger: the menu works there. */
+const HIGHLIGHT_MENU_READING_SURFACE = '#assist-reading-mode-content';
+
+/**
+ * Is this node part of AssisT's own UI rather than the page? Most surfaces carry an `assist-`
+ * id; the rest (sticky notes, the action tray, the mic button, the LMS buttons) are named only
+ * by an `assist-` class on their root, which sits directly on <body>.
+ *
+ * @param {Node|null} node
+ * @returns {boolean}
+ */
+function highlightMenu_isAssistUI(node) {
+  const element = node instanceof Element ? node : node?.parentElement;
+  if (!element || element.closest(HIGHLIGHT_MENU_READING_SURFACE)) {
+    return false;
+  }
+  if (element.closest(HIGHLIGHT_MENU_ASSIST_SURFACES)) {
+    return true;
+  }
+  let root = element;
+  while (root.parentElement && root.parentElement !== document.body) {
+    root = root.parentElement;
+  }
+  return (
+    root.parentElement === document.body &&
+    Array.from(root.classList).some(name => name.startsWith('assist-'))
+  );
+}
+
 /**
  * Handles text selection (mouseup event)
  *
- * @param {MouseEvent} _event - Mouse event (unused)
+ * @param {MouseEvent|KeyboardEvent} event - The mouseup or keyup that may have made a selection
  */
-function highlightMenu_handleSelection(_event) {
+function highlightMenu_handleSelection(event) {
   if (!highlightMenu_settings.enabled) {
     return;
   }
@@ -80,6 +113,12 @@ function highlightMenu_handleSelection(_event) {
   // An action has just run on this click: its own mouseup must not re-open the menu.
   if (highlightMenu_suppressNextSelection) {
     highlightMenu_suppressNextSelection = false;
+    return;
+  }
+
+  // The menu is for the page's text. A press inside AssisT's own UI (Speed Read keeps the page
+  // selection while its buttons are used) or words selected inside a panel never open it.
+  if (highlightMenu_isAssistUI(event?.target)) {
     return;
   }
 
@@ -96,6 +135,13 @@ function highlightMenu_handleSelection(_event) {
   // Hide toolbar if no text selected
   if (!text || text.length === 0) {
     highlightMenu_hide();
+    return;
+  }
+
+  if (
+    highlightMenu_isAssistUI(selection.anchorNode) ||
+    highlightMenu_isAssistUI(selection.focusNode)
+  ) {
     return;
   }
 
