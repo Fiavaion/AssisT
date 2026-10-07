@@ -552,13 +552,14 @@ async function refreshHub() {
 
 /**
  * Move focus to whatever the student can do next: the control on the newly available step, or the
- * finish button once there is nothing left.
+ * finish button once there is nothing left. On the consent step that is the first question, not
+ * "Allow all" above it: answering everything at once is offered, never the default path.
  */
 function focusNextControl() {
   const next = nextStep(currentQueue);
   const target = next
     ? document.querySelector(
-        `#hub-checklist li[data-track-id="${next.trackId}"] .hub-step__panel button,` +
+        `#hub-checklist li[data-track-id="${next.trackId}"] .hub-step__panel button:not(.consent-step__bulk-button),` +
           ` #hub-checklist li[data-track-id="${next.trackId}"] .hub-step__panel input,` +
           ` #hub-checklist li[data-track-id="${next.trackId}"] .hub-step__nav button`
       )

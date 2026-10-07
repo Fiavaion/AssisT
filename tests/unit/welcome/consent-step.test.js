@@ -213,11 +213,81 @@ describe('the panel', () => {
     expect(panel.querySelector('input[value="allow"]').checked).toBe(false);
   });
 
-  it('has no control that allows everything at once', () => {
-    const panel = createConsentPanel(choicesFor(['dictionary', 'translation']), {});
-    const buttons = [...panel.querySelectorAll('button')];
-    expect(buttons).toHaveLength(1);
-    expect(buttons[0].textContent).not.toMatch(/all/i);
+  // One press fills in every answer; the save still decides what is recorded and asked of Chrome.
+  describe('Allow all and Don’t allow any', () => {
+    const three = () => choicesFor(['dictionary', 'translation', 'citations']);
+    const bulk = panel => panel.querySelector('[role="group"].consent-step__bulk');
+    const bulkButton = (panel, text) =>
+      [...bulk(panel).querySelectorAll('button')].find(b => b.textContent === text);
+    const mousedown = button =>
+      button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    const answersIn = panel =>
+      [...panel.querySelectorAll('fieldset')].map(
+        f => f.querySelector('input:checked')?.value ?? null
+      );
+
+    it('sits in a labelled group under the introduction and above the first question', () => {
+      const panel = createConsentPanel(three(), {});
+      const group = bulk(panel);
+      expect(group).not.toBeNull();
+      expect(group.getAttribute('aria-label')).toBeTruthy();
+      const buttons = [...group.querySelectorAll('button')];
+      expect(buttons.map(b => b.textContent)).toEqual(['Allow all', 'Don’t allow any']);
+      expect(buttons.every(b => b.type === 'button')).toBe(true);
+      const intros = panel.querySelectorAll('.consent-step__intro');
+      expect(intros[intros.length - 1].nextElementSibling).toBe(group);
+      const first = panel.querySelector('fieldset');
+      expect(group.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('Allow all sets every question to Allow and says so politely, without saving', () => {
+      const onSave = jest.fn();
+      const panel = createConsentPanel(three(), { onSave });
+      mousedown(bulkButton(panel, 'Allow all'));
+      expect(answersIn(panel)).toEqual(['allow', 'allow', 'allow']);
+      const status = panel.querySelector('.consent-step__bulk-status');
+      expect(status.getAttribute('role')).toBe('status');
+      expect(status.getAttribute('aria-live')).toBe('polite');
+      expect(status.textContent).toBe('All 3 set to Allow. Press Save my choices to keep them.');
+      expect(onSave).not.toHaveBeenCalled();
+    });
+
+    it('Don’t allow any works from the keyboard and overrides earlier answers', () => {
+      const panel = createConsentPanel(three(), {});
+      choose(panel, 'dictionary', true);
+      bulkButton(panel, 'Don’t allow any').dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      );
+      expect(answersIn(panel)).toEqual(['decline', 'decline', 'decline']);
+      expect(panel.querySelector('.consent-step__bulk-status').textContent).toBe(
+        'All 3 set to Don’t allow. Press Save my choices to keep them.'
+      );
+    });
+
+    it('records nothing and asks Chrome for nothing until Save my choices is pressed', () => {
+      const panel = createConsentPanel(three(), {});
+      mousedown(bulkButton(panel, 'Allow all'));
+      expect(chrome.permissions.request).not.toHaveBeenCalled();
+      expect(chrome.storage.local.set).not.toHaveBeenCalled();
+    });
+
+    it('leaves each answer changeable, and the save hands over what is chosen then', () => {
+      const onSave = jest.fn();
+      const panel = createConsentPanel(three(), { onSave });
+      mousedown(bulkButton(panel, 'Allow all'));
+      choose(panel, 'translation', false);
+      mousedown(panel.querySelector('.btn-save-consent'));
+      expect(onSave).toHaveBeenCalledWith({
+        dictionary: true,
+        translation: false,
+        citations: true,
+      });
+    });
+
+    it('is not offered for a single question, nor when there is nothing to ask', () => {
+      expect(bulk(createConsentPanel(choicesFor(['dictionary']), {}))).toBeNull();
+      expect(bulk(createConsentPanel([], {}))).toBeNull();
+    });
   });
 
   it('hands the answers given, and only those, to onSave', () => {
@@ -228,7 +298,7 @@ describe('the panel', () => {
     choose(panel, 'dictionary', true);
     choose(panel, 'translation', false);
     panel
-      .querySelector('button')
+      .querySelector('.btn-save-consent')
       .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     expect(onSave).toHaveBeenCalledWith({ dictionary: true, translation: false });
   });
@@ -238,8 +308,10 @@ describe('the panel', () => {
     const panel = createConsentPanel(choicesFor(['dictionary']), { onSave });
     choose(panel, 'dictionary', true);
     panel
-      .querySelector('button')
-      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      .querySelector('.btn-save-consent')
+      .dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      );
     expect(onSave).toHaveBeenCalledWith({ dictionary: true });
   });
 
@@ -255,7 +327,7 @@ describe('the panel', () => {
     expect(panel.textContent).toMatch(/nothing you have switched on sends anything/i);
     expect(panel.querySelectorAll('fieldset')).toHaveLength(0);
     panel
-      .querySelector('button')
+      .querySelector('.btn-save-consent')
       .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     expect(onSave).toHaveBeenCalledWith({});
   });

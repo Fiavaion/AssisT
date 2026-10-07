@@ -530,6 +530,28 @@ body {
   color: var(--color-text);
 }
 
+/* Allow all / Don't allow any: ordinary secondary buttons, wrapping on a narrow window. */
+.consent-step__bulk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.consent-step__bulk-status {
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--color-text);
+}
+
+/* Out of the layout until it has something to say, but still in the page for screen readers. */
+.consent-step__bulk-status:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
 .consent-choice {
   margin: 0;
   padding: var(--space-md) var(--space-lg);

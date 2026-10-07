@@ -11,9 +11,11 @@
  * Semantic Scholar only when online citation checking is on.
  *
  * Each service is its own question, with Allow and Don't allow and neither chosen until the
- * student chooses: there is no "allow everything", because that would be consent to services
- * nobody picked. A question left alone stays "not asked", and the first-use question takes over
- * when that tool is next used. Skipping the step (the hub's own Skip) records nothing at all.
+ * student chooses. Where there are two or more, "Allow all" and "Don't allow any" fill in every
+ * answer at once; they only set the radios, so the student still sees each one, can change any of
+ * them, and nothing is recorded until the save. A question left alone stays "not asked", and the
+ * first-use question takes over when that tool is next used. Skipping the step (the hub's own
+ * Skip) records nothing at all.
  *
  * Where an allowed service needs an optional host permission, all of them are requested in ONE
  * `chrome.permissions.request`, made synchronously from the click that saves the step: Chrome
@@ -210,6 +212,38 @@ function createChoice(choice) {
 }
 
 /**
+ * "Allow all" and "Don't allow any": they set every question's radio in the panel, then say what
+ * changed in a polite status, since a screen reader would otherwise hear nothing (SC 4.1.3).
+ * @param {HTMLElement} panel
+ * @param {number} count - how many questions the panel asks
+ * @returns {HTMLElement[]} the button group and its status
+ */
+function createBulkChoices(panel, count) {
+  const group = element('div', 'consent-step__bulk');
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', 'Answer every question at once');
+  const status = element('p', 'consent-step__bulk-status');
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+
+  [
+    ['allow', 'Allow all', 'Allow'],
+    ['decline', 'Don’t allow any', 'Don’t allow'],
+  ].forEach(([value, text, answer]) => {
+    const button = element('button', 'btn btn-secondary consent-step__bulk-button', text);
+    button.type = 'button';
+    attachAccessibleHandler(button, `Consent: ${text}`, () => {
+      panel.querySelectorAll(`.consent-choice input[value="${value}"]`).forEach(input => {
+        input.checked = true;
+      });
+      status.textContent = `All ${count} set to ${answer}. Press Save my choices to keep them.`;
+    });
+    group.appendChild(button);
+  });
+  return [group, status];
+}
+
+/**
  * The step's panel.
  *
  * The radios are read when the student saves, not on every change, so they need no handlers of
@@ -246,6 +280,9 @@ export function createConsentPanel(choices, { onSave } = {}) {
         'You can change these at any time in the AssisT popup: Advanced options (the gear button), then Your data. If you leave one unanswered, AssisT asks the first time that tool needs it.'
       )
     );
+    if (list.length > 1) {
+      panel.append(...createBulkChoices(panel, list.length));
+    }
     list.forEach(choice => panel.appendChild(createChoice(choice)));
   }
 
