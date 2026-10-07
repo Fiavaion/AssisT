@@ -14,12 +14,20 @@ import {
   DEFAULT_CHAT_MODEL,
 } from '../../../../src/utils/ollama-models.js';
 
-function assessment({ gpuClass = 'unknown', gpuName = 'WebGPU GPU', supported = true, ollama } = {}) {
+function assessment({
+  gpuClass = 'unknown',
+  gpuName = 'WebGPU GPU',
+  supported = true,
+  ollama,
+  ramGB = 8,
+  graphicsMemoryGB = null,
+} = {}) {
   return {
     webgpu: { supported, gpuName, gpuClass },
     ollama: ollama || { available: false, models: [], needsPermission: true },
     nano: { available: false, status: 'not-supported' },
-    memory: { ramGB: 8 },
+    memory: { ramGB },
+    graphicsMemoryGB,
   };
 }
 
@@ -57,11 +65,43 @@ describe('a separate graphics card', () => {
   });
 });
 
+/**
+ * An Apple chip shares its memory with the graphics; about 60% of it counts as graphics memory.
+ * The browser reports at most 8 GB, so the figure the engine gets is a lower bound (4.8 GB on any
+ * Mac that reports 8).
+ */
 describe('an Apple chip', () => {
-  test('is steered to Local AI too', () => {
-    const rec = recommend(assessment({ gpuClass: 'apple', gpuName: 'Apple graphics' }));
+  const mac = assessment({ gpuClass: 'apple', gpuName: 'Apple graphics', graphicsMemoryGB: 4.8 });
+
+  test('is steered to Local AI when its shared memory fits the small model', () => {
+    const rec = recommend(mac);
     expect(rec.recommended).toBe('local');
     expect(rec.alternatives[0]).toBe('webllm');
+    expect(rec.details.suggestedModel).toBe(RECOMMENDED_PULL_MODEL);
+  });
+
+  test('talks about the Mac and its memory, not a graphics card it does not have', () => {
+    const { reasoning } = recommend(mac);
+    expect(reasoning).toMatch(/Mac/);
+    expect(reasoning).toMatch(/shares its memory/i);
+    expect(reasoning).not.toMatch(/graphics card/i);
+  });
+
+  test('names the 9B for a Mac with 16 GB, since 60% of 16 is more than the 8 it needs', () => {
+    const { reasoning } = recommend(mac);
+    expect(reasoning).toMatch(/16 GB of memory or more, choose Qwen 3\.5 \(9B\)/);
+    expect(reasoning).toMatch(/can't see exactly how much memory/i);
+  });
+
+  test('is not steered to Local AI when its shared memory is too small for any model', () => {
+    const rec = recommend(
+      assessment({ gpuClass: 'apple', ramGB: 4, graphicsMemoryGB: 2.4 })
+    );
+    expect(rec.recommended).toBe('webllm');
+  });
+
+  test('is not steered to Local AI when no memory figure was measured', () => {
+    expect(recommend(assessment({ gpuClass: 'apple' })).recommended).toBe('webllm');
   });
 });
 

@@ -10,12 +10,20 @@
 import { DEFAULT_CHAT_MODEL, RECOMMENDED_PULL_MODEL } from '../../utils/ollama-models.js';
 import { describeRam } from './system-detector.js';
 
+/** Graphics memory the small Local AI model needs, in GB (see ollama-catalog.js). */
+const SMALL_MODEL_GRAPHICS_GB = 4;
+
+const SHARED_STEPS =
+  'It stays private and needs no account. Local AI needs Ollama, a free app, installed first; ' +
+  'the next step shows you how. ';
+
 /**
  * Generate AI mode recommendations based on system assessment.
  *
  * Priority order:
  * 1. Ollama running + models ready — already configured, use it
- * 2. A separate graphics card or an Apple chip — Local AI, with Browser AI the alternative
+ * 2. A separate graphics card, or an Apple chip whose shared memory holds the small model — Local
+ *    AI, with Browser AI the alternative
  * 3. WebGPU + enough RAM — browser-native, zero-config, free
  * 4. WebGPU + minimal RAM — browser AI with smallest model
  * 5. Gemini Nano available — on-device Chrome AI (rare)
@@ -42,19 +50,29 @@ export function recommend(assessment) {
 
   // --- Priority 2: hardware that runs a larger model well, outside the browser ---
   // WebGPU never reports graphics memory, so the small model is suggested and the larger one is
-  // named for the student to choose if they know their card has the memory for it.
-  if (gpuClass === 'discrete' || gpuClass === 'apple') {
-    const why =
+  // named for the student to choose if they know their computer has the memory for it. An Apple
+  // chip qualifies only when its shared memory is known to hold the small model; the 9B needs 8 GB
+  // of graphics memory, which is 60% of a 16 GB Mac.
+  const appleFits =
+    gpuClass === 'apple' &&
+    typeof assessment.graphicsMemoryGB === 'number' &&
+    assessment.graphicsMemoryGB >= SMALL_MODEL_GRAPHICS_GB;
+  if (gpuClass === 'discrete' || appleFits) {
+    const advice =
       gpuClass === 'apple'
-        ? "Your Mac's Apple chip can run a larger, more capable model on this computer."
-        : `Your graphics card (${webgpu.gpuName}) can run a larger, more capable model on this computer.`;
+        ? "Your Mac's Apple chip shares its memory with its graphics, so it can run a larger, " +
+          'more capable model on this computer. ' +
+          SHARED_STEPS +
+          "AssisT can't see exactly how much memory your Mac has, so it suggests a small model. " +
+          'If your Mac has 16 GB of memory or more, choose Qwen 3.5 (9B). '
+        : `Your graphics card (${webgpu.gpuName}) can run a larger, more capable model on this ` +
+          'computer. ' +
+          SHARED_STEPS +
+          "AssisT can't see how much memory your graphics card has, so it suggests a small " +
+          'model. If your card has 8 GB of memory or more, choose Qwen 3.5 (9B). ';
     return {
       recommended: 'local',
-      reasoning:
-        `${why} It stays private and needs no account. Local AI needs Ollama, a free app, ` +
-        "installed first; the next step shows you how. AssisT can't see how much memory your " +
-        'graphics card has, so it suggests a small model. If your card has 8 GB of memory or ' +
-        'more, choose Qwen 3.5 (9B). Rather not install anything? Choose Browser AI below.',
+      reasoning: `${advice}Rather not install anything? Choose Browser AI below.`,
       alternatives: ['webllm', 'cloud'],
       details: {
         suggestedModel: RECOMMENDED_PULL_MODEL,

@@ -9556,7 +9556,9 @@ export class PopupController {
       catalogBody.dataset.built = '1';
 
       const ramGB = navigator.deviceMemory || 4;
-      const compatible = getCompatibleModels(ramGB);
+      // The popup does not measure graphics memory, so the large model shows here only once
+      // installed; the AI setup page offers it where the memory is known.
+      const compatible = getCompatibleModels(ramGB, { installed: lastDetectedModels });
 
       if (compatible.length === 0) {
         const msg = document.createElement('p');

@@ -568,7 +568,10 @@ function renderOllamaModelCatalog(installedModels, hasOllama) {
   container.hidden = false;
 
   const ramGB = state.assessment?.memory?.ramGB || navigator.deviceMemory || 4;
-  const compatible = getCompatibleModels(ramGB);
+  const compatible = getCompatibleModels(ramGB, {
+    graphicsMemoryGB: state.assessment?.graphicsMemoryGB ?? null,
+    installed: installedModels,
+  });
 
   const heading = hasOllama ? 'Get more models' : 'Download a model to get started';
   const subtext = hasOllama

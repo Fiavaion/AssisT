@@ -5,6 +5,9 @@
  * `ramRequired` is compared with navigator.deviceMemory, which Chrome caps at 8, so it can only
  * separate "under 8 GB" from "8 GB or more". The graphics-card memory each model needs is
  * therefore said in words in its description. Sizes are the downloads listed on ollama.com.
+ *
+ * `minGraphicsMemoryGB` hides a model unless that much graphics memory is known to be there (see
+ * estimateGraphicsMemoryGB in system-detector.js); an unknown amount hides it.
  */
 
 import { findInstalledTag } from '../../utils/ollama-models.js';
@@ -35,20 +38,29 @@ export const OLLAMA_MODEL_CATALOG = [
     label: 'Qwen 3.5 (27B)',
     size: '17 GB',
     ramRequired: 8,
+    minGraphicsMemoryGB: 20,
     category: 'reasoning',
     categoryLabel: 'Large',
     description:
-      'The most capable, and much slower. Only for a graphics card with 20 GB of memory or more.',
+      'The most capable, and much slower. Only for a computer with 20 GB of graphics memory or more.',
   },
 ];
 
 /**
- * Return models the system can run given its available RAM.
- * @param {number} ramGB
+ * The models to list for this computer: those that fit, plus any already installed, so an
+ * installed model still shows as installed whatever the hardware reads as.
+ *
+ * @param {number} ramGB  navigator.deviceMemory, capped at 8.
+ * @param {{graphicsMemoryGB?: number|null, installed?: string[]}} [options]
+ *   graphicsMemoryGB is the least graphics memory known to be there, or null when unknown.
  * @returns {Array}
  */
-export function getCompatibleModels(ramGB) {
-  return OLLAMA_MODEL_CATALOG.filter(m => ramGB >= m.ramRequired);
+export function getCompatibleModels(ramGB, { graphicsMemoryGB = null, installed = [] } = {}) {
+  const fits = m =>
+    ramGB >= m.ramRequired &&
+    (m.minGraphicsMemoryGB === undefined ||
+      (typeof graphicsMemoryGB === 'number' && graphicsMemoryGB >= m.minGraphicsMemoryGB));
+  return OLLAMA_MODEL_CATALOG.filter(m => fits(m) || isCatalogModelInstalled(m, installed));
 }
 
 /**

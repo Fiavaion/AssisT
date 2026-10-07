@@ -59,6 +59,49 @@ describe('the Local AI model catalog', () => {
   });
 });
 
+/**
+ * The 27B needs about 20 GB of graphics memory, and the browser cannot see a card's memory. It is
+ * offered only where that much is known to be there (owner decision 2026-10-07); otherwise a
+ * student would download 17 GB that runs too slowly to use.
+ */
+describe('the large model is offered only with about 20 GB of graphics memory', () => {
+  const names = models => models.map(m => m.name);
+
+  test('hidden when the graphics memory is unknown', () => {
+    expect(names(getCompatibleModels(8))).not.toContain('qwen3.5:27b');
+    expect(names(getCompatibleModels(8, { graphicsMemoryGB: null }))).not.toContain(
+      'qwen3.5:27b'
+    );
+  });
+
+  test('hidden when the graphics memory is known to be less', () => {
+    expect(names(getCompatibleModels(8, { graphicsMemoryGB: 19.2 }))).not.toContain(
+      'qwen3.5:27b'
+    );
+  });
+
+  test('offered when the graphics memory is known to be 20 GB or more', () => {
+    expect(names(getCompatibleModels(8, { graphicsMemoryGB: 20 }))).toEqual([
+      RECOMMENDED_PULL_MODEL,
+      'qwen3.5:9b',
+      'qwen3.5:27b',
+    ]);
+  });
+
+  test('an installed 27B is always listed, so it still shows as installed', () => {
+    expect(names(getCompatibleModels(8, { installed: ['qwen3.5:27b'] }))).toContain(
+      'qwen3.5:27b'
+    );
+    expect(names(getCompatibleModels(4, { installed: ['qwen3.5:27b'] }))).toContain(
+      'qwen3.5:27b'
+    );
+  });
+
+  test('the default model is still offered on 8 GB without a memory figure', () => {
+    expect(names(getCompatibleModels(8))).toEqual([RECOMMENDED_PULL_MODEL, 'qwen3.5:9b']);
+  });
+});
+
 describe('isCatalogModelInstalled', () => {
   const small = OLLAMA_MODEL_CATALOG[0];
   const nine = OLLAMA_MODEL_CATALOG[1];

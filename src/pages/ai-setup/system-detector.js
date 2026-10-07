@@ -75,7 +75,7 @@ export function describeGpu(info = {}) {
 
 /**
  * Detect WebGPU availability and what kind of GPU it runs on.
- * @returns {Promise<{supported: boolean, gpuName: string|null, gpuClass: string}>}
+ * @returns {Promise<{supported: boolean, gpuName: string|null, gpuClass: string, maxBufferSize?: number}>}
  */
 async function detectWebGPU() {
   if (!navigator.gpu) {
@@ -105,10 +105,37 @@ async function detectWebGPU() {
       return { supported: false, gpuName, gpuClass };
     }
 
-    return { supported: true, gpuName, gpuClass };
+    return { supported: true, gpuName, gpuClass, maxBufferSize: adapter.limits?.maxBufferSize };
   } catch {
     return NO_GPU;
   }
+}
+
+/** The share of an Apple chip's memory treated as available to its graphics (owner, 2026-10-07). */
+export const APPLE_GRAPHICS_SHARE = 0.6;
+
+const GiB = 2 ** 30;
+
+/**
+ * The least graphics memory a local model can count on, in GB, or null when it cannot be known.
+ *
+ * WebGPU never reports graphics memory, so a separate card's is unknown. An Apple chip shares one
+ * pool of memory with its graphics, of which about 60% is treated as usable. The browser reports
+ * that pool only as navigator.deviceMemory, which Chrome rounds down and caps at 8, so a Mac with
+ * 32 GB still reads as 8 and this returns 4.8. The one other real figure is the largest single
+ * buffer the graphics will accept (adapter.limits.maxBufferSize): the graphics can hold at least
+ * that much, so it raises the floor when it is larger. Neither can say how much more there is.
+ *
+ * @param {{gpuClass: string, ramGB: number, maxBufferSize?: number}} hardware
+ * @returns {number|null}
+ */
+export function estimateGraphicsMemoryGB({ gpuClass, ramGB, maxBufferSize }) {
+  if (gpuClass !== 'apple') {
+    return null;
+  }
+  const shared = (ramGB || 0) * APPLE_GRAPHICS_SHARE;
+  const largestBuffer = typeof maxBufferSize === 'number' ? maxBufferSize / GiB : 0;
+  return Math.max(shared, largestBuffer);
 }
 
 /**
@@ -251,6 +278,11 @@ export async function assess() {
     ollama,
     nano,
     memory,
+    graphicsMemoryGB: estimateGraphicsMemoryGB({
+      gpuClass: webgpu.gpuClass,
+      ramGB: memory.ramGB,
+      maxBufferSize: webgpu.maxBufferSize,
+    }),
     browser,
     network,
     assessedAt: Date.now(),
