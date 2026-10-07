@@ -156,9 +156,10 @@ const REASONING_FAMILIES =
  * Families measured to honour `think: false`: the reply is the answer alone, with no monologue
  * leaked into it. Measured on Ollama 0.33.3 against qwen3.5 (9B): a two-sentence question came back
  * in 53 tokens and the tutor prompt as parseable JSON in 136. qwen3 does NOT belong here (it leaks
- * an untagged monologue) and nor does deepseek-r1 (it ignores the flag).
+ * an untagged monologue) and nor does deepseek-r1 (it ignores the flag). qwen3.6, its successor, is
+ * listed on the owner's decision (2026-10-07) without a separate measurement.
  */
-const THINK_OFF_FAMILIES = /^qwen3\.5(?::|$)/i;
+const THINK_OFF_FAMILIES = /^qwen3\.[56](?::|$)/i;
 
 /**
  * True when a model answers directly, and cleanly, when told not to think.

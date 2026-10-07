@@ -484,7 +484,13 @@ describe('answersWithThinkingOff', () => {
     name => expect(answersWithThinkingOff(name)).toBe(true)
   );
 
-  test.each(['qwen3:4b', 'qwen3:8b-q4_K_M', 'deepseek-r1:7b', 'llama3.2:3b', '', null])(
+  // Owner decision 2026-10-07: qwen3.6 is treated like qwen3.5, without a separate measurement.
+  test.each(['qwen3.6', 'qwen3.6:latest', 'qwen3.6:27b'])(
+    'is true for %s, the successor to qwen3.5',
+    name => expect(answersWithThinkingOff(name)).toBe(true)
+  );
+
+  test.each(['qwen3:4b', 'qwen3:8b-q4_K_M', 'qwen3.65:4b', 'deepseek-r1:7b', 'llama3.2:3b', '', null])(
     'is false for %s, which leaks or ignores the flag',
     name => expect(answersWithThinkingOff(name)).toBe(false)
   );
