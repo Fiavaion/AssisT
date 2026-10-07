@@ -156,7 +156,7 @@ export function getModeInfo(mode) {
       title: 'Cloud AI',
       subtitle: 'Most powerful, needs API key',
       pros: [
-        'Most capable models (Claude, GPT-5.5, Gemini 3.1)',
+        'Most capable models (Claude, GPT-5.5, Gemini 3.8)',
         'No GPU required',
         'Fast responses',
       ],

@@ -101,4 +101,28 @@ describe('model list', () => {
     expect(ids).toEqual(getHardcodedFallbackModels('openai').map(m => m.id));
     expect(ids.length).toBeGreaterThan(0);
   });
+
+  it.each([
+    ['anthropic', 'claude-sonnet-4-6', 'claude-sonnet-5-5'],
+    ['anthropic', 'claude-haiku-4-5-20251001', 'claude-haiku-5-5'],
+    ['google', 'gemini-2.5-flash', 'gemini-3.8-flash'],
+  ])(
+    'moves a saved %s model that has been replaced (%s) to its replacement',
+    async (provider, saved, current) => {
+      stored.cloudModel = saved;
+      const container = await renderPanel(provider);
+      const select = container.querySelector('select[aria-label="Cloud AI model"]');
+      expect(select.value).toBe(current);
+      expect(stored.cloudModel).toBe(current);
+    }
+  );
+
+  it('leaves a current saved model as it is', async () => {
+    stored.cloudModel = 'claude-opus-5-5';
+    const container = await renderPanel('anthropic');
+    expect(container.querySelector('select[aria-label="Cloud AI model"]').value).toBe(
+      'claude-opus-5-5'
+    );
+    expect(chrome.storage.local.set).not.toHaveBeenCalledWith({ cloudModel: expect.anything() });
+  });
 });

@@ -54,7 +54,7 @@ import { showInfoTray } from '../utils/action-tray.js';
 import { exportSettings, importSettingsFromFile } from '../utils/settings-portability.js';
 import { applySettingWrites, changedSettingWrites } from '../utils/setting-writes.js';
 import { StorageManager } from '../utils/storage-manager.js';
-import { getHardcodedFallbackModels } from '../ai/model-registry.js';
+import { getHardcodedFallbackModels, resolveModel } from '../ai/model-registry.js';
 import { takePopupSurfaceRequest, POPUP_SURFACE_AI } from '../utils/popup-open-request.js';
 import { renderYourData } from './your-data.js';
 import { DESTINATIONS, describeCloudConsent, getConsent, recordConsent } from '../utils/consent.js';
@@ -8618,7 +8618,11 @@ export class PopupController {
 
     const s = await chrome.storage.local.get(['cloudProvider', 'cloudModel']);
     const currentProvider = s.cloudProvider || 'anthropic';
-    const currentModel = s.cloudModel || '';
+    // A saved model that has been replaced moves to its replacement here, and is saved as such.
+    const currentModel = s.cloudModel ? resolveModel(currentProvider, s.cloudModel) : '';
+    if (currentModel !== (s.cloudModel || '')) {
+      chrome.storage.local.set({ cloudModel: currentModel });
+    }
 
     // Provider row
     const provRow = document.createElement('div');
