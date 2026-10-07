@@ -70,6 +70,14 @@ describe('isCatalogModelInstalled', () => {
     expect(isCatalogModelInstalled(large, ['qwen3.5:9b'])).toBe(false);
   });
 
+  test('qwen3.5:latest is the 9B: the library gives both tags the same digest', () => {
+    // ollama.com/library/qwen3.5/tags lists latest and 9b as fdf5fd4cd409; the copy installed on
+    // the test machine as qwen3.5:latest is 9.7B Q4_K_M, 6.6 GB, the 9b download.
+    expect(isCatalogModelInstalled(nine, ['qwen3.5:latest'])).toBe(true);
+    expect(isCatalogModelInstalled(nine, ['qwen3.5'])).toBe(true);
+    expect(isCatalogModelInstalled(large, ['qwen3.5:latest'])).toBe(false);
+  });
+
   test('the exact tag is installed', () => {
     expect(isCatalogModelInstalled(small, ['QWEN3:4b-instruct-2507-q4_K_M'])).toBe(true);
     expect(isCatalogModelInstalled(nine, ['llama3.2:3b', 'qwen3.5:9b'])).toBe(true);

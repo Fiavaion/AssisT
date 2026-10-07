@@ -7,6 +7,8 @@
  * therefore said in words in its description. Sizes are the downloads listed on ollama.com.
  */
 
+import { findInstalledTag } from '../../utils/ollama-models.js';
+
 export const OLLAMA_MODEL_CATALOG = [
   {
     name: 'qwen3:4b-instruct-2507-q4_K_M',
@@ -52,13 +54,13 @@ export function getCompatibleModels(ramGB) {
 /**
  * True when exactly the model on offer is installed. Matching on the family alone marked the
  * small instruct build as installed for anyone who had qwen3:4b, which is a different model that
- * thinks before it answers, and left them no way to download the one on offer.
+ * thinks before it answers, and left them no way to download the one on offer. Ollama's
+ * `latest` alias is honoured where the library documents it (qwen3.5:latest is the 9B).
  *
  * @param {{name: string}} model  A catalog entry.
  * @param {string[]} installed     Installed model names from Ollama.
  * @returns {boolean}
  */
 export function isCatalogModelInstalled(model, installed) {
-  const want = model.name.toLowerCase();
-  return installed.some(m => typeof m === 'string' && m.toLowerCase() === want);
+  return Boolean(findInstalledTag(installed, model.name));
 }

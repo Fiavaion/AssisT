@@ -12,6 +12,7 @@ import { getOllamaBaseUrl, hasOllamaPermission } from '../utils/ollama-url.js';
 import {
   askOllama,
   answersWithThinkingOff,
+  findInstalledTag,
   matchesModelFamily,
   pickVisionModel,
   DEFAULT_CHAT_MODEL,
@@ -1204,14 +1205,10 @@ async function findInstalledModel(requestedModel) {
       return requestedModel; // Return as-is, will fail with clear error
     }
 
-    // Check for exact match first
-    if (status.models.includes(requestedModel)) {
-      return requestedModel;
-    }
-
-    // Check for match with :latest tag
-    if (status.models.includes(`${requestedModel}:latest`)) {
-      return `${requestedModel}:latest`;
+    // The same model under any of its names, e.g. qwen3.5:9b installed as qwen3.5:latest
+    const sameModel = findInstalledTag(status.models, requestedModel);
+    if (sameModel) {
+      return sameModel;
     }
 
     // Check for any model starting with the requested name

@@ -25,6 +25,7 @@ import {
   DEFAULT_CHAT_MODEL,
   VISION_MODEL,
   pickVisionModel,
+  findInstalledTag,
 } from '../../../src/utils/ollama-models.js';
 
 describe('isEmbeddingModel', () => {
@@ -454,6 +455,26 @@ describe('pickVisionModel', () => {
     expect(pickVisionModel(['qwen3:4b', 'llama3.2:3b', 'nomic-embed-text:latest'])).toBe('');
     expect(pickVisionModel([])).toBe('');
     expect(pickVisionModel(undefined)).toBe('');
+  });
+});
+
+describe('findInstalledTag', () => {
+  test("finds the 9B under Ollama's latest alias, which is how most students pulled it", () => {
+    expect(findInstalledTag(['qwen3:4b', 'qwen3.5:latest'], 'qwen3.5:9b')).toBe('qwen3.5:latest');
+    expect(findInstalledTag(['qwen3.5'], 'qwen3.5:9b')).toBe('qwen3.5');
+  });
+
+  test('and the other way round, and on an exact tag', () => {
+    expect(findInstalledTag(['qwen3.5:9b'], 'qwen3.5')).toBe('qwen3.5:9b');
+    expect(findInstalledTag(['QWEN3.5:9B'], 'qwen3.5:9b')).toBe('QWEN3.5:9B');
+    expect(findInstalledTag(['llama3.2:latest'], 'llama3.2')).toBe('llama3.2:latest');
+  });
+
+  test('never treats a different size as the same model', () => {
+    expect(findInstalledTag(['qwen3.5:latest'], 'qwen3.5:27b')).toBe('');
+    expect(findInstalledTag(['qwen3:4b'], 'qwen3:4b-instruct-2507-q4_K_M')).toBe('');
+    expect(findInstalledTag([], 'qwen3.5:9b')).toBe('');
+    expect(findInstalledTag(undefined, 'qwen3.5:9b')).toBe('');
   });
 });
 

@@ -33,6 +33,40 @@ export const RECOMMENDED_PULL_MODEL = 'qwen3:4b-instruct-2507-q4_K_M';
  */
 export const VISION_MODEL = 'qwen3.5:9b';
 
+/**
+ * What `latest` points at in the Ollama library, for the families AssisT offers. Checked on
+ * ollama.com/library/qwen3.5/tags: latest and 9b carry the same digest (fdf5fd4cd409). A student
+ * who ran `ollama pull qwen3.5` has the 9B listed as qwen3.5:latest.
+ */
+const LIBRARY_LATEST = { 'qwen3.5': 'qwen3.5:9b' };
+
+/** A model name with its tag spelled out, and `latest` resolved where the library says what it is. */
+function canonicalTag(name) {
+  const lower = name.toLowerCase();
+  const [base, tag = 'latest'] = lower.split(':');
+  if (tag === 'latest' && LIBRARY_LATEST[base]) {
+    return LIBRARY_LATEST[base];
+  }
+  return `${base}:${tag}`;
+}
+
+/**
+ * The installed name of exactly the model wanted, or '' when it is not installed. Unlike
+ * matchesModelFamily this never takes one size for another; it only knows that `qwen3.5` and
+ * `qwen3.5:latest` are the 9B, as the library documents.
+ *
+ * @param {string[]} installed  Names from /api/tags.
+ * @param {string} wanted       The name asked for, with or without a tag.
+ * @returns {string}
+ */
+export function findInstalledTag(installed, wanted) {
+  if (!Array.isArray(installed) || typeof wanted !== 'string' || !wanted) {
+    return '';
+  }
+  const want = canonicalTag(wanted);
+  return installed.find(m => typeof m === 'string' && canonicalTag(m) === want) || '';
+}
+
 /** Installed models that can read images, best first. */
 const VISION_FAMILIES = [/^qwen3\.5(?::|$)/i, /^llava(?::|$)/i, /^llama3\.2-vision/i, /^bakllava/i];
 
