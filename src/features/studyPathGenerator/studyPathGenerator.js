@@ -632,6 +632,9 @@ Rules:
         temperature: 0.4,
         feature: 'studyPathGenerator',
         noCache: true,
+        // Asked in words alone, a reasoning model (qwen3:4b, measured) thinks until the budget
+        // runs out and never writes the plan. At the decoder it answers directly.
+        format: 'json',
       }
     );
 

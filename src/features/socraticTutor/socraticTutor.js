@@ -82,6 +82,9 @@ RULES:
         maxTokens,
         temperature: 0.5,
         feature: 'socraticTutor',
+        // Asked in words alone, a reasoning model (qwen3:4b, measured) thinks until the budget
+        // runs out and never writes the object. At the decoder it answers directly.
+        format: 'json',
       }
     );
 
