@@ -33,6 +33,12 @@ describe('the Anthropic lineup', () => {
   test('defaults to Sonnet 5.5', () => {
     expect(getModelId('anthropic', REGISTRY.anthropic.defaultModel)).toBe('claude-sonnet-5-5');
   });
+
+  // The picker shows only the name, so the price warning has to be in it.
+  test('names Opus with its cost, so a student on their own key is not surprised', () => {
+    const opus = getHardcodedFallbackModels('anthropic').find(m => m.id === 'claude-opus-5-5');
+    expect(opus.name).toMatch(/cost/i);
+  });
 });
 
 describe('the Gemini lineup', () => {

@@ -27,8 +27,8 @@ const ANTHROPIC_MODELS = {
   },
   'opus-5.5': {
     id: 'claude-opus-5-5',
-    name: 'Opus (Most Capable)',
-    description: 'Most capable for complex work',
+    name: 'Opus (Most Capable, costs about 2× Sonnet)',
+    description: 'Most capable for complex work, at about twice the cost of Sonnet per use',
     avgCost: 0.004,
     outputCost: 0.02,
   },
