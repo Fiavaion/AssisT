@@ -9,7 +9,14 @@
  * @module pages/ai-setup/ai-setup
  */
 
-import { assess } from './system-detector.js';
+import { assess, describeRam } from './system-detector.js';
+
+/** How the scan names each kind of GPU, after the name the browser gives it. */
+const GPU_CLASS_LABELS = {
+  discrete: ' — separate graphics card',
+  apple: ' — Apple chip',
+  integrated: ' — built-in graphics',
+};
 import { recommend, getModeInfo, buildSystemPromptFromProfile } from './recommendation-engine.js';
 import {
   attachAccessibleHandler,
@@ -222,13 +229,15 @@ async function initScan() {
 
     setScanItem(
       'webgpu',
-      webgpu.supported ? `${webgpu.gpuName || 'WebGPU'} (${webgpu.tier})` : 'Not supported',
+      webgpu.supported
+        ? `${webgpu.gpuName || 'WebGPU'}${GPU_CLASS_LABELS[webgpu.gpuClass] || ''}`
+        : 'Not supported',
       webgpu.supported ? '✅' : '❌'
     );
 
     setScanItem(
       'memory',
-      `${memory.ramGB}GB RAM`,
+      describeRam(memory.ramGB),
       memory.ramGB >= 4 ? '✅' : memory.ramGB >= 2 ? '⚠️' : '❌'
     );
 
@@ -563,8 +572,8 @@ function renderOllamaModelCatalog(installedModels, hasOllama) {
 
   const heading = hasOllama ? 'Get more models' : 'Download a model to get started';
   const subtext = hasOllama
-    ? `Add models to your Ollama library. Showing models that fit your system (${ramGB} GB RAM).`
-    : `Once Ollama is running, download a model. Showing models that fit your system (${ramGB} GB RAM).`;
+    ? `Add models to your Ollama library. Showing models that fit your system (${describeRam(ramGB)}).`
+    : `Once Ollama is running, download a model. Showing models that fit your system (${describeRam(ramGB)}).`;
 
   container.innerHTML = '';
 
