@@ -9,7 +9,11 @@ import { StorageManager } from '../utils/storage-manager.js';
 import { MessageRouter } from '../utils/message-router.js';
 import { sanitizeError } from '../utils/sanitize-error.js';
 import { getOllamaBaseUrl, hasOllamaPermission } from '../utils/ollama-url.js';
-import { buildGenerateBody, readOllamaReply, matchesModelFamily } from '../utils/ollama-models.js';
+import {
+  askOllama,
+  matchesModelFamily,
+  REASONED_WITHOUT_ANSWER_MESSAGE,
+} from '../utils/ollama-models.js';
 import { createOllamaModelChooser } from '../ai/ollama-model-choice.js';
 import { checkGeminiAvailability, generateText as geminiGenerateText } from '../ai/nano-client.js';
 import { handleMindMapMessage } from './mindmap-handlers.js';
@@ -1574,47 +1578,50 @@ async function ollamaGenerate(prompt, options = {}) {
     temperature: options.temperature ?? profile.temperature,
   });
 
-  console.log(`[LLM Bridge] Sending request to Ollama...`);
+  // The request body and the one retry with thinking off are decided in one tested place
+  // (askOllama); what they rest on was measured against the running Ollama.
+  const send = async body => {
+    console.log(`[LLM Bridge] Sending request to Ollama...`);
+    let response;
+    try {
+      response = await ollamaFetch('/api/generate', {
+        method: 'POST',
+        model: model, // Pass model for better error messages
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(options.timeout || 60000),
+      });
+    } catch (fetchError) {
+      console.error(`[LLM Bridge] Fetch error:`, fetchError.message);
+      throw fetchError;
+    }
 
-  let response;
-  try {
-    response = await ollamaFetch('/api/generate', {
-      method: 'POST',
-      model: model, // Pass model for better error messages
-      // Built in one tested place. The two facts that matter here, both measured against the
-      // running Ollama, live with buildGenerateBody: a reasoning model needs token headroom before
-      // it answers, and `think: false` is sent for JSON mode only, never for text.
-      body: JSON.stringify(buildGenerateBody(model, prompt, options, profile)),
-      signal: AbortSignal.timeout(options.timeout || 60000),
-    });
-  } catch (fetchError) {
-    console.error(`[LLM Bridge] Fetch error:`, fetchError.message);
-    throw fetchError;
-  }
+    console.log(`[LLM Bridge] Response status: ${response.status}`);
 
-  console.log(`[LLM Bridge] Response status: ${response.status}`);
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => '');
+      console.error(`[LLM Bridge] Request failed: ${response.status} ${errorText}`);
+      throw new Error(`Ollama request failed: ${response.status} ${errorText}`);
+    }
 
-  if (!response.ok) {
-    const errorText = await response.text().catch(() => '');
-    console.error(`[LLM Bridge] Request failed: ${response.status} ${errorText}`);
-    throw new Error(`Ollama request failed: ${response.status} ${errorText}`);
-  }
-
-  const data = await response.json();
-  console.log(`[LLM Bridge] Response received, length: ${data.response?.length || 0} chars`);
+    const data = await response.json();
+    console.log(`[LLM Bridge] Response received, length: ${data.response?.length || 0} chars`);
+    return data;
+  };
 
   // Separate the answer from any reasoning ONCE, for every caller and both output shapes, because
-  // everything past this line treats what it holds as the model's answer.
-  const { answer, problem } = readOllamaReply(data, { wantJson: options.format === 'json' });
+  // everything past this line treats what it holds as the model's answer. A model that thought
+  // until it ran out of room has already had one more go with thinking off by this point.
+  const { answer, problem, retried } = await askOllama({ model, prompt, options, profile, send });
+  if (retried) {
+    console.warn(`[LLM Bridge] ${model} reasoned past its budget; retried with thinking off`);
+  }
 
   if (problem) {
     // Two different failures, and telling them apart is the difference between a student retrying
     // forever and a student changing the one setting that would have fixed it.
     if (problem === 'reasoned-without-answering') {
       console.warn(`[LLM Bridge] ${model} reasoned past its budget without answering`);
-      throw new Error(
-        'This model spent its whole reply thinking and never reached an answer. Allow it more room, or choose a model that answers directly.'
-      );
+      throw new Error(REASONED_WITHOUT_ANSWER_MESSAGE);
     }
     console.warn('[LLM Bridge] Ollama returned empty response');
     throw new Error('Model produced no output - prompt may be unclear or model may be overloaded');

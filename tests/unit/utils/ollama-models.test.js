@@ -18,6 +18,10 @@ import {
   matchesModelFamily,
   MISSING_CHAT_MODEL_MESSAGE,
   RECOMMENDED_PULL_MODEL,
+  REASONED_WITHOUT_ANSWER_MESSAGE,
+  answersWithThinkingOff,
+  shouldRetryWithThinkingOff,
+  askOllama,
 } from '../../../src/utils/ollama-models.js';
 
 describe('isEmbeddingModel', () => {
@@ -64,6 +68,10 @@ describe('isReasoningModel', () => {
     'qwq:32b',
     'exaone-deep:7.8b',
     'marco-o1:latest',
+    'qwen3.5:9b',
+    'gemma4:e4b',
+    'granite4:tiny-h',
+    'gpt-oss:20b',
   ])('flags reasoning model %s', name => {
     expect(isReasoningModel(name)).toBe(true);
   });
@@ -336,6 +344,19 @@ describe('buildGenerateBody', () => {
     expect(body.options.top_k).toBe(40);
   });
 
+  test('sends think:false for plain text on qwen3.5, which honours it', () => {
+    // Measured on Ollama 0.33.3: qwen3.5 with think:false wrote a clean 53-token answer, and the
+    // tutor prompt came back as parseable JSON in 136 tokens. Left thinking, the same tutor
+    // request spent 1840 tokens and 49 seconds.
+    expect(buildGenerateBody('qwen3.5:9b', 'Hello', {}, profile).think).toBe(false);
+    expect(buildGenerateBody('qwen3.5:latest', 'Hello', {}, profile).think).toBe(false);
+  });
+
+  test('sends think:false when the caller asks for it, as the retry does', () => {
+    const body = buildGenerateBody('qwen3:4b', 'Hello', { think: false }, profile);
+    expect(body.think).toBe(false);
+  });
+
   test('carries model, prompt and stream:false', () => {
     const body = buildGenerateBody('mistral:latest', 'Hi', {}, profile);
     expect(body).toMatchObject({ model: 'mistral:latest', prompt: 'Hi', stream: false });
@@ -404,5 +425,150 @@ describe('MISSING_CHAT_MODEL_MESSAGE', () => {
 
   test('recommends a model Ollama can actually generate with', () => {
     expect(filterChatModels([RECOMMENDED_PULL_MODEL])).toEqual([RECOMMENDED_PULL_MODEL]);
+  });
+});
+
+describe('answersWithThinkingOff', () => {
+  test.each(['qwen3.5:9b', 'qwen3.5:latest', 'qwen3.5:27b', 'QWEN3.5:9B'])(
+    'is true for %s, measured to answer cleanly with think:false',
+    name => expect(answersWithThinkingOff(name)).toBe(true)
+  );
+
+  test.each(['qwen3:4b', 'qwen3:8b-q4_K_M', 'deepseek-r1:7b', 'llama3.2:3b', '', null])(
+    'is false for %s, which leaks or ignores the flag',
+    name => expect(answersWithThinkingOff(name)).toBe(false)
+  );
+});
+
+/**
+ * The retry, measured on Ollama 0.33.3. With thinking left on, qwen3:4b spent all 2300 tokens of
+ * the tutor prompt thinking (done_reason "length", empty response). Sent again with think:false
+ * the reply either ends its monologue with a closing tag and then answers (plain prompt: separable)
+ * or runs to the limit with an untagged monologue (tutor prompt in text mode: not an answer).
+ */
+describe('shouldRetryWithThinkingOff', () => {
+  test('retries a reply that reasoned without answering, once', () => {
+    expect(shouldRetryWithThinkingOff({}, 'reasoned-without-answering')).toBe(true);
+    expect(shouldRetryWithThinkingOff({ think: false }, 'reasoned-without-answering')).toBe(false);
+  });
+
+  test('does not retry a good reply or a model that said nothing', () => {
+    expect(shouldRetryWithThinkingOff({}, null)).toBe(false);
+    expect(shouldRetryWithThinkingOff({}, 'empty')).toBe(false);
+  });
+});
+
+describe('readOllamaReply — a reply sent with thinking forced off', () => {
+  const opts = { thinkingSentOff: true };
+
+  test('takes the answer after a monologue that closed its tag (qwen3:4b, captured)', () => {
+    const reply = readOllamaReply(
+      {
+        response:
+          'Okay, the user wants two sentences.\n- No extra info? Skipped sunsets, good.\n\n' +
+          'Done! This should hit the mark.\n</think>\n\nSunlight is made of all colors, but blue ' +
+          'light bounces off tiny air particles more than the other colors.',
+        done_reason: 'stop',
+      },
+      opts
+    );
+    expect(reply.problem).toBeNull();
+    expect(reply.answer).toMatch(/^Sunlight is made of all colors/);
+  });
+
+  test('takes the answer after a tagged block (deepseek-r1 ignores the flag, captured)', () => {
+    const reply = readOllamaReply(
+      {
+        response: '<think> Okay, so I need to explain.</think>\n\nThe sky is blue.',
+        done_reason: 'stop',
+      },
+      opts
+    );
+    expect(reply.answer).toBe('The sky is blue.');
+  });
+
+  test('refuses an untagged monologue cut off at the limit (qwen3:4b tutor, captured)', () => {
+    const reply = readOllamaReply(
+      {
+        response: 'We are generating 3 Socratic questions based on the given text about photo',
+        done_reason: 'length',
+      },
+      opts
+    );
+    expect(reply.answer).toBe('');
+    expect(reply.problem).toBe('reasoned-without-answering');
+  });
+
+  test('keeps an ordinary reply that stopped on its own', () => {
+    const reply = readOllamaReply({ response: 'The sky is blue.', done_reason: 'stop' }, opts);
+    expect(reply.answer).toBe('The sky is blue.');
+  });
+});
+
+describe('askOllama', () => {
+  const RAN_OUT = { response: '', thinking: 'Okay, let me think about photosynthesis...', done_reason: 'length' };
+  const TAGGED = {
+    response: 'Done thinking.\n</think>\n\nSunlight is made of all colors.',
+    done_reason: 'stop',
+  };
+  const UNTAGGED_CUT_OFF = {
+    response: 'We are generating 3 Socratic questions based on the given text',
+    done_reason: 'length',
+  };
+
+  function transport(...replies) {
+    return jest.fn(async () => replies.shift());
+  }
+
+  test('asks once when the first reply answers', async () => {
+    const send = transport({ response: 'The sky is blue.', done_reason: 'stop' });
+    const reply = await askOllama({ model: 'qwen3:4b', prompt: 'Hi', send });
+    expect(reply).toMatchObject({ answer: 'The sky is blue.', problem: null, retried: false });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0]).not.toHaveProperty('think');
+  });
+
+  test('asks once more with thinking off when the model ran out of room thinking', async () => {
+    const send = transport(RAN_OUT, TAGGED);
+    const reply = await askOllama({ model: 'qwen3:4b', prompt: 'Hi', send });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][0].think).toBe(false);
+    expect(reply).toMatchObject({ answer: 'Sunlight is made of all colors.', problem: null });
+    expect(reply.retried).toBe(true);
+  });
+
+  test('reports the problem, never the monologue, when the retry is cut off too', async () => {
+    const send = transport(RAN_OUT, UNTAGGED_CUT_OFF);
+    const reply = await askOllama({ model: 'qwen3:4b', prompt: 'Hi', send });
+    expect(reply.answer).toBe('');
+    expect(reply.problem).toBe('reasoned-without-answering');
+  });
+
+  test('does not ask again when thinking was already off', async () => {
+    const send = transport(RAN_OUT);
+    const reply = await askOllama({
+      model: 'qwen3:4b',
+      prompt: 'Hi',
+      options: { format: 'json' },
+      send,
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(reply.problem).toBe('reasoned-without-answering');
+  });
+
+  test('does not ask again for a model that returned nothing at all', async () => {
+    const send = transport({ response: '', done_reason: 'stop' });
+    const reply = await askOllama({ model: 'llama3.2:3b', prompt: 'Hi', send });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(reply.problem).toBe('empty');
+  });
+});
+
+describe('REASONED_WITHOUT_ANSWER_MESSAGE', () => {
+  test('is plain and says what to do', () => {
+    expect(REASONED_WITHOUT_ANSWER_MESSAGE).not.toMatch(/spent its whole reply/);
+    expect(REASONED_WITHOUT_ANSWER_MESSAGE).toMatch(/try again/i);
+    expect(REASONED_WITHOUT_ANSWER_MESSAGE).toMatch(/AI settings/);
+    expect(REASONED_WITHOUT_ANSWER_MESSAGE.trim().endsWith('.')).toBe(true);
   });
 });

@@ -84,7 +84,32 @@ export function isEmbeddingModel(name) {
  * and it is spent from the same token budget as the answer. Matched on the family name
  * because the tag varies by size and quantisation (qwen3:4b, qwen3:8b-q4_K_M, ...).
  */
-const REASONING_FAMILIES = /qwen3|deepseek-r1|qwq|exaone-deep|marco-o1|reasoning|-r1\b/i;
+const REASONING_FAMILIES =
+  /qwen3|deepseek-r1|qwq|exaone-deep|marco-o1|gemma4|granite4|gpt-oss|reasoning|-r1\b/i;
+
+/**
+ * Families measured to honour `think: false`: the reply is the answer alone, with no monologue
+ * leaked into it. Measured on Ollama 0.33.3 against qwen3.5 (9B): a two-sentence question came back
+ * in 53 tokens and the tutor prompt as parseable JSON in 136. qwen3 does NOT belong here (it leaks
+ * an untagged monologue) and nor does deepseek-r1 (it ignores the flag).
+ */
+const THINK_OFF_FAMILIES = /^qwen3\.5(?::|$)/i;
+
+/**
+ * True when a model answers directly, and cleanly, when told not to think.
+ * @param {string} name  Ollama model name/tag.
+ * @returns {boolean}
+ */
+export function answersWithThinkingOff(name) {
+  return typeof name === 'string' && THINK_OFF_FAMILIES.test(name);
+}
+
+/**
+ * Said when a reasoning model still produced no answer after the automatic retry with thinking
+ * switched off. Plain, and says what to do next.
+ */
+export const REASONED_WITHOUT_ANSWER_MESSAGE =
+  "The local AI model ran out of room before it finished its answer. Try again, or choose a different model in AssisT's AI settings.";
 
 /**
  * True when a model thinks before it answers. Two consequences follow, and both are bugs
@@ -128,9 +153,10 @@ const THINK_OPEN_TAIL = /<(?:think|thinking)>[\s\S]*$/i;
  * and needs no stripping at all (see readOllamaReply); this covers the backends that still emit it
  * in-band, WebLLM and older Ollama among them, where the trace arrives wrapped in tags.
  *
- * Do NOT reach for `think: false` to avoid needing this. That flag does not stop the model
- * reasoning, it stops Ollama separating the reasoning, and the monologue then arrives untagged
- * inside the answer where this function is powerless. Measured on Ollama 0.32.9 against qwen3:4b.
+ * Do NOT reach for `think: false` to avoid needing this, except for the families in
+ * answersWithThinkingOff. On qwen3 the flag does not stop the model reasoning, it stops Ollama
+ * separating the reasoning, and the monologue can then arrive untagged inside the answer where this
+ * function is powerless. Measured on Ollama 0.32.9 and 0.33.3 against qwen3:4b.
  *
  * Returns '' when the reply was nothing but thinking - the caller decides what to say about that,
  * because "the model thought until it ran out of room" is a different problem from "the model
@@ -184,24 +210,33 @@ export function tokenBudget(model, requested) {
  * Read what Ollama sent back, separating the answer from the reasoning that preceded it.
  *
  * Ollama keeps a reasoning model's monologue in its own `thinking` field and leaves `response`
- * holding the answer alone, which is why this must never be second-guessed with `think: false` -
- * that flag does not stop the model reasoning, it stops Ollama separating the reasoning, and the
- * monologue then arrives inside `response` with no tags on it at all. Untagged prose cannot be told
- * apart from an answer by any amount of parsing, so the separation has to be left switched on.
+ * holding the answer alone. On qwen3 `think: false` does not stop the model reasoning, it stops
+ * Ollama separating the reasoning, and the monologue then arrives inside `response`. When it closes
+ * with a `</think>` tag the answer after it can still be taken; when the reply was cut off at the
+ * token limit with no tag at all, it is monologue and not an answer. `thinkingSentOff` asks for that
+ * check, and is set for the retry that sends the flag to a model that may not honour it.
  *
  * `problem` distinguishes the two ways an answer can be missing, because they need different things
  * from the reader: a model that reasoned past its budget needs more room, and a model that returned
  * nothing needs a different prompt or a different model.
  *
  * @param {Object} data  Parsed body of an Ollama /api/generate reply.
+ * @param {{wantJson?: boolean, thinkingSentOff?: boolean}} [options]
  * @returns {{answer: string, thinking: string, problem: null|'reasoned-without-answering'|'empty'}}
  */
-export function readOllamaReply(data, { wantJson = false } = {}) {
+export function readOllamaReply(data, { wantJson = false, thinkingSentOff = false } = {}) {
   const body = data && typeof data === 'object' ? data : {};
   const thinking = typeof body.thinking === 'string' ? body.thinking.trim() : '';
+  const raw = typeof body.response === 'string' ? body.response : '';
+
+  const untaggedMonologue =
+    thinkingSentOff && body.done_reason === 'length' && !/<\/?(?:think|thinking)>/i.test(raw);
+  if (untaggedMonologue) {
+    return { answer: '', thinking, problem: 'reasoned-without-answering' };
+  }
 
   // Still strip inline tags: older Ollama, WebLLM and other backends emit the trace in-band.
-  const answer = stripThinking(body.response);
+  const answer = stripThinking(raw);
   if (answer) {
     return { answer, thinking, problem: null };
   }
@@ -222,37 +257,83 @@ export function readOllamaReply(data, { wantJson = false } = {}) {
     }
   }
 
-  const reasoned =
-    Boolean(thinking) || Boolean(typeof body.response === 'string' && body.response.trim());
+  const reasoned = Boolean(thinking) || Boolean(raw.trim());
   return { answer: '', thinking, problem: reasoned ? 'reasoned-without-answering' : 'empty' };
+}
+
+/**
+ * True when a reply that reasoned without answering should be asked for once more with thinking
+ * switched off. Only once: a request that already went out with `think: false` is not repeated.
+ *
+ * @param {Object} body     The request body that was sent (see buildGenerateBody).
+ * @param {string|null} problem  readOllamaReply's verdict on the reply.
+ * @returns {boolean}
+ */
+export function shouldRetryWithThinkingOff(body, problem) {
+  return problem === 'reasoned-without-answering' && body?.think !== false;
+}
+
+/**
+ * Ask Ollama for an answer, retrying once with thinking switched off when a reasoning model
+ * thought until it ran out of room. The transport is passed in so the decision can be tested
+ * without a network.
+ *
+ * @param {Object} request
+ * @param {string} request.model     Resolved Ollama model name.
+ * @param {string} request.prompt
+ * @param {Object} [request.options] Caller options, as for buildGenerateBody.
+ * @param {Object} [request.profile] Model optimisation profile.
+ * @param {(body: Object) => Promise<Object>} request.send  Posts a body to /api/generate and
+ *   resolves with the parsed reply.
+ * @returns {Promise<{answer: string, thinking: string, problem: null|string, retried: boolean}>}
+ */
+export async function askOllama({ model, prompt, options = {}, profile = {}, send }) {
+  const wantJson = options.format === 'json';
+  const body = buildGenerateBody(model, prompt, options, profile);
+  const reply = readOllamaReply(await send(body), { wantJson });
+  if (!shouldRetryWithThinkingOff(body, reply.problem)) {
+    return { ...reply, retried: false };
+  }
+  const retryBody = buildGenerateBody(model, prompt, { ...options, think: false }, profile);
+  const retry = readOllamaReply(await send(retryBody), {
+    wantJson,
+    thinkingSentOff: !answersWithThinkingOff(model),
+  });
+  return { ...retry, retried: true };
 }
 
 /**
  * The body of an /api/generate request, in one place so that the two facts below cannot drift
  * apart from each other or from the tests that pin them.
  *
- * `think: false` is sent in exactly one case: JSON mode on a reasoning model. Measured on Ollama
- * 0.32.9 against qwen3:4b and qwen3.5 — with separation left on, the model writes the whole JSON
- * object into `thinking` and `response` comes back empty; with the flag, the JSON grammar leaves
- * nothing for a monologue to be, the object lands in `response`, and it takes under a second.
- * For plain text the flag must never be sent: there it merges an untagged monologue into the
- * answer, which nothing downstream can separate. Neither `/no_think` in the prompt nor an
- * explicit `think: true` changes either outcome.
+ * `think: false` is sent in three cases:
+ *  - JSON mode on a reasoning model. Measured on Ollama 0.32.9 and 0.33.3 against qwen3:4b — with
+ *    separation left on, the model writes the JSON into `thinking` (or thinks until the budget runs
+ *    out) and `response` comes back empty; with the flag the object lands in `response`.
+ *  - Any request to a family in answersWithThinkingOff (qwen3.5), which then answers directly.
+ *  - When the caller asks (`options.think === false`), as the one automatic retry does.
+ * Otherwise, for plain text on qwen3 and deepseek-r1, the flag is not sent: it merges the monologue
+ * into the answer. Sending it to a model that cannot think at all is harmless (measured: llama3.2
+ * answers normally; it is `think: true` that such a model rejects with a 400).
  *
  * @param {string} model     Resolved Ollama model name.
  * @param {string} prompt
- * @param {Object} [options] Caller options: format, maxTokens, temperature, num_ctx.
+ * @param {Object} [options] Caller options: format, maxTokens, temperature, num_ctx, think.
  * @param {Object} [profile] Model optimisation profile: num_ctx, temperature, top_p, top_k, repeat_penalty.
  * @returns {Object} Ready for JSON.stringify.
  */
 export function buildGenerateBody(model, prompt, options = {}, profile = {}) {
   const wantJson = options.format === 'json';
+  const thinkOff =
+    options.think === false ||
+    answersWithThinkingOff(model) ||
+    (wantJson && isReasoningModel(model));
   return {
     model,
     prompt,
     stream: false,
     ...(options.format ? { format: options.format } : {}),
-    ...(wantJson && isReasoningModel(model) ? { think: false } : {}),
+    ...(thinkOff ? { think: false } : {}),
     options: {
       num_ctx: options.num_ctx ?? profile.num_ctx,
       temperature: options.temperature ?? profile.temperature,
