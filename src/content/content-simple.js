@@ -149,6 +149,8 @@ let currentElement = null;
 let currentText = '';
 let currentLeaves = null; // text-leaf elements wrapped for word-by-word; preserved across restart-on-rate-change
 let currentElementInlineStyle = null; // currentElement's style attribute before the read (null = it had none)
+let currentShowsOnPage = true; // false: the voice reads and nothing is drawn on the page
+let pendingReadStart = null; // the timer that starts a read once Chrome has settled after cancel
 let isPaused = false; // Manual pause state tracker
 // Note: currentHighlight and wordHighlightInterval moved to src/core/dom/highlighting.js
 
@@ -403,13 +405,23 @@ function onSettingsChanged(changes) {
         }
 
         // If highlighting was disabled, remove current highlight
-        if (!settings.highlightEnabled && oldHighlightEnabled && currentElement) {
+        if (
+          !settings.highlightEnabled &&
+          oldHighlightEnabled &&
+          currentElement &&
+          currentShowsOnPage
+        ) {
           removeElementHighlight(currentElement);
           console.log('[AssisT] Highlighting disabled');
         }
 
         // If highlighting was enabled, add highlight to current element
-        if (settings.highlightEnabled && !oldHighlightEnabled && currentElement) {
+        if (
+          settings.highlightEnabled &&
+          !oldHighlightEnabled &&
+          currentElement &&
+          currentShowsOnPage
+        ) {
           highlightElement(currentElement, settings);
           console.log('[AssisT] Highlighting enabled');
         }
@@ -418,7 +430,8 @@ function onSettingsChanged(changes) {
         if (
           settings.highlightEnabled &&
           (settings.highlightColor !== oldColor || settings.highlightOpacity !== oldOpacity) &&
-          currentElement
+          currentElement &&
+          currentShowsOnPage
         ) {
           highlightElement(currentElement, settings);
         }
@@ -435,10 +448,11 @@ function onSettingsChanged(changes) {
           const element = currentElement;
           const text = currentText;
           const leaves = currentLeaves;
+          const showOnPage = currentShowsOnPage;
 
           synth.cancel();
           setTimeout(() => {
-            readText(text, element, leaves);
+            readText(text, element, leaves, { showOnPage });
             if (wasPaused) {
               setTimeout(() => synth.pause(), 100);
             }
@@ -526,6 +540,10 @@ function clearReadingUI(element, originalStyle) {
  * @returns {void}
  */
 function stopReading({ toast } = {}) {
+  // A read still waiting out its settle delay is stopped too. Started later, it would snapshot
+  // the outline another read had drawn as the page's own style and restore that for good.
+  clearTimeout(pendingReadStart);
+  pendingReadStart = null;
   if (synth && (synth.speaking || synth.paused)) {
     synth.cancel();
   }
@@ -609,6 +627,9 @@ function escapeBelongsToOtherUI() {
  *
  * @param {string} text - Text to read aloud
  * @param {HTMLElement} element - DOM element to highlight while reading
+ * @param {Object[]|null} [leaves] - scope-resolver leaves, for word-by-word highlighting
+ * @param {Object} [options]
+ * @param {boolean} [options.showOnPage=true] - false reads without drawing anything on the page
  * @returns {void}
  *
  * @example
@@ -619,7 +640,7 @@ function escapeBelongsToOtherUI() {
  * // From Canvas module
  * readTextFunction(assignmentText, assignmentElement);
  */
-function readText(text, element, leaves) {
+function readText(text, element, leaves, { showOnPage = true } = {}) {
   console.log('[AssisT][readText] ========== READ TEXT CALLED ==========');
   console.log('[AssisT][readText] Text length:', text?.length);
   console.log('[AssisT][readText] Element:', element?.tagName);
@@ -671,9 +692,11 @@ function readText(text, element, leaves) {
 
   // Wait for cancel to complete - Chrome needs a bit more time
   console.log('[AssisT][readText] Setting 100ms timeout before speaking...');
-  setTimeout(() => {
+  pendingReadStart = setTimeout(() => {
+    pendingReadStart = null;
     console.log('[AssisT][readText] Inside timeout - preparing to speak');
     currentElement = element;
+    currentShowsOnPage = showOnPage;
     // Snapshot before the outline goes on, so the stop can restore the attribute byte for byte.
     currentElementInlineStyle = element.getAttribute('style');
     currentText = text;
@@ -682,10 +705,10 @@ function readText(text, element, leaves) {
 
     console.log('[AssisT][readText] Reading', text.length, 'characters');
 
-    // Add outline
-    element.style.outline = '2px solid #2196F3';
-    element.style.outlineOffset = '2px';
-    console.log('[AssisT][readText] Applied outline to element');
+    if (showOnPage) {
+      element.style.outline = '2px solid #2196F3';
+      element.style.outlineOffset = '2px';
+    }
 
     // Create utterance FIRST so onboundary/onstart can be attached by the
     // word-by-word highlighter for true sync with the speaking voice.
@@ -726,7 +749,9 @@ function readText(text, element, leaves) {
       Array.isArray(leaves) &&
       leaves.length > 0;
 
-    if (canDoWordByWord) {
+    if (!showOnPage) {
+      console.log('[AssisT][readText] Reading without drawing on the page');
+    } else if (canDoWordByWord) {
       const autoScroll = settings.readingScope && settings.readingScope !== 'paragraph';
       console.log(
         '[AssisT][readText] Using word-by-word highlighting (autoScroll=' + autoScroll + ')'
@@ -865,14 +890,14 @@ function _drainQueue() {
     return;
   }
   _queueRunning = true;
-  const { text, element, leaves } = _speechQueue.shift();
+  const { text, element, leaves, options } = _speechQueue.shift();
   // Patch onend so we can advance the queue when this chunk finishes.
   // We do this by temporarily overriding _queueOnEnd before calling readText.
   _pendingQueueNext = () => {
     _queueRunning = false;
     _drainQueue();
   };
-  readText(text, element, leaves);
+  readText(text, element, leaves, options);
 }
 
 let _pendingQueueNext = null;
@@ -903,27 +928,28 @@ function _splitAndQueueLeaves(resolvedElement, leaves) {
   return chunks;
 }
 
-function readChunked(resolved) {
+function readChunked(resolved, options) {
   const { text, element, leaves } = resolved;
   if (!leaves || text.length <= MAX_UTTERANCE_CHARS) {
     // Short enough for a single utterance — no chunking needed.
-    readText(text, element, leaves);
+    readText(text, element, leaves, options);
     return;
   }
   const chunks = _splitAndQueueLeaves(element, leaves);
   if (chunks.length <= 1) {
-    readText(text, element, leaves);
+    readText(text, element, leaves, options);
     return;
   }
   showToast(`📖 Reading ${chunks.length} sections...`);
-  _speechQueue = chunks;
+  _speechQueue = chunks.map(chunk => ({ ...chunk, options }));
   _queueRunning = false;
   _drainQueue();
 }
 
 /**
- * Read the words in a selection Range aloud, with the same word-by-word
- * highlighting, chunking and voice settings as reading on click.
+ * Read the words in a selection Range aloud in the student's voice and speed, chunked like
+ * reading on click. With the Read Aloud feature on they are highlighted as the student's
+ * settings ask; with it off the highlight menu still reads them, and draws nothing on the page.
  *
  * @param {Range} range
  * @returns {boolean} false when the selection holds nothing readable
@@ -933,7 +959,7 @@ function readSelection(range) {
   if (!resolved) {
     return false;
   }
-  readChunked(resolved);
+  readChunked(resolved, { showOnPage: settings.enabled });
   return true;
 }
 
@@ -1054,10 +1080,11 @@ function onDocumentKeydown(e) {
       const text = currentText;
       const element = currentElement;
       const leaves = currentLeaves;
+      const showOnPage = currentShowsOnPage;
       const wasPaused = synth.paused;
       synth.cancel();
       setTimeout(() => {
-        readText(text, element, leaves);
+        readText(text, element, leaves, { showOnPage });
         if (wasPaused) {
           setTimeout(() => synth.pause(), 100);
         }
@@ -1078,10 +1105,11 @@ function onDocumentKeydown(e) {
       const text = currentText;
       const element = currentElement;
       const leaves = currentLeaves;
+      const showOnPage = currentShowsOnPage;
       const wasPaused = synth.paused;
       synth.cancel();
       setTimeout(() => {
-        readText(text, element, leaves);
+        readText(text, element, leaves, { showOnPage });
         if (wasPaused) {
           setTimeout(() => synth.pause(), 100);
         }
