@@ -51,6 +51,7 @@ import {
   getUnavailableStatusMessage,
 } from '../shared/ai-feature-client.js';
 import { getPrompt } from '../../ai/prompts/registry.js';
+import { REGISTRY } from '../../ai/model-registry.js';
 import { bundledLanguagePath, ocrWorkerOptions } from './ocr-engine-files.js';
 import { prepareOcrLanguage } from './ocr-language-data.js';
 import { createDeclinedNotice } from '../../utils/consent-panel.js';
@@ -1783,11 +1784,11 @@ async function ocr_visionLayout(imageDataUrl) {
   }
 
   let mode = 'off';
-  let cloudModel = 'claude-sonnet-4-6';
+  let cloudModel = REGISTRY.anthropic.defaultModel;
   try {
     const stored = await chrome.storage.local.get(['aiMode', 'cloudModel']);
     mode = stored.aiMode || 'off';
-    cloudModel = stored.cloudModel || 'claude-sonnet-4-6';
+    cloudModel = stored.cloudModel || REGISTRY.anthropic.defaultModel;
   } catch {
     // fall through to the unsupported-mode error below
   }

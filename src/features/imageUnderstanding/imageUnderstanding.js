@@ -21,6 +21,7 @@ import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { debugLog } from '../../utils/debug-log.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
 import { VISION_MODEL } from '../../utils/ollama-models.js';
+import { REGISTRY } from '../../ai/model-registry.js';
 
 let imageUI_panel = null;
 let imageUI_currentImage = null;
@@ -164,11 +165,11 @@ async function imageUI_getAIMode() {
     const result = await chrome.storage.local.get(['aiMode', 'cloudModel', 'cloudProvider']);
     return {
       mode: result.aiMode || 'off',
-      cloudModel: result.cloudModel || 'claude-sonnet-4-6',
+      cloudModel: result.cloudModel || REGISTRY.anthropic.defaultModel,
       cloudProvider: result.cloudProvider || 'anthropic',
     };
   } catch {
-    return { mode: 'off', cloudModel: 'claude-sonnet-4-6', cloudProvider: 'anthropic' };
+    return { mode: 'off', cloudModel: REGISTRY.anthropic.defaultModel, cloudProvider: 'anthropic' };
   }
 }
 

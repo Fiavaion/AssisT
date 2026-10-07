@@ -35,7 +35,7 @@ export function isWebLLMModel(modelKey) {
 /**
  * @typedef {Object} AIMode
  * @property {'cloud'|'local'|'webllm'|'gemini'|'off'} aiMode - Raw value from storage
- * @property {string} modelKey  - Resolved model key (e.g. 'llama-3.2-1b', 'haiku-4.5', 'local')
+ * @property {string} modelKey  - Resolved model key (e.g. 'llama-3.2-1b', 'haiku-5.5', 'local')
  * @property {string} [provider] - Cloud provider key when isCloud === true
  * @property {boolean} isCloud  - True only for cloud providers (Anthropic, OpenAI, Google, Perplexity)
  * @property {boolean} isWebLLM - True for browser-native WebLLM/WebGPU models
@@ -56,9 +56,9 @@ export function isWebLLMModel(modelKey) {
  */
 // ── Per-feature model override: short name → registry key mapping ─────────────
 const FEATURE_MODEL_KEY_MAP = {
-  haiku: 'haiku-4.5',
-  sonnet: 'sonnet-4.6',
-  opus: 'opus-4.6',
+  haiku: 'haiku-5.5',
+  sonnet: 'sonnet-5.5',
+  opus: 'opus-5.5',
 };
 
 export async function getAIMode(featureName = 'summarization') {
@@ -98,13 +98,13 @@ export async function getAIMode(featureName = 'summarization') {
       const featureOverride = result[`featureModel_${featureName}`];
       if (autoSelect) {
         // Auto-select ON: user's dropdown model is always respected — never override with feature defaults
-        modelKey = result.cloudModel || 'haiku-4.5';
+        modelKey = result.cloudModel || 'haiku-5.5';
       } else if (featureOverride && featureOverride !== 'auto' && provider === 'anthropic') {
         // Auto-select OFF + per-feature override explicitly set
         modelKey = FEATURE_MODEL_KEY_MAP[featureOverride] || featureOverride;
       } else {
         // Auto-select OFF, no per-feature override: use feature-optimal model
-        modelKey = getFeatureDefault(provider, featureName) || result.cloudModel || 'haiku-4.5';
+        modelKey = getFeatureDefault(provider, featureName) || result.cloudModel || 'haiku-5.5';
       }
       return {
         aiMode: 'cloud',

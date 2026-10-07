@@ -1,6 +1,7 @@
 /**
- * Sampling parameters are rejected with a 400 by Opus 4.7 and later.
- * The client must omit `temperature` for those models and keep sending it for the ones that accept it.
+ * Sampling parameters (temperature, top_p, top_k) are rejected with a 400 by Claude Opus 4.7 and
+ * every later model (platform.claude.com/docs/en/about-claude/model-deprecations, checked
+ * 2026-10-07). Every model AssisT offers is later than that, so the client never sends them.
  */
 jest.mock('../../../src/core/storage/secure-key-storage.js', () => ({
   getSecureAPIKey: jest.fn(),
@@ -9,24 +10,12 @@ jest.mock('../../../src/core/storage/secure-key-storage.js', () => ({
 
 import { getSecureAPIKey } from '../../../src/core/storage/secure-key-storage.js';
 import { claudeGenerate } from '../../../src/ai/claude-client.js';
-import { modelSupportsSampling } from '../../../src/ai/model-registry.js';
+import { getHardcodedFallbackModels } from '../../../src/ai/model-registry.js';
 
 async function sentBody(model) {
-  await claudeGenerate(`prompt for ${model}`, { model, noCache: true });
+  await claudeGenerate(`prompt for ${model}`, { model, temperature: 0.3, noCache: true });
   return JSON.parse(global.fetch.mock.calls[0][1].body);
 }
-
-describe('modelSupportsSampling', () => {
-  test('Opus 4.7 rejects sampling; Sonnet 4.6 and Haiku 4.5 accept it', () => {
-    expect(modelSupportsSampling('claude-opus-4-7')).toBe(false);
-    expect(modelSupportsSampling('claude-sonnet-4-6')).toBe(true);
-    expect(modelSupportsSampling('claude-haiku-4-5-20251001')).toBe(true);
-  });
-
-  test('an ID the registry does not know is assumed to accept sampling', () => {
-    expect(modelSupportsSampling('claude-something-else')).toBe(true);
-  });
-});
 
 describe('claudeGenerate request shape', () => {
   beforeEach(() => {
@@ -45,15 +34,19 @@ describe('claudeGenerate request shape', () => {
     delete global.fetch;
   });
 
-  test('sends no temperature to claude-opus-4-7', async () => {
-    const body = await sentBody('opus-4.7');
-    expect(body.model).toBe('claude-opus-4-7');
-    expect(body).not.toHaveProperty('temperature');
-  });
+  test.each(getHardcodedFallbackModels('anthropic').map(m => m.id))(
+    'sends no sampling parameters to %s',
+    async id => {
+      const body = await sentBody(id);
+      expect(body.model).toBe(id);
+      expect(body).not.toHaveProperty('temperature');
+      expect(body).not.toHaveProperty('top_p');
+      expect(body).not.toHaveProperty('top_k');
+    }
+  );
 
-  test('still sends temperature to claude-sonnet-4-6', async () => {
-    const body = await sentBody('sonnet-4.6');
-    expect(body.model).toBe('claude-sonnet-4-6');
-    expect(body.temperature).toBe(0.7);
+  test('a request with no model goes to the default, Sonnet 5.5', async () => {
+    await claudeGenerate('prompt with no model', { noCache: true });
+    expect(JSON.parse(global.fetch.mock.calls[0][1].body).model).toBe('claude-sonnet-5-5');
   });
 });

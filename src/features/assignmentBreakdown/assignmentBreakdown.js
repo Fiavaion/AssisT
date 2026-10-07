@@ -161,7 +161,7 @@ RULES:
                 step: 1,
                 task: 'AI response was truncated or malformed. Click "Regenerate" to try again, or try a faster model like Haiku.',
                 timeEstimate: '-',
-                tips: 'Tip: Haiku 4.5 produces more concise, reliable results',
+                tips: 'Tip: Haiku produces more concise, reliable results',
               },
             ],
             keyRequirements: [],

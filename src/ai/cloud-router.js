@@ -63,7 +63,7 @@ export async function cloudGenerate(prompt, options = {}) {
     `[CloudRouter] Routing to ${providerConfig.name} (model: ${options.model || 'default'})`
   );
 
-  // Resolve model keys (e.g., 'sonnet-4.6') to actual API model IDs via registry
+  // Resolve model keys (e.g., 'sonnet-5.5') to actual API model IDs via registry
   if (options.model) {
     options.model = resolveModel(provider, options.model);
   }

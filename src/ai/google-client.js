@@ -2,12 +2,13 @@
  * Google Gemini API Client for AssisT Cloud AI Mode
  *
  * Provides integration with Google's Generative Language API.
- * Supports Gemini 2.0, 1.5, and future models.
+ * The models offered are listed in model-registry.js.
  *
  * @module ai/google-client
  */
 
 import { getSecureAPIKey as getApiKey } from '../core/storage/secure-key-storage.js';
+import { REGISTRY, getModelId } from './model-registry.js';
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
@@ -34,7 +35,7 @@ export async function geminiGenerate(prompt, options = {}) {
     );
   }
 
-  const modelId = opts.model || 'gemini-2.5-flash';
+  const modelId = opts.model || getModelId('google', REGISTRY.google.defaultModel);
   const url = `${GEMINI_API_BASE}/models/${modelId}:generateContent?key=${apiKey}`;
 
   try {

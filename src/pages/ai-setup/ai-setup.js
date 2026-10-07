@@ -37,6 +37,7 @@ import {
   requestHostPermissions,
   holdsHostPermissions,
 } from '../../utils/host-permissions.js';
+import { REGISTRY, getHardcodedFallbackModels, resolveModel } from '../../ai/model-registry.js';
 
 // ─── WebLLM Model Data ────────────────────────────────────────────────────────
 // Inlined here, as the model list the setup page shows.
@@ -453,16 +454,12 @@ function renderCloudModelOptions(provider) {
     return;
   }
 
-  const GOOGLE_MODEL_OPTIONS = [
-    { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash (Recommended — Free)' },
-    { id: 'gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash Lite (Free)' },
-    { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro (Most Capable)' },
-  ];
-  select.innerHTML = GOOGLE_MODEL_OPTIONS.map(
-    m => `<option value="${m.id}">${m.name}</option>`
-  ).join('');
+  select.innerHTML = getHardcodedFallbackModels('google')
+    .map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`)
+    .join('');
 
-  const saved = state.cloudModel || 'gemini-2.5-flash';
+  // A saved model that has been replaced is shown, and saved, as its replacement.
+  const saved = resolveModel('google', state.cloudModel || REGISTRY.google.defaultModel);
   if (select.querySelector(`option[value="${saved}"]`)) {
     select.value = saved;
   }
