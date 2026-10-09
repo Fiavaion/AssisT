@@ -124,7 +124,11 @@ import { initializeLmsReadAloud } from '../features/lms/lms-read-aloud.js'; // T
 import { canvas_reinit } from '../features/lms/canvas.js'; // Self-initializing module with Chrome storage listeners
 import { moodle_reinit } from '../features/lms/moodle.js'; // Self-initializing module with Chrome storage listeners
 import { googleClassroom_reinit } from '../features/lms/googleClassroom.js'; // Self-initializing module with Chrome storage listeners
-import { companion_reinit, companion_cleanup } from '../features/companion/companion-init.js'; // Self-initializing companion features (per-feature toggles)
+import {
+  companion_reinit,
+  companion_cleanup,
+  companion_openLectureNotes,
+} from '../features/companion/companion-init.js'; // Self-initializing companion features (per-feature toggles)
 import { assistOverlayIsOpen } from '../utils/assist-overlay-state.js';
 
 /**
@@ -1541,6 +1545,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ success: false, error: 'Citation not initialized' });
       }
       break;
+
+    case 'OPEN_LECTURE_NOTES':
+      // The popup's "Start lecture captions". Any page this script runs on, not only an LMS.
+      companion_openLectureNotes()
+        .then(opened =>
+          sendResponse(
+            opened ? { success: true } : { success: false, error: 'Lecture companion is off' }
+          )
+        )
+        .catch(error => {
+          console.error('[AssisT] Lecture notes did not open:', error);
+          sendResponse({ success: false, error: error.message });
+        });
+      return true; // Will respond asynchronously
 
     case 'GET_CITATIONS':
       // Get all citations and projects for popup panel

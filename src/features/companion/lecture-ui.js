@@ -304,6 +304,20 @@ async function maybeAddStructureButton(buttonsRow, body) {
 }
 
 /**
+ * Put focus in the open card: on Start listening, or on its close button when this browser has no
+ * speech recognition. Whether the popup or the chip opened it, the card is where the student goes
+ * next.
+ */
+function focusCard() {
+  const card = document.getElementById(CARD_ID);
+  if (!card) {
+    return;
+  }
+  const start = card.querySelector('[data-lecture-start]');
+  (start || card.querySelector('button'))?.focus();
+}
+
+/**
  * Build (or replace) the floating lecture-notes card.
  */
 function openCard() {
@@ -327,6 +341,7 @@ function openCard() {
   if (!getSpeechRecognitionCtor()) {
     body.appendChild(buildNotSupportedMessage());
     document.body.appendChild(root);
+    focusCard();
     return;
   }
 
@@ -336,7 +351,9 @@ function openCard() {
   const buttonsRow = document.createElement('div');
   body.appendChild(buttonsRow);
 
-  buttonsRow.appendChild(companionButton('⏺ Start listening', () => startRecognition()));
+  const startBtn = companionButton('⏺ Start listening', () => startRecognition());
+  startBtn.dataset.lectureStart = '';
+  buttonsRow.appendChild(startBtn);
   buttonsRow.appendChild(
     companionButton('⏹ Stop', () => stopRecognition('Paused'), { secondary: true })
   );
@@ -359,6 +376,7 @@ function openCard() {
   statusRegion.textContent = 'Paused';
 
   document.body.appendChild(root);
+  focusCard();
 
   // Additive AI action — fire-and-forget; internally guarded against every failure mode.
   maybeAddStructureButton(buttonsRow, body);
@@ -405,7 +423,11 @@ function mountToggleButton() {
 
 /**
  * Mount the floating "🎙️ lecture" toggle button when the 'lecture' companion feature is
- * enabled on a Canvas page. Idempotent — a repeat call is a no-op once mounted.
+ * enabled on an LMS page. Idempotent — a repeat call is a no-op once mounted.
+ *
+ * The chip stays on LMS hosts: on a video player or a meeting page a pill of ours over someone
+ * else's controls gets in the way more often than it helps. The popup's "Start lecture captions"
+ * button opens the card on any page instead (openLectureNotes).
  * @returns {Promise<void>}
  */
 export async function init() {
@@ -422,6 +444,30 @@ export async function init() {
     return;
   }
   mountToggleButton();
+}
+
+/**
+ * Open the lecture-notes card for the popup's "Start lecture captions" button, on any page the
+ * content script runs on, chip or no chip. A card already open stays open with what it has heard
+ * so far, and takes focus again.
+ * @returns {Promise<boolean>} whether the card is open; false while the feature is switched off
+ */
+export async function openLectureNotes() {
+  let enabled = false;
+  try {
+    enabled = await isCompanionEnabled('lecture');
+  } catch {
+    return false;
+  }
+  if (!enabled) {
+    return false;
+  }
+  if (document.getElementById(CARD_ID)) {
+    focusCard();
+  } else {
+    openCard();
+  }
+  return true;
 }
 
 /**

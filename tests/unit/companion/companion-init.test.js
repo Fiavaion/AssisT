@@ -89,3 +89,36 @@ test('the toggles are watched once, not once per SPA navigation', async () => {
 
   expect(changeListeners.length).toBe(listenersAfterFirst);
 });
+
+/**
+ * The popup's "Start lecture captions" button reaches the card through the bootstrapper, so the
+ * lecture module is loaded the one way every companion feature is, and stays a lazy chunk.
+ */
+describe('companion_openLectureNotes', () => {
+  const LECTURE = '../../../src/features/companion/lecture-ui.js';
+
+  beforeEach(() => {
+    jest.doMock(LECTURE, () => ({
+      init: jest.fn(async () => {}),
+      cleanup: jest.fn(),
+      openLectureNotes: jest.fn(async () => true),
+    }));
+  });
+
+  test('loads the lecture module and opens its card', async () => {
+    const { mod } = await loadBootstrapper();
+    const lecture = await import(LECTURE);
+
+    await expect(mod.companion_openLectureNotes()).resolves.toBe(true);
+
+    expect(lecture.openLectureNotes).toHaveBeenCalledTimes(1);
+  });
+
+  test('says so when the card could not open', async () => {
+    const { mod } = await loadBootstrapper();
+    const lecture = await import(LECTURE);
+    lecture.openLectureNotes.mockResolvedValue(false);
+
+    await expect(mod.companion_openLectureNotes()).resolves.toBe(false);
+  });
+});

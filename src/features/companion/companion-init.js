@@ -95,6 +95,22 @@ export function companion_cleanup() {
 }
 
 /**
+ * Open the lecture-notes card, for the popup's "Start lecture captions" button (the content
+ * script's OPEN_LECTURE_NOTES). The lecture module loads here as it does for its chip, so it stays
+ * a lazy chunk.
+ * @returns {Promise<boolean>} whether the card is open
+ */
+export async function companion_openLectureNotes() {
+  let mod = loadedModules.get('lecture');
+  if (!mod) {
+    mod = await FEATURE_LOADERS.lecture();
+    // Kept with the others, so cleanup on navigation reaches a card opened this way.
+    loadedModules.set('lecture', mod);
+  }
+  return mod.openLectureNotes();
+}
+
+/**
  * SPA-navigation hook: tear down every started feature, then re-detect on the new page.
  */
 export async function companion_reinit() {

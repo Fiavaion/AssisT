@@ -283,3 +283,86 @@ describe('cleanup()', () => {
     expect(instance.stop).toHaveBeenCalled();
   });
 });
+
+/**
+ * The popup's "Start lecture captions" button. The chip is only drawn on LMS hosts and can be put
+ * away per site, so the popup's way in has to work without it: on any page the content script runs
+ * on, chip or no chip.
+ */
+describe('openLectureNotes() — the way in from the popup', () => {
+  const startButton = () =>
+    Array.from(document.getElementById(CARD_ID).querySelectorAll('button')).find(b =>
+      b.textContent.includes('Start listening')
+    );
+
+  test('opens the card on a page that is not an LMS, where no chip is drawn', async () => {
+    isLmsHost.mockReturnValue(false);
+    await lectureUi.init();
+    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+
+    await expect(lectureUi.openLectureNotes()).resolves.toBe(true);
+
+    expect(document.getElementById(CARD_ID)).not.toBeNull();
+    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+  });
+
+  test('opens the card when the chip is not on the page (put away, or never mounted)', async () => {
+    await expect(lectureUi.openLectureNotes()).resolves.toBe(true);
+    expect(document.getElementById(CARD_ID)).not.toBeNull();
+  });
+
+  test('moves focus to Start listening', async () => {
+    await lectureUi.openLectureNotes();
+    expect(document.activeElement).toBe(startButton());
+  });
+
+  test('a second press keeps the card open, with what it has heard, and focuses it again', async () => {
+    await lectureUi.openLectureNotes();
+    fireMousedown(startButton());
+    await flush();
+    FakeSpeechRecognition.instances[0].onresult(fakeFinalEvent('first point'));
+    document.activeElement.blur();
+
+    await expect(lectureUi.openLectureNotes()).resolves.toBe(true);
+
+    const card = document.getElementById(CARD_ID);
+    expect(card).not.toBeNull();
+    expect(card.textContent).toContain('first point');
+    expect(FakeSpeechRecognition.instances[0].stop).not.toHaveBeenCalled();
+    expect(card.contains(document.activeElement)).toBe(true);
+  });
+
+  test('opens nothing while the lecture companion is switched off', async () => {
+    isCompanionEnabled.mockResolvedValue(false);
+    await expect(lectureUi.openLectureNotes()).resolves.toBe(false);
+    expect(document.getElementById(CARD_ID)).toBeNull();
+  });
+
+  test('without speech recognition, focus still lands in the card', async () => {
+    delete window.SpeechRecognition;
+    await lectureUi.openLectureNotes();
+    expect(document.getElementById(CARD_ID).contains(document.activeElement)).toBe(true);
+  });
+
+  test('Start asks the same consent question as the chip-opened card', async () => {
+    allowDictation.mockResolvedValue(false);
+    await lectureUi.openLectureNotes();
+    fireMousedown(startButton());
+    await flush();
+    expect(allowDictation).toHaveBeenCalledWith({ destination: 'lectureCapture' });
+    expect(FakeSpeechRecognition.instances).toHaveLength(0);
+  });
+});
+
+describe('the chip', () => {
+  test('stays on LMS hosts only', async () => {
+    isLmsHost.mockReturnValue(false);
+    await lectureUi.init();
+    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+  });
+
+  test('moves focus into the card it opens', async () => {
+    await openCardViaToggle();
+    expect(document.getElementById(CARD_ID).contains(document.activeElement)).toBe(true);
+  });
+});
