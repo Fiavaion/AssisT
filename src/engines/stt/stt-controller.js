@@ -140,6 +140,10 @@ export class STTController {
     this.startAttempt = 0;
     this.releaseWithdrawal = () => {};
 
+    // Others who need to know the recogniser started, stopped or failed (citation Voice capture)
+    // subscribe here; the callbacks below belong to whoever created the controller.
+    this.stateListeners = new Set();
+
     // Callbacks
     this.onStart = options.onStart || (() => {});
     this.onEnd = options.onEnd || (() => {});
@@ -270,6 +274,7 @@ export class STTController {
           // student is told so in a live region rather than left with silence.
           this.isStarting = false;
           this.onEnd();
+          this.emitState({ type: 'end' });
           showToast(DECLINED_NOTICE, 6000, { force: true });
           return;
         }
@@ -298,6 +303,7 @@ export class STTController {
         return false;
       }
       this.onError(new Error(GENERIC_START_FAILURE), 'start-failed');
+      this.emitState({ type: 'error', code: 'start-failed', message: GENERIC_START_FAILURE });
       return false;
     }
   }
@@ -378,6 +384,7 @@ export class STTController {
     this.releaseWithdrawal = onDictationWithdrawn(() => this.stopListening());
     console.log('[STT] Recognition started');
     this.onStart();
+    this.emitState({ type: 'start' });
   }
 
   /**
@@ -402,6 +409,7 @@ export class STTController {
         // stopListening() keeps the flags consistent; this.stop() never existed and threw here.
         this.stopListening();
         this.onEnd();
+        this.emitState({ type: 'end' });
       }
     } else {
       // User stopped recording (not just paused)
@@ -412,6 +420,7 @@ export class STTController {
       this.isStarting = false;
       this.isPaused = false;
       this.onEnd();
+      this.emitState({ type: 'end' });
     }
   }
 
@@ -870,6 +879,32 @@ export class STTController {
     const userMessage = STT_ERROR_MESSAGES[event.error] || GENERIC_START_FAILURE;
 
     this.onError(new Error(userMessage), event.error);
+    this.emitState({ type: 'error', code: event.error, message: userMessage });
+  }
+
+  /**
+   * Hear the recogniser start, stop and fail without taking over the owner's callbacks.
+   * @param {(event: {type: 'start'|'end'|'error', code?: string, message?: string}) => void} listener
+   * @returns {() => void} unsubscribe
+   */
+  addStateListener(listener) {
+    this.stateListeners.add(listener);
+    return () => this.stateListeners.delete(listener);
+  }
+
+  /**
+   * Tell every state listener; one that throws does not stop the rest hearing.
+   * @param {{type: 'start'|'end'|'error', code?: string, message?: string}} event
+   * @param {Set<Function>} [listeners]
+   */
+  emitState(event, listeners = this.stateListeners) {
+    for (const listener of [...listeners]) {
+      try {
+        listener(event);
+      } catch (error) {
+        console.error('[STT] A state listener failed:', error);
+      }
+    }
   }
 
   /**
@@ -1208,6 +1243,11 @@ export class STTController {
    * Cleanup and destroy controller
    */
   destroy() {
+    // Listeners hear one end, now: the recogniser's own end event would arrive after they are gone.
+    const wasActive = this.isRecording || this.isStarting;
+    const listeners = this.stateListeners;
+    this.stateListeners = new Set();
+
     if (this.recognition) {
       if (this.isRecording) {
         this.recognition.stop();
@@ -1247,6 +1287,9 @@ export class STTController {
     this.interimTranscript = '';
     this.finalTranscript = '';
 
+    if (wasActive) {
+      this.emitState({ type: 'end' }, listeners);
+    }
     console.log('[STT] Controller destroyed');
   }
 
