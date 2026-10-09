@@ -22,6 +22,7 @@ import { showCitationWizard } from './ui/citation-wizard-modal.js';
 import { createCitationStore, STYLE_KEY } from './citation-store.js';
 import { createCitationVoiceTrigger } from './capture/citation-voice-trigger.js';
 import { createCaptureButtons } from './capture/citation-capture-buttons.js';
+import { createVoiceCaptureSession } from './capture/voice-capture-session.js';
 import { assessCitation, FIELDS } from './reassurance-engine.js';
 
 /** Maps a flagged reassurance field to the wizard step that fixes it (for the tray's "Fix" link). */
@@ -386,14 +387,25 @@ function draftToPrefill(draft) {
 }
 
 /**
- * Open the wizard for a captured draft and persist it on save.
+ * Open the wizard for a captured draft and persist it on save, then say where it went (or that
+ * nothing was saved), so a capture started by voice does not end in silence.
  * @param {Object} draft
  */
 async function openWizardForDraft(draft) {
-  await showCitationWizard(draftToPrefill(draft), {
+  const saved = await showCitationWizard(draftToPrefill(draft), {
     ...(await wizardContext()),
     onSave: citation => getStore().add(citation),
   });
+  if (saved) {
+    showInfoTray({
+      message: 'Saved to your citation library',
+      actionLabel: 'Open library',
+      actionAriaLabel: 'Open your citation library',
+      onAction: () => openLibrary(),
+    });
+  } else {
+    showInfoTray({ message: 'Nothing was saved. The citation form was closed.' });
+  }
 }
 
 /**
@@ -407,23 +419,19 @@ export function getVoiceTrigger() {
   return createCitationVoiceTrigger({ onDraft: openWizardForDraft }).onCitationTrigger;
 }
 
-/** Arm/disarm hands-free voice capture by (un)binding the trigger on the live STT controller. */
-let _voiceArmed = false;
-function toggleVoiceCapture(buttons) {
-  const controller =
-    window.assistFeatures && window.assistFeatures.stt && window.assistFeatures.stt.controller;
-  _voiceArmed = !_voiceArmed;
-  buttons.setVoiceActive(_voiceArmed);
-  if (controller) {
-    controller.onCitationTrigger = _voiceArmed ? getVoiceTrigger() : () => false;
-  }
-}
-
 /** chrome.storage.local key holding the extension settings. */
 const SETTINGS_KEY = 'assist_settings';
 
 /** Live capture-bar component (null when not mounted). */
 let _captureButtons = null;
+
+/** The bar's Voice capture session (null when the bar is not mounted). */
+let _voiceSession = null;
+
+/** The page's voice-typing feature, when the STT module has published it. */
+function dictationFeature() {
+  return (window.assistFeatures && window.assistFeatures.stt) || null;
+}
 
 /**
  * Whether the citation manager is enabled. Default ON from 1.0: the capture bar shows unless the
@@ -439,7 +447,8 @@ export function citationEnabledFrom(settings) {
 
 /**
  * Mount the in-page capture bar once. "Cite this source" snapshots the current page (deterministic,
- * no STT) into the wizard; the voice toggle arms hands-free capture on the live STT controller.
+ * no STT) into the wizard; the voice toggle turns on a voice-capture session, which listens for the
+ * trigger phrase whether or not voice typing is running (see capture/voice-capture-session.js).
  */
 function mountCaptureBar() {
   if (typeof document === 'undefined') {
@@ -456,19 +465,26 @@ function mountCaptureBar() {
   // host wrapper of our own to append (see src/features/companion/chip-dock.js).
   _captureButtons = createCaptureButtons({
     onCiteSource: () => captureFromSelection(),
-    onToggleVoice: () => toggleVoiceCapture(_captureButtons),
+    onToggleVoice: () => _voiceSession.toggle(),
+  });
+  const buttons = _captureButtons;
+  _voiceSession = createVoiceCaptureSession({
+    getDictation: () => dictationFeature()?.controller || null,
+    onTrigger: getVoiceTrigger(),
+    onChange: ({ listening, message }) => {
+      buttons.setVoiceActive(listening);
+      buttons.setVoiceStatus(message);
+    },
+    returnFocus: () => buttons.el.querySelector('[aria-pressed]'),
+    language: () => dictationFeature()?.settings?.language,
   });
 }
 
-/** Remove the capture bar and disarm any live voice trigger (so a disabled feature can't capture). */
+/** Remove the capture bar and stop voice capture (so a disabled feature can't capture). */
 function unmountCaptureBar() {
-  if (_voiceArmed) {
-    const controller =
-      window.assistFeatures && window.assistFeatures.stt && window.assistFeatures.stt.controller;
-    if (controller) {
-      controller.onCitationTrigger = () => false;
-    }
-    _voiceArmed = false;
+  if (_voiceSession) {
+    _voiceSession.stop();
+    _voiceSession = null;
   }
   if (_captureButtons) {
     _captureButtons.destroy();

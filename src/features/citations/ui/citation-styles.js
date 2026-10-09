@@ -620,12 +620,31 @@ export const CITATION_CSS = `
   /* Placement comes from the shared corner rail - see src/utils/corner-slots.js. */
   .assist-cite-capture-bar {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     padding: 8px;
     background: var(--ac-surface);
     border: 1px solid var(--ac-border);
     border-radius: var(--ac-radius);
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  }
+  /* Voice capture's status line, on its own row under the buttons. */
+  .assist-cite-capture-status {
+    flex: 1 0 100%;
+    max-width: 22em;
+    margin: 0;
+    color: var(--ac-text);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  /* Empty, it stays in the accessibility tree (so its first message is announced) but takes no
+     room on screen. */
+  .assist-cite-capture-status:empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   /* ── Modal overlay (content-script host for the library + wizard) ───────── */

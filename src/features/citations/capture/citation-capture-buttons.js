@@ -2,17 +2,21 @@
  * Citation capture buttons.
  *
  * The in-page entry points to the capture flow: a "Cite this source" button (snapshots the current
- * page / selection and opens the wizard) and a "Voice capture" toggle (arms the existing STT stack
- * so a spoken trigger phrase captures a source hands-free). Both are keyboard-operable and layered
+ * page / selection and opens the wizard) and a "Voice capture" toggle (listens for a spoken
+ * trigger phrase that captures a source hands-free). Both are keyboard-operable and layered
  * with the shared z-index scale.
  *
  * This component is presentational + wiring only — it holds no capture logic itself; it calls the
- * callbacks it is given. The voice toggle reflects an external "armed" state via aria-pressed.
+ * callbacks it is given. The voice toggle reflects an external "armed" state via aria-pressed, and
+ * a polite status line under the buttons says what voice capture is doing (shown and announced).
  *
  * Public API:
  *   createCaptureButtons({ onCiteSource, onToggleVoice, voiceActive })
- *     -> { el, setVoiceActive(bool), destroy() }
+ *     -> { el, setVoiceActive(bool), setVoiceStatus(text), destroy() }
  */
+
+/** Gives each bar's status line its own id for the voice button's aria-describedby. */
+let statusIds = 0;
 
 import { injectCitationStyles } from '../ui/citation-styles.js';
 import { attachAccessibleHandler } from '../../../utils/event-handlers.js';
@@ -58,8 +62,18 @@ export function createCaptureButtons(options = {}) {
   }
   applyVoiceState();
 
+  // In the document from the start and never hidden: a live region that appears already holding
+  // its text is often not announced.
+  const status = document.createElement('p');
+  status.className = 'assist-cite-capture-status';
+  status.id = `assist-cite-capture-status-${++statusIds}`;
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+  voiceBtn.setAttribute('aria-describedby', status.id);
+
   el.appendChild(citeBtn);
   el.appendChild(voiceBtn);
+  el.appendChild(status);
 
   // The chip dock decides where the bar sits: one cluster for all the small chips,
   // lifted clear of the page's own controls (see src/features/companion/chip-dock.js).
@@ -85,6 +99,14 @@ export function createCaptureButtons(options = {}) {
     applyVoiceState();
   }
 
+  /**
+   * Say what voice capture is doing; an empty string clears the line.
+   * @param {string} text
+   */
+  function setVoiceStatus(text) {
+    status.textContent = text || '';
+  }
+
   function destroy() {
     citeCleanup();
     voiceCleanup();
@@ -92,7 +114,7 @@ export function createCaptureButtons(options = {}) {
     el.remove();
   }
 
-  return { el, setVoiceActive, destroy };
+  return { el, setVoiceActive, setVoiceStatus, destroy };
 }
 
 export default { createCaptureButtons };
