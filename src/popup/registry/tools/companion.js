@@ -94,6 +94,19 @@ const CONTROLS = {
   ],
 };
 
+/**
+ * The lecture companion's way in. Its on-page chip is drawn on LMS hosts only and can be put away
+ * per site, so the popup opens the card on whatever page is in front of the student
+ * (companion-switches.js), and says why when it cannot.
+ */
+const ACTIONS = {
+  lecture: [{ id: 'btn-open-lecture-notes', label: 'Start lecture captions', visibilityKey: null }],
+};
+
+const STATUS_LINES = {
+  lecture: [{ id: 'lecture-launch-status' }],
+};
+
 /** @type {Object[]} */
 export const COMPANION_TOOLS = COMPANION_FEATURES.map(feature => ({
   id: `companion-${feature.key}`,
@@ -104,5 +117,6 @@ export const COMPANION_TOOLS = COMPANION_FEATURES.map(feature => ({
   toggleId: `companion-${feature.key}`,
   state: { store: 'local', path: `${COMPANION_STORAGE_KEY}.${feature.key}`, default: true },
   controls: CONTROLS[feature.key] || [],
-  actions: [],
+  actions: ACTIONS[feature.key] || [],
+  ...(STATUS_LINES[feature.key] ? { statusLines: STATUS_LINES[feature.key] } : {}),
 }));

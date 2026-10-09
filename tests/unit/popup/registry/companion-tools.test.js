@@ -102,6 +102,47 @@ describe('companion switches in Flat', () => {
     });
   });
 
+  it('offers Start lecture captions under the lecture switch while it is on, not while it is off', () => {
+    const { container, find } = setup();
+    const real = find('[id="companion-lecture"]');
+    real.checked = true;
+    const flat = mountFlat({ container, find, getSettings: () => ({}) });
+    const launcher = () =>
+      container.querySelector(`[id="${renderedId('btn-open-lecture-notes')}"]`);
+
+    expect(launcher()).not.toBeNull();
+    expect(launcher().textContent).toBe('Start lecture captions');
+
+    real.checked = false;
+    flat.refresh();
+    expect(launcher()).toBeNull();
+  });
+
+  it('presses the accordion launcher, whose handler talks to the page', () => {
+    const { container, find } = setup();
+    find('[id="companion-lecture"]').checked = true;
+    const real = find('[id="btn-open-lecture-notes"]');
+    const pressed = jest.fn();
+    real.addEventListener('mousedown', pressed);
+    mountFlat({ container, find, getSettings: () => ({}) });
+
+    container
+      .querySelector(`[id="${renderedId('btn-open-lecture-notes')}"]`)
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+
+    expect(pressed).toHaveBeenCalled();
+  });
+
+  it('shows what the launcher reports, as a live status line', () => {
+    const { container, find } = setup();
+    find('[id="companion-lecture"]').checked = true;
+    mountFlat({ container, find, getSettings: () => ({}) });
+
+    const mirror = container.querySelector('[data-mirrors="lecture-launch-status"]');
+    expect(mirror).not.toBeNull();
+    expect(find('[id="lecture-launch-status"]').getAttribute('role')).toBe('status');
+  });
+
   it('drives the accordion checkbox, whose handler stores the change', () => {
     const { container, find } = setup();
     const real = find('[id="companion-lecture"]');
