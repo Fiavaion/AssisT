@@ -15,6 +15,35 @@ describe('voice-capture', () => {
     expect(matchesTrigger('just reading aloud')).toBe(false);
   });
 
+  it.each([
+    'cite this',
+    'Cite this.',
+    'cite, this',
+    'site this',
+    'Sight this',
+    'okay site this paragraph',
+    'capture source',
+    'capture the source',
+    'Save citation',
+    'save the citation',
+    'Save the citation.',
+  ])('matchesTrigger hits "%s"', text => {
+    expect(matchesTrigger(text)).toBe(true);
+  });
+
+  it.each([
+    'website this week',
+    'the site',
+    'on this site',
+    'a sight to see this',
+    'source of this',
+    'capture the moment',
+    'citation needed',
+    '',
+  ])('matchesTrigger misses "%s"', text => {
+    expect(matchesTrigger(text)).toBe(false);
+  });
+
   it('handleResult snapshots the paragraph into a voice draft on a trigger', async () => {
     const vc = createVoiceCapture({
       getContext: async () => ({ url: 'https://x', title: 'T', paragraph: 'A paragraph about memory.' }),

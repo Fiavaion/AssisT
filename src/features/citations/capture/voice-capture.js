@@ -9,11 +9,17 @@
  * is M6.
  */
 
-/** Default trigger phrases. */
+/** The trigger phrases as a student says them, for telling the student what to say. */
+export const SPOKEN_PHRASES = Object.freeze(['cite this', 'capture source', 'save citation']);
+
+/**
+ * Default trigger patterns. Chrome often hears "cite" as "site" or "sight", puts punctuation
+ * between the words, and the student may say "the" in the second and third phrases.
+ */
 export const DEFAULT_TRIGGERS = Object.freeze([
-  /\bcite this\b/i,
-  /\bcapture source\b/i,
-  /\bsave citation\b/i,
+  /\b(?:cite|site|sight)\W+this\b/i,
+  /\bcapture\W+(?:the\W+)?source\b/i,
+  /\bsave\W+(?:the\W+)?citation\b/i,
 ]);
 
 /** Minimum gap between two voice captures, to swallow STT repeat-fires. */

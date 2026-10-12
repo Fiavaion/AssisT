@@ -165,6 +165,86 @@ describe('with dictation not running', () => {
     expect(session.state).toBe('off');
   });
 
+  describe('silence', () => {
+    async function listening() {
+      session.toggle();
+      await flush();
+      own.emit({ type: 'start' });
+      changes.length = 0;
+    }
+
+    test('no-speech restarts listening quietly and the button stays pressed', async () => {
+      await listening();
+      own.emit({ type: 'error', code: 'no-speech', message: 'engine sentence' });
+      own.emit({ type: 'end' });
+
+      expect(own.startListening).toHaveBeenCalledTimes(2);
+      expect(own.destroy).not.toHaveBeenCalled();
+      expect(session.state).toBe('listening');
+      expect(changes).toEqual([]);
+
+      own.emit({ type: 'start' });
+      expect(session.state).toBe('listening');
+      expect(own.onCitationTrigger('cite this')).toBe(true);
+    });
+
+    test('keeps listening through several silent stretches', async () => {
+      await listening();
+      for (let i = 0; i < 3; i++) {
+        own.emit({ type: 'error', code: 'no-speech' });
+        own.emit({ type: 'end' });
+        own.emit({ type: 'start' });
+      }
+
+      expect(own.startListening).toHaveBeenCalledTimes(4);
+      expect(session.state).toBe('listening');
+      expect(changes).toEqual([]);
+    });
+
+    test('pressing stop while a restart is pending does not restart', async () => {
+      await listening();
+      own.emit({ type: 'error', code: 'no-speech' });
+      session.toggle();
+      own.emit({ type: 'end' });
+
+      expect(own.startListening).toHaveBeenCalledTimes(1);
+      expect(session.state).toBe('off');
+      expect(last().listening).toBe(false);
+    });
+
+    test('a restart that cannot start turns it off and says so', async () => {
+      await listening();
+      own.startListening.mockReturnValue(false);
+      own.emit({ type: 'error', code: 'no-speech' });
+      own.emit({ type: 'end' });
+
+      expect(session.state).toBe('off');
+      expect(last().message).toMatch(/could not start/i);
+    });
+
+    test('silence straight after a restart, with nothing heard starting, gives up rather than spinning', async () => {
+      await listening();
+      own.emit({ type: 'error', code: 'no-speech' });
+      own.emit({ type: 'end' });
+      own.emit({ type: 'error', code: 'no-speech' });
+      own.emit({ type: 'end' });
+
+      expect(own.startListening).toHaveBeenCalledTimes(2);
+      expect(session.state).toBe('off');
+      expect(last().listening).toBe(false);
+      expect(last().message).toMatch(/nothing was heard/i);
+    });
+
+    test('real errors still stop and show their message', async () => {
+      await listening();
+      own.emit({ type: 'error', code: 'audio-capture', message: 'No microphone was found.' });
+
+      expect(session.state).toBe('off');
+      expect(last().message).toBe('Voice capture is off. No microphone was found.');
+      expect(own.startListening).toHaveBeenCalledTimes(1);
+    });
+  });
+
   test('a recogniser that stops by itself turns the button off and says so', async () => {
     session.toggle();
     await flush();

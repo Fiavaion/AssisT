@@ -17,10 +17,10 @@
 
 import { STTController } from '../../../engines/stt/stt-controller-facade.js';
 import { allowDictation } from '../../../utils/dictation-consent.js';
-import { DEFAULT_TRIGGERS } from './voice-capture.js';
+import { SPOKEN_PHRASES } from './voice-capture.js';
 
 /** The trigger phrases as a student would say them, quoted: "cite this", "capture source" ... */
-const PHRASES = DEFAULT_TRIGGERS.map(re => `"${re.source.replace(/\\b/g, '')}"`);
+const PHRASES = SPOKEN_PHRASES.map(phrase => `"${phrase}"`);
 
 export const MESSAGES = Object.freeze({
   starting: 'Starting voice capture - waiting for the microphone...',
@@ -85,6 +85,8 @@ export function createVoiceCaptureSession(options) {
   let owned = false;
   let release = () => {};
   let attempt = 0;
+  let restartPending = false;
+  let startedSinceRestart = false;
 
   function report(message) {
     onChange({ listening: state === 'listening', message });
@@ -104,6 +106,8 @@ export function createVoiceCaptureSession(options) {
       }
     }
     recogniser = null;
+    restartPending = false;
+    startedSinceRestart = false;
     state = 'off';
   }
 
@@ -112,14 +116,39 @@ export function createVoiceCaptureSession(options) {
     report(message);
   }
 
+  /**
+   * Chrome ends a continuous recogniser with `no-speech` after a few seconds of silence, then
+   * `end`. Our own recogniser is still wanted, so it is started again once `end` has landed
+   * (starting before then throws). A restart that hears silence again without ever starting is
+   * not retried: that would spin.
+   */
+  function restartAfterSilence() {
+    restartPending = false;
+    startedSinceRestart = false;
+    if (!recogniser.startListening(null)) {
+      finish(MESSAGES.cannotStart);
+    }
+  }
+
   function onState(event) {
-    if (event.type === 'start' && state === 'starting') {
-      state = 'listening';
-      report(MESSAGES.listening);
+    if (event.type === 'start') {
+      startedSinceRestart = true;
+      if (state === 'starting') {
+        state = 'listening';
+        report(MESSAGES.listening);
+      }
     } else if (event.type === 'error') {
-      finish(errorMessage(event));
+      if (event.code === 'no-speech' && owned && startedSinceRestart) {
+        restartPending = true;
+      } else {
+        finish(errorMessage(event));
+      }
     } else if (event.type === 'end') {
-      finish(owned ? MESSAGES.endedOwn : MESSAGES.endedShared);
+      if (restartPending) {
+        restartAfterSilence();
+      } else {
+        finish(owned ? MESSAGES.endedOwn : MESSAGES.endedShared);
+      }
     }
   }
 
