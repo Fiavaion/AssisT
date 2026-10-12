@@ -29,6 +29,19 @@ const CARD_ID = 'assist-companion-lecture';
 const STORAGE_KEY = 'companionLectureNotes';
 const MAX_SESSIONS = 20;
 const MAX_TRANSCRIPT_CHARS = 8000;
+const RESTART_DELAY_MS = 300;
+const MAX_RESTARTS_WITHOUT_START = 3;
+
+// What to tell the student when the recogniser stops for a reason a restart cannot fix.
+const TERMINAL_ERROR_MESSAGES = {
+  'not-allowed':
+    'The microphone is blocked for this site. Allow the microphone using the icon in the address bar, then press Start.',
+  'service-not-allowed':
+    'The microphone is blocked for this site. Allow the microphone using the icon in the address bar, then press Start.',
+  'audio-capture': 'No microphone was found. Connect one, then press Start.',
+  network:
+    'Speech recognition could not reach its service. Check your connection, then press Start.',
+};
 
 // Module-level session state — a content script runs one instance per page.
 let recognition = null;
@@ -39,6 +52,9 @@ let statusRegion = null;
 let transcriptEl = null;
 let closeCardFn = null;
 let releaseWithdrawal = () => {};
+let partialEl = null;
+let restartTimer = null;
+let restartsWithoutStart = 0;
 
 function getSpeechRecognitionCtor() {
   return window.SpeechRecognition || window.webkitSpeechRecognition || null;
@@ -67,13 +83,39 @@ function appendTranscriptLine(text) {
     line.className = 'assist-companion-lecture__line';
     line.style.margin = '2px 0';
     line.textContent = transcriptLines[transcriptLines.length - 1];
-    transcriptEl.appendChild(line);
+    transcriptEl.insertBefore(line, partialEl);
     transcriptEl.scrollTop = transcriptEl.scrollHeight;
   }
 }
 
+/** Show (or clear, with empty text) the words still being recognised. Hidden from screen readers. */
+function showPartial(text) {
+  if (!transcriptEl) {
+    return;
+  }
+  if (!text) {
+    partialEl?.remove();
+    partialEl = null;
+    return;
+  }
+  if (!partialEl) {
+    partialEl = document.createElement('p');
+    partialEl.className = 'assist-companion-lecture__partial';
+    partialEl.setAttribute('aria-hidden', 'true');
+    partialEl.style.margin = '2px 0';
+    partialEl.style.opacity = '0.7';
+    partialEl.style.fontStyle = 'italic';
+    transcriptEl.appendChild(partialEl);
+  }
+  partialEl.textContent = text;
+  transcriptEl.scrollTop = transcriptEl.scrollHeight;
+}
+
 function stopRecognition(statusMessage) {
   recording = false;
+  clearTimeout(restartTimer);
+  restartTimer = null;
+  showPartial('');
   releaseWithdrawal();
   releaseWithdrawal = () => {};
   if (recognition) {
@@ -111,31 +153,66 @@ async function startRecognition() {
   recognition = new Ctor();
   recognition.continuous = true;
   recognition.interimResults = true;
+  recognition.lang = document.documentElement.lang || navigator.language || 'en-US';
+  restartsWithoutStart = 0;
+
+  recognition.onstart = () => {
+    restartsWithoutStart = 0;
+    if (statusRegion) {
+      statusRegion.textContent = 'Listening';
+    }
+  };
 
   recognition.onresult = event => {
+    let interim = '';
     for (let i = event.resultIndex; i < event.results.length; i += 1) {
       const result = event.results[i];
-      if (result && result.isFinal) {
-        appendTranscriptLine(result[0]?.transcript || '');
+      if (!result) {
+        continue;
       }
+      if (result.isFinal) {
+        showPartial('');
+        appendTranscriptLine(result[0]?.transcript || '');
+      } else {
+        interim += result[0]?.transcript || '';
+      }
+    }
+    if (interim) {
+      showPartial(interim);
     }
   };
 
   recognition.onerror = event => {
-    if (statusRegion) {
-      statusRegion.textContent = `Microphone issue (${event?.error || 'unknown'}) — press Start to try again.`;
+    const message = TERMINAL_ERROR_MESSAGES[event?.error];
+    if (message) {
+      stopRecognition(message);
     }
+    // no-speech and aborted are the browser pausing: onend restarts while still recording.
   };
 
   recognition.onend = () => {
-    // Browsers end recognition after a period of silence; auto-restart while still recording.
-    if (recording) {
+    // Browsers end recognition after a period of silence; restart while still recording, after a
+    // short pause, and give up if it keeps ending without ever starting.
+    if (!recording) {
+      return;
+    }
+    restartsWithoutStart += 1;
+    if (restartsWithoutStart > MAX_RESTARTS_WITHOUT_START) {
+      stopRecognition('Listening keeps stopping. Press Start to try again.');
+      return;
+    }
+    clearTimeout(restartTimer);
+    restartTimer = setTimeout(() => {
+      restartTimer = null;
+      if (!recording) {
+        return;
+      }
       try {
         recognition.start();
       } catch {
         // A start-while-starting race is harmless — the browser will settle on its own.
       }
-    }
+    }, RESTART_DELAY_MS);
   };
 
   try {
@@ -146,7 +223,7 @@ async function startRecognition() {
     releaseWithdrawal = onDictationWithdrawn(() => stopRecognition('Stopped'), 'lectureCapture');
     sessionStartedAt = sessionStartedAt || Date.now();
     if (statusRegion) {
-      statusRegion.textContent = 'Listening';
+      statusRegion.textContent = 'Waiting for the microphone…';
     }
   } catch {
     if (statusRegion) {
@@ -158,6 +235,7 @@ async function startRecognition() {
 function buildTranscriptRegion() {
   const div = document.createElement('div');
   div.className = 'assist-companion-lecture__transcript';
+  div.setAttribute('role', 'log');
   div.setAttribute('aria-label', 'Live transcript');
   div.style.maxHeight = '220px';
   div.style.overflowY = 'auto';
@@ -325,6 +403,7 @@ function openCard() {
   sessionStartedAt = null;
   recording = false;
   transcriptEl = null;
+  partialEl = null;
   statusRegion = null;
 
   const { root, body, close } = createCompanionCard({
@@ -483,4 +562,5 @@ export function cleanup() {
   sessionStartedAt = null;
   statusRegion = null;
   transcriptEl = null;
+  partialEl = null;
 }

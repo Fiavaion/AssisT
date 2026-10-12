@@ -35,6 +35,7 @@ const LAUNCH_MESSAGES = {
   notRunning:
     'AssisT is not running on this page. Reload the page and try again. On sites other than ' +
     'Canvas, Moodle and Google Classroom, AssisT first needs permission to run on all websites.',
+  off: 'The lecture companion is switched off. Turn on its switch in this list, then press Start lecture captions again.',
   failed: 'Lecture captions could not open on this page. Reload the page and try again.',
   opened: 'Lecture notes are open on the page.',
 };
@@ -80,7 +81,10 @@ async function openLectureNotesInActiveTab() {
     // No content script answered: a site AssisT has no access to, or a page loaded before it.
     return 'notRunning';
   }
-  return response && response.success ? 'opened' : 'failed';
+  if (response && response.success) {
+    return 'opened';
+  }
+  return response && response.error === 'Lecture companion is off' ? 'off' : 'failed';
 }
 
 /**

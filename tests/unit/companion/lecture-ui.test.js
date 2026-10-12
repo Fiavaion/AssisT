@@ -50,6 +50,7 @@ class FakeSpeechRecognition {
     this.continuous = false;
     this.interimResults = false;
     this.onresult = null;
+    this.onstart = null;
     this.onerror = null;
     this.onend = null;
     this.start = jest.fn();
@@ -63,6 +64,23 @@ function fakeFinalEvent(transcript) {
   const result = [{ transcript }];
   result.isFinal = true;
   return { resultIndex: 0, results: [result] };
+}
+
+function fakeInterimEvent(transcript) {
+  const result = [{ transcript }];
+  result.isFinal = false;
+  return { resultIndex: 0, results: [result] };
+}
+
+async function startListening() {
+  await openCardViaToggle();
+  const card = document.getElementById(CARD_ID);
+  const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
+    b.textContent.includes('Start listening')
+  );
+  fireMousedown(startBtn);
+  await flush();
+  return { card, instance: FakeSpeechRecognition.instances.at(-1) };
 }
 
 async function openCardViaToggle() {
@@ -185,6 +203,120 @@ describe('recording flow', () => {
     );
     fireMousedown(stopBtn);
     expect(instance.stop).toHaveBeenCalled();
+  });
+});
+
+describe('what the student is told while the microphone starts, fails and pauses', () => {
+  const status = card => card.querySelector('[role="status"]').textContent;
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test('Listening appears only once the recogniser has actually started', async () => {
+    const { card, instance } = await startListening();
+    expect(status(card)).not.toBe('Listening');
+    instance.onstart();
+    expect(status(card)).toBe('Listening');
+  });
+
+  test.each(['not-allowed', 'service-not-allowed'])(
+    '%s stops, does not restart, and says to allow the microphone for this site',
+    async code => {
+      jest.useFakeTimers();
+      const { card, instance } = await startListening();
+      instance.onstart();
+      instance.onerror({ error: code });
+      instance.onend?.();
+      jest.advanceTimersByTime(5000);
+      expect(instance.start).toHaveBeenCalledTimes(1);
+      expect(status(card)).toMatch(/allow the microphone.*address bar.*press Start/i);
+    }
+  );
+
+  test('audio-capture and network each get their own plain message and no restart', async () => {
+    jest.useFakeTimers();
+    const first = await startListening();
+    first.instance.onerror({ error: 'audio-capture' });
+    first.instance.onend?.();
+    jest.advanceTimersByTime(5000);
+    expect(first.instance.start).toHaveBeenCalledTimes(1);
+    expect(status(first.card)).toMatch(/no microphone was found/i);
+
+    lectureUi.cleanup();
+    document.body.innerHTML = '';
+    const second = await startListening();
+    second.instance.onerror({ error: 'network' });
+    expect(status(second.card)).toMatch(/could not reach its service/i);
+  });
+
+  test('a terminal error releases the withdrawal listener', async () => {
+    const release = jest.fn();
+    onDictationWithdrawn.mockReturnValue(release);
+    const { instance } = await startListening();
+    instance.onerror({ error: 'not-allowed' });
+    expect(release).toHaveBeenCalled();
+  });
+
+  test('no-speech restarts the recogniser while the student still wants recording', async () => {
+    jest.useFakeTimers();
+    const { instance } = await startListening();
+    instance.onstart();
+    instance.onerror({ error: 'no-speech' });
+    instance.onend();
+    jest.advanceTimersByTime(1000);
+    expect(instance.start).toHaveBeenCalledTimes(2);
+  });
+
+  test('pressing Stop while a restart is waiting means it never restarts', async () => {
+    jest.useFakeTimers();
+    const { card, instance } = await startListening();
+    instance.onstart();
+    const onend = instance.onend;
+    onend();
+    const stopBtn = Array.from(card.querySelectorAll('button')).find(b =>
+      b.textContent.includes('Stop')
+    );
+    fireMousedown(stopBtn);
+    jest.advanceTimersByTime(5000);
+    expect(instance.start).toHaveBeenCalledTimes(1);
+  });
+
+  test('a recogniser that keeps ending without starting is given up on, not looped', async () => {
+    jest.useFakeTimers();
+    const { card, instance } = await startListening();
+    for (let i = 0; i < 10; i += 1) {
+      instance.onend?.();
+      jest.advanceTimersByTime(1000);
+    }
+    expect(instance.start.mock.calls.length).toBeLessThan(6);
+    expect(status(card)).toMatch(/press Start/i);
+  });
+
+  test('interim words show in one partial line that the final line replaces', async () => {
+    const { card, instance } = await startListening();
+    instance.onresult(fakeInterimEvent('the mito'));
+    instance.onresult(fakeInterimEvent('the mitochondria'));
+    const transcript = card.querySelector('.assist-companion-lecture__transcript');
+    const partials = transcript.querySelectorAll('.assist-companion-lecture__partial');
+    expect(partials).toHaveLength(1);
+    expect(partials[0].textContent).toBe('the mitochondria');
+    expect(partials[0].getAttribute('aria-hidden')).toBe('true');
+
+    instance.onresult(fakeFinalEvent('the mitochondria is the powerhouse'));
+    expect(transcript.querySelectorAll('.assist-companion-lecture__partial')).toHaveLength(0);
+    expect(transcript.querySelectorAll('.assist-companion-lecture__line')).toHaveLength(1);
+  });
+
+  test('language comes from the page, falling back to the browser', async () => {
+    document.documentElement.lang = 'fr-CA';
+    const first = await startListening();
+    expect(first.instance.lang).toBe('fr-CA');
+    lectureUi.cleanup();
+    document.body.innerHTML = '';
+    document.documentElement.lang = '';
+    const second = await startListening();
+    expect(second.instance.lang).toBe(navigator.language);
   });
 });
 

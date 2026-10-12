@@ -190,6 +190,17 @@ describe('Start lecture captions', () => {
     expect(close).not.toHaveBeenCalled();
   });
 
+  it('says the feature is off, and how to turn it on, when the page reports the switch off', async () => {
+    activeTab({ id: 5, url: 'https://canvas.instructure.com/courses/1' });
+    chrome.tabs.sendMessage.mockResolvedValue({ success: false, error: 'Lecture companion is off' });
+
+    await press();
+
+    expect(status()).toMatch(/switched off/i);
+    expect(status()).toMatch(/turn on/i);
+    expect(status()).not.toMatch(/reload/i);
+  });
+
   it('says so when there is no tab to open it on', async () => {
     activeTab(null);
 
