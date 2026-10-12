@@ -12,7 +12,7 @@ For download links and full release notes see the
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-10-05
+## [1.0.0] - 2026-10-12
 
 First stable release. Everything here has landed since 0.9.3, including the 0.10.0
 work that was prepared but never published.
@@ -132,7 +132,11 @@ work that was prepared but never published.
     their first names. Exported CSL files carry a video's platform and a short title.
   - The source check shows a plain rating (Looks reliable, Check before you use it, Hard
     to tell) with the reasons behind it, not a numeric score.
-  - Voice capture reaches the capture wizard, the library's reference cards draw on every
+  - Voice capture listens on its own, even with voice typing off: say "cite this", "site
+    this", "capture the source" or "save the citation". It keeps listening through
+    silence, the button shows pressed only while something is listening, a status line
+    says what to say and why it stopped, and a saved capture says it is in the library and
+    offers to open it. It also reaches the capture wizard, the library's reference cards draw on every
     page load, and Quick View's count updates while a search narrows the list.
   - Alt+Shift+U opens the save tray directly, without hunting for it with Tab.
 - **Maths Support**: opt-in numeracy accommodations for dyscalculic and neurodivergent
@@ -146,7 +150,9 @@ work that was prepared but never published.
   outside service, one question per service. Dictionary lookups, translation, checking a
   citation online and each cloud AI provider ask once, name exactly what would be sent, and
   remember the answer. First-run setup has a step listing only the services your own
-  choices would use, and Advanced Options has a Your data tab that lists every service's
+  choices would use, with Allow all and Don't allow any buttons that fill in every answer
+  at once (nothing is recorded until you press Save my choices, and each answer can still
+  be changed), and Advanced Options has a Your data tab that lists every service's
   answer and every saved AI key, with a Remove button and a way to change your mind at any
   time. The question says "Getting ready..." and Allow cannot be pressed until Chrome
   confirms that Allow can be seen, which usually takes under a second. If something on the
@@ -184,7 +190,14 @@ work that was prepared but never published.
   - A reading-level dial for AI summaries. "Very plain" summaries are short and in
     everyday words, swapping a technical term for an everyday word, and do not open by
     repeating the instruction back.
-  - A lecture companion with live captions and structured notes.
+  - A lecture companion with live captions and structured notes. A Start lecture captions
+    button under its switch in the popup opens the notes card on any page, or says in plain
+    words why it cannot (a browser or Web Store page, or a page AssisT is not running on).
+    Focus moves to Start listening when the card opens. Words being recognised appear as
+    you speak in a line that screen readers skip, and finished lines are announced. If
+    Chrome blocks the microphone or cannot reach its speech service, the card stops and
+    says what to do, and it gives up if listening keeps ending without starting.
+    Recognition uses the page language.
   - A hands-free voice command palette. "Open calculator" opens the Maths Support
     calculator, and "summarize this page" and "simplify this" work on the selected text or,
     for a summary, the page itself.
@@ -218,9 +231,22 @@ work that was prepared but never published.
   changed keys keep their value and cleared keys stay off.
 - Citations and the LMS integrations are enabled and surfaced by default.
 - The Local AI panel lists only models that can hold a conversation (embeddings-only models
-  are filtered out) and local failures say what actually went wrong. The on-device AI picks
+  are filtered out). Three models are offered: `qwen3:4b-instruct-2507` (2.5 GB) for
+  modest computers, `qwen3.5:9b` (6.6 GB) for an 8 GB graphics card, and `qwen3.5:27b`
+  (17 GB) for 20 GB of graphics memory and up. Models are sized for Apple shared memory,
+  `qwen3.5` also reads images, and a model you already have installed always shows as
+  installed. `qwen3.5:latest` counts as `qwen3.5:9b`, so it is not offered as a second
+  download. Local failures say what actually went wrong. The on-device AI picks
   a model from what is actually installed, instead of asking for one that may not exist and
   silently giving a lesser answer.
+- Cloud AI uses the current models: Claude Haiku, Sonnet and Opus 5.5 and Gemini 3.8 Flash
+  and 3.5 Flash-Lite. A model you saved that has since been replaced moves to its
+  replacement and is shown and saved as that. The Opus option says it costs about twice as
+  much as Sonnet.
+- AI setup recommends Local AI on a computer with a separate graphics card or an Apple
+  chip, with Browser AI as the next choice, instead of sending every machine with WebGPU
+  to Browser AI. The text says graphics memory cannot be seen from the browser and that
+  8 GB of RAM reads as 8 GB or more.
 - Each AI panel's "API key required" screen names your actual provider, instead of always
   asking for an Anthropic key.
 - Simplified text no longer opens with "Here is a simplified version of the text:", which
@@ -274,6 +300,15 @@ work that was prepared but never published.
   opened twice at once, which used to leave a stuck overlay that Escape could not close.
   It no longer scrolls sideways on any page: its width and padding were added together,
   and wide images, tables, formulas and long unbroken text are now kept inside it.
+- The highlight menu no longer opens over AssisT's own panels, such as Speed Read, the
+  consent question, sticky notes and the action tray, or when you select words inside them.
+  Reading Mode's copy of the article is page text, so the menu still works there.
+- Escape stops a read aloud even when the page has a cookie or sign-up dialog left open or
+  faded out. A page dialog keeps Escape only while focus is inside it.
+- The highlight menu's Read Aloud, with the Read Aloud feature switched off, reads just the
+  selected words in your voice and speed and no longer outlines and highlights the whole
+  block. Stopping a read in its first moments now cancels it, so it can no longer leave its
+  highlight stuck on the page.
 - Grammar colours tag every word correctly. Roughly half of verbs were being missed before,
   because whole-phrase matching could not match against the page's own capitalisation.
 - Grammar colour coding, link text under syllable highlighting, and several popup and page
@@ -329,7 +364,9 @@ work that was prepared but never published.
   colour is rejected. Custom Cursor listens in the capture phase and so survives editors
   that stop pointer events.
 - Local reasoning models no longer leak their thinking into the answer, and JSON mode works
-  on them. Sampling parameters are sent only to the models that accept them; the newest
+  on them, including for the tutor and the study path. A reply that used up its thinking
+  budget is asked again once with thinking off, and a half-finished monologue is never
+  shown as an answer. Sampling parameters are sent only to the models that accept them; the newest
   Anthropic models reject `temperature` outright. A downloading on-device model no longer
   logs an error on every progress update.
 - Gemini Nano availability is probed with the message the service worker actually answers,
