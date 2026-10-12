@@ -138,8 +138,10 @@ function highlightMenu_handleSelection(event) {
     return;
   }
 
+  // Only a selection wholly inside AssisT's UI is AssisT's. Chrome ends a triple-click at the start
+  // of whatever follows the paragraph, which on a course page is often AssisT's capture bar.
   if (
-    highlightMenu_isAssistUI(selection.anchorNode) ||
+    highlightMenu_isAssistUI(selection.anchorNode) &&
     highlightMenu_isAssistUI(selection.focusNode)
   ) {
     return;

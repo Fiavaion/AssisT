@@ -114,6 +114,22 @@ test('words selected inside an AssisT panel do not open the menu', () => {
   expect(menu()).toBeNull();
 });
 
+test('a triple-click on the last paragraph, which Chrome ends inside AssisT UI, opens the menu', () => {
+  // Chrome ends a triple-click selection at offset 0 of whatever follows the paragraph; on a
+  // course page that is often AssisT's capture bar, appended after the page's own content.
+  const para = document.getElementById('para');
+  const cite = mountSurface('<div class="assist-capture-bar"><button>Cite</button></div>');
+  const range = document.createRange();
+  range.setStart(para.firstChild, 0);
+  range.setEnd(cite.querySelector('button'), 0);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(range);
+
+  mouseUpOn(para);
+
+  expect(menu()).not.toBeNull();
+});
+
 test("Reading Mode's copy of the article is page text, so the menu opens there", () => {
   const overlay = mountSurface(
     '<div id="assist-reading-mode-overlay" role="dialog"><article id="assist-reading-mode-content">' +
