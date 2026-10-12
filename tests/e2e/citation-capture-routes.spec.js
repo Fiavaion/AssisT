@@ -290,16 +290,44 @@ test.describe('capturing a citation from a course page', () => {
     expect(await allCitations(ext)).toHaveLength(0);
   });
 
-  // Voice capture: speech cannot be produced in a test, so the trigger callback the STT controller
-  // calls on each final transcript is invoked directly in the content world. Everything after the
-  // phrase is the real path: trigger match, draft snapshot of the reading spot, wizard.
-  // Fails if: the toggle does not report its state, an ordinary sentence is taken as a trigger,
-  // "cite this" is not, or the wizard does not open prefilled from the page.
+  // Voice capture: the test browser cannot recognise speech, so webkitSpeechRecognition is replaced
+  // in the content script's world by a fake that reports it started when start() is called and
+  // lets the test deliver final transcripts. Dictation consent is pre-granted as a stored answer.
+  // Everything else is the real path: voice session, STTController, trigger match, draft snapshot
+  // of the reading spot, wizard.
+  // Fails if: the toggle does not report its state once the recogniser starts, an ordinary sentence
+  // is taken as a trigger, "cite this" is not, or the wizard does not open prefilled from the page.
   test('the voice trigger opens the wizard prefilled from the page', async ({
     context,
     extensionId,
   }) => {
-    const { page, errors } = await openArticle(context, extensionId);
+    const { page, ext, errors } = await openArticle(context, extensionId);
+    await setConsent(ext, 'dictation', true);
+
+    const world = await contentWorld(page);
+    await world(() => {
+      class FakeRecognition {
+        start() {
+          window.__fakeRecognition = this;
+          setTimeout(() => {
+            this.onstart && this.onstart();
+            this.onaudiostart && this.onaudiostart();
+          }, 0);
+        }
+        stop() {
+          setTimeout(() => this.onend && this.onend(), 0);
+        }
+        abort() {
+          this.stop();
+        }
+      }
+      window.webkitSpeechRecognition = FakeRecognition;
+    });
+    const say = transcript =>
+      world(text => {
+        const result = Object.assign([{ transcript: text, confidence: 0.9 }], { isFinal: true });
+        window.__fakeRecognition.onresult({ resultIndex: 0, results: [result] });
+      }, transcript);
 
     const voice = page
       .getByRole('group', { name: 'Capture a citation' })
@@ -310,14 +338,11 @@ test.describe('capturing a citation from a course page', () => {
     await expect(voice).toHaveAttribute('aria-pressed', 'true');
     await expect(voice).toHaveAccessibleName('Voice capture on — activate to turn off');
 
-    const world = await contentWorld(page);
-    const decisions = await world(() => {
-      const trigger = window.assistFeatures.citation.getVoiceTrigger();
-      return [trigger('the weather is lovely today'), trigger('okay cite this')];
-    });
-    expect(decisions).toEqual([false, true]);
-
     const wizard = page.getByRole('dialog', { name: 'Add a citation' });
+    await say('the weather is lovely today');
+    await expect(wizard).toHaveCount(0);
+    await say('okay cite this');
+
     await expect(
       wizard,
       `voice capture did not open the wizard; console errors: ${errors.join(' || ')}`
