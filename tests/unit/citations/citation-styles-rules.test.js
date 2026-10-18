@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  *
- * The verified style rules (docs/planning/citations/STYLE-RULES.md, 2026-09-26), one worked
+ * The verified style rules, one worked
  * example each, per style: APA 7, Harvard (Cite Them Right 13th), MLA 9, Chicago 17 author-date.
  *
  * - Same author, same year: a, b, c after the year, by title (initial A/An/The ignored), computed

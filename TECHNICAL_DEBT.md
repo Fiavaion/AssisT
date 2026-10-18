@@ -1,14 +1,14 @@
 # Technical debt
 
-Accepted deferrals of non-critical work, each with what it is, what it risks, what it costs to pay
-off, and why it waits. Core work (injection, messaging, storage) is never deferred; if an entry
-here turns out to be core, it stops being a deferral and gets fixed.
+Known shortcuts in the code that were accepted on purpose, each with what it is, what it risks, what
+it costs to pay off, and why it waits. Work on the core paths (script injection, messaging, storage)
+is not deferred; if an entry here turns out to be core, it gets fixed instead.
 
 ---
 
 ## TD-001: read-aloud has many separate speech paths
 
-**Logged:** 2026-09-26. **Pay off:** after 1.0.0.
+**Logged:** 2026-09-26. **Planned:** after the 1.0.0 release.
 
 ### What is duplicated
 
@@ -52,13 +52,47 @@ page path has it).
 About two to three days: one speech service (speak, stop, pause, resume, state, chunking, events)
 used by every path above, the per-feature button state moved onto its events, the fallbacks
 deleted, and the page path's highlighting left where it is but driven by the service. Around
-fifteen files, which needs owner approval under the change-size rule, plus browser runs of the
-read-aloud, reading mode, OCR, highlight menu and page-tools specs.
+fifteen files, so it should be reviewed as one planned change rather than slipped in alongside other
+work, plus browser runs of the read-aloud, reading mode, OCR, highlight menu and page-tools specs.
 
-### Why it waits until after 1.0.0
+### Why it waits until after the 1.0.0 release
 
-The page read-aloud path is the release's success metric (read-aloud with synchronised
-highlighting on a Canvas page). Refactoring it and every feature that speaks, days before the
-release, puts the one path that must work at risk for a gain students will not notice. The part
+The page read-aloud path is the core feature of the extension (read-aloud with synchronised
+highlighting on a Canvas page). Refactoring it and every feature that speaks, just before the
+1.0.0 release, would put the one path that must work at risk for a gain students will not notice. The part
 with a student-facing consequence, which voice is used and whether the text leaves the device, is
 already done in the shared helper.
+
+---
+
+## TD-002: two development tools need a major upgrade
+
+**Logged:** 2026-10-18. **Planned:** the first release after 1.0.0.
+
+### What it is
+
+`npm audit` reports no advisories in the dependencies the extension ships. The remaining
+findings (35 at the time of logging) are all in development tools, from two root causes:
+
+- **Jest 29 and its jsdom environment.** Advisories in `braces` (via `micromatch`) and in
+  `sprintf-js` (via `js-yaml` 3, pulled in by the coverage tooling). Fixed by moving `jest`
+  and `jest-environment-jsdom` to 30.x; `babel-jest` is already on 30.
+- **sharp 0.34.** Advisories in the image libraries it bundles (libvips, libheif, librsvg). Fixed
+  by sharp 0.35.
+
+### Risk while it stays
+
+Neither tool reaches a student. Jest runs only in tests and CI; sharp runs only in
+`scripts/generate-assets.js` on the project's own icon files. CI audits the shipped dependencies
+only (`npm audit --omit=dev`), so these findings do not fail it.
+
+### Estimated size
+
+Jest 30 changes jsdom versions, so the whole unit suite has to be re-run and any tests that relied
+on old jsdom behaviour fixed: about a day. sharp 0.35 is a version bump plus regenerating and
+comparing the icons: under an hour.
+
+### Why it waits
+
+Both upgrades change test or build tooling, not the extension. Doing the Jest move just before the
+1.0.0 release would mean re-validating the full test suite for no change a student would notice.

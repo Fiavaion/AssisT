@@ -1,6 +1,6 @@
 # ADR 0006: Every third-party call goes through the service worker, behind a consent asked once
 
-Date: 2026-09-25. Status: accepted.
+Date: 2026-09-25. Status: accepted. Amended by ADR 0009 and ADR 0010.
 
 Supersedes the network-access half of ADR 0002, which covered local AI and Crossref only.
 
@@ -16,7 +16,7 @@ API key required". Translation with no key is MyMemory, `api.mymemory.translated
 default provider with nothing configured. Dictionary lookup ships enabled and posts the selected word
 to `api.dictionaryapi.dev`. Citation handling reaches `api.crossref.org` whenever a DOI is present,
 with no toggle anywhere. So three separate paths sent text a student had selected on a course page to
-a third party, with no cloud AI provider involved and nothing to opt into. `docs/PRIVACY_POLICY.md`
+a third party, with no cloud AI provider involved and nothing to opt into. `public/privacy-policy.html`
 carried the same claim in softer wording.
 
 Nothing student-identifying was ever sent. No name, no account, no email, no usage telemetry. What

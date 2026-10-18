@@ -7,7 +7,7 @@
  * storage I/O live in `institution-resolver.js`; keeping this half pure makes the cosmetic-only
  * boundary and the parser fully unit-testable.
  *
- * SECURITY BOUNDARY (see the 2026-07-01 ADR in projectmemory.md): customization is cosmetic ONLY.
+ * SECURITY BOUNDARY (see docs/adr/0004): customization is cosmetic ONLY.
  * `normaliseBranding` is the code-level enforcement of that boundary — it copies only known cosmetic
  * fields and validates each, so a key can never smuggle in anything else (a stray `enabled`, a URL, a
  * script). Colours are strict hex and the logo scheme is restricted, so a malicious key cannot inject

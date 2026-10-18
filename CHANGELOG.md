@@ -417,7 +417,11 @@ work that was prepared but never published.
   own work, or what is being read aloud.
 - Institution branding text is stripped of Unicode bidi and zero-width controls, to prevent
   visual spoofing of the rendered name.
-- `undici` updated to resolve two transitive advisories.
+- `undici` and `dompurify` updated to resolve published advisories.
+- `@xmldom/xmldom` (a dependency of the maths speech engine) pinned to 0.9.12 to clear its
+  advisories. The browser build uses Chrome's own XML parser, so it was not reachable from the
+  extension.
+- `package-lock.json` is now published, so a clone installs exactly the audited dependency tree.
 
 ---
 

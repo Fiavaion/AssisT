@@ -4,7 +4,7 @@
  * Provides robust event handling patterns to prevent race conditions
  * with document-level mousedown listeners.
  *
- * Per LESSONS_UI_EVENT_HANDLING.md:
+ * Why mousedown:
  * - Use mousedown instead of click to prevent race conditions
  * - Always call preventDefault() and stopPropagation()
  * - Provide visual feedback for accessibility

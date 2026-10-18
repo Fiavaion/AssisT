@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  *
  * Who a work is by, as each style prints it, and what the formatters make of the dates and titles
- * a student types (docs/planning/citations/STYLE-RULES.md, 2026-09-26).
+ * a student types.
  *
  * - Same author means the same author list. John Smith and Jane Smith are two people, even though
  *   APA prints both as "Smith, J."; "J. Smith" is John only when no other J. Smith is in the list.

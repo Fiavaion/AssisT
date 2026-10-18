@@ -1,6 +1,6 @@
 # ADR 0002: Local AI is an optional loopback permission, CrossRef is CSP only
 
-Date: 2026-09-06. Status: accepted.
+Date: 2026-09-06. Status: partly superseded by ADR 0006 and ADR 0009.
 
 ## Context
 
@@ -21,7 +21,7 @@ local AI on. That is more than the feature needs and more than the FERPA least-p
 this project allows.
 
 The obvious correction — drop the entry — has a trap. Chrome disables an extension and waits for
-the user to re-approve it when an update *adds* a required permission, so the loopback host cannot
+the user to re-approve it when an update _adds_ a required permission, so the loopback host cannot
 simply move to `host_permissions` later. Whatever is decided now has to be the shape that holds.
 
 ## Decision

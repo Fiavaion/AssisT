@@ -223,7 +223,7 @@ export class PopupController {
    * keyboard.
    *
    * Mousedown is what beats the document-level listeners that would otherwise hide the control
-   * before a click landed (LESSONS_UI_EVENT_HANDLING.md). It is also the one event a keyboard
+   * before a click landed. It is also the one event a keyboard
    * never sends: a native button pressed with Enter fires `click`, and Space fires `click` on the
    * way up, so mousedown alone made every button in this popup mouse-only — a straight SC 2.1.1
    * failure across the whole surface.
@@ -5445,7 +5445,7 @@ export class PopupController {
       });
 
     // A checkbox binds `change` directly: the shared handler's preventDefault() on mousedown would
-    // cancel the flip (see CLAUDE.md, event handler standard).
+    // cancel the flip.
     profileToggle?.addEventListener('change', async event => {
       const enabled = event.target.checked;
       if (!(await writeOptIn(PROFILE_KEY, enabled))) {
@@ -8530,7 +8530,7 @@ export class PopupController {
       }
     };
 
-    // ── Wire chip change handlers (use change event; CLAUDE.md allows it for radios) ──
+    // ── Wire chip change handlers (use change event, the click helper would cancel the radio flip) ──
     chipsEl.querySelectorAll('input[type="radio"]').forEach(radio => {
       radio.addEventListener('change', async () => {
         if (!radio.checked) {

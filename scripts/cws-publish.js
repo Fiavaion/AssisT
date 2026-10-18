@@ -13,7 +13,7 @@
  *   npm run release    # build + upload + publish in one step
  *
  * One-time setup: copy .env.example → .env and fill in your credentials.
- * See docs/CWS_PUBLISH_SETUP.md for how to obtain them.
+ * .env.example says where each value comes from.
  */
 
 import 'dotenv/config';
@@ -44,7 +44,7 @@ const missing = [
 if (missing.length) {
   console.error(`\nMissing environment variables: ${missing.join(', ')}`);
   console.error('Copy .env.example → .env and fill in your credentials.');
-  console.error('See docs/CWS_PUBLISH_SETUP.md for setup instructions.\n');
+  console.error('.env.example says where each value comes from.\n');
   process.exit(1);
 }
 

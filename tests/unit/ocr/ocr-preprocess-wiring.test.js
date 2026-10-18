@@ -129,8 +129,7 @@ afterEach(() => {
 
 // NOTE: jest.config.cjs sets resetMocks:true, which wipes mock implementations (including the
 // jest.mock() factory defaults above and anything assigned at module scope) before EVERY test — so
-// defaults must be (re)installed in a beforeEach, not the factory or module scope. See
-// projectmemory.md's M7.5 entry for this exact gotcha.
+// defaults must be (re)installed in a beforeEach, not the factory or module scope.
 beforeEach(() => {
   mockCreateWorker.mockResolvedValue(mockWorker);
   mockWorker.setParameters.mockResolvedValue(undefined);

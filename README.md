@@ -10,7 +10,7 @@
 
 ## About
 
-AssisT adds text-to-speech, speech-to-text, and AI-powered writing support directly into Canvas LMS, Moodle, and Google Classroom. It was built for students who didn't get early literacy support and arrive at third level already behind — and who can't access or afford the tools that exist.
+AssisT adds text-to-speech, speech-to-text, and AI-powered writing support directly into Canvas LMS, Moodle, and Google Classroom. Moodle matching covers `*.moodle.org` and `*.moodlecloud.com`; other self-hosted Moodle and LMS sites work through the optional all-sites mode, which you grant in the browser. It was built for students who didn't get early literacy support and arrive at third level already behind — and who can't access or afford the tools that exist.
 
 It is free, non-commercial, and runs client-side. Nothing you select on a page is sent anywhere until you say yes: AssisT asks about each online service the first time it would be used, in setup or on first use, and remembers your answer.
 
@@ -27,12 +27,12 @@ Built by Mark Jones, a former assistive technology technician, as an independent
 - **OCR** — extract text from images and PDFs
 - **Reading Mode** — distraction-free article view
 - **Translation** — 35+ languages, no API key required
-- **Citation Management** — Harvard formatting, BibTeX/RIS export
+- **Citation Management** — Harvard, APA 7, MLA 9 and Chicago 17; import BibTeX, RIS and CSL-JSON files; export BibTeX, RIS, CSL-JSON, CSV, JSON and plain text
 - **Annotations & Sticky Notes**
 - **Screen Overlays** and True Dark Mode
 - **Pomodoro Timer** for focus support
-- **9 Neurodivergent Profiles** — ADHD, Autism, Dyslexia, Anxiety, and more
-- **14 customizable keyboard shortcuts**
+- **8 built-in profiles** — ADHD, Autism, Dyslexia, Anxiety, Sensory Sensitive, Night Study, Motor Impairment and Low Vision
+- **Customizable keyboard shortcuts** — 18 page shortcuts plus 12 in the mind map editor
 - **Local AI** via Ollama or WebLLM (in-browser, no cloud required)
 
 ---
@@ -45,7 +45,7 @@ Install directly from the [Chrome Web Store](https://chromewebstore.google.com/d
 
 ## Development Setup
 
-**Prerequisites:** Node.js v18+, Google Chrome, Git
+**Prerequisites:** Node.js 20.19+ or 22.12+ (required by Vite 7), Google Chrome, Git
 
 ```bash
 git clone https://github.com/Fiavaion/AssisT.git

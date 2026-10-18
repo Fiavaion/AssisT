@@ -41,7 +41,7 @@ const extensionPageGlobals = {
 export default [
   {
     ignores: [
-      '.vite/**', // build output — never linted, never edited (see CLAUDE.md)
+      '.vite/**', // build output — generated, never linted, never edited
       '.vite-firefox/**',
       '.claude/**', // agent worktrees + local tooling
       'coverage/**',

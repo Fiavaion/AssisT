@@ -65,7 +65,7 @@ function fireCompanionChange(value) {
 }
 
 // jest.config sets resetMocks, which wipes an implementation given in beforeAll, so the storage
-// mocks are (re)installed for every test — see CLAUDE.md / the project memory note on this.
+// mocks are (re)installed for every test (jest.config resetMocks wipes factory implementations).
 function installStorageMocks() {
   chrome.storage.local.get = jest.fn((keys, callback) => {
     const read = () => {

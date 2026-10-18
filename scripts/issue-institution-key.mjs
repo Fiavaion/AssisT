@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Offline issuing tool for institution customization keys (see the 2026-07-01 ADR in projectmemory.md).
+ * Offline issuing tool for institution customization keys (see docs/adr/0004).
  *
  * Mints Ed25519-signed, cosmetic-only branding tokens that the extension verifies against the bundled
  * public key. The PRIVATE key produced by `genkey` is secret and must be kept OUTSIDE the public repo

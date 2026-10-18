@@ -3,37 +3,72 @@
 AssisT is licensed under the EUPL-1.2 (see [LICENSE](LICENSE)). It bundles the third-party
 open-source components listed below. Each remains under its own licence; those licences are
 reproduced or referenced here, and their full texts also ship inside each package's `LICENSE`
-file. Generated from the project's runtime dependencies.
+file. The table lists the runtime dependencies named in `package.json` and `tesseract.js-core`, which
+tesseract.js loads. Fonts and the WebLLM model libraries follow in their own sections.
 
 ## Bundled components
 
-| Component             | Version | Licence                 | Copyright / Author                                                         | Project                                          |
-| --------------------- | ------- | ----------------------- | -------------------------------------------------------------------------- | ------------------------------------------------ |
-| @mlc-ai/web-llm       | 0.2.81  | Apache-2.0              | -                                                                          | https://github.com/mlc-ai/web-llm                |
-| @mozilla/readability  | 0.6.0   | Apache-2.0              | -                                                                          | https://github.com/mozilla/readability           |
-| citeproc              | 2.4.63  | CPAL-1.0 OR AGPL-1.0    | Michael McMillan <email@michaelmcmillan.net> (http://michaelmcmillan.net/) | https://github.com/juris-m/citeproc-js           |
-| compromise            | 14.14.4 | MIT                     | Spencer Kelly <spencermountain@gmail.com> (http://spencermounta.in)        | https://github.com/spencermountain/compromise    |
-| crypto-js             | 4.2.0   | MIT                     | Evan Vosberg (http://github.com/evanvosberg)                               | http://github.com/brix/crypto-js                 |
-| d3-drag               | 3.0.0   | ISC                     | Mike Bostock (https://bost.ocks.org/mike)                                  | https://d3js.org/d3-drag/                        |
-| d3-force              | 3.0.0   | ISC                     | Mike Bostock (https://bost.ocks.org/mike)                                  | https://d3js.org/d3-force/                       |
-| d3-selection          | 3.0.0   | ISC                     | Mike Bostock (https://bost.ocks.org/mike)                                  | https://d3js.org/d3-selection/                   |
-| d3-zoom               | 3.0.0   | ISC                     | Mike Bostock (https://bost.ocks.org/mike)                                  | https://d3js.org/d3-zoom/                        |
-| dexie                 | 3.2.7   | Apache-2.0              | David Fahlander <https://github.com/dfahlander>                            | https://dexie.org                                |
-| dompurify             | 3.4.2   | (MPL-2.0 OR Apache-2.0) | Dr.-Ing. Mario Heiderich, Cure53 <mario@cure53.de> (https://cure53.de/)    | https://github.com/cure53/DOMPurify              |
-| open-graph-scraper    | 6.10.0  | MIT                     | Josh Shemas (https://github.com/jshemas)                                   | https://github.com/jshemas/openGraphScraper      |
-| pdfjs-dist            | 5.4.394 | Apache-2.0              | -                                                                          | https://mozilla.github.io/pdf.js/                |
-| sortablejs            | 1.15.6  | MIT                     | -                                                                          | https://github.com/SortableJS/Sortable           |
-| speech-rule-engine    | 4.1.4   | Apache-2.0              | -                                                                          | https://github.com/zorkow/speech-rule-engine     |
-| tesseract.js          | 5.1.1   | Apache-2.0              | -                                                                          | https://github.com/naptha/tesseract.js           |
-| webextension-polyfill | 0.12.0  | MPL-2.0                 | Mozilla                                                                    | https://github.com/mozilla/webextension-polyfill |
+| Component              | Version | Licence                 | Copyright / Author                                                      | Project                                          |
+| ---------------------- | ------- | ----------------------- | ----------------------------------------------------------------------- | ------------------------------------------------ |
+| @mlc-ai/web-llm        | 0.2.81  | Apache-2.0              | -                                                                       | https://github.com/mlc-ai/web-llm                |
+| @mozilla/readability   | 0.6.0   | Apache-2.0              | -                                                                       | https://github.com/mozilla/readability           |
+| @tesseract.js-data/eng | 1.0.0   | MIT                     | Balearica, jeromewu                                                     | https://github.com/naptha/tessdata               |
+| compromise             | 14.14.4 | MIT                     | Spencer Kelly <spencermountain@gmail.com> (http://spencermounta.in)     | https://github.com/spencermountain/compromise    |
+| crypto-js              | 4.2.0   | MIT                     | Evan Vosberg (http://github.com/evanvosberg)                            | http://github.com/brix/crypto-js                 |
+| d3-drag                | 3.0.0   | ISC                     | Mike Bostock (https://bost.ocks.org/mike)                               | https://d3js.org/d3-drag/                        |
+| d3-force               | 3.0.0   | ISC                     | Mike Bostock (https://bost.ocks.org/mike)                               | https://d3js.org/d3-force/                       |
+| d3-selection           | 3.0.0   | ISC                     | Mike Bostock (https://bost.ocks.org/mike)                               | https://d3js.org/d3-selection/                   |
+| d3-zoom                | 3.0.0   | ISC                     | Mike Bostock (https://bost.ocks.org/mike)                               | https://d3js.org/d3-zoom/                        |
+| dexie                  | 3.2.7   | Apache-2.0              | David Fahlander <https://github.com/dfahlander>                         | https://dexie.org                                |
+| dompurify              | 3.4.2   | (MPL-2.0 OR Apache-2.0) | Dr.-Ing. Mario Heiderich, Cure53 <mario@cure53.de> (https://cure53.de/) | https://github.com/cure53/DOMPurify              |
+| open-graph-scraper     | 6.10.0  | MIT                     | Josh Shemas (https://github.com/jshemas)                                | https://github.com/jshemas/openGraphScraper      |
+| pdfjs-dist             | 5.4.394 | Apache-2.0              | -                                                                       | https://mozilla.github.io/pdf.js/                |
+| sortablejs             | 1.15.6  | MIT                     | -                                                                       | https://github.com/SortableJS/Sortable           |
+| speech-rule-engine     | 4.1.4   | Apache-2.0              | -                                                                       | https://github.com/zorkow/speech-rule-engine     |
+| tesseract.js           | 5.1.1   | Apache-2.0              | -                                                                       | https://github.com/naptha/tesseract.js           |
+| tesseract.js-core      | 5.1.1   | Apache-2.0              | antimatter15                                                            | https://github.com/naptha/tesseract.js-core      |
+| webextension-polyfill  | 0.12.0  | MPL-2.0                 | Mozilla                                                                 | https://github.com/mozilla/webextension-polyfill |
 
 > Notes:
 >
 > - **speech-rule-engine** (Apache-2.0, (c) Volker Sorge) powers AssisT's spoken-mathematics feature.
-> - **citeproc** is offered as `CPAL-1.0 OR AGPL-1.0`; **dompurify** as `MPL-2.0 OR Apache-2.0`
->   (AssisT relies on the Apache-2.0 option). **webextension-polyfill** is MPL-2.0.
-> - Full texts of MPL-2.0, CPAL-1.0 and AGPL-1.0 ship in each package's `LICENSE` file and at the
->   SPDX index (https://spdx.org/licenses/).
+> - **dompurify** is offered as `MPL-2.0 OR Apache-2.0` (AssisT relies on the Apache-2.0 option).
+>   **webextension-polyfill** is MPL-2.0.
+> - **tesseract.js-core** is the Tesseract OCR engine compiled to WebAssembly; the `.wasm.js` core
+>   files it ships are included in the package. **@tesseract.js-data/eng** is the English language
+>   model for that engine and the only OCR language model in the package (other languages are
+>   downloaded on request, see ADR 0008).
+> - The full text of MPL-2.0 ships in each package's `LICENSE` file and at the SPDX index
+>   (https://spdx.org/licenses/).
+
+## Fonts
+
+Shipped in `src/assets/fonts/`. The licence named for each is the one embedded in the font files
+themselves. The SIL Open Font License 1.1 is at https://openfontlicense.org/open-font-license-official-text/.
+
+| Font                  | Files | Licence (from the font's own metadata)                                                                                                             | Copyright                                         |
+| --------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Andika                | 20    | SIL Open Font License 1.1 (http://scripts.sil.org/OFL)                                                                                             | (c) 2004-2022 SIL International                   |
+| Atkinson Hyperlegible | 8     | SIL Open Font License 1.1 (https://scripts.sil.org/OFL)                                                                                            | (c) 2020 Braille Institute of America, Inc.       |
+| Comic Neue            | 6     | SIL Open Font License 1.1 (https://scripts.sil.org/OFL)                                                                                            | (c) 2014 The Comic Neue Project Authors           |
+| Lexend                | 3     | SIL Open Font License 1.1 (https://scripts.sil.org/OFL)                                                                                            | (c) 2019 The Lexend Project Authors               |
+| OpenDyslexic          | 2     | Bitstream licence for the original glyphs (http://opendyslexic.org/legal/); Creative Commons Attribution 3.0 Unported for the OpenDyslexic changes | (c) Bitstream; changes (c) 2012 Abelardo Gonzalez |
+
+## WebLLM model libraries
+
+The Browser AI models need a compiled WebGPU library per model. The build downloads them from
+[mlc-ai/binary-mlc-llm-libs](https://github.com/mlc-ai/binary-mlc-llm-libs) at a pinned commit,
+checks each against a SHA-256 in `src/ai/webllm-model-libs.js`, and includes them in the package
+(ADR 0010). That repository states no licence of its own. The libraries are compiled output of
+[MLC LLM](https://github.com/mlc-ai/mlc-llm), which is Apache-2.0. The model weights are not in
+the package; they are downloaded from Hugging Face on request and carry the licence of each model.
+
+## Development tools, not shipped
+
+These are `devDependencies` used by scripts in `scripts/` or the test suite and are not part of the
+built extension. For example, `citeproc` (CPAL-1.0 OR AGPL-1.0, https://github.com/juris-m/citeproc-js)
+is used only by `scripts/csl-crosscheck.mjs` to compare citation output against the reference
+processor.
 
 ---
 
@@ -62,7 +97,7 @@ limitations under the License.
 ## Apache License 2.0
 
 Applies to: @mlc-ai/web-llm, @mozilla/readability, dexie, dompurify (Apache option), pdfjs-dist,
-speech-rule-engine, tesseract.js.
+speech-rule-engine, tesseract.js, tesseract.js-core.
 
 ```
 Apache License
@@ -247,7 +282,7 @@ Apache License
 
 ## MIT License
 
-Applies to: compromise, crypto-js, open-graph-scraper, sortablejs. Copyright holders are the
+Applies to: @tesseract.js-data/eng, compromise, crypto-js, open-graph-scraper, sortablejs. Copyright holders are the
 respective authors listed in the table above.
 
 ```

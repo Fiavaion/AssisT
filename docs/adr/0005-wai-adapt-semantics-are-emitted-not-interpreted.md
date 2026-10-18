@@ -52,7 +52,7 @@ real content of the deleted module and it works.
 
 The claim this earns is narrow and should be written narrowly: AssisT emits WAI-Adapt semantics on its
 own interface. It does not support WAI-Adapt, because supporting a vocabulary means interpreting it, and
-nothing here interprets anything. Any funding application, store listing or accessibility report that
+nothing here interprets anything. Any store listing or accessibility report that
 states it more warmly than that is overstating it.
 
 The benefit is forward-looking. If and when the specification gains consumers, this interface is already
