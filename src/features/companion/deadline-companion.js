@@ -74,7 +74,7 @@ export function bucketTimeLeft(dueAt, now) {
   let label;
   switch (bucket) {
     case 'past':
-      label = 'was due — ready when you are';
+      label = 'ready when you are';
       break;
     case 'today':
       label = 'due today';

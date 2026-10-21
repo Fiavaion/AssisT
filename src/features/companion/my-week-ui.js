@@ -63,6 +63,8 @@ let groups = [];
 let loading = false;
 let generation = 0;
 let speaking = false;
+let readButton = null;
+let stopButton = null;
 
 function itemWhen(item, now) {
   if (item.dueAt === null) {
@@ -243,14 +245,38 @@ async function readAloud() {
   }
   window.speechSynthesis.cancel();
   const utterance = await createSavedUtterance(spokenWeek(Date.now()));
+  utterance.onend = endReading;
+  utterance.onerror = endReading;
   speaking = true;
+  showStop(true);
   window.speechSynthesis.speak(utterance);
   setStatus('Reading your week.');
 }
 
+/** Stop only means something while this card is reading; if it goes while focused, focus moves to Read aloud. */
+function showStop(visible) {
+  if (!stopButton) {
+    return;
+  }
+  if (visible) {
+    readButton?.after(stopButton);
+    return;
+  }
+  const hadFocus = stopButton.contains(document.activeElement);
+  stopButton.remove();
+  if (hadFocus) {
+    readButton?.focus();
+  }
+}
+
+function endReading() {
+  speaking = false;
+  showStop(false);
+}
+
 function stopReading() {
   window.speechSynthesis?.cancel();
-  speaking = false;
+  endReading();
 }
 
 function stopOwnReading() {
@@ -277,14 +303,17 @@ function openCard() {
       listEl = null;
       statusRegion = null;
       closeCardFn = null;
+      readButton = null;
+      stopButton = null;
     },
   });
   closeCardFn = close;
 
   const buttons = document.createElement('div');
   buttons.appendChild(companionButton('↻ Refresh', () => loadWeek()));
-  buttons.appendChild(companionButton('🔊 Read aloud', () => readAloud(), { secondary: true }));
-  buttons.appendChild(companionButton('⏹ Stop', () => stopReading(), { secondary: true }));
+  readButton = companionButton('Read aloud', () => readAloud(), { secondary: true });
+  stopButton = companionButton('Stop', () => stopReading(), { secondary: true });
+  buttons.appendChild(readButton);
   body.appendChild(buttons);
 
   statusRegion = companionStatusRegion(body);
@@ -356,6 +385,8 @@ export function cleanup() {
   closeCardFn = null;
   listEl = null;
   statusRegion = null;
+  readButton = null;
+  stopButton = null;
   groups = [];
   loading = false;
 }

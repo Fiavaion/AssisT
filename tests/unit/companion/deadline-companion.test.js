@@ -21,7 +21,8 @@ describe('bucketTimeLeft', () => {
 
   test('past label is calm, never "overdue"', () => {
     const result = bucketTimeLeft(NOW - DAY, NOW);
-    expect(result.label).toBe('was due — ready when you are');
+    expect(result.label).toBe('ready when you are');
+    expect(result.label).not.toMatch(/[—–]/);
     expect(result.label.toLowerCase()).not.toMatch(SHAME_WORDS);
   });
 

@@ -220,6 +220,7 @@ describe('the list', () => {
     );
     expect(ready.textContent).toContain('Portfolio plan');
     expect(ready.textContent).toMatch(/ready when you are/i);
+    expect(card().textContent).not.toMatch(/[—–]/);
   });
 
   test('an item both planned and missing appears once', async () => {
@@ -335,7 +336,9 @@ describe('read aloud', () => {
     expect(spoken).toContain('Essay draft');
     expect(spoken).toContain('Art History');
     expect(spoken).not.toMatch(SHAME);
-    expect(window.speechSynthesis.speak).toHaveBeenCalledWith({ spoken: true });
+    expect(window.speechSynthesis.speak).toHaveBeenCalledWith(
+      expect.objectContaining({ spoken: true })
+    );
   });
 
   test('with nothing to read it says so instead of going silent', async () => {
@@ -346,10 +349,44 @@ describe('read aloud', () => {
     expect(card().querySelector('[role="status"]').textContent).toMatch(/nothing/i);
   });
 
-  test('Stop cancels speech', async () => {
+  test('Read aloud carries no emoji glyph, so the label carries the meaning', async () => {
     await openCard();
+    expect(buttonNamed('Read aloud').textContent).toBe('Read aloud');
+  });
+
+  test('Stop is absent until reading starts, then cancels speech', async () => {
+    client.getPlannerItems.mockResolvedValue({ ok: true, data: [planner(1, 'Essay', DAY)] });
+    await openCard();
+    expect(buttonNamed('Stop')).toBeUndefined();
+    mousedown(buttonNamed('Read aloud'));
+    await settle();
+    expect(buttonNamed('Stop')).toBeDefined();
+    window.speechSynthesis.cancel.mockClear();
     mousedown(buttonNamed('Stop'));
     expect(window.speechSynthesis.cancel).toHaveBeenCalled();
+  });
+
+  test('stopping while Stop has focus moves focus to Read aloud', async () => {
+    client.getPlannerItems.mockResolvedValue({ ok: true, data: [planner(1, 'Essay', DAY)] });
+    await openCard();
+    mousedown(buttonNamed('Read aloud'));
+    await settle();
+    buttonNamed('Stop').focus();
+    mousedown(buttonNamed('Stop'));
+    expect(buttonNamed('Stop')).toBeUndefined();
+    expect(document.activeElement).toBe(buttonNamed('Read aloud'));
+  });
+
+  test('Stop goes away when the speech ends on its own', async () => {
+    client.getPlannerItems.mockResolvedValue({ ok: true, data: [planner(1, 'Essay', DAY)] });
+    const utterance = {};
+    createSavedUtterance.mockResolvedValue(utterance);
+    await openCard();
+    mousedown(buttonNamed('Read aloud'));
+    await settle();
+    expect(buttonNamed('Stop')).toBeDefined();
+    utterance.onend();
+    expect(buttonNamed('Stop')).toBeUndefined();
   });
 
   test('closing the card stops its own reading, and only that', async () => {
