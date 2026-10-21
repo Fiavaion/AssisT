@@ -21,6 +21,12 @@ const PAGE_HTML = `<!doctype html>
 <button id="page-button" type="button">A page button</button></main></div></body></html>`;
 
 const iso = offset => new Date(Date.now() + offset).toISOString();
+// Late today in local time, so the item stays in "Today" whatever hour the spec runs.
+const lateToday = () => {
+  const d = new Date();
+  d.setHours(23, 59, 0, 0);
+  return d.toISOString();
+};
 
 const plannerItems = () => [
   {
@@ -29,7 +35,7 @@ const plannerItems = () => [
     course_id: 7,
     context_name: 'Art History',
     html_url: '/courses/7/assignments/11',
-    plannable: { title: 'Essay draft', due_at: iso(2 * 60 * 60 * 1000) },
+    plannable: { title: 'Essay draft', due_at: lateToday() },
     submissions: false,
   },
   {
