@@ -97,3 +97,148 @@ describe('fitting a floating card to a small window', () => {
     expect(card.body.contains(header)).toBe(false);
   });
 });
+
+/**
+ * A card's content can grow after it opens (a list finishes loading, a transcript runs on, the
+ * student applies wide text spacing). The card has to be fitted again then, or it grows off the top
+ * of the screen. jsdom has no layout, so each card gets a small layout model: a 50px header and
+ * padding, a body whose content is `content` px tall, and a rendered height capped by the inline
+ * max-height, the way a flex column with an overflow:auto body behaves.
+ */
+describe('re-fitting a floating card whose content changes after it opens', () => {
+  const CHROME = 50;
+  let observers;
+  let originalInnerHeight;
+
+  class FakeResizeObserver {
+    constructor(callback) {
+      this.callback = callback;
+      this.targets = new Set();
+      this.disconnected = false;
+      observers.push(this);
+    }
+    observe(target) {
+      this.targets.add(target);
+    }
+    unobserve(target) {
+      this.targets.delete(target);
+    }
+    disconnect() {
+      this.targets.clear();
+      this.disconnected = true;
+    }
+  }
+
+  /** Tell every observer watching `card` that its size changed. */
+  function resized(card) {
+    for (const observer of observers) {
+      if (observer.targets.has(card.root)) {
+        observer.callback([{ target: card.root }], observer);
+      }
+    }
+  }
+
+  function modelLayout(card, layout) {
+    const rendered = () => {
+      const cap = parseFloat(card.root.style.maxHeight);
+      const natural = CHROME + layout.content;
+      return Number.isNaN(cap) ? natural : Math.min(natural, cap);
+    };
+    Object.defineProperty(card.root, 'offsetHeight', { get: rendered, configurable: true });
+    Object.defineProperty(card.body, 'clientHeight', {
+      get: () => rendered() - CHROME,
+      configurable: true,
+    });
+    Object.defineProperty(card.body, 'scrollHeight', {
+      get: () => Math.max(layout.content, rendered() - CHROME),
+      configurable: true,
+    });
+  }
+
+  function openCard(id, content) {
+    const card = createCompanionCard({ id, title: id, floating: true });
+    const layout = { content };
+    modelLayout(card, layout);
+    document.body.appendChild(card.root);
+    restackFloatingCards();
+    return { card, layout };
+  }
+
+  const topOf = card =>
+    window.innerHeight - parseFloat(card.root.style.bottom) - card.root.offsetHeight;
+
+  beforeEach(() => {
+    observers = [];
+    global.ResizeObserver = FakeResizeObserver;
+    global.requestAnimationFrame = callback => callback();
+    originalInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { value: 400, configurable: true });
+  });
+
+  afterEach(() => {
+    delete global.ResizeObserver;
+    delete global.requestAnimationFrame;
+    Object.defineProperty(window, 'innerHeight', { value: originalInnerHeight, configurable: true });
+  });
+
+  test('a card whose content grows after opening is capped to stay on screen', () => {
+    const { card, layout } = openCard('card-grows', 100);
+    expect(card.root.style.maxHeight).toBe('');
+
+    layout.content = 600;
+    resized(card);
+
+    expect(card.root.style.maxHeight).toBe('368px');
+    expect(topOf(card)).toBeGreaterThanOrEqual(0);
+  });
+
+  test('a growing card stacked above another stays below the top of the screen', () => {
+    openCard('card-below', 100);
+    const { card, layout } = openCard('card-above', 60);
+
+    layout.content = 600;
+    resized(card);
+
+    expect(topOf(card)).toBeGreaterThanOrEqual(0);
+  });
+
+  test('fitting settles: passes after the first change nothing', async () => {
+    const { card, layout } = openCard('card-settles', 100);
+    layout.content = 600;
+    resized(card);
+    const settled = card.root.getAttribute('style');
+
+    const writes = [];
+    const watcher = new MutationObserver(records => writes.push(...records));
+    watcher.observe(card.root, { attributes: true });
+    resized(card);
+    resized(card);
+    await Promise.resolve();
+    watcher.disconnect();
+
+    expect(card.root.getAttribute('style')).toBe(settled);
+    expect(writes).toHaveLength(0);
+  });
+
+  test('a capped card is released when its content shrinks again', () => {
+    const { card, layout } = openCard('card-shrinks', 600);
+    expect(card.root.style.maxHeight).toBe('368px');
+
+    layout.content = 100;
+    resized(card);
+
+    expect(card.root.style.maxHeight).toBe('');
+  });
+
+  test('closing a card stops watching its size', () => {
+    const { card } = openCard('card-closes', 100);
+    const watching = observers.filter(observer => observer.targets.has(card.root));
+    expect(watching.length).toBeGreaterThan(0);
+
+    card.close();
+
+    for (const observer of watching) {
+      expect(observer.targets.has(card.root)).toBe(false);
+    }
+  });
+});

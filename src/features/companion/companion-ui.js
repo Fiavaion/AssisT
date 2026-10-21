@@ -186,10 +186,37 @@ export function restackFloatingCards() {
   const viewportHeight = (typeof window !== 'undefined' && window.innerHeight) || 0;
 
   for (const card of cards) {
-    const fit = fitFloatingCard(bottom, card.offsetHeight || 0, viewportHeight);
-    card.style.maxHeight = fit.maxHeight === null ? '' : `${fit.maxHeight}px`;
-    card.style.bottom = `${fit.bottom}px`;
-    bottom = fit.bottom + fit.height + SLOT_GAP;
+    const fit = fitFloatingCard(bottom, naturalCardHeight(card), viewportHeight);
+    // Write only what changed: this runs from the card's own resize observer, and a write that
+    // changes nothing would still be a style mutation for every other observer on the page.
+    setStyleIfChanged(card, 'maxHeight', fit.maxHeight === null ? '' : `${fit.maxHeight}px`);
+    setStyleIfChanged(card, 'bottom', `${fit.bottom}px`);
+    // The stylesheet's own cap can make the card shorter than the fit allowed for.
+    bottom = fit.bottom + Math.min(fit.height, card.offsetHeight || fit.height) + SLOT_GAP;
+  }
+}
+
+/**
+ * The height a card's content asks for, whether or not it is capped. Fitting on the capped height
+ * would undo itself: a capped card always "fits", so the cap would come off, the card would grow
+ * back, and the two would alternate. The body is the only part that scrolls, so the hidden part of
+ * the content is the body's scroll height beyond what it shows.
+ *
+ * @param {HTMLElement} card
+ * @returns {number} in px
+ */
+function naturalCardHeight(card) {
+  const rendered = card.offsetHeight || 0;
+  const body = card.querySelector('.assist-companion-card__body');
+  if (!body) {
+    return rendered;
+  }
+  return rendered + Math.max(0, (body.scrollHeight || 0) - (body.clientHeight || 0));
+}
+
+function setStyleIfChanged(element, property, value) {
+  if (element.style[property] !== value) {
+    element.style[property] = value;
   }
 }
 
@@ -280,10 +307,32 @@ export function createCompanionCard({
     }
   };
 
+  // A floating card is fitted when it opens, but its content can grow afterwards (a list loads, a
+  // transcript runs on, the student widens the text spacing) and take it off the top of the screen.
+  // Refit whenever its size changes; the fit settles because it reads the content's natural height
+  // and writes nothing when that has not changed.
+  const resizeObserver =
+    floating && typeof ResizeObserver === 'function'
+      ? new ResizeObserver(() => {
+          if (!root.isConnected) {
+            resizeObserver.disconnect();
+            return;
+          }
+          // Next frame, so the writes do not land inside the observer's own delivery.
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(restackFloatingCards);
+          } else {
+            restackFloatingCards();
+          }
+        })
+      : null;
+  resizeObserver?.observe(root);
+
   const close = () => {
     if (escapeCloses) {
       document.removeEventListener('keydown', onKeydown);
     }
+    resizeObserver?.disconnect();
     root.remove();
     if (floating) {
       restackFloatingCards();
