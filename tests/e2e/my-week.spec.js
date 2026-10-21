@@ -75,8 +75,20 @@ async function setMyWeek(context, extensionId, enabled) {
   await popup.close();
 }
 
+/** A long week: `count` assignments spread over the next two weeks. */
+const manyPlannerItems = count =>
+  Array.from({ length: count }, (_, i) => ({
+    plannable_id: 100 + i,
+    plannable_type: 'assignment',
+    course_id: 7,
+    context_name: 'Art History',
+    html_url: `/courses/7/assignments/${100 + i}`,
+    plannable: { title: `Task ${i + 1}`, due_at: iso(((i % 13) + 1) * DAY) },
+    submissions: false,
+  }));
+
 /** Route the page and Canvas's API; returns the list of API paths requested. */
-async function routeCanvas(context) {
+async function routeCanvas(context, { planner = plannerItems } = {}) {
   const apiCalls = [];
   await context.route(`${ORIGIN}/**`, route => {
     const url = new URL(route.request().url());
@@ -89,7 +101,7 @@ async function routeCanvas(context) {
       return json(JSON.stringify({ id: 1, name: 'Sam' }));
     }
     if (url.pathname === '/api/v1/planner/items') {
-      return json(JSON.stringify(plannerItems()));
+      return json(JSON.stringify(planner()));
     }
     if (url.pathname === '/api/v1/users/self/missing_submissions') {
       return json(`while(1);${JSON.stringify(missingItems())}`);
@@ -174,6 +186,29 @@ test.describe('My week', () => {
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+    await expect(card.getByRole('button', { name: /Close/ })).toBeVisible();
+  });
+
+  test('a long week stays within the card cap, on screen, and scrolls inside', async ({
+    context,
+    extensionId,
+  }) => {
+    await routeCanvas(context, { planner: () => manyPlannerItems(30) });
+    await setMyWeek(context, extensionId, true);
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+    await page.locator('#assist-companion-my-week-toggle').click();
+    const card = page.locator('#assist-companion-my-week');
+    await expect(card).toContainText('Task 30');
+    // Let the resize observer's re-fit run after the list lands.
+    await page.waitForTimeout(500);
+
+    const box = await card.boundingBox();
+    expect(box.height).toBeLessThanOrEqual(560);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    const body = card.locator('.assist-companion-card__body');
+    const scrolls = await body.evaluate(el => el.scrollHeight > el.clientHeight);
+    expect(scrolls).toBe(true);
     await expect(card.getByRole('button', { name: /Close/ })).toBeVisible();
   });
 });

@@ -86,6 +86,18 @@ describe('fitting a floating card to a small window', () => {
     expect(fitFloatingCard(16, 280, 0)).toEqual({ bottom: 16, height: 280, maxHeight: null });
   });
 
+  test('never lets a card grow past the stylesheet cap, however much room there is', () => {
+    const fit = fitFloatingCard(16, 900, 1000, 560);
+    expect(fit.height).toBe(560);
+    expect(fit.maxHeight === null || fit.maxHeight <= 560).toBe(true);
+  });
+
+  test('still caps to the room when the room is smaller than the stylesheet cap', () => {
+    const fit = fitFloatingCard(207, 280, 400, 280);
+    expect(fit.maxHeight).toBe(177);
+    expect(fit.height).toBe(177);
+  });
+
   test('the close button sits outside the part of a floating card that scrolls', () => {
     const card = createCompanionCard({ id: 'card-scroll', title: 'Tall', floating: true });
     document.body.appendChild(card.root);
@@ -103,7 +115,8 @@ describe('fitting a floating card to a small window', () => {
  * student applies wide text spacing). The card has to be fitted again then, or it grows off the top
  * of the screen. jsdom has no layout, so each card gets a small layout model: a 50px header and
  * padding, a body whose content is `content` px tall, and a rendered height capped by the inline
- * max-height, the way a flex column with an overflow:auto body behaves.
+ * max-height when there is one and otherwise by the stylesheet's own cap,
+ * min(70vh, 100vh - 32px, 560px), the way a flex column with an overflow:auto body behaves.
  */
 describe('re-fitting a floating card whose content changes after it opens', () => {
   const CHROME = 50;
@@ -140,9 +153,10 @@ describe('re-fitting a floating card whose content changes after it opens', () =
 
   function modelLayout(card, layout) {
     const rendered = () => {
-      const cap = parseFloat(card.root.style.maxHeight);
-      const natural = CHROME + layout.content;
-      return Number.isNaN(cap) ? natural : Math.min(natural, cap);
+      const inline = parseFloat(card.root.style.maxHeight);
+      const vh = window.innerHeight;
+      const cap = Number.isNaN(inline) ? Math.min(0.7 * vh, vh - 32, 560) : inline;
+      return Math.min(CHROME + layout.content, cap);
     };
     Object.defineProperty(card.root, 'offsetHeight', { get: rendered, configurable: true });
     Object.defineProperty(card.body, 'clientHeight', {
@@ -181,14 +195,41 @@ describe('re-fitting a floating card whose content changes after it opens', () =
     Object.defineProperty(window, 'innerHeight', { value: originalInnerHeight, configurable: true });
   });
 
+  const setViewport = height =>
+    Object.defineProperty(window, 'innerHeight', { value: height, configurable: true });
+
   test('a card whose content grows after opening is capped to stay on screen', () => {
-    const { card, layout } = openCard('card-grows', 100);
+    openCard('card-below', 100);
+    const { card, layout } = openCard('card-grows', 60);
     expect(card.root.style.maxHeight).toBe('');
 
     layout.content = 600;
     resized(card);
 
-    expect(card.root.style.maxHeight).toBe('368px');
+    expect(parseFloat(card.root.style.maxHeight)).toBeLessThan(280);
+    expect(topOf(card)).toBeGreaterThanOrEqual(0);
+  });
+
+  test('a long card never grows past the stylesheet cap in a tall window', () => {
+    setViewport(1000);
+    const { card, layout } = openCard('card-long', 100);
+
+    layout.content = 2000;
+    resized(card);
+
+    expect(card.root.offsetHeight).toBeLessThanOrEqual(560);
+    const inline = parseFloat(card.root.style.maxHeight);
+    expect(Number.isNaN(inline) || inline <= 560).toBe(true);
+    expect(topOf(card)).toBeGreaterThanOrEqual(0);
+  });
+
+  test('a long card alone in a short window keeps the stylesheet cap of 70vh', () => {
+    const { card, layout } = openCard('card-short-window', 100);
+
+    layout.content = 600;
+    resized(card);
+
+    expect(card.root.offsetHeight).toBeLessThanOrEqual(280);
     expect(topOf(card)).toBeGreaterThanOrEqual(0);
   });
 
@@ -221,8 +262,9 @@ describe('re-fitting a floating card whose content changes after it opens', () =
   });
 
   test('a capped card is released when its content shrinks again', () => {
+    openCard('card-below', 100);
     const { card, layout } = openCard('card-shrinks', 600);
-    expect(card.root.style.maxHeight).toBe('368px');
+    expect(card.root.style.maxHeight).not.toBe('');
 
     layout.content = 100;
     resized(card);

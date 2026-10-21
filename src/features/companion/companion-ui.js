@@ -28,6 +28,12 @@ const STYLE_ID = 'assist-companion-styles';
  */
 const MIN_FLOATING_CARD_HEIGHT = 120;
 
+/** The stylesheet's cap on a floating card: min(70vh, 100vh - 2 insets, 560px). */
+const FLOATING_CARD_MAX_VH = 70;
+const FLOATING_CARD_MAX_PX = 560;
+/** The stylesheet's cap on a compact card: max(120px, 25vh). */
+const COMPACT_CARD_MAX_VH = 25;
+
 export function injectCompanionStyles() {
   if (document.getElementById(STYLE_ID)) {
     return;
@@ -62,7 +68,7 @@ export function injectCompanionStyles() {
       right: ${EDGE_INSET}px;
       bottom: ${EDGE_INSET}px;
       width: min(360px, calc(100% - ${EDGE_INSET * 2}px));
-      max-height: min(70vh, calc(100vh - ${EDGE_INSET * 2}px), 560px);
+      max-height: min(${FLOATING_CARD_MAX_VH}vh, calc(100vh - ${EDGE_INSET * 2}px), ${FLOATING_CARD_MAX_PX}px);
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -82,7 +88,7 @@ export function injectCompanionStyles() {
        that it cannot cover the passage a student is reading, even on a 320px-wide screen. */
     .assist-companion-card--compact {
       width: min(300px, calc(100% - ${EDGE_INSET * 2}px));
-      max-height: max(${MIN_FLOATING_CARD_HEIGHT}px, 25vh);
+      max-height: max(${MIN_FLOATING_CARD_HEIGHT}px, ${COMPACT_CARD_MAX_VH}vh);
       padding: 10px 12px;
       font-size: 13px;
       line-height: 1.5;
@@ -186,7 +192,12 @@ export function restackFloatingCards() {
   const viewportHeight = (typeof window !== 'undefined' && window.innerHeight) || 0;
 
   for (const card of cards) {
-    const fit = fitFloatingCard(bottom, naturalCardHeight(card), viewportHeight);
+    const fit = fitFloatingCard(
+      bottom,
+      naturalCardHeight(card),
+      viewportHeight,
+      stylesheetCap(card, viewportHeight)
+    );
     // Write only what changed: this runs from the card's own resize observer, and a write that
     // changes nothing would still be a style mutation for every other observer on the page.
     setStyleIfChanged(card, 'maxHeight', fit.maxHeight === null ? '' : `${fit.maxHeight}px`);
@@ -214,6 +225,25 @@ function naturalCardHeight(card) {
   return rendered + Math.max(0, (body.scrollHeight || 0) - (body.clientHeight || 0));
 }
 
+/**
+ * The max-height the stylesheet gives this card, in px. Computed from the same constants as the
+ * stylesheet rather than read back, because the computed value would include our own inline cap.
+ *
+ * @param {HTMLElement} card
+ * @param {number} viewportHeight
+ * @returns {number}
+ */
+function stylesheetCap(card, viewportHeight) {
+  if (card.classList.contains('assist-companion-card--compact')) {
+    return Math.max(MIN_FLOATING_CARD_HEIGHT, (viewportHeight * COMPACT_CARD_MAX_VH) / 100);
+  }
+  return Math.min(
+    (viewportHeight * FLOATING_CARD_MAX_VH) / 100,
+    viewportHeight - EDGE_INSET * 2,
+    FLOATING_CARD_MAX_PX
+  );
+}
+
 function setStyleIfChanged(element, property, value) {
   if (element.style[property] !== value) {
     element.style[property] = value;
@@ -235,20 +265,23 @@ function setStyleIfChanged(element, property, value) {
  * @param {number} base - offset from the bottom edge the card would like, in px
  * @param {number} cardHeight - the card's measured height, in px
  * @param {number} viewportHeight - in px; 0 when nothing can be measured
+ * @param {number} [stylesheetMax=Infinity] - the stylesheet's own max-height for this card, in px.
+ *   The fit never writes a cap above it: an inline max-height overrides the stylesheet, so a cap
+ *   taken from the room alone would let a long card grow to nearly the whole window.
  * @returns {{bottom: number, height: number, maxHeight: number|null}} where to put it, the height
  *   it will end up with, and the cap to apply (null to leave the stylesheet's own cap alone)
  */
-export function fitFloatingCard(base, cardHeight, viewportHeight) {
+export function fitFloatingCard(base, cardHeight, viewportHeight, stylesheetMax = Infinity) {
   if (!viewportHeight) {
-    return { bottom: base, height: cardHeight, maxHeight: null };
+    return { bottom: base, height: Math.min(cardHeight, stylesheetMax), maxHeight: null };
   }
   const room = Math.max(MIN_FLOATING_CARD_HEIGHT, viewportHeight - base - EDGE_INSET);
-  const height = Math.min(cardHeight, room);
+  const height = Math.min(cardHeight, room, stylesheetMax);
   const highest = Math.max(EDGE_INSET, viewportHeight - height - EDGE_INSET);
   return {
     bottom: Math.min(base, highest),
     height,
-    maxHeight: cardHeight > room ? room : null,
+    maxHeight: cardHeight > room && room < stylesheetMax ? room : null,
   };
 }
 
