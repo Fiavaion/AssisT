@@ -6,12 +6,15 @@
  *   - `offscreen-citations` → the citation DB handler (eager; lightweight Dexie).
  *   - `offscreen-webllm`    → the WebLLM handler (LAZY-imported on first use so a citation-only
  *                             session never pulls in the heavy @mlc-ai/web-llm bundle).
+ *   - `offscreen-device-ai` → Gemini Nano and the device probe (Chrome's built-in AI exists only
+ *                             in window contexts, never in the service worker).
  *
  * Replacing the former standalone webllm-offscreen document. The citation store lives here because an
  * offscreen page is a stable extension-origin DOM context — fixing the per-website siloing bug.
  */
 
 import { handleCitationMessage } from './citation-handler.js';
+import { handleDeviceAiMessage } from './device-ai-handler.js';
 import { OFFSCREEN_TARGET_CITATIONS, OFFSCREEN_READY } from '../../config/citation-messages.js';
 
 /** Cache the lazy WebLLM module import so it loads at most once. */
@@ -39,6 +42,12 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   if (message.target === OFFSCREEN_TARGET_CITATIONS) {
     // Async; handler replies over chrome.runtime by requestId. Don't keep the channel open.
     handleCitationMessage(message);
+    return false;
+  }
+
+  if (message.target === 'offscreen-device-ai') {
+    // Async; the handler replies over chrome.runtime by requestId.
+    handleDeviceAiMessage(message);
     return false;
   }
 

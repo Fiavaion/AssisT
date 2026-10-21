@@ -976,3 +976,51 @@ p {
 .page-help {
   text-decoration: none;
 }
+
+/* Device check (welcome screen) */
+.device-report {
+  margin-top: var(--space-lg);
+}
+
+.device-report summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.device-report summary:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.device-report-tier {
+  font-weight: 600;
+}
+
+.device-report-scroll {
+  overflow-x: auto;
+  margin: var(--space-md) 0;
+}
+
+.device-report-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.device-report-table caption {
+  text-align: left;
+  font-weight: 600;
+  padding-bottom: var(--space-sm);
+}
+
+.device-report-table th,
+.device-report-table td {
+  border: 1px solid var(--color-border);
+  padding: var(--space-xs) var(--space-sm);
+  text-align: left;
+  vertical-align: top;
+}
+
+.device-report-table thead th {
+  background: var(--color-surface-2);
+}

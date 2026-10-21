@@ -10,6 +10,8 @@
  * @module pages/ai-setup/system-detector
  */
 
+import { checkNanoAvailability } from '../../ai/nano-client.js';
+
 const NO_GPU = { supported: false, gpuName: null, gpuClass: 'unknown' };
 
 const VENDOR_NAMES = { nvidia: 'NVIDIA', amd: 'AMD', ati: 'AMD', intel: 'Intel', apple: 'Apple' };
@@ -177,7 +179,7 @@ function detectDeviceMemory() {
  *
  * @returns {Promise<{ available: boolean, models: string[], needsPermission: boolean }>}
  */
-async function detectOllamaAvailability() {
+export async function detectOllamaAvailability() {
   return new Promise(resolve => {
     const timeout = setTimeout(() => {
       resolve({ available: false, models: [], needsPermission: false });
@@ -196,30 +198,6 @@ async function detectOllamaAvailability() {
       }
     });
   });
-}
-
-/**
- * Check if Gemini Nano (Chrome Prompt API) is available
- * @returns {Promise<{ available: boolean, status: string }>}
- */
-async function detectGeminiNano() {
-  try {
-    if (!window.ai || !window.ai.languageModel) {
-      return { available: false, status: 'not-supported' };
-    }
-
-    const availability = await window.ai.languageModel.availability();
-
-    if (availability === 'readily') {
-      return { available: true, status: 'ready' };
-    } else if (availability === 'after-download') {
-      return { available: false, status: 'needs-download' };
-    } else {
-      return { available: false, status: 'not-supported' };
-    }
-  } catch {
-    return { available: false, status: 'error' };
-  }
 }
 
 /**
@@ -259,7 +237,7 @@ export async function assess() {
   const [webgpuResult, ollamaResult, nanoResult] = await Promise.allSettled([
     detectWebGPU(),
     detectOllamaAvailability(),
-    detectGeminiNano(),
+    checkNanoAvailability(),
   ]);
 
   const webgpu = webgpuResult.status === 'fulfilled' ? webgpuResult.value : NO_GPU;
