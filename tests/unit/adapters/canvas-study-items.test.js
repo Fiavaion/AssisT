@@ -1,9 +1,8 @@
 import {
   normalisePlannerItem,
   normaliseMissingSubmission,
-  normaliseAssignmentDetail,
 } from '../../../src/adapters/canvas-study-items.js';
-import { bucketTimeLeft, triageTasks } from '../../../src/features/companion/deadline-companion.js';
+import { bucketTimeLeft } from '../../../src/features/companion/deadline-companion.js';
 
 const ORIGIN = 'https://ncad.instructure.com';
 const NOW = new Date('2026-10-21T10:00:00Z').getTime();
@@ -120,54 +119,104 @@ describe('normaliseMissingSubmission', () => {
   });
 });
 
-describe('normaliseAssignmentDetail', () => {
-  const detail = {
-    id: 5100,
-    name: 'Reflective essay',
+describe('one piece of work has one id, whichever list it comes from', () => {
+  const missingQuiz = {
+    id: 9001,
+    name: 'Colour theory quiz',
+    quiz_id: 77,
+    due_at: '2026-10-14T22:59:00Z',
     course_id: 301,
-    due_at: '2026-10-28T22:59:00Z',
-    points_possible: 40,
-    html_url: '/courses/301/assignments/5100',
-    description: '<p>Write <script>alert(1)</script>about your <b>process</b>.</p>',
-    rubric: [
-      {
-        id: '_100',
-        description: 'Evidence of process',
-        long_description: 'Show <i>drafts</i>',
-        points: 20,
-        ratings: [
-          { id: '_1', description: 'Full marks', points: 20 },
-          { id: '_2', description: 'No marks', points: 0 },
-        ],
-      },
-    ],
+    html_url: `${ORIGIN}/courses/301/assignments/9001`,
+    submission_types: ['online_quiz'],
   };
 
-  test('returns the item plus plain-text criteria, never raw html', () => {
-    const out = normaliseAssignmentDetail(detail, ORIGIN);
-    expect(out.item.title).toBe('Reflective essay');
-    expect(out.criteria).toEqual([
+  test('a classic quiz in the planner and in missing work share an id', () => {
+    const planned = normalisePlannerItem(
       {
-        title: 'Evidence of process',
-        detail: 'Show drafts',
-        points: 20,
-        levels: [
-          { title: 'Full marks', points: 20 },
-          { title: 'No marks', points: 0 },
-        ],
+        ...plannerAssignment,
+        plannable_id: 77,
+        plannable_type: 'quiz',
+        html_url: '/courses/301/quizzes/77',
+        plannable: { id: 77, title: 'Colour theory quiz', due_at: '2026-10-14T22:59:00Z' },
       },
-    ]);
-    expect(JSON.stringify(out)).not.toMatch(/<|script/);
+      ORIGIN
+    );
+    expect(planned.id).toBe(normaliseMissingSubmission(missingQuiz, ORIGIN).id);
   });
 
-  test('an assignment without a rubric has no criteria', () => {
-    const { rubric: _rubric, ...bare } = detail;
-    expect(normaliseAssignmentDetail(bare, ORIGIN).criteria).toEqual([]);
+  test('a classic quiz is keyed the same even when the planner also gives its assignment id', () => {
+    const planned = normalisePlannerItem(
+      {
+        ...plannerAssignment,
+        plannable_id: 77,
+        plannable_type: 'quiz',
+        plannable: { id: 77, assignment_id: 9001, title: 'Colour theory quiz' },
+      },
+      ORIGIN
+    );
+    expect(planned.id).toBe(normaliseMissingSubmission(missingQuiz, ORIGIN).id);
+  });
+
+  test('a graded discussion in the planner and in missing work share an id', () => {
+    const planned = normalisePlannerItem(
+      {
+        ...plannerAssignment,
+        plannable_id: 640,
+        plannable_type: 'discussion_topic',
+        html_url: '/courses/301/discussion_topics/640',
+        plannable: { id: 640, assignment_id: 9002, title: 'Crit response', todo_date: null },
+      },
+      ORIGIN
+    );
+    const missing = normaliseMissingSubmission(
+      { ...missingQuiz, id: 9002, quiz_id: undefined, name: 'Crit response' },
+      ORIGIN
+    );
+    expect(planned.id).toBe(missing.id);
+    expect(planned.kind).toBe('discussion');
+  });
+
+  test('an ungraded discussion keeps its own id', () => {
+    const planned = normalisePlannerItem(
+      {
+        ...plannerAssignment,
+        plannable_id: 641,
+        plannable_type: 'discussion_topic',
+        plannable: { id: 641, title: 'Introduce yourself' },
+      },
+      ORIGIN
+    );
+    expect(planned.id).toBe('canvas:discussion_topic:641');
+  });
+});
+
+describe('work the student has marked as done', () => {
+  test('a planner override marking it complete reads as complete', () => {
+    const done = normalisePlannerItem(
+      { ...plannerAssignment, planner_override: { id: 3, marked_complete: true } },
+      ORIGIN
+    );
+    expect(done.state).toBe('complete');
+    const notDone = normalisePlannerItem(
+      { ...plannerAssignment, planner_override: { id: 3, marked_complete: false } },
+      ORIGIN
+    );
+    expect(notDone.state).toBe('open');
+  });
+
+  test('submitted and excused still say so even when also marked complete', () => {
+    const both = s => ({
+      ...plannerAssignment,
+      submissions: { ...plannerAssignment.submissions, ...s },
+      planner_override: { marked_complete: true },
+    });
+    expect(normalisePlannerItem(both({ submitted: true }), ORIGIN).state).toBe('submitted');
+    expect(normalisePlannerItem(both({ excused: true }), ORIGIN).state).toBe('excused');
   });
 });
 
 describe('normalised items feed the deadline logic', () => {
-  test('bucketing and triage accept study items directly', () => {
+  test('bucketing accepts study items directly', () => {
     const planner = normalisePlannerItem(plannerAssignment, ORIGIN);
     const missing = normaliseMissingSubmission(
       {
@@ -182,10 +231,5 @@ describe('normalised items feed the deadline logic', () => {
     );
     expect(bucketTimeLeft(planner.dueAt, NOW).bucket).toBe('this-week');
     expect(bucketTimeLeft(missing.dueAt, NOW).bucket).toBe('past');
-
-    const { ordered, top } = triageTasks([missing, planner], NOW);
-    expect(ordered).toHaveLength(2);
-    expect(top).toBeTruthy();
-    expect(ordered[0].dueAt).toBeLessThan(ordered[1].dueAt);
   });
 });

@@ -1,13 +1,13 @@
 /**
  * Canvas REST objects to LMS-neutral study items (see study-item.js).
  *
- * Pure functions: no network, no storage. Descriptions are never carried over; rubric text is
- * reduced to plain text, so no Canvas HTML reaches the page through this module.
+ * Pure functions: no network, no storage. Descriptions are never carried over, so no Canvas HTML
+ * reaches the page through this module.
  *
  * @module adapters/canvas-study-items
  */
 
-import { toEpochMs, toPoints, sameOriginUrl, htmlToText } from './study-item.js';
+import { toEpochMs, toPoints, sameOriginUrl } from './study-item.js';
 
 const isNil = value => value === undefined || value === null;
 
@@ -20,20 +20,35 @@ const KIND_BY_PLANNABLE_TYPE = {
   planner_note: 'note',
 };
 
-function submissionState(submissions) {
-  if (!submissions || typeof submissions !== 'object') {
-    return 'open';
-  }
-  if (submissions.excused) {
+function plannerState(submissions, override) {
+  const subs = submissions && typeof submissions === 'object' ? submissions : {};
+  if (subs.excused) {
     return 'excused';
   }
-  if (submissions.submitted) {
+  if (subs.submitted) {
     return 'submitted';
   }
-  if (submissions.missing) {
+  if (override && typeof override === 'object' && override.marked_complete === true) {
+    return 'complete';
+  }
+  if (subs.missing) {
     return 'missing';
   }
   return 'open';
+}
+
+/**
+ * The id a planner entry shares with the same work in /users/self/missing_submissions, which lists
+ * assignment objects. A classic quiz is keyed by its quiz id: the planner's plannable_id for a quiz
+ * is the quiz id, and an assignment object carries the same value as `quiz_id`. Anything else whose
+ * plannable carries an `assignment_id` (a graded discussion) is keyed by that assignment id.
+ */
+function plannerItemId(type, raw) {
+  const assignmentId = raw.plannable.assignment_id;
+  if (type !== 'quiz' && !isNil(assignmentId)) {
+    return `canvas:assignment:${assignmentId}`;
+  }
+  return `canvas:${type}:${raw.plannable_id}`;
 }
 
 /**
@@ -51,7 +66,7 @@ export function normalisePlannerItem(raw, origin) {
     return null;
   }
   return {
-    id: `canvas:${type}:${raw.plannable_id}`,
+    id: plannerItemId(type, raw),
     source: 'canvas',
     courseId: isNil(raw.course_id) ? '' : String(raw.course_id),
     courseName: typeof raw.context_name === 'string' ? raw.context_name : '',
@@ -60,14 +75,15 @@ export function normalisePlannerItem(raw, origin) {
     dueAt: toEpochMs(plannable.due_at ?? plannable.todo_date),
     assignedAt: toEpochMs(plannable.created_at),
     url: sameOriginUrl(raw.html_url, origin),
-    state: submissionState(raw.submissions),
+    state: plannerState(raw.submissions, raw.planner_override),
     points: toPoints(plannable.points_possible),
   };
 }
 
 function assignmentToItem(raw, origin, courseName, state) {
   return {
-    id: `canvas:assignment:${raw.id}`,
+    // Same key as the planner gives this work (see plannerItemId).
+    id: isNil(raw.quiz_id) ? `canvas:assignment:${raw.id}` : `canvas:quiz:${raw.quiz_id}`,
     source: 'canvas',
     courseId: isNil(raw.course_id) ? '' : String(raw.course_id),
     courseName,
@@ -94,27 +110,4 @@ export function normaliseMissingSubmission(raw, origin, courseNames = {}) {
   }
   const courseName = (raw.course && raw.course.name) || courseNames[raw.course_id] || '';
   return assignmentToItem(raw, origin, courseName, 'missing');
-}
-
-/**
- * One assignment with its embedded rubric.
- * @returns {{item: import('./study-item.js').StudyItem, criteria: import('./study-item.js').StudyCriterion[]}|null}
- */
-export function normaliseAssignmentDetail(raw, origin, courseName = '') {
-  if (!raw || isNil(raw.id) || !raw.name) {
-    return null;
-  }
-  const rubric = Array.isArray(raw.rubric) ? raw.rubric : [];
-  return {
-    item: assignmentToItem(raw, origin, courseName, 'open'),
-    criteria: rubric.map(criterion => ({
-      title: htmlToText(criterion.description),
-      detail: htmlToText(criterion.long_description),
-      points: toPoints(criterion.points),
-      levels: (Array.isArray(criterion.ratings) ? criterion.ratings : []).map(rating => ({
-        title: htmlToText(rating.description),
-        points: toPoints(rating.points),
-      })),
-    })),
-  };
 }

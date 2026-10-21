@@ -2,7 +2,7 @@ import { createCanvasClient } from '../../../src/adapters/canvas-api.js';
 
 const ORIGIN = 'https://ncad.instructure.com';
 
-function res({ status = 200, body = {}, headers = {}, raw } = {}) {
+function res({ status = 200, body = [], headers = {}, raw } = {}) {
   const lower = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
   return {
     status,
@@ -25,28 +25,49 @@ function makeClient(responder, overrides = {}) {
   return { client, fetchImpl, sleep };
 }
 
+/** A fetch that never answers until it is aborted, the way a stalled request behaves. */
+function stalledFetch(tracker) {
+  return jest.fn((_url, init) => {
+    tracker.calls += 1;
+    tracker.inFlight += 1;
+    tracker.peak = Math.max(tracker.peak, tracker.inFlight);
+    return new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => {
+        tracker.inFlight -= 1;
+        reject(new DOMException('Aborted', 'AbortError'));
+      });
+    });
+  });
+}
+
+const flush = async () => {
+  for (let i = 0; i < 20; i += 1) {
+    await Promise.resolve();
+  }
+};
+
 describe('canvas-api client', () => {
   test('makes no requests on a non-Canvas page', async () => {
     const { client, fetchImpl } = makeClient(async () => res(), { isCanvasPage: () => false });
-    const result = await client.getCurrentUser();
+    const result = await client.getMissingSubmissions();
     expect(result).toEqual({ ok: false, reason: 'not-canvas' });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   test('GET only, same-origin relative URL, session cookie, no body', async () => {
-    const { client, fetchImpl } = makeClient(async () => res({ body: { id: 1, name: 'Sam' } }));
-    const result = await client.getCurrentUser();
-    expect(result).toEqual({ ok: true, data: { id: 1, name: 'Sam' } });
+    const { client, fetchImpl } = makeClient(async () => res({ body: [{ id: 1 }] }));
+    const result = await client.getMissingSubmissions();
+    expect(result).toEqual({ ok: true, data: [{ id: 1 }] });
     const [url, init] = fetchImpl.mock.calls[0];
-    expect(url).toBe('/api/v1/users/self');
+    expect(url.startsWith('/api/v1/users/self/missing_submissions?')).toBe(true);
     expect(init.method).toBe('GET');
     expect(init.credentials).toBe('same-origin');
     expect(init.body).toBeUndefined();
   });
 
   test('strips the while(1); prefix before parsing', async () => {
-    const { client } = makeClient(async () => res({ raw: 'while(1);{"id":7}' }));
-    expect(await client.getCurrentUser()).toEqual({ ok: true, data: { id: 7 } });
+    const { client } = makeClient(async () => res({ raw: 'while(1);[{"id":7}]' }));
+    expect(await client.getMissingSubmissions()).toEqual({ ok: true, data: [{ id: 7 }] });
   });
 
   test('planner items pass the date window and per_page=50', async () => {
@@ -113,60 +134,78 @@ describe('canvas-api client', () => {
       peak = Math.max(peak, inFlight);
       await new Promise(r => setTimeout(r, 5));
       inFlight -= 1;
-      return res({ body: { id: 1 } });
+      return res({ body: [{ id: 1 }] });
     });
     await Promise.all([
-      client.getCurrentUser(),
-      client.getCurrentUser(),
-      client.getCurrentUser(),
-      client.getCurrentUser(),
-      client.getCurrentUser(),
+      client.getMissingSubmissions(),
+      client.getMissingSubmissions(),
+      client.getPlannerItems({ start: 'a', end: 'b' }),
+      client.getPlannerItems({ start: 'a', end: 'b' }),
+      client.getMissingSubmissions(),
     ]);
     expect(peak).toBe(2);
   });
 
-  test('backs off on 429 honouring Retry-After, then succeeds', async () => {
+  test('backs off on 429 honouring a short Retry-After, then succeeds', async () => {
     let n = 0;
     const { client, fetchImpl, sleep } = makeClient(async () => {
       n += 1;
-      return n === 1
-        ? res({ status: 429, headers: { 'Retry-After': '3' } })
-        : res({ body: { id: 1 } });
+      return n === 1 ? res({ status: 429, headers: { 'Retry-After': '3' } }) : res({ body: [] });
     });
-    const result = await client.getCurrentUser();
+    const result = await client.getMissingSubmissions();
     expect(result.ok).toBe(true);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
-    expect(sleep).toHaveBeenCalledWith(3000);
+    expect(sleep.mock.calls[0][0]).toBe(3000);
+  });
+
+  test('a Retry-After longer than a minute is not waited out: rate-limited at once', async () => {
+    const { client, fetchImpl, sleep } = makeClient(async () =>
+      res({ status: 429, headers: { 'Retry-After': '86400' } })
+    );
+    const result = await client.getMissingSubmissions();
+    expect(result).toEqual({ ok: false, reason: 'rate-limited' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  test('back-off across retries never adds up to more than a minute', async () => {
+    const { client, sleep } = makeClient(async () =>
+      res({ status: 429, headers: { 'Retry-After': '45' } })
+    );
+    const result = await client.getMissingSubmissions();
+    expect(result).toEqual({ ok: false, reason: 'rate-limited' });
+    const total = sleep.mock.calls.reduce((sum, [ms]) => sum + ms, 0);
+    expect(total).toBeLessThanOrEqual(60000);
   });
 
   test('gives up with rate-limited after repeated 429s', async () => {
     const { client, fetchImpl } = makeClient(async () => res({ status: 429 }));
-    const result = await client.getCurrentUser();
+    const result = await client.getMissingSubmissions();
     expect(result).toEqual({ ok: false, reason: 'rate-limited' });
     expect(fetchImpl.mock.calls.length).toBeLessThanOrEqual(4);
   });
 
   test('pauses before the next request when X-Rate-Limit-Remaining is low', async () => {
     const { client, sleep } = makeClient(async () =>
-      res({ body: { id: 1 }, headers: { 'X-Rate-Limit-Remaining': '20.5' } })
+      res({ body: [], headers: { 'X-Rate-Limit-Remaining': '20.5' } })
     );
-    await client.getCurrentUser();
-    await client.getCurrentUser();
+    await client.getMissingSubmissions();
+    await client.getMissingSubmissions();
     expect(sleep).toHaveBeenCalled();
   });
 
   test('does not pause when quota is healthy', async () => {
     const { client, sleep } = makeClient(async () =>
-      res({ body: { id: 1 }, headers: { 'X-Rate-Limit-Remaining': '600' } })
+      res({ body: [], headers: { 'X-Rate-Limit-Remaining': '600' } })
     );
-    await client.getCurrentUser();
-    await client.getCurrentUser();
+    await client.getMissingSubmissions();
+    await client.getMissingSubmissions();
     expect(sleep).not.toHaveBeenCalled();
   });
 
   test('401 returns signed-out and stops further requests', async () => {
     const { client, fetchImpl } = makeClient(async () => res({ status: 401 }));
-    expect(await client.getCurrentUser()).toEqual({ ok: false, reason: 'signed-out' });
+    expect(await client.getMissingSubmissions()).toEqual({ ok: false, reason: 'signed-out' });
     expect(await client.getPlannerItems({ start: 'a', end: 'b' })).toEqual({
       ok: false,
       reason: 'signed-out',
@@ -177,39 +216,104 @@ describe('canvas-api client', () => {
   test('403 returns forbidden for that call without blocking others', async () => {
     let n = 0;
     const { client } = makeClient(async () =>
-      ++n === 1 ? res({ status: 403 }) : res({ body: { id: 1 } })
+      ++n === 1 ? res({ status: 403 }) : res({ body: [] })
     );
-    expect(await client.getAssignment(5, 9)).toEqual({ ok: false, reason: 'forbidden' });
-    expect((await client.getCurrentUser()).ok).toBe(true);
+    expect(await client.getMissingSubmissions()).toEqual({ ok: false, reason: 'forbidden' });
+    expect((await client.getPlannerItems({ start: 'a', end: 'b' })).ok).toBe(true);
   });
 
   test('network failure returns offline without throwing', async () => {
     const { client } = makeClient(async () => {
       throw new TypeError('Failed to fetch');
     });
-    expect(await client.getCurrentUser()).toEqual({ ok: false, reason: 'offline' });
+    expect(await client.getMissingSubmissions()).toEqual({ ok: false, reason: 'offline' });
   });
 
   test('unparseable body returns error, not a throw', async () => {
     const { client } = makeClient(async () => res({ raw: '<html>login</html>' }));
-    expect(await client.getCurrentUser()).toEqual({ ok: false, reason: 'error' });
+    expect(await client.getMissingSubmissions()).toEqual({ ok: false, reason: 'error' });
   });
 
-  test('assignment detail accepts numeric ids only', async () => {
-    const { client, fetchImpl } = makeClient(async () => res({ body: { id: 9 } }));
-    await client.getAssignment('5', '9');
-    expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/courses/5/assignments/9');
-    expect(await client.getAssignment('../conversations', '9')).toEqual({
-      ok: false,
-      reason: 'error',
+  test('exposes only the two reads My week needs', () => {
+    const { client } = makeClient(async () => res());
+    expect(Object.keys(client).sort()).toEqual(['getMissingSubmissions', 'getPlannerItems']);
+  });
+});
+
+describe('cancelling', () => {
+  test('aborting ends requests in flight, frees their slots, and queued ones never start', async () => {
+    const tracker = { calls: 0, inFlight: 0, peak: 0 };
+    const client = createCanvasClient({
+      fetchImpl: stalledFetch(tracker),
+      origin: ORIGIN,
+      isCanvasPage: () => true,
     });
+    const controller = new AbortController();
+    const { signal } = controller;
+    const pending = [
+      client.getPlannerItems({ start: 'a', end: 'b', signal }),
+      client.getMissingSubmissions({ signal }),
+      client.getMissingSubmissions({ signal }),
+      client.getPlannerItems({ start: 'a', end: 'b', signal }),
+    ];
+    await flush();
+    expect(tracker.calls).toBe(2);
+
+    controller.abort();
+    const results = await Promise.all(pending);
+    await flush();
+
+    expect(results).toEqual(Array(4).fill({ ok: false, reason: 'aborted' }));
+    expect(tracker.calls).toBe(2);
+    expect(tracker.inFlight).toBe(0);
+    expect(tracker.peak).toBe(2);
+
+    // The slots are free again for the next caller.
+    client.getMissingSubmissions({ signal: new AbortController().signal });
+    client.getMissingSubmissions({ signal: new AbortController().signal });
+    await flush();
+    expect(tracker.calls).toBe(4);
+    expect(tracker.inFlight).toBe(2);
+  });
+
+  test('an abort during a 429 back-off ends the wait at once and fetches nothing more', async () => {
+    const fetchImpl = jest.fn(async () => res({ status: 429, headers: { 'Retry-After': '30' } }));
+    const client = createCanvasClient({ fetchImpl, origin: ORIGIN, isCanvasPage: () => true });
+    const controller = new AbortController();
+    const pending = client.getMissingSubmissions({ signal: controller.signal });
+    await flush();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    const started = Date.now();
+    controller.abort();
+    expect(await pending).toEqual({ ok: false, reason: 'aborted' });
+    expect(Date.now() - started).toBeLessThan(1000);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
-  test('exposes no method that reaches inbox, rosters or other users', () => {
-    const { client } = makeClient(async () => res());
-    expect(Object.keys(client).sort()).toEqual(
-      ['getAssignment', 'getCurrentUser', 'getMissingSubmissions', 'getPlannerItems'].sort()
-    );
+  test('an abort between pages stops paginating', async () => {
+    const controller = new AbortController();
+    const fetchImpl = jest.fn(async () => {
+      controller.abort();
+      return res({
+        body: [{ id: 1 }],
+        headers: { Link: `<${ORIGIN}/api/v1/planner/items?page=2>; rel="next"` },
+      });
+    });
+    const client = createCanvasClient({ fetchImpl, origin: ORIGIN, isCanvasPage: () => true });
+    const result = await client.getPlannerItems({
+      start: 'a',
+      end: 'b',
+      signal: controller.signal,
+    });
+    expect(result).toEqual({ ok: false, reason: 'aborted' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  test('each request carries the signal so the browser can cancel it', async () => {
+    const { client, fetchImpl } = makeClient(async () => res());
+    const controller = new AbortController();
+    await client.getMissingSubmissions({ signal: controller.signal });
+    expect(fetchImpl.mock.calls[0][1].signal).toBe(controller.signal);
   });
 });

@@ -60,7 +60,9 @@ function missing(id, name, offsetMs) {
   };
 }
 
-let client;
+// One object for the whole file: the card keeps one client per page, so the methods are swapped
+// in beforeEach rather than the object.
+const client = {};
 
 function mousedown(el) {
   el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
@@ -83,10 +85,8 @@ async function openCard() {
 }
 
 beforeEach(() => {
-  client = {
-    getPlannerItems: jest.fn().mockResolvedValue({ ok: true, data: [] }),
-    getMissingSubmissions: jest.fn().mockResolvedValue({ ok: true, data: [] }),
-  };
+  client.getPlannerItems = jest.fn().mockResolvedValue({ ok: true, data: [] });
+  client.getMissingSubmissions = jest.fn().mockResolvedValue({ ok: true, data: [] });
   createCanvasClient.mockReturnValue(client);
   isCompanionEnabled.mockResolvedValue(true);
   isCanvasHost.mockReturnValue(true);
@@ -120,6 +120,14 @@ describe('init()', () => {
     isCanvasHost.mockReturnValue(false);
     await myWeek.init();
     expect(document.getElementById(TOGGLE_ID)).toBeNull();
+  });
+
+  test('the chip and the card carry no long dashes in what they say', async () => {
+    await openCard();
+    const chip = document.getElementById(TOGGLE_ID);
+    expect(chip.getAttribute('aria-label')).not.toMatch(/[—–]/);
+    expect(chip.getAttribute('aria-label')).toMatch(/^my week/i);
+    expect(card().getAttribute('aria-label')).not.toMatch(/[—–]/);
   });
 
   test('is idempotent', async () => {
@@ -177,16 +185,96 @@ describe('opening the card', () => {
     expect(client.getPlannerItems).toHaveBeenCalledTimes(2);
   });
 
-  test('a loading message is announced while the request is out', async () => {
-    let release;
-    client.getPlannerItems.mockReturnValue(new Promise(resolve => (release = resolve)));
+  test('a loading message is announced on the frame after the live region is in the page', async () => {
+    const frames = [];
+    const realFrame = window.requestAnimationFrame;
+    window.requestAnimationFrame = callback => frames.push(callback);
+    try {
+      let release;
+      client.getPlannerItems.mockReturnValue(new Promise(resolve => (release = resolve)));
+      await openCard();
+      const status = card().querySelector('[role="status"]');
+      expect(status.getAttribute('aria-live')).toBe('polite');
+      // Text written in the same task the region is inserted is often not announced.
+      expect(status.textContent).toBe('');
+
+      frames.splice(0).forEach(callback => callback());
+      expect(status.textContent).toMatch(/looking/i);
+
+      release({ ok: true, data: [] });
+      await settle();
+      expect(status.textContent).not.toMatch(/looking/i);
+    } finally {
+      window.requestAnimationFrame = realFrame;
+    }
+  });
+
+  test('a fast answer is not overwritten by a late loading message', async () => {
+    const frames = [];
+    const realFrame = window.requestAnimationFrame;
+    window.requestAnimationFrame = callback => frames.push(callback);
+    try {
+      await openCard();
+      frames.splice(0).forEach(callback => callback());
+      expect(card().querySelector('[role="status"]').textContent).toMatch(/nothing due/i);
+    } finally {
+      window.requestAnimationFrame = realFrame;
+    }
+  });
+});
+
+describe('load on Canvas', () => {
+  const never = () => new Promise(() => {});
+
+  test('Refresh while a load is out does nothing', async () => {
+    client.getPlannerItems.mockImplementation(never);
+    client.getMissingSubmissions.mockImplementation(never);
     await openCard();
-    const status = card().querySelector('[role="status"]');
-    expect(status.getAttribute('aria-live')).toBe('polite');
-    expect(status.textContent).toMatch(/looking/i);
-    release({ ok: true, data: [] });
+    mousedown(buttonNamed('Refresh'));
+    mousedown(buttonNamed('Refresh'));
     await settle();
-    expect(status.textContent).not.toMatch(/looking/i);
+    expect(client.getPlannerItems).toHaveBeenCalledTimes(1);
+    expect(client.getMissingSubmissions).toHaveBeenCalledTimes(1);
+  });
+
+  test('the card keeps one client for the page, however often it opens', async () => {
+    await openCard();
+    const chip = document.getElementById(TOGGLE_ID);
+    for (let i = 0; i < 4; i += 1) {
+      mousedown(chip);
+      await settle();
+    }
+    myWeek.cleanup();
+    await openCard();
+    expect(createCanvasClient.mock.calls.length).toBeLessThanOrEqual(1);
+  });
+
+  test.each([
+    ['closing the card', () => mousedown(document.getElementById(TOGGLE_ID))],
+    ['cleanup (switch-off or navigation)', () => myWeek.cleanup()],
+  ])('%s cancels the load in flight', async (_name, close) => {
+    client.getPlannerItems.mockImplementation(never);
+    client.getMissingSubmissions.mockImplementation(never);
+    await openCard();
+    const plannerSignal = client.getPlannerItems.mock.calls[0][0].signal;
+    const missingSignal = client.getMissingSubmissions.mock.calls[0][0].signal;
+    expect(plannerSignal.aborted).toBe(false);
+    expect(missingSignal).toBe(plannerSignal);
+
+    close();
+    expect(plannerSignal.aborted).toBe(true);
+  });
+
+  test('reopening after a cancelled load starts a fresh one', async () => {
+    client.getPlannerItems.mockImplementation(never);
+    await openCard();
+    const chip = document.getElementById(TOGGLE_ID);
+    mousedown(chip);
+    client.getPlannerItems.mockResolvedValue({ ok: true, data: [planner(1, 'Essay', DAY)] });
+    mousedown(chip);
+    await settle();
+    expect(client.getPlannerItems).toHaveBeenCalledTimes(2);
+    expect(card().textContent).toContain('Essay');
   });
 });
 
@@ -248,6 +336,63 @@ describe('the list', () => {
     expect(card().textContent).toMatch(/Handed in already/);
     expect(card().textContent).toMatch(/Submitted/);
     expect(card().textContent).not.toMatch(/Old and done/);
+  });
+
+  test('past events and notes, and work marked done, are not waiting for the student', async () => {
+    client.getPlannerItems.mockResolvedValue({
+      ok: true,
+      data: [
+        planner(1, 'Old lecture', -2 * DAY, {
+          plannable_type: 'calendar_event',
+          plannable: { title: 'Old lecture', start_at: iso(-2 * DAY), due_at: iso(-2 * DAY) },
+        }),
+        planner(2, 'Old reminder', -2 * DAY, {
+          plannable_type: 'planner_note',
+          plannable: { title: 'Old reminder', todo_date: iso(-2 * DAY) },
+        }),
+        planner(3, 'Done by hand', -2 * DAY, { planner_override: { marked_complete: true } }),
+        planner(4, 'Still waiting', -2 * DAY),
+        planner(5, 'Next crit', 3 * DAY, {
+          plannable_type: 'calendar_event',
+          plannable: { title: 'Next crit', due_at: iso(3 * DAY) },
+        }),
+      ],
+    });
+    await openCard();
+    const text = card().textContent;
+    expect(text).not.toContain('Old lecture');
+    expect(text).not.toContain('Old reminder');
+    expect(text).not.toContain('Done by hand');
+    expect(text).toContain('Still waiting');
+    expect(text).toContain('Next crit');
+  });
+
+  test('upcoming work marked done says so', async () => {
+    client.getPlannerItems.mockResolvedValue({
+      ok: true,
+      data: [planner(1, 'Ticked off', 2 * DAY, { planner_override: { marked_complete: true } })],
+    });
+    await openCard();
+    expect(card().textContent).toContain('Ticked off');
+    expect(card().textContent).toMatch(/marked done/i);
+  });
+
+  test('a missing classic quiz in both lists appears once', async () => {
+    client.getPlannerItems.mockResolvedValue({
+      ok: true,
+      data: [
+        planner(77, 'Colour quiz', -DAY, {
+          plannable_type: 'quiz',
+          plannable: { title: 'Colour quiz', due_at: iso(-DAY) },
+        }),
+      ],
+    });
+    client.getMissingSubmissions.mockResolvedValue({
+      ok: true,
+      data: [{ ...missing(9001, 'Colour quiz', -DAY), quiz_id: 77 }],
+    });
+    await openCard();
+    expect(card().querySelectorAll('li')).toHaveLength(1);
   });
 
   test('links only to same-origin assignments', async () => {
@@ -387,6 +532,48 @@ describe('read aloud', () => {
     expect(buttonNamed('Stop')).toBeDefined();
     utterance.onend();
     expect(buttonNamed('Stop')).toBeUndefined();
+  });
+
+  test('pressing Read aloud twice reads the week once, and Stop stays until that reading ends', async () => {
+    client.getPlannerItems.mockResolvedValue({ ok: true, data: [planner(1, 'Essay', DAY)] });
+    const utterances = [];
+    createSavedUtterance.mockImplementation(async () => {
+      const utterance = {};
+      utterances.push(utterance);
+      return utterance;
+    });
+    await openCard();
+    mousedown(buttonNamed('Read aloud'));
+    mousedown(buttonNamed('Read aloud'));
+    await settle();
+    expect(window.speechSynthesis.speak).toHaveBeenCalledTimes(1);
+
+    // A second press while reading starts again; the first utterance's end (fired by the
+    // cancel) must not hide Stop for the reading that replaced it.
+    mousedown(buttonNamed('Read aloud'));
+    await settle();
+    expect(window.speechSynthesis.speak).toHaveBeenCalledTimes(2);
+    const spoken = window.speechSynthesis.speak.mock.calls.map(([u]) => u);
+    spoken[0].onend?.();
+    expect(buttonNamed('Stop')).toBeDefined();
+
+    window.speechSynthesis.cancel.mockClear();
+    mousedown(buttonNamed('Stop'));
+    expect(window.speechSynthesis.cancel).toHaveBeenCalled();
+    expect(buttonNamed('Stop')).toBeUndefined();
+  });
+
+  test('closing the card while the voice is still being prepared means nothing is spoken', async () => {
+    client.getPlannerItems.mockResolvedValue({ ok: true, data: [planner(1, 'Essay', DAY)] });
+    let ready;
+    createSavedUtterance.mockReturnValue(new Promise(resolve => (ready = resolve)));
+    await openCard();
+    mousedown(buttonNamed('Read aloud'));
+    await settle();
+    mousedown(document.getElementById(TOGGLE_ID));
+    ready({});
+    await settle();
+    expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
   });
 
   test('closing the card stops its own reading, and only that', async () => {

@@ -3,15 +3,19 @@
  *
  * Runs in a content script on a Canvas page and calls the page's own origin with relative URLs, so
  * the student's session cookie authenticates the request. It never writes (GET only), never leaves
- * the page's origin (pagination links on another origin are ignored), and exposes only the four
+ * the page's origin (pagination links on another origin are ignored), and exposes only the two
  * reads the "what's due" view needs. Nothing about other users, rosters or the inbox is reachable
  * from here by design.
  *
  * Every call resolves to `{ ok: true, data }` or `{ ok: false, reason }` and does not throw.
- * Reasons: 'not-canvas' | 'signed-out' | 'forbidden' | 'offline' | 'rate-limited' | 'error'.
+ * Reasons: 'not-canvas' | 'signed-out' | 'forbidden' | 'offline' | 'rate-limited' | 'error' |
+ * 'aborted'.
  *
- * Instructure's API policy forbids undue load, so requests are limited to two in flight, a 429 is
- * backed off (honouring Retry-After), and a low X-Rate-Limit-Remaining slows the next request.
+ * Instructure's API policy forbids undue load, so requests are limited to two in flight per client
+ * (callers keep one client per page), a 429 is backed off (honouring Retry-After for up to a minute
+ * in total, and giving up at once when Canvas asks for longer), and a low X-Rate-Limit-Remaining
+ * slows the next request. Every call takes an AbortSignal that cancels its fetches, its place in
+ * the queue and any back-off wait.
  *
  * @module adapters/canvas-api
  */
@@ -22,10 +26,29 @@ const MAX_IN_FLIGHT = 2;
 const DEFAULT_MAX_PAGES = 10;
 const MAX_429_RETRIES = 2;
 const BASE_BACKOFF_MS = 1000;
+/** Most a single call will spend waiting out 429s, in total. */
+const MAX_BACKOFF_MS = 60 * 1000;
 const LOW_QUOTA_THRESHOLD = 50;
 const LOW_QUOTA_PAUSE_MS = 1000;
 
-const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const ABORTED = { reason: 'aborted' };
+
+/** Wait `ms`, or less if `signal` aborts first. Always resolves. */
+function defaultSleep(ms, signal) {
+  return new Promise(resolve => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener('abort', done, { once: true });
+  });
+}
 
 /** Canvas can prefix session-authenticated JSON with `while(1);`. */
 function parseCanvasJson(text) {
@@ -52,7 +75,8 @@ function nextLink(linkHeader) {
  * @param {Function} [options.fetchImpl] fetch implementation (defaults to global fetch)
  * @param {string} [options.origin] the page origin (defaults to location.origin)
  * @param {Function} [options.isCanvasPage] page predicate
- * @param {Function} [options.sleep] delay used for back-off (ms)
+ * @param {(ms: number, signal?: AbortSignal) => Promise<void>} [options.sleep] delay used for
+ *   back-off; must resolve early when the signal aborts
  * @param {number} [options.maxPages] page cap per paginated call
  */
 export function createCanvasClient(options = {}) {
@@ -67,30 +91,52 @@ export function createCanvasClient(options = {}) {
   const waiting = [];
   let pauseMs = 0;
 
-  async function acquire() {
-    if (inFlight >= MAX_IN_FLIGHT) {
-      await new Promise(resolve => waiting.push(resolve));
+  /**
+   * Take one of the in-flight slots. The slot is handed over inside release(), so nothing can slip
+   * in between. Resolves false, holding no slot, when the signal aborts first.
+   */
+  function acquire(signal) {
+    if (signal?.aborted) {
+      return Promise.resolve(false);
     }
-    inFlight += 1;
+    if (inFlight < MAX_IN_FLIGHT) {
+      inFlight += 1;
+      return Promise.resolve(true);
+    }
+    return new Promise(resolve => {
+      const onAbort = () => {
+        waiting.splice(waiting.indexOf(grant), 1);
+        resolve(false);
+      };
+      const grant = () => {
+        signal?.removeEventListener('abort', onAbort);
+        inFlight += 1;
+        resolve(true);
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      waiting.push(grant);
+    });
   }
 
   function release() {
     inFlight -= 1;
-    const next = waiting.shift();
-    if (next) {
-      next();
-    }
+    waiting.shift()?.();
   }
 
   /** One throttled GET. Resolves to { response } or { reason }. */
-  async function get(pathAndQuery) {
-    await acquire();
+  async function get(pathAndQuery, signal, budget) {
+    if (!(await acquire(signal))) {
+      return ABORTED;
+    }
     try {
       for (let attempt = 0; attempt <= MAX_429_RETRIES; attempt += 1) {
         if (pauseMs > 0) {
           const wait = pauseMs;
           pauseMs = 0;
-          await sleep(wait);
+          await sleep(wait, signal);
+        }
+        if (signal?.aborted) {
+          return ABORTED;
         }
 
         let response;
@@ -99,9 +145,10 @@ export function createCanvasClient(options = {}) {
             method: 'GET',
             credentials: 'same-origin',
             headers: { Accept: 'application/json' },
+            signal,
           });
         } catch {
-          return { reason: 'offline' };
+          return signal?.aborted ? ABORTED : { reason: 'offline' };
         }
 
         const remaining = parseFloat(response.headers.get('X-Rate-Limit-Remaining'));
@@ -110,13 +157,20 @@ export function createCanvasClient(options = {}) {
         }
 
         if (response.status === 429) {
-          if (attempt === MAX_429_RETRIES) {
+          const retryAfter = parseFloat(response.headers.get('Retry-After'));
+          const wait = Number.isFinite(retryAfter)
+            ? Math.max(0, retryAfter * 1000)
+            : BASE_BACKOFF_MS * 2 ** attempt;
+          // Canvas asking for a longer pause than is left of the budget is an answer in itself:
+          // say so now rather than leave the student watching a loading message.
+          if (attempt === MAX_429_RETRIES || wait > budget.ms) {
             return { reason: 'rate-limited' };
           }
-          const retryAfter = parseFloat(response.headers.get('Retry-After'));
-          await sleep(
-            Number.isFinite(retryAfter) ? retryAfter * 1000 : BASE_BACKOFF_MS * 2 ** attempt
-          );
+          budget.ms -= wait;
+          await sleep(wait, signal);
+          if (signal?.aborted) {
+            return ABORTED;
+          }
           continue;
         }
         if (response.status === 401) {
@@ -137,7 +191,8 @@ export function createCanvasClient(options = {}) {
     }
   }
 
-  async function request(pathAndQuery, { paginate = false } = {}) {
+  /** A paginated GET of a JSON array, following same-origin `rel="next"` links. */
+  async function request(pathAndQuery, signal) {
     if (!isCanvasPage()) {
       return { ok: false, reason: 'not-canvas' };
     }
@@ -145,10 +200,11 @@ export function createCanvasClient(options = {}) {
       return { ok: false, reason: 'signed-out' };
     }
 
+    const budget = { ms: MAX_BACKOFF_MS };
     const collected = [];
     let target = pathAndQuery;
-    for (let page = 0; target && page < (paginate ? maxPages : 1); page += 1) {
-      const result = await get(target);
+    for (let page = 0; target && page < maxPages; page += 1) {
+      const result = await get(target, signal, budget);
       if (result.reason) {
         return { ok: false, reason: result.reason };
       }
@@ -157,10 +213,7 @@ export function createCanvasClient(options = {}) {
       try {
         data = parseCanvasJson(await result.response.text());
       } catch {
-        return { ok: false, reason: 'error' };
-      }
-      if (!paginate) {
-        return { ok: true, data };
+        return signal?.aborted ? { ok: false, ...ABORTED } : { ok: false, reason: 'error' };
       }
       if (Array.isArray(data)) {
         collected.push(...data);
@@ -178,32 +231,26 @@ export function createCanvasClient(options = {}) {
           target = null;
         }
       }
+      if (target && signal?.aborted) {
+        return { ok: false, ...ABORTED };
+      }
     }
     return { ok: true, data: collected };
   }
 
-  const isId = value => /^\d+$/.test(String(value));
-
   return {
-    getCurrentUser: () => request('/api/v1/users/self'),
-
-    getPlannerItems({ start, end }) {
+    /** @param {{start: string, end: string, signal?: AbortSignal}} range */
+    getPlannerItems({ start, end, signal }) {
       const query = new URLSearchParams({ start_date: start, end_date: end, per_page: '50' });
-      return request(`/api/v1/planner/items?${query}`, { paginate: true });
+      return request(`/api/v1/planner/items?${query}`, signal);
     },
 
-    getMissingSubmissions() {
+    /** @param {{signal?: AbortSignal}} [options] */
+    getMissingSubmissions({ signal } = {}) {
       const query = new URLSearchParams({ per_page: '50' });
       query.append('include[]', 'course');
       query.append('filter[]', 'submittable');
-      return request(`/api/v1/users/self/missing_submissions?${query}`, { paginate: true });
-    },
-
-    async getAssignment(courseId, assignmentId) {
-      if (!isId(courseId) || !isId(assignmentId)) {
-        return { ok: false, reason: 'error' };
-      }
-      return request(`/api/v1/courses/${courseId}/assignments/${assignmentId}`);
+      return request(`/api/v1/users/self/missing_submissions?${query}`, signal);
     },
   };
 }

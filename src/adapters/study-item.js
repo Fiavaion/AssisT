@@ -12,14 +12,9 @@
  * @property {number|null} dueAt   epoch ms, null when undated
  * @property {number|null} assignedAt epoch ms the work opened, null when unknown
  * @property {string|null} url     absolute, same-origin http(s) URL, or null
- * @property {'open'|'submitted'|'missing'|'excused'} state
+ * @property {'open'|'submitted'|'complete'|'missing'|'excused'} state  'complete' = the student
+ *   marked it done in their planner
  * @property {number|null} points  points possible
- *
- * @typedef {Object} StudyCriterion
- * @property {string} title
- * @property {string} detail       plain text, no markup
- * @property {number|null} points
- * @property {Array<{title: string, points: number|null}>} levels
  *
  * @module adapters/study-item
  */
@@ -52,13 +47,4 @@ export function sameOriginUrl(href, origin) {
   } catch {
     return null;
   }
-}
-
-/** Text content of an HTML fragment, parsed into an inert document so nothing executes or loads. */
-export function htmlToText(html) {
-  if (typeof html !== 'string' || !html) {
-    return '';
-  }
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  return (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
 }

@@ -1,0 +1,139 @@
+/**
+ * @jest-environment jsdom
+ *
+ * My week against the real Canvas client, with a fetch that never answers until it is aborted.
+ * Instructure's API policy forbids undue load, so however the student opens, closes, refreshes or
+ * switches the card off, no more than two requests may be out at once, and none once it is closed.
+ */
+
+jest.mock('../../../src/features/companion/companion-settings.js', () => ({
+  ...jest.requireActual('../../../src/features/companion/companion-settings.js'),
+  isCompanionEnabled: jest.fn(),
+}));
+
+jest.mock('../../../src/features/companion/companion-ui.js', () => ({
+  ...jest.requireActual('../../../src/features/companion/companion-ui.js'),
+  isCanvasHost: jest.fn(),
+}));
+
+jest.mock('../../../src/adapters/lms-detect.js', () => ({ isCanvasPage: () => true }));
+
+const { isCompanionEnabled } = require('../../../src/features/companion/companion-settings.js');
+const { isCanvasHost } = require('../../../src/features/companion/companion-ui.js');
+const myWeek = require('../../../src/features/companion/my-week-ui.js');
+
+const TOGGLE_ID = 'assist-companion-my-week-toggle';
+const CARD_ID = 'assist-companion-my-week';
+
+let net;
+
+function stalledFetch() {
+  return jest.fn((_url, init) => {
+    net.calls += 1;
+    net.inFlight += 1;
+    net.peak = Math.max(net.peak, net.inFlight);
+    return new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => {
+        net.inFlight -= 1;
+        reject(new DOMException('Aborted', 'AbortError'));
+      });
+    });
+  });
+}
+
+const settle = async () => {
+  for (let i = 0; i < 20; i += 1) {
+    await Promise.resolve();
+  }
+};
+const enter = el =>
+  el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+const chip = () => document.getElementById(TOGGLE_ID);
+const refresh = () =>
+  Array.from(document.querySelectorAll(`#${CARD_ID} button`)).find(b =>
+    b.textContent.includes('Refresh')
+  );
+
+beforeEach(async () => {
+  net = { calls: 0, inFlight: 0, peak: 0 };
+  global.fetch = stalledFetch();
+  isCompanionEnabled.mockResolvedValue(true);
+  isCanvasHost.mockReturnValue(true);
+  document.body.innerHTML = '';
+  await myWeek.init();
+});
+
+afterEach(() => {
+  myWeek.cleanup();
+  delete global.fetch;
+});
+
+test('opening and closing eleven times never has more than two requests out', async () => {
+  for (let i = 0; i < 11; i += 1) {
+    enter(chip());
+    await settle();
+  }
+  expect(document.getElementById(CARD_ID)).not.toBeNull();
+  expect(net.peak).toBeLessThanOrEqual(2);
+  expect(net.inFlight).toBeLessThanOrEqual(2);
+});
+
+test('Refresh pressed again and again while loading sends nothing more', async () => {
+  enter(chip());
+  await settle();
+  const sent = net.calls;
+  for (let i = 0; i < 5; i += 1) {
+    enter(refresh());
+    await settle();
+  }
+  expect(net.calls).toBe(sent);
+  expect(net.peak).toBeLessThanOrEqual(2);
+});
+
+test('closing the card leaves nothing in flight', async () => {
+  enter(chip());
+  await settle();
+  expect(net.inFlight).toBeGreaterThan(0);
+  enter(chip());
+  await settle();
+  expect(document.getElementById(CARD_ID)).toBeNull();
+  expect(net.inFlight).toBe(0);
+});
+
+test('switching the feature off leaves nothing in flight', async () => {
+  enter(chip());
+  await settle();
+  myWeek.cleanup();
+  await settle();
+  expect(net.inFlight).toBe(0);
+});
+
+test('a closed card fetches no further pages', async () => {
+  let answer;
+  global.fetch = jest.fn((_url, init) => {
+    net.calls += 1;
+    return new Promise((resolve, reject) => {
+      answer = resolve;
+      init.signal?.addEventListener('abort', () =>
+        reject(new DOMException('Aborted', 'AbortError'))
+      );
+    });
+  });
+  enter(chip());
+  await settle();
+  const sent = net.calls;
+  enter(chip());
+  answer({
+    status: 200,
+    ok: true,
+    headers: {
+      get: name =>
+        name === 'Link'
+          ? `<${window.location.origin}/api/v1/planner/items?page=2>; rel="next"`
+          : null,
+    },
+    text: async () => '[]',
+  });
+  await settle();
+  expect(net.calls).toBe(sent);
+});

@@ -4,7 +4,9 @@
  *
  * Nothing is fetched until the student opens the card (and again when they press Refresh). The
  * read-only Canvas client calls the page's own origin with the student's own session, and nothing
- * is stored or sent anywhere else. The wording follows deadline-companion.js: no shame states, and
+ * is stored or sent anywhere else. One client serves the page, so its limit of two requests in
+ * flight holds however often the card opens; a load is cancelled when the card closes, and Refresh
+ * does nothing while one is out. The wording follows deadline-companion.js: no shame states, and
  * work whose date has passed reads as "ready when you are".
  *
  * @module features/companion/my-week-ui
@@ -60,11 +62,14 @@ let statusRegion = null;
 let listEl = null;
 let closeCardFn = null;
 let groups = [];
-let loading = false;
-let generation = 0;
-let speaking = false;
 let readButton = null;
 let stopButton = null;
+/** One Canvas client per content script, created on first use. */
+let canvasClient = null;
+/** The load in flight, or null. Only the load that owns it may clear it. */
+let loadController = null;
+/** The reading this card started, or null. Stale utterances check it before touching state. */
+let currentReading = null;
 
 function itemWhen(item, now) {
   if (item.dueAt === null) {
@@ -80,17 +85,21 @@ function itemWhen(item, now) {
   return `${date} · ${bucketTimeLeft(item.dueAt, now).label}`;
 }
 
+const STATE_LABELS = { submitted: 'Submitted', excused: 'Excused', complete: 'Marked done' };
+
 function stateText(item) {
-  if (item.state === 'submitted') {
-    return 'Submitted';
-  }
-  if (item.state === 'excused') {
-    return 'Excused';
-  }
-  return '';
+  return STATE_LABELS[item.state] || '';
 }
 
-/** Merge planner and missing-work items by id, drop finished work whose date has passed, bucket them. */
+/** Work whose date has passed that is not waiting for the student any more. */
+function isPastAndSettled(item) {
+  return item.kind === 'event' || item.kind === 'note' || stateText(item) !== '';
+}
+
+/**
+ * Merge planner and missing-work items by id, drop past items that are not waiting for the student
+ * (events, notes, and work submitted, excused or marked done), bucket the rest.
+ */
 function groupItems(plannerItems, missingItems, now) {
   const byId = new Map();
   for (const item of [...plannerItems, ...missingItems]) {
@@ -101,7 +110,7 @@ function groupItems(plannerItems, missingItems, now) {
   const buckets = new Map(BUCKETS.map(b => [b.key, []]));
   for (const item of byId.values()) {
     const key = item.dueAt === null ? 'undated' : bucketTimeLeft(item.dueAt, now).bucket;
-    if (key === 'past' && (item.state === 'submitted' || item.state === 'excused')) {
+    if (key === 'past' && isPastAndSettled(item)) {
       continue;
     }
     buckets.get(key).push(item);
@@ -173,27 +182,49 @@ function setStatus(text) {
   }
 }
 
+function nextFrame(callback) {
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(callback);
+  } else {
+    setTimeout(callback, 0);
+  }
+}
+
+/** Cancel the load in flight, if any: its fetches, its place in the queue and any back-off. */
+function cancelLoad() {
+  loadController?.abort();
+  loadController = null;
+}
+
 async function loadWeek() {
-  if (loading) {
+  if (loadController) {
     return;
   }
-  loading = true;
-  const mine = (generation += 1);
-  setStatus(STATE_MESSAGES.loading);
+  const controller = new AbortController();
+  loadController = controller;
+  // On the next frame: a live region that gets its text in the same task it is inserted is often
+  // not announced. A load that has already finished keeps its own message.
+  nextFrame(() => {
+    if (loadController === controller) {
+      setStatus(STATE_MESSAGES.loading);
+    }
+  });
 
   const now = Date.now();
-  const client = createCanvasClient();
+  canvasClient ??= createCanvasClient();
+  const { signal } = controller;
   const [planned, missingWork] = await Promise.all([
-    client.getPlannerItems({
+    canvasClient.getPlannerItems({
       start: new Date(now - WINDOW_DAYS * DAY_MS).toISOString(),
       end: new Date(now + WINDOW_DAYS * DAY_MS).toISOString(),
+      signal,
     }),
-    client.getMissingSubmissions(),
+    canvasClient.getMissingSubmissions({ signal }),
   ]);
-  loading = false;
-  if (mine !== generation || !listEl) {
+  if (loadController !== controller) {
     return;
   }
+  loadController = null;
 
   if (!planned.ok) {
     groups = [];
@@ -243,11 +274,22 @@ async function readAloud() {
     setStatus("Reading aloud isn't available in this browser.");
     return;
   }
+  // A press while reading starts again; anything still being prepared from an earlier press, or
+  // ending because of this cancel, sees it is no longer current and leaves the state alone.
+  const reading = {};
+  currentReading = reading;
   window.speechSynthesis.cancel();
   const utterance = await createSavedUtterance(spokenWeek(Date.now()));
-  utterance.onend = endReading;
-  utterance.onerror = endReading;
-  speaking = true;
+  if (currentReading !== reading) {
+    return;
+  }
+  const ended = () => {
+    if (currentReading === reading) {
+      endReading();
+    }
+  };
+  utterance.onend = ended;
+  utterance.onerror = ended;
   showStop(true);
   window.speechSynthesis.speak(utterance);
   setStatus('Reading your week.');
@@ -270,7 +312,7 @@ function showStop(visible) {
 }
 
 function endReading() {
-  speaking = false;
+  currentReading = null;
   showStop(false);
 }
 
@@ -280,7 +322,7 @@ function stopReading() {
 }
 
 function stopOwnReading() {
-  if (speaking) {
+  if (currentReading) {
     stopReading();
   }
 }
@@ -290,15 +332,15 @@ function focusCard() {
 }
 
 function openCard() {
+  cancelLoad();
   groups = [];
-  loading = false;
 
   const { root, body, close } = createCompanionCard({
     id: CARD_ID,
     title: '📅 My week',
     floating: true,
     onClose: () => {
-      generation += 1;
+      cancelLoad();
       stopOwnReading();
       listEl = null;
       statusRegion = null;
@@ -339,7 +381,7 @@ function mountToggleButton() {
   btn.type = 'button';
   btn.id = TOGGLE_ID;
   btn.textContent = '📅 my week';
-  btn.setAttribute('aria-label', 'My week — what is due across your courses');
+  btn.setAttribute('aria-label', 'My week: what is due across your courses');
   btn.style.zIndex = String(Z.CONTROLS);
   btn.style.border = '1px solid #4e6f78';
   btn.style.background = '#4e6f78';
@@ -378,7 +420,7 @@ export async function init() {
 /** Remove the chip and card, and stop any reading this card started. Idempotent. */
 export function cleanup() {
   stopOwnReading();
-  generation += 1;
+  cancelLoad();
   undockChip('my-week-toggle');
   document.getElementById(TOGGLE_ID)?.remove();
   document.getElementById(CARD_ID)?.remove();
@@ -388,5 +430,4 @@ export function cleanup() {
   readButton = null;
   stopButton = null;
   groups = [];
-  loading = false;
 }
