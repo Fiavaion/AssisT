@@ -37,12 +37,14 @@ beforeEach(() => {
 const box = key => document.getElementById(`companion-${key}`);
 
 describe('bindCompanionSwitches', () => {
-  it('shows what is stored, and on for anything never touched', async () => {
+  it('shows what is stored, and the default for anything never touched', async () => {
     store.companionFeatures = { flashcards: false, lecture: false };
     await bindCompanionSwitches(document);
 
     COMPANION_FEATURES.forEach(f => {
-      expect(box(f.key).checked).toBe(!['flashcards', 'lecture'].includes(f.key));
+      expect(box(f.key).checked).toBe(
+        !['flashcards', 'lecture'].includes(f.key) && f.defaultOn !== false
+      );
     });
   });
 

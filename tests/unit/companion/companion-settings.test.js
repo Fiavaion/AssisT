@@ -25,13 +25,13 @@ beforeEach(() => {
 });
 
 describe('COMPANION_FEATURES', () => {
-  test('covers the eight platform-neutral features with unique keys and numbers', () => {
+  test('covers the companion features, with unique keys and numbers', () => {
     // The Canvas-specific features are parked on feature/canvas-companion-parked.
-    expect(COMPANION_FEATURES).toHaveLength(8);
+    expect(COMPANION_FEATURES).toHaveLength(9);
     const keys = COMPANION_FEATURES.map(f => f.key);
     const nums = COMPANION_FEATURES.map(f => f.num);
-    expect(new Set(keys).size).toBe(8);
-    expect(new Set(nums).size).toBe(8);
+    expect(new Set(keys).size).toBe(9);
+    expect(new Set(nums).size).toBe(9);
     expect(keys).toEqual([
       'studySuite',
       'personalisedAi',
@@ -41,6 +41,7 @@ describe('COMPANION_FEATURES', () => {
       'summaryDial',
       'lecture',
       'voiceCommands',
+      'myWeek',
     ]);
   });
 
@@ -55,11 +56,12 @@ describe('COMPANION_FEATURES', () => {
 });
 
 describe('getCompanionSettings', () => {
-  test('defaults every feature ON when nothing is stored', async () => {
+  test('defaults every feature ON when nothing is stored, except the pilot ones', async () => {
     const settings = await getCompanionSettings();
     for (const f of COMPANION_FEATURES) {
-      expect(settings[f.key]).toBe(true);
+      expect(settings[f.key]).toBe(f.defaultOn !== false);
     }
+    expect(settings.myWeek).toBe(false);
   });
 
   test('merges stored overrides over the defaults', async () => {

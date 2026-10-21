@@ -1,0 +1,361 @@
+/**
+ * My week companion: everything due, and everything waiting, across the student's Canvas courses,
+ * in calm buckets.
+ *
+ * Nothing is fetched until the student opens the card (and again when they press Refresh). The
+ * read-only Canvas client calls the page's own origin with the student's own session, and nothing
+ * is stored or sent anywhere else. The wording follows deadline-companion.js: no shame states, and
+ * work whose date has passed reads as "ready when you are".
+ *
+ * @module features/companion/my-week-ui
+ */
+
+import { isCompanionEnabled } from './companion-settings.js';
+import {
+  createCompanionCard,
+  companionButton,
+  companionStatusRegion,
+  isCanvasHost,
+} from './companion-ui.js';
+import { bucketTimeLeft } from './deadline-companion.js';
+import { dockChip, undockChip } from './chip-dock.js';
+import { createCanvasClient } from '../../adapters/canvas-api.js';
+import {
+  normalisePlannerItem,
+  normaliseMissingSubmission,
+} from '../../adapters/canvas-study-items.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { createSavedUtterance } from '../../utils/speech-voice.js';
+import { Z } from '../../utils/z-index.js';
+
+const TOGGLE_ID = 'assist-companion-my-week-toggle';
+const CARD_ID = 'assist-companion-my-week';
+const WINDOW_DAYS = 14;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Bucket order and the words a student sees for each. */
+const BUCKETS = [
+  { key: 'past', heading: 'Ready when you are' },
+  { key: 'today', heading: 'Today' },
+  { key: 'tomorrow', heading: 'Tomorrow' },
+  { key: 'this-week', heading: 'Later this week' },
+  { key: 'next-week', heading: 'Next week' },
+  { key: 'later', heading: 'Further ahead' },
+  { key: 'undated', heading: 'No due date' },
+];
+
+const STATE_MESSAGES = {
+  loading: 'Looking at your week…',
+  'signed-out': "You're signed out of Canvas. Sign in, then press Refresh.",
+  offline: 'You seem to be offline. Check your connection, then press Refresh.',
+  'rate-limited': 'Canvas asked for a short pause. Wait a minute, then press Refresh.',
+  forbidden: "Canvas wouldn't show your week just now. Press Refresh to try again.",
+  error: 'Something went wrong getting your week. Press Refresh to try again.',
+  empty: 'Nothing due in the next two weeks, and nothing waiting. Enjoy the space.',
+  partial:
+    "Here is what loaded. Some of your work couldn't be checked, so press Refresh to try again.",
+};
+
+let statusRegion = null;
+let listEl = null;
+let closeCardFn = null;
+let groups = [];
+let loading = false;
+let generation = 0;
+let speaking = false;
+
+function itemWhen(item, now) {
+  if (item.dueAt === null) {
+    return 'no due date';
+  }
+  const date = new Date(item.dueAt).toLocaleString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return `${date} · ${bucketTimeLeft(item.dueAt, now).label}`;
+}
+
+function stateText(item) {
+  if (item.state === 'submitted') {
+    return 'Submitted';
+  }
+  if (item.state === 'excused') {
+    return 'Excused';
+  }
+  return '';
+}
+
+/** Merge planner and missing-work items by id, drop finished work whose date has passed, bucket them. */
+function groupItems(plannerItems, missingItems, now) {
+  const byId = new Map();
+  for (const item of [...plannerItems, ...missingItems]) {
+    if (!byId.has(item.id)) {
+      byId.set(item.id, item);
+    }
+  }
+  const buckets = new Map(BUCKETS.map(b => [b.key, []]));
+  for (const item of byId.values()) {
+    const key = item.dueAt === null ? 'undated' : bucketTimeLeft(item.dueAt, now).bucket;
+    if (key === 'past' && (item.state === 'submitted' || item.state === 'excused')) {
+      continue;
+    }
+    buckets.get(key).push(item);
+  }
+  return BUCKETS.map(b => ({
+    ...b,
+    items: buckets.get(b.key).sort((x, y) => (x.dueAt ?? 0) - (y.dueAt ?? 0)),
+  })).filter(g => g.items.length > 0);
+}
+
+function sameOriginHref(url) {
+  try {
+    const parsed = new URL(url, window.location.origin);
+    return parsed.origin === window.location.origin ? parsed.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function renderItem(item, now) {
+  const li = document.createElement('li');
+  li.style.margin = '6px 0';
+
+  const href = item.url ? sameOriginHref(item.url) : null;
+  let title;
+  if (href) {
+    title = document.createElement('a');
+    title.href = href;
+  } else {
+    title = document.createElement('span');
+  }
+  title.textContent = item.title;
+  title.style.fontWeight = '600';
+  li.appendChild(title);
+
+  const detail = [item.courseName, itemWhen(item, now), stateText(item)]
+    .filter(Boolean)
+    .join(' · ');
+  const small = document.createElement('div');
+  small.textContent = detail;
+  small.style.fontSize = '13px';
+  li.appendChild(small);
+  return li;
+}
+
+function renderGroups(now) {
+  listEl.replaceChildren();
+  for (const group of groups) {
+    const section = document.createElement('section');
+    const heading = document.createElement('h3');
+    heading.textContent = group.heading;
+    heading.style.fontSize = '14px';
+    heading.style.margin = '10px 0 2px';
+    section.appendChild(heading);
+    const ul = document.createElement('ul');
+    ul.style.margin = '0';
+    ul.style.paddingLeft = '20px';
+    for (const item of group.items) {
+      ul.appendChild(renderItem(item, now));
+    }
+    section.appendChild(ul);
+    listEl.appendChild(section);
+  }
+}
+
+function setStatus(text) {
+  if (statusRegion) {
+    statusRegion.textContent = text;
+  }
+}
+
+async function loadWeek() {
+  if (loading) {
+    return;
+  }
+  loading = true;
+  const mine = (generation += 1);
+  setStatus(STATE_MESSAGES.loading);
+
+  const now = Date.now();
+  const client = createCanvasClient();
+  const [planned, missingWork] = await Promise.all([
+    client.getPlannerItems({
+      start: new Date(now - WINDOW_DAYS * DAY_MS).toISOString(),
+      end: new Date(now + WINDOW_DAYS * DAY_MS).toISOString(),
+    }),
+    client.getMissingSubmissions(),
+  ]);
+  loading = false;
+  if (mine !== generation || !listEl) {
+    return;
+  }
+
+  if (!planned.ok) {
+    groups = [];
+    renderGroups(now);
+    setStatus(STATE_MESSAGES[planned.reason] || STATE_MESSAGES.error);
+    return;
+  }
+
+  const origin = window.location.origin;
+  const plannerItems = planned.data.map(raw => normalisePlannerItem(raw, origin)).filter(Boolean);
+  const missingItems = missingWork.ok
+    ? missingWork.data.map(raw => normaliseMissingSubmission(raw, origin)).filter(Boolean)
+    : [];
+  groups = groupItems(plannerItems, missingItems, now);
+  renderGroups(now);
+
+  if (!missingWork.ok) {
+    setStatus(STATE_MESSAGES.partial);
+  } else if (groups.length === 0) {
+    setStatus(STATE_MESSAGES.empty);
+  } else {
+    const count = groups.reduce((sum, g) => sum + g.items.length, 0);
+    setStatus(`Your week is ready: ${count} ${count === 1 ? 'item' : 'items'}.`);
+  }
+}
+
+function spokenWeek(now) {
+  const parts = ['Your week.'];
+  for (const group of groups) {
+    parts.push(`${group.heading}.`);
+    for (const item of group.items) {
+      const course = item.courseName ? ` for ${item.courseName}` : '';
+      const when = item.dueAt === null ? '' : `, ${bucketTimeLeft(item.dueAt, now).label}`;
+      const done = stateText(item) ? `, ${stateText(item).toLowerCase()}` : '';
+      parts.push(`${item.title}${course}${when}${done}.`);
+    }
+  }
+  return parts.join(' ');
+}
+
+async function readAloud() {
+  if (groups.length === 0) {
+    setStatus('There is nothing to read yet.');
+    return;
+  }
+  if (!window.speechSynthesis) {
+    setStatus("Reading aloud isn't available in this browser.");
+    return;
+  }
+  window.speechSynthesis.cancel();
+  const utterance = await createSavedUtterance(spokenWeek(Date.now()));
+  speaking = true;
+  window.speechSynthesis.speak(utterance);
+  setStatus('Reading your week.');
+}
+
+function stopReading() {
+  window.speechSynthesis?.cancel();
+  speaking = false;
+}
+
+function stopOwnReading() {
+  if (speaking) {
+    stopReading();
+  }
+}
+
+function focusCard() {
+  document.getElementById(CARD_ID)?.querySelector('button.assist-companion-btn')?.focus();
+}
+
+function openCard() {
+  groups = [];
+  loading = false;
+
+  const { root, body, close } = createCompanionCard({
+    id: CARD_ID,
+    title: '📅 My week',
+    floating: true,
+    onClose: () => {
+      generation += 1;
+      stopOwnReading();
+      listEl = null;
+      statusRegion = null;
+      closeCardFn = null;
+    },
+  });
+  closeCardFn = close;
+
+  const buttons = document.createElement('div');
+  buttons.appendChild(companionButton('↻ Refresh', () => loadWeek()));
+  buttons.appendChild(companionButton('🔊 Read aloud', () => readAloud(), { secondary: true }));
+  buttons.appendChild(companionButton('⏹ Stop', () => stopReading(), { secondary: true }));
+  body.appendChild(buttons);
+
+  statusRegion = companionStatusRegion(body);
+  listEl = document.createElement('div');
+  body.appendChild(listEl);
+
+  document.body.appendChild(root);
+  focusCard();
+  loadWeek();
+}
+
+function toggleCard() {
+  if (document.getElementById(CARD_ID)) {
+    closeCardFn?.();
+    document.getElementById(CARD_ID)?.remove();
+    return;
+  }
+  openCard();
+}
+
+function mountToggleButton() {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = TOGGLE_ID;
+  btn.textContent = '📅 my week';
+  btn.setAttribute('aria-label', 'My week — what is due across your courses');
+  btn.style.zIndex = String(Z.CONTROLS);
+  btn.style.border = '1px solid #4e6f78';
+  btn.style.background = '#4e6f78';
+  btn.style.color = '#ffffff';
+  btn.style.borderRadius = '999px';
+  btn.style.padding = '8px 14px';
+  btn.style.fontSize = '13px';
+  btn.style.fontWeight = '600';
+  btn.style.cursor = 'pointer';
+
+  attachAccessibleHandler(btn, 'My week toggle', toggleCard);
+  dockChip('my-week-toggle', btn);
+}
+
+/**
+ * Mount the "my week" chip on a Canvas page when the feature is switched on. Makes no request.
+ * Idempotent.
+ * @returns {Promise<void>}
+ */
+export async function init() {
+  let enabled = false;
+  try {
+    enabled = await isCompanionEnabled('myWeek');
+  } catch {
+    return;
+  }
+  if (!enabled || !isCanvasHost()) {
+    return;
+  }
+  if (document.getElementById(TOGGLE_ID)) {
+    return;
+  }
+  mountToggleButton();
+}
+
+/** Remove the chip and card, and stop any reading this card started. Idempotent. */
+export function cleanup() {
+  stopOwnReading();
+  generation += 1;
+  undockChip('my-week-toggle');
+  document.getElementById(TOGGLE_ID)?.remove();
+  document.getElementById(CARD_ID)?.remove();
+  closeCardFn = null;
+  listEl = null;
+  statusRegion = null;
+  groups = [];
+  loading = false;
+}

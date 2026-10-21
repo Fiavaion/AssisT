@@ -76,6 +76,13 @@ const PRESENTATION = {
       'voice commands hands free speak talk control read this page save citation open library ' +
       'cant use the mouse or keyboard',
   },
+  myWeek: {
+    icon: '📅',
+    group: 'Study',
+    keywords:
+      'my week due dates deadlines assignments canvas what is due this week homework ' +
+      'planner todo calendar what do i need to do',
+  },
 };
 
 /** The reading-level dial belongs to the switch that turns it on. */
@@ -115,7 +122,11 @@ export const COMPANION_TOOLS = COMPANION_FEATURES.map(feature => ({
   description: feature.description,
   section: 'lookup',
   toggleId: `companion-${feature.key}`,
-  state: { store: 'local', path: `${COMPANION_STORAGE_KEY}.${feature.key}`, default: true },
+  state: {
+    store: 'local',
+    path: `${COMPANION_STORAGE_KEY}.${feature.key}`,
+    default: feature.defaultOn !== false,
+  },
   controls: CONTROLS[feature.key] || [],
   actions: ACTIONS[feature.key] || [],
   ...(STATUS_LINES[feature.key] ? { statusLines: STATUS_LINES[feature.key] } : {}),

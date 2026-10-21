@@ -20,6 +20,7 @@ const FEATURE_LOADERS = {
   authorship: () => import('../authorship/authorship-ui.js'),
   lecture: () => import('./lecture-ui.js'),
   voiceCommands: () => import('./voice-palette-ui.js'),
+  myWeek: () => import('./my-week-ui.js'),
 };
 
 const loadedModules = new Map();

@@ -1,7 +1,7 @@
 /**
  * Companion settings: one on/off switch per companion feature, stored under companionFeatures.
  *
- * Each feature is on by default and has its own switch in the popup (src/popup/registry/tools/
+ * Each feature is on by default, unless it says `defaultOn: false` (a pilot), and has its own switch in the popup (src/popup/registry/tools/
  * companion.js builds those switches from this list). Clean setup switches them all off.
  *
  * @module features/companion/companion-settings
@@ -58,6 +58,13 @@ export const COMPANION_FEATURES = [
     label: 'Voice commands',
     description: 'Hands-free control: "read this page", "save citation", "open my library"',
   },
+  {
+    num: 21,
+    key: 'myWeek',
+    label: 'My week (Canvas)',
+    description: 'What is due and what is waiting across your Canvas courses, in calm groups',
+    defaultOn: false,
+  },
 ];
 // Feature numbering is sparse on purpose: LMS-page-specific companions are developed separately.
 
@@ -66,7 +73,7 @@ const KNOWN_KEYS = new Set(COMPANION_FEATURES.map(f => f.key));
 function defaults() {
   const out = {};
   for (const f of COMPANION_FEATURES) {
-    out[f.key] = true;
+    out[f.key] = f.defaultOn !== false;
   }
   return out;
 }

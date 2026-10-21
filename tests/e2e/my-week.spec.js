@@ -1,0 +1,173 @@
+/**
+ * "My week" on a mocked Canvas page, in real Chrome.
+ *
+ * Canvas's API is served from fixture JSON on a mocked instructure origin: the planner items, the
+ * missing submissions and the current user, with one response carrying Canvas's `while(1);`
+ * prefix. With the switch off nothing may call the API; with it on, nothing is fetched until the
+ * card is opened, the work lands in calm buckets, wording never shames, and the card is
+ * operable from the keyboard alone.
+ */
+
+import { test, expect, openReadyPopup } from './extension-fixture.js';
+
+const ORIGIN = 'https://myweek.instructure.com';
+const PAGE_URL = `${ORIGIN}/courses/7`;
+const DAY = 24 * 60 * 60 * 1000;
+const SHAME = /overdue|\blate\b|missed|failed|\bfail\b/i;
+
+const PAGE_HTML = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Art History - Canvas</title></head>
+<body><div id="application"><main><h1>Art History</h1><p>Welcome to the course.</p>
+<button id="page-button" type="button">A page button</button></main></div></body></html>`;
+
+const iso = offset => new Date(Date.now() + offset).toISOString();
+
+const plannerItems = () => [
+  {
+    plannable_id: 11,
+    plannable_type: 'assignment',
+    course_id: 7,
+    context_name: 'Art History',
+    html_url: '/courses/7/assignments/11',
+    plannable: { title: 'Essay draft', due_at: iso(2 * 60 * 60 * 1000) },
+    submissions: false,
+  },
+  {
+    plannable_id: 12,
+    plannable_type: 'assignment',
+    course_id: 7,
+    context_name: 'Art History',
+    html_url: '/courses/7/assignments/12',
+    plannable: { title: 'Reading log', due_at: iso(10 * DAY) },
+    submissions: { submitted: true },
+  },
+];
+
+const missingItems = () => [
+  {
+    id: 21,
+    name: 'Portfolio plan',
+    course_id: 8,
+    course: { name: 'Studio Practice' },
+    due_at: iso(-3 * DAY),
+    html_url: '/courses/8/assignments/21',
+  },
+];
+
+async function setMyWeek(context, extensionId, enabled) {
+  const popup = await openReadyPopup(context, extensionId);
+  await popup.evaluate(
+    value =>
+      new Promise(resolve => {
+        chrome.storage.local.get('companionFeatures', stored => {
+          const features = { ...stored.companionFeatures, myWeek: value };
+          chrome.storage.local.set({ companionFeatures: features }, () => resolve());
+        });
+      }),
+    enabled
+  );
+  await popup.close();
+}
+
+/** Route the page and Canvas's API; returns the list of API paths requested. */
+async function routeCanvas(context) {
+  const apiCalls = [];
+  await context.route(`${ORIGIN}/**`, route => {
+    const url = new URL(route.request().url());
+    if (!url.pathname.startsWith('/api/v1/')) {
+      return route.fulfill({ status: 200, contentType: 'text/html', body: PAGE_HTML });
+    }
+    apiCalls.push(url.pathname);
+    const json = body => route.fulfill({ status: 200, contentType: 'application/json', body });
+    if (url.pathname === '/api/v1/users/self') {
+      return json(JSON.stringify({ id: 1, name: 'Sam' }));
+    }
+    if (url.pathname === '/api/v1/planner/items') {
+      return json(JSON.stringify(plannerItems()));
+    }
+    if (url.pathname === '/api/v1/users/self/missing_submissions') {
+      return json(`while(1);${JSON.stringify(missingItems())}`);
+    }
+    return route.fulfill({ status: 404, body: '' });
+  });
+  return apiCalls;
+}
+
+test.describe('My week', () => {
+  test('switched off: no chip and no request to Canvas', async ({ context, extensionId }) => {
+    const apiCalls = await routeCanvas(context);
+    await setMyWeek(context, extensionId, false);
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+    await page.waitForTimeout(2500);
+    await expect(page.locator('#assist-companion-my-week-toggle')).toHaveCount(0);
+    expect(apiCalls).toEqual([]);
+  });
+
+  test('switched on: nothing loads until opened, then calm buckets, by keyboard', async ({
+    context,
+    extensionId,
+  }) => {
+    const apiCalls = await routeCanvas(context);
+    await setMyWeek(context, extensionId, true);
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+
+    const chip = page.locator('#assist-companion-my-week-toggle');
+    await expect(chip).toBeVisible({ timeout: 15000 });
+    expect(apiCalls).toEqual([]);
+
+    await chip.focus();
+    await page.keyboard.press('Enter');
+
+    const card = page.locator('#assist-companion-my-week');
+    await expect(card).toBeVisible();
+    await expect(card.getByRole('heading', { name: 'Ready when you are' })).toBeVisible();
+    await expect(card.getByRole('heading', { name: 'Today' })).toBeVisible();
+    await expect(card.getByRole('heading', { name: 'Next week' })).toBeVisible();
+    await expect(card.getByRole('link', { name: 'Essay draft' })).toHaveAttribute(
+      'href',
+      `${ORIGIN}/courses/7/assignments/11`
+    );
+    await expect(card).toContainText('Portfolio plan');
+    await expect(card).toContainText('Studio Practice');
+    await expect(card).toContainText('Submitted');
+    expect(await card.innerText()).not.toMatch(SHAME);
+    expect(apiCalls).toContain('/api/v1/planner/items');
+    expect(apiCalls).toContain('/api/v1/users/self/missing_submissions');
+
+    // Focus is inside the card, and Refresh works from the keyboard.
+    await expect(card.locator(':focus')).toHaveCount(1);
+    const before = apiCalls.length;
+    await card.getByRole('button', { name: /Refresh/ }).focus();
+    await page.keyboard.press('Space');
+    await expect.poll(() => apiCalls.length).toBeGreaterThan(before);
+
+    // Closing with the keyboard puts focus back on the chip.
+    await card.getByRole('button', { name: /Close/ }).focus();
+    await page.keyboard.press('Enter');
+    await expect(card).toHaveCount(0);
+    await expect(chip).toBeFocused();
+  });
+
+  test('stays readable with wide text spacing', async ({ context, extensionId }) => {
+    await routeCanvas(context);
+    await setMyWeek(context, extensionId, true);
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+    await page.locator('#assist-companion-my-week-toggle').click();
+    const card = page.locator('#assist-companion-my-week');
+    await expect(card.getByRole('heading', { name: 'Today' })).toBeVisible();
+    await page.addStyleTag({
+      content: `#assist-companion-my-week, #assist-companion-my-week * {
+        line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; }
+        #assist-companion-my-week p { margin-bottom: 2em !important; }`,
+    });
+    const box = await card.boundingBox();
+    const viewport = page.viewportSize();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+    await expect(card.getByRole('button', { name: /Close/ })).toBeVisible();
+  });
+});

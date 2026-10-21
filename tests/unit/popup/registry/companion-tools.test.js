@@ -40,7 +40,7 @@ describe('companion features in the registry', () => {
       expect(tool.state).toEqual({
         store: 'local',
         path: `${COMPANION_STORAGE_KEY}.${key}`,
-        default: true,
+        default: feature.defaultOn !== false,
       });
     }
   );
