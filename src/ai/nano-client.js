@@ -28,6 +28,9 @@ const STATUS = {
   unavailable: { available: false, status: 'not-supported' },
 };
 
+/** The download now running, if any. */
+let downloadInFlight = null;
+
 const NO_API = {
   available: false,
   status: 'not-supported',
@@ -110,10 +113,21 @@ export async function generateText(prompt, options = {}, api = globalThis.Langua
  * @param {Object} [api] - the LanguageModel global
  * @returns {Promise<{available: boolean, status: string, error?: string}>} never rejects
  */
-export async function downloadNanoModel(onProgress, api = globalThis.LanguageModel) {
+export function downloadNanoModel(onProgress, api = globalThis.LanguageModel) {
   if (typeof api?.create !== 'function') {
-    return { ...NO_API };
+    return Promise.resolve({ ...NO_API });
   }
+  // A second press while a download runs joins it: two create() calls would start two downloads.
+  if (downloadInFlight) {
+    return downloadInFlight;
+  }
+  downloadInFlight = runDownload(onProgress, api).finally(() => {
+    downloadInFlight = null;
+  });
+  return downloadInFlight;
+}
+
+async function runDownload(onProgress, api) {
   try {
     const session = await api.create({
       ...SESSION_OPTIONS,
@@ -127,4 +141,31 @@ export async function downloadNanoModel(onProgress, api = globalThis.LanguageMod
   } catch (error) {
     return { available: false, status: 'error', error: error?.message || String(error) };
   }
+}
+
+/**
+ * Plain words for a Gemini Nano status, for the popup and the AI features. A model that still has
+ * to be downloaded is not "unavailable": the student can fix it, so they are told where.
+ *
+ * @param {string} [status] - the status checkNanoAvailability() reports
+ * @returns {{headline: string, detail: string, needsSetup: boolean}}
+ */
+export function describeNanoStatus(status) {
+  if (status === 'needs-download' || status === 'downloading') {
+    return {
+      headline: status === 'downloading' ? 'Gemini Nano is downloading' : 'Gemini Nano needs a download',
+      detail:
+        'Gemini Nano is not on this device yet. Open AI setup and choose Download Gemini Nano. ' +
+        'It is a one-time download of a few gigabytes.',
+      needsSetup: true,
+    };
+  }
+  if (status === 'ready') {
+    return { headline: 'Ready: Gemini Nano on this device', detail: '', needsSetup: false };
+  }
+  return {
+    headline: 'Not available on this device',
+    detail: 'Gemini Nano requires Chrome with built-in AI turned on.',
+    needsSetup: false,
+  };
 }

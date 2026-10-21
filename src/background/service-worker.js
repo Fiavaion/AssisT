@@ -174,6 +174,9 @@ import { authorizeOffscreenStorageRequest } from '../pages/assist-offscreen/offs
 
 const pendingOffscreenRequests = new Map();
 let _offscreenReqCounter = 0;
+// The counter restarts at 1 whenever the worker restarts, so a late reply to a request from an
+// earlier run could match a new one. A random prefix per run keeps the ids apart.
+const offscreenReqPrefix = Math.random().toString(36).slice(2, 8);
 
 const offscreenHost = createOffscreenHost({ chrome, url: OFFSCREEN_DOCUMENT_PATH });
 const ensureAssistOffscreen = () => offscreenHost.ensure();
@@ -191,7 +194,7 @@ function sendToOffscreen(
   { target = 'offscreen-webllm', timeoutMs = 180_000 } = {}
 ) {
   return new Promise(async (resolve, reject) => {
-    const requestId = `off_${++_offscreenReqCounter}`;
+    const requestId = `off_${offscreenReqPrefix}_${++_offscreenReqCounter}`;
     const timer = setTimeout(() => {
       pendingOffscreenRequests.delete(requestId);
       reject(new Error('The offscreen request timed out'));

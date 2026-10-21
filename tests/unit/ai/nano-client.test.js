@@ -12,6 +12,7 @@ import {
   checkNanoAvailability,
   generateText,
   downloadNanoModel,
+  describeNanoStatus,
 } from '../../../src/ai/nano-client.js';
 
 function fakeLanguageModel(availability, { session, params } = {}) {
@@ -136,8 +137,23 @@ describe('downloadNanoModel', () => {
 
   test('calls create() without awaiting anything first, so the click still counts', async () => {
     const api = fakeLanguageModel('downloadable');
-    downloadNanoModel(() => {}, api);
+    const pending = downloadNanoModel(() => {}, api);
     expect(api.create).toHaveBeenCalledTimes(1);
+    await pending;
+  });
+
+  test('a second call while one runs joins it instead of starting another create()', async () => {
+    const api = fakeLanguageModel('downloadable');
+    let finish;
+    api.create.mockImplementation(() => new Promise(resolve => (finish = () => resolve(api.session))));
+    const first = downloadNanoModel(() => {}, api);
+    const second = downloadNanoModel(() => {}, api);
+    expect(api.create).toHaveBeenCalledTimes(1);
+    finish();
+    expect(await second).toEqual(await first);
+    api.create.mockImplementation(() => Promise.resolve(api.session));
+    await downloadNanoModel(() => {}, api);
+    expect(api.create).toHaveBeenCalledTimes(2);
   });
 
   test('a failed download is a result, not an exception', async () => {
@@ -155,5 +171,25 @@ describe('downloadNanoModel', () => {
       available: false,
       status: 'not-supported',
     });
+  });
+});
+
+describe('describeNanoStatus', () => {
+  test.each(['needs-download', 'downloading'])('%s points the student to AI setup', status => {
+    const d = describeNanoStatus(status);
+    expect(d.needsSetup).toBe(true);
+    expect(d.headline).not.toMatch(/not available/i);
+    expect(d.detail).toMatch(/AI setup/);
+    expect(d.detail).toMatch(/Download Gemini Nano/);
+  });
+
+  test('ready needs no setup', () => {
+    expect(describeNanoStatus('ready').needsSetup).toBe(false);
+  });
+
+  test.each(['not-supported', 'error', undefined])('%s says it is not available', status => {
+    const d = describeNanoStatus(status);
+    expect(d.needsSetup).toBe(false);
+    expect(d.headline).toMatch(/not available/i);
   });
 });

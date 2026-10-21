@@ -792,6 +792,10 @@ function renderNanoPanel() {
  * before anything is awaited, because Chrome only downloads the model with a user gesture.
  */
 function startNanoDownload() {
+  const button = $('btn-download-nano');
+  if (button?.getAttribute('aria-disabled') === 'true') {
+    return;
+  }
   const statusEl = document.getElementById('nano-download-status');
   const bar = document.getElementById('nano-download-bar');
   let announced = -1;
@@ -811,7 +815,14 @@ function startNanoDownload() {
   if (statusEl) {
     statusEl.textContent = 'Starting the download…';
   }
+  // aria-disabled, not disabled, so keyboard focus stays on the button while it runs; the progress text in the live region says why.
+  if (button) {
+    button.setAttribute('aria-disabled', 'true');
+  }
   downloadNanoModel(showProgress).then(result => {
+    if (button) {
+      button.removeAttribute('aria-disabled');
+    }
     if (result.available) {
       // The download section, and the button that had focus, are about to be hidden. Continue is
       // the next thing to do, and the panel's live status announces that Nano is ready.

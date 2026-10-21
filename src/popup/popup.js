@@ -54,6 +54,7 @@ import { showInfoTray } from '../utils/action-tray.js';
 import { exportSettings, importSettingsFromFile } from '../utils/settings-portability.js';
 import { applySettingWrites, changedSettingWrites } from '../utils/setting-writes.js';
 import { StorageManager } from '../utils/storage-manager.js';
+import { describeNanoStatus } from '../ai/nano-client.js';
 import { getHardcodedFallbackModels, resolveModel } from '../ai/model-registry.js';
 import { takePopupSurfaceRequest, POPUP_SURFACE_AI } from '../utils/popup-open-request.js';
 import { renderYourData } from './your-data.js';
@@ -9686,16 +9687,27 @@ export class PopupController {
 
     try {
       const r = await chrome.runtime.sendMessage({ action: 'GEMINI_LLM_CHECK' });
+      const nano = describeNanoStatus(r?.status);
       if (r?.available) {
         dot.className = 'ai-status-dot online';
         statusText.textContent = 'Ready — Gemini Nano on this device';
       } else {
         dot.className = 'ai-status-dot offline';
-        statusText.textContent = 'Not available on this device';
+        statusText.textContent = nano.headline;
         const note = document.createElement('p');
         note.style.cssText = 'font-size:11px; color:var(--text-secondary); margin-top:6px;';
-        note.textContent = 'Gemini Nano requires Chrome with AI features enabled.';
+        note.textContent = nano.detail;
         container.appendChild(note);
+        if (nano.needsSetup) {
+          const setupBtn = document.createElement('button');
+          setupBtn.type = 'button';
+          setupBtn.className = 'modal-btn modal-btn-secondary';
+          setupBtn.textContent = 'Open AI setup';
+          container.appendChild(setupBtn);
+          attachAccessibleHandler(setupBtn, 'Open AI setup', () =>
+            chrome.runtime.sendMessage({ action: 'OPEN_AI_SETUP' })
+          );
+        }
       }
     } catch {
       dot.className = 'ai-status-dot offline';

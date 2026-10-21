@@ -6,7 +6,7 @@
  * throwing, and never calls create() or install(). Every API here is injected as a fake.
  */
 
-import { probeDevice, deviceTier, AVAILABILITY_VALUES } from '../../../src/ai/device-probe.js';
+import { probeDevice, deviceTier, WEBLLM_MIN_MEMORY_GB } from '../../../src/ai/device-probe.js';
 
 /** A built-in AI global whose availability() answers with `value`, and whose create() must not run. */
 function aiGlobal(value) {
@@ -17,6 +17,8 @@ function aiGlobal(value) {
     }),
   };
 }
+
+const AVAILABILITY_VALUES = ['available', 'downloadable', 'downloading', 'unavailable'];
 
 function scopeWith(overrides = {}) {
   return {
@@ -248,12 +250,14 @@ describe('deviceTier', () => {
     expect(deviceTier({ ...base, languageModel: value })).toBe(1);
   });
 
-  test('Tier 2: a real WebGPU adapter and 8 GB or more of memory', () => {
+  test('Tier 2: a real WebGPU adapter and the memory the smallest browser model needs', () => {
+    expect(WEBLLM_MIN_MEMORY_GB).toBe(4);
     expect(deviceTier({ ...base, webgpu: goodGpu, deviceMemory: 8 })).toBe(2);
+    expect(deviceTier({ ...base, webgpu: goodGpu, deviceMemory: WEBLLM_MIN_MEMORY_GB })).toBe(2);
   });
 
   test('a GPU on a low-memory device, or a software adapter, is not Tier 2', () => {
-    expect(deviceTier({ ...base, webgpu: goodGpu, deviceMemory: 4 })).toBe(0);
+    expect(deviceTier({ ...base, webgpu: goodGpu, deviceMemory: 2 })).toBe(0);
     expect(deviceTier({ ...base, webgpu: goodGpu, deviceMemory: null })).toBe(0);
     expect(
       deviceTier({ ...base, webgpu: { ...goodGpu, isFallbackAdapter: true }, deviceMemory: 8 })

@@ -23,6 +23,8 @@ async function answer(message) {
       try {
         return { success: true, text: await generateText(message.prompt, message.options || {}) };
       } catch (error) {
+        // Chrome's own API message, passed through as given. sanitizeError would mislabel a quota
+        // error as something else, and these carry no page or account data.
         return { success: false, error: error?.message || String(error) };
       }
     case 'DEVICE_PROBE':

@@ -14,8 +14,12 @@
  * @module ai/device-probe
  */
 
-/** The four answers Chrome's availability() methods give. */
-export const AVAILABILITY_VALUES = ['available', 'downloadable', 'downloading', 'unavailable'];
+/**
+ * Device memory, in GB, from which browser models (WebLLM) are offered. The smallest model
+ * AssisT offers needs about 2.3 GB of GPU memory; the device-tier probe and the AI setup
+ * recommendation both read this so they cannot disagree.
+ */
+export const WEBLLM_MIN_MEMORY_GB = 4;
 
 /** Translation pairs worth knowing about for Irish students: English to Irish, French, Spanish. */
 const TRANSLATION_TARGETS = ['ga', 'fr', 'es'];
@@ -189,7 +193,8 @@ export async function probeDevice({
  *
  *   0 — no usable on-device AI (most Chromebooks): AI comes from the cloud or a school server.
  *   1 — Chrome's built-in AI: Gemini Nano is ready or can be downloaded.
- *   2 — a real WebGPU adapter and 8 GB or more of memory: browser models (WebLLM) can run.
+ *   2 — a real WebGPU adapter and WEBLLM_MIN_MEMORY_GB or more of memory: browser models (WebLLM)
+ *       can run.
  *   3 — Ollama answers on this computer.
  *
  * Chrome caps navigator.deviceMemory at 8, so 8 means "8 GB or more". A software (fallback)
@@ -204,7 +209,7 @@ export function deviceTier(probe, { ollamaAvailable = false } = {}) {
     return 3;
   }
   const gpu = probe?.webgpu;
-  if (gpu?.adapter && !gpu.isFallbackAdapter && (probe.deviceMemory ?? 0) >= 8) {
+  if (gpu?.adapter && !gpu.isFallbackAdapter && (probe.deviceMemory ?? 0) >= WEBLLM_MIN_MEMORY_GB) {
     return 2;
   }
   if (NANO_USABLE.has(probe?.languageModel)) {
