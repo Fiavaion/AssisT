@@ -1,0 +1,258 @@
+/**
+ * Read-only Moodle AJAX client for the logged-in student.
+ *
+ * Runs in a content script on a Moodle page and POSTs to the page's own origin, so the student's
+ * session cookie plus the page's sesskey authenticate the call. It calls exactly one function,
+ * `core_calendar_get_action_events_by_timesort` (the timeline block's data source; AJAX-enabled in
+ * Moodle's lib/db/services.php, see docs/planning/lms-1.1/research/01-canvas-moodle.md section 6).
+ * That function only reads. Nothing is written to storage, and no URL leaves the page's origin.
+ *
+ * The isolated world cannot see `M.cfg.sesskey`, so the key is read from the page DOM: a hidden
+ * `input[name=sesskey]`, or the `sesskey=` parameter of a link such as logout. No key means
+ * 'signed-out'.
+ *
+ * Every call resolves to `{ ok: true, data }` (an array of raw event objects) or
+ * `{ ok: false, reason }` and does not throw. Reasons: 'not-moodle' | 'signed-out' | 'forbidden' |
+ * 'offline' | 'rate-limited' | 'error' | 'aborted'.
+ *
+ * At most two requests are in flight per client, a 429 is backed off (Retry-After honoured for up
+ * to a minute in total), and every call takes an AbortSignal that cancels its fetches, its place in
+ * the queue and any back-off wait.
+ *
+ * @module adapters/moodle-api
+ */
+
+import { isMoodlePage as defaultIsMoodlePage } from './lms-detect.js';
+
+const METHOD = 'core_calendar_get_action_events_by_timesort';
+const MAX_IN_FLIGHT = 2;
+const DEFAULT_MAX_PAGES = 5;
+const PAGE_SIZE = 50;
+const WINDOW_SECONDS = 14 * 24 * 60 * 60;
+const MAX_429_RETRIES = 2;
+const BASE_BACKOFF_MS = 1000;
+const MAX_BACKOFF_MS = 60 * 1000;
+
+const ABORTED = { reason: 'aborted' };
+
+/** `exception.errorcode` values that mean the session is gone. */
+const SIGNED_OUT_CODES = new Set(['servicerequireslogin', 'invalidsesskey', 'requireloginerror']);
+/** Codes that mean the student is logged in but not allowed. */
+const FORBIDDEN_CODES = new Set(['nopermissions', 'accessexception', 'servicenotavailable']);
+
+function defaultSleep(ms, signal) {
+  return new Promise(resolve => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener('abort', done, { once: true });
+  });
+}
+
+/** The page's sesskey from the DOM, or ''. */
+export function readSesskey(doc = document) {
+  const input = doc.querySelector('input[name="sesskey"]');
+  if (input && input.value) {
+    return input.value;
+  }
+  for (const link of doc.querySelectorAll('a[href*="sesskey="]')) {
+    const match = (link.getAttribute('href') || '').match(/[?&]sesskey=([A-Za-z0-9]+)/);
+    if (match) {
+      return match[1];
+    }
+  }
+  return '';
+}
+
+/** Map Moodle's `{error: true, exception: {errorcode}}` to a client reason. */
+function reasonForException(entry) {
+  const code = String(entry.exception?.errorcode || '');
+  if (SIGNED_OUT_CODES.has(code)) {
+    return 'signed-out';
+  }
+  if (FORBIDDEN_CODES.has(code)) {
+    return 'forbidden';
+  }
+  return 'error';
+}
+
+/**
+ * @param {Object} [options]
+ * @param {Function} [options.fetchImpl] fetch implementation (defaults to global fetch)
+ * @param {string} [options.origin] the page origin (defaults to location.origin)
+ * @param {Function} [options.isMoodlePage] page predicate
+ * @param {() => string} [options.getSesskey] sesskey source (defaults to reading the page DOM)
+ * @param {() => number} [options.now] epoch ms clock
+ * @param {(ms: number, signal?: AbortSignal) => Promise<void>} [options.sleep]
+ * @param {number} [options.maxPages] page cap per call
+ */
+export function createMoodleClient(options = {}) {
+  const fetchImpl = options.fetchImpl || ((...args) => fetch(...args));
+  const isMoodlePage = options.isMoodlePage || defaultIsMoodlePage;
+  const getSesskey = options.getSesskey || (() => readSesskey());
+  const now = options.now || (() => Date.now());
+  const sleep = options.sleep || defaultSleep;
+  const maxPages = options.maxPages || DEFAULT_MAX_PAGES;
+
+  let inFlight = 0;
+  const waiting = [];
+
+  function acquire(signal) {
+    if (signal?.aborted) {
+      return Promise.resolve(false);
+    }
+    if (inFlight < MAX_IN_FLIGHT) {
+      inFlight += 1;
+      return Promise.resolve(true);
+    }
+    return new Promise(resolve => {
+      const onAbort = () => {
+        waiting.splice(waiting.indexOf(grant), 1);
+        resolve(false);
+      };
+      const grant = () => {
+        signal?.removeEventListener('abort', onAbort);
+        inFlight += 1;
+        resolve(true);
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      waiting.push(grant);
+    });
+  }
+
+  function release() {
+    inFlight -= 1;
+    waiting.shift()?.();
+  }
+
+  /** One throttled POST. Resolves to { response } or { reason }. */
+  async function post(url, body, signal, budget) {
+    if (!(await acquire(signal))) {
+      return ABORTED;
+    }
+    try {
+      for (let attempt = 0; attempt <= MAX_429_RETRIES; attempt += 1) {
+        if (signal?.aborted) {
+          return ABORTED;
+        }
+        let response;
+        try {
+          response = await fetchImpl(url, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+            body,
+            signal,
+          });
+        } catch {
+          return signal?.aborted ? ABORTED : { reason: 'offline' };
+        }
+
+        if (response.status === 429) {
+          const retryAfter = parseFloat(response.headers.get('Retry-After'));
+          const wait = Number.isFinite(retryAfter)
+            ? Math.max(0, retryAfter * 1000)
+            : BASE_BACKOFF_MS * 2 ** attempt;
+          if (attempt === MAX_429_RETRIES || wait > budget.ms) {
+            return { reason: 'rate-limited' };
+          }
+          budget.ms -= wait;
+          await sleep(wait, signal);
+          if (signal?.aborted) {
+            return ABORTED;
+          }
+          continue;
+        }
+        if (response.status === 401) {
+          return { reason: 'signed-out' };
+        }
+        if (response.status === 403) {
+          return { reason: 'forbidden' };
+        }
+        if (!response.ok) {
+          return { reason: 'error' };
+        }
+        return { response };
+      }
+      return { reason: 'rate-limited' };
+    } finally {
+      release();
+    }
+  }
+
+  return {
+    /**
+     * Action events (assignments, quizzes and the like with something to do) in the 14 days
+     * either side of now. `data` is the raw `events` array across pages.
+     * @param {{signal?: AbortSignal}} [callOptions]
+     */
+    async getActionEvents({ signal } = {}) {
+      if (!isMoodlePage()) {
+        return { ok: false, reason: 'not-moodle' };
+      }
+      const sesskey = getSesskey();
+      if (!sesskey) {
+        return { ok: false, reason: 'signed-out' };
+      }
+
+      const url = `/lib/ajax/service.php?${new URLSearchParams({ sesskey, info: METHOD })}`;
+      const nowSec = Math.floor(now() / 1000);
+      const budget = { ms: MAX_BACKOFF_MS };
+      const collected = [];
+      let afterEventId = 0;
+
+      for (let page = 0; page < maxPages; page += 1) {
+        const args = {
+          timesortfrom: nowSec - WINDOW_SECONDS,
+          timesortto: nowSec + WINDOW_SECONDS,
+          limitnum: PAGE_SIZE,
+        };
+        if (afterEventId) {
+          args.aftereventid = afterEventId;
+        }
+        const body = JSON.stringify([{ index: 0, methodname: METHOD, args }]);
+
+        const result = await post(url, body, signal, budget);
+        if (result.reason) {
+          return { ok: false, reason: result.reason };
+        }
+
+        let parsed;
+        try {
+          parsed = JSON.parse(await result.response.text());
+        } catch {
+          return signal?.aborted ? { ok: false, ...ABORTED } : { ok: false, reason: 'error' };
+        }
+        // Session failures can come back as a bare object rather than a one-element array.
+        const entry = Array.isArray(parsed) ? parsed[0] : parsed;
+        if (!entry || typeof entry !== 'object') {
+          return { ok: false, reason: 'error' };
+        }
+        if (entry.error) {
+          return { ok: false, reason: reasonForException(entry) };
+        }
+
+        const data = entry.data || {};
+        const events = Array.isArray(data.events) ? data.events : [];
+        collected.push(...events);
+
+        const last = Number(data.lastid);
+        if (events.length < PAGE_SIZE || !Number.isFinite(last) || last <= 0 || last === afterEventId) {
+          break;
+        }
+        afterEventId = last;
+        if (signal?.aborted) {
+          return { ok: false, ...ABORTED };
+        }
+      }
+      return { ok: true, data: collected };
+    },
+  };
+}
