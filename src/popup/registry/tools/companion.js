@@ -80,7 +80,8 @@ const PRESENTATION = {
     icon: '📅',
     group: 'Study',
     keywords:
-      'my week due dates deadlines assignments canvas what is due this week homework ' +
+      'my week due dates deadlines assignments canvas moodle d2l classroom blackboard ' +
+      'what is due this week homework ' +
       'planner todo calendar what do i need to do',
   },
 };

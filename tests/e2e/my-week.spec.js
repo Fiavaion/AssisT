@@ -1,5 +1,5 @@
 /**
- * "My week" on a mocked Canvas page, in real Chrome.
+ * "My week" on mocked Canvas, Moodle and Brightspace pages, in real Chrome.
  *
  * Canvas's API is served from fixture JSON on a mocked instructure origin: the planner items, the
  * missing submissions and the current user, with one response carrying Canvas's `while(1);`
@@ -210,5 +210,178 @@ test.describe('My week', () => {
     const scrolls = await body.evaluate(el => el.scrollHeight > el.clientHeight);
     expect(scrolls).toBe(true);
     await expect(card.getByRole('button', { name: /Close/ })).toBeVisible();
+  });
+});
+
+/** Moodle on a mocked moodlecloud origin, which the manifest lists, so no extra permission. */
+const MOODLE_ORIGIN = 'https://myweek.moodlecloud.com';
+const MOODLE_PAGE_HTML = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Dashboard | Moodle</title></head>
+<body class="pagelayout-standard"><div id="page-wrapper"><main><h1>Dashboard</h1>
+<input type="hidden" name="sesskey" value="abc123XYZ"></main></div></body></html>`;
+
+const moodleEvents = () => [
+  {
+    id: 31,
+    name: 'Lab report is due',
+    activityname: 'Lab report',
+    modulename: 'assign',
+    course: { id: 3, fullname: 'Biology' },
+    timesort: Math.floor(Date.parse(lateToday()) / 1000),
+    action: { url: `${MOODLE_ORIGIN}/mod/assign/view.php?id=31` },
+  },
+  {
+    id: 32,
+    name: 'Reflection is due',
+    activityname: 'Reflection',
+    modulename: 'assign',
+    course: { id: 3, fullname: 'Biology' },
+    timesort: Math.floor((Date.now() - 2 * DAY) / 1000),
+    overdue: true,
+    action: { url: `${MOODLE_ORIGIN}/mod/assign/view.php?id=32` },
+  },
+];
+
+/** Route the Moodle page and its AJAX endpoint; returns each AJAX call's method name and key. */
+async function routeMoodle(context) {
+  const calls = [];
+  await context.route(`${MOODLE_ORIGIN}/**`, route => {
+    const url = new URL(route.request().url());
+    if (url.pathname !== '/lib/ajax/service.php') {
+      return route.fulfill({ status: 200, contentType: 'text/html', body: MOODLE_PAGE_HTML });
+    }
+    calls.push({ info: url.searchParams.get('info'), sesskey: url.searchParams.get('sesskey') });
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([{ error: false, data: { events: moodleEvents(), lastid: 32 } }]),
+    });
+  });
+  return calls;
+}
+
+test.describe('My week on Moodle', () => {
+  test('reads the timeline only once opened, in calm buckets, by keyboard', async ({
+    context,
+    extensionId,
+  }) => {
+    const calls = await routeMoodle(context);
+    await setMyWeek(context, extensionId, true);
+    const page = await context.newPage();
+    await page.goto(`${MOODLE_ORIGIN}/my/`);
+
+    const chip = page.locator('#assist-companion-my-week-toggle');
+    await expect(chip).toBeVisible({ timeout: 15000 });
+    expect(calls).toEqual([]);
+
+    await chip.focus();
+    await page.keyboard.press('Enter');
+    const card = page.locator('#assist-companion-my-week');
+    await expect(card.getByRole('heading', { name: 'Today' })).toBeVisible();
+    await expect(card.getByRole('heading', { name: 'Ready when you are' })).toBeVisible();
+    await expect(card.getByRole('link', { name: 'Lab report' })).toHaveAttribute(
+      'href',
+      `${MOODLE_ORIGIN}/mod/assign/view.php?id=31`
+    );
+    await expect(card).toContainText('Biology');
+    expect(await card.innerText()).not.toMatch(SHAME);
+    expect(calls[0]).toEqual({
+      info: 'core_calendar_get_action_events_by_timesort',
+      sesskey: 'abc123XYZ',
+    });
+    await expect(card.locator(':focus')).toHaveCount(1);
+
+    await card.getByRole('button', { name: /Close/ }).focus();
+    await page.keyboard.press('Enter');
+    await expect(card).toHaveCount(0);
+    await expect(chip).toBeFocused();
+  });
+});
+
+/**
+ * Brightspace on a mocked brightspace.com origin. The manifest does not list Brightspace, so the
+ * content script only reaches it once the student has allowed all sites.
+ */
+const BRIGHTSPACE_ORIGIN = 'https://myweek.brightspace.com';
+const BRIGHTSPACE_PAGE_HTML = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Homepage - Brightspace</title></head>
+<body><d2l-navigation></d2l-navigation><main><h1>My Home</h1></main></body></html>`;
+
+/** Route the Brightspace page and the Valence calls; returns the API paths requested. */
+async function routeBrightspace(context) {
+  const apiCalls = [];
+  await context.route(`${BRIGHTSPACE_ORIGIN}/**`, route => {
+    const url = new URL(route.request().url());
+    if (!url.pathname.startsWith('/d2l/api/')) {
+      return route.fulfill({ status: 200, contentType: 'text/html', body: BRIGHTSPACE_PAGE_HTML });
+    }
+    apiCalls.push(url.pathname);
+    const json = body =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    if (url.pathname === '/d2l/api/versions/') {
+      return json([
+        { ProductCode: 'lp', LatestVersion: '1.46' },
+        { ProductCode: 'le', LatestVersion: '1.75' },
+      ]);
+    }
+    if (url.pathname === '/d2l/api/lp/1.46/users/whoami') {
+      return json({ Identifier: '1', FirstName: 'Sam' });
+    }
+    if (url.pathname === '/d2l/api/lp/1.46/enrollments/myenrollments/') {
+      return json({
+        PagingInfo: { Bookmark: '', HasMoreItems: false },
+        Items: [
+          {
+            OrgUnit: { Id: 101, Type: { Id: 3, Code: 'Course Offering' }, Name: 'Chemistry' },
+            Access: { IsActive: true },
+          },
+        ],
+      });
+    }
+    if (url.pathname === '/d2l/api/le/1.75/101/dropbox/folders/') {
+      return json([
+        { Id: 1, Name: 'Titration write-up', DueDate: lateToday() },
+        { Id: 2, Name: 'Safety quiz', DueDate: iso(9 * DAY) },
+        { Id: 3, Name: 'Last term essay', DueDate: iso(-90 * DAY) },
+      ]);
+    }
+    return route.fulfill({ status: 404, body: '' });
+  });
+  return apiCalls;
+}
+
+test.describe('My week on Brightspace (all sites allowed)', () => {
+  test.use({ allSites: true });
+
+  test('lists dropbox folders once opened and says once that hand-ins are not known', async ({
+    context,
+    extensionId,
+  }) => {
+    const apiCalls = await routeBrightspace(context);
+    await setMyWeek(context, extensionId, true);
+    const page = await context.newPage();
+    await page.goto(`${BRIGHTSPACE_ORIGIN}/d2l/home`);
+
+    const chip = page.locator('#assist-companion-my-week-toggle');
+    await expect(chip).toBeVisible({ timeout: 15000 });
+    expect(apiCalls).toEqual([]);
+
+    await chip.focus();
+    await page.keyboard.press('Enter');
+    const card = page.locator('#assist-companion-my-week');
+    await expect(card.getByRole('heading', { name: 'Today' })).toBeVisible();
+    await expect(card.getByRole('link', { name: 'Titration write-up' })).toBeVisible();
+    await expect(card).toContainText('Safety quiz');
+    await expect(card).toContainText('Chemistry');
+    await expect(card).not.toContainText('Last term essay');
+    expect(await card.innerText()).not.toMatch(SHAME);
+    expect(apiCalls).toContain('/d2l/api/le/1.75/101/dropbox/folders/');
+
+    // Refresh by keyboard, and the hand-in note is still said exactly once.
+    const before = apiCalls.length;
+    await card.getByRole('button', { name: /Refresh/ }).focus();
+    await page.keyboard.press('Space');
+    await expect.poll(() => apiCalls.length).toBeGreaterThan(before);
+    await expect(card.getByText(/handed in/)).toHaveCount(1);
   });
 });

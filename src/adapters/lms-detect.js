@@ -1,7 +1,7 @@
 /**
  * Does this page belong to a supported LMS?
  *
- * These three predicates live apart from the adapters they belong to for one reason: the answer is
+ * These predicates live apart from the adapters they belong to for one reason: the answer is
  * needed *before* an adapter is loaded. Each LMS feature module used to import its adapter and then
  * ask the adapter whether the page was its own, so a Canvas assignment page loaded all three
  * adapters and a page belonging to no LMS loaded three and used none. Detection is a hostname and a
@@ -10,6 +10,9 @@
  * Each adapter re-exports its own predicate, so `canvas-adapter.js` still answers `isCanvasPage()`
  * and there is exactly one definition of it.
  *
+ * Every predicate takes the location and document to judge, defaulting to the current page's, so
+ * a test can ask about any host without navigating.
+ *
  * @module adapters/lms-detect
  */
 
@@ -17,17 +20,17 @@
  * Check if current page is a Canvas LMS page
  * @returns {boolean} True if on Canvas domain
  */
-export function isCanvasPage() {
-  const hostname = window.location.hostname;
+export function isCanvasPage(loc = window.location, doc = document) {
+  const hostname = loc.hostname;
 
   // Check for common Canvas domains
   const canvasPatterns = [/\.instructure\.com$/, /\.canvas\./, /canvas\./];
 
   // Check if body has Canvas-specific classes
   const hasCanvasClass =
-    document.body?.classList.contains('course-menu-expanded') ||
-    document.body?.classList.contains('primary-nav-expanded') ||
-    document.getElementById('application') !== null;
+    doc.body?.classList.contains('course-menu-expanded') ||
+    doc.body?.classList.contains('primary-nav-expanded') ||
+    doc.getElementById('application') !== null;
 
   return canvasPatterns.some(pattern => pattern.test(hostname)) || hasCanvasClass;
 }
@@ -36,8 +39,8 @@ export function isCanvasPage() {
  * Check if current page is a Moodle LMS page
  * @returns {boolean} True if on Moodle domain
  */
-export function isMoodlePage() {
-  const hostname = window.location.hostname;
+export function isMoodlePage(loc = window.location, doc = document) {
+  const hostname = loc.hostname;
 
   // Check for common Moodle domains
   const moodlePatterns = [/moodle/i, /\.lms\./, /learning\./, /elearning\./];
@@ -46,11 +49,11 @@ export function isMoodlePage() {
   // NOTE: 'dir-ltr' is deliberately excluded — it's a generic directionality class set by
   // many non-Moodle frameworks, so it produced false positives on unrelated sites.
   const hasMoodleClass =
-    document.body?.classList.contains('pagelayout-standard') ||
-    document.body?.classList.contains('path-mod-') ||
-    document.querySelector('meta[name="Moodle"]') !== null ||
-    document.querySelector('.page-footer-content-container') !== null ||
-    document.getElementById('page-wrapper') !== null;
+    doc.body?.classList.contains('pagelayout-standard') ||
+    doc.body?.classList.contains('path-mod-') ||
+    doc.querySelector('meta[name="Moodle"]') !== null ||
+    doc.querySelector('.page-footer-content-container') !== null ||
+    doc.getElementById('page-wrapper') !== null;
 
   return moodlePatterns.some(pattern => pattern.test(hostname)) || hasMoodleClass;
 }
@@ -59,9 +62,9 @@ export function isMoodlePage() {
  * Check if current page is Google Classroom
  * @returns {boolean} True if on Google Classroom
  */
-export function isGoogleClassroomPage() {
-  const hostname = window.location.hostname;
-  const isMockPage = document.querySelector('[data-assist-mock="google-classroom"]') !== null;
+export function isGoogleClassroomPage(loc = window.location, doc = document) {
+  const hostname = loc.hostname;
+  const isMockPage = doc.querySelector('[data-assist-mock="google-classroom"]') !== null;
 
   if (!hostname.includes('classroom.google.com') && !isMockPage) {
     return false;
@@ -71,9 +74,64 @@ export function isGoogleClassroomPage() {
   // a minified class name (e.g. .xSP5Vb) rotates with Google deploys and would silently
   // make detection fail on a real Classroom page.
   const hasClassroomApp =
-    document.querySelector('[data-focus-id="classroom-view"]') !== null ||
-    document.querySelector('[data-id="app"]') !== null ||
-    document.querySelector('[aria-label*="Classroom"]') !== null;
+    doc.querySelector('[data-focus-id="classroom-view"]') !== null ||
+    doc.querySelector('[data-id="app"]') !== null ||
+    doc.querySelector('[aria-label*="Classroom"]') !== null;
 
   return hasClassroomApp;
+}
+
+/**
+ * Check if current page is D2L Brightspace: a brightspace.com tenant, any page under /d2l/ (every
+ * Brightspace tool lives there, self-hosted or not), or D2L's own navigation element.
+ * @returns {boolean}
+ */
+export function isBrightspacePage(loc = window.location, doc = document) {
+  return (
+    /(\.|^)brightspace\.com$/i.test(loc.hostname) ||
+    loc.pathname.startsWith('/d2l/') ||
+    doc.querySelector('d2l-navigation, d2l-navigation-main-header') !== null
+  );
+}
+
+/**
+ * Check if current page is Blackboard Learn Ultra: a page under /ultra/ that is on a
+ * blackboard.com host or carries Blackboard's own markup. A path alone is not enough, since any
+ * site can have an /ultra/ page. The markers are unverified against a live self-hosted tenant.
+ * @returns {boolean}
+ */
+export function isBlackboardUltraPage(loc = window.location, doc = document) {
+  if (!loc.pathname.startsWith('/ultra/')) {
+    return false;
+  }
+  return (
+    /(\.|^)blackboard\.com$/i.test(loc.hostname) ||
+    doc.querySelector(
+      'bb-base-layout, [ng-app^="bb"], meta[name="application-name"][content*="Blackboard"]'
+    ) !== null
+  );
+}
+
+/**
+ * Which LMS this page belongs to. The most specific signals are checked first: an exact Classroom
+ * host and Brightspace's /d2l/ paths before the broad hostname words Moodle and Canvas match on.
+ * @returns {'classroom'|'brightspace'|'blackboard'|'canvas'|'moodle'|null}
+ */
+export function detectLms(loc = window.location, doc = document) {
+  if (loc.hostname === 'classroom.google.com' || isGoogleClassroomPage(loc, doc)) {
+    return 'classroom';
+  }
+  if (isBrightspacePage(loc, doc)) {
+    return 'brightspace';
+  }
+  if (isBlackboardUltraPage(loc, doc)) {
+    return 'blackboard';
+  }
+  if (isCanvasPage(loc, doc)) {
+    return 'canvas';
+  }
+  if (isMoodlePage(loc, doc)) {
+    return 'moodle';
+  }
+  return null;
 }

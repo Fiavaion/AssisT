@@ -1,8 +1,9 @@
 /**
  * @jest-environment jsdom
  *
- * Unit tests for my-week-ui.js: the "My week" card on Canvas pages. Buttons use
- * attachAccessibleHandler, which acts on mousedown and on Enter/Space.
+ * Unit tests for my-week-ui.js: the "My week" card on LMS pages (Canvas, Moodle, Brightspace,
+ * Google Classroom, Blackboard Ultra). Buttons use attachAccessibleHandler, which acts on mousedown
+ * and on Enter/Space.
  */
 
 jest.mock('../../../src/features/companion/companion-settings.js', () => ({
@@ -10,13 +11,26 @@ jest.mock('../../../src/features/companion/companion-settings.js', () => ({
   isCompanionEnabled: jest.fn(),
 }));
 
-jest.mock('../../../src/features/companion/companion-ui.js', () => ({
-  ...jest.requireActual('../../../src/features/companion/companion-ui.js'),
-  isCanvasHost: jest.fn(),
+jest.mock('../../../src/adapters/lms-detect.js', () => ({
+  ...jest.requireActual('../../../src/adapters/lms-detect.js'),
+  detectLms: jest.fn(),
 }));
 
 jest.mock('../../../src/adapters/canvas-api.js', () => ({
   createCanvasClient: jest.fn(),
+}));
+
+jest.mock('../../../src/adapters/moodle-api.js', () => ({
+  createMoodleClient: jest.fn(),
+}));
+
+jest.mock('../../../src/adapters/brightspace-api.js', () => ({
+  createBrightspaceClient: jest.fn(),
+}));
+
+jest.mock('../../../src/adapters/classroom-study-items.js', () => ({
+  classroomTodoView: jest.fn(),
+  parseClassroomTodo: jest.fn(),
 }));
 
 jest.mock('../../../src/utils/speech-voice.js', () => ({
@@ -24,8 +38,14 @@ jest.mock('../../../src/utils/speech-voice.js', () => ({
 }));
 
 const { isCompanionEnabled } = require('../../../src/features/companion/companion-settings.js');
-const { isCanvasHost } = require('../../../src/features/companion/companion-ui.js');
+const { detectLms } = require('../../../src/adapters/lms-detect.js');
 const { createCanvasClient } = require('../../../src/adapters/canvas-api.js');
+const { createMoodleClient } = require('../../../src/adapters/moodle-api.js');
+const { createBrightspaceClient } = require('../../../src/adapters/brightspace-api.js');
+const {
+  classroomTodoView,
+  parseClassroomTodo,
+} = require('../../../src/adapters/classroom-study-items.js');
 const { createSavedUtterance } = require('../../../src/utils/speech-voice.js');
 const myWeek = require('../../../src/features/companion/my-week-ui.js');
 
@@ -89,7 +109,7 @@ beforeEach(() => {
   client.getMissingSubmissions = jest.fn().mockResolvedValue({ ok: true, data: [] });
   createCanvasClient.mockReturnValue(client);
   isCompanionEnabled.mockResolvedValue(true);
-  isCanvasHost.mockReturnValue(true);
+  detectLms.mockReturnValue('canvas');
   createSavedUtterance.mockResolvedValue({ spoken: true });
   window.speechSynthesis = { cancel: jest.fn(), speak: jest.fn() };
   document.body.innerHTML = '';
@@ -116,8 +136,8 @@ describe('init()', () => {
     expect(client.getPlannerItems).not.toHaveBeenCalled();
   });
 
-  test('not a Canvas host: nothing on the page', async () => {
-    isCanvasHost.mockReturnValue(false);
+  test('not an LMS page: nothing on the page', async () => {
+    detectLms.mockReturnValue(null);
     await myWeek.init();
     expect(document.getElementById(TOGGLE_ID)).toBeNull();
   });
@@ -588,6 +608,215 @@ describe('read aloud', () => {
     window.speechSynthesis.cancel.mockClear();
     myWeek.cleanup();
     expect(window.speechSynthesis.cancel).toHaveBeenCalled();
+  });
+});
+
+describe('on Moodle', () => {
+  const moodle = {};
+  const event = (id, name, offsetMs, extra = {}) => ({
+    id,
+    name: `${name} is due`,
+    activityname: name,
+    modulename: 'assign',
+    course: { id: 3, fullname: 'Biology' },
+    timesort: Math.floor((Date.now() + offsetMs) / 1000),
+    action: { url: `${window.location.origin}/mod/assign/view.php?id=${id}` },
+    ...extra,
+  });
+
+  beforeEach(() => {
+    detectLms.mockReturnValue('moodle');
+    moodle.getActionEvents = jest.fn().mockResolvedValue({ ok: true, data: [] });
+    createMoodleClient.mockReturnValue(moodle);
+  });
+
+  test('reads the timeline through the Moodle client, cancellable, and never Canvas', async () => {
+    moodle.getActionEvents.mockResolvedValue({
+      ok: true,
+      data: [event(1, 'Lab report', 2 * DAY), event(2, 'Reflection', -DAY, { overdue: true })],
+    });
+    await openCard();
+    expect(moodle.getActionEvents).toHaveBeenCalledTimes(1);
+    expect(moodle.getActionEvents.mock.calls[0][0].signal).toBeInstanceOf(AbortSignal);
+    expect(createCanvasClient).not.toHaveBeenCalled();
+    const text = card().textContent;
+    expect(text).toContain('Lab report');
+    expect(text).toContain('Biology');
+    expect(text).toContain('Reflection');
+    expect(text).toContain('Ready when you are');
+    expect(text).not.toMatch(SHAME);
+    expect(card().querySelector('[role="status"]').textContent).toMatch(/2 items/);
+  });
+
+  test('says Moodle, not Canvas, when the student is signed out', async () => {
+    moodle.getActionEvents.mockResolvedValue({ ok: false, reason: 'signed-out' });
+    await openCard();
+    const text = card().querySelector('[role="status"]').textContent;
+    expect(text).toMatch(/signed out of Moodle/);
+    expect(text).not.toMatch(/Canvas/);
+  });
+
+  test('closing the card cancels the Moodle load', async () => {
+    moodle.getActionEvents.mockImplementation(() => new Promise(() => {}));
+    await openCard();
+    const { signal } = moodle.getActionEvents.mock.calls[0][0];
+    mousedown(document.getElementById(TOGGLE_ID));
+    expect(signal.aborted).toBe(true);
+  });
+});
+
+describe('on Brightspace', () => {
+  const brightspace = {};
+  const folder = (id, name, dueOffsetMs) => ({
+    course: { id: '5', name: 'Chemistry' },
+    folder: {
+      Id: id,
+      Name: name,
+      DueDate: dueOffsetMs === null ? null : iso(dueOffsetMs),
+    },
+  });
+  const NOTE = /handed in/i;
+
+  beforeEach(() => {
+    detectLms.mockReturnValue('brightspace');
+    brightspace.getAssignmentFolders = jest
+      .fn()
+      .mockResolvedValue({ ok: true, data: [], skipped: 0, truncated: false });
+    createBrightspaceClient.mockReturnValue(brightspace);
+  });
+
+  test('lists assignment folders due in the two weeks either side', async () => {
+    brightspace.getAssignmentFolders.mockResolvedValue({
+      ok: true,
+      data: [
+        folder(1, 'Titration write-up', 3 * DAY),
+        folder(2, 'End of year project', 60 * DAY),
+        folder(3, 'Open folder', null),
+      ],
+      skipped: 0,
+      truncated: false,
+    });
+    await openCard();
+    expect(brightspace.getAssignmentFolders.mock.calls[0][0].signal).toBeInstanceOf(AbortSignal);
+    const text = card().textContent;
+    expect(text).toContain('Titration write-up');
+    expect(text).toContain('Chemistry');
+    expect(text).not.toContain('End of year project');
+    expect(text).not.toContain('Open folder');
+    expect(card().querySelector('li a').href).toContain('/d2l/lms/dropbox/');
+  });
+
+  test('says once, gently and outside the live region, that handed-in work is not known', async () => {
+    await openCard();
+    mousedown(buttonNamed('Refresh'));
+    await settle();
+    const notes = Array.from(card().querySelectorAll('p')).filter(p => NOTE.test(p.textContent));
+    expect(notes).toHaveLength(1);
+    expect(notes[0].getAttribute('role')).toBeNull();
+    expect(notes[0].textContent).not.toMatch(SHAME);
+    expect(notes[0].textContent).not.toMatch(/[—–]/);
+  });
+
+  test('courses it could not read make a kind partial message', async () => {
+    brightspace.getAssignmentFolders.mockResolvedValue({
+      ok: true,
+      data: [folder(1, 'Titration write-up', DAY)],
+      skipped: 2,
+      truncated: false,
+    });
+    await openCard();
+    expect(card().textContent).toContain('Titration write-up');
+    expect(card().querySelector('[role="status"]').textContent).toMatch(/couldn't be checked/);
+  });
+
+  test('says Brightspace when the student is signed out', async () => {
+    brightspace.getAssignmentFolders.mockResolvedValue({ ok: false, reason: 'signed-out' });
+    await openCard();
+    expect(card().querySelector('[role="status"]').textContent).toMatch(
+      /signed out of Brightspace/
+    );
+  });
+});
+
+describe('on Google Classroom', () => {
+  const studyItem = (id, title, offsetMs) => ({
+    id: `classroom:${id}`,
+    source: 'classroom',
+    courseId: '1',
+    courseName: 'Geography',
+    title,
+    kind: 'assignment',
+    dueAt: Date.now() + offsetMs,
+    assignedAt: null,
+    url: `${window.location.origin}/c/1/a/${id}/details`,
+    state: 'open',
+    points: null,
+  });
+
+  beforeEach(() => {
+    detectLms.mockReturnValue('classroom');
+  });
+
+  test('on a To-do page, reads the page itself and fetches nothing', async () => {
+    global.fetch = jest.fn();
+    classroomTodoView.mockReturnValue('not-turned-in');
+    parseClassroomTodo.mockReturnValue({
+      ok: true,
+      view: 'not-turned-in',
+      items: [studyItem(9, 'River map', DAY)],
+    });
+    try {
+      await openCard();
+      expect(parseClassroomTodo).toHaveBeenCalledWith(
+        document,
+        expect.objectContaining({ url: window.location.href })
+      );
+      expect(card().textContent).toContain('River map');
+      expect(card().textContent).toContain('Geography');
+      expect(global.fetch).not.toHaveBeenCalled();
+    } finally {
+      delete global.fetch;
+    }
+  });
+
+  test('anywhere else, says where to look and links to the To-do page', async () => {
+    classroomTodoView.mockReturnValue(null);
+    await openCard();
+    expect(parseClassroomTodo).not.toHaveBeenCalled();
+    const status = card().querySelector('[role="status"]').textContent;
+    expect(status).toMatch(/To-do/);
+    expect(status).not.toMatch(/[—–]/);
+    const link = card().querySelector('a');
+    expect(link.href).toBe(`${window.location.origin}/a/not-turned-in/all`);
+    expect(card().querySelectorAll('li')).toHaveLength(0);
+  });
+});
+
+describe('on Blackboard Ultra', () => {
+  beforeEach(() => {
+    detectLms.mockReturnValue('blackboard');
+  });
+
+  test('explains kindly that it cannot read Blackboard yet and links to its calendar', async () => {
+    global.fetch = jest.fn();
+    try {
+      await openCard();
+      const text = card().textContent;
+      expect(text).toMatch(/Blackboard/);
+      expect(text).not.toMatch(SHAME);
+      expect(text).not.toMatch(/[—–]/);
+      expect(card().querySelector('a').href).toBe(`${window.location.origin}/ultra/calendar`);
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(createCanvasClient).not.toHaveBeenCalled();
+    } finally {
+      delete global.fetch;
+    }
+  });
+
+  test('offers no Refresh, since there is nothing to fetch, and still moves focus in', async () => {
+    await openCard();
+    expect(buttonNamed('Refresh')).toBeUndefined();
+    expect(card().contains(document.activeElement)).toBe(true);
   });
 });
 

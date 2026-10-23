@@ -22,6 +22,8 @@
  * @module adapters/brightspace-api
  */
 
+import { isBrightspacePage as defaultIsBrightspacePage } from './lms-detect.js';
+
 const MAX_IN_FLIGHT = 2;
 const DEFAULT_MAX_PAGES = 5;
 const DEFAULT_MAX_COURSES = 30;
@@ -50,16 +52,6 @@ function defaultSleep(ms, signal) {
     const timer = setTimeout(done, ms);
     signal?.addEventListener('abort', done, { once: true });
   });
-}
-
-/** Is this a Brightspace page? Hostname, the /d2l/ path, or a D2L navigation element. */
-function defaultIsBrightspacePage() {
-  const { hostname, pathname } = window.location;
-  return (
-    /\.brightspace\.com$/i.test(hostname) ||
-    pathname.startsWith('/d2l/') ||
-    document.querySelector('d2l-navigation, d2l-navigation-main-header') !== null
-  );
 }
 
 function defaultXsrfToken() {

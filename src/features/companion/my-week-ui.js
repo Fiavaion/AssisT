@@ -1,31 +1,41 @@
 /**
- * My week companion: everything due, and everything waiting, across the student's Canvas courses,
- * in calm buckets.
+ * My week companion: everything due, and everything waiting, across the student's courses, in
+ * calm buckets.
+ *
+ * What it can read depends on the LMS the page belongs to (lms-detect.js):
+ *  - Canvas: the planner and missing submissions.
+ *  - Moodle: the calendar timeline.
+ *  - Brightspace: each course's assignment folders. Brightspace does not say what has been handed
+ *    in, so the card says so once, outside the live region.
+ *  - Google Classroom: the To-do page the student has open, read from the page itself; anywhere
+ *    else in Classroom the card links to that page.
+ *  - Blackboard Ultra: nothing yet; the card says so and links to Blackboard's own calendar.
  *
  * Nothing is fetched until the student opens the card (and again when they press Refresh). The
- * read-only Canvas client calls the page's own origin with the student's own session, and nothing
- * is stored or sent anywhere else. One client serves the page, so its limit of two requests in
- * flight holds however often the card opens; a load is cancelled when the card closes, and Refresh
- * does nothing while one is out. The wording follows deadline-companion.js: no shame states, and
- * work whose date has passed reads as "ready when you are".
+ * read-only clients call the page's own origin with the student's own session, and nothing is
+ * stored or sent anywhere else. One client per LMS serves the page, so its limit of two requests
+ * in flight holds however often the card opens; a load is cancelled when the card closes, and
+ * Refresh does nothing while one is out. The wording follows deadline-companion.js: no shame
+ * states, and work whose date has passed reads as "ready when you are".
  *
  * @module features/companion/my-week-ui
  */
 
 import { isCompanionEnabled } from './companion-settings.js';
-import {
-  createCompanionCard,
-  companionButton,
-  companionStatusRegion,
-  isCanvasHost,
-} from './companion-ui.js';
+import { createCompanionCard, companionButton, companionStatusRegion } from './companion-ui.js';
 import { bucketTimeLeft } from './deadline-companion.js';
 import { dockChip, undockChip } from './chip-dock.js';
+import { detectLms } from '../../adapters/lms-detect.js';
 import { createCanvasClient } from '../../adapters/canvas-api.js';
 import {
   normalisePlannerItem,
   normaliseMissingSubmission,
 } from '../../adapters/canvas-study-items.js';
+import { createMoodleClient } from '../../adapters/moodle-api.js';
+import { normaliseActionEvents } from '../../adapters/moodle-study-items.js';
+import { createBrightspaceClient } from '../../adapters/brightspace-api.js';
+import { normaliseDropboxFolders } from '../../adapters/brightspace-study-items.js';
+import { classroomTodoView, parseClassroomTodo } from '../../adapters/classroom-study-items.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
 import { Z } from '../../utils/z-index.js';
@@ -46,16 +56,48 @@ const BUCKETS = [
   { key: 'undated', heading: 'No due date' },
 ];
 
-const STATE_MESSAGES = {
-  loading: 'Looking at your week…',
-  'signed-out': "You're signed out of Canvas. Sign in, then press Refresh.",
-  offline: 'You seem to be offline. Check your connection, then press Refresh.',
-  'rate-limited': 'Canvas asked for a short pause. Wait a minute, then press Refresh.',
-  forbidden: "Canvas wouldn't show your week just now. Press Refresh to try again.",
-  error: 'Something went wrong getting your week. Press Refresh to try again.',
-  empty: 'Nothing due in the next two weeks, and nothing waiting. Enjoy the space.',
-  partial:
-    "Here is what loaded. Some of your work couldn't be checked, so press Refresh to try again.",
+const LMS_NAMES = {
+  canvas: 'Canvas',
+  moodle: 'Moodle',
+  brightspace: 'Brightspace',
+  classroom: 'Google Classroom',
+  blackboard: 'Blackboard',
+};
+
+/** The words for each state, naming the LMS the student is on. */
+function stateMessage(key, lms) {
+  const name = LMS_NAMES[lms] || 'your LMS';
+  const messages = {
+    loading: 'Looking at your week…',
+    'signed-out': `You're signed out of ${name}. Sign in, then press Refresh.`,
+    offline: 'You seem to be offline. Check your connection, then press Refresh.',
+    'rate-limited': `${name} asked for a short pause. Wait a minute, then press Refresh.`,
+    forbidden: `${name} wouldn't show your week just now. Press Refresh to try again.`,
+    error: 'Something went wrong getting your week. Press Refresh to try again.',
+    empty: 'Nothing due in the next two weeks, and nothing waiting. Enjoy the space.',
+    partial:
+      "Here is what loaded. Some of your work couldn't be checked, so press Refresh to try again.",
+  };
+  return messages[key] || messages.error;
+}
+
+const BRIGHTSPACE_NOTE =
+  "Brightspace doesn't tell My week what you've handed in, so work you've already sent may " +
+  'still be listed here.';
+
+/** Where to send the student when My week cannot read the LMS from here. */
+const GUIDES = {
+  classroom: {
+    message:
+      'My week reads your Classroom To-do page. Open it, then open My week again to see your week here.',
+    href: '/a/not-turned-in/all',
+    label: 'Open your Classroom To-do page',
+  },
+  blackboard: {
+    message: "My week can't read Blackboard yet. Your Blackboard calendar shows what is coming up.",
+    href: '/ultra/calendar',
+    label: 'Open your Blackboard calendar',
+  },
 };
 
 let statusRegion = null;
@@ -64,8 +106,10 @@ let closeCardFn = null;
 let groups = [];
 let readButton = null;
 let stopButton = null;
-/** One Canvas client per content script, created on first use. */
-let canvasClient = null;
+/** The LMS this page belongs to, decided when the chip goes on. */
+let pageLms = null;
+/** One client per LMS per content script, each created on first use. */
+const clients = {};
 /** The load in flight, or null. Only the load that owns it may clear it. */
 let loadController = null;
 /** The reading this card started, or null. Stale utterances check it before touching state. */
@@ -97,12 +141,12 @@ function isPastAndSettled(item) {
 }
 
 /**
- * Merge planner and missing-work items by id, drop past items that are not waiting for the student
- * (events, notes, and work submitted, excused or marked done), bucket the rest.
+ * Merge items by id (the first of a duplicate wins), drop past items that are not waiting for the
+ * student (events, notes, and work submitted, excused or marked done), bucket the rest.
  */
-function groupItems(plannerItems, missingItems, now) {
+function groupItems(items, now) {
   const byId = new Map();
-  for (const item of [...plannerItems, ...missingItems]) {
+  for (const item of items) {
     if (!byId.has(item.id)) {
       byId.set(item.id, item);
     }
@@ -196,6 +240,90 @@ function cancelLoad() {
   loadController = null;
 }
 
+const withinWindow = (item, now) =>
+  item.dueAt !== null && Math.abs(item.dueAt - now) <= WINDOW_DAYS * DAY_MS;
+
+/**
+ * This page's work as study items.
+ * @returns {Promise<{ok: true, items: Object[], partial?: boolean, guide?: Object}
+ *   | {ok: false, reason: string}>}
+ */
+async function fetchWeek(lms, signal, now) {
+  const origin = window.location.origin;
+  switch (lms) {
+    case 'canvas': {
+      clients.canvas ??= createCanvasClient();
+      const [planned, missingWork] = await Promise.all([
+        clients.canvas.getPlannerItems({
+          start: new Date(now - WINDOW_DAYS * DAY_MS).toISOString(),
+          end: new Date(now + WINDOW_DAYS * DAY_MS).toISOString(),
+          signal,
+        }),
+        clients.canvas.getMissingSubmissions({ signal }),
+      ]);
+      if (!planned.ok) {
+        return planned;
+      }
+      const plannerItems = planned.data.map(raw => normalisePlannerItem(raw, origin));
+      const missingItems = missingWork.ok
+        ? missingWork.data.map(raw => normaliseMissingSubmission(raw, origin))
+        : [];
+      return {
+        ok: true,
+        items: [...plannerItems, ...missingItems].filter(Boolean),
+        partial: !missingWork.ok,
+      };
+    }
+    case 'moodle': {
+      clients.moodle ??= createMoodleClient();
+      const events = await clients.moodle.getActionEvents({ signal });
+      return events.ok ? { ok: true, items: normaliseActionEvents(events.data, origin) } : events;
+    }
+    case 'brightspace': {
+      clients.brightspace ??= createBrightspaceClient();
+      const folders = await clients.brightspace.getAssignmentFolders({ signal });
+      if (!folders.ok) {
+        return folders;
+      }
+      // The folder list is every assignment the courses ever had; keep the same two weeks either
+      // side that Canvas and Moodle are asked for.
+      return {
+        ok: true,
+        items: normaliseDropboxFolders(folders.data, origin).filter(item =>
+          withinWindow(item, now)
+        ),
+        partial: folders.skipped > 0 || folders.truncated,
+      };
+    }
+    case 'classroom': {
+      const url = window.location.href;
+      if (!classroomTodoView(url)) {
+        return { ok: true, items: [], guide: GUIDES.classroom };
+      }
+      const parsed = parseClassroomTodo(document, { url, now });
+      return { ok: true, items: parsed.ok ? parsed.items : [] };
+    }
+    case 'blackboard':
+      return { ok: true, items: [], guide: GUIDES.blackboard };
+    default:
+      return { ok: false, reason: 'error' };
+  }
+}
+
+/** A sentence's worth of way on: a same-origin link to where the student can see their week. */
+function renderGuide(guide) {
+  const href = sameOriginHref(guide.href);
+  if (!href) {
+    return;
+  }
+  const p = document.createElement('p');
+  const link = document.createElement('a');
+  link.href = href;
+  link.textContent = guide.label;
+  p.appendChild(link);
+  listEl.appendChild(p);
+}
+
 async function loadWeek() {
   if (loadController) {
     return;
@@ -206,45 +334,35 @@ async function loadWeek() {
   // not announced. A load that has already finished keeps its own message.
   nextFrame(() => {
     if (loadController === controller) {
-      setStatus(STATE_MESSAGES.loading);
+      setStatus(stateMessage('loading', pageLms));
     }
   });
 
   const now = Date.now();
-  canvasClient ??= createCanvasClient();
-  const { signal } = controller;
-  const [planned, missingWork] = await Promise.all([
-    canvasClient.getPlannerItems({
-      start: new Date(now - WINDOW_DAYS * DAY_MS).toISOString(),
-      end: new Date(now + WINDOW_DAYS * DAY_MS).toISOString(),
-      signal,
-    }),
-    canvasClient.getMissingSubmissions({ signal }),
-  ]);
+  const lms = pageLms;
+  const result = await fetchWeek(lms, controller.signal, now);
   if (loadController !== controller) {
     return;
   }
   loadController = null;
 
-  if (!planned.ok) {
+  if (!result.ok) {
     groups = [];
     renderGroups(now);
-    setStatus(STATE_MESSAGES[planned.reason] || STATE_MESSAGES.error);
+    setStatus(stateMessage(result.reason, lms));
     return;
   }
 
-  const origin = window.location.origin;
-  const plannerItems = planned.data.map(raw => normalisePlannerItem(raw, origin)).filter(Boolean);
-  const missingItems = missingWork.ok
-    ? missingWork.data.map(raw => normaliseMissingSubmission(raw, origin)).filter(Boolean)
-    : [];
-  groups = groupItems(plannerItems, missingItems, now);
+  groups = groupItems(result.items, now);
   renderGroups(now);
 
-  if (!missingWork.ok) {
-    setStatus(STATE_MESSAGES.partial);
+  if (result.guide) {
+    renderGuide(result.guide);
+    setStatus(result.guide.message);
+  } else if (result.partial) {
+    setStatus(stateMessage('partial', lms));
   } else if (groups.length === 0) {
-    setStatus(STATE_MESSAGES.empty);
+    setStatus(stateMessage('empty', lms));
   } else {
     const count = groups.reduce((sum, g) => sum + g.items.length, 0);
     setStatus(`Your week is ready: ${count} ${count === 1 ? 'item' : 'items'}.`);
@@ -327,8 +445,13 @@ function stopOwnReading() {
   }
 }
 
+/** Focus the card's first action, or its close button when it has none (Blackboard). */
 function focusCard() {
-  document.getElementById(CARD_ID)?.querySelector('button.assist-companion-btn')?.focus();
+  const cardEl = document.getElementById(CARD_ID);
+  (
+    cardEl?.querySelector('button.assist-companion-btn') ||
+    cardEl?.querySelector('.assist-companion-card__close')
+  )?.focus();
 }
 
 function openCard() {
@@ -351,12 +474,22 @@ function openCard() {
   });
   closeCardFn = close;
 
-  const buttons = document.createElement('div');
-  buttons.appendChild(companionButton('↻ Refresh', () => loadWeek()));
-  readButton = companionButton('Read aloud', () => readAloud(), { secondary: true });
-  stopButton = companionButton('Stop', () => stopReading(), { secondary: true });
-  buttons.appendChild(readButton);
-  body.appendChild(buttons);
+  // Blackboard has nothing to fetch or read out, so it gets no buttons that would do nothing.
+  if (pageLms !== 'blackboard') {
+    const buttons = document.createElement('div');
+    buttons.appendChild(companionButton('↻ Refresh', () => loadWeek()));
+    readButton = companionButton('Read aloud', () => readAloud(), { secondary: true });
+    stopButton = companionButton('Stop', () => stopReading(), { secondary: true });
+    buttons.appendChild(readButton);
+    body.appendChild(buttons);
+  }
+
+  if (pageLms === 'brightspace') {
+    const note = document.createElement('p');
+    note.textContent = BRIGHTSPACE_NOTE;
+    note.style.fontSize = '13px';
+    body.appendChild(note);
+  }
 
   statusRegion = companionStatusRegion(body);
   listEl = document.createElement('div');
@@ -397,8 +530,9 @@ function mountToggleButton() {
 }
 
 /**
- * Mount the "my week" chip on a Canvas page when the feature is switched on. Makes no request.
- * Idempotent.
+ * Mount the "my week" chip on any page lms-detect.js recognises when the feature is switched on.
+ * The content script only runs on a host the manifest lists, or anywhere once the student has
+ * allowed all sites, so a self-hosted LMS is reached that way. Makes no request. Idempotent.
  * @returns {Promise<void>}
  */
 export async function init() {
@@ -408,9 +542,11 @@ export async function init() {
   } catch {
     return;
   }
-  if (!enabled || !isCanvasHost()) {
+  const lms = detectLms();
+  if (!enabled || !lms) {
     return;
   }
+  pageLms = lms;
   if (document.getElementById(TOGGLE_ID)) {
     return;
   }
@@ -430,4 +566,5 @@ export function cleanup() {
   readButton = null;
   stopButton = null;
   groups = [];
+  pageLms = null;
 }

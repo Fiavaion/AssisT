@@ -11,15 +11,15 @@ jest.mock('../../../src/features/companion/companion-settings.js', () => ({
   isCompanionEnabled: jest.fn(),
 }));
 
-jest.mock('../../../src/features/companion/companion-ui.js', () => ({
-  ...jest.requireActual('../../../src/features/companion/companion-ui.js'),
-  isCanvasHost: jest.fn(),
+jest.mock('../../../src/adapters/lms-detect.js', () => ({
+  isCanvasPage: () => true,
+  isMoodlePage: () => true,
+  isBrightspacePage: () => true,
+  detectLms: jest.fn(),
 }));
 
-jest.mock('../../../src/adapters/lms-detect.js', () => ({ isCanvasPage: () => true }));
-
 const { isCompanionEnabled } = require('../../../src/features/companion/companion-settings.js');
-const { isCanvasHost } = require('../../../src/features/companion/companion-ui.js');
+const { detectLms } = require('../../../src/adapters/lms-detect.js');
 const myWeek = require('../../../src/features/companion/my-week-ui.js');
 
 const TOGGLE_ID = 'assist-companion-my-week-toggle';
@@ -58,7 +58,7 @@ beforeEach(async () => {
   net = { calls: 0, inFlight: 0, peak: 0 };
   global.fetch = stalledFetch();
   isCompanionEnabled.mockResolvedValue(true);
-  isCanvasHost.mockReturnValue(true);
+  detectLms.mockReturnValue('canvas');
   document.body.innerHTML = '';
   await myWeek.init();
 });
@@ -136,4 +136,30 @@ test('a closed card fetches no further pages', async () => {
   });
   await settle();
   expect(net.calls).toBe(sent);
+});
+
+describe.each([
+  ['moodle', '<input type="hidden" name="sesskey" value="abc123">'],
+  ['brightspace', ''],
+])('on %s', (lms, html) => {
+  beforeEach(async () => {
+    myWeek.cleanup();
+    detectLms.mockReturnValue(lms);
+    document.body.innerHTML = html;
+    await myWeek.init();
+  });
+
+  test('never more than two requests out, and none once the card closes', async () => {
+    for (let i = 0; i < 5; i += 1) {
+      enter(chip());
+      await settle();
+    }
+    expect(net.calls).toBeGreaterThan(0);
+    expect(net.peak).toBeLessThanOrEqual(2);
+    if (document.getElementById(CARD_ID)) {
+      enter(chip());
+      await settle();
+    }
+    expect(net.inFlight).toBe(0);
+  });
 });
