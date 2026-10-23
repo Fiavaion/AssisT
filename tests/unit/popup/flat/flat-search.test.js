@@ -142,6 +142,16 @@ describe('searchTools — what must NOT match', () => {
     expect(ids('qqqqqqq')).toEqual([]);
   });
 
+  it('matches a description by whole words only, so "bright" is not "Brightspace"', () => {
+    // My week's description names D2L Brightspace. A student typing "too bright" wants the screen
+    // overlay, and must not be offered a due-dates list because a platform name starts the same.
+    expect(toolById('companion-myWeek').description).toMatch(/D2L Brightspace/);
+    expect(ids('too bright')).not.toContain('companion-myWeek');
+    expect(ids('bright')).not.toContain('companion-myWeek');
+    expect(ids('brightspace')).toContain('companion-myWeek');
+    expect(ids('d2l')).toContain('companion-myWeek');
+  });
+
   it('needs every word of the query to land somewhere in the same support', () => {
     // Read Aloud answers "read"; nothing answers "read" AND "bibliography" together, so the
     // pair is not a weaker match — it is no match.

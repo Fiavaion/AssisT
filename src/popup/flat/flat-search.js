@@ -27,6 +27,9 @@
  *     would let it accept words that mean something else — but the student got the beginning right,
  *     as people spelling by ear usually do.
  *
+ * The last three apply to a support's name, keywords, group and labels; its description matches by
+ * whole words only (see WHOLE_WORD_FIELDS).
+ *
  * A tool matches when EVERY word of the query that is not a stop word matches somewhere in it.
  * Any-of would return most of the list for most queries; all-of means "read bibliography" is not a
  * weak match but no match, which is the honest answer.
@@ -149,6 +152,13 @@ const WEIGHTS = {
   description: 1,
   labels: 1,
 };
+
+/**
+ * Fields matched by whole words only. A description is prose written to be read, not a list of
+ * words picked for this search, so a prefix or a near miss there is mostly a coincidence: "bright"
+ * found My week through "Brightspace" in its description, for a student asking for less glare.
+ */
+const WHOLE_WORD_FIELDS = new Set(['description']);
 
 /** How much of a field's weight each kind of match keeps. Exact beats a guess at the word. */
 const EXACT = 1;
@@ -327,8 +337,10 @@ function scoreTool(queryWords, tool) {
       if (weight * EXACT <= best) {
         continue;
       }
+      const wholeWord = WHOLE_WORD_FIELDS.has(field);
       for (const word of index[field]) {
-        best = Math.max(best, weight * wordMatch(queryWord, word));
+        const match = wholeWord ? (queryWord === word ? EXACT : 0) : wordMatch(queryWord, word);
+        best = Math.max(best, weight * match);
       }
     }
     if (best === 0) {

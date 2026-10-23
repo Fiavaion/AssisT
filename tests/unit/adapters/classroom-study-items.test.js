@@ -170,4 +170,40 @@ describe('parseClassroomTodo', () => {
     const r = parseClassroomTodo(doc.getElementById('r'), { url: TODO_URL, now: NOW });
     expect(r.items).toHaveLength(3);
   });
+
+  test('a title that starts like due or status text is still the title', () => {
+    const html = `
+      <ul>
+        <li><a href="/c/C1/a/W1/details">Assigned reading: chapter 3</a><div>Biology</div><div>Due Tomorrow</div></li>
+        <li><a href="/c/C1/a/W2/details">Due process essay</a><div>Civics</div><div>Due Fri, 11:59 PM</div></li>
+        <li><a href="/c/C1/a/W3/details">Late Medieval sources</a><div>History</div><div>Due Tomorrow</div></li>
+        <li><a href="/c/C1/a/W4/details">Done and dusted quiz</a><div>Maths</div><div>No due date</div></li>
+      </ul>`;
+    const r = parseClassroomTodo(docFrom(html), { url: TODO_URL, now: NOW });
+    expect(r.items.map(i => [i.title, i.courseName, i.dueAt])).toEqual([
+      ['Assigned reading: chapter 3', 'Biology', eod(2026, 9, 22)],
+      ['Due process essay', 'Civics', new Date(2026, 9, 23, 23, 59).getTime()],
+      ['Late Medieval sources', 'History', eod(2026, 9, 22)],
+      ['Done and dusted quiz', 'Maths', null],
+    ]);
+  });
+
+  test('a status word on its own inside the work link is not taken for the title', () => {
+    const html = `<li><a href="/c/C1/a/W1/details"><span>Assigned</span><span>Lab report</span></a>
+      <span>Physics</span><span>Due Tomorrow</span></li>`;
+    const r = parseClassroomTodo(docFrom(html), { url: TODO_URL, now: NOW });
+    expect(r.items[0].title).toBe('Lab report');
+  });
+
+  test('skips work links inside the excluded element, such as the My week card', () => {
+    const doc = docFrom(`${TODO_HTML}
+      <div id="card"><a href="/c/Q09VUlNF/a/T0xE/details">Old item still on the card</a></div>`);
+    const r = parseClassroomTodo(doc, {
+      url: TODO_URL,
+      now: NOW,
+      exclude: doc.getElementById('card'),
+    });
+    expect(r.items.map(i => i.title)).not.toContain('Old item still on the card');
+    expect(r.items).toHaveLength(3);
+  });
 });

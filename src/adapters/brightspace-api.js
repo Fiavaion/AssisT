@@ -4,7 +4,7 @@
  *
  * Runs in a content script on a Brightspace page and calls the page's own origin with relative
  * URLs, so the student's session cookie authenticates the request. GET only, never leaves the
- * page's origin, no storage writes. Reads: users/whoami, enrollments/myenrollments, and per course
+ * page's origin, no storage writes. Reads: enrollments/myenrollments, and per course
  * dropbox/folders. API versions are discovered from /d2l/api/versions/ at runtime (D2L prunes old
  * ones), never hard-coded.
  *
@@ -17,7 +17,7 @@
  * Every call resolves to `{ ok: true, data }` or `{ ok: false, reason }` and does not throw.
  * Reasons: 'not-brightspace' | 'signed-out' | 'forbidden' | 'offline' | 'rate-limited' | 'error' |
  * 'aborted'. At most two requests are in flight per client; a 429 is backed off (Retry-After
- * honoured up to a minute in total). Every call takes an AbortSignal.
+ * honoured up to a minute in total per public call). Every call takes an AbortSignal.
  *
  * @module adapters/brightspace-api
  */
@@ -130,71 +130,84 @@ export function createBrightspaceClient(options = {}) {
     waiting.shift()?.();
   }
 
-  /** One throttled GET of a JSON document. Resolves to { data } or { reason }. */
+  /**
+   * One throttled GET of a JSON document. Resolves to { data } or { reason }.
+   * `budget` is shared by every request of one public call: `ms` is the 429 back-off it has left,
+   * and `stop`, when set, is told of a reason that ends the call before this request's slot goes
+   * to the next one in the queue.
+   */
   async function get(path, signal, budget) {
     if (!(await acquire(signal))) {
       return ABORTED;
     }
     try {
-      for (let attempt = 0; attempt <= MAX_429_RETRIES; attempt += 1) {
-        if (signal?.aborted) {
-          return ABORTED;
-        }
-        const headers = { Accept: 'application/json' };
-        const token = getXsrfToken();
-        if (token) {
-          headers['X-Csrf-Token'] = token;
-        }
-
-        let response;
-        try {
-          response = await fetchImpl(path, {
-            method: 'GET',
-            credentials: 'same-origin',
-            headers,
-            signal,
-          });
-        } catch {
-          return signal?.aborted ? ABORTED : { reason: 'offline' };
-        }
-
-        if (response.status === 429) {
-          const retryAfter = parseFloat(response.headers.get('Retry-After'));
-          const wait = Number.isFinite(retryAfter)
-            ? Math.max(0, retryAfter * 1000)
-            : BASE_BACKOFF_MS * 2 ** attempt;
-          if (attempt === MAX_429_RETRIES || wait > budget.ms) {
-            return { reason: 'rate-limited' };
-          }
-          budget.ms -= wait;
-          await sleep(wait, signal);
-          continue;
-        }
-        if (response.status === 401) {
-          signedOut = true;
-          return { reason: 'signed-out' };
-        }
-        if (response.status === 403) {
-          return { reason: 'forbidden' };
-        }
-        if (!response.ok) {
-          return { reason: 'error' };
-        }
-        // A lapsed session can answer with the login page rather than a 401.
-        if (response.redirected) {
-          signedOut = true;
-          return { reason: 'signed-out' };
-        }
-        try {
-          return { data: JSON.parse(await response.text()) };
-        } catch {
-          return signal?.aborted ? ABORTED : { reason: 'error' };
-        }
+      const result = await fetchJson(path, signal, budget);
+      if (FATAL_REASONS.includes(result.reason)) {
+        budget.stop?.(result.reason);
       }
-      return { reason: 'rate-limited' };
+      return result;
     } finally {
       release();
     }
+  }
+
+  async function fetchJson(path, signal, budget) {
+    for (let attempt = 0; attempt <= MAX_429_RETRIES; attempt += 1) {
+      if (signal?.aborted) {
+        return ABORTED;
+      }
+      const headers = { Accept: 'application/json' };
+      const token = getXsrfToken();
+      if (token) {
+        headers['X-Csrf-Token'] = token;
+      }
+
+      let response;
+      try {
+        response = await fetchImpl(path, {
+          method: 'GET',
+          credentials: 'same-origin',
+          headers,
+          signal,
+        });
+      } catch {
+        return signal?.aborted ? ABORTED : { reason: 'offline' };
+      }
+
+      if (response.status === 429) {
+        const retryAfter = parseFloat(response.headers.get('Retry-After'));
+        const wait = Number.isFinite(retryAfter)
+          ? Math.max(0, retryAfter * 1000)
+          : BASE_BACKOFF_MS * 2 ** attempt;
+        if (attempt === MAX_429_RETRIES || wait > budget.ms) {
+          return { reason: 'rate-limited' };
+        }
+        budget.ms -= wait;
+        await sleep(wait, signal);
+        continue;
+      }
+      if (response.status === 401) {
+        signedOut = true;
+        return { reason: 'signed-out' };
+      }
+      if (response.status === 403) {
+        return { reason: 'forbidden' };
+      }
+      if (!response.ok) {
+        return { reason: 'error' };
+      }
+      // A lapsed session can answer with the login page rather than a 401.
+      if (response.redirected) {
+        signedOut = true;
+        return { reason: 'signed-out' };
+      }
+      try {
+        return { data: JSON.parse(await response.text()) };
+      } catch {
+        return signal?.aborted ? ABORTED : { reason: 'error' };
+      }
+    }
+    return { reason: 'rate-limited' };
   }
 
   function guard() {
@@ -207,21 +220,22 @@ export function createBrightspaceClient(options = {}) {
     return null;
   }
 
-  async function request(path, signal) {
+  /** `budget` is the back-off left to the whole public call, shared by all its requests. */
+  async function request(path, signal, budget) {
     const blocked = guard();
     if (blocked) {
       return blocked;
     }
-    const result = await get(path, signal, { ms: MAX_BACKOFF_MS });
+    const result = await get(path, signal, budget);
     return result.reason ? { ok: false, reason: result.reason } : { ok: true, data: result.data };
   }
 
   /** { lp, le } latest versions from /d2l/api/versions/, cached after the first success. */
-  async function discoverVersions(signal) {
+  async function discoverVersions(signal, budget) {
     if (versions) {
       return { ok: true, data: versions };
     }
-    const result = await request('/d2l/api/versions/', signal);
+    const result = await request('/d2l/api/versions/', signal, budget);
     if (!result.ok) {
       return result;
     }
@@ -242,8 +256,10 @@ export function createBrightspaceClient(options = {}) {
     return { ok: true, data: versions };
   }
 
-  async function getMyCourses({ signal } = {}) {
-    const v = await discoverVersions(signal);
+  const newBudget = () => ({ ms: MAX_BACKOFF_MS });
+
+  async function getMyCourses({ signal } = {}, budget = newBudget()) {
+    const v = await discoverVersions(signal, budget);
     if (!v.ok) {
       return v;
     }
@@ -256,7 +272,8 @@ export function createBrightspaceClient(options = {}) {
       }
       const result = await request(
         `/d2l/api/lp/${v.data.lp}/enrollments/myenrollments/?${query}`,
-        signal
+        signal,
+        budget
       );
       if (!result.ok) {
         return result;
@@ -277,15 +294,19 @@ export function createBrightspaceClient(options = {}) {
     return { ok: true, data: courses };
   }
 
-  async function getDropboxFolders(orgUnitId, { signal } = {}) {
+  async function getDropboxFolders(orgUnitId, { signal } = {}, budget = newBudget()) {
     if (!/^\d+$/.test(String(orgUnitId))) {
       return { ok: false, reason: 'error' };
     }
-    const v = await discoverVersions(signal);
+    const v = await discoverVersions(signal, budget);
     if (!v.ok) {
       return v;
     }
-    const result = await request(`/d2l/api/le/${v.data.le}/${orgUnitId}/dropbox/folders/`, signal);
+    const result = await request(
+      `/d2l/api/le/${v.data.le}/${orgUnitId}/dropbox/folders/`,
+      signal,
+      budget
+    );
     if (!result.ok) {
       return result;
     }
@@ -293,15 +314,6 @@ export function createBrightspaceClient(options = {}) {
   }
 
   return {
-    /** Signed-in check: { ok: true, data: { Identifier, ... } } when the session is valid. */
-    async whoAmI({ signal } = {}) {
-      const v = await discoverVersions(signal);
-      if (!v.ok) {
-        return v;
-      }
-      return request(`/d2l/api/lp/${v.data.lp}/users/whoami`, signal);
-    },
-
     /** Active course offerings as [{ id, name }], capped at `maxPages` enrollment pages. */
     getMyCourses,
 
@@ -311,27 +323,49 @@ export function createBrightspaceClient(options = {}) {
     /**
      * Dropbox folders across the student's courses (at most `maxCourses`, two requests at a time).
      * A course whose folders cannot be read (forbidden, tool off, error) is counted in `skipped`;
-     * signed-out, rate-limited, offline and abort end the whole call.
+     * signed-out, rate-limited, offline and abort end the whole call. The whole call shares one
+     * minute of 429 back-off, and the first answer that ends it cancels every course request still
+     * queued, waiting or in flight, so a server that says stop is not asked again.
      * @returns {Promise<{ok: true, data: Array<{course: {id: string, name: string}, folder: Object}>,
      *   skipped: number, truncated: boolean} | {ok: false, reason: string}>}
      */
     async getAssignmentFolders({ signal } = {}) {
-      const courses = await getMyCourses({ signal });
+      const budget = newBudget();
+      const courses = await getMyCourses({ signal }, budget);
       if (!courses.ok) {
         return courses;
       }
       const chosen = courses.data.slice(0, maxCourses);
-      const results = await Promise.all(
-        chosen.map(course => getDropboxFolders(course.id, { signal }))
-      );
+
+      const fanOut = new AbortController();
+      let fatal = null;
+      const stop = reason => {
+        fatal ??= { ok: false, reason };
+        fanOut.abort();
+      };
+      const follow = () => stop('aborted');
+      signal?.addEventListener('abort', follow, { once: true });
+      if (signal?.aborted) {
+        follow();
+      }
+      budget.stop = stop;
+      let results;
+      try {
+        results = await Promise.all(
+          chosen.map(course => getDropboxFolders(course.id, { signal: fanOut.signal }, budget))
+        );
+      } finally {
+        signal?.removeEventListener('abort', follow);
+      }
+      if (fatal) {
+        return fatal;
+      }
+
       const data = [];
       let skipped = 0;
       for (let i = 0; i < chosen.length; i += 1) {
         const result = results[i];
         if (!result.ok) {
-          if (FATAL_REASONS.includes(result.reason)) {
-            return result;
-          }
           skipped += 1;
           continue;
         }

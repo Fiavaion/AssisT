@@ -113,12 +113,33 @@ export function isBlackboardUltraPage(loc = window.location, doc = document) {
 }
 
 /**
- * Which LMS this page belongs to. The most specific signals are checked first: an exact Classroom
- * host and Brightspace's /d2l/ paths before the broad hostname words Moodle and Canvas match on.
+ * A self-hosted Moodle by three of its own markers together: a sesskey (hidden input or the logout
+ * link), a `path-` class on the body, and the `keywords` meta Moodle's page head starts with
+ * "moodle". Any one of them alone is common enough elsewhere to be a guess.
+ */
+function hasMoodleMarkers(doc) {
+  const hasSesskey =
+    doc.querySelector('input[name="sesskey"]') !== null ||
+    doc.querySelector('a[href*="sesskey="]') !== null;
+  const hasPathClass = Array.from(doc.body?.classList || []).some(name => /^path-[a-z]/.test(name));
+  const keywords = doc.querySelector('meta[name="keywords"]')?.getAttribute('content') || '';
+  return hasSesskey && hasPathClass && /^moodle\b/i.test(keywords.trim());
+}
+
+/**
+ * Which LMS this page belongs to, for features that make requests to it (My week). Stricter than
+ * the is*Page predicates above, which also serve page-reading features: a host qualifies by an
+ * anchored hostname match, or by a path and markers its LMS is known for, never by a substring of
+ * the hostname or one DOM marker alone.
+ *  - Classroom: classroom.google.com exactly.
+ *  - Brightspace and Blackboard Ultra: as isBrightspacePage and isBlackboardUltraPage.
+ *  - Canvas: an instructure.com host.
+ *  - Moodle: a moodle.org or moodlecloud.com host, or hasMoodleMarkers.
  * @returns {'classroom'|'brightspace'|'blackboard'|'canvas'|'moodle'|null}
  */
 export function detectLms(loc = window.location, doc = document) {
-  if (loc.hostname === 'classroom.google.com' || isGoogleClassroomPage(loc, doc)) {
+  const host = loc.hostname.toLowerCase();
+  if (host === 'classroom.google.com') {
     return 'classroom';
   }
   if (isBrightspacePage(loc, doc)) {
@@ -127,10 +148,10 @@ export function detectLms(loc = window.location, doc = document) {
   if (isBlackboardUltraPage(loc, doc)) {
     return 'blackboard';
   }
-  if (isCanvasPage(loc, doc)) {
+  if (/(\.|^)instructure\.com$/.test(host)) {
     return 'canvas';
   }
-  if (isMoodlePage(loc, doc)) {
+  if (/(\.|^)(moodle\.org|moodlecloud\.com)$/.test(host) || hasMoodleMarkers(doc)) {
     return 'moodle';
   }
   return null;

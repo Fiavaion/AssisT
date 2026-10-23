@@ -63,7 +63,7 @@ export const COMPANION_FEATURES = [
     key: 'myWeek',
     label: 'My week',
     description:
-      'What is due across your courses, in calm groups. Full on Canvas and Moodle. On D2L it ' +
+      'What is due across your courses, in calm groups. Full on Canvas and Moodle. On D2L Brightspace it ' +
       "can't see what you've handed in, Google Classroom needs your To-do page open, and " +
       'Blackboard links to its calendar.',
     defaultOn: false,

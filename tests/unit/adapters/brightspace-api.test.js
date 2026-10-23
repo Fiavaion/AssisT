@@ -28,13 +28,13 @@ function res({ status = 200, body = [], headers = {}, raw, redirected = false } 
 
 /** Routes by path prefix; unknown paths fail the test loudly. */
 function router(routes) {
-  return jest.fn(async url => {
+  return jest.fn(async (url, init) => {
     const key = Object.keys(routes).find(prefix => url.startsWith(prefix));
     if (!key) {
       throw new Error(`unexpected request ${url}`);
     }
     const value = routes[key];
-    return typeof value === 'function' ? value(url) : value;
+    return typeof value === 'function' ? value(url, init) : value;
   });
 }
 
@@ -58,29 +58,34 @@ const baseRoutes = () => ({
 describe('brightspace-api client', () => {
   test('makes no requests on a non-Brightspace page', async () => {
     const { client, fetchImpl } = makeClient(baseRoutes(), { isBrightspacePage: () => false });
-    expect(await client.whoAmI()).toEqual({ ok: false, reason: 'not-brightspace' });
+    expect(await client.getDropboxFolders('101')).toEqual({ ok: false, reason: 'not-brightspace' });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  test('discovers versions at runtime and builds whoami from the lp version', async () => {
+  test('discovers versions at runtime and builds the folders path from the le version', async () => {
     const { client, fetchImpl } = makeClient({
       ...baseRoutes(),
-      '/d2l/api/lp/1.49/users/whoami': res({ body: { Identifier: '7', FirstName: 'Sam' } }),
+      '/d2l/api/le/1.82/101/dropbox/folders/': res({ body: [{ Id: 1 }] }),
     });
-    const result = await client.whoAmI();
-    expect(result).toEqual({ ok: true, data: { Identifier: '7', FirstName: 'Sam' } });
+    const result = await client.getDropboxFolders('101');
+    expect(result).toEqual({ ok: true, data: [{ Id: 1 }] });
     expect(fetchImpl.mock.calls.map(c => c[0])).toEqual([
       '/d2l/api/versions/',
-      '/d2l/api/lp/1.49/users/whoami',
+      '/d2l/api/le/1.82/101/dropbox/folders/',
     ]);
+  });
+
+  test('has no whoAmI: nothing calls it', () => {
+    const { client } = makeClient(baseRoutes());
+    expect(client.whoAmI).toBeUndefined();
   });
 
   test('GET only, same-origin relative URL, session cookie, no body', async () => {
     const { client, fetchImpl } = makeClient({
       ...baseRoutes(),
-      '/d2l/api/lp/1.49/users/whoami': res({ body: {} }),
+      '/d2l/api/le/1.82/101/dropbox/folders/': res({ body: {} }),
     });
-    await client.whoAmI();
+    await client.getDropboxFolders('101');
     for (const [url, init] of fetchImpl.mock.calls) {
       expect(url.startsWith('/d2l/api/')).toBe(true);
       expect(init.method).toBe('GET');
@@ -92,16 +97,16 @@ describe('brightspace-api client', () => {
   test('versions are fetched once per client', async () => {
     const { client, fetchImpl } = makeClient({
       ...baseRoutes(),
-      '/d2l/api/lp/1.49/users/whoami': res({ body: {} }),
+      '/d2l/api/le/1.82/101/dropbox/folders/': res({ body: {} }),
     });
-    await client.whoAmI();
-    await client.whoAmI();
+    await client.getDropboxFolders('101');
+    await client.getDropboxFolders('101');
     expect(fetchImpl.mock.calls.filter(c => c[0] === '/d2l/api/versions/')).toHaveLength(1);
   });
 
   test('a versions answer without lp and le is an error', async () => {
     const { client } = makeClient({ '/d2l/api/versions/': res({ body: [{ ProductCode: 'lp', LatestVersion: '1.49' }] }) });
-    expect(await client.whoAmI()).toEqual({ ok: false, reason: 'error' });
+    expect(await client.getDropboxFolders('101')).toEqual({ ok: false, reason: 'error' });
   });
 
   test('a version that is not a plain number is refused rather than put in a path', async () => {
@@ -113,18 +118,18 @@ describe('brightspace-api client', () => {
         ],
       }),
     });
-    expect(await client.whoAmI()).toEqual({ ok: false, reason: 'error' });
+    expect(await client.getDropboxFolders('101')).toEqual({ ok: false, reason: 'error' });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
   test('sends X-Csrf-Token only when a token exists', async () => {
-    const routes = { ...baseRoutes(), '/d2l/api/lp/1.49/users/whoami': res({ body: {} }) };
+    const routes = { ...baseRoutes(), '/d2l/api/le/1.82/101/dropbox/folders/': res({ body: {} }) };
     const withToken = makeClient(routes, { getXsrfToken: () => 'tok-1' });
-    await withToken.client.whoAmI();
+    await withToken.client.getDropboxFolders('101');
     expect(withToken.fetchImpl.mock.calls[1][1].headers['X-Csrf-Token']).toBe('tok-1');
 
     const without = makeClient(routes);
-    await without.client.whoAmI();
+    await without.client.getDropboxFolders('101');
     expect(without.fetchImpl.mock.calls[1][1].headers).toEqual({ Accept: 'application/json' });
   });
 
@@ -271,6 +276,86 @@ describe('brightspace-api client', () => {
       });
       expect(await client.getAssignmentFolders()).toEqual({ ok: false, reason: 'signed-out' });
     });
+
+    const manyCourses = n =>
+      res({
+        body: {
+          PagingInfo: { HasMoreItems: false },
+          Items: Array.from({ length: n }, (_, i) => course(100 + i, `C${i}`)),
+        },
+      });
+
+    test('a 429 on every course shares one minute of back-off and stops the fan-out', async () => {
+      let inFlight = 0;
+      let peak = 0;
+      let slept = 0;
+      const { client, fetchImpl } = makeClient(
+        {
+          ...baseRoutes(),
+          '/d2l/api/lp/1.49/enrollments/myenrollments/': manyCourses(30),
+          '/d2l/api/le/1.82/': async () => {
+            inFlight += 1;
+            peak = Math.max(peak, inFlight);
+            await Promise.resolve();
+            inFlight -= 1;
+            return res({ status: 429, headers: { 'Retry-After': '20' } });
+          },
+        },
+        {
+          sleep: async ms => {
+            slept += ms;
+          },
+        }
+      );
+      expect(await client.getAssignmentFolders()).toEqual({ ok: false, reason: 'rate-limited' });
+      expect(slept).toBeLessThanOrEqual(60 * 1000);
+      expect(peak).toBeLessThanOrEqual(2);
+      // Three 20 s waits use the minute and the fourth 429 is the answer; at most the request in
+      // the other slot is already out, and it is cancelled. Nothing more is asked.
+      expect(fetchImpl.mock.calls.filter(c => c[0].includes('/dropbox/')).length).toBeLessThanOrEqual(
+        5
+      );
+    });
+
+    test('a signed-out answer cancels the requests still queued and in flight', async () => {
+      const seen = [];
+      const { client } = makeClient({
+        ...baseRoutes(),
+        '/d2l/api/lp/1.49/enrollments/myenrollments/': manyCourses(10),
+        '/d2l/api/le/1.82/': (url, init) => {
+          seen.push(url);
+          if (url.includes('/100/')) {
+            return res({ status: 401 });
+          }
+          return new Promise((resolve, reject) => {
+            init.signal.addEventListener('abort', () =>
+              reject(new DOMException('Aborted', 'AbortError'))
+            );
+          });
+        },
+      });
+      expect(await client.getAssignmentFolders()).toEqual({ ok: false, reason: 'signed-out' });
+      expect(seen.length).toBeLessThanOrEqual(2);
+    });
+
+    test('the caller aborting still ends the call as aborted', async () => {
+      const controller = new AbortController();
+      const { client } = makeClient({
+        ...baseRoutes(),
+        '/d2l/api/lp/1.49/enrollments/myenrollments/': manyCourses(4),
+        '/d2l/api/le/1.82/': (url, init) =>
+          new Promise((resolve, reject) => {
+            init.signal.addEventListener('abort', () =>
+              reject(new DOMException('Aborted', 'AbortError'))
+            );
+            controller.abort();
+          }),
+      });
+      expect(await client.getAssignmentFolders({ signal: controller.signal })).toEqual({
+        ok: false,
+        reason: 'aborted',
+      });
+    });
   });
 
   describe('typed errors', () => {
@@ -280,28 +365,28 @@ describe('brightspace-api client', () => {
       [500, 'error'],
     ])('status %i maps to %s', async (status, reason) => {
       const { client } = makeClient({ '/d2l/api/versions/': res({ status }) });
-      expect(await client.whoAmI()).toEqual({ ok: false, reason });
+      expect(await client.getDropboxFolders('101')).toEqual({ ok: false, reason });
     });
 
     test('a network failure is offline', async () => {
       const { client } = makeClient(async () => {
         throw new TypeError('Failed to fetch');
       });
-      expect(await client.whoAmI()).toEqual({ ok: false, reason: 'offline' });
+      expect(await client.getDropboxFolders('101')).toEqual({ ok: false, reason: 'offline' });
     });
 
     test('a redirected answer (login page) is signed-out, and later calls make no request', async () => {
       const { client, fetchImpl } = makeClient({
         '/d2l/api/versions/': res({ raw: '<html>login</html>', redirected: true }),
       });
-      expect(await client.whoAmI()).toEqual({ ok: false, reason: 'signed-out' });
-      await client.whoAmI();
+      expect(await client.getDropboxFolders('101')).toEqual({ ok: false, reason: 'signed-out' });
+      await client.getDropboxFolders('101');
       expect(fetchImpl).toHaveBeenCalledTimes(1);
     });
 
     test('unparseable JSON is an error', async () => {
       const { client } = makeClient({ '/d2l/api/versions/': res({ raw: '<html>' }) });
-      expect(await client.whoAmI()).toEqual({ ok: false, reason: 'error' });
+      expect(await client.getDropboxFolders('101')).toEqual({ ok: false, reason: 'error' });
     });
 
     test('a 429 is retried after Retry-After and then succeeds', async () => {
@@ -313,9 +398,9 @@ describe('brightspace-api client', () => {
             ? res({ status: 429, headers: { 'Retry-After': '2' } })
             : res({ body: VERSIONS });
         },
-        '/d2l/api/lp/1.49/users/whoami': res({ body: {} }),
+        '/d2l/api/le/1.82/101/dropbox/folders/': res({ body: {} }),
       });
-      expect((await client.whoAmI()).ok).toBe(true);
+      expect((await client.getDropboxFolders('101')).ok).toBe(true);
       expect(sleep).toHaveBeenCalledWith(2000, undefined);
     });
 
@@ -323,13 +408,13 @@ describe('brightspace-api client', () => {
       const { client, sleep } = makeClient({
         '/d2l/api/versions/': res({ status: 429, headers: { 'Retry-After': '300' } }),
       });
-      expect(await client.whoAmI()).toEqual({ ok: false, reason: 'rate-limited' });
+      expect(await client.getDropboxFolders('101')).toEqual({ ok: false, reason: 'rate-limited' });
       expect(sleep).not.toHaveBeenCalled();
     });
 
     test('repeated 429s end as rate-limited', async () => {
       const { client, fetchImpl } = makeClient({ '/d2l/api/versions/': res({ status: 429 }) });
-      expect(await client.whoAmI()).toEqual({ ok: false, reason: 'rate-limited' });
+      expect(await client.getDropboxFolders('101')).toEqual({ ok: false, reason: 'rate-limited' });
       expect(fetchImpl).toHaveBeenCalledTimes(3);
     });
   });
@@ -362,7 +447,7 @@ describe('brightspace-api client', () => {
       const controller = new AbortController();
       controller.abort();
       const { client, fetchImpl } = makeClient(baseRoutes());
-      expect(await client.whoAmI({ signal: controller.signal })).toEqual({
+      expect(await client.getDropboxFolders('101', { signal: controller.signal })).toEqual({
         ok: false,
         reason: 'aborted',
       });
@@ -380,7 +465,7 @@ describe('brightspace-api client', () => {
           })
       );
       const { client } = makeClient(fetchImpl);
-      const pending = client.whoAmI({ signal: controller.signal });
+      const pending = client.getDropboxFolders('101', { signal: controller.signal });
       controller.abort();
       expect(await pending).toEqual({ ok: false, reason: 'aborted' });
     });

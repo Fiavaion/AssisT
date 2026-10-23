@@ -9,7 +9,8 @@
  *
  * The isolated world cannot see `M.cfg.sesskey`, so the key is read from the page DOM: a hidden
  * `input[name=sesskey]`, or the `sesskey=` parameter of a link such as logout. No key means
- * 'signed-out'.
+ * 'signed-out'. A Moodle installed under a path (example.ac.uk/moodle/) is called under that path,
+ * read from the same-origin logout link (readWwwrootPath).
  *
  * Every call resolves to `{ ok: true, data }` (an array of raw event objects) or
  * `{ ok: false, reason }` and does not throw. Reasons: 'not-moodle' | 'signed-out' | 'forbidden' |
@@ -71,6 +72,27 @@ export function readSesskey(doc = document) {
   return '';
 }
 
+/**
+ * The path Moodle is installed under on this origin ('/moodle' for example.ac.uk/moodle/, '' at the
+ * root), read from a same-origin link to `<wwwroot>/login/logout.php`, the link that also carries
+ * the sesskey. No such link means the root.
+ */
+export function readWwwrootPath(doc = document) {
+  for (const link of doc.querySelectorAll('a[href*="/login/logout.php"]')) {
+    let url;
+    try {
+      url = new URL(link.getAttribute('href'), doc.baseURI);
+    } catch {
+      continue;
+    }
+    const match = url.pathname.match(/^(.*)\/login\/logout\.php$/);
+    if (url.origin === window.location.origin && match) {
+      return match[1];
+    }
+  }
+  return '';
+}
+
 /** Map Moodle's `{error: true, exception: {errorcode}}` to a client reason. */
 function reasonForException(entry) {
   const code = String(entry.exception?.errorcode || '');
@@ -86,9 +108,9 @@ function reasonForException(entry) {
 /**
  * @param {Object} [options]
  * @param {Function} [options.fetchImpl] fetch implementation (defaults to global fetch)
- * @param {string} [options.origin] the page origin (defaults to location.origin)
  * @param {Function} [options.isMoodlePage] page predicate
  * @param {() => string} [options.getSesskey] sesskey source (defaults to reading the page DOM)
+ * @param {() => string} [options.getWwwrootPath] install path (defaults to readWwwrootPath)
  * @param {() => number} [options.now] epoch ms clock
  * @param {(ms: number, signal?: AbortSignal) => Promise<void>} [options.sleep]
  * @param {number} [options.maxPages] page cap per call
@@ -97,6 +119,7 @@ export function createMoodleClient(options = {}) {
   const fetchImpl = options.fetchImpl || ((...args) => fetch(...args));
   const isMoodlePage = options.isMoodlePage || defaultIsMoodlePage;
   const getSesskey = options.getSesskey || (() => readSesskey());
+  const getWwwrootPath = options.getWwwrootPath || (() => readWwwrootPath());
   const now = options.now || (() => Date.now());
   const sleep = options.sleep || defaultSleep;
   const maxPages = options.maxPages || DEFAULT_MAX_PAGES;
@@ -202,7 +225,8 @@ export function createMoodleClient(options = {}) {
         return { ok: false, reason: 'signed-out' };
       }
 
-      const url = `/lib/ajax/service.php?${new URLSearchParams({ sesskey, info: METHOD })}`;
+      const query = new URLSearchParams({ sesskey, info: METHOD });
+      const url = `${getWwwrootPath()}/lib/ajax/service.php?${query}`;
       const nowSec = Math.floor(now() / 1000);
       const budget = { ms: MAX_BACKOFF_MS };
       const collected = [];

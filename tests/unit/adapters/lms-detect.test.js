@@ -82,4 +82,78 @@ describe('detectLms', () => {
   test('Google Docs is not an LMS', () => {
     expect(detectLms(at('https://docs.google.com/document/d/1/edit'), docWith())).toBeNull();
   });
+
+  // My week makes requests on whatever detectLms names, so a guess is load on someone else's
+  // server. A host is only an LMS by an anchored hostname, or for Moodle by its own markers together.
+  test.each([
+    ['a host with "learning." in it', 'https://learning.oreilly.com/library/', ''],
+    ['an #application element', 'https://shop.example.com/', '<div id="application"></div>'],
+    ['a #page-wrapper element', 'https://admin.example.com/', '<div id="page-wrapper"></div>'],
+    ['a host with "canvas." in it', 'https://canvas.example.org/', ''],
+    ['a host with "elearning." in it', 'https://elearning.example.com/', ''],
+    ['a host with "moodle" in it but no Moodle markup', 'https://moodle.example.com/', ''],
+    ['a look-alike Canvas host', 'https://uni.instructure.com.example.test/', ''],
+    ['a look-alike Classroom host', 'https://classroom.google.com.example.test/', ''],
+    [
+      'a Classroom mock attribute on another host',
+      'https://evil.example/',
+      '<div data-assist-mock="google-classroom" aria-label="Classroom"></div>',
+    ],
+    [
+      'Canvas body classes on another host',
+      'https://shop.example.com/',
+      '<div class="course-menu-expanded"></div>',
+    ],
+    [
+      'one Moodle marker on its own',
+      'https://admin.example.com/',
+      '<input type="hidden" name="sesskey" value="abc123">',
+    ],
+  ])('no LMS for %s', (_name, url, html) => {
+    expect(detectLms(at(url), docWith(html))).toBeNull();
+  });
+
+  test('canvas only on an instructure.com host', () => {
+    expect(detectLms(at('https://instructure.com/'), docWith())).toBe('canvas');
+    expect(detectLms(at('https://canvas.example.org/'), docWith('<div id="application"></div>')))
+      .toBeNull();
+  });
+
+  test('Moodle on moodle.org and moodlecloud.com hosts', () => {
+    expect(detectLms(at('https://moodle.org/my/'), docWith())).toBe('moodle');
+    expect(detectLms(at('https://school.moodlecloud.com/'), docWith())).toBe('moodle');
+    expect(detectLms(at('https://moodlecloud.com.example.test/'), docWith())).toBeNull();
+  });
+
+  test('a self-hosted Moodle by its sesskey, path- body class and keywords meta together', () => {
+    const moodle = () => {
+      const doc = docWith('<input type="hidden" name="sesskey" value="abc123">');
+      doc.body.className = 'path-my pagelayout-mydashboard';
+      const meta = doc.createElement('meta');
+      meta.name = 'keywords';
+      meta.content = 'moodle, Dashboard';
+      doc.head.appendChild(meta);
+      return doc;
+    };
+    expect(detectLms(at('https://vle.uni.ac.uk/my/'), moodle())).toBe('moodle');
+
+    const noMeta = moodle();
+    noMeta.querySelector('meta[name="keywords"]').remove();
+    expect(detectLms(at('https://vle.uni.ac.uk/my/'), noMeta)).toBeNull();
+
+    const noKey = moodle();
+    noKey.querySelector('input[name="sesskey"]').remove();
+    expect(detectLms(at('https://vle.uni.ac.uk/my/'), noKey)).toBeNull();
+
+    const noPath = moodle();
+    noPath.body.className = 'pagelayout-mydashboard';
+    expect(detectLms(at('https://vle.uni.ac.uk/my/'), noPath)).toBeNull();
+  });
+
+  test('a sesskey in the logout link counts as the sesskey marker', () => {
+    const doc = docWith('<a href="https://vle.uni.ac.uk/login/logout.php?sesskey=abc123">Log out</a>');
+    doc.body.className = 'path-course';
+    doc.head.innerHTML = '<meta name="keywords" content="moodle, Course">';
+    expect(detectLms(at('https://vle.uni.ac.uk/course/view.php?id=2'), doc)).toBe('moodle');
+  });
 });

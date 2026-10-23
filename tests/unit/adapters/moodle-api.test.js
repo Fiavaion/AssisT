@@ -1,6 +1,5 @@
-import { createMoodleClient, readSesskey } from '../../../src/adapters/moodle-api.js';
+import { createMoodleClient, readSesskey, readWwwrootPath } from '../../../src/adapters/moodle-api.js';
 
-const ORIGIN = 'https://moodle.ncad.example';
 const NOW = 1_790_000_000_000;
 
 function res({ status = 200, body = [], headers = {}, raw } = {}) {
@@ -21,7 +20,6 @@ function makeClient(responder, overrides = {}) {
   const sleep = jest.fn(async () => {});
   const client = createMoodleClient({
     fetchImpl,
-    origin: ORIGIN,
     isMoodlePage: () => true,
     getSesskey: () => 'abc123XY',
     now: () => NOW,
@@ -45,6 +43,23 @@ describe('moodle-api readSesskey', () => {
     expect(readSesskey(document)).toBe('');
     document.body.innerHTML = '<form><input type="hidden" name="sesskey" value="Q1w2E3"></form>';
     expect(readSesskey(document)).toBe('Q1w2E3');
+  });
+});
+
+describe('moodle-api readWwwrootPath', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  test.each([
+    ['a subdirectory install', `${window.location.origin}/moodle/login/logout.php?sesskey=a1`, '/moodle'],
+    ['a deeper subdirectory, relative link', '/lms/moodle/login/logout.php?sesskey=a1', '/lms/moodle'],
+    ['a root install', '/login/logout.php?sesskey=a1', ''],
+    ['a logout link on another origin', 'https://evil.example/x/login/logout.php', ''],
+    ['a page with no logout link', '/my/', ''],
+  ])('%s', (_name, href, expected) => {
+    document.body.innerHTML = `<a href="${href}">Log out</a>`;
+    expect(readWwwrootPath(document)).toBe(expected);
   });
 });
 
@@ -80,6 +95,16 @@ describe('moodle-api client', () => {
     expect(body[0].args.timesortto).toBe(nowSec + 14 * 86400);
     expect(body[0].args.limitnum).toBe(50);
     expect(body[0].args.aftereventid).toBeUndefined();
+  });
+
+  test('a Moodle in a subdirectory is called under that subdirectory', async () => {
+    const { client, fetchImpl } = makeClient(async () => ok([]), {
+      getWwwrootPath: () => '/moodle',
+    });
+    await client.getActionEvents();
+    expect(fetchImpl.mock.calls[0][0]).toBe(
+      '/moodle/lib/ajax/service.php?sesskey=abc123XY&info=core_calendar_get_action_events_by_timesort'
+    );
   });
 
   test('paginates with aftereventid until a short page', async () => {
@@ -177,7 +202,6 @@ describe('moodle-api client', () => {
     );
     const client = createMoodleClient({
       fetchImpl,
-      origin: ORIGIN,
       isMoodlePage: () => true,
       getSesskey: () => 'k',
       now: () => NOW,

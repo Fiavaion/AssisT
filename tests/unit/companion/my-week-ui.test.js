@@ -790,6 +790,38 @@ describe('on Google Classroom', () => {
     expect(link.href).toBe(`${window.location.origin}/a/not-turned-in/all`);
     expect(card().querySelectorAll('li')).toHaveLength(0);
   });
+
+  test('the To-do link keeps the account the student is signed in as', async () => {
+    window.history.pushState({}, '', '/u/2/c/MTIz');
+    try {
+      classroomTodoView.mockReturnValue(null);
+      await openCard();
+      expect(card().querySelector('a').href).toBe(
+        `${window.location.origin}/u/2/a/not-turned-in/all`
+      );
+    } finally {
+      window.history.pushState({}, '', '/');
+    }
+  });
+
+  test("reads the page but never the card's own links", async () => {
+    classroomTodoView.mockReturnValue('not-turned-in');
+    parseClassroomTodo.mockReturnValue({ ok: true, view: 'not-turned-in', items: [] });
+    await openCard();
+    expect(parseClassroomTodo).toHaveBeenCalledWith(
+      document,
+      expect.objectContaining({ exclude: card() })
+    );
+  });
+
+  test('an empty To-do page says so without promising two weeks', async () => {
+    classroomTodoView.mockReturnValue('not-turned-in');
+    parseClassroomTodo.mockReturnValue({ ok: true, view: 'not-turned-in', items: [] });
+    await openCard();
+    const status = card().querySelector('[role="status"]').textContent;
+    expect(status).toMatch(/To-do/);
+    expect(status).not.toMatch(/two weeks/);
+  });
 });
 
 describe('on Blackboard Ultra', () => {

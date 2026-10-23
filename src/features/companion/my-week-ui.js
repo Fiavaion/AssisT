@@ -74,7 +74,11 @@ function stateMessage(key, lms) {
     'rate-limited': `${name} asked for a short pause. Wait a minute, then press Refresh.`,
     forbidden: `${name} wouldn't show your week just now. Press Refresh to try again.`,
     error: 'Something went wrong getting your week. Press Refresh to try again.',
-    empty: 'Nothing due in the next two weeks, and nothing waiting. Enjoy the space.',
+    // Classroom's To-do page is read as it stands, not for a window of dates.
+    empty:
+      lms === 'classroom'
+        ? 'Nothing on this To-do page right now. Enjoy the space.'
+        : 'Nothing due in the next two weeks, and nothing waiting. Enjoy the space.',
     partial:
       "Here is what loaded. Some of your work couldn't be checked, so press Refresh to try again.",
   };
@@ -298,9 +302,19 @@ async function fetchWeek(lms, signal, now) {
     case 'classroom': {
       const url = window.location.href;
       if (!classroomTodoView(url)) {
-        return { ok: true, items: [], guide: GUIDES.classroom };
+        // Keep the /u/<n> account prefix, or the link opens the student's other Google account.
+        const account = window.location.pathname.match(/^\/u\/\d+(?=\/)/)?.[0] || '';
+        return {
+          ok: true,
+          items: [],
+          guide: { ...GUIDES.classroom, href: account + GUIDES.classroom.href },
+        };
       }
-      const parsed = parseClassroomTodo(document, { url, now });
+      const parsed = parseClassroomTodo(document, {
+        url,
+        now,
+        exclude: document.getElementById(CARD_ID),
+      });
       return { ok: true, items: parsed.ok ? parsed.items : [] };
     }
     case 'blackboard':

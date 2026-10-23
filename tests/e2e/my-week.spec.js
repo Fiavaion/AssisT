@@ -324,9 +324,6 @@ async function routeBrightspace(context) {
         { ProductCode: 'le', LatestVersion: '1.75' },
       ]);
     }
-    if (url.pathname === '/d2l/api/lp/1.46/users/whoami') {
-      return json({ Identifier: '1', FirstName: 'Sam' });
-    }
     if (url.pathname === '/d2l/api/lp/1.46/enrollments/myenrollments/') {
       return json({
         PagingInfo: { Bookmark: '', HasMoreItems: false },

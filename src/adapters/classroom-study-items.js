@@ -14,11 +14,13 @@
  *  - Item container: climb from that anchor while the parent still holds exactly one distinct
  *    work id (max 5 levels). Handles list items, role=listitem rows or an anchor wrapping the
  *    whole card alike.
- *  - Title: first text node inside the anchor that is not due, points or status text; falls back
- *    to the anchor's aria-label, then to the first such text node in the container.
+ *  - Title: first text node inside the anchor that is not wholly due, points or status text (a
+ *    title such as "Due process essay" or "Late Medieval sources" is still a title); falls back
+ *    to the anchor's aria-label, then to the first text node in the container that does not
+ *    start like due, points or status text.
  *  - Course: text of a link to /c/<courseId> (no /a/) in the container; falls back to the first
- *    remaining text node that is not title, due, points or status text; else ''.
- *  - Due text: the text node starting "Due ".
+ *    remaining text node that does not start like due, points or status text; else ''.
+ *  - Due text: the text node that matches the whole due grammar below.
  *  - Points: a text node like "100 points".
  *  - Page type: decided by the URL path, not the DOM.
  *
@@ -46,10 +48,27 @@ const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
 const DUE_TEXT = /^due\b/i;
+const WEEKDAY_WORD =
+  'mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?';
+const MONTH_WORD =
+  'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|' +
+  'sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
+/** The whole of a due line, as the module header describes it; "Due process essay" is not one. */
+const DUE_GRAMMAR = new RegExp(
+  '^due[\\s:]+(?:today|tomorrow|yesterday|(?:' +
+    WEEKDAY_WORD +
+    ')\\.?|\\d{1,2}\\s+(?:' +
+    MONTH_WORD +
+    ')\\.?(?:\\s+\\d{4})?|(?:' +
+    MONTH_WORD +
+    ')\\.?\\s+\\d{1,2}(?:,?\\s+\\d{4})?)(?:,\\s*\\d{1,2}:\\d{2}(?:\\s*[ap]m)?)?$',
+  'i'
+);
 const NO_DUE = /^no due date$/i;
 const POINTS_TEXT = /^(\d+(?:\.\d+)?)\s+points?$/i;
-const STATUS_TEXT =
-  /^(assigned|posted|missing|done|done late|turned in|returned|graded|no grade|late)\b/i;
+const STATUS_WORDS = 'assigned|posted|missing|done|done late|turned in|returned|graded|no grade|late';
+const STATUS_TEXT = new RegExp(`^(${STATUS_WORDS})\\b`, 'i');
+const STATUS_ONLY = new RegExp(`^(${STATUS_WORDS})$`, 'i');
 
 /** Local date at 00:00 for the day containing `ms`. */
 function startOfDay(ms) {
@@ -203,8 +222,13 @@ function textLeaves(el) {
   return leaves;
 }
 
+/** Text that might be due, points or status text: kept out of the course-name fallback. */
 const isMeta = text =>
   DUE_TEXT.test(text) || NO_DUE.test(text) || POINTS_TEXT.test(text) || STATUS_TEXT.test(text);
+
+/** Text that is nothing but due, points or status text: never a title, whatever it starts with. */
+const isWholeMeta = text =>
+  DUE_GRAMMAR.test(text) || NO_DUE.test(text) || POINTS_TEXT.test(text) || STATUS_ONLY.test(text);
 
 function workIdOf(anchor) {
   const m = (anchor.getAttribute('href') || '').match(WORK_HREF);
@@ -251,7 +275,7 @@ function readItem(anchor, view, now) {
   const leaves = textLeaves(container);
 
   const title =
-    textLeaves(anchor).find(t => !isMeta(t)) ||
+    textLeaves(anchor).find(t => !isWholeMeta(t)) ||
     clean(anchor.getAttribute('aria-label')) ||
     leaves.find(t => !isMeta(t)) ||
     '';
@@ -259,7 +283,7 @@ function readItem(anchor, view, now) {
     return null;
   }
 
-  const dueText = leaves.find(t => DUE_TEXT.test(t)) || '';
+  const dueText = leaves.find(t => DUE_GRAMMAR.test(t)) || '';
   const pointsText = leaves.find(t => POINTS_TEXT.test(t));
 
   return {
@@ -281,11 +305,12 @@ function readItem(anchor, view, now) {
  * Study items from a Classroom To-do page.
  *
  * @param {Document|Element} root
- * @param {{url: string, now: number}} options  page URL (decides the view) and current epoch ms
+ * @param {{url: string, now: number, exclude?: Element|null}} options  page URL (decides the
+ *   view), current epoch ms, and an element whose links are not the page's own (the My week card)
  * @returns {{ok: true, view: 'not-turned-in'|'missing', items: import('./study-item.js').StudyItem[]}
  *   | {ok: false, reason: 'not-todo-page', items: []}}
  */
-export function parseClassroomTodo(root, { url, now } = {}) {
+export function parseClassroomTodo(root, { url, now, exclude = null } = {}) {
   const view = classroomTodoView(url);
   if (!view || !root || typeof root.querySelectorAll !== 'function') {
     return { ok: false, reason: 'not-todo-page', items: [] };
@@ -293,6 +318,9 @@ export function parseClassroomTodo(root, { url, now } = {}) {
   const seen = new Set();
   const items = [];
   for (const anchor of root.querySelectorAll('a[href]')) {
+    if (exclude?.contains(anchor)) {
+      continue;
+    }
     const workId = workIdOf(anchor);
     if (!workId || seen.has(workId) || !sameOriginUrl(anchor.getAttribute('href'), ORIGIN)) {
       continue;
