@@ -1,0 +1,314 @@
+/**
+ * @jest-environment jsdom
+ *
+ * The planning layer of the My week card: the busy note, Start in ten minutes and what changed
+ * since the student last looked. The LMS clients, the data store and the clock are stand-ins.
+ */
+
+jest.mock('../../../src/features/companion/companion-settings.js', () => ({
+  ...jest.requireActual('../../../src/features/companion/companion-settings.js'),
+  isCompanionEnabled: jest.fn(),
+}));
+
+jest.mock('../../../src/adapters/lms-detect.js', () => ({
+  ...jest.requireActual('../../../src/adapters/lms-detect.js'),
+  detectLms: jest.fn(),
+}));
+
+jest.mock('../../../src/adapters/canvas-api.js', () => ({
+  getSharedCanvasClient: jest.fn(),
+}));
+
+jest.mock('../../../src/utils/speech-voice.js', () => ({
+  createSavedUtterance: jest.fn(),
+}));
+
+jest.mock('../../../src/features/companion/lms-data-store.js', () => ({
+  getDeviceAnswer: jest.fn(),
+  renderDeviceQuestion: jest.fn(),
+  readLmsData: jest.fn(),
+  writeLmsData: jest.fn(),
+  clearLmsData: jest.fn(),
+}));
+
+const { isCompanionEnabled } = require('../../../src/features/companion/companion-settings.js');
+const { detectLms } = require('../../../src/adapters/lms-detect.js');
+const { getSharedCanvasClient } = require('../../../src/adapters/canvas-api.js');
+const store = require('../../../src/features/companion/lms-data-store.js');
+const myWeek = require('../../../src/features/companion/my-week-ui.js');
+
+const TOGGLE_ID = 'assist-companion-my-week-toggle';
+const CARD_ID = 'assist-companion-my-week';
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+const SHAME = /overdue|\blate\b|missed|failed|\bfail\b|urgent|alarm/i;
+
+const iso = offsetMs => new Date(Date.now() + offsetMs).toISOString();
+
+function planner(id, title, offsetMs, extra = {}) {
+  return {
+    plannable_id: id,
+    plannable_type: 'assignment',
+    course_id: 7,
+    context_name: 'Art History',
+    html_url: `${window.location.origin}/courses/7/assignments/${id}`,
+    plannable: { title, due_at: iso(offsetMs) },
+    submissions: false,
+    ...extra,
+  };
+}
+
+const client = {};
+const mousedown = el =>
+  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+const enter = el =>
+  el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+
+async function settle() {
+  for (let i = 0; i < 20; i += 1) {
+    await Promise.resolve();
+  }
+}
+
+const card = () => document.getElementById(CARD_ID);
+const buttonNamed = text =>
+  Array.from(card().querySelectorAll('button')).find(b => b.textContent.includes(text));
+const status = () => card().querySelector('[role="status"]').textContent;
+const cardText = () => card().textContent;
+
+async function openWith(planned) {
+  client.getPlannerItems.mockResolvedValue({ ok: true, data: planned });
+  await myWeek.init();
+  mousedown(document.getElementById(TOGGLE_ID));
+  await settle();
+}
+
+const threeBusy = () => [
+  planner(1, 'Essay one', DAY),
+  planner(2, 'Essay two', 2 * DAY),
+  planner(3, 'Lab report', 3 * DAY),
+];
+
+beforeEach(() => {
+  client.getPlannerItems = jest.fn().mockResolvedValue({ ok: true, data: [] });
+  client.getMissingSubmissions = jest.fn().mockResolvedValue({ ok: true, data: [] });
+  client.forgetSignedOut = jest.fn();
+  client.observeRequests = jest.fn(() => () => {});
+  getSharedCanvasClient.mockReturnValue(client);
+  isCompanionEnabled.mockResolvedValue(true);
+  detectLms.mockReturnValue('canvas');
+  store.getDeviceAnswer.mockResolvedValue('own');
+  store.readLmsData.mockResolvedValue(null);
+  store.writeLmsData.mockResolvedValue(true);
+  store.clearLmsData.mockResolvedValue(undefined);
+  store.renderDeviceQuestion.mockReset();
+  document.body.innerHTML = '';
+});
+
+afterEach(() => {
+  myWeek.cleanup();
+  jest.useRealTimers();
+});
+
+describe('busy-week note', () => {
+  test('one calm note when three things fall inside a week', async () => {
+    await openWith(threeBusy());
+    expect(cardText()).toMatch(/A busy stretch ahead: 3 things are due between/);
+    expect(cardText()).toMatch(/Starting one early spreads it out/);
+    expect(cardText()).not.toMatch(SHAME);
+  });
+
+  test('nothing when the week is light', async () => {
+    await openWith([planner(1, 'Essay one', DAY)]);
+    expect(cardText()).not.toMatch(/busy stretch/i);
+  });
+});
+
+describe('Start in ten minutes', () => {
+  test('no button when nothing is waiting', async () => {
+    await openWith([]);
+    expect(buttonNamed('Start in ten minutes')).toBeUndefined();
+  });
+
+  test('shows the nearest item, a first step and a ten minute clock, and announces the start', async () => {
+    await openWith(threeBusy());
+    jest.useFakeTimers();
+    enter(buttonNamed('Start in ten minutes'));
+    jest.advanceTimersByTime(50);
+    expect(cardText()).toContain('Start with: Essay one');
+    const clock = card().querySelector('[role="timer"]');
+    expect(clock.textContent).toBe('10:00');
+    expect(clock.getAttribute('aria-live')).toBe('off');
+    expect(status()).toMatch(/^Ten minutes started\. First small step: /);
+    expect(document.activeElement).toBe(buttonNamed('Pause'));
+  });
+
+  test('ticks are not announced; pause and resume work from the keyboard', async () => {
+    await openWith(threeBusy());
+    jest.useFakeTimers();
+    enter(buttonNamed('Start in ten minutes'));
+    jest.advanceTimersByTime(50);
+    const announced = status();
+    jest.advanceTimersByTime(65000);
+    const clock = card().querySelector('[role="timer"]');
+    expect(clock.textContent).toBe('8:55');
+    expect(status()).toBe(announced);
+
+    enter(buttonNamed('Pause'));
+    jest.advanceTimersByTime(30000);
+    expect(clock.textContent).toBe('8:55');
+    expect(buttonNamed('Resume')).toBeDefined();
+    enter(buttonNamed('Resume'));
+    jest.advanceTimersByTime(5000);
+    expect(clock.textContent).toBe('8:50');
+  });
+
+  test('the end is announced once and the Start button comes back', async () => {
+    await openWith(threeBusy());
+    jest.useFakeTimers();
+    enter(buttonNamed('Start in ten minutes'));
+    jest.advanceTimersByTime(10 * 60 * 1000 + 100);
+    expect(status()).toMatch(/^Ten minutes is up\. Well done for starting/);
+    expect(card().querySelector('[role="timer"]')).toBeNull();
+    expect(buttonNamed('Start in ten minutes')).toBeDefined();
+    expect(status()).not.toMatch(SHAME);
+  });
+
+  test('Stop clears the timer and puts focus back on Start', async () => {
+    await openWith(threeBusy());
+    jest.useFakeTimers();
+    enter(buttonNamed('Start in ten minutes'));
+    enter(buttonNamed('Stop'));
+    jest.advanceTimersByTime(50);
+    expect(jest.getTimerCount()).toBe(0);
+    expect(document.activeElement).toBe(buttonNamed('Start in ten minutes'));
+    expect(status()).toMatch(/^Stopped/);
+  });
+
+  test('closing the card clears the timer', async () => {
+    await openWith(threeBusy());
+    jest.useFakeTimers();
+    enter(buttonNamed('Start in ten minutes'));
+    jest.advanceTimersByTime(50);
+    expect(jest.getTimerCount()).toBeGreaterThan(0);
+    enter(card().querySelector('.assist-companion-card__close'));
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test('cleanup() clears the timer', async () => {
+    await openWith(threeBusy());
+    jest.useFakeTimers();
+    enter(buttonNamed('Start in ten minutes'));
+    jest.advanceTimersByTime(50);
+    myWeek.cleanup();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+});
+
+describe('what changed since you last looked', () => {
+  const origin = () => window.location.origin;
+  const stored = items => ({ [origin()]: { at: 1, items } });
+
+  test('first visit on an own device: no line, and the week is kept without titles', async () => {
+    await openWith(threeBusy());
+    expect(cardText()).not.toContain('Since you last looked');
+    expect(store.writeLmsData).toHaveBeenCalledTimes(1);
+    const [name, value] = store.writeLmsData.mock.calls[0];
+    expect(name).toBe('weekSnapshot');
+    expect(JSON.stringify(value)).not.toContain('Essay');
+    expect(value[origin()].items).toHaveLength(3);
+  });
+
+  test('a returning student sees counts and the changed titles', async () => {
+    const planned = [planner(1, 'Essay one', DAY), planner(2, 'Essay two', 2 * DAY)];
+    store.readLmsData.mockResolvedValue(
+      stored([{ id: 'canvas:assignment:1', dueAt: Date.now() + 5 * DAY, state: 'open' }])
+    );
+    await openWith(planned);
+    expect(cardText()).toMatch(/Since you last looked: 1 new, 1 with a new date\./);
+    expect(cardText()).toContain('Essay two');
+    expect(cardText()).not.toMatch(SHAME);
+  });
+
+  test('more than a couple of changes go behind an expandable list', async () => {
+    store.readLmsData.mockResolvedValue(stored([{ id: 'x', dueAt: null, state: 'open' }]));
+    await openWith(threeBusy());
+    const details = card().querySelector('details');
+    expect(details).not.toBeNull();
+    expect(details.querySelector('summary').textContent).toBe('Show what changed');
+    expect(details.querySelectorAll('li')).toHaveLength(3);
+  });
+
+  test('nothing changed says so, calmly', async () => {
+    const planned = [planner(1, 'Essay one', DAY)];
+    await openWith(planned);
+    const first = store.writeLmsData.mock.calls[0][1];
+    myWeek.cleanup();
+    document.body.innerHTML = '';
+    store.readLmsData.mockResolvedValue(first);
+    await openWith(planned);
+    expect(cardText()).toContain('Since you last looked: nothing has changed.');
+  });
+
+  test('a shared device keeps nothing and shows no line', async () => {
+    store.getDeviceAnswer.mockResolvedValue('shared');
+    await openWith(threeBusy());
+    expect(store.writeLmsData).not.toHaveBeenCalled();
+    expect(store.readLmsData).not.toHaveBeenCalled();
+    expect(cardText()).not.toContain('Since you last looked');
+    expect(store.renderDeviceQuestion).not.toHaveBeenCalled();
+  });
+
+  test('an unanswered device question is asked once, below the list, and nothing is kept yet', async () => {
+    store.getDeviceAnswer.mockResolvedValue(null);
+    store.renderDeviceQuestion.mockImplementation(container => {
+      container.appendChild(document.createElement('div'));
+      return jest.fn();
+    });
+    await openWith(threeBusy());
+    expect(store.renderDeviceQuestion).toHaveBeenCalledTimes(1);
+    expect(store.writeLmsData).not.toHaveBeenCalled();
+    const question = store.renderDeviceQuestion.mock.calls[0][0];
+    const list = card().querySelector('section')?.parentElement;
+    expect(list.compareDocumentPosition(question) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // A refresh does not ask twice.
+    enter(buttonNamed('Refresh'));
+    await settle();
+    expect(store.renderDeviceQuestion).toHaveBeenCalledTimes(1);
+  });
+
+  test('answering "own" keeps this week as the first snapshot', async () => {
+    store.getDeviceAnswer.mockResolvedValue(null);
+    store.renderDeviceQuestion.mockImplementation(() => jest.fn());
+    await openWith(threeBusy());
+    await store.renderDeviceQuestion.mock.calls[0][1].onAnswer('own');
+    expect(store.writeLmsData).toHaveBeenCalledTimes(1);
+    expect(cardText()).not.toContain('Since you last looked');
+  });
+
+  test('a partial load keeps nothing', async () => {
+    client.getMissingSubmissions.mockResolvedValue({ ok: false, reason: 'error' });
+    await openWith(threeBusy());
+    expect(store.writeLmsData).not.toHaveBeenCalled();
+  });
+
+  test('a failed load keeps nothing', async () => {
+    client.getPlannerItems.mockResolvedValue({ ok: false, reason: 'offline' });
+    await myWeek.init();
+    mousedown(document.getElementById(TOGGLE_ID));
+    await settle();
+    expect(store.writeLmsData).not.toHaveBeenCalled();
+  });
+
+  test('Forget what I have seen clears the snapshot, the line, and says so', async () => {
+    store.readLmsData.mockResolvedValue(stored([{ id: 'x', dueAt: null, state: 'open' }]));
+    await openWith(threeBusy());
+    expect(cardText()).toContain('Since you last looked');
+    enter(buttonNamed("Forget what I've seen"));
+    await settle();
+    expect(store.clearLmsData).toHaveBeenCalledWith('weekSnapshot');
+    expect(cardText()).not.toContain('Since you last looked');
+    expect(status()).toMatch(/^Forgotten/);
+  });
+});

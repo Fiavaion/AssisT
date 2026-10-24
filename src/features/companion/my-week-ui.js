@@ -21,6 +21,12 @@
  * deadline-companion.js: no shame states, and work whose date has passed reads as "ready when you
  * are".
  *
+ * Once the week has loaded the card also helps the student plan: one calm note when a stretch of
+ * days is busy (workload.js), a "Start in ten minutes" button with a first small step and a
+ * countdown that can be paused or stopped (start-small.js), and a line on what changed since they
+ * last looked (week-changes.js). The last needs the student's own-device answer and keeps only
+ * ids, dates and states, through lms-data-store.js.
+ *
  * @module features/companion/my-week-ui
  */
 
@@ -28,6 +34,10 @@ import { isCompanionEnabled } from './companion-settings.js';
 import { createCompanionCard, companionButton, companionStatusRegion } from './companion-ui.js';
 import { bucketTimeLeft } from './deadline-companion.js';
 import { dockChip, undockChip } from './chip-dock.js';
+import { findBusyStretches } from './workload.js';
+import { pickStartItem, firstSmallStep, formatClock, createCountdown } from './start-small.js';
+import { diffAgainstSnapshot, loadSnapshot, saveSnapshot, forgetSnapshot } from './week-changes.js';
+import { getDeviceAnswer, renderDeviceQuestion } from './lms-data-store.js';
 import { detectLms } from '../../adapters/lms-detect.js';
 import { getSharedCanvasClient } from '../../adapters/canvas-api.js';
 import {
@@ -115,6 +125,19 @@ let groups = [];
 let readButton = null;
 let stopButton = null;
 let reportEl = null;
+/** The busy note, Start in ten minutes and what changed, above the list. */
+let planEl = null;
+/** Holds the once-only own-device question, below the list. */
+let questionEl = null;
+let questionCleanup = null;
+/** The items of the last good load, for the plan. */
+let weekItems = [];
+/** What changed since the student last looked, from the first good load of this card; null if none. */
+let changes = null;
+/** The snapshot read for this card: undefined until read, then the stored list or null. */
+let baseline;
+/** The running Start in ten minutes, or null: {item, countdown, clockEl, toggleEl}. */
+let session = null;
 /** The LMS this page belongs to, decided when the chip goes on. */
 let pageLms = null;
 /** The Moodle and Brightspace clients, one per content script, each created on first use. */
@@ -123,6 +146,8 @@ const clients = {};
 const recorder = createRequestRecorder();
 /** The load in flight, or null. Only the load that owns it may clear it. */
 let loadController = null;
+/** The load whose result recordWeek is working on; a newer load or a closed card makes it stale. */
+let snapshotLoad = null;
 /** The reading this card started, or null. Stale utterances check it before touching state. */
 let currentReading = null;
 
@@ -243,6 +268,219 @@ function nextFrame(callback) {
   } else {
     setTimeout(callback, 0);
   }
+}
+
+const dayText = ms =>
+  new Date(ms).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+
+/** One calm sentence about the first busy stretch, or ''. */
+function busyNote(items, now) {
+  const stretches = findBusyStretches(items, now);
+  if (stretches.length === 0) {
+    return '';
+  }
+  const [first] = stretches;
+  const what =
+    first.type === 'day'
+      ? `${first.count} things are due on ${dayText(first.startAt)}.`
+      : `${first.count} things are due between ${dayText(first.startAt)} and ${dayText(first.endAt)}.`;
+  const more = stretches.length > 1 ? ' Another busy stretch follows it.' : '';
+  return `A busy stretch ahead: ${what} Starting one early spreads it out.${more}`;
+}
+
+/** The "since you last looked" line, with the changed titles beneath it. */
+function renderChanges(diff) {
+  const wrap = document.createElement('div');
+  const titles = [];
+  const parts = [];
+  const add = (list, text) => {
+    if (list.length > 0) {
+      parts.push(`${list.length} ${text}`);
+      list.forEach(i => titles.push(i.title));
+    }
+  };
+  add(diff.added, 'new');
+  add(diff.moved, 'with a new date');
+  add(diff.submitted, 'handed in');
+
+  const line = document.createElement('p');
+  line.textContent = `Since you last looked: ${parts.length ? parts.join(', ') : 'nothing has changed'}.`;
+  line.style.margin = '8px 0 4px';
+  wrap.appendChild(line);
+  if (titles.length === 0) {
+    return wrap;
+  }
+  const list = document.createElement('ul');
+  list.style.margin = '0';
+  list.style.paddingLeft = '20px';
+  for (const title of new Set(titles)) {
+    const li = document.createElement('li');
+    li.textContent = title;
+    list.appendChild(li);
+  }
+  if (titles.length <= 2) {
+    wrap.appendChild(list);
+  } else {
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = 'Show what changed';
+    details.append(summary, list);
+    wrap.appendChild(details);
+  }
+  return wrap;
+}
+
+/** Stop the Start in ten minutes countdown, if one is running. */
+function stopSession() {
+  session?.countdown.stop();
+  session = null;
+}
+
+function endSession(message) {
+  const hadFocus = planEl?.contains(document.activeElement);
+  stopSession();
+  renderPlan(Date.now());
+  if (hadFocus) {
+    planEl?.querySelector('button')?.focus();
+  }
+  nextFrame(() => statusRegion && setStatus(message));
+}
+
+function startTen() {
+  const item = pickStartItem(weekItems, Date.now());
+  if (!item || session) {
+    return;
+  }
+  const step = firstSmallStep(item);
+  const countdown = createCountdown({
+    onTick: ms => {
+      if (session?.countdown === countdown && session.clockEl) {
+        session.clockEl.textContent = formatClock(ms);
+      }
+    },
+    onEnd: () =>
+      endSession(
+        'Ten minutes is up. Well done for starting. Keep going if you like, or stop here.'
+      ),
+  });
+  session = { item, countdown, clockEl: null, toggleEl: null };
+  countdown.start();
+  renderPlan(Date.now());
+  session.toggleEl?.focus();
+  nextFrame(() => statusRegion && setStatus(`Ten minutes started. First small step: ${step}`));
+}
+
+function renderSession() {
+  const panel = document.createElement('div');
+  const heading = document.createElement('p');
+  heading.style.margin = '8px 0 2px';
+  const strong = document.createElement('strong');
+  strong.textContent = session.item.title;
+  heading.append('Start with: ', strong);
+  const step = document.createElement('p');
+  step.textContent = firstSmallStep(session.item);
+  step.style.margin = '0 0 4px';
+
+  const clock = document.createElement('p');
+  clock.setAttribute('role', 'timer');
+  clock.setAttribute('aria-live', 'off');
+  clock.style.fontSize = '20px';
+  clock.style.fontWeight = '600';
+  clock.style.margin = '4px 0';
+  clock.textContent = formatClock(session.countdown.remainingMs());
+  session.clockEl = clock;
+
+  const current = session;
+  const toggle = companionButton('Pause', () => {
+    if (current.countdown.state() === 'running') {
+      current.countdown.pause();
+      toggle.textContent = 'Resume';
+    } else {
+      current.countdown.resume();
+      toggle.textContent = 'Pause';
+    }
+  });
+  if (current.countdown.state() === 'paused') {
+    toggle.textContent = 'Resume';
+  }
+  session.toggleEl = toggle;
+  const stop = companionButton(
+    'Stop',
+    () => endSession('Stopped. You can start again whenever you like.'),
+    { secondary: true }
+  );
+  panel.append(heading, step, clock, toggle, stop);
+  return panel;
+}
+
+/** Draw the plan: the busy note, the Start button or the running countdown, and what changed. */
+function renderPlan(now) {
+  if (!planEl) {
+    return;
+  }
+  planEl.replaceChildren();
+  const note = busyNote(weekItems, now);
+  if (note) {
+    const p = document.createElement('p');
+    p.textContent = note;
+    p.style.margin = '8px 0 4px';
+    planEl.appendChild(p);
+  }
+  if (session) {
+    planEl.appendChild(renderSession());
+  } else if (pickStartItem(weekItems, now)) {
+    planEl.appendChild(companionButton('Start in ten minutes', () => startTen()));
+  }
+  if (changes) {
+    planEl.appendChild(renderChanges(changes));
+  }
+}
+
+/**
+ * After a fully successful load: on the student's own device, compare with what they saw last time
+ * and keep this week; if they have not been asked yet, ask once, below the list. On a shared
+ * device nothing is kept and nothing is said.
+ */
+async function recordWeek(controller, items, now) {
+  const origin = window.location.origin;
+  const stale = () => !listEl || snapshotLoad !== controller;
+  snapshotLoad = controller;
+  const answer = await getDeviceAnswer();
+  if (stale() || answer === 'shared') {
+    return;
+  }
+  if (answer === null) {
+    if (questionEl && questionEl.childElementCount === 0) {
+      questionCleanup = renderDeviceQuestion(questionEl, {
+        setStatus,
+        onAnswer: async value => {
+          if (value === 'own' && listEl) {
+            baseline = null;
+            await saveSnapshot(origin, weekItems, Date.now());
+          }
+        },
+      });
+    }
+    return;
+  }
+  if (baseline === undefined) {
+    baseline = await loadSnapshot(origin);
+    if (stale()) {
+      return;
+    }
+    changes = diffAgainstSnapshot(baseline, items, now);
+    renderPlan(now);
+  }
+  await saveSnapshot(origin, items, now);
+}
+
+/** Forget what the student has seen, and say so. */
+async function forgetSeen() {
+  await forgetSnapshot();
+  baseline = null;
+  changes = null;
+  renderPlan(Date.now());
+  setStatus("Forgotten. AssisT no longer remembers what you've seen here.");
 }
 
 /** Cancel the load in flight, if any: its fetches, its place in the queue and any back-off. */
@@ -385,13 +623,17 @@ async function loadWeek() {
 
   if (!result.ok) {
     groups = [];
+    weekItems = [];
     renderGroups(now);
+    renderPlan(now);
     setStatus(stateMessage(result.reason, lms));
     return;
   }
 
   groups = groupItems(result.items, now);
+  weekItems = result.items;
   renderGroups(now);
+  renderPlan(now);
 
   if (result.guide) {
     renderGuide(result.guide);
@@ -403,6 +645,10 @@ async function loadWeek() {
   } else {
     const count = groups.reduce((sum, g) => sum + g.items.length, 0);
     setStatus(`Your week is ready: ${count} ${count === 1 ? 'item' : 'items'}.`);
+  }
+
+  if (!result.partial && !result.guide && result.items.length > 0) {
+    await recordWeek(controller, result.items, now);
   }
 }
 
@@ -542,6 +788,19 @@ function stopOwnReading() {
   }
 }
 
+/** Drop the plan: the countdown, the question, what changed. */
+function resetPlan() {
+  stopSession();
+  questionCleanup?.();
+  questionCleanup = null;
+  snapshotLoad = null;
+  planEl = null;
+  questionEl = null;
+  weekItems = [];
+  changes = null;
+  baseline = undefined;
+}
+
 /** Focus the card's first action, or its close button when it has none (Blackboard). */
 function focusCard() {
   const cardEl = document.getElementById(CARD_ID);
@@ -553,6 +812,7 @@ function focusCard() {
 
 function openCard() {
   cancelLoad();
+  resetPlan();
   groups = [];
 
   const { root, body, close } = createCompanionCard({
@@ -563,6 +823,7 @@ function openCard() {
     onClose: () => {
       cancelLoad();
       stopOwnReading();
+      resetPlan();
       listEl = null;
       statusRegion = null;
       closeCardFn = null;
@@ -580,6 +841,9 @@ function openCard() {
     readButton = companionButton('Read aloud', () => readAloud(), { secondary: true });
     stopButton = companionButton('Stop', () => stopReading(), { secondary: true });
     buttons.appendChild(readButton);
+    buttons.appendChild(
+      companionButton("Forget what I've seen", () => forgetSeen(), { secondary: true })
+    );
   }
   buttons.appendChild(
     companionButton('Copy test report', () => copyTestReport(), { secondary: true })
@@ -596,8 +860,12 @@ function openCard() {
   statusRegion = companionStatusRegion(body);
   reportEl = document.createElement('div');
   body.appendChild(reportEl);
+  planEl = document.createElement('div');
+  body.appendChild(planEl);
   listEl = document.createElement('div');
   body.appendChild(listEl);
+  questionEl = document.createElement('div');
+  body.appendChild(questionEl);
 
   document.body.appendChild(root);
   focusCard();
@@ -662,6 +930,7 @@ export function cleanup() {
   // Closing through the card takes its Escape listener off the document.
   closeCardFn?.();
   stopOwnReading();
+  resetPlan();
   cancelLoad();
   undockChip('my-week-toggle');
   document.getElementById(TOGGLE_ID)?.remove();
