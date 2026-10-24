@@ -852,6 +852,148 @@ describe('on Blackboard Ultra', () => {
   });
 });
 
+describe('Copy test report', () => {
+  const FORBIDDEN = ['Sam Jones', 'Art History', 'Studio Practice', 'Essay draft', 'k3yS3sk3y'];
+
+  function setClipboard(writeText) {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  }
+
+  // The card keeps one client per page for good, so these tests load a fresh copy of the card (and
+  // of the mocks it uses) to see the fetch it hands the client.
+  let fresh;
+  let freshDetect;
+
+  async function openFresh() {
+    await fresh.init();
+    mousedown(document.getElementById(TOGGLE_ID));
+    await settle();
+  }
+
+  beforeEach(() => {
+    jest.resetModules();
+    fresh = require('../../../src/features/companion/my-week-ui.js');
+    freshDetect = require('../../../src/adapters/lms-detect.js').detectLms;
+    require('../../../src/features/companion/companion-settings.js').isCompanionEnabled.mockResolvedValue(
+      true
+    );
+    freshDetect.mockReturnValue('canvas');
+    const freshCanvas = require('../../../src/adapters/canvas-api.js').createCanvasClient;
+    global.chrome = {
+      ...(global.chrome || {}),
+      runtime: { getManifest: () => ({ version: '1.1.0', version_name: '1.1.0-dawn-preview' }) },
+    };
+    // The card hands each client a recording fetch; this client calls it as the real one does.
+    const freshClient = {};
+    freshCanvas.mockImplementation(options => {
+      freshClient.getPlannerItems = jest.fn(async () => {
+        const res = await options.fetchImpl('/api/v1/planner/items?access_token=k3yS3sk3y');
+        const text = await res.clone().text();
+        return { ok: true, data: JSON.parse(text.replace(/^while\(1\);/, '')) };
+      });
+      freshClient.getMissingSubmissions = jest.fn().mockResolvedValue({ ok: true, data: [] });
+      return freshClient;
+    });
+    const body =
+      'while(1);' +
+      JSON.stringify([
+        planner(48213, 'Essay draft', DAY),
+        planner(2, 'Sam Jones reading', 2 * DAY),
+      ]);
+    global.fetch = jest.fn().mockResolvedValue({
+      status: 200,
+      clone: () => ({ text: async () => body }),
+    });
+  });
+
+  afterEach(() => {
+    fresh.cleanup();
+    delete global.fetch;
+    delete navigator.clipboard;
+  });
+
+  test('copies a report with the LMS and statuses and none of the personal data', async () => {
+    const writeText = jest.fn().mockResolvedValue();
+    setClipboard(writeText);
+    await openFresh();
+    mousedown(buttonNamed('Copy test report'));
+    await settle();
+
+    expect(writeText).toHaveBeenCalledTimes(1);
+    const text = writeText.mock.calls[0][0];
+    expect(text).toContain('LMS: Canvas (matched by host)');
+    expect(text).toContain('GET /api/v1/planner/items | status 200 | ok | items 2');
+    expect(text).toContain('while(1) prefix yes');
+    expect(text).toContain('Extension: 1.1.0 (1.1.0-dawn-preview)');
+    for (const word of FORBIDDEN) {
+      expect(text).not.toContain(word);
+    }
+    expect(card().querySelector('[role="status"]').textContent).toBe('Report copied');
+    expect(card().querySelector('textarea')).toBeNull();
+  });
+
+  test('says markers when the host alone does not identify the LMS', async () => {
+    freshDetect.mockImplementation((loc, doc) => (doc && doc !== document ? null : 'canvas'));
+    const writeText = jest.fn().mockResolvedValue();
+    setClipboard(writeText);
+    await openFresh();
+    mousedown(buttonNamed('Copy test report'));
+    await settle();
+    expect(writeText.mock.calls[0][0]).toContain('matched by markers');
+  });
+
+  test('when the clipboard refuses, shows the report in a labelled read-only box', async () => {
+    setClipboard(jest.fn().mockRejectedValue(new Error('denied')));
+    await openFresh();
+    mousedown(buttonNamed('Copy test report'));
+    await settle();
+
+    const box = card().querySelector('textarea');
+    expect(box).not.toBeNull();
+    expect(box.readOnly).toBe(true);
+    expect(box.value).toContain('AssisT My week test report');
+    expect(card().querySelector(`label[for="${box.id}"]`).textContent).toMatch(/Test report/);
+    expect(document.activeElement).toBe(box);
+    expect(card().querySelector('[role="status"]').textContent).not.toMatch(/[—–]/);
+    for (const word of FORBIDDEN) {
+      expect(box.value).not.toContain(word);
+    }
+  });
+
+  test('with no clipboard at all, falls back the same way', async () => {
+    await openFresh();
+    mousedown(buttonNamed('Copy test report'));
+    await settle();
+    expect(card().querySelector('textarea')).not.toBeNull();
+  });
+
+  test('works from the keyboard (Enter and Space)', async () => {
+    const writeText = jest.fn().mockResolvedValue();
+    setClipboard(writeText);
+    await openFresh();
+    const button = buttonNamed('Copy test report');
+    button.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    );
+    await settle();
+    button.dispatchEvent(
+      new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })
+    );
+    await settle();
+    expect(writeText).toHaveBeenCalledTimes(2);
+  });
+
+  test('is offered on Blackboard too, with no requests listed', async () => {
+    freshDetect.mockReturnValue('blackboard');
+    const writeText = jest.fn().mockResolvedValue();
+    setClipboard(writeText);
+    await openFresh();
+    mousedown(buttonNamed('Copy test report'));
+    await settle();
+    expect(writeText.mock.calls[0][0]).toContain('Requests:\n  none');
+  });
+});
+
 describe('cleanup()', () => {
   test('removes the chip and the card', async () => {
     await openCard();

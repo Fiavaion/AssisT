@@ -36,6 +36,7 @@ import { normaliseActionEvents } from '../../adapters/moodle-study-items.js';
 import { createBrightspaceClient } from '../../adapters/brightspace-api.js';
 import { normaliseDropboxFolders } from '../../adapters/brightspace-study-items.js';
 import { classroomTodoView, parseClassroomTodo } from '../../adapters/classroom-study-items.js';
+import { buildReport, createRequestRecorder } from './test-report.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
 import { Z } from '../../utils/z-index.js';
@@ -110,10 +111,13 @@ let closeCardFn = null;
 let groups = [];
 let readButton = null;
 let stopButton = null;
+let reportEl = null;
 /** The LMS this page belongs to, decided when the chip goes on. */
 let pageLms = null;
 /** One client per LMS per content script, each created on first use. */
 const clients = {};
+/** What the clients asked and were told during the last load, for the test report. */
+const recorder = createRequestRecorder();
 /** The load in flight, or null. Only the load that owns it may clear it. */
 let loadController = null;
 /** The reading this card started, or null. Stale utterances check it before touching state. */
@@ -256,7 +260,7 @@ async function fetchWeek(lms, signal, now) {
   const origin = window.location.origin;
   switch (lms) {
     case 'canvas': {
-      clients.canvas ??= createCanvasClient();
+      clients.canvas ??= createCanvasClient({ fetchImpl: recorder.fetch });
       const [planned, missingWork] = await Promise.all([
         clients.canvas.getPlannerItems({
           start: new Date(now - WINDOW_DAYS * DAY_MS).toISOString(),
@@ -279,12 +283,12 @@ async function fetchWeek(lms, signal, now) {
       };
     }
     case 'moodle': {
-      clients.moodle ??= createMoodleClient();
+      clients.moodle ??= createMoodleClient({ fetchImpl: recorder.fetch });
       const events = await clients.moodle.getActionEvents({ signal });
       return events.ok ? { ok: true, items: normaliseActionEvents(events.data, origin) } : events;
     }
     case 'brightspace': {
-      clients.brightspace ??= createBrightspaceClient();
+      clients.brightspace ??= createBrightspaceClient({ fetchImpl: recorder.fetch });
       const folders = await clients.brightspace.getAssignmentFolders({ signal });
       if (!folders.ok) {
         return folders;
@@ -344,6 +348,7 @@ async function loadWeek() {
   }
   const controller = new AbortController();
   loadController = controller;
+  recorder.startLoad();
   // On the next frame: a live region that gets its text in the same task it is inserted is often
   // not announced. A load that has already finished keeps its own message.
   nextFrame(() => {
@@ -359,6 +364,7 @@ async function loadWeek() {
     return;
   }
   loadController = null;
+  recorder.finishLoad(result.ok ? (result.partial ? 'partial' : 'ok') : result.reason);
 
   if (!result.ok) {
     groups = [];
@@ -380,6 +386,66 @@ async function loadWeek() {
   } else {
     const count = groups.reduce((sum, g) => sum + g.items.length, 0);
     setStatus(`Your week is ready: ${count} ${count === 1 ? 'item' : 'items'}.`);
+  }
+}
+
+/** The plain-text test report: no titles, names, ids or links, only how each request went. */
+async function makeTestReport() {
+  const { requests, loadResult, loadedAt } = await recorder.snapshot();
+  const manifest = chrome.runtime?.getManifest?.() || {};
+  // Ask again with an empty document: if the host alone gives the same answer, the host matched.
+  const hostOnly = detectLms(window.location, document.implementation.createHTMLDocument(''));
+  return buildReport({
+    version: manifest.version,
+    versionName: manifest.version_name,
+    userAgent: navigator.userAgent,
+    lms: pageLms,
+    signal: pageLms ? (hostOnly === pageLms ? 'host' : 'markers') : null,
+    hostname: window.location.hostname,
+    pathname: window.location.pathname,
+    requests,
+    loadResult,
+    buckets: groups.map(g => ({ heading: g.heading, count: g.items.length })),
+    loadedAt,
+    now: Date.now(),
+  });
+}
+
+/** When copying is refused, show the report in a box the student can select and copy by hand. */
+function showReportBox(text) {
+  if (!reportEl) {
+    return;
+  }
+  reportEl.replaceChildren();
+  const label = document.createElement('label');
+  label.textContent = 'Test report (select all, then copy)';
+  label.htmlFor = 'assist-my-week-report';
+  label.style.display = 'block';
+  label.style.fontSize = '13px';
+  const box = document.createElement('textarea');
+  box.id = 'assist-my-week-report';
+  box.readOnly = true;
+  box.rows = 8;
+  box.style.width = '100%';
+  box.style.boxSizing = 'border-box';
+  box.value = text;
+  reportEl.append(label, box);
+  box.focus();
+  box.select();
+}
+
+async function copyTestReport() {
+  const text = await makeTestReport();
+  if (!reportEl) {
+    return;
+  }
+  reportEl.replaceChildren();
+  try {
+    await navigator.clipboard.writeText(text);
+    setStatus('Report copied');
+  } catch {
+    showReportBox(text);
+    setStatus("Copying didn't work here. The report is in the box below, ready to copy by hand.");
   }
 }
 
@@ -484,19 +550,23 @@ function openCard() {
       closeCardFn = null;
       readButton = null;
       stopButton = null;
+      reportEl = null;
     },
   });
   closeCardFn = close;
 
-  // Blackboard has nothing to fetch or read out, so it gets no buttons that would do nothing.
+  // Blackboard has nothing to fetch or read out, so it gets no Refresh or Read aloud.
+  const buttons = document.createElement('div');
   if (pageLms !== 'blackboard') {
-    const buttons = document.createElement('div');
     buttons.appendChild(companionButton('↻ Refresh', () => loadWeek()));
     readButton = companionButton('Read aloud', () => readAloud(), { secondary: true });
     stopButton = companionButton('Stop', () => stopReading(), { secondary: true });
     buttons.appendChild(readButton);
-    body.appendChild(buttons);
   }
+  buttons.appendChild(
+    companionButton('Copy test report', () => copyTestReport(), { secondary: true })
+  );
+  body.appendChild(buttons);
 
   if (pageLms === 'brightspace') {
     const note = document.createElement('p');
@@ -506,6 +576,8 @@ function openCard() {
   }
 
   statusRegion = companionStatusRegion(body);
+  reportEl = document.createElement('div');
+  body.appendChild(reportEl);
   listEl = document.createElement('div');
   body.appendChild(listEl);
 
@@ -579,6 +651,7 @@ export function cleanup() {
   statusRegion = null;
   readButton = null;
   stopButton = null;
+  reportEl = null;
   groups = [];
   pageLms = null;
 }

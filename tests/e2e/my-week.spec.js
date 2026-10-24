@@ -211,6 +211,39 @@ test.describe('My week', () => {
     expect(scrolls).toBe(true);
     await expect(card.getByRole('button', { name: /Close/ })).toBeVisible();
   });
+
+  test('Copy test report gives the LMS and statuses, and no course name', async ({
+    context,
+    extensionId,
+  }) => {
+    await routeCanvas(context);
+    await setMyWeek(context, extensionId, true);
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+    await page.locator('#assist-companion-my-week-toggle').click();
+    const card = page.locator('#assist-companion-my-week');
+    await expect(card).toContainText('Essay draft');
+
+    await card.getByRole('button', { name: 'Copy test report' }).focus();
+    await page.keyboard.press('Enter');
+
+    // The clipboard when Chrome allows it; otherwise the labelled box the card falls back to.
+    const box = card.getByRole('textbox', { name: /Test report/ });
+    const copied = card.getByRole('status').filter({ hasText: 'Report copied' });
+    await expect(copied.or(box)).toBeVisible();
+    const report = (await box.count())
+      ? await box.inputValue()
+      : await page.evaluate(() => navigator.clipboard.readText());
+
+    expect(report).toContain('LMS: Canvas (matched by host)');
+    expect(report).toContain('GET /api/v1/planner/items | status 200 | ok');
+    expect(report).toContain('GET /api/v1/users/self/missing_submissions | status 200 | ok');
+    expect(report).toContain('while(1) prefix yes');
+    for (const forbidden of ['Art History', 'Studio Practice', 'Essay draft', 'Portfolio plan']) {
+      expect(report).not.toContain(forbidden);
+    }
+  });
 });
 
 /** Moodle on a mocked moodlecloud origin, which the manifest lists, so no extra permission. */
