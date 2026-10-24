@@ -12,10 +12,10 @@
 
 const NUMBER = String.raw`\d{1,3}(?:,\d{3})+|\d+`;
 const RANGE_JOIN = String.raw`\s*(?:-|–|—|to)\s*`;
-const MAX_WORDS = String.raw`(?:no more than|not more than|up to|at most|maximum(?: of)?|max\.?|not exceeding|under)`;
+const MAX_WORDS = String.raw`(?:no more than|not more than|up to|at most|maximum(?: of)?|max\.?|not exceeding|not to exceed|(?:must|should|shall|may|can|will)?\s*not exceed|(?:no|not) longer than|under)`;
 const MIN_WORDS = String.raw`(?:at least|minimum(?: of)?|min\.?|no fewer than|no less than)`;
 
-const QUALIFIER = new RegExp(`(${MAX_WORDS}|${MIN_WORDS})\\s*$`, 'i');
+const QUALIFIER = new RegExp(String.raw`(${MAX_WORDS}|${MIN_WORDS})\s*$`, 'i');
 const MAX_ONLY = new RegExp(`^${MAX_WORDS}$`, 'i');
 
 /** "No more than ", "At least ", or "About " for what came just before a count. */
@@ -24,26 +24,38 @@ function lead(before) {
   if (!match) {
     return 'About';
   }
-  return MAX_ONLY.test(match[1]) ? 'No more than' : 'At least';
+  return MAX_ONLY.test(match[1].trim()) ? 'No more than' : 'At least';
 }
 
-/** Counts of something ("1500 words", "3-5 pages"), as `lead` + range text. */
+/** 1500 and "1,500" both read "1,500". */
+const group = digits => digits.replace(/,/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+/**
+ * Counts of something ("1500 words", "3-5 pages"): a maximum, a minimum, a range ("Between X and
+ * Y"), or a target ("About X"), never a limit the brief does not state.
+ */
 function countRequirement(text, unit) {
-  const pattern = new RegExp(`(${NUMBER})(?:${RANGE_JOIN}(${NUMBER}))?[\\s-]*${unit}\\b`, 'i');
-  const match = pattern.exec(text);
+  const between = new RegExp(
+    String.raw`\bbetween\s+(${NUMBER})\s+and\s+(${NUMBER})[\s-]*${unit}\b`,
+    'i'
+  );
+  const plain = new RegExp(
+    String.raw`(${NUMBER})(?:${RANGE_JOIN}(${NUMBER}))?[\s-]*${unit}\b`,
+    'i'
+  );
+  const match = between.exec(text) || plain.exec(text);
   if (!match) {
     return null;
   }
-  const first = match[1];
-  const second = match[2];
+  const first = group(match[1]);
+  const second = match[2] ? group(match[2]) : null;
   const noun = unit === 'words?' ? 'words' : first === '1' && !second ? 'page' : 'pages';
+  const end = match.index + match[0].length;
   if (second) {
-    return { text: `${first} to ${second} ${noun}`, end: match.index + match[0].length };
+    return { text: `Between ${first} and ${second} ${noun}`, end };
   }
-  return {
-    text: `${lead(text.slice(0, match.index))} ${first} ${noun}`,
-    end: match.index + match[0].length,
-  };
+  const before = text.slice(0, match.index);
+  return { text: `${lead(before)} ${first} ${noun}`, end };
 }
 
 function wordsRequirement(text) {

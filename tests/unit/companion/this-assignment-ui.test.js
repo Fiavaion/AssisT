@@ -656,7 +656,7 @@ describe('planning sections', () => {
     expect(submit.hidden).toBe(false);
     const boxes = submit.querySelectorAll('input[type="checkbox"]');
     const labels = Array.from(boxes).map(b => b.closest('label').textContent);
-    expect(labels).toEqual(['About 1500 words', 'Use at least 3 sources']);
+    expect(labels).toEqual(['About 1,500 words', 'Use at least 3 sources']);
     expect(submit.textContent).toMatch(/3 days left/);
 
     boxes[0].click();
@@ -705,7 +705,7 @@ describe('planning sections', () => {
     mousedown(buttonNamed('Read checklist aloud'));
     await settle();
     expect(createSavedUtterance).toHaveBeenLastCalledWith(
-      expect.stringContaining('About 1500 words')
+      expect.stringContaining('About 1,500 words')
     );
   });
 
@@ -753,6 +753,22 @@ describe('feedback library save', () => {
     expect(entry.key).toBe(`${window.location.origin}|canvas|22`);
     expect(entry.url).toBe(window.location.href);
     expect(entry.comments.map(c => c.author)).not.toContain('You');
+  });
+
+  test('names the course read from the breadcrumbs in the saved entry and the lecturer draft', async () => {
+    document.body.innerHTML = `<nav id="breadcrumbs" aria-label="breadcrumbs"><ul>
+      <li class="home"><a href="/">Home</a></li>
+      <li><a href="/courses/7">ART101: History of Design</a></li></ul></nav>`;
+    await openCard();
+    expect(saveFeedback.mock.calls[0][0].courseName).toBe('ART101: History of Design');
+    expect(section('Ask your lecturer').querySelector('textarea').value).toContain(
+      'in ART101: History of Design'
+    );
+  });
+
+  test('no course on the page: the entry has no course name', async () => {
+    await openCard();
+    expect(saveFeedback.mock.calls[0][0].courseName).toBe('');
   });
 
   test('nothing to keep: no save', async () => {

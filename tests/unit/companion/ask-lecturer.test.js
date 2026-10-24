@@ -7,6 +7,7 @@
 const {
   draftMessage,
   inboxUrl,
+  readCourseName,
   renderAskSection,
 } = require('../../../src/features/companion/ask-lecturer.js');
 
@@ -106,6 +107,70 @@ describe('inboxUrl', () => {
     ['canvas', undefined, null],
   ])('%s %s -> %s', (lms, origin, expected) => {
     expect(inboxUrl(lms, origin)).toBe(expected);
+  });
+});
+
+describe('inboxUrl: Moodle in a subdirectory', () => {
+  test('the wwwroot path goes before /message/index.php', () => {
+    expect(inboxUrl('moodle', 'https://uni.ie', '/moodle')).toBe(
+      'https://uni.ie/moodle/message/index.php'
+    );
+    expect(inboxUrl('moodle', 'https://uni.ie', '')).toBe('https://uni.ie/message/index.php');
+  });
+
+  test('Canvas ignores a path', () => {
+    expect(inboxUrl('canvas', 'https://uni.instructure.com', '/x')).toBe(
+      'https://uni.instructure.com/conversations'
+    );
+  });
+});
+
+describe('readCourseName', () => {
+  const docOf = html => new DOMParser().parseFromString(html, 'text/html');
+
+  test('Canvas: the course in the breadcrumbs, after the home item', () => {
+    const doc = docOf(`<nav id="breadcrumbs" role="navigation" aria-label="breadcrumbs"><ul>
+      <li class="home"><a href="/"><span class="screenreader-only">My Dashboard</span></a></li>
+      <li><a href="/courses/12"><span class="ellipsible">ART101: History of Design</span></a></li>
+      <li><a href="/courses/12/assignments"><span class="ellipsible">Assignments</span></a></li>
+      <li><a href="/courses/12/assignments/22"><span class="ellipsible">Essay one</span></a></li>
+    </ul></nav>`);
+    expect(readCourseName(doc, 'canvas')).toBe('ART101: History of Design');
+  });
+
+  test('Canvas: null when the second crumb is not a course', () => {
+    const doc = docOf(`<nav aria-label="breadcrumbs"><ul>
+      <li class="home"><a href="/">Home</a></li>
+      <li><a href="/profile/settings">Settings</a></li></ul></nav>`);
+    expect(readCourseName(doc, 'canvas')).toBeNull();
+  });
+
+  test('Moodle: the breadcrumb course link', () => {
+    const doc = docOf(`<nav aria-label="Navigation bar"><ol class="breadcrumb">
+      <li class="breadcrumb-item"><a href="https://m.uni.ie/">Home</a></li>
+      <li class="breadcrumb-item"><a href="https://m.uni.ie/course/view.php?id=4">Design Studies 2</a></li>
+      <li class="breadcrumb-item"><a href="https://m.uni.ie/mod/assign/index.php?id=4">Assignments</a></li>
+    </ol></nav><div class="page-header-headings"><h1>Something else</h1></div>`);
+    expect(readCourseName(doc, 'moodle')).toBe('Design Studies 2');
+  });
+
+  test('Moodle: the page header heading when there is no breadcrumb', () => {
+    const doc = docOf(
+      '<div class="page-header-headings"><h1 class="h2">  Design   Studies 2 </h1></div>'
+    );
+    expect(readCourseName(doc, 'moodle')).toBe('Design Studies 2');
+  });
+
+  test('Moodle: the segment before the colon in the title', () => {
+    const doc = docOf('<title>DS2: Essay one</title><body></body>');
+    expect(readCourseName(doc, 'moodle')).toBe('DS2');
+  });
+
+  test('null when unsure', () => {
+    expect(readCourseName(docOf('<title>Essay one</title>'), 'moodle')).toBeNull();
+    expect(readCourseName(docOf('<p>hi</p>'), 'canvas')).toBeNull();
+    expect(readCourseName(docOf('<p>hi</p>'), 'brightspace')).toBeNull();
+    expect(readCourseName(null, 'canvas')).toBeNull();
   });
 });
 
@@ -212,6 +277,15 @@ describe('renderAskSection', () => {
     expect(link.href).toBe('https://uni.instructure.com/conversations');
     expect(link.rel).toContain('noopener');
     expect(container.textContent).toMatch(/AssisT never sends/i);
+  });
+
+  test('the Moodle inbox link keeps the install path', async () => {
+    deps.lms = 'moodle';
+    deps.origin = 'https://uni.ie';
+    deps.wwwrootPath = '/moodle';
+    renderAskSection(container, getDetail, deps);
+    await flush();
+    expect(container.querySelector('a').href).toBe('https://uni.ie/moodle/message/index.php');
   });
 
   test('no inbox link when the LMS has none', async () => {

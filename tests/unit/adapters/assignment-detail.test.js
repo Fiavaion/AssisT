@@ -386,9 +386,28 @@ describe('moodleAssignmentDetail', () => {
 });
 
 describe('submitted state', () => {
-  test.each(['submitted', 'graded', 'pending_review'])('Canvas %s is submitted', state => {
+  test.each(['submitted', 'pending_review'])('Canvas %s is submitted', state => {
     const submission = { ...canvasSubmission(), workflow_state: state, submitted_at: null };
     expect(canvasAssignmentDetail(canvasAssignment(), submission).submitted).toBe(true);
+  });
+
+  test('Canvas: graded with a submission type or an attempt is submitted', () => {
+    const base = { ...canvasSubmission(), workflow_state: 'graded', submitted_at: null };
+    expect(
+      canvasAssignmentDetail(canvasAssignment(), { ...base, submission_type: 'online_upload' })
+        .submitted
+    ).toBe(true);
+    expect(canvasAssignmentDetail(canvasAssignment(), { ...base, attempt: 1 }).submitted).toBe(
+      true
+    );
+  });
+
+  test('Canvas: graded with nothing handed in (on paper, missing) is not claimed as submitted', () => {
+    const submission = { ...canvasSubmission(), workflow_state: 'graded', submitted_at: null };
+    expect(canvasAssignmentDetail(canvasAssignment(), submission).submitted).toBeNull();
+    expect(
+      canvasAssignmentDetail(canvasAssignment(), { ...submission, attempt: 0 }).submitted
+    ).toBeNull();
   });
 
   test('Canvas: a submitted_at time means submitted, whatever the state', () => {

@@ -8,16 +8,20 @@ const texts = (paragraphs, kind) =>
 
 describe('extractRequirements: length in words', () => {
   test.each([
-    ['Write 1500 words on a designer.', 'About 1500 words'],
+    ['Write 1500 words on a designer.', 'About 1,500 words'],
     ['Your essay should be 1,500 words.', 'About 1,500 words'],
-    ['A 1500-word essay.', 'About 1500 words'],
-    ['Write 1,500-2,000 words.', '1,500 to 2,000 words'],
-    ['Write 1500 to 2000 words.', '1500 to 2000 words'],
-    ['Write 1500–2000 words.', '1500 to 2000 words'],
-    ['Length: 2000 words (+/- 10%).', 'About 2000 words, give or take 10%'],
-    ['Length: 2000 words (±10%).', 'About 2000 words, give or take 10%'],
-    ['2000 words, plus or minus 10%', 'About 2000 words, give or take 10%'],
-    ['No more than 1500 words.', 'No more than 1500 words'],
+    ['A 1500-word essay.', 'About 1,500 words'],
+    ['Approximately 1,500 words.', 'About 1,500 words'],
+    ['Write 1,500-2,000 words.', 'Between 1,500 and 2,000 words'],
+    ['Write 1500 to 2000 words.', 'Between 1,500 and 2,000 words'],
+    ['Write 1500–2000 words.', 'Between 1,500 and 2,000 words'],
+    ['Your report should be between 1,500 and 2,000 words.', 'Between 1,500 and 2,000 words'],
+    ['Length: 2000 words (+/- 10%).', 'About 2,000 words, give or take 10%'],
+    ['Length: 2000 words (±10%).', 'About 2,000 words, give or take 10%'],
+    ['2000 words, plus or minus 10%', 'About 2,000 words, give or take 10%'],
+    ['No more than 1500 words.', 'No more than 1,500 words'],
+    ['The essay must not exceed 3000 words.', 'No more than 3,000 words'],
+    ['Your answer should not exceed 3,000 words.', 'No more than 3,000 words'],
     ['Maximum 800 words please.', 'No more than 800 words'],
     ['At least 500 words.', 'At least 500 words'],
     ['A minimum of 500 words.', 'At least 500 words'],
@@ -35,7 +39,7 @@ describe('extractRequirements: page limits', () => {
     ['No more than 3 pages.', 'No more than 3 pages'],
     ['Maximum 2 pages.', 'No more than 2 pages'],
     ['A 4 page report.', 'About 4 pages'],
-    ['Write 3-5 pages.', '3 to 5 pages'],
+    ['Write 3-5 pages.', 'Between 3 and 5 pages'],
     ['A summary of 1 page only.', 'About 1 page'],
   ])('%s', (paragraph, expected) => {
     expect(texts([paragraph], 'pages')).toEqual([expected]);
@@ -97,7 +101,7 @@ describe('extractRequirements: whole brief', () => {
       'Remember: 1500 words is the target.',
     ];
     expect(extractRequirements(brief).map(r => r.text)).toEqual([
-      'About 1500 words',
+      'About 1,500 words',
       'No more than 6 pages',
       'Submit as a PDF',
       'Reference in Harvard style',

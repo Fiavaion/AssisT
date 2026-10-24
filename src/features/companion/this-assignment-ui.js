@@ -43,7 +43,8 @@ import { extractRequirements } from './brief-requirements.js';
 import { getProfileAddendum } from './profile-addendum.js';
 import { getReadingLevelAddendum } from './reading-level.js';
 import { renderOutlineSection } from './brief-outline.js';
-import { renderAskSection } from './ask-lecturer.js';
+import { renderAskSection, readCourseName } from './ask-lecturer.js';
+import { readWwwrootPath } from '../../adapters/moodle-api.js';
 import { saveFeedback, entryFromDetail } from './feedback-library-store.js';
 import { getAIBadgeInfo, injectAIBadgeStyles } from '../../utils/ai-badge.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
@@ -552,6 +553,7 @@ function keepFeedback(d) {
     origin: window.location.origin,
     source: pageLms,
     assignmentId,
+    courseName: readCourseName(document, pageLms),
     url: window.location.href,
   });
   if (!entry) {
@@ -926,7 +928,8 @@ function openCard() {
       ...sectionDeps(),
       lms: pageLms,
       origin: window.location.origin,
-      getCourseName: () => null,
+      wwwrootPath: readWwwrootPath(document),
+      getCourseName: () => readCourseName(document, pageLms),
     })
   );
 

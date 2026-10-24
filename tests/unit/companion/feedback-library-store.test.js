@@ -63,6 +63,35 @@ describe('saveFeedback / listFeedback / clearFeedback', () => {
     expect(writeLmsData.mock.calls[0][0]).toBe('feedbackLibrary');
   });
 
+  it('merges on upsert: an empty incoming field never overwrites a known one', async () => {
+    await saveFeedback(entry(1, 100));
+    await saveFeedback(entry(1, null, { courseName: '', title: 'Essay 1' }));
+    const [kept] = await listFeedback();
+    expect(kept.courseName).toBe('Art History');
+    expect(kept.gradedAt).toBe(100);
+  });
+
+  it('stamps savedAt on every entry', async () => {
+    await saveFeedback(entry(1, null));
+    const [kept] = await listFeedback();
+    expect(typeof kept.savedAt).toBe('number');
+  });
+
+  it('with no gradedAt (Moodle) the newest saves are kept at the cap, not cut at once', async () => {
+    const now = jest.spyOn(Date, 'now');
+    for (let i = 0; i < MAX_ENTRIES; i += 1) {
+      now.mockReturnValue(1000 + i);
+      await saveFeedback(entry(i, null));
+    }
+    now.mockReturnValue(5000);
+    await saveFeedback(entry('new', null));
+    const all = await listFeedback();
+    expect(all).toHaveLength(MAX_ENTRIES);
+    expect(all[0].key).toBe('https://c.test|canvas|new');
+    expect(all.some(e => e.key.endsWith('|0'))).toBe(false);
+    now.mockRestore();
+  });
+
   it('lists newest first and keeps the 200 newest', async () => {
     const many = [];
     for (let i = 0; i < MAX_ENTRIES + 5; i += 1) {

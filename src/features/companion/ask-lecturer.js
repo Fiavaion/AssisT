@@ -85,9 +85,10 @@ export function draftMessage({ reason, detail, courseName }) {
  * A same-origin link to the LMS message inbox.
  * @param {string|null} lms - 'canvas' | 'moodle' | other
  * @param {string} origin - the page's origin (anything with a valid http(s) origin is accepted)
+ * @param {string} [wwwrootPath] - where Moodle is installed under the origin ('' or '/moodle')
  * @returns {string|null}
  */
-export function inboxUrl(lms, origin) {
+export function inboxUrl(lms, origin, wwwrootPath = '') {
   const path = INBOX_PATHS[lms];
   if (!path || !origin) {
     return null;
@@ -97,7 +98,56 @@ export function inboxUrl(lms, origin) {
     if (url.protocol !== 'https:' && url.protocol !== 'http:') {
       return null;
     }
-    return `${url.origin}${path}`;
+    const root = lms === 'moodle' ? String(wwwrootPath || '').replace(/\/+$/, '') : '';
+    return `${url.origin}${root}${path}`;
+  } catch {
+    return null;
+  }
+}
+
+const tidy = text => {
+  const clean = String(text ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return clean && clean.length <= 120 ? clean : null;
+};
+
+function canvasCourseName(doc) {
+  const crumbs = doc.querySelectorAll('#breadcrumbs li, nav[aria-label="breadcrumbs"] li');
+  const course = [...crumbs].filter(li => !li.classList.contains('home'))[0];
+  const link = course?.querySelector('a[href*="/courses/"]');
+  return /\/courses\/\d+\/?$/.test(link?.getAttribute('href') ?? '')
+    ? tidy(link.textContent)
+    : null;
+}
+
+function moodleCourseName(doc) {
+  const crumb = doc.querySelector('.breadcrumb a[href*="/course/view.php"]');
+  const named =
+    tidy(crumb?.textContent) ?? tidy(doc.querySelector('.page-header-headings h1')?.textContent);
+  if (named) {
+    return named;
+  }
+  const title = doc.title || '';
+  return title.includes(': ') ? tidy(title.split(': ')[0]) : null;
+}
+
+/**
+ * The course the student is looking at, read from the page: Canvas breadcrumbs, or Moodle's
+ * breadcrumb, page header or title. Null when it cannot be told.
+ * @param {Document|null} doc
+ * @param {string|null} lms - 'canvas' | 'moodle' | other
+ * @returns {string|null}
+ */
+export function readCourseName(doc, lms) {
+  if (!doc) {
+    return null;
+  }
+  try {
+    if (lms === 'canvas') {
+      return canvasCourseName(doc);
+    }
+    return lms === 'moodle' ? moodleCourseName(doc) : null;
   } catch {
     return null;
   }
@@ -129,6 +179,7 @@ function stretch(control) {
  * @param {(text: string) => void} deps.setStatus - the card's one live region
  * @param {string|null} deps.lms - 'canvas' | 'moodle' | other
  * @param {string} deps.origin - the page's origin, for the inbox link
+ * @param {string} [deps.wwwrootPath] - where Moodle is installed under the origin
  * @param {() => string|null} [deps.getCourseName]
  * @param {() => Promise<string>} deps.getAIMode - 'off' or the mode in use
  * @param {(prompt: string, opts: {maxTokens: number}) => Promise<{text: string}>} deps.generateWithAI
@@ -278,7 +329,7 @@ export function renderAskSection(container, getDetail, deps) {
     undoRow
   );
 
-  const href = inboxUrl(deps.lms, deps.origin);
+  const href = inboxUrl(deps.lms, deps.origin, deps.wwwrootPath);
   if (href) {
     const p = document.createElement('p');
     Object.assign(p.style, { fontSize: '13px', margin: '6px 0 0' });

@@ -20,7 +20,24 @@ let session = new Map();
 
 const hasContent = entry => (entry.comments || []).length > 0 || (entry.rubric || []).length > 0;
 
-const newestFirst = (a, b) => (b.gradedAt ?? 0) - (a.gradedAt ?? 0);
+/** When the work was graded; when that is not known (Moodle), when it was last saved. */
+const sortTime = entry => entry.gradedAt ?? entry.savedAt ?? 0;
+
+const newestFirst = (a, b) => sortTime(b) - sortTime(a);
+
+const isEmpty = value =>
+  value === null || value === undefined || value === '' || (Array.isArray(value) && !value.length);
+
+/** The incoming entry over the known one, except that an empty incoming field never wins. */
+function mergeEntry(known, incoming) {
+  const merged = { ...known };
+  for (const [field, value] of Object.entries(incoming)) {
+    if (!isEmpty(value) || isEmpty(known?.[field])) {
+      merged[field] = value;
+    }
+  }
+  return merged;
+}
 
 async function readStored() {
   try {
@@ -44,8 +61,8 @@ export async function listFeedback() {
 }
 
 /**
- * Add or replace entries by key; entries with no comments are skipped and only the newest 200 are
- * kept.
+ * Add or update entries by key (a field the new entry leaves empty keeps its known value, and every
+ * save is stamped savedAt); entries with no comments are skipped and only the newest 200 are kept.
  * @param {Object|Object[]} entryOrEntries
  * @returns {Promise<boolean>} true when written to the device, false when held for this page only
  */
@@ -57,7 +74,12 @@ export async function saveFeedback(entryOrEntries) {
     return true;
   }
   const byKey = new Map((await readStored()).map(entry => [entry.key, entry]));
-  for (const entry of incoming) {
+  const savedAt = Date.now();
+  const merged = incoming.map(entry => {
+    const known = byKey.get(entry.key) ?? session.get(entry.key);
+    return mergeEntry(known, { ...entry, savedAt });
+  });
+  for (const entry of merged) {
     byKey.set(entry.key, entry);
   }
   const kept = [...byKey.values()].sort(newestFirst).slice(0, MAX_ENTRIES);
@@ -68,7 +90,7 @@ export async function saveFeedback(entryOrEntries) {
     saved = false;
   }
   if (!saved) {
-    for (const entry of incoming) {
+    for (const entry of merged) {
       session.set(entry.key, entry);
     }
   }

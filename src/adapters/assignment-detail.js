@@ -189,14 +189,21 @@ export function assignmentPage(loc, lms) {
   return null;
 }
 
-const SUBMITTED_STATES = new Set(['submitted', 'graded', 'pending_review']);
+const SUBMITTED_STATES = new Set(['submitted', 'pending_review']);
 
 /** Canvas: the submission's state or submit time; null when there is no submission data. */
 function canvasSubmitted(submission) {
   if (!submission || (submission.workflow_state === undefined && !submission.submitted_at)) {
     return null;
   }
-  return Boolean(submission.submitted_at) || SUBMITTED_STATES.has(submission.workflow_state);
+  if (submission.submitted_at) {
+    return true;
+  }
+  if (submission.workflow_state === 'graded') {
+    // Graded on paper or marked missing has no hand-in to speak of: say nothing rather than guess.
+    return submission.submission_type || submission.attempt > 0 ? true : null;
+  }
+  return SUBMITTED_STATES.has(submission.workflow_state);
 }
 
 const emptyFeedback = () => ({ grade: null, comments: [], rubric: [] });
