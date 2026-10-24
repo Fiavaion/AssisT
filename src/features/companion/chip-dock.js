@@ -67,7 +67,13 @@ const AWAY_KEY = 'companionDockAwaySites';
  * Fixed chip order, so a chip never swaps places with another between page loads. A chip not
  * listed here is appended after the known ones.
  */
-const CHIP_ORDER = ['citation-capture-bar', 'authorship-indicator', 'lecture-toggle', 'my-week-toggle'];
+const CHIP_ORDER = [
+  'citation-capture-bar',
+  'authorship-indicator',
+  'lecture-toggle',
+  'my-week-toggle',
+  'this-assignment-toggle',
+];
 
 /** Page controls the dock must not sit on top of. */
 const FOCUSABLE_PAGE_CONTROL =

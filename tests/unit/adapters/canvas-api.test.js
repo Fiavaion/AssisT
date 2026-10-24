@@ -1,4 +1,4 @@
-import { createCanvasClient } from '../../../src/adapters/canvas-api.js';
+import { createCanvasClient, getSharedCanvasClient } from '../../../src/adapters/canvas-api.js';
 
 const ORIGIN = 'https://ncad.instructure.com';
 
@@ -234,9 +234,14 @@ describe('canvas-api client', () => {
     expect(await client.getMissingSubmissions()).toEqual({ ok: false, reason: 'error' });
   });
 
-  test('exposes only the two reads My week needs', () => {
+  test('exposes only the reads the companion cards need', () => {
     const { client } = makeClient(async () => res());
-    expect(Object.keys(client).sort()).toEqual(['getMissingSubmissions', 'getPlannerItems']);
+    expect(Object.keys(client).sort()).toEqual([
+      'getAssignment',
+      'getMissingSubmissions',
+      'getOwnSubmission',
+      'getPlannerItems',
+    ]);
   });
 });
 
@@ -315,5 +320,89 @@ describe('cancelling', () => {
     const controller = new AbortController();
     await client.getMissingSubmissions({ signal: controller.signal });
     expect(fetchImpl.mock.calls[0][1].signal).toBe(controller.signal);
+  });
+});
+
+describe('canvas-api: one assignment and the student’s own submission', () => {
+  test('reads one assignment as an object, GET only, same origin', async () => {
+    const assignment = { id: 22, name: 'Essay', rubric: [] };
+    const { client, fetchImpl } = makeClient(async () =>
+      res({ raw: `while(1);${JSON.stringify(assignment)}` })
+    );
+    const result = await client.getAssignment({ courseId: '7', assignmentId: '22' });
+    expect(result).toEqual({ ok: true, data: assignment });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe('/api/v1/courses/7/assignments/22');
+    expect(init.method).toBe('GET');
+    expect(init.credentials).toBe('same-origin');
+  });
+
+  test('reads the student’s own submission with comments and rubric assessment', async () => {
+    const submission = { id: 5, submission_comments: [], rubric_assessment: {} };
+    const { client, fetchImpl } = makeClient(async () => res({ body: submission }));
+    const result = await client.getOwnSubmission({ courseId: 7, assignmentId: 22 });
+    expect(result).toEqual({ ok: true, data: submission });
+    const url = new URL(fetchImpl.mock.calls[0][0], ORIGIN);
+    expect(url.pathname).toBe('/api/v1/courses/7/assignments/22/submissions/self');
+    expect(url.searchParams.getAll('include[]')).toEqual([
+      'submission_comments',
+      'rubric_assessment',
+    ]);
+  });
+
+  test.each([
+    ['7/../users', '22'],
+    ['7', '22?x=1'],
+    ['', '22'],
+    ['7', undefined],
+    ['-1', '2'],
+  ])('refuses ids that are not plain numbers (%p, %p) without fetching', async (c, a) => {
+    const { client, fetchImpl } = makeClient(async () => res({ body: {} }));
+    expect(await client.getAssignment({ courseId: c, assignmentId: a })).toEqual({
+      ok: false,
+      reason: 'error',
+    });
+    expect(await client.getOwnSubmission({ courseId: c, assignmentId: a })).toEqual({
+      ok: false,
+      reason: 'error',
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test('an array where an object belongs is an error, not data', async () => {
+    const { client } = makeClient(async () => res({ body: [{ id: 1 }] }));
+    expect(await client.getAssignment({ courseId: 7, assignmentId: 22 })).toEqual({
+      ok: false,
+      reason: 'error',
+    });
+  });
+
+  test('a 401 reads as signed out, and the abort signal reaches fetch', async () => {
+    const { client, fetchImpl } = makeClient(async () => res({ status: 401 }));
+    const controller = new AbortController();
+    expect(
+      await client.getAssignment({ courseId: 7, assignmentId: 22, signal: controller.signal })
+    ).toEqual({ ok: false, reason: 'signed-out' });
+    expect(fetchImpl.mock.calls[0][1].signal).toBe(controller.signal);
+  });
+
+  test('not a Canvas page: no request', async () => {
+    const { client, fetchImpl } = makeClient(async () => res({ body: {} }), {
+      isCanvasPage: () => false,
+    });
+    expect(await client.getOwnSubmission({ courseId: 7, assignmentId: 22 })).toEqual({
+      ok: false,
+      reason: 'not-canvas',
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('getSharedCanvasClient', () => {
+  test('hands every caller in the content script the same client', () => {
+    const first = getSharedCanvasClient();
+    expect(getSharedCanvasClient()).toBe(first);
+    expect(typeof first.getAssignment).toBe('function');
+    expect(typeof first.getPlannerItems).toBe('function');
   });
 });

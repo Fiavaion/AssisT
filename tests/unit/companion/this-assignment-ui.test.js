@@ -1,0 +1,432 @@
+/**
+ * @jest-environment jsdom
+ *
+ * Unit tests for this-assignment-ui.js: the "This assignment" card on a Canvas or Moodle
+ * assignment page, with its Steps and Feedback sections. Buttons use attachAccessibleHandler,
+ * which acts on mousedown and on Enter/Space; the rubric checklist is real checkboxes.
+ */
+
+jest.mock('../../../src/features/companion/companion-settings.js', () => ({
+  ...jest.requireActual('../../../src/features/companion/companion-settings.js'),
+  isCompanionEnabled: jest.fn(),
+}));
+
+jest.mock('../../../src/adapters/lms-detect.js', () => ({
+  ...jest.requireActual('../../../src/adapters/lms-detect.js'),
+  detectLms: jest.fn(),
+}));
+
+jest.mock('../../../src/adapters/canvas-api.js', () => ({
+  getSharedCanvasClient: jest.fn(),
+}));
+
+jest.mock('../../../src/utils/speech-voice.js', () => ({
+  createSavedUtterance: jest.fn(),
+}));
+
+jest.mock('../../../src/features/shared/ai-feature-client.js', () => ({
+  getAIMode: jest.fn(),
+  generateWithAI: jest.fn(),
+  getFailureMessage: jest.fn(),
+}));
+
+jest.mock('../../../src/utils/ai-badge.js', () => ({
+  getAIBadgeInfo: jest.fn(),
+  injectAIBadgeStyles: jest.fn(),
+}));
+
+const { isCompanionEnabled } = require('../../../src/features/companion/companion-settings.js');
+const { detectLms } = require('../../../src/adapters/lms-detect.js');
+const { getSharedCanvasClient } = require('../../../src/adapters/canvas-api.js');
+const { createSavedUtterance } = require('../../../src/utils/speech-voice.js');
+const {
+  getAIMode,
+  generateWithAI,
+  getFailureMessage,
+} = require('../../../src/features/shared/ai-feature-client.js');
+const { getAIBadgeInfo } = require('../../../src/utils/ai-badge.js');
+const thisAssignment = require('../../../src/features/companion/this-assignment-ui.js');
+
+const TOGGLE_ID = 'assist-companion-this-assignment-toggle';
+const CARD_ID = 'assist-companion-this-assignment';
+const DAY = 24 * 60 * 60 * 1000;
+const SHAME = /overdue|\blate\b|missed|failed|\bfail\b|urgent|penalt|lost marks/i;
+
+const AI_OFF = { isOff: true, displayLabel: 'AI Off' };
+const AI_LOCAL = { isOff: false, isLocal: true, displayLabel: 'Local AI (Ollama)' };
+
+const assignment = () => ({
+  id: 22,
+  name: 'Design history essay',
+  description: '<p>Write <em>1500 words</em> on a designer.</p><p>Use at least three sources.</p>',
+  due_at: new Date(Date.now() + 3 * DAY).toISOString(),
+  points_possible: 100,
+  submission_types: ['online_upload'],
+  rubric: [
+    {
+      id: '_101',
+      description: 'Argument',
+      long_description: 'A clear position.',
+      points: 40,
+      ratings: [{ id: 'r2', description: 'Developing', points: 20 }],
+    },
+    { id: '_102', description: 'Sources', points: 60, ratings: [] },
+  ],
+});
+
+const submission = () => ({
+  user_id: 55,
+  grade: '72',
+  submission_comments: [
+    { author_id: 3, author_name: 'Dr Aoife Byrne', comment: 'A thoughtful start.' },
+    { author_id: 4, author_name: '', comment: 'See the rubric notes.' },
+  ],
+  rubric_assessment: { _101: { points: 20, rating_id: 'r2', comments: 'Hold your position.' } },
+});
+
+const emptySubmission = () => ({ user_id: 55, grade: null, submission_comments: [] });
+
+const client = {};
+
+function mousedown(el) {
+  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+}
+
+async function settle() {
+  for (let i = 0; i < 12; i += 1) {
+    await Promise.resolve();
+  }
+}
+
+const card = () => document.getElementById(CARD_ID);
+const buttonNamed = text =>
+  Array.from(card().querySelectorAll('button')).find(b => b.textContent.includes(text));
+const section = name =>
+  Array.from(card().querySelectorAll('section')).find(
+    s => s.querySelector('h3')?.textContent === name
+  );
+
+async function openCard() {
+  await thisAssignment.init();
+  mousedown(document.getElementById(TOGGLE_ID));
+  await settle();
+}
+
+beforeEach(() => {
+  window.history.pushState({}, '', '/courses/7/assignments/22');
+  client.getAssignment = jest.fn().mockResolvedValue({ ok: true, data: assignment() });
+  client.getOwnSubmission = jest.fn().mockResolvedValue({ ok: true, data: submission() });
+  getSharedCanvasClient.mockReturnValue(client);
+  isCompanionEnabled.mockResolvedValue(true);
+  detectLms.mockReturnValue('canvas');
+  createSavedUtterance.mockImplementation(async text => ({ text }));
+  getAIMode.mockResolvedValue(AI_OFF);
+  getFailureMessage.mockReturnValue('The AI request did not finish.');
+  getAIBadgeInfo.mockResolvedValue({ mode: 'local', label: 'Local AI' });
+  window.speechSynthesis = { cancel: jest.fn(), speak: jest.fn() };
+  chrome.storage.local.set.mockClear();
+  document.body.innerHTML = '';
+});
+
+afterEach(() => {
+  thisAssignment.cleanup();
+  delete window.speechSynthesis;
+});
+
+describe('init()', () => {
+  test('puts a chip on a Canvas assignment page and makes no request', async () => {
+    await thisAssignment.init();
+    const chip = document.getElementById(TOGGLE_ID);
+    expect(chip).not.toBeNull();
+    expect(chip.tagName).toBe('BUTTON');
+    expect(getSharedCanvasClient).not.toHaveBeenCalled();
+    expect(client.getAssignment).not.toHaveBeenCalled();
+  });
+
+  test('switched off: no chip', async () => {
+    isCompanionEnabled.mockResolvedValue(false);
+    await thisAssignment.init();
+    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+  });
+
+  test('a Canvas page that is not an assignment: no chip', async () => {
+    window.history.pushState({}, '', '/courses/7');
+    await thisAssignment.init();
+    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+  });
+
+  test.each(['brightspace', 'classroom', 'blackboard', null])('%p: no chip', async lms => {
+    detectLms.mockReturnValue(lms);
+    await thisAssignment.init();
+    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+  });
+
+  test('is idempotent', async () => {
+    await thisAssignment.init();
+    await thisAssignment.init();
+    expect(document.querySelectorAll(`#${TOGGLE_ID}`)).toHaveLength(1);
+  });
+});
+
+describe('the card on Canvas', () => {
+  test('reads the assignment and own submission once opened, and focus goes into the card', async () => {
+    await openCard();
+    expect(card()).not.toBeNull();
+    expect(card().contains(document.activeElement)).toBe(true);
+    expect(client.getAssignment).toHaveBeenCalledWith(
+      expect.objectContaining({ courseId: '7', assignmentId: '22', signal: expect.any(Object) })
+    );
+    expect(client.getOwnSubmission).toHaveBeenCalledWith(
+      expect.objectContaining({ courseId: '7', assignmentId: '22' })
+    );
+  });
+
+  test('Steps: the brief as paragraphs, a calm due date, a first small step', async () => {
+    await openCard();
+    const steps = section('Steps');
+    expect(steps).toBeDefined();
+    const text = steps.textContent;
+    expect(text).toContain('Design history essay');
+    const paragraphs = Array.from(steps.querySelectorAll('p')).map(p => p.textContent);
+    expect(paragraphs).toContain('Write 1500 words on a designer.');
+    expect(paragraphs).toContain('Use at least three sources.');
+    expect(text).toMatch(/3 days left/);
+    expect(text).toMatch(/Worth 100 points/);
+    expect(text).toMatch(/First small step/);
+    // Parsed to text: the brief's own markup is not in the card.
+    expect(steps.querySelector('em')).toBeNull();
+  });
+
+  test('a passed due date reads as ready when you are', async () => {
+    client.getAssignment.mockResolvedValue({
+      ok: true,
+      data: { ...assignment(), due_at: new Date(Date.now() - 2 * DAY).toISOString() },
+    });
+    await openCard();
+    expect(section('Steps').textContent).toMatch(/Ready when you are/);
+    expect(card().textContent).not.toMatch(SHAME);
+  });
+
+  test('the rubric is a tick-list of real checkboxes, kept in memory only', async () => {
+    await openCard();
+    const boxes = section('Steps').querySelectorAll('ul input[type="checkbox"]');
+    expect(boxes).toHaveLength(2);
+    const label = boxes[0].closest('label') || card().querySelector(`label[for="${boxes[0].id}"]`);
+    expect(label.textContent).toContain('Argument');
+    expect(label.textContent).toContain('40 points');
+
+    boxes[0].click();
+    expect(boxes[0].checked).toBe(true);
+    await settle();
+    expect(card().querySelector('[role="status"]').textContent).toMatch(/1 of 2/);
+    expect(chrome.storage.local.set).not.toHaveBeenCalled();
+
+    // Closing and opening again on the same page keeps the ticks.
+    mousedown(card().querySelector('.assist-companion-card__close'));
+    mousedown(document.getElementById(TOGGLE_ID));
+    await settle();
+    expect(section('Steps').querySelectorAll('ul input[type="checkbox"]')[0].checked).toBe(true);
+  });
+
+  test('Feedback: comments by author, rubric results and the released grade', async () => {
+    await openCard();
+    const feedback = section('Feedback');
+    const text = feedback.textContent;
+    expect(text).toContain('72 out of 100');
+    expect(text).toContain('Dr Aoife Byrne');
+    expect(text).toContain('A thoughtful start.');
+    expect(text).toContain('Your lecturer');
+    expect(text).toContain('Argument');
+    expect(text).toContain('Developing');
+    expect(text).toContain('20 of 40');
+    expect(text).toContain('Hold your position.');
+    expect(feedback.querySelectorAll('ul').length).toBeGreaterThan(0);
+  });
+
+  test('no feedback yet is said kindly', async () => {
+    client.getOwnSubmission.mockResolvedValue({ ok: true, data: emptySubmission() });
+    await openCard();
+    expect(section('Feedback').textContent).toMatch(/No feedback yet/);
+    expect(card().textContent).not.toMatch(SHAME);
+  });
+
+  test('a submission that cannot be read still shows the steps', async () => {
+    client.getOwnSubmission.mockResolvedValue({ ok: false, reason: 'error' });
+    await openCard();
+    expect(section('Steps').textContent).toContain('Write 1500 words on a designer.');
+    expect(section('Feedback').textContent).toMatch(/couldn't be checked/);
+  });
+
+  test('signed out: says so plainly', async () => {
+    client.getAssignment.mockResolvedValue({ ok: false, reason: 'signed-out' });
+    await openCard();
+    expect(card().querySelector('[role="status"]').textContent).toMatch(/signed out of Canvas/);
+  });
+
+  test('closing cancels the load and puts focus back on the chip', async () => {
+    let seenSignal = null;
+    client.getAssignment.mockImplementation(({ signal }) => {
+      seenSignal = signal;
+      return new Promise(() => {});
+    });
+    await thisAssignment.init();
+    const chip = document.getElementById(TOGGLE_ID);
+    chip.focus();
+    mousedown(chip);
+    await settle();
+    mousedown(card().querySelector('.assist-companion-card__close'));
+    expect(card()).toBeNull();
+    expect(seenSignal.aborted).toBe(true);
+    expect(document.activeElement).toBe(chip);
+  });
+
+  test('no em dashes and no shame words anywhere in the card', async () => {
+    await openCard();
+    expect(card().textContent).not.toMatch(/—/);
+    expect(card().textContent).not.toMatch(SHAME);
+  });
+
+  test('sections have headings and the card has a live region', async () => {
+    await openCard();
+    expect(Array.from(card().querySelectorAll('h3')).map(h => h.textContent)).toEqual([
+      'Steps',
+      'Feedback',
+    ]);
+    const status = card().querySelector('[role="status"]');
+    expect(status.getAttribute('aria-live')).toBe('polite');
+  });
+});
+
+describe('read aloud', () => {
+  test('each section reads its own words, through the saved voice', async () => {
+    await openCard();
+    mousedown(buttonNamed('Read steps aloud'));
+    await settle();
+    expect(createSavedUtterance).toHaveBeenLastCalledWith(
+      expect.stringContaining('Write 1500 words on a designer.')
+    );
+    mousedown(buttonNamed('Read feedback aloud'));
+    await settle();
+    expect(createSavedUtterance).toHaveBeenLastCalledWith(
+      expect.stringContaining('A thoughtful start.')
+    );
+    expect(window.speechSynthesis.speak).toHaveBeenCalledTimes(2);
+  });
+
+  test('a second press restarts: the first, still being prepared, is never spoken', async () => {
+    let releaseFirst;
+    createSavedUtterance.mockImplementationOnce(
+      text =>
+        new Promise(resolve => {
+          releaseFirst = () => resolve({ text, first: true });
+        })
+    );
+    await openCard();
+    mousedown(buttonNamed('Read steps aloud'));
+    await settle();
+    mousedown(buttonNamed('Read steps aloud'));
+    await settle();
+    releaseFirst();
+    await settle();
+    expect(window.speechSynthesis.cancel).toHaveBeenCalledTimes(2);
+    expect(window.speechSynthesis.speak).toHaveBeenCalledTimes(1);
+    expect(window.speechSynthesis.speak.mock.calls[0][0].first).toBeUndefined();
+  });
+
+  test('Stop appears while reading and goes when it ends', async () => {
+    await openCard();
+    mousedown(buttonNamed('Read steps aloud'));
+    await settle();
+    const stop = buttonNamed('Stop');
+    expect(stop).toBeDefined();
+    window.speechSynthesis.speak.mock.calls[0][0].onend();
+    expect(buttonNamed('Stop')).toBeUndefined();
+  });
+});
+
+describe('Summarise in plain words', () => {
+  test('hidden when AI is off', async () => {
+    await openCard();
+    expect(buttonNamed('Summarise in plain words')).toBeUndefined();
+  });
+
+  test('with AI on: shows the AI badge, sends the brief, shows the answer as text', async () => {
+    getAIMode.mockResolvedValue(AI_LOCAL);
+    generateWithAI.mockResolvedValue({ text: 'You write an essay.\n<img src=x onerror=alert(1)>' });
+    await openCard();
+    const badge = card().querySelector('.assist-ai-badge');
+    expect(badge).not.toBeNull();
+    expect(badge.textContent).toContain('Local AI');
+
+    mousedown(buttonNamed('Summarise in plain words'));
+    await settle();
+    const [prompt, mode] = generateWithAI.mock.calls[0];
+    expect(prompt).toContain('Write 1500 words on a designer.');
+    expect(mode).toBe(AI_LOCAL);
+    const steps = section('Steps');
+    expect(steps.textContent).toContain('You write an essay.');
+    expect(steps.querySelector('img')).toBeNull();
+  });
+
+  test('a failed request says so and leaves the steps alone', async () => {
+    getAIMode.mockResolvedValue(AI_LOCAL);
+    generateWithAI.mockRejectedValue(new Error('nope'));
+    await openCard();
+    mousedown(buttonNamed('Summarise in plain words'));
+    await settle();
+    expect(card().querySelector('[role="status"]').textContent).toMatch(/did not finish/);
+    expect(section('Steps').textContent).toContain('Write 1500 words on a designer.');
+  });
+});
+
+describe('the card on Moodle', () => {
+  const MOODLE_PAGE = `
+    <div id="region-main">
+      <h2>Lab report</h2>
+      <div data-region="activity-dates" class="activity-dates">
+        <div><strong>Due:</strong> Friday, 31 October 2036, 5:00 PM</div>
+      </div>
+      <div class="activity-description" id="intro"><div class="no-overflow"><p>Write up the lab.</p></div></div>
+      <div class="feedback"><table class="generaltable"><tbody>
+        <tr><td class="cell c0">Grade</td><td class="cell c1">18.00 / 25.00</td></tr>
+        <tr><td class="cell c0">Feedback comments</td><td class="cell c1"><p>Good method.</p></td></tr>
+      </tbody></table></div>
+    </div>`;
+
+  beforeEach(() => {
+    window.history.pushState({}, '', '/mod/assign/view.php?id=31');
+    detectLms.mockReturnValue('moodle');
+  });
+
+  test('reads the page it is on, with no request', async () => {
+    await thisAssignment.init();
+    document.body.insertAdjacentHTML('afterbegin', MOODLE_PAGE);
+    mousedown(document.getElementById(TOGGLE_ID));
+    await settle();
+    expect(getSharedCanvasClient).not.toHaveBeenCalled();
+    expect(section('Steps').textContent).toContain('Write up the lab.');
+    expect(section('Steps').textContent).toContain('Lab report');
+    expect(section('Feedback').textContent).toContain('18.00 / 25.00');
+    expect(section('Feedback').textContent).toContain('Your lecturer');
+    expect(section('Feedback').textContent).toContain('Good method.');
+  });
+
+  test('a Moodle page that is not an assignment: no chip', async () => {
+    window.history.pushState({}, '', '/course/view.php?id=3');
+    await thisAssignment.init();
+    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+  });
+});
+
+describe('cleanup()', () => {
+  test('removes the chip and card and stops its own reading', async () => {
+    await openCard();
+    mousedown(buttonNamed('Read steps aloud'));
+    await settle();
+    window.speechSynthesis.cancel.mockClear();
+    thisAssignment.cleanup();
+    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+    expect(card()).toBeNull();
+    expect(window.speechSynthesis.cancel).toHaveBeenCalled();
+  });
+});

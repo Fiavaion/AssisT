@@ -1,0 +1,669 @@
+/**
+ * This assignment companion: the assignment the student has open, in two calm sections.
+ *
+ *  - Steps: the brief as short plain-text paragraphs, the due date in calm words, a first small
+ *    step, and what it is marked on as a tick-list. The ticks are the student's own working, kept
+ *    in memory for this page only and never stored. With AI on, "Summarise in plain words" asks
+ *    the shared AI client (which applies the student's AI mode and consent) for a plainer version.
+ *  - Feedback: the comments, the rubric results per criterion, and the grade once released, or
+ *    "No feedback yet" said kindly.
+ *
+ * Where it can read from (lms-detect.js and assignmentPage):
+ *  - Canvas, /courses/:c/assignments/:a: the assignment and the student's own submission, through
+ *    the content script's one shared Canvas client (GET only, same origin, cancelled on close).
+ *  - Moodle, /mod/assign/view.php?id=: the page itself, since Moodle offers no request for this
+ *    to a page's own session.
+ *  - Brightspace, Google Classroom and Blackboard: no chip.
+ *
+ * Nothing is fetched until the student opens the card. Wording follows deadline-companion.js: no
+ * shame states, and a date that has passed reads as "ready when you are".
+ *
+ * @module features/companion/this-assignment-ui
+ */
+
+import { isCompanionEnabled } from './companion-settings.js';
+import { createCompanionCard, companionButton, companionStatusRegion } from './companion-ui.js';
+import { bucketTimeLeft } from './deadline-companion.js';
+import { dockChip, undockChip } from './chip-dock.js';
+import { detectLms } from '../../adapters/lms-detect.js';
+import { getSharedCanvasClient } from '../../adapters/canvas-api.js';
+import {
+  assignmentPage,
+  canvasAssignmentDetail,
+  moodleAssignmentDetail,
+} from '../../adapters/assignment-detail.js';
+import { getAIMode, generateWithAI, getFailureMessage } from '../shared/ai-feature-client.js';
+import { getAIBadgeInfo, injectAIBadgeStyles } from '../../utils/ai-badge.js';
+import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { createSavedUtterance } from '../../utils/speech-voice.js';
+import { Z } from '../../utils/z-index.js';
+
+const TOGGLE_ID = 'assist-companion-this-assignment-toggle';
+const CARD_ID = 'assist-companion-this-assignment';
+const CHIP_KEY = 'this-assignment-toggle';
+/** Most of the brief sent for a plain-words summary. */
+const MAX_BRIEF_CHARS = 6000;
+
+const LOAD_MESSAGES = {
+  loading: 'Getting this assignment…',
+  'signed-out': "You're signed out of Canvas. Sign in, then press Refresh.",
+  offline: 'You seem to be offline. Check your connection, then press Refresh.',
+  'rate-limited': 'Canvas asked for a short pause. Wait a minute, then press Refresh.',
+  forbidden: "Canvas wouldn't show this assignment just now. Press Refresh to try again.",
+  error: 'Something went wrong getting this assignment. Press Refresh to try again.',
+};
+
+const BADGE_ICONS = { cloud: '☁️', local: '💻', webllm: '🌐' };
+
+/** Which LMS and which assignment, decided when the chip goes on. */
+let pageLms = null;
+let pageIds = null;
+/** Ticked criteria ids: this page only, in memory only. */
+const ticked = new Set();
+
+let detail = null;
+let feedbackUnavailable = false;
+let statusRegion = null;
+let stepsBody = null;
+let feedbackBody = null;
+let summaryBox = null;
+let aiRow = null;
+let closeCardFn = null;
+let stopButton = null;
+/** The read button whose reading is running, so Stop can sit beside it. */
+let readingFrom = null;
+/** The load in flight, or null. Only the load that owns it may clear it. */
+let loadController = null;
+/** The reading this card started, or null. Stale utterances check it before touching state. */
+let currentReading = null;
+/** The summary request in flight; a closed card or a newer press makes an answer stale. */
+let currentSummary = null;
+/** Undo for the checklist's change listeners, run before each re-render. */
+let checklistCleanups = [];
+
+function setStatus(text) {
+  if (statusRegion) {
+    statusRegion.textContent = text;
+  }
+}
+
+function nextFrame(callback) {
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(callback);
+  } else {
+    setTimeout(callback, 0);
+  }
+}
+
+function el(tag, text, style = {}) {
+  const node = document.createElement(tag);
+  if (text !== undefined) {
+    node.textContent = text;
+  }
+  Object.assign(node.style, style);
+  return node;
+}
+
+const SUBHEADING = { fontSize: '14px', margin: '10px 0 2px' };
+const LIST = { margin: '0', paddingLeft: '20px' };
+
+function capitalise(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** The due date in calm words, never shaming a date that has passed. */
+function dueSentence(d, now) {
+  if (d.dueAt !== null) {
+    const date = new Date(d.dueAt).toLocaleString(undefined, {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const { bucket, label } = bucketTimeLeft(d.dueAt, now);
+    return bucket === 'past'
+      ? `The due date was ${date}. Ready when you are.`
+      : `Due ${date}. ${capitalise(label)}.`;
+  }
+  if (d.dueText) {
+    return `Due: ${d.dueText}.`;
+  }
+  return 'No due date is set.';
+}
+
+function firstSmallStep(d) {
+  if (d.brief.length > 0) {
+    return 'First small step: read the first paragraph of the brief below, and nothing else yet.';
+  }
+  if (d.criteria.length > 0) {
+    return 'First small step: read the first line of the checklist below.';
+  }
+  return 'First small step: look over the assignment page for five minutes, then pick one thing to start with.';
+}
+
+function pointsText(points) {
+  return points === 1 ? '1 point' : `${points} points`;
+}
+
+function cancelLoad() {
+  loadController?.abort();
+  loadController = null;
+}
+
+/**
+ * @returns {Promise<{ok: true, detail: Object, feedbackUnavailable: boolean}
+ *   | {ok: false, reason: string}>}
+ */
+async function fetchDetail(signal) {
+  if (pageLms === 'moodle') {
+    return { ok: true, detail: moodleAssignmentDetail(document), feedbackUnavailable: false };
+  }
+  const client = getSharedCanvasClient();
+  const ids = { ...pageIds, signal };
+  const [assignment, submission] = await Promise.all([
+    client.getAssignment(ids),
+    client.getOwnSubmission(ids),
+  ]);
+  if (!assignment.ok) {
+    return assignment;
+  }
+  return {
+    ok: true,
+    detail: canvasAssignmentDetail(assignment.data, submission.ok ? submission.data : null),
+    feedbackUnavailable: !submission.ok,
+  };
+}
+
+function tickedCount() {
+  return detail ? detail.criteria.filter(c => ticked.has(c.id)).length : 0;
+}
+
+function renderChecklist(criteria) {
+  const ul = el('ul', undefined, { ...LIST, listStyle: 'none', paddingLeft: '0' });
+  criteria.forEach((criterion, index) => {
+    const li = el('li', undefined, { margin: '6px 0' });
+    const label = el('label', undefined, {
+      display: 'flex',
+      alignItems: 'flex-start',
+      gap: '8px',
+      cursor: 'pointer',
+    });
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.id = `${CARD_ID}-criterion-${index}`;
+    box.checked = ticked.has(criterion.id);
+    box.style.minWidth = '20px';
+    box.style.minHeight = '20px';
+    box.style.margin = '2px 0 0';
+    const words = el('span');
+    const title = el('span', criterion.title || `Part ${index + 1}`, { fontWeight: '600' });
+    words.appendChild(title);
+    if (criterion.points !== null) {
+      words.appendChild(document.createTextNode(` (${pointsText(criterion.points)})`));
+    }
+    if (criterion.detail) {
+      words.appendChild(el('span', criterion.detail, { display: 'block', fontSize: '13px' }));
+    }
+    // A checkbox takes `change` directly: the shared helper's preventDefault on mousedown would
+    // cancel the tick.
+    const onChange = () => {
+      if (box.checked) {
+        ticked.add(criterion.id);
+      } else {
+        ticked.delete(criterion.id);
+      }
+      setStatus(`${tickedCount()} of ${criteria.length} ticked.`);
+    };
+    box.addEventListener('change', onChange);
+    checklistCleanups.push(() => box.removeEventListener('change', onChange));
+    label.appendChild(box);
+    label.appendChild(words);
+    li.appendChild(label);
+    ul.appendChild(li);
+  });
+  return ul;
+}
+
+function renderSteps(now) {
+  stepsBody.replaceChildren();
+  if (!detail) {
+    return;
+  }
+  if (detail.title) {
+    stepsBody.appendChild(el('p', detail.title, { fontWeight: '600', margin: '4px 0' }));
+  }
+  const due = el('p', dueSentence(detail, now), { margin: '4px 0' });
+  if (detail.points !== null) {
+    due.textContent += ` Worth ${pointsText(detail.points)}.`;
+  }
+  stepsBody.appendChild(due);
+  stepsBody.appendChild(el('p', firstSmallStep(detail), { margin: '4px 0' }));
+
+  stepsBody.appendChild(el('h4', 'The brief', SUBHEADING));
+  if (detail.brief.length === 0) {
+    stepsBody.appendChild(el('p', 'There is no written brief on this page.'));
+  }
+  for (const paragraph of detail.brief) {
+    stepsBody.appendChild(el('p', paragraph, { margin: '0 0 8px' }));
+  }
+
+  if (detail.criteria.length > 0) {
+    stepsBody.appendChild(el('h4', 'What it is marked on', SUBHEADING));
+    stepsBody.appendChild(
+      el('p', 'Tick each one when you feel you have covered it. Only you see these ticks.', {
+        fontSize: '13px',
+        margin: '0 0 4px',
+      })
+    );
+    stepsBody.appendChild(renderChecklist(detail.criteria));
+  }
+}
+
+function renderFeedback() {
+  feedbackBody.replaceChildren();
+  if (!detail) {
+    return;
+  }
+  const f = detail.feedback;
+  if (feedbackUnavailable) {
+    feedbackBody.appendChild(
+      el('p', "Your feedback couldn't be checked just now. Press Refresh to try again.")
+    );
+    return;
+  }
+  if (!f.grade && f.comments.length === 0 && f.rubric.length === 0) {
+    feedbackBody.appendChild(
+      el('p', 'No feedback yet. When your lecturer adds some, it will be here for you.')
+    );
+    return;
+  }
+  if (f.grade) {
+    feedbackBody.appendChild(el('p', `Grade: ${f.grade}`, { fontWeight: '600' }));
+  }
+  if (f.comments.length > 0) {
+    feedbackBody.appendChild(el('h4', 'Comments', SUBHEADING));
+    const ul = el('ul', undefined, LIST);
+    for (const comment of f.comments) {
+      const li = el('li', undefined, { margin: '6px 0' });
+      li.appendChild(el('span', comment.author, { fontWeight: '600', display: 'block' }));
+      for (const line of comment.text.split('\n')) {
+        if (line.trim()) {
+          li.appendChild(el('p', line, { margin: '0 0 4px' }));
+        }
+      }
+      ul.appendChild(li);
+    }
+    feedbackBody.appendChild(ul);
+  }
+  if (f.rubric.length > 0) {
+    feedbackBody.appendChild(el('h4', 'Rubric results', SUBHEADING));
+    const ul = el('ul', undefined, LIST);
+    for (const result of f.rubric) {
+      const li = el('li', undefined, { margin: '6px 0' });
+      li.appendChild(el('span', result.title, { fontWeight: '600' }));
+      const line = [result.rating, result.points].filter(Boolean).join(', ');
+      if (line) {
+        li.appendChild(document.createTextNode(`: ${line}`));
+      }
+      if (result.comment) {
+        li.appendChild(el('p', result.comment, { margin: '2px 0 0', fontSize: '13px' }));
+      }
+      ul.appendChild(li);
+    }
+    feedbackBody.appendChild(ul);
+  }
+}
+
+function clearChecklist() {
+  for (const undo of checklistCleanups) {
+    undo();
+  }
+  checklistCleanups = [];
+}
+
+async function loadDetail() {
+  if (loadController) {
+    return;
+  }
+  const controller = new AbortController();
+  loadController = controller;
+  nextFrame(() => {
+    if (loadController === controller) {
+      setStatus(LOAD_MESSAGES.loading);
+    }
+  });
+
+  const result = await fetchDetail(controller.signal);
+  if (loadController !== controller) {
+    return;
+  }
+  loadController = null;
+
+  clearChecklist();
+  summaryBox?.replaceChildren();
+  if (!result.ok) {
+    detail = null;
+    renderSteps(Date.now());
+    renderFeedback();
+    setStatus(LOAD_MESSAGES[result.reason] || LOAD_MESSAGES.error);
+    return;
+  }
+  detail = result.detail;
+  feedbackUnavailable = result.feedbackUnavailable;
+  renderSteps(Date.now());
+  renderFeedback();
+  setStatus('This assignment is ready.');
+}
+
+// ---- Read aloud ----
+
+function spokenSteps(now) {
+  const parts = ['Steps.'];
+  if (detail.title) {
+    parts.push(`${detail.title}.`);
+  }
+  parts.push(dueSentence(detail, now), firstSmallStep(detail));
+  if (detail.brief.length > 0) {
+    parts.push('The brief.', ...detail.brief);
+  }
+  if (detail.criteria.length > 0) {
+    parts.push('What it is marked on.');
+    for (const c of detail.criteria) {
+      parts.push(`${c.title}${c.points !== null ? `, ${pointsText(c.points)}` : ''}.`);
+    }
+  }
+  return parts.join(' ');
+}
+
+function spokenFeedback() {
+  const f = detail.feedback;
+  if (feedbackUnavailable) {
+    return "Your feedback couldn't be checked just now.";
+  }
+  if (!f.grade && f.comments.length === 0 && f.rubric.length === 0) {
+    return 'No feedback yet.';
+  }
+  const parts = ['Your feedback.'];
+  if (f.grade) {
+    parts.push(`Grade: ${f.grade}.`);
+  }
+  for (const c of f.comments) {
+    parts.push(`${c.author} says: ${c.text.replace(/\n/g, ' ')}`);
+  }
+  for (const r of f.rubric) {
+    const line = [r.rating, r.points].filter(Boolean).join(', ');
+    parts.push(`${r.title}${line ? `: ${line}` : ''}.${r.comment ? ` ${r.comment}` : ''}`);
+  }
+  return parts.join(' ');
+}
+
+async function readAloud(which, button) {
+  if (!detail) {
+    setStatus('There is nothing to read yet.');
+    return;
+  }
+  if (!window.speechSynthesis) {
+    setStatus("Reading aloud isn't available in this browser.");
+    return;
+  }
+  // A press while reading starts again; anything still being prepared from an earlier press, or
+  // ending because of this cancel, sees it is no longer current and leaves the state alone.
+  const reading = {};
+  currentReading = reading;
+  window.speechSynthesis.cancel();
+  const text = which === 'steps' ? spokenSteps(Date.now()) : spokenFeedback();
+  const utterance = await createSavedUtterance(text);
+  if (currentReading !== reading) {
+    return;
+  }
+  const ended = () => {
+    if (currentReading === reading) {
+      endReading();
+    }
+  };
+  utterance.onend = ended;
+  utterance.onerror = ended;
+  readingFrom = button;
+  showStop(true);
+  window.speechSynthesis.speak(utterance);
+  setStatus(which === 'steps' ? 'Reading the steps.' : 'Reading your feedback.');
+}
+
+/** Stop sits beside the read button that started; if it goes while focused, focus moves back. */
+function showStop(visible) {
+  if (!stopButton) {
+    return;
+  }
+  if (visible) {
+    readingFrom?.after(stopButton);
+    return;
+  }
+  const hadFocus = stopButton.contains(document.activeElement);
+  stopButton.remove();
+  if (hadFocus) {
+    readingFrom?.focus();
+  }
+}
+
+function endReading() {
+  currentReading = null;
+  showStop(false);
+  readingFrom = null;
+}
+
+function stopReading() {
+  window.speechSynthesis?.cancel();
+  endReading();
+}
+
+function stopOwnReading() {
+  if (currentReading) {
+    stopReading();
+  }
+}
+
+// ---- Summarise in plain words ----
+
+async function summarise(modeInfo) {
+  if (!detail || detail.brief.length === 0) {
+    setStatus('There is no brief to summarise.');
+    return;
+  }
+  const run = {};
+  currentSummary = run;
+  setStatus('Making a plain-words version of the brief…');
+  const criteria = detail.criteria.map(c => `- ${c.title}`).join('\n');
+  const prompt =
+    'Rewrite this assignment brief for a student in plain words. Use short sentences, then a ' +
+    'short list of the things to do. Add nothing that is not in the brief, and leave out any ' +
+    'warnings about penalties.\n\n' +
+    `Brief:\n${detail.brief.join('\n').slice(0, MAX_BRIEF_CHARS)}` +
+    (criteria ? `\n\nMarked on:\n${criteria}` : '');
+  try {
+    const { text } = await generateWithAI(prompt, modeInfo, {
+      feature: 'thisAssignment',
+      maxTokens: 500,
+    });
+    if (currentSummary !== run || !summaryBox) {
+      return;
+    }
+    summaryBox.replaceChildren(el('h4', 'In plain words', SUBHEADING));
+    for (const line of String(text).split('\n')) {
+      const words = line
+        .replace(/^[\s#>*-]+/, '')
+        .replace(/\*\*/g, '')
+        .trim();
+      if (words) {
+        summaryBox.appendChild(el('p', words, { margin: '0 0 6px' }));
+      }
+    }
+    setStatus('The plain-words version is below the buttons.');
+  } catch (error) {
+    if (currentSummary === run) {
+      setStatus(getFailureMessage(error));
+    }
+  }
+}
+
+/** The AI button and badge, only when the student has an AI mode switched on. */
+async function maybeAddSummarise() {
+  let modeInfo;
+  try {
+    modeInfo = await getAIMode('thisAssignment');
+  } catch {
+    return;
+  }
+  if (!modeInfo || modeInfo.isOff || !aiRow) {
+    return;
+  }
+  const row = aiRow;
+  let badgeInfo = { mode: 'off', label: '' };
+  try {
+    badgeInfo = await getAIBadgeInfo();
+  } catch {
+    // The badge falls back to the mode's own label below.
+  }
+  if (aiRow !== row) {
+    return;
+  }
+  injectAIBadgeStyles();
+  const mode = BADGE_ICONS[badgeInfo.mode] ? badgeInfo.mode : 'local';
+  const label = badgeInfo.mode === 'off' ? modeInfo.displayLabel : badgeInfo.label;
+  const badge = el('span', `${BADGE_ICONS[mode]} ${label}`);
+  badge.className = `assist-ai-badge assist-ai-badge--${mode}`;
+  row.appendChild(
+    companionButton('✨ Summarise in plain words', () => summarise(modeInfo), { secondary: true })
+  );
+  row.appendChild(badge);
+}
+
+// ---- The card ----
+
+function buildSection(body, heading, readLabel, which) {
+  const section = document.createElement('section');
+  section.appendChild(el('h3', heading, { fontSize: '15px', margin: '12px 0 4px' }));
+  const buttons = document.createElement('div');
+  const read = companionButton(readLabel, () => readAloud(which, read), { secondary: true });
+  buttons.appendChild(read);
+  section.appendChild(buttons);
+  body.appendChild(section);
+  return { section, buttons };
+}
+
+function forgetCard() {
+  cancelLoad();
+  stopOwnReading();
+  clearChecklist();
+  currentSummary = null;
+  detail = null;
+  feedbackUnavailable = false;
+  statusRegion = null;
+  stepsBody = null;
+  feedbackBody = null;
+  summaryBox = null;
+  aiRow = null;
+  closeCardFn = null;
+  stopButton = null;
+}
+
+function openCard() {
+  forgetCard();
+  const { root, body, close } = createCompanionCard({
+    id: CARD_ID,
+    title: '📝 This assignment',
+    floating: true,
+    onClose: forgetCard,
+  });
+  closeCardFn = close;
+
+  const top = document.createElement('div');
+  top.appendChild(companionButton('↻ Refresh', () => loadDetail()));
+  body.appendChild(top);
+  statusRegion = companionStatusRegion(body);
+  stopButton = companionButton('Stop', () => stopReading(), { secondary: true });
+
+  const steps = buildSection(body, 'Steps', 'Read steps aloud', 'steps');
+  aiRow = steps.buttons;
+  summaryBox = document.createElement('div');
+  steps.section.appendChild(summaryBox);
+  stepsBody = document.createElement('div');
+  steps.section.appendChild(stepsBody);
+
+  const feedback = buildSection(body, 'Feedback', 'Read feedback aloud', 'feedback');
+  feedbackBody = document.createElement('div');
+  feedback.section.appendChild(feedbackBody);
+
+  document.body.appendChild(root);
+  root.querySelector('button.assist-companion-btn')?.focus();
+  loadDetail();
+  maybeAddSummarise();
+}
+
+function toggleCard() {
+  if (document.getElementById(CARD_ID)) {
+    closeCardFn?.();
+    document.getElementById(CARD_ID)?.remove();
+    return;
+  }
+  openCard();
+}
+
+function mountToggleButton() {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = TOGGLE_ID;
+  btn.textContent = '📝 this assignment';
+  btn.setAttribute('aria-label', 'This assignment: the steps and your feedback');
+  btn.style.zIndex = String(Z.CONTROLS);
+  btn.style.border = '1px solid #4e6f78';
+  btn.style.background = '#4e6f78';
+  btn.style.color = '#ffffff';
+  btn.style.borderRadius = '999px';
+  btn.style.padding = '8px 14px';
+  btn.style.fontSize = '13px';
+  btn.style.fontWeight = '600';
+  btn.style.cursor = 'pointer';
+
+  attachAccessibleHandler(btn, 'This assignment toggle', toggleCard);
+  dockChip(CHIP_KEY, btn);
+}
+
+/**
+ * Mount the chip on a Canvas or Moodle assignment page when the feature is switched on. Makes no
+ * request. Idempotent.
+ * @returns {Promise<void>}
+ */
+export async function init() {
+  let enabled = false;
+  try {
+    enabled = await isCompanionEnabled('thisAssignment');
+  } catch {
+    return;
+  }
+  if (!enabled) {
+    return;
+  }
+  const lms = detectLms();
+  const ids = assignmentPage(window.location, lms);
+  if (!ids) {
+    return;
+  }
+  pageLms = lms;
+  pageIds = ids;
+  if (document.getElementById(TOGGLE_ID)) {
+    return;
+  }
+  mountToggleButton();
+}
+
+/** Remove the chip and card, stop this card's reading, and forget the ticks. Idempotent. */
+export function cleanup() {
+  forgetCard();
+  undockChip(CHIP_KEY);
+  document.getElementById(TOGGLE_ID)?.remove();
+  document.getElementById(CARD_ID)?.remove();
+  ticked.clear();
+  pageLms = null;
+  pageIds = null;
+}

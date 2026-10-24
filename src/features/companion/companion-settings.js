@@ -68,6 +68,16 @@ export const COMPANION_FEATURES = [
       'Blackboard links to its calendar.',
     defaultOn: false,
   },
+  {
+    num: 22,
+    key: 'thisAssignment',
+    label: 'This assignment',
+    description:
+      'On a Canvas or Moodle assignment page: the steps in plain words, a checklist of what it is ' +
+      'marked on, and your feedback, read aloud if you like. Not on D2L Brightspace, Google ' +
+      'Classroom or Blackboard yet.',
+    defaultOn: false,
+  },
 ];
 // Feature numbering is sparse on purpose: LMS-page-specific companions are developed separately.
 

@@ -84,6 +84,13 @@ const PRESENTATION = {
       'what is due this week homework ' +
       'planner todo calendar what do i need to do',
   },
+  thisAssignment: {
+    icon: '📝',
+    group: 'Study',
+    keywords:
+      'this assignment brief steps rubric checklist marking criteria feedback grade comments ' +
+      'canvas moodle plain words what do i have to do how was it marked',
+  },
 };
 
 /** The reading-level dial belongs to the switch that turns it on. */

@@ -3,17 +3,19 @@
  *
  * Runs in a content script on a Canvas page and calls the page's own origin with relative URLs, so
  * the student's session cookie authenticates the request. It never writes (GET only), never leaves
- * the page's origin (pagination links on another origin are ignored), and exposes only the two
- * reads the "what's due" view needs. Nothing about other users, rosters or the inbox is reachable
- * from here by design.
+ * the page's origin (pagination links on another origin are ignored), and exposes only the reads
+ * the companion cards need: the planner and missing submissions (My week), and one assignment with
+ * the student's own submission of it (This assignment). Nothing about other users, rosters or the
+ * inbox is reachable from here by design.
  *
  * Every call resolves to `{ ok: true, data }` or `{ ok: false, reason }` and does not throw.
  * Reasons: 'not-canvas' | 'signed-out' | 'forbidden' | 'offline' | 'rate-limited' | 'error' |
  * 'aborted'.
  *
  * Instructure's API policy forbids undue load, so requests are limited to two in flight per client
- * (callers keep one client per page), a 429 is backed off (honouring Retry-After for up to a minute
- * in total, and giving up at once when Canvas asks for longer), and a low X-Rate-Limit-Remaining
+ * (callers share one client per content script: getSharedCanvasClient), a 429 is backed off
+ * (honouring Retry-After for up to a minute in total, and giving up at once when Canvas asks for
+ * longer), and a low X-Rate-Limit-Remaining
  * slows the next request. Every call takes an AbortSignal that cancels its fetches, its place in
  * the queue and any back-off wait.
  *
@@ -191,6 +193,30 @@ export function createCanvasClient(options = {}) {
     }
   }
 
+  /** One GET of a single JSON object, for the reads that return one record rather than a list. */
+  async function requestObject(pathAndQuery, signal) {
+    if (!isCanvasPage()) {
+      return { ok: false, reason: 'not-canvas' };
+    }
+    if (signedOut) {
+      return { ok: false, reason: 'signed-out' };
+    }
+    const result = await get(pathAndQuery, signal, { ms: MAX_BACKOFF_MS });
+    if (result.reason) {
+      return { ok: false, reason: result.reason };
+    }
+    let data;
+    try {
+      data = parseCanvasJson(await result.response.text());
+    } catch {
+      return signal?.aborted ? { ok: false, ...ABORTED } : { ok: false, reason: 'error' };
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return { ok: false, reason: 'error' };
+    }
+    return { ok: true, data };
+  }
+
   /** A paginated GET of a JSON array, following same-origin `rel="next"` links. */
   async function request(pathAndQuery, signal) {
     if (!isCanvasPage()) {
@@ -252,5 +278,51 @@ export function createCanvasClient(options = {}) {
       query.append('filter[]', 'submittable');
       return request(`/api/v1/users/self/missing_submissions?${query}`, signal);
     },
+
+    /**
+     * One assignment: its description, due date, points, rubric and submission types.
+     * @param {{courseId: string|number, assignmentId: string|number, signal?: AbortSignal}} ids
+     */
+    getAssignment({ courseId, assignmentId, signal }) {
+      if (!isCanvasId(courseId) || !isCanvasId(assignmentId)) {
+        return Promise.resolve({ ok: false, reason: 'error' });
+      }
+      return requestObject(`/api/v1/courses/${courseId}/assignments/${assignmentId}`, signal);
+    },
+
+    /**
+     * The student's own submission of one assignment, with its comments and rubric assessment.
+     * Canvas leaves the grade and assessment out until the lecturer releases them.
+     * @param {{courseId: string|number, assignmentId: string|number, signal?: AbortSignal}} ids
+     */
+    getOwnSubmission({ courseId, assignmentId, signal }) {
+      if (!isCanvasId(courseId) || !isCanvasId(assignmentId)) {
+        return Promise.resolve({ ok: false, reason: 'error' });
+      }
+      const query = new URLSearchParams();
+      query.append('include[]', 'submission_comments');
+      query.append('include[]', 'rubric_assessment');
+      return requestObject(
+        `/api/v1/courses/${courseId}/assignments/${assignmentId}/submissions/self?${query}`,
+        signal
+      );
+    },
   };
+}
+
+/** A Canvas id as it appears in a path: digits only, so nothing else can be spliced into the URL. */
+function isCanvasId(id) {
+  return /^\d+$/.test(String(id ?? ''));
+}
+
+let sharedClient = null;
+
+/**
+ * The one Canvas client for this content script, created on first use. Every companion card that
+ * reads Canvas takes it from here, so the limit of two requests in flight holds across all of them.
+ * @returns {ReturnType<typeof createCanvasClient>}
+ */
+export function getSharedCanvasClient() {
+  sharedClient ??= createCanvasClient();
+  return sharedClient;
 }

@@ -21,6 +21,7 @@ const FEATURE_LOADERS = {
   lecture: () => import('./lecture-ui.js'),
   voiceCommands: () => import('./voice-palette-ui.js'),
   myWeek: () => import('./my-week-ui.js'),
+  thisAssignment: () => import('./this-assignment-ui.js'),
 };
 
 const loadedModules = new Map();
