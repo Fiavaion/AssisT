@@ -124,6 +124,7 @@ let closeCardFn = null;
 let groups = [];
 let readButton = null;
 let stopButton = null;
+let refreshButton = null;
 let reportEl = null;
 /** The busy note, Start in ten minutes and what changed, above the list. */
 let planEl = null;
@@ -453,10 +454,11 @@ async function recordWeek(controller, items, now) {
     if (questionEl && questionEl.childElementCount === 0) {
       questionCleanup = renderDeviceQuestion(questionEl, {
         setStatus,
+        focusAfter: () => refreshButton,
         onAnswer: async value => {
           if (value === 'own' && listEl) {
             baseline = null;
-            await saveSnapshot(origin, weekItems, Date.now());
+            await saveSnapshot(origin, weekItems, now, windowFor(now));
           }
         },
       });
@@ -471,7 +473,7 @@ async function recordWeek(controller, items, now) {
     changes = diffAgainstSnapshot(baseline, items, now);
     renderPlan(now);
   }
-  await saveSnapshot(origin, items, now);
+  await saveSnapshot(origin, items, now, windowFor(now));
 }
 
 /** Forget what the student has seen, and say so. */
@@ -488,6 +490,9 @@ function cancelLoad() {
   loadController?.abort();
   loadController = null;
 }
+
+/** The date range a load for `now` covers, kept with the snapshot. */
+const windowFor = now => ({ start: now - WINDOW_DAYS * DAY_MS, end: now + WINDOW_DAYS * DAY_MS });
 
 const withinWindow = (item, now) =>
   item.dueAt !== null && Math.abs(item.dueAt - now) <= WINDOW_DAYS * DAY_MS;
@@ -514,8 +519,8 @@ async function fetchWeek(lms, signal, now) {
       try {
         [planned, missingWork] = await Promise.all([
           canvas.getPlannerItems({
-            start: new Date(now - WINDOW_DAYS * DAY_MS).toISOString(),
-            end: new Date(now + WINDOW_DAYS * DAY_MS).toISOString(),
+            start: new Date(windowFor(now).start).toISOString(),
+            end: new Date(windowFor(now).end).toISOString(),
             signal,
           }),
           canvas.getMissingSubmissions({ signal }),
@@ -829,6 +834,7 @@ function openCard() {
       closeCardFn = null;
       readButton = null;
       stopButton = null;
+      refreshButton = null;
       reportEl = null;
     },
   });
@@ -837,7 +843,8 @@ function openCard() {
   // Blackboard has nothing to fetch or read out, so it gets no Refresh or Read aloud.
   const buttons = document.createElement('div');
   if (pageLms !== 'blackboard') {
-    buttons.appendChild(companionButton('↻ Refresh', () => loadWeek()));
+    refreshButton = companionButton('↻ Refresh', () => loadWeek());
+    buttons.appendChild(refreshButton);
     readButton = companionButton('Read aloud', () => readAloud(), { secondary: true });
     stopButton = companionButton('Stop', () => stopReading(), { secondary: true });
     buttons.appendChild(readButton);

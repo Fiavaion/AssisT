@@ -106,4 +106,94 @@ describe('lms-data-store', () => {
     await settle();
     expect(onAnswer).toHaveBeenCalledWith('own');
   });
+
+  describe('focus after the question goes', () => {
+    const FOCUSABLE = 'button, a[href], input, select, textarea, [tabindex="0"]';
+    beforeEach(() => {
+      document.body.replaceChildren();
+    });
+    const setup = () => {
+      const card = document.createElement('div');
+      card.className = 'assist-companion-card';
+      const other = document.createElement('button');
+      other.textContent = 'Refresh';
+      const container = document.createElement('div');
+      card.append(other, container);
+      document.body.appendChild(card);
+      return { card, other, container };
+    };
+    const answerYes = async container => {
+      const yes = container.querySelector('button');
+      yes.focus();
+      press(yes);
+      await settle();
+    };
+
+    test('moves focus to the focusAfter element', async () => {
+      const { other, container } = setup();
+      const spare = document.createElement('button');
+      document.body.appendChild(spare);
+      renderDeviceQuestion(container, {
+        onAnswer: () => {},
+        setStatus: () => {},
+        focusAfter: spare,
+      });
+      await answerYes(container);
+      expect(document.activeElement).toBe(spare);
+      expect(document.activeElement).not.toBe(other);
+    });
+
+    test('accepts a function that returns the element', async () => {
+      const { other, container } = setup();
+      renderDeviceQuestion(container, {
+        onAnswer: () => {},
+        setStatus: () => {},
+        focusAfter: () => other,
+      });
+      await answerYes(container);
+      expect(document.activeElement).toBe(other);
+    });
+
+    test('with none given, focuses something focusable in the same card', async () => {
+      const { other, container } = setup();
+      renderDeviceQuestion(container, { onAnswer: () => {}, setStatus: () => {} });
+      await answerYes(container);
+      expect(document.activeElement).toBe(other);
+      expect(document.activeElement.matches(FOCUSABLE)).toBe(true);
+    });
+
+    test('with nothing else to focus, focuses the container, never the body', async () => {
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      renderDeviceQuestion(container, { onAnswer: () => {}, setStatus: () => {} });
+      await answerYes(container);
+      expect(document.activeElement).toBe(container);
+    });
+
+    test('never focuses a control of the LMS page outside the card', async () => {
+      const page = document.createElement('button');
+      page.textContent = 'LMS control';
+      const card = document.createElement('section');
+      card.className = 'assist-companion-card';
+      const container = document.createElement('div');
+      card.appendChild(container);
+      document.body.append(page, card);
+      renderDeviceQuestion(container, { onAnswer: () => {}, setStatus: () => {} });
+      await answerYes(container);
+      expect(document.activeElement).not.toBe(page);
+      expect(document.activeElement).toBe(container);
+    });
+
+    test('a focusAfter that is gone from the page falls back', async () => {
+      const { other, container } = setup();
+      const gone = document.createElement('button');
+      renderDeviceQuestion(container, {
+        onAnswer: () => {},
+        setStatus: () => {},
+        focusAfter: gone,
+      });
+      await answerYes(container);
+      expect(document.activeElement).toBe(other);
+    });
+  });
 });

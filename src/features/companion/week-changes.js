@@ -1,7 +1,7 @@
 /**
  * What changed since the student last looked at My week: a small snapshot per LMS origin (ids, due
- * dates and states only, never titles), kept through lms-data-store.js, and a pure comparison of the
- * snapshot with the week just loaded.
+ * dates and states only, never titles, plus the date window it was loaded for), kept through
+ * lms-data-store.js, and a pure comparison of the snapshot with the week just loaded.
  *
  * @module features/companion/week-changes
  */
@@ -11,12 +11,22 @@ import { isOpenWork } from './workload.js';
 
 export const STORE_NAME = 'weekSnapshot';
 export const MAX_SNAPSHOT_ITEMS = 300;
+/**
+ * My week loads this many days either side of now. A snapshot saved before windows were stored is
+ * assumed to have used it, around the time it was saved.
+ */
+export const LEGACY_WINDOW_DAYS = 14;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** @typedef {{start: number, end: number}} LoadedWindow  epoch ms, both ends inclusive */
+/** @typedef {{id: string, dueAt: number|null, state: string}} SnapshotItem */
+/** @typedef {{items: SnapshotItem[], window: LoadedWindow|null}} Snapshot */
 
 /**
  * The part of the week worth remembering: id, due date and state, nearest dates first, undated
  * last, duplicates merged, at most 300.
  * @param {Object[]} items  StudyItems
- * @returns {{id: string, dueAt: number|null, state: string}[]}
+ * @returns {SnapshotItem[]}
  */
 export function snapshotOf(items) {
   const byId = new Map();
@@ -33,7 +43,12 @@ export function snapshotOf(items) {
 /**
  * Compare an earlier snapshot with the week just loaded. Returns the current items that are new,
  * whose due date moved, or that became submitted (or were marked done). Null on a first visit.
- * @param {{id: string, dueAt: number|null, state: string}[]|null} previous
+ *
+ * "New" rule: an item missing from the snapshot counts only if the snapshot could have held it,
+ * that is it is undated, or its due date lies inside the window the snapshot was loaded with. An
+ * old item that merely slid into the rolling window is not news. A snapshot with no window at all
+ * cannot say, so every unseen item counts.
+ * @param {Snapshot|null} previous
  * @param {Object[]} items  StudyItems
  * @param {number} now  epoch ms
  * @returns {{added: Object[], moved: Object[], submitted: Object[]}|null}
@@ -42,7 +57,10 @@ export function diffAgainstSnapshot(previous, items, now) {
   if (!previous) {
     return null;
   }
-  const before = new Map(previous.map(entry => [entry.id, entry]));
+  const before = new Map(previous.items.map(entry => [entry.id, entry]));
+  const { window } = previous;
+  const couldHaveSeen = item =>
+    !window || item.dueAt === null || (item.dueAt >= window.start && item.dueAt <= window.end);
   const diff = { added: [], moved: [], submitted: [] };
   const seen = new Set();
   for (const item of items) {
@@ -53,7 +71,7 @@ export function diffAgainstSnapshot(previous, items, now) {
     const old = before.get(item.id);
     if (!old) {
       // Work that is already finished and past is not news.
-      if (isOpenWork(item) || item.dueAt === null || item.dueAt >= now) {
+      if (couldHaveSeen(item) && (isOpenWork(item) || item.dueAt === null || item.dueAt >= now)) {
         diff.added.push(item);
       }
       continue;
@@ -74,14 +92,27 @@ export function diffAgainstSnapshot(previous, items, now) {
 
 /**
  * The stored snapshot for this origin, or null (first visit, nothing saved, shared device, or an
- * unreadable value).
+ * unreadable value). A snapshot saved without a window gets the legacy one around its save time,
+ * or none if that is missing too.
  * @param {string} origin
- * @returns {Promise<{id: string, dueAt: number|null, state: string}[]|null>}
+ * @returns {Promise<Snapshot|null>}
  */
 export async function loadSnapshot(origin) {
   const all = await readLmsData(STORE_NAME);
-  const items = all && typeof all === 'object' ? all[origin]?.items : null;
-  return Array.isArray(items) ? items : null;
+  const entry = all && typeof all === 'object' ? all[origin] : null;
+  if (!Array.isArray(entry?.items)) {
+    return null;
+  }
+  let window = null;
+  if (Number.isFinite(entry.window?.start) && Number.isFinite(entry.window?.end)) {
+    window = { start: entry.window.start, end: entry.window.end };
+  } else if (Number.isFinite(entry.at)) {
+    window = {
+      start: entry.at - LEGACY_WINDOW_DAYS * DAY_MS,
+      end: entry.at + LEGACY_WINDOW_DAYS * DAY_MS,
+    };
+  }
+  return { items: entry.items, window };
 }
 
 /**
@@ -89,12 +120,13 @@ export async function loadSnapshot(origin) {
  * @param {string} origin
  * @param {Object[]} items  StudyItems
  * @param {number} now  epoch ms
+ * @param {LoadedWindow|null} [window]  the date range these items were loaded for
  * @returns {Promise<boolean>}  false when the store did not keep it
  */
-export async function saveSnapshot(origin, items, now) {
+export async function saveSnapshot(origin, items, now, window = null) {
   const all = await readLmsData(STORE_NAME);
   const next = all && typeof all === 'object' ? { ...all } : {};
-  next[origin] = { at: now, items: snapshotOf(items) };
+  next[origin] = { at: now, items: snapshotOf(items), ...(window && { window }) };
   return writeLmsData(STORE_NAME, next);
 }
 

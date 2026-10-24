@@ -74,14 +74,38 @@ export async function clearAllLmsData() {
   return LMS_DATA_NAMES.length;
 }
 
+const FOCUSABLE =
+  'button:not([disabled]), a[href], input:not([disabled]), select, textarea, [tabindex="0"]';
+
+/** Put focus somewhere real after the question has removed itself. */
+function moveFocus(container, focusAfter) {
+  let target = typeof focusAfter === 'function' ? focusAfter() : focusAfter;
+  if (!target || !target.isConnected) {
+    target = null;
+    // Only inside the AssisT card: never reach out to a control of the LMS page.
+    const scope = container.closest('.assist-companion-card') || container.parentElement;
+    target = scope ? scope.querySelector(FOCUSABLE) : null;
+  }
+  if (!target) {
+    target = container;
+    if (!target.hasAttribute('tabindex')) {
+      target.setAttribute('tabindex', '-1');
+    }
+  }
+  target.focus();
+}
+
 /**
  * The once-only question, inline in a card: "Is this your own device?". Removes itself once
- * answered and tells `onAnswer`.
+ * answered, moves keyboard focus on (so it never falls to the page body) and tells `onAnswer`.
+ * Focus goes to `focusAfter` (an element, or a function returning one) when it is on the page;
+ * otherwise to the first focusable control in the same AssisT card; otherwise to the container itself.
  * @param {HTMLElement} container
- * @param {{onAnswer: (answer: 'own'|'shared') => void, setStatus: (text: string) => void}} deps
+ * @param {{onAnswer: (answer: 'own'|'shared') => void, setStatus: (text: string) => void,
+ *   focusAfter?: HTMLElement|(() => HTMLElement|null)|null}} deps
  * @returns {() => void} cleanup
  */
-export function renderDeviceQuestion(container, { onAnswer, setStatus }) {
+export function renderDeviceQuestion(container, { onAnswer, setStatus, focusAfter }) {
   const box = document.createElement('div');
   const question = document.createElement('p');
   question.textContent =
@@ -93,6 +117,7 @@ export function renderDeviceQuestion(container, { onAnswer, setStatus }) {
   const answer = async value => {
     await setDeviceAnswer(value);
     box.remove();
+    moveFocus(container, focusAfter);
     setStatus(
       value === 'own'
         ? 'Thanks. AssisT will remember things on this device only.'

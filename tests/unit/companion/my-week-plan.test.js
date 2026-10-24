@@ -207,7 +207,13 @@ describe('Start in ten minutes', () => {
 
 describe('what changed since you last looked', () => {
   const origin = () => window.location.origin;
-  const stored = items => ({ [origin()]: { at: 1, items } });
+  const stored = items => ({
+    [origin()]: {
+      at: Date.now(),
+      items,
+      window: { start: Date.now() - 14 * DAY, end: Date.now() + 14 * DAY },
+    },
+  });
 
   test('first visit on an own device: no line, and the week is kept without titles', async () => {
     await openWith(threeBusy());
@@ -217,6 +223,25 @@ describe('what changed since you last looked', () => {
     expect(name).toBe('weekSnapshot');
     expect(JSON.stringify(value)).not.toContain('Essay');
     expect(value[origin()].items).toHaveLength(3);
+  });
+
+  test('the loaded window is kept with the snapshot', async () => {
+    const before = Date.now();
+    await openWith(threeBusy());
+    const { window: kept } = store.writeLmsData.mock.calls[0][1][origin()];
+    expect(kept.end - kept.start).toBe(28 * DAY);
+    expect(kept.start).toBeGreaterThanOrEqual(before - 14 * DAY);
+    expect(kept.end).toBeLessThanOrEqual(Date.now() + 14 * DAY);
+  });
+
+  test('an old item sliding into the rolling window is not counted as new', async () => {
+    store.readLmsData.mockResolvedValue(
+      stored([{ id: 'canvas:assignment:1', dueAt: Date.now() + DAY, state: 'open' }])
+    );
+    await openWith([planner(1, 'Essay one', DAY), planner(2, 'Slid in', 20 * DAY)]);
+    // The week loads 14 days either side, so a date 20 days out is outside the window of the
+    // earlier visit and cannot be seen as new.
+    expect(cardText()).toContain('Since you last looked: nothing has changed.');
   });
 
   test('a returning student sees counts and the changed titles', async () => {
@@ -276,6 +301,14 @@ describe('what changed since you last looked', () => {
     enter(buttonNamed('Refresh'));
     await settle();
     expect(store.renderDeviceQuestion).toHaveBeenCalledTimes(1);
+  });
+
+  test('the device question hands focus back to Refresh once it goes', async () => {
+    store.getDeviceAnswer.mockResolvedValue(null);
+    store.renderDeviceQuestion.mockImplementation(() => jest.fn());
+    await openWith(threeBusy());
+    const { focusAfter } = store.renderDeviceQuestion.mock.calls[0][1];
+    expect(focusAfter()).toBe(buttonNamed('Refresh'));
   });
 
   test('answering "own" keeps this week as the first snapshot', async () => {

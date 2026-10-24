@@ -202,6 +202,7 @@ describe('Gather my feedback', () => {
     let onAnswer;
     store.renderDeviceQuestion.mockImplementation((container, opts) => {
       onAnswer = opts.onAnswer;
+      container.appendChild(document.createElement('div'));
       return jest.fn();
     });
     await openCard();
@@ -213,6 +214,61 @@ describe('Gather my feedback', () => {
     answer = 'own';
     await onAnswer('own');
     expect(device).toHaveLength(2);
+  });
+
+  it('hands focus to a real control in the card when the question goes', async () => {
+    answer = null;
+    store.renderDeviceQuestion.mockImplementation(container => {
+      container.appendChild(document.createElement('div'));
+      return jest.fn();
+    });
+    await openCard();
+    const { focusAfter } = store.renderDeviceQuestion.mock.calls[0][1];
+    const target = focusAfter();
+    expect(card().contains(target)).toBe(true);
+    expect(target.matches('button')).toBe(true);
+  });
+
+  it.each([
+    ['rate-limited', /short pause/i],
+    ['offline', /offline/i],
+    ['signed-out', /signed out/i],
+  ])(
+    'stops asking for more courses on %s, keeps what it had and says so',
+    async (reason, words) => {
+      client.getCourses.mockResolvedValue({
+        ok: true,
+        data: [
+          { id: 7, name: 'Art' },
+          { id: 8, name: 'Maths' },
+          { id: 9, name: 'Music' },
+        ],
+      });
+      client.getCourseSubmissions
+        .mockResolvedValueOnce({
+          ok: true,
+          data: [submission(1, [comment(9, 'Check your referencing.')])],
+        })
+        .mockResolvedValueOnce({ ok: false, reason });
+      await openCard();
+      mousedown(button('Gather my feedback'));
+      await settle();
+      expect(client.getCourseSubmissions).toHaveBeenCalledTimes(2);
+      expect(card().textContent).toContain('Check your referencing.');
+      const text = card().querySelector('[role="status"]').textContent;
+      expect(text).toMatch(words);
+      expect(text).toMatch(/so far/i);
+      expect(text).not.toMatch(SHAME);
+    }
+  );
+
+  it('with nothing gathered before a rate limit, gives the plain rate-limit message', async () => {
+    client.getCourseSubmissions.mockResolvedValue({ ok: false, reason: 'rate-limited' });
+    await openCard();
+    mousedown(button('Gather my feedback'));
+    await settle();
+    expect(client.getCourseSubmissions).toHaveBeenCalledTimes(1);
+    expect(card().querySelector('[role="status"]').textContent).toMatch(/short pause/i);
   });
 
   it('says in one line that a shared device keeps it for this page only', async () => {
@@ -255,6 +311,36 @@ describe('other LMSs', () => {
     await openCard();
     expect(button('Gather my feedback')).toBeUndefined();
     expect(card().textContent).toContain('This assignment');
+  });
+
+  it('asks the device question when the card opens, on every LMS, with focus handed back', async () => {
+    detectLms.mockReturnValue('moodle');
+    answer = null;
+    store.renderDeviceQuestion.mockImplementation(container => {
+      container.appendChild(document.createElement('div'));
+      return jest.fn();
+    });
+    await openCard();
+    expect(store.renderDeviceQuestion).toHaveBeenCalledTimes(1);
+    const { focusAfter } = store.renderDeviceQuestion.mock.calls[0][1];
+    expect(card().contains(focusAfter())).toBe(true);
+  });
+
+  it('does not ask when the student has already answered', async () => {
+    detectLms.mockReturnValue('moodle');
+    answer = 'own';
+    await openCard();
+    expect(store.renderDeviceQuestion).not.toHaveBeenCalled();
+  });
+
+  it('is honest about a shared device in the empty state', async () => {
+    detectLms.mockReturnValue('moodle');
+    answer = 'shared';
+    await openCard();
+    expect(card().textContent).toContain(
+      'On a shared device the library keeps nothing between visits.'
+    );
+    expect(card().textContent).not.toContain('fills from the assignment pages');
   });
 
   it('shows entries saved from This assignment pages', async () => {

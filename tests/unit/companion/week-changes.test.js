@@ -44,11 +44,13 @@ describe('snapshotOf', () => {
 });
 
 describe('diffAgainstSnapshot', () => {
-  const prev = [
+  const WIN = { start: NOW - 14 * DAY, end: NOW + 14 * DAY };
+  const snap = (items, window = WIN) => ({ items, window });
+  const prev = snap([
     { id: 'a', dueAt: NOW + DAY, state: 'open' },
     { id: 'b', dueAt: NOW + 2 * DAY, state: 'open' },
     { id: 'c', dueAt: NOW + 3 * DAY, state: 'open' },
-  ];
+  ]);
 
   test('null on a first visit', () => {
     expect(diffAgainstSnapshot(null, [item('a', NOW)], NOW)).toBeNull();
@@ -73,10 +75,10 @@ describe('diffAgainstSnapshot', () => {
   });
 
   test('an item that gained a date counts as moved; one marked done counts as submitted', () => {
-    const before = [
+    const before = snap([
       { id: 'x', dueAt: null, state: 'open' },
       { id: 'y', dueAt: NOW + DAY, state: 'open' },
-    ];
+    ]);
     const diff = diffAgainstSnapshot(
       before,
       [item('x', NOW + DAY), item('y', NOW + DAY, { state: 'complete' })],
@@ -92,6 +94,36 @@ describe('diffAgainstSnapshot', () => {
       item('e', NOW - DAY, { kind: 'event' }),
     ];
     expect(diffAgainstSnapshot(prev, now, NOW).added).toEqual([]);
+  });
+
+  test.each([
+    ['inside the old window', NOW + 10 * DAY, true],
+    ['on the old window start', NOW - 14 * DAY, true],
+    ['on the old window end', NOW + 14 * DAY, true],
+    ['just past the old window end (slid in)', NOW + 14 * DAY + 1, false],
+    ['just before the old window start (slid in)', NOW - 14 * DAY - 1, false],
+    ['undated', null, true],
+  ])('a new item %s: counted as new = %s', (_label, dueAt, counted) => {
+    const diff = diffAgainstSnapshot(prev, [item('n', dueAt, { state: 'open' })], NOW - 20 * DAY);
+    expect(diff.added.map(i => i.id)).toEqual(counted ? ['n'] : []);
+  });
+
+  test('two days on: an old item that slides into the window is not new, a fresh one inside is', () => {
+    const diff = diffAgainstSnapshot(
+      prev,
+      [item('slid', NOW + 15 * DAY), item('fresh', NOW + 5 * DAY)],
+      NOW + 2 * DAY
+    );
+    expect(diff.added.map(i => i.id)).toEqual(['fresh']);
+  });
+
+  test('a snapshot with no window at all counts every unseen item, as before', () => {
+    const diff = diffAgainstSnapshot(
+      { items: prev.items, window: null },
+      [item('far', NOW + 40 * DAY)],
+      NOW
+    );
+    expect(diff.added.map(i => i.id)).toEqual(['far']);
   });
 
   test('an item that merely left the list is not reported', () => {
@@ -123,9 +155,37 @@ describe('the store layer', () => {
     expect(await saveSnapshot(ORIGIN, [item('a', NOW + DAY)], NOW)).toBe(true);
     await saveSnapshot('https://moodle.example.edu', [item('m', NOW)], NOW);
     expect(store.writeLmsData.mock.calls[0][0]).toBe('weekSnapshot');
-    expect(await loadSnapshot(ORIGIN)).toEqual([{ id: 'a', dueAt: NOW + DAY, state: 'open' }]);
-    expect(await loadSnapshot('https://moodle.example.edu')).toHaveLength(1);
+    expect((await loadSnapshot(ORIGIN)).items).toEqual([
+      { id: 'a', dueAt: NOW + DAY, state: 'open' },
+    ]);
+    expect((await loadSnapshot('https://moodle.example.edu')).items).toHaveLength(1);
     expect(JSON.stringify(held)).not.toContain('Title');
+  });
+
+  test('stores the loaded window with the snapshot and reads it back', async () => {
+    let held = null;
+    store.readLmsData.mockImplementation(async () => held);
+    store.writeLmsData.mockImplementation(async (_name, value) => {
+      held = value;
+      return true;
+    });
+    const window = { start: NOW - 14 * DAY, end: NOW + 14 * DAY };
+    await saveSnapshot(ORIGIN, [item('a', NOW)], NOW, window);
+    expect(held[ORIGIN]).toEqual({ at: NOW, items: expect.any(Array), window });
+    expect((await loadSnapshot(ORIGIN)).window).toEqual(window);
+  });
+
+  test('a snapshot saved without a window reads as 14 days either side of when it was saved', async () => {
+    store.readLmsData.mockResolvedValue({ [ORIGIN]: { at: NOW, items: [] } });
+    expect((await loadSnapshot(ORIGIN)).window).toEqual({
+      start: NOW - 14 * DAY,
+      end: NOW + 14 * DAY,
+    });
+  });
+
+  test('a snapshot with neither window nor time reads with no window', async () => {
+    store.readLmsData.mockResolvedValue({ [ORIGIN]: { items: [] } });
+    expect((await loadSnapshot(ORIGIN)).window).toBeNull();
   });
 
   test('reports a refused write (shared device) as false', async () => {

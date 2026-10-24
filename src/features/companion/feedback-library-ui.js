@@ -33,6 +33,15 @@ const CARD_ID = 'assist-companion-feedback-library';
 const BADGE_ICONS = { cloud: '☁️', local: '💻', webllm: '🌐' };
 const MAX_AI_CHARS = 3000;
 
+/** Reasons that mean the next course would fail the same way: stop asking. */
+const STOP_REASONS = new Set(['rate-limited', 'offline', 'signed-out']);
+const STOPPED_NOTES = {
+  'rate-limited': 'Canvas asked for a short pause, so this is what was gathered so far.',
+  offline: 'You seem to be offline, so this is what was gathered so far.',
+  'signed-out': "You're signed out of Canvas, so this is what was gathered so far.",
+};
+const SHARED_EMPTY = 'On a shared device the library keeps nothing between visits.';
+
 const STATE_MESSAGES = {
   'signed-out': "You're signed out of Canvas. Sign in, then press Gather my feedback again.",
   offline: 'You seem to be offline. Check your connection, then try again.',
@@ -161,8 +170,10 @@ function entryFromSubmission(submission, course, origin) {
 
 /**
  * Courses, then each course's submissions, one at a time.
- * @returns {Promise<{ok: true, entries: Object[], skipped: number}|{ok: false, reason: string}|null>}
- *   null when cancelled
+ * Stops at the first rate-limited, offline or signed-out answer: the rest would fail the same way
+ * and only add load. What was gathered by then is kept and the reason is reported as `stoppedBy`.
+ * @returns {Promise<{ok: true, entries: Object[], skipped: number, stoppedBy?: string}
+ *   |{ok: false, reason: string}|null>}  null when cancelled
  */
 async function fetchFeedback(signal) {
   const canvas = getSharedCanvasClient();
@@ -182,6 +193,11 @@ async function fetchFeedback(signal) {
       return null;
     }
     if (!result.ok) {
+      if (STOP_REASONS.has(result.reason)) {
+        return entries.length > 0
+          ? { ok: true, entries, skipped: 1, stoppedBy: result.reason }
+          : { ok: false, reason: result.reason };
+      }
       skipped += 1;
       continue;
     }
@@ -233,8 +249,12 @@ async function gather() {
     return;
   }
   const total = shown.entries.length;
-  const partial =
-    result.skipped > 0 ? ' Some courses could not be checked, so try again later.' : '';
+  let partial = '';
+  if (result.stoppedBy) {
+    partial = ` ${STOPPED_NOTES[result.stoppedBy]} Try again later for the rest.`;
+  } else if (result.skipped > 0) {
+    partial = ' Some courses could not be checked, so try again later.';
+  }
   const where = saved || total === 0 ? '' : ' It is kept for this page only.';
   setStatus(
     total === 0
@@ -245,7 +265,17 @@ async function gather() {
 
 // ---- The device question ----
 
-/** Before the first save: ask whether this is the student's own device, once. */
+/** The card's first action button, or its close button, where focus lands when the question goes. */
+function firstActionOf() {
+  const cardEl = document.getElementById(CARD_ID);
+  return (
+    cardEl?.querySelector('button.assist-companion-btn') ||
+    cardEl?.querySelector('.assist-companion-card__close') ||
+    null
+  );
+}
+
+/** Ask whether this is the student's own device, once, when the card opens or before the first save. */
 async function askAboutDeviceOnce() {
   let answer = null;
   try {
@@ -258,18 +288,20 @@ async function askAboutDeviceOnce() {
   }
   stopDeviceQuestion = renderDeviceQuestion(deviceEl, {
     setStatus,
+    focusAfter: firstActionOf,
     onAnswer: async given => {
       stopDeviceQuestion?.();
       stopDeviceQuestion = null;
       deviceEl?.replaceChildren();
       if (given === 'own') {
         const saved = await saveFeedback(lastGathered);
-        setStatus(saved ? 'Saved on this device.' : 'Your answer is noted.');
+        if (lastGathered.length > 0) {
+          setStatus(saved ? 'Saved on this device.' : 'Your answer is noted.');
+        }
       } else {
         showSharedNote();
         setStatus('Understood. Your feedback is kept for this page only.');
       }
-      focusFirstAction();
     },
   });
 }
@@ -379,13 +411,25 @@ async function showLibrary() {
   }
   const themes = findThemes(entries);
   shown = { entries, themes };
+  let shared = false;
+  try {
+    shared = (await getDeviceAnswer()) === 'shared';
+  } catch {
+    shared = false;
+  }
+  if (!listEl) {
+    return;
+  }
   listEl.replaceChildren();
   if (entries.length === 0) {
     const p = document.createElement('p');
-    p.textContent =
+    const fills =
       pageLms === 'canvas'
-        ? 'Nothing here yet. Press Gather my feedback to bring your lecturers’ comments together.'
-        : 'Nothing here yet. This fills from the assignment pages you open with This assignment.';
+        ? 'Press Gather my feedback to bring your lecturers’ comments together.'
+        : 'This fills from the assignment pages you open with This assignment.';
+    p.textContent = shared
+      ? `Nothing here yet. ${pageLms === 'canvas' ? `${fills} ` : ''}${SHARED_EMPTY}`
+      : `Nothing here yet. ${fills}`;
     listEl.appendChild(p);
     return;
   }
@@ -676,6 +720,7 @@ function openCard() {
   focusFirstAction();
   showLibrary();
   noteSharedDevice();
+  askAboutDeviceOnce();
   maybeAddSummarise();
 }
 
