@@ -460,14 +460,15 @@ describe('canvas-api: one assignment and the student’s own submission', () => 
 });
 
 describe('canvas-api: courses, feedback across a course, modules and pages', () => {
-  test('lists the courses the student is enrolled in as a student, active only', async () => {
+  test('lists the active courses, with their enrollments', async () => {
     const { client, fetchImpl } = makeClient(async () =>
       res({ body: [{ id: 7, name: 'Design' }] })
     );
     expect(await client.getCourses()).toEqual({ ok: true, data: [{ id: 7, name: 'Design' }] });
     const url = new URL(fetchImpl.mock.calls[0][0], ORIGIN);
     expect(url.pathname).toBe('/api/v1/courses');
-    expect(url.searchParams.get('enrollment_type')).toBe('student');
+    // No enrollment_type filter: Canvas leaves Student View's test student out of it.
+    expect(url.searchParams.has('enrollment_type')).toBe(false);
     expect(url.searchParams.get('enrollment_state')).toBe('active');
   });
 

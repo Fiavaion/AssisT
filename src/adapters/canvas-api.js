@@ -342,13 +342,13 @@ export function createCanvasClient(options = {}) {
       );
     },
 
-    /** The courses the student is actively enrolled in as a student. */
+    /**
+     * The student's active courses, each with its `enrollments` (type per course). No
+     * enrollment_type filter: Canvas leaves Student View's test student out of it, so callers
+     * pick the student enrollments themselves.
+     */
     getCourses({ signal } = {}) {
-      const query = new URLSearchParams({
-        enrollment_type: 'student',
-        enrollment_state: 'active',
-        per_page: '50',
-      });
+      const query = new URLSearchParams({ enrollment_state: 'active', per_page: '50' });
       return request(`/api/v1/courses?${query}`, signal);
     },
 

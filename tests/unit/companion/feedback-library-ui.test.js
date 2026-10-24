@@ -181,6 +181,21 @@ describe('Gather my feedback', () => {
     expect(device[0]).not.toHaveProperty('grade');
   });
 
+  it('reads only the courses the student takes as a student, not ones they teach', async () => {
+    client.getCourses.mockResolvedValue({
+      ok: true,
+      data: [
+        { id: 7, name: 'Art', enrollments: [{ type: 'student' }] },
+        { id: 8, name: 'Taught', enrollments: [{ type: 'teacher' }] },
+        { id: 9, name: 'Test student view', enrollments: [{ type: 'student_view' }] },
+      ],
+    });
+    await openCard();
+    mousedown(button('Gather my feedback'));
+    await settle();
+    expect(client.getCourseSubmissions.mock.calls.map(([args]) => args.courseId)).toEqual([7, 9]);
+  });
+
   it('links to the assignment on the same origin only', async () => {
     client.getCourseSubmissions.mockResolvedValue({
       ok: true,

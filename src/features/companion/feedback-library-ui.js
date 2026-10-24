@@ -187,7 +187,7 @@ async function fetchFeedback(signal) {
   }
   const entries = [];
   let skipped = 0;
-  for (const course of courses.data) {
+  for (const course of courses.data.filter(takenAsStudent)) {
     const result = await canvas.getCourseSubmissions({ courseId: course.id, signal });
     if (signal.aborted) {
       return null;
@@ -217,6 +217,15 @@ async function fetchFeedback(signal) {
 function cancelGather() {
   gatherController?.abort();
   gatherController = null;
+}
+
+/**
+ * A course the student takes, not one they teach. A course listed without enrollments is kept;
+ * Student View's test student is a "student_view" enrollment.
+ */
+function takenAsStudent(course) {
+  const types = Array.isArray(course?.enrollments) ? course.enrollments.map(e => e?.type) : null;
+  return !types || types.some(type => type === 'student' || type === 'student_view');
 }
 
 async function gather() {
