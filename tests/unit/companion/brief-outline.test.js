@@ -101,6 +101,37 @@ describe('outlineFromDetail', () => {
       expect(text).not.toContain('Choice of media');
     });
 
+    test('leaves out examples, links and the schedule, as on the live Witness brief', () => {
+      const brief = [
+        ...witness,
+        'EXAMPLES',
+        'I met the walrus: https://www.youtube.com/watch?v=jmR0V6s3NKk',
+        'Creature Comforts: https://www.youtube.com/watch?v=YW2bSO2j6Lo',
+        'SCHEDULE',
+        'Briefing',
+        'Thursday 25th January 2024',
+        'Ideas presentation',
+        'Monday 29 Jan',
+        'Present your three ideas, with visuals (moodboard & styleframes)',
+        'RATIONALE',
+        'Write 300 words on why you chose your approach. See www.example.org for help.',
+        'Explain the choices you made.',
+      ];
+      const text = outlineFromDetail(detailOf({ title: 'Witness', brief }));
+      expect(text).not.toMatch(/EXAMPLES|SCHEDULE|Briefing|Ideas presentation|January|29 Jan/);
+      expect(text).not.toMatch(/https?:|www\./);
+      // A major heading after the schedule starts a real section again.
+      expect(text).toContain('RATIONALE\n- Explain the choices you made.');
+      expect(text.split('\n')[0]).toBe('TASK');
+    });
+
+    test('a section whose every line is a link gets the general prompt, not the links', () => {
+      const brief = ['AIM', 'Design a poster.', 'INSPIRATION', 'https://example.org/a'];
+      const text = outlineFromDetail(detailOf({ title: 'Poster', brief }));
+      expect(text).toContain('INSPIRATION\n- What does this part ask of you?');
+      expect(text).not.toContain('https://');
+    });
+
     test.each([
       ['ALL CAPS', ['AIM', 'Design a poster for the open day.', 'DELIVERABLES', 'One A3 PDF.']],
       [

@@ -444,7 +444,7 @@ function renderSubmit(now) {
     submitBody.appendChild(
       el(
         'p',
-        'The brief asks for these. Tick each one when you have checked it. Only you see these ticks.',
+        'Check these before you hand in. Tick each one when you have checked it. Only you see these ticks.',
         {
           fontSize: '13px',
           margin: '0 0 4px',

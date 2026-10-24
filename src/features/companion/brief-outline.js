@@ -25,6 +25,10 @@ const MAX_SECTIONS = 6;
 const PROMPTS_PER_SECTION = 2;
 const SMALL_WORDS = new Set(['a', 'an', 'the', 'of', 'and', 'or', 'to', 'in', 'on', 'for', 'with']);
 const ESSAY_WORDS = /\b(?:essay|dissertation|argue|argument|discuss|critically)\b/i;
+/** Sections that are logistics or reference, not something the student writes: left out. */
+const NOT_OUTLINE =
+  /^(?:schedule|timeline|key dates|dates|deadlines?|examples?|references?|reading list|further reading|resources|useful links|links|bibliography|contacts?)$/i;
+const LINK = /https?:\/\/|www\./i;
 
 const BADGE_ICONS = { cloud: '☁️', local: '💻', webllm: '🌐' };
 
@@ -41,6 +45,13 @@ function firstSentence(paragraph) {
   return shorten(match ? match[0] : text);
 }
 
+/** A major heading (ALL CAPS, or ending in a colon), as opposed to a Title Case sub-heading. */
+function isMajorHeading(line) {
+  const text = String(line).replace(/\s+/g, ' ').trim();
+  const letters = text.replace(/[^A-Za-z]/g, '');
+  return text.endsWith(':') || (letters.length > 1 && letters === letters.toUpperCase());
+}
+
 /**
  * Is this brief line a section heading of the brief's own: a few words, no closing full stop, and
  * either ending in a colon, ALL CAPS, or Title Case.
@@ -51,25 +62,33 @@ function isHeadingLine(line) {
   if (words.length === 0 || words.length > MAX_HEADING_WORDS || /[.!?]$/.test(text)) {
     return false;
   }
-  if (text.endsWith(':')) {
-    return true;
-  }
-  const letters = text.replace(/[^A-Za-z]/g, '');
-  if (letters.length > 1 && letters === letters.toUpperCase()) {
+  if (isMajorHeading(text)) {
     return true;
   }
   return words.every((word, i) => /^[A-Z]/.test(word) || (i > 0 && SMALL_WORDS.has(word)));
 }
 
-/** The brief split at its heading lines: [{heading, body: string[]}], or [] with under two. */
+/**
+ * The brief split at its heading lines: [{heading, body: string[]}], or [] with under two.
+ * Logistics and reference sections (a schedule, examples, links) are left out, with any Title Case
+ * sub-headings under them ("Briefing", "Ideas presentation"), until the next major heading. Lines
+ * carrying a link are left out too: they are things to look at, not points to write about.
+ */
 function briefSections(brief) {
   const sections = [];
   let current = null;
+  let skipping = false;
   for (const paragraph of brief) {
     if (isHeadingLine(paragraph)) {
-      current = { heading: paragraph.replace(/\s+/g, ' ').trim().replace(/:$/, ''), body: [] };
-      sections.push(current);
-    } else {
+      const heading = paragraph.replace(/\s+/g, ' ').trim().replace(/:$/, '');
+      if (isMajorHeading(paragraph) || !skipping) {
+        skipping = NOT_OUTLINE.test(heading);
+      }
+      current = skipping ? null : { heading, body: [] };
+      if (current) {
+        sections.push(current);
+      }
+    } else if (!LINK.test(paragraph)) {
       current?.body.push(paragraph);
     }
   }
