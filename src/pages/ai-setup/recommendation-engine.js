@@ -8,6 +8,7 @@
  */
 
 import { DEFAULT_CHAT_MODEL, RECOMMENDED_PULL_MODEL } from '../../utils/ollama-models.js';
+import { WEBLLM_MIN_MEMORY_GB } from '../../ai/device-probe.js';
 import { describeRam } from './system-detector.js';
 
 /** Graphics memory the small Local AI model needs, in GB (see ollama-catalog.js). */
@@ -97,7 +98,7 @@ export function recommend(assessment) {
   }
 
   // --- Priority 3: WebGPU + minimal RAM (smallest model) ---
-  if (webgpu.supported && memory.ramGB >= 2) {
+  if (webgpu.supported && memory.ramGB >= WEBLLM_MIN_MEMORY_GB) {
     return {
       recommended: 'webllm',
       reasoning: `Your browser supports WebGPU and you have ${describeRam(memory.ramGB)} — enough to run a small but capable AI model (Llama 1B, ~650MB download). No account needed.`,
@@ -109,11 +110,18 @@ export function recommend(assessment) {
     };
   }
 
-  // --- Priority 4: Gemini Nano (rare — Chrome Dev/Canary) ---
-  if (nano.available || nano.status === 'needs-download') {
+  // --- Priority 4: Gemini Nano (Chrome's built-in AI; may need a one-time download) ---
+  if (nano.available || nano.status === 'needs-download' || nano.status === 'downloading') {
+    const reasoning = nano.available
+      ? 'Your Chrome has built-in Gemini AI ready to use. No account needed.'
+      : nano.status === 'downloading'
+        ? 'Your Chrome is downloading its built-in Gemini AI onto this device. You can use it when ' +
+          'the download finishes. No account needed.'
+        : 'Your Chrome can add its own built-in Gemini AI. It needs a one-time download of a few ' +
+          'gigabytes, which starts only when you choose it. No account needed.';
     return {
       recommended: 'gemini-nano',
-      reasoning: 'Your Chrome has built-in Gemini AI ready to use. No download or account needed.',
+      reasoning,
       alternatives: ['cloud', 'local'],
       details: {
         status: nano.status,

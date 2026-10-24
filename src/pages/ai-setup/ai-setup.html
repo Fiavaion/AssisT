@@ -71,6 +71,39 @@
               the popup.
             </p>
           </div>
+
+          <details class="device-report" id="device-report">
+            <summary>What AI can this device run? (details for support staff)</summary>
+            <p class="helper-text">
+              This asks Chrome which AI features this device offers, here on this page and in
+              AssisT's background helper. It does not download anything.
+            </p>
+            <button id="btn-device-check" class="btn btn-secondary btn-small" type="button">
+              Check this device
+            </button>
+            <p id="device-report-status" class="helper-text" role="status" aria-live="polite"></p>
+            <div id="device-report-results" hidden>
+              <p id="device-report-tier" class="device-report-tier"></p>
+              <div class="device-report-scroll">
+                <table class="device-report-table">
+                  <caption>
+                    What this device can run
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">What was checked</th>
+                      <th scope="col">On this page</th>
+                      <th scope="col">In the background helper</th>
+                    </tr>
+                  </thead>
+                  <tbody id="device-report-body"></tbody>
+                </table>
+              </div>
+              <button id="btn-device-copy" class="btn btn-secondary btn-small" type="button">
+                Copy results
+              </button>
+            </div>
+          </details>
         </div>
 
         <div class="btn-row">
@@ -442,6 +475,23 @@
             <h3>On-Device AI — Gemini Nano</h3>
             <div id="nano-status-display" aria-live="polite">
               <!-- Populated by JS -->
+            </div>
+            <div id="nano-download" class="download-progress" hidden>
+              <button id="btn-download-nano" class="btn btn-primary" type="button">
+                Download Gemini Nano
+              </button>
+              <p class="helper-text" id="nano-download-status" role="status" aria-live="polite"></p>
+              <div class="progress-track">
+                <div
+                  class="progress-bar-fill"
+                  id="nano-download-bar"
+                  role="progressbar"
+                  aria-label="Gemini Nano download"
+                  aria-valuenow="0"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                ></div>
+              </div>
             </div>
           </div>
 

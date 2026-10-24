@@ -1,136 +1,171 @@
 /**
- * Gemini Nano Client (Chrome Prompt API)
+ * Gemini Nano through Chrome's Prompt API (the global `LanguageModel`).
  *
- * Provides integration with Chrome's built-in Gemini Nano AI model using the
- * Prompt API (window.ai). This enables on-device AI processing without external API calls.
+ * This is Chrome's on-device model, not the Google Gemini REST API (see google-client.js).
  *
- * NOTE: This is Chrome's on-device Gemini Nano (window.ai), NOT the Google Gemini REST API.
- * For the cloud Google Gemini API, see google-client.js.
+ * The Prompt API exists only in window contexts: never in a service worker. Generation therefore
+ * runs in the offscreen document, which the service worker forwards GEMINI_LLM_CHECK and
+ * GEMINI_LLM_REQUEST to. Checking and generating never start a download. The one call that does,
+ * downloadNanoModel(), belongs on the AI setup page inside the student's click, because Chrome
+ * only lets create() download a model with a user gesture, and it reports progress as it goes.
  *
- * Requirements:
- * - Chrome 128+ (Canary/Dev/Beta)
- * - Feature flag enabled: chrome://flags/#optimization-guide-on-device-model
- * - Model downloaded (happens automatically on first use if available)
+ * Every function takes the `LanguageModel` object as its last argument so tests can inject a fake.
  *
  * @module ai/nano-client
- * @version 1.1.0
  */
+
+/** AssisT prompts and reads English; saying so up front lets Chrome check the model supports it. */
+const SESSION_OPTIONS = {
+  expectedInputs: [{ type: 'text', languages: ['en'] }],
+  expectedOutputs: [{ type: 'text', languages: ['en'] }],
+};
+
+/** Chrome's availability answers, in the status words the popup and features already read. */
+const STATUS = {
+  available: { available: true, status: 'ready' },
+  downloadable: { available: false, status: 'needs-download' },
+  downloading: { available: false, status: 'downloading' },
+  unavailable: { available: false, status: 'not-supported' },
+};
+
+/** The download now running, if any. */
+let downloadInFlight = null;
+
+const NO_API = {
+  available: false,
+  status: 'not-supported',
+  error: 'This browser does not offer Gemini Nano (Chrome built-in AI) here.',
+};
 
 /**
- * Checks if Gemini Nano is available on this device
+ * Whether Gemini Nano can be used now. Never downloads.
  *
- * @async
- * @function checkGeminiAvailability
- * @returns {Promise<Object>} Availability status object
- * @property {boolean} available - Whether Gemini is ready to use
- * @property {string} status - Status code: 'ready', 'unavailable', 'needs-download', 'not-supported', 'error'
- * @property {string} [error] - Error message if not available
+ * @param {Object} [api] - the LanguageModel global
+ * @returns {Promise<{available: boolean, status: string, error?: string}>} never rejects
  */
-export async function checkGeminiAvailability() {
+export async function checkNanoAvailability(api = globalThis.LanguageModel) {
+  if (typeof api?.availability !== 'function') {
+    return { ...NO_API };
+  }
   try {
-    // Check if the Prompt API exists
-    if (!window.ai || !window.ai.languageModel) {
-      return {
-        available: false,
-        status: 'unavailable',
-        error: 'Chrome Prompt API not found. Requires Chrome 128+ with feature flag enabled.',
-      };
-    }
-
-    // Check model availability status
-    const availability = await window.ai.languageModel.availability();
-
-    if (availability === 'readily') {
-      // Model is downloaded and ready
-      return {
-        available: true,
-        status: 'ready',
-      };
-    } else if (availability === 'after-download') {
-      // Model needs to be downloaded first
-      return {
-        available: false,
-        status: 'needs-download',
-        error: 'Model needs to be downloaded. This happens automatically on first use.',
-      };
-    } else {
-      // Not supported on this device
-      return {
-        available: false,
-        status: 'not-supported',
-        error: 'Gemini Nano is not supported on this device or Chrome version.',
-      };
-    }
+    const value = await api.availability(SESSION_OPTIONS);
+    return { ...(STATUS[value] || STATUS.unavailable) };
   } catch (error) {
-    console.error('[NanoClient] Availability check failed:', error);
+    return { available: false, status: 'error', error: error?.message || String(error) };
+  }
+}
+
+/**
+ * Sampling options the caller asked for, held inside the limits this Chrome reports. Chrome takes
+ * temperature and topK together or not at all, so without a temperature both are left to Chrome.
+ */
+async function samplingOptions(api, { temperature, topK }) {
+  if (typeof temperature !== 'number' || typeof api.params !== 'function') {
+    return {};
+  }
+  try {
+    const limits = await api.params();
     return {
-      available: false,
-      status: 'error',
-      error: error.message || 'Unknown error checking availability',
+      temperature: Math.min(temperature, limits.maxTemperature),
+      topK: Math.min(typeof topK === 'number' ? topK : limits.defaultTopK, limits.maxTopK),
+    };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Generate text with Gemini Nano. Refuses, rather than downloading, when the model is not on the
+ * device yet.
+ *
+ * @param {string} prompt
+ * @param {{temperature?: number, topK?: number}} [options]
+ * @param {Object} [api] - the LanguageModel global
+ * @returns {Promise<string>}
+ */
+export async function generateText(prompt, options = {}, api = globalThis.LanguageModel) {
+  const availability = await checkNanoAvailability(api);
+  if (!availability.available) {
+    if (availability.status === 'needs-download' || availability.status === 'downloading') {
+      throw new Error(
+        'Gemini Nano is not on this device yet. Open AI setup and choose Download Gemini Nano.'
+      );
+    }
+    throw new Error(availability.error || 'Gemini Nano is not available on this device.');
+  }
+
+  const session = await api.create({
+    ...SESSION_OPTIONS,
+    ...(await samplingOptions(api, options)),
+  });
+  try {
+    return await session.prompt(prompt);
+  } finally {
+    session.destroy();
+  }
+}
+
+/**
+ * Download Gemini Nano, reporting progress. Call it straight from the student's click: create() is
+ * called before anything is awaited, because Chrome only lets it download with a user gesture.
+ *
+ * @param {(fraction: number) => void} onProgress - 0 to 1 as the download goes
+ * @param {Object} [api] - the LanguageModel global
+ * @returns {Promise<{available: boolean, status: string, error?: string}>} never rejects
+ */
+export function downloadNanoModel(onProgress, api = globalThis.LanguageModel) {
+  if (typeof api?.create !== 'function') {
+    return Promise.resolve({ ...NO_API });
+  }
+  // A second press while a download runs joins it: two create() calls would start two downloads.
+  if (downloadInFlight) {
+    return downloadInFlight;
+  }
+  downloadInFlight = runDownload(onProgress, api).finally(() => {
+    downloadInFlight = null;
+  });
+  return downloadInFlight;
+}
+
+async function runDownload(onProgress, api) {
+  try {
+    const session = await api.create({
+      ...SESSION_OPTIONS,
+      monitor(monitor) {
+        monitor.addEventListener('downloadprogress', event => onProgress(event.loaded));
+      },
+    });
+    session.destroy();
+    onProgress(1);
+    return { ...STATUS.available };
+  } catch (error) {
+    return { available: false, status: 'error', error: error?.message || String(error) };
+  }
+}
+
+/**
+ * Plain words for a Gemini Nano status, for the popup and the AI features. A model that still has
+ * to be downloaded is not "unavailable": the student can fix it, so they are told where.
+ *
+ * @param {string} [status] - the status checkNanoAvailability() reports
+ * @returns {{headline: string, detail: string, needsSetup: boolean}}
+ */
+export function describeNanoStatus(status) {
+  if (status === 'needs-download' || status === 'downloading') {
+    return {
+      headline: status === 'downloading' ? 'Gemini Nano is downloading' : 'Gemini Nano needs a download',
+      detail:
+        'Gemini Nano is not on this device yet. Open AI setup and choose Download Gemini Nano. ' +
+        'It is a one-time download of a few gigabytes.',
+      needsSetup: true,
     };
   }
-}
-
-/**
- * Generates text using Gemini Nano
- *
- * @async
- * @function generateText
- * @param {string} prompt - The prompt to generate text from
- * @param {Object} [options={}] - Generation options
- * @param {number} [options.temperature=0.7] - Controls randomness (0.0-1.0)
- * @param {number} [options.topK=40] - Controls diversity (higher = more diverse)
- * @returns {Promise<string>} Generated text
- * @throws {Error} If Gemini is not available or generation fails
- */
-export async function generateText(prompt, options = {}) {
-  // Check availability first
-  const availability = await checkGeminiAvailability();
-  if (!availability.available) {
-    throw new Error(availability.error || 'Gemini Nano not available');
+  if (status === 'ready') {
+    return { headline: 'Ready: Gemini Nano on this device', detail: '', needsSetup: false };
   }
-
-  try {
-    // Create a new session with the specified options
-    const session = await window.ai.languageModel.create({
-      temperature: options.temperature !== undefined ? options.temperature : 0.7,
-      topK: options.topK !== undefined ? options.topK : 40,
-    });
-
-    console.log('[NanoClient] Session created, generating text...');
-
-    // Generate the response
-    const result = await session.prompt(prompt);
-
-    // Clean up the session
-    session.destroy();
-
-    console.log('[NanoClient] Generation successful');
-    return result;
-  } catch (error) {
-    console.error('[NanoClient] Generation failed:', error);
-    throw new Error(`Gemini Nano generation failed: ${error.message}`);
-  }
-}
-
-/**
- * Gets the Nano client interface
- *
- * @function getNanoClient
- * @returns {Object} Client interface with checkAvailability and generateText methods
- */
-export function getNanoClient() {
   return {
-    checkAvailability: checkGeminiAvailability,
-    generateText,
+    headline: 'Not available on this device',
+    detail: 'Gemini Nano requires Chrome with built-in AI turned on.',
+    needsSetup: false,
   };
 }
-
-/**
- * Default export for convenience
- */
-export default {
-  checkAvailability: checkGeminiAvailability,
-  generateText,
-  getClient: getNanoClient,
-};

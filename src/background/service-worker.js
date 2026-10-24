@@ -21,7 +21,6 @@ import {
   REASONED_WITHOUT_ANSWER_MESSAGE,
 } from '../utils/ollama-models.js';
 import { createOllamaModelChooser } from '../ai/ollama-model-choice.js';
-import { checkGeminiAvailability, generateText as geminiGenerateText } from '../ai/nano-client.js';
 import { handleMindMapMessage } from './mindmap-handlers.js';
 import { handlePopupOpenMessage } from './popup-open-handler.js';
 import { handleThirdPartyMessage } from './third-party-requests.js';
@@ -168,24 +167,39 @@ import { authorizeOffscreenStorageRequest } from '../pages/assist-offscreen/offs
 
 // ── Shared offscreen document helpers ────────────────────────────────────────
 // Chrome permits only ONE offscreen document per extension. A single shared document
-// (src/pages/assist-offscreen) hosts both the canonical citation Dexie DB (extension origin, fixing
-// the per-website siloing bug) and WebLLM/WebGPU inference (unavailable in service workers). Both
-// relays call the one idempotent creator below.
+// (src/pages/assist-offscreen) hosts the canonical citation Dexie DB (extension origin, fixing
+// the per-website siloing bug), WebLLM/WebGPU inference, and Chrome's built-in AI (Gemini Nano and
+// the device probe), none of which a service worker can run. Every relay calls the one idempotent
+// creator below.
 
-const pendingWebLLMRequests = new Map();
-let _webllmReqCounter = 0;
+const pendingOffscreenRequests = new Map();
+let _offscreenReqCounter = 0;
+// The counter restarts at 1 whenever the worker restarts, so a late reply to a request from an
+// earlier run could match a new one. A random prefix per run keeps the ids apart.
+const offscreenReqPrefix = Math.random().toString(36).slice(2, 8);
 
 const offscreenHost = createOffscreenHost({ chrome, url: OFFSCREEN_DOCUMENT_PATH });
 const ensureAssistOffscreen = () => offscreenHost.ensure();
 
-function sendToOffscreen(action, payload = {}) {
+/**
+ * Send one request to an offscreen handler and wait for the reply carrying its requestId.
+ * @param {string} action
+ * @param {Object} [payload]
+ * @param {{target?: string, timeoutMs?: number}} [route] - which offscreen handler, and how long to
+ *        wait (the WebLLM default of 3 min is enough for a first-time model download)
+ */
+function sendToOffscreen(
+  action,
+  payload = {},
+  { target = 'offscreen-webllm', timeoutMs = 180_000 } = {}
+) {
   return new Promise(async (resolve, reject) => {
-    const requestId = `wllm_${++_webllmReqCounter}`;
+    const requestId = `off_${offscreenReqPrefix}_${++_offscreenReqCounter}`;
     const timer = setTimeout(() => {
-      pendingWebLLMRequests.delete(requestId);
-      reject(new Error('WebLLM offscreen request timed out'));
-    }, 180_000); // 3 min — enough for a first-time download
-    pendingWebLLMRequests.set(requestId, result => {
+      pendingOffscreenRequests.delete(requestId);
+      reject(new Error('The offscreen request timed out'));
+    }, timeoutMs);
+    pendingOffscreenRequests.set(requestId, result => {
       clearTimeout(timer);
       resolve(result);
     });
@@ -194,16 +208,16 @@ function sendToOffscreen(action, payload = {}) {
       // A send that fails never produces a reply, so fail the caller now rather than leaving it
       // to wait out the full timeout for an answer that cannot come.
       chrome.runtime
-        .sendMessage({ ...payload, action, target: 'offscreen-webllm', requestId })
+        .sendMessage({ ...payload, action, target, requestId })
         .catch(err => {
-          if (pendingWebLLMRequests.delete(requestId)) {
+          if (pendingOffscreenRequests.delete(requestId)) {
             clearTimeout(timer);
             reject(err);
           }
         });
     } catch (err) {
       clearTimeout(timer);
-      pendingWebLLMRequests.delete(requestId);
+      pendingOffscreenRequests.delete(requestId);
       reject(err);
     }
   });
@@ -872,14 +886,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   // Run a single benchmark test
 
-  // Handle Gemini Nano availability check
+  // Gemini Nano and the device probe. Chrome's built-in AI does not exist in a service worker, so
+  // all three run in the offscreen document (device-ai-handler.js). None of them downloads a model.
   if (message.action === 'GEMINI_LLM_CHECK') {
-    checkGeminiAvailability()
-      .then(availability => {
-        sendResponse({ success: true, ...availability });
-      })
+    sendToOffscreen('GEMINI_LLM_CHECK', {}, { target: 'offscreen-device-ai', timeoutMs: 15_000 })
+      .then(sendResponse)
       .catch(error => {
-        console.error('[AssisT]', error);
+        console.error('[Gemini Nano] Availability check failed:', error);
         sendResponse({
           success: false,
           available: false,
@@ -887,43 +900,48 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           error: sanitizeError(error),
         });
       });
-    return true; // Keep channel open for async response
+    return true;
   }
 
-  // Handle Gemini Nano text generation request
   if (message.action === 'GEMINI_LLM_REQUEST') {
     const { prompt, options } = message;
-
     if (!prompt) {
       sendResponse({ success: false, error: 'Prompt is required' });
       return false;
     }
-
-    console.log('[Gemini] Generation request received, prompt length:', prompt.length);
-
-    geminiGenerateText(prompt, options || {})
-      .then(text => {
-        console.log('[Gemini] Generation complete, response length:', text.length);
-        sendResponse({ success: true, text });
-      })
+    sendToOffscreen(
+      'GEMINI_LLM_REQUEST',
+      { prompt, options: options || {} },
+      { target: 'offscreen-device-ai', timeoutMs: 120_000 }
+    )
+      .then(sendResponse)
       .catch(error => {
-        console.error('[Gemini] Generation error:', error);
+        console.error('[Gemini Nano] Generation failed:', error);
         sendResponse({ success: false, error: sanitizeError(error) });
       });
+    return true;
+  }
 
-    return true; // Keep channel open for async response
+  if (message.action === 'DEVICE_PROBE') {
+    sendToOffscreen('DEVICE_PROBE', {}, { target: 'offscreen-device-ai', timeoutMs: 30_000 })
+      .then(sendResponse)
+      .catch(error => sendResponse({ success: false, error: sanitizeError(error) }));
+    return true;
   }
 
   // WebGPU is unavailable in service workers. All model operations are
   // forwarded to src/pages/webllm-offscreen/offscreen.html which has
   // full DOM + WebGPU access. Responses return via WEBLLM_OFFSCREEN_RESPONSE.
 
-  // Responses from the offscreen document — resolve pending promises
-  if (message.action === 'WEBLLM_OFFSCREEN_RESPONSE') {
+  // Replies from the offscreen document's WebLLM and device AI handlers — resolve pending promises
+  if (
+    message.action === 'WEBLLM_OFFSCREEN_RESPONSE' ||
+    message.action === 'DEVICE_AI_OFFSCREEN_RESPONSE'
+  ) {
     const { requestId, ...result } = message;
-    const resolve = pendingWebLLMRequests.get(requestId);
+    const resolve = pendingOffscreenRequests.get(requestId);
     if (resolve) {
-      pendingWebLLMRequests.delete(requestId);
+      pendingOffscreenRequests.delete(requestId);
       resolve(result);
     }
     return false;

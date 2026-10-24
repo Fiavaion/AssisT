@@ -103,6 +103,21 @@ describe('checkAIAvailable — Gemini Nano', () => {
   });
 });
 
+describe('checkAIAvailable — Gemini Nano needs a download', () => {
+  const GEMINI = { isCloud: false, isWebLLM: false, isGemini: true, isLocal: false, isOff: false, modelKey: 'gemini' };
+
+  test.each(['needs-download', 'downloading'])('%s tells the student to open AI setup', async status => {
+    chrome.runtime.sendMessage.mockImplementation(() =>
+      Promise.resolve({ success: true, available: false, status })
+    );
+    const result = await checkAIAvailable(GEMINI);
+    expect(result.available).toBe(false);
+    expect(result.reason).toMatch(/AI setup/);
+    expect(result.reason).toMatch(/Download Gemini Nano/);
+    expect(result.reason).not.toMatch(/not available on this device/);
+  });
+});
+
 describe('getFailureMessage', () => {
   test('passes through the first line of a plain, actionable sentence', () => {
     const message = 'No suitable local model is installed. Run: ollama pull qwen3:8b.';

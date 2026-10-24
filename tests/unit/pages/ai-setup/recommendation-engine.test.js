@@ -9,6 +9,7 @@
  */
 
 import { recommend } from '../../../../src/pages/ai-setup/recommendation-engine.js';
+import { deviceTier, WEBLLM_MIN_MEMORY_GB } from '../../../../src/ai/device-probe.js';
 import {
   RECOMMENDED_PULL_MODEL,
   DEFAULT_CHAT_MODEL,
@@ -21,11 +22,12 @@ function assessment({
   ollama,
   ramGB = 8,
   graphicsMemoryGB = null,
+  nano = { available: false, status: 'not-supported' },
 } = {}) {
   return {
     webgpu: { supported, gpuName, gpuClass },
     ollama: ollama || { available: false, models: [], needsPermission: true },
-    nano: { available: false, status: 'not-supported' },
+    nano,
     memory: { ramGB },
     graphicsMemoryGB,
   };
@@ -121,5 +123,43 @@ describe('Ollama already running with a model', () => {
       assessment({ gpuClass: 'integrated', ollama: { available: true, models: ['qwen3:4b'] } })
     );
     expect(rec.recommended).toBe('local');
+  });
+});
+
+describe('the recommendation agrees with the device tier', () => {
+  const gpu = { adapter: true, isFallbackAdapter: false };
+
+  test.each([2, 4, 8])('%s GB of memory with WebGPU', ram => {
+    const rec = recommend(assessment({ ramGB: ram }));
+    const tier = deviceTier({ webgpu: gpu, deviceMemory: ram, languageModel: 'unavailable' });
+    expect(rec.recommended === 'webllm').toBe(tier === 2);
+    expect(ram >= WEBLLM_MIN_MEMORY_GB).toBe(tier === 2);
+  });
+});
+
+describe('Gemini Nano', () => {
+  const noGpu = { supported: false };
+  const base = status => ({
+    ...assessment({ supported: false, ramGB: 2, nano: { available: status === 'ready', status } }),
+    webgpu: noGpu,
+  });
+
+  test('a download that is needed or running is recommended with honest wording', () => {
+    for (const status of ['needs-download', 'downloading']) {
+      const rec = recommend(base(status));
+      expect(rec.recommended).toBe('gemini-nano');
+      expect(rec.reasoning).toMatch(/download/i);
+      expect(rec.reasoning).not.toMatch(/no download/i);
+    }
+  });
+
+  test('a ready model needs no download', () => {
+    const rec = recommend(base('ready'));
+    expect(rec.recommended).toBe('gemini-nano');
+    expect(rec.reasoning).not.toMatch(/download/i);
+  });
+
+  test('an unavailable model falls through to cloud', () => {
+    expect(recommend(base('not-supported')).recommended).toBe('cloud');
   });
 });

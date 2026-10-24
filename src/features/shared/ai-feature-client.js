@@ -16,6 +16,7 @@
  */
 
 import { REGISTRY, getFeatureDefault } from '../../ai/model-registry.js';
+import { describeNanoStatus } from '../../ai/nano-client.js';
 import { stripThinking } from '../../utils/ollama-models.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { CLOUD_AI_DESTINATIONS, DESTINATIONS } from '../../utils/consent.js';
@@ -301,9 +302,12 @@ export async function checkAIAvailable(modeInfo) {
           needsWebLLMInit: false,
         };
       }
+      const nano = describeNanoStatus(response?.status);
       return {
         available: false,
-        reason: 'Gemini Nano is not available on this device or browser.',
+        reason: nano.needsSetup
+          ? nano.detail
+          : 'Gemini Nano is not available on this device or browser.',
         needsApiKey: false,
         needsOllama: false,
         needsWebLLMInit: false,

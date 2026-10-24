@@ -10,6 +10,8 @@
  */
 
 import { assess, describeRam } from './system-detector.js';
+import { initDeviceReport } from './device-report.js';
+import { downloadNanoModel } from '../../ai/nano-client.js';
 
 /** How the scan names each kind of GPU, after the name the browser gives it. */
 const GPU_CLASS_LABELS = {
@@ -259,13 +261,18 @@ async function initScan() {
     const nanoLabels = {
       ready: 'Available',
       'needs-download': 'Needs download',
+      downloading: 'Downloading',
       'not-supported': 'Not available',
       error: 'Not available',
     };
     setScanItem(
       'nano',
       nanoLabels[nano.status] || 'Not available',
-      nano.available ? '✅' : nano.status === 'needs-download' ? '⚠️' : '➖'
+      nano.available
+        ? '✅'
+        : nano.status === 'needs-download' || nano.status === 'downloading'
+          ? '⚠️'
+          : '➖'
     );
 
     if (nextBtn) {
@@ -757,21 +764,75 @@ function renderNanoPanel() {
   }
 
   const nano = state.assessment?.nano;
+  const needsDownload = nano?.status === 'needs-download' || nano?.status === 'downloading';
+  const downloadEl = document.getElementById('nano-download');
+  if (downloadEl) {
+    downloadEl.hidden = !needsDownload;
+  }
   if (nano?.available) {
     statusEl.innerHTML = '<span class="status-badge success">✅ Gemini Nano is ready</span>';
-  } else if (nano?.status === 'needs-download') {
+  } else if (needsDownload) {
     statusEl.innerHTML = `
-      <span class="status-badge checking">⏳ Needs one-time download</span>
+      <span class="status-badge checking">⏳ Needs a one-time download</span>
       <p class="helper-text" style="margin-top: var(--space-sm);">
-        Chrome will download the model in the background. This may take a few minutes.
+        Chrome downloads the model once, onto this device. It is large (a few gigabytes) and can
+        take several minutes. Nothing downloads until you choose Download Gemini Nano.
       </p>`;
   } else {
     statusEl.innerHTML = `
       <span class="status-badge error">❌ Gemini Nano not available</span>
       <p class="helper-text" style="margin-top: var(--space-sm);">
-        Requires Chrome Dev / Canary with the Prompt API flag enabled.
+        Chrome's built-in AI is not offered on this device. Choose another AI mode.
       </p>`;
   }
+}
+
+/**
+ * Download Gemini Nano from the student's click. downloadNanoModel() calls Chrome's create()
+ * before anything is awaited, because Chrome only downloads the model with a user gesture.
+ */
+function startNanoDownload() {
+  const button = $('btn-download-nano');
+  if (button?.getAttribute('aria-disabled') === 'true') {
+    return;
+  }
+  const statusEl = document.getElementById('nano-download-status');
+  const bar = document.getElementById('nano-download-bar');
+  let announced = -1;
+  const showProgress = fraction => {
+    const pct = Math.round((fraction || 0) * 100);
+    if (bar) {
+      bar.style.width = `${pct}%`;
+      bar.setAttribute('aria-valuenow', String(pct));
+    }
+    // Announce in steps of ten so a screen reader is not flooded.
+    const step = Math.floor(pct / 10) * 10;
+    if (statusEl && step !== announced) {
+      announced = step;
+      statusEl.textContent = `Downloading Gemini Nano: ${step}%`;
+    }
+  };
+  if (statusEl) {
+    statusEl.textContent = 'Starting the download…';
+  }
+  // aria-disabled, not disabled, so keyboard focus stays on the button while it runs; the progress text in the live region says why.
+  if (button) {
+    button.setAttribute('aria-disabled', 'true');
+  }
+  downloadNanoModel(showProgress).then(result => {
+    if (button) {
+      button.removeAttribute('aria-disabled');
+    }
+    if (result.available) {
+      // The download section, and the button that had focus, are about to be hidden. Continue is
+      // the next thing to do, and the panel's live status announces that Nano is ready.
+      $('btn-setup-next')?.focus();
+      state.assessment = { ...state.assessment, nano: result };
+      renderNanoPanel();
+    } else if (statusEl) {
+      statusEl.textContent = `The download did not finish: ${result.error || 'Gemini Nano is not available on this device'}.`;
+    }
+  });
 }
 
 const WEBLLM_TASKS = [
@@ -1047,17 +1108,16 @@ function runAITest() {
   }
 
   if (mode === 'gemini-nano') {
-    if (window.ai?.languageModel) {
-      return window.ai.languageModel
-        .create()
-        .then(session => session.prompt(TEST_PROMPT))
-        .then(text => ({ success: true, text }))
-        .catch(err => ({ success: false, error: err.message }));
-    }
-    return Promise.resolve({
-      success: true,
-      text: 'Gemini Nano is configured. Chrome will download the on-device model in the background when first used (requires Chrome Dev/Canary with the Prompt API flag enabled).',
-    });
+    // The same path every AssisT feature uses: the service worker forwards it to the offscreen
+    // document, where Gemini Nano runs.
+    return chrome.runtime
+      .sendMessage({ action: 'GEMINI_LLM_REQUEST', prompt: TEST_PROMPT })
+      .then(response =>
+        response?.success
+          ? { success: true, text: response.text }
+          : { success: false, error: response?.error || 'Gemini Nano did not answer' }
+      )
+      .catch(err => ({ success: false, error: err.message }));
   }
 
   return new Promise(resolve => {
@@ -1497,6 +1557,7 @@ async function clearWebLLMCache() {
 function wireButtons() {
   attachAccessibleHandler($('btn-welcome-start'), 'Start Scan', () => showScreen(1));
   attachAccessibleHandler($('btn-welcome-skip'), 'Skip Setup', skipToEnd);
+  initDeviceReport();
 
   attachAccessibleHandler($('btn-scan-next'), 'Scan Continue', nextScreen);
   attachAccessibleHandler($('btn-scan-skip'), 'Scan Skip', skipToEnd);
@@ -1538,6 +1599,8 @@ function wireButtons() {
     'Remove Downloaded Models',
     clearWebLLMCache
   );
+
+  attachAccessibleHandler($('btn-download-nano'), 'Download Gemini Nano', startNanoDownload);
 
   attachAccessibleHandler($('btn-recheck-ollama'), 'Recheck Ollama', recheckOllama);
   attachAccessibleHandler($('btn-allow-ollama'), 'Allow AssisT to use Ollama', requestOllamaAccess);
