@@ -213,6 +213,7 @@ describe('canvasAssignmentDetail', () => {
       points: null,
       criteria: [],
       feedback: { grade: null, comments: [], rubric: [] },
+      submitted: null,
     });
   });
 
@@ -365,6 +366,7 @@ describe('moodleAssignmentDetail', () => {
       points: null,
       criteria: [],
       feedback: { grade: null, comments: [], rubric: [] },
+      submitted: null,
     });
   });
 
@@ -380,5 +382,61 @@ describe('moodleAssignmentDetail', () => {
   test('the script inside the intro is never read as text', () => {
     const detail = moodleAssignmentDetail(parse(moodleBeforeFeedback));
     expect(detail.brief.join(' ')).not.toMatch(/window\.bad/);
+  });
+});
+
+describe('submitted state', () => {
+  test.each(['submitted', 'graded', 'pending_review'])('Canvas %s is submitted', state => {
+    const submission = { ...canvasSubmission(), workflow_state: state, submitted_at: null };
+    expect(canvasAssignmentDetail(canvasAssignment(), submission).submitted).toBe(true);
+  });
+
+  test('Canvas: a submitted_at time means submitted, whatever the state', () => {
+    const submission = {
+      ...canvasSubmission(),
+      workflow_state: 'unsubmitted',
+      submitted_at: '2026-10-30T09:12:00Z',
+    };
+    expect(canvasAssignmentDetail(canvasAssignment(), submission).submitted).toBe(true);
+  });
+
+  test('Canvas: an unsubmitted submission is false', () => {
+    const submission = {
+      id: 901,
+      user_id: 55,
+      grade: null,
+      workflow_state: 'unsubmitted',
+      submitted_at: null,
+      submission_comments: [],
+    };
+    expect(canvasAssignmentDetail(canvasAssignment(), submission).submitted).toBe(false);
+  });
+
+  test('Canvas: no submission data is null', () => {
+    expect(canvasAssignmentDetail(canvasAssignment(), null).submitted).toBeNull();
+    expect(
+      canvasAssignmentDetail(canvasAssignment(), { user_id: 55, submission_comments: [] }).submitted
+    ).toBeNull();
+  });
+
+  const moodleStatus = text =>
+    parse(`<html><body><div id="region-main"><h2>Lab</h2>
+      <div class="submissionstatustable"><table class="generaltable"><tbody>
+        <tr><th class="cell c0">Submission status</th><td class="cell c1">${text}</td></tr>
+      </tbody></table></div></div></body></html>`);
+
+  test('Moodle: "Submitted for grading" is submitted', () => {
+    expect(moodleAssignmentDetail(moodleStatus('Submitted for grading')).submitted).toBe(true);
+  });
+
+  test.each(['No submissions have been made yet', 'Draft (not submitted)'])(
+    'Moodle: %s is not clearly submitted, so null',
+    text => {
+      expect(moodleAssignmentDetail(moodleStatus(text)).submitted).toBeNull();
+    }
+  );
+
+  test('Moodle: no status row is null', () => {
+    expect(moodleAssignmentDetail(parse(moodleWithFeedback)).submitted).toBeNull();
   });
 });

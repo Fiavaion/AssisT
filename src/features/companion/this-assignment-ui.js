@@ -5,6 +5,8 @@
  *    step, and what it is marked on as a tick-list. The ticks are the student's own working, kept
  *    in memory for this page only and never stored. With AI on, "Summarise in plain words" asks
  *    the shared AI client (which applies the student's AI mode and consent) for a plainer version.
+ *  - Before you submit, with a plain line once the work is handed in; then Make an outline and
+ *    Ask your lecturer (their own sections, brief-outline.js and ask-lecturer.js).
  *  - Feedback: the comments, the rubric results per criterion, and the grade once released, or
  *    "No feedback yet" said kindly.
  *
@@ -40,6 +42,9 @@ import { buildIcs } from './ics.js';
 import { extractRequirements } from './brief-requirements.js';
 import { getProfileAddendum } from './profile-addendum.js';
 import { getReadingLevelAddendum } from './reading-level.js';
+import { renderOutlineSection } from './brief-outline.js';
+import { renderAskSection } from './ask-lecturer.js';
+import { saveFeedback, entryFromDetail } from './feedback-library-store.js';
 import { getAIBadgeInfo, injectAIBadgeStyles } from '../../utils/ai-badge.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
@@ -97,6 +102,8 @@ let currentReading = null;
 let currentSummary = null;
 /** Undo for the checklist's change listeners, run before each re-render. */
 let checklistCleanups = [];
+/** Undo for the outline and ask sections, run when the card closes. */
+let sectionCleanups = [];
 
 function setStatus(text) {
   if (statusRegion) {
@@ -394,9 +401,15 @@ function renderSubmit(now) {
   rubricCount = null;
   const requirements = detail ? extractRequirements(detail.brief) : [];
   const hasCriteria = detail !== null && detail.criteria.length > 0;
-  submitSection.hidden = requirements.length === 0 && !hasCriteria;
+  const handedIn = detail?.submitted === true;
+  submitSection.hidden = requirements.length === 0 && !hasCriteria && !handedIn;
   if (submitSection.hidden) {
     return;
+  }
+  if (handedIn) {
+    submitBody.appendChild(
+      el('p', "You've handed this in.", { fontWeight: '600', margin: '4px 0' })
+    );
   }
   if (requirements.length > 0) {
     submitBody.appendChild(
@@ -520,6 +533,35 @@ function clearChecklist() {
   checklistCleanups = [];
 }
 
+/** The Canvas assignment id, or the Moodle cmid, of the page the card is open on. */
+function pageAssignmentId() {
+  return pageIds?.assignmentId ?? pageIds?.cmid ?? null;
+}
+
+/**
+ * Hand the lecturer's feedback to the library. The store keeps it only when the student has said
+ * this is their own device; a failure is a console note and never reaches the card.
+ */
+function keepFeedback(d) {
+  const f = d.feedback;
+  const assignmentId = pageAssignmentId();
+  if (assignmentId === null || (f.comments.length === 0 && f.rubric.length === 0)) {
+    return;
+  }
+  const entry = entryFromDetail(d, {
+    origin: window.location.origin,
+    source: pageLms,
+    assignmentId,
+    url: window.location.href,
+  });
+  if (!entry) {
+    return;
+  }
+  Promise.resolve(saveFeedback(entry)).catch(error => {
+    console.warn('[AssisT] Could not keep this feedback:', error);
+  });
+}
+
 async function loadDetail() {
   if (loadController) {
     return;
@@ -550,6 +592,7 @@ async function loadDetail() {
   feedbackUnavailable = result.feedbackUnavailable;
   renderAll(Date.now());
   setStatus('This assignment is ready.');
+  keepFeedback(detail);
 }
 
 // ---- Read aloud ----
@@ -582,6 +625,9 @@ function spokenPlan(now) {
 
 function spokenSubmit(now) {
   const parts = ['Before you submit.'];
+  if (detail.submitted === true) {
+    parts.push("You've handed this in.");
+  }
   for (const requirement of extractRequirements(detail.brief)) {
     parts.push(`${requirement.text}.`);
   }
@@ -785,10 +831,36 @@ function buildSection(body, heading, readLabel, which) {
   return { section, buttons };
 }
 
+function clearSections() {
+  for (const undo of sectionCleanups) {
+    undo();
+  }
+  sectionCleanups = [];
+}
+
+/** What the outline and ask sections need from the card: its status line and the shared AI client. */
+function sectionDeps() {
+  return {
+    setStatus,
+    getAIMode: async () => {
+      const info = await getAIMode('thisAssignment');
+      return !info || info.isOff ? 'off' : info.aiMode || 'on';
+    },
+    generateWithAI: async (prompt, opts) =>
+      generateWithAI(prompt, await getAIMode('thisAssignment'), {
+        feature: 'thisAssignment',
+        ...opts,
+      }),
+    getAIBadgeInfo,
+    getFailureMessage,
+  };
+}
+
 function forgetCard() {
   cancelLoad();
   stopOwnReading();
   clearChecklist();
+  clearSections();
   currentSummary = null;
   detail = null;
   feedbackUnavailable = false;
@@ -842,6 +914,17 @@ function openCard() {
   submitSection.hidden = true;
   submitBody = document.createElement('div');
   submitSection.appendChild(submitBody);
+
+  const getDetail = () => detail;
+  sectionCleanups.push(
+    renderOutlineSection(body, getDetail, sectionDeps()),
+    renderAskSection(body, getDetail, {
+      ...sectionDeps(),
+      lms: pageLms,
+      origin: window.location.origin,
+      getCourseName: () => null,
+    })
+  );
 
   const feedback = buildSection(body, 'Feedback', 'Read feedback aloud', 'feedback');
   feedbackBody = document.createElement('div');

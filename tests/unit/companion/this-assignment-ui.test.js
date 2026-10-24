@@ -38,6 +38,11 @@ jest.mock('../../../src/features/companion/reading-level.js', () => ({
   getReadingLevelAddendum: jest.fn(),
 }));
 
+jest.mock('../../../src/features/companion/feedback-library-store.js', () => ({
+  ...jest.requireActual('../../../src/features/companion/feedback-library-store.js'),
+  saveFeedback: jest.fn(),
+}));
+
 jest.mock('../../../src/utils/ai-badge.js', () => ({
   getAIBadgeInfo: jest.fn(),
   injectAIBadgeStyles: jest.fn(),
@@ -52,6 +57,7 @@ const {
   generateWithAI,
   getFailureMessage,
 } = require('../../../src/features/shared/ai-feature-client.js');
+const { saveFeedback } = require('../../../src/features/companion/feedback-library-store.js');
 const { getAIBadgeInfo } = require('../../../src/utils/ai-badge.js');
 const { getProfileAddendum } = require('../../../src/features/companion/profile-addendum.js');
 const { getReadingLevelAddendum } = require('../../../src/features/companion/reading-level.js');
@@ -136,6 +142,7 @@ beforeEach(() => {
   getAIMode.mockResolvedValue(AI_OFF);
   getFailureMessage.mockReturnValue('The AI request did not finish.');
   getAIBadgeInfo.mockResolvedValue({ mode: 'local', label: 'Local AI' });
+  saveFeedback.mockResolvedValue(true);
   window.speechSynthesis = { cancel: jest.fn(), speak: jest.fn() };
   chrome.storage.local.set.mockClear();
   document.body.innerHTML = '';
@@ -330,6 +337,8 @@ describe('the card on Canvas', () => {
       'Steps',
       'Plan backwards',
       'Before you submit',
+      'Make an outline',
+      'Ask your lecturer',
       'Feedback',
     ]);
     const status = card().querySelector('[role="status"]');
@@ -706,5 +715,86 @@ describe('planning sections', () => {
       expect(section(name).textContent).not.toMatch(/—/);
       expect(section(name).textContent).not.toMatch(SHAME);
     }
+  });
+});
+
+describe('outline and ask sections', () => {
+  test('sit after Before you submit and before Feedback, outline first', async () => {
+    await openCard();
+    const names = Array.from(card().querySelectorAll('section h3')).map(h => h.textContent);
+    expect(names.slice(-3)).toEqual(['Make an outline', 'Ask your lecturer', 'Feedback']);
+  });
+
+  test('with AI off the AI buttons are absent; with AI on they appear', async () => {
+    await openCard();
+    expect(buttonNamed('Make a fuller outline')).toBeUndefined();
+    thisAssignment.cleanup();
+
+    getAIMode.mockResolvedValue(AI_LOCAL);
+    await openCard();
+    await settle();
+    expect(buttonNamed('Make a fuller outline')).toBeDefined();
+    expect(getAIMode).toHaveBeenCalledWith('thisAssignment');
+  });
+
+  test('closing the card runs both cleanups', async () => {
+    await openCard();
+    thisAssignment.cleanup();
+    expect(card()).toBeNull();
+    expect(document.querySelector('h3')).toBeNull();
+  });
+});
+
+describe('feedback library save', () => {
+  test('saves the lecturer feedback once the detail loads, keyed to the Canvas assignment', async () => {
+    await openCard();
+    expect(saveFeedback).toHaveBeenCalledTimes(1);
+    const entry = saveFeedback.mock.calls[0][0];
+    expect(entry.key).toBe(`${window.location.origin}|canvas|22`);
+    expect(entry.url).toBe(window.location.href);
+    expect(entry.comments.map(c => c.author)).not.toContain('You');
+  });
+
+  test('nothing to keep: no save', async () => {
+    client.getOwnSubmission.mockResolvedValue({ ok: true, data: emptySubmission() });
+    await openCard();
+    expect(saveFeedback).not.toHaveBeenCalled();
+  });
+
+  test('a failed save is swallowed and the card still renders', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    saveFeedback.mockRejectedValue(new Error('storage gone'));
+    await openCard();
+    expect(section('Feedback').textContent).toMatch(/A thoughtful start/);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  test('the card never asks the device question itself', async () => {
+    await openCard();
+    expect(card().textContent).not.toMatch(/your own device|shared computer|this device/i);
+  });
+});
+
+describe('submitted state', () => {
+  test('says so plainly once handed in', async () => {
+    client.getOwnSubmission.mockResolvedValue({
+      ok: true,
+      data: { ...submission(), workflow_state: 'submitted', submitted_at: '2026-10-20T10:00:00Z' },
+    });
+    await openCard();
+    expect(section('Before you submit').textContent).toContain("You've handed this in.");
+  });
+
+  test('says nothing when unknown or not yet submitted', async () => {
+    await openCard();
+    expect(section('Before you submit').textContent).not.toContain('handed this in');
+    thisAssignment.cleanup();
+    client.getOwnSubmission.mockResolvedValue({
+      ok: true,
+      data: { ...submission(), workflow_state: 'unsubmitted', submitted_at: null },
+    });
+    await openCard();
+    expect(section('Before you submit').textContent).not.toContain('handed this in');
   });
 });

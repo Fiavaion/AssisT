@@ -27,11 +27,11 @@ beforeEach(() => {
 describe('COMPANION_FEATURES', () => {
   test('covers the companion features, with unique keys and numbers', () => {
     // The Canvas-specific features are parked on feature/canvas-companion-parked.
-    expect(COMPANION_FEATURES).toHaveLength(10);
+    expect(COMPANION_FEATURES).toHaveLength(12);
     const keys = COMPANION_FEATURES.map(f => f.key);
     const nums = COMPANION_FEATURES.map(f => f.num);
-    expect(new Set(keys).size).toBe(10);
-    expect(new Set(nums).size).toBe(10);
+    expect(new Set(keys).size).toBe(12);
+    expect(new Set(nums).size).toBe(12);
     expect(keys).toEqual([
       'studySuite',
       'personalisedAi',
@@ -43,6 +43,8 @@ describe('COMPANION_FEATURES', () => {
       'voiceCommands',
       'myWeek',
       'thisAssignment',
+      'thisPage',
+      'feedbackLibrary',
     ]);
   });
 
@@ -64,6 +66,8 @@ describe('getCompanionSettings', () => {
     }
     expect(settings.myWeek).toBe(false);
     expect(settings.thisAssignment).toBe(false);
+    expect(settings.thisPage).toBe(false);
+    expect(settings.feedbackLibrary).toBe(false);
   });
 
   test('merges stored overrides over the defaults', async () => {

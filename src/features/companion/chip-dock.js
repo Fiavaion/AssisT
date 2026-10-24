@@ -73,6 +73,8 @@ const CHIP_ORDER = [
   'lecture-toggle',
   'my-week-toggle',
   'this-assignment-toggle',
+  'this-page-toggle',
+  'feedback-library-toggle',
 ];
 
 /** Page controls the dock must not sit on top of. */

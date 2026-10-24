@@ -73,9 +73,27 @@ export const COMPANION_FEATURES = [
     key: 'thisAssignment',
     label: 'This assignment',
     description:
-      'On a Canvas or Moodle assignment page: the steps in plain words, a checklist of what it is ' +
-      'marked on, and your feedback, read aloud if you like. Not on D2L Brightspace, Google ' +
-      'Classroom or Blackboard yet.',
+      'On a Canvas or Moodle assignment page: the steps in plain words, a plan back from the due ' +
+      'date for your calendar, what to check before you submit, an outline, a message to your ' +
+      'lecturer, and your feedback. Not on D2L Brightspace, Google Classroom or Blackboard yet.',
+    defaultOn: false,
+  },
+  {
+    num: 23,
+    key: 'thisPage',
+    label: 'This page',
+    description:
+      'On any LMS page: how long it takes to read, a Calm mode that hides the clutter, and the ' +
+      "course's pages read aloud in order (Canvas and Moodle).",
+    defaultOn: false,
+  },
+  {
+    num: 24,
+    key: 'feedbackLibrary',
+    label: 'My feedback library',
+    description:
+      "Your lecturers' comments in one place on this device, with the points that come up " +
+      'often. Canvas gathers it for you; elsewhere it fills from assignments you open.',
     defaultOn: false,
   },
 ];

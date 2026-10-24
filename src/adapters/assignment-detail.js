@@ -19,6 +19,8 @@
  * @property {string|null} dueText - the date in the LMS's own words, when that is all there is
  * @property {number|null} points
  * @property {{id: string, title: string, detail: string, points: number|null}[]} criteria
+ * @property {boolean|null} submitted - true when the student has handed it in, null when the
+ *   source does not say
  * @property {{grade: string|null, comments: {author: string, text: string}[],
  *   rubric: {title: string, rating: string, points: string, comment: string}[]}} feedback
  *
@@ -187,6 +189,16 @@ export function assignmentPage(loc, lms) {
   return null;
 }
 
+const SUBMITTED_STATES = new Set(['submitted', 'graded', 'pending_review']);
+
+/** Canvas: the submission's state or submit time; null when there is no submission data. */
+function canvasSubmitted(submission) {
+  if (!submission || (submission.workflow_state === undefined && !submission.submitted_at)) {
+    return null;
+  }
+  return Boolean(submission.submitted_at) || SUBMITTED_STATES.has(submission.workflow_state);
+}
+
 const emptyFeedback = () => ({ grade: null, comments: [], rubric: [] });
 
 const finiteOrNull = value => (Number.isFinite(value) ? value : null);
@@ -269,6 +281,7 @@ export function canvasAssignmentDetail(assignment, submission) {
     points,
     criteria,
     feedback,
+    submitted: canvasSubmitted(submission),
   };
 }
 
@@ -325,6 +338,15 @@ function labelledRows(table) {
 
 function rowValue(rows, pattern) {
   return rows.find(([label]) => pattern.test(label))?.[1] || null;
+}
+
+/** True only when the status row plainly says "Submitted for grading"; otherwise null. */
+function moodleSubmitted(doc) {
+  const cell = rowValue(
+    labelledRows(doc.querySelector('.submissionstatustable table')),
+    /^Submission status$/i
+  );
+  return cell && /^Submitted for grading/i.test(clean(cell.textContent)) ? true : null;
 }
 
 function moodleTitle(doc) {
@@ -434,5 +456,6 @@ export function moodleAssignmentDetail(doc) {
     points: null,
     criteria: rubricCriteria(shownRubric),
     feedback,
+    submitted: moodleSubmitted(doc),
   };
 }
