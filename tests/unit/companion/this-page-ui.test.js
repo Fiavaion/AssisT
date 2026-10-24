@@ -1,0 +1,450 @@
+/**
+ * @jest-environment jsdom
+ *
+ * Unit tests for this-page-ui.js: the "This page" card on LMS pages, with the page's reading
+ * time, a Calm mode switch, and Listen to the course. Buttons use attachAccessibleHandler, which
+ * acts on mousedown and on Enter/Space; the Calm mode switch is a checkbox bound on change.
+ */
+
+jest.mock('../../../src/features/companion/companion-settings.js', () => ({
+  ...jest.requireActual('../../../src/features/companion/companion-settings.js'),
+  isCompanionEnabled: jest.fn(),
+}));
+
+jest.mock('../../../src/adapters/lms-detect.js', () => ({
+  ...jest.requireActual('../../../src/adapters/lms-detect.js'),
+  detectLms: jest.fn(),
+}));
+
+jest.mock('../../../src/adapters/canvas-api.js', () => ({
+  getSharedCanvasClient: jest.fn(),
+}));
+
+jest.mock('../../../src/utils/speech-voice.js', () => ({
+  createSavedUtterance: jest.fn(),
+}));
+
+const { isCompanionEnabled } = require('../../../src/features/companion/companion-settings.js');
+const { detectLms } = require('../../../src/adapters/lms-detect.js');
+const { getSharedCanvasClient } = require('../../../src/adapters/canvas-api.js');
+const { createSavedUtterance } = require('../../../src/utils/speech-voice.js');
+const { CALM_MODE_KEY, CALM_STYLE_ID } = require('../../../src/features/companion/calm-mode.js');
+const thisPage = require('../../../src/features/companion/this-page-ui.js');
+
+const TOGGLE_ID = 'assist-companion-this-page-toggle';
+const CARD_ID = 'assist-companion-this-page';
+const ORIGIN = window.location.origin;
+
+const MODULES = [
+  {
+    id: 1,
+    name: 'Week 1',
+    items: [
+      { type: 'Page', title: 'Introduction', page_url: 'introduction' },
+      { type: 'File', title: 'Slides.pdf', html_url: `${ORIGIN}/courses/12/modules/items/3` },
+      { type: 'Page', title: 'Colour', page_url: 'colour' },
+    ],
+  },
+];
+
+const PAGES = {
+  introduction: '<p>Welcome to the course.</p><p>Here is the plan.</p>',
+  colour: '<p>Colour has three parts.</p>',
+};
+
+const client = {};
+
+function mousedown(el) {
+  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+}
+
+async function settle() {
+  for (let i = 0; i < 20; i += 1) {
+    await Promise.resolve();
+  }
+}
+
+const card = () => document.getElementById(CARD_ID);
+const status = () => card().querySelector('[role="status"]');
+const calmSwitch = () => card().querySelector('input[type="checkbox"]');
+const buttonNamed = text =>
+  Array.from(card().querySelectorAll('button')).find(b => b.textContent.trim() === text);
+const spoken = () => window.speechSynthesis.speak.mock.calls.map(call => call[0].text);
+const lastUtterance = () => window.speechSynthesis.speak.mock.calls.at(-1)[0];
+
+async function openCard() {
+  await thisPage.init();
+  mousedown(document.getElementById(TOGGLE_ID));
+  await settle();
+}
+
+let realFrame;
+
+beforeEach(() => {
+  realFrame = window.requestAnimationFrame;
+  window.requestAnimationFrame = callback => callback();
+  client.getCourseModules = jest.fn().mockResolvedValue({ ok: true, data: MODULES });
+  client.getCoursePage = jest.fn(({ pageUrl }) =>
+    Promise.resolve({ ok: true, data: { title: pageUrl, body: PAGES[pageUrl] } })
+  );
+  client.forgetSignedOut = jest.fn();
+  getSharedCanvasClient.mockReturnValue(client);
+  isCompanionEnabled.mockResolvedValue(true);
+  detectLms.mockReturnValue('canvas');
+  createSavedUtterance.mockImplementation(async text => ({ text }));
+  window.speechSynthesis = { cancel: jest.fn(), speak: jest.fn() };
+  window.history.pushState({}, '', '/courses/12/pages/introduction');
+  document.body.innerHTML = `
+    <div id="application"><div id="content">
+      <h1>Introduction</h1><p>${'word '.repeat(450)}</p>
+    </div><aside id="right-side-wrapper">To Do ${'side '.repeat(900)}</aside></div>`;
+});
+
+afterEach(() => {
+  thisPage.cleanup();
+  window.requestAnimationFrame = realFrame;
+  delete window.speechSynthesis;
+  window.history.pushState({}, '', '/');
+});
+
+describe('init()', () => {
+  test('puts a chip on an LMS page and makes no request', async () => {
+    await thisPage.init();
+    expect(isCompanionEnabled).toHaveBeenCalledWith('thisPage');
+    expect(document.getElementById(TOGGLE_ID)).not.toBeNull();
+    expect(client.getCourseModules).not.toHaveBeenCalled();
+    expect(client.getCoursePage).not.toHaveBeenCalled();
+  });
+
+  test('switched off, or not an LMS page: no chip and no calm mode', async () => {
+    chrome.storage.local.get.mockResolvedValue({ [CALM_MODE_KEY]: true });
+    isCompanionEnabled.mockResolvedValue(false);
+    await thisPage.init();
+    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+    expect(document.getElementById(CALM_STYLE_ID)).toBeNull();
+
+    isCompanionEnabled.mockResolvedValue(true);
+    detectLms.mockReturnValue(null);
+    await thisPage.init();
+    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+  });
+
+  test('applies saved calm mode on page load, and cleanup takes it off', async () => {
+    chrome.storage.local.get.mockResolvedValue({ [CALM_MODE_KEY]: true });
+    await thisPage.init();
+    expect(document.getElementById(CALM_STYLE_ID)).not.toBeNull();
+    thisPage.cleanup();
+    expect(document.getElementById(CALM_STYLE_ID)).toBeNull();
+    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+  });
+
+  test('calm mode stays off when it was not turned on', async () => {
+    await thisPage.init();
+    expect(document.getElementById(CALM_STYLE_ID)).toBeNull();
+  });
+
+  test('a cleanup during init leaves nothing behind', async () => {
+    chrome.storage.local.get.mockResolvedValue({ [CALM_MODE_KEY]: true });
+    const pending = thisPage.init();
+    thisPage.cleanup();
+    await pending;
+    expect(document.getElementById(CALM_STYLE_ID)).toBeNull();
+    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+  });
+
+  test('idempotent: one chip however often it runs', async () => {
+    await thisPage.init();
+    await thisPage.init();
+    expect(document.querySelectorAll(`#${TOGGLE_ID}`)).toHaveLength(1);
+  });
+});
+
+describe('the card', () => {
+  test('opens with focus on its first control, makes no request, and Escape closes it', async () => {
+    await openCard();
+    expect(card()).not.toBeNull();
+    expect(document.activeElement).toBe(calmSwitch());
+    expect(client.getCourseModules).not.toHaveBeenCalled();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(card()).toBeNull();
+  });
+
+  test("shows the reading time of the page's main content only", async () => {
+    await openCard();
+    // 451 words in #content; the sidebar's words are not counted.
+    expect(card().textContent).toContain('About 3 minutes to read');
+  });
+
+  test('says so when the page has no main text', async () => {
+    document.body.innerHTML = '<div id="content"></div>';
+    await openCard();
+    expect(card().textContent).toMatch(/no text on this page to time/i);
+  });
+
+  test('AssisT UI inside the main content is not counted', async () => {
+    document.body.innerHTML = `<main><p>${'word '.repeat(50)}</p>
+      <div id="assist-note">${'extra '.repeat(900)}</div></main>`;
+    detectLms.mockReturnValue('brightspace');
+    await openCard();
+    expect(card().textContent).toContain('Under a minute to read');
+  });
+});
+
+describe('calm mode switch', () => {
+  test('is a labelled switch that applies, removes and remembers calm mode', async () => {
+    await openCard();
+    const input = calmSwitch();
+    expect(input.getAttribute('role')).toBe('switch');
+    expect(input.labels[0].textContent).toMatch(/calm mode/i);
+    expect(input.checked).toBe(false);
+
+    input.checked = true;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    expect(document.getElementById(CALM_STYLE_ID)).not.toBeNull();
+    expect(chrome.storage.local.set).toHaveBeenCalledWith({ [CALM_MODE_KEY]: true });
+    expect(status().textContent).toMatch(/calm mode on/i);
+
+    input.checked = false;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    expect(document.getElementById(CALM_STYLE_ID)).toBeNull();
+    expect(chrome.storage.local.remove).toHaveBeenCalledWith(CALM_MODE_KEY);
+    expect(status().textContent).toMatch(/calm mode off/i);
+  });
+
+  test('shows as on when calm mode is already on', async () => {
+    chrome.storage.local.get.mockResolvedValue({ [CALM_MODE_KEY]: true });
+    await openCard();
+    expect(calmSwitch().checked).toBe(true);
+  });
+});
+
+describe('listen to the course on Canvas', () => {
+  test('outside a course, the card says where it works and offers no Start', async () => {
+    window.history.pushState({}, '', '/calendar');
+    await openCard();
+    expect(buttonNamed('Start')).toBeUndefined();
+    expect(card().textContent).toMatch(/open any page in one of your courses/i);
+  });
+
+  test('another LMS has no playlist and says so', async () => {
+    detectLms.mockReturnValue('blackboard');
+    await openCard();
+    expect(buttonNamed('Start')).toBeUndefined();
+    expect(card().textContent).toMatch(/isn't available on Blackboard/i);
+  });
+
+  test('Start reads the modules once and only the first page, in the saved voice', async () => {
+    await openCard();
+    mousedown(buttonNamed('Start'));
+    await settle();
+    expect(client.forgetSignedOut).toHaveBeenCalled();
+    expect(client.getCourseModules).toHaveBeenCalledTimes(1);
+    expect(client.getCourseModules.mock.calls[0][0].courseId).toBe('12');
+    expect(client.getCoursePage).toHaveBeenCalledTimes(1);
+    expect(client.getCoursePage.mock.calls[0][0].pageUrl).toBe('introduction');
+    expect(createSavedUtterance).toHaveBeenCalledWith('Welcome to the course.');
+    expect(status().textContent).toBe('Now reading: Introduction (1 of 2)');
+  });
+
+  test('lists items it cannot read aloud, with a link to open them', async () => {
+    await openCard();
+    mousedown(buttonNamed('Start'));
+    await settle();
+    const item = Array.from(card().querySelectorAll('li')).find(li =>
+      li.textContent.includes('Slides.pdf')
+    );
+    expect(item.textContent).toMatch(/not read aloud: open it/i);
+    expect(item.querySelector('a').getAttribute('href')).toBe(
+      `${ORIGIN}/courses/12/modules/items/3`
+    );
+    const current = card().querySelector('[aria-current="true"]');
+    expect(current.textContent).toContain('Introduction');
+  });
+
+  test('reads paragraph after paragraph, then moves on to the next page by itself', async () => {
+    await openCard();
+    mousedown(buttonNamed('Start'));
+    await settle();
+    lastUtterance().onend();
+    await settle();
+    expect(spoken()).toEqual(['Welcome to the course.', 'Here is the plan.']);
+    expect(client.getCoursePage).toHaveBeenCalledTimes(1);
+
+    lastUtterance().onend();
+    await settle();
+    expect(client.getCoursePage).toHaveBeenCalledTimes(2);
+    expect(spoken().at(-1)).toBe('Colour has three parts.');
+    expect(status().textContent).toBe('Now reading: Colour (2 of 2)');
+
+    lastUtterance().onend();
+    await settle();
+    expect(status().textContent).toMatch(/end of the course pages/i);
+  });
+
+  test('Next and Previous move between pages; Previous replays without asking again', async () => {
+    await openCard();
+    mousedown(buttonNamed('Start'));
+    await settle();
+    mousedown(buttonNamed('Next'));
+    await settle();
+    expect(status().textContent).toBe('Now reading: Colour (2 of 2)');
+    mousedown(buttonNamed('Next'));
+    await settle();
+    expect(status().textContent).toMatch(/last page/i);
+
+    mousedown(buttonNamed('Previous'));
+    await settle();
+    expect(status().textContent).toBe('Now reading: Introduction (1 of 2)');
+    expect(client.getCoursePage).toHaveBeenCalledTimes(2);
+    mousedown(buttonNamed('Previous'));
+    await settle();
+    expect(status().textContent).toMatch(/first page/i);
+  });
+
+  test('Next before Start starts at the first page', async () => {
+    await openCard();
+    mousedown(buttonNamed('Next'));
+    await settle();
+    expect(status().textContent).toBe('Now reading: Introduction (1 of 2)');
+  });
+
+  test('Stop cancels the speech and the page being fetched; a stale end changes nothing', async () => {
+    let signal;
+    await openCard();
+    mousedown(buttonNamed('Start'));
+    await settle();
+    const first = lastUtterance();
+    client.getCoursePage.mockImplementation(options => {
+      signal = options.signal;
+      return new Promise(() => {});
+    });
+    mousedown(buttonNamed('Next'));
+    await settle();
+    mousedown(buttonNamed('Stop'));
+    await settle();
+    expect(signal.aborted).toBe(true);
+    expect(window.speechSynthesis.cancel).toHaveBeenCalled();
+    expect(status().textContent).toMatch(/stopped/i);
+
+    const calls = window.speechSynthesis.speak.mock.calls.length;
+    first.onend();
+    await settle();
+    expect(window.speechSynthesis.speak).toHaveBeenCalledTimes(calls);
+    expect(status().textContent).toMatch(/stopped/i);
+  });
+
+  test('an utterance still being prepared when Next is pressed is never spoken', async () => {
+    let releaseFirst;
+    createSavedUtterance.mockImplementationOnce(
+      text =>
+        new Promise(resolve => {
+          releaseFirst = () => resolve({ text, first: true });
+        })
+    );
+    await openCard();
+    mousedown(buttonNamed('Start'));
+    await settle();
+    mousedown(buttonNamed('Next'));
+    await settle();
+    releaseFirst();
+    await settle();
+    expect(window.speechSynthesis.speak.mock.calls.some(call => call[0].first)).toBe(false);
+    expect(spoken()).toEqual(['Colour has three parts.']);
+  });
+
+  test('closing the card stops reading and cancels the modules read in flight', async () => {
+    let signal;
+    client.getCourseModules.mockImplementation(options => {
+      signal = options.signal;
+      return new Promise(() => {});
+    });
+    await openCard();
+    mousedown(buttonNamed('Start'));
+    await settle();
+    mousedown(card().querySelector('.assist-companion-card__close'));
+    expect(signal.aborted).toBe(true);
+    expect(card()).toBeNull();
+  });
+
+  test('cleanup stops a reading in progress', async () => {
+    await openCard();
+    mousedown(buttonNamed('Start'));
+    await settle();
+    window.speechSynthesis.cancel.mockClear();
+    thisPage.cleanup();
+    expect(window.speechSynthesis.cancel).toHaveBeenCalled();
+  });
+
+  test('a signed-out answer says so, without shame words', async () => {
+    client.getCourseModules.mockResolvedValue({ ok: false, reason: 'signed-out' });
+    await openCard();
+    mousedown(buttonNamed('Start'));
+    await settle();
+    expect(status().textContent).toMatch(/signed out of Canvas/i);
+    expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
+  });
+
+  test('a page with no text says so and waits for Next', async () => {
+    client.getCoursePage.mockResolvedValue({ ok: true, data: { body: '' } });
+    await openCard();
+    mousedown(buttonNamed('Start'));
+    await settle();
+    expect(status().textContent).toMatch(/no text to read aloud/i);
+    expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
+  });
+
+  test('the Now reading message is set on the frame after the change', async () => {
+    const frames = [];
+    window.requestAnimationFrame = callback => frames.push(callback);
+    await openCard();
+    mousedown(buttonNamed('Start'));
+    await settle();
+    expect(status().textContent).not.toMatch(/now reading/i);
+    frames.splice(0).forEach(callback => callback());
+    expect(status().textContent).toBe('Now reading: Introduction (1 of 2)');
+  });
+});
+
+describe('listen to the course on Moodle', () => {
+  beforeEach(() => {
+    detectLms.mockReturnValue('moodle');
+    window.history.pushState({}, '', '/course/view.php?id=5');
+    document.body.innerHTML = `
+      <div id="page-wrapper"><div id="region-main"><div role="main">
+        <h3 class="sectionname">Week 1</h3>
+        <a href="${ORIGIN}/mod/page/view.php?id=11">Welcome</a>
+        <a href="${ORIGIN}/mod/resource/view.php?id=12">Reading list</a>
+        <a href="${ORIGIN}/mod/page/view.php?id=14">Colour theory</a>
+      </div></div></div>`;
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      redirected: false,
+      url: `${ORIGIN}/mod/page/view.php?id=11`,
+      text: () =>
+        Promise.resolve('<div id="region-main"><div role="main"><p>Hello Moodle.</p></div></div>'),
+    });
+    window.fetch = global.fetch;
+  });
+
+  afterEach(() => {
+    delete global.fetch;
+    delete window.fetch;
+  });
+
+  test('Start reads the course page from the page and fetches only the first page', async () => {
+    await openCard();
+    expect(global.fetch).not.toHaveBeenCalled();
+    mousedown(buttonNamed('Start'));
+    await settle();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.fetch.mock.calls[0][0]).toBe(`${ORIGIN}/mod/page/view.php?id=11`);
+    expect(global.fetch.mock.calls[0][1]).toMatchObject({
+      method: 'GET',
+      credentials: 'same-origin',
+    });
+    expect(createSavedUtterance).toHaveBeenCalledWith('Hello Moodle.');
+    expect(status().textContent).toBe('Now reading: Welcome (1 of 2)');
+  });
+});
