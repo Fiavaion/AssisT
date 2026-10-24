@@ -361,11 +361,13 @@ describe('asking before any audio is sent', () => {
 describe('save notes', () => {
   test('writes the session to chrome.storage.local, capped at 20 sessions', async () => {
     // A stateful fake so writes are actually visible to the next read (cap-logic proof).
-    let stored = { companionLectureNotes: Array.from({ length: 20 }, (_, i) => ({
-      title: `old-${i}`,
-      startedAt: i,
-      lines: ['x'],
-    })) };
+    let stored = {
+      companionLectureNotes: Array.from({ length: 20 }, (_, i) => ({
+        title: `old-${i}`,
+        startedAt: i,
+        lines: ['x'],
+      })),
+    };
     chrome.storage.local.get.mockImplementation(async () => ({ ...stored }));
     chrome.storage.local.set.mockImplementation(async update => {
       stored = { ...stored, ...update };
@@ -496,5 +498,149 @@ describe('the chip', () => {
   test('moves focus into the card it opens', async () => {
     await openCardViaToggle();
     expect(document.getElementById(CARD_ID).contains(document.activeElement)).toBe(true);
+  });
+});
+
+describe('marking moments while listening', () => {
+  const btn = (card, text) =>
+    Array.from(card.querySelectorAll('button')).find(b => b.textContent.includes(text));
+  const status = card => card.querySelector('[role="status"]').textContent;
+
+  test('both mark buttons exist and are disabled until captions run', async () => {
+    await openCardViaToggle();
+    const card = document.getElementById(CARD_ID);
+    expect(btn(card, 'Important').getAttribute('aria-disabled')).toBe('true');
+    expect(btn(card, 'Lost me').getAttribute('aria-disabled')).toBe('true');
+    fireMousedown(btn(card, 'Important'));
+    expect(card.querySelector('.assist-companion-lecture__marker')).toBeNull();
+  });
+
+  test('pressing Important records time and the last 20 words, marks the transcript, announces', async () => {
+    const { card, instance } = await startListening();
+    const words = Array.from({ length: 30 }, (_, i) => `w${i + 1}`).join(' ');
+    instance.onresult(fakeFinalEvent(words));
+    expect(btn(card, 'Important').getAttribute('aria-disabled')).toBe('false');
+    fireMousedown(btn(card, 'Important'));
+
+    const marker = card.querySelector('.assist-companion-lecture__marker');
+    expect(marker.textContent).toMatch(/Important/);
+    const list = card.querySelector('.assist-companion-lecture__marks');
+    expect(list.textContent).toMatch(/Your marks/);
+    expect(list.textContent).toMatch(/00:0\d/);
+    expect(list.textContent).toContain('w30');
+    expect(list.textContent).toContain('w11');
+    expect(list.textContent).not.toMatch(/\bw10\b/);
+    expect(status(card)).toMatch(/Marked as important at \d{2}:\d{2}/);
+  });
+
+  test('Lost me is marked in its own words', async () => {
+    const { card, instance } = await startListening();
+    instance.onresult(fakeFinalEvent('and then the enzyme binds'));
+    fireMousedown(btn(card, 'Lost me'));
+    expect(status(card)).toMatch(/Marked as lost me at \d{2}:\d{2}/);
+    expect(card.querySelector('.assist-companion-lecture__marks').textContent).toContain(
+      'the enzyme binds'
+    );
+  });
+
+  test('Alt+I and Alt+L inside the card mark; other keys and keys outside do not', async () => {
+    const { card, instance } = await startListening();
+    instance.onresult(fakeFinalEvent('some words here'));
+    const key = (el, code, extra = {}) =>
+      el.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          code,
+          altKey: true,
+          bubbles: true,
+          cancelable: true,
+          ...extra,
+        })
+      );
+    key(document.body, 'KeyI');
+    expect(card.querySelectorAll('.assist-companion-lecture__marker')).toHaveLength(0);
+    key(btn(card, 'Start'), 'KeyI');
+    key(btn(card, 'Start'), 'KeyL');
+    key(btn(card, 'Start'), 'KeyI', { ctrlKey: true });
+    expect(card.querySelectorAll('.assist-companion-lecture__marker')).toHaveLength(2);
+    expect(card.textContent).toMatch(/Alt\+I/);
+    expect(card.textContent).toMatch(/Alt\+L/);
+  });
+
+  test('a mark in the list jumps back to its place in the transcript', async () => {
+    const { card, instance } = await startListening();
+    instance.onresult(fakeFinalEvent('first point'));
+    fireMousedown(btn(card, 'Important'));
+    const marker = card.querySelector('.assist-companion-lecture__marker');
+    marker.scrollIntoView = jest.fn();
+    const jump = card.querySelector('.assist-companion-lecture__marks button');
+    fireMousedown(jump);
+    expect(marker.scrollIntoView).toHaveBeenCalled();
+    expect(document.activeElement).toBe(marker);
+  });
+
+  test('marks are saved with the session; sessions without marks still save', async () => {
+    let stored = {
+      companionLectureNotes: [{ title: 'old', startedAt: 1, lines: ['x'] }],
+    };
+    chrome.storage.local.get.mockImplementation(async () => ({ ...stored }));
+    chrome.storage.local.set.mockImplementation(async u => {
+      stored = { ...stored, ...u };
+    });
+    const { card, instance } = await startListening();
+    instance.onresult(fakeFinalEvent('remember this part'));
+    fireMousedown(btn(card, 'Important'));
+    fireMousedown(btn(card, 'Save notes'));
+    await flush();
+    const saved = stored.companionLectureNotes.at(-1);
+    expect(saved.markers).toEqual([
+      { kind: 'important', at: expect.stringMatching(/^\d{2}:\d{2}$/), text: 'remember this part' },
+    ]);
+    expect(stored.companionLectureNotes[0].markers).toBeUndefined();
+  });
+
+  test('the downloaded notes list the marks', async () => {
+    let blobText = '';
+    global.Blob = class {
+      constructor(parts) {
+        blobText = parts.join('');
+      }
+    };
+    const { card, instance } = await startListening();
+    instance.onresult(fakeFinalEvent('exam format changes'));
+    fireMousedown(btn(card, 'Lost me'));
+    fireMousedown(btn(card, 'Download .md'));
+    expect(blobText).toMatch(/## Your marks/);
+    expect(blobText).toMatch(/Lost me/);
+    expect(blobText).toContain('exam format changes');
+  });
+
+  test('the AI notes prompt includes the marked moments', async () => {
+    jest.resetModules();
+    const generateWithAI = jest.fn().mockResolvedValue({ text: '# out' });
+    jest.doMock('../../../src/features/shared/ai-feature-client.js', () => ({
+      getAIMode: jest.fn().mockResolvedValue({ isOff: false }),
+      generateWithAI,
+    }));
+    jest.doMock('../../../src/features/companion/companion-settings.js', () => ({
+      isCompanionEnabled: jest.fn().mockResolvedValue(true),
+    }));
+    jest.doMock('../../../src/utils/dictation-consent.js', () => ({
+      allowDictation: jest.fn().mockResolvedValue(true),
+      onDictationWithdrawn: jest.fn(() => () => {}),
+    }));
+    const ui = require('../../../src/features/companion/lecture-ui.js');
+    await ui.openLectureNotes();
+    const card = document.getElementById(CARD_ID);
+    fireMousedown(btn(card, 'Start listening'));
+    await flush();
+    FakeSpeechRecognition.instances.at(-1).onresult(fakeFinalEvent('the key formula is here'));
+    fireMousedown(btn(card, 'Important'));
+    await flush();
+    fireMousedown(btn(card, 'Structure notes'));
+    await flush();
+    expect(generateWithAI.mock.calls[0][0]).toMatch(/The student marked these moments:/);
+    expect(generateWithAI.mock.calls[0][0]).toContain('the key formula is here');
+    ui.cleanup();
+    jest.dontMock('../../../src/features/shared/ai-feature-client.js');
   });
 });

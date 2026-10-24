@@ -31,6 +31,11 @@ const MAX_SESSIONS = 20;
 const MAX_TRANSCRIPT_CHARS = 8000;
 const RESTART_DELAY_MS = 300;
 const MAX_RESTARTS_WITHOUT_START = 3;
+const MARK_WORDS = 20;
+const MARK_KINDS = {
+  important: { label: 'Important', button: '⭐ Important', code: 'KeyI', keys: 'Alt+I' },
+  lost: { label: 'Lost me', button: '❓ Lost me', code: 'KeyL', keys: 'Alt+L' },
+};
 
 // What to tell the student when the recogniser stops for a reason a restart cannot fix.
 const TERMINAL_ERROR_MESSAGES = {
@@ -55,6 +60,10 @@ let releaseWithdrawal = () => {};
 let partialEl = null;
 let restartTimer = null;
 let restartsWithoutStart = 0;
+let markers = [];
+let interimText = '';
+let marksEl = null;
+let markButtons = [];
 
 function getSpeechRecognitionCtor() {
   return window.SpeechRecognition || window.webkitSpeechRecognition || null;
@@ -93,6 +102,7 @@ function showPartial(text) {
   if (!transcriptEl) {
     return;
   }
+  interimText = text || '';
   if (!text) {
     partialEl?.remove();
     partialEl = null;
@@ -111,8 +121,95 @@ function showPartial(text) {
   transcriptEl.scrollTop = transcriptEl.scrollHeight;
 }
 
+function setMarkButtonsEnabled(enabled) {
+  for (const b of markButtons) {
+    b.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+  }
+}
+
+/** The last ~20 words heard, including the words still being recognised. */
+function recentWords() {
+  const heard = transcriptLines.map(l => l.replace(/^\(\d{2}:\d{2}\)\s*/, ''));
+  if (interimText) {
+    heard.push(interimText);
+  }
+  return heard.join(' ').split(/\s+/).filter(Boolean).slice(-MARK_WORDS).join(' ');
+}
+
+function renderMarksList() {
+  if (!marksEl) {
+    return;
+  }
+  marksEl.replaceChildren();
+  marksEl.hidden = markers.length === 0;
+  if (markers.length === 0) {
+    return;
+  }
+  const heading = document.createElement('p');
+  heading.style.fontWeight = '600';
+  heading.style.margin = '4px 0';
+  heading.textContent = 'Your marks';
+  marksEl.appendChild(heading);
+  const list = document.createElement('ul');
+  list.style.margin = '0 0 8px';
+  list.style.paddingLeft = '18px';
+  markers.forEach(mark => {
+    const item = document.createElement('li');
+    const jump = companionButton(
+      `${MARK_KINDS[mark.kind].label} at ${mark.at}`,
+      () => {
+        mark.el?.scrollIntoView?.({ block: 'center' });
+        mark.el?.focus();
+      },
+      { secondary: true }
+    );
+    item.appendChild(jump);
+    item.appendChild(document.createTextNode(` ${mark.text}`));
+    list.appendChild(item);
+  });
+  marksEl.appendChild(list);
+}
+
+function addMark(kind) {
+  if (!recording || !MARK_KINDS[kind]) {
+    return;
+  }
+  const at = formatElapsed(sessionStartedAt || Date.now());
+  const text = recentWords();
+  const mark = { kind, at, text, el: null };
+  if (transcriptEl) {
+    const el = document.createElement('p');
+    el.className = 'assist-companion-lecture__marker';
+    el.tabIndex = -1;
+    el.style.margin = '2px 0';
+    el.style.fontWeight = '600';
+    el.style.borderLeft = '4px solid #4e6f78';
+    el.style.paddingLeft = '6px';
+    el.textContent = `${MARK_KINDS[kind].button} (${at})`;
+    transcriptEl.insertBefore(el, partialEl);
+    transcriptEl.scrollTop = transcriptEl.scrollHeight;
+    mark.el = el;
+  }
+  markers.push(mark);
+  renderMarksList();
+  if (statusRegion) {
+    statusRegion.textContent = `Marked as ${MARK_KINDS[kind].label.toLowerCase()} at ${at}`;
+  }
+}
+
+/** Markers as stored: no DOM references. */
+function plainMarkers() {
+  return markers.map(({ kind, at, text }) => ({ kind, at, text }));
+}
+
+function marksText(list) {
+  return list.map(m => `${MARK_KINDS[m.kind]?.label || m.kind} at ${m.at}: ${m.text}`);
+}
+
 function stopRecognition(statusMessage) {
   recording = false;
+  setMarkButtonsEnabled(false);
+  interimText = '';
   clearTimeout(restartTimer);
   restartTimer = null;
   showPartial('');
@@ -222,6 +319,7 @@ async function startRecognition() {
     releaseWithdrawal();
     releaseWithdrawal = onDictationWithdrawn(() => stopRecognition('Stopped'), 'lectureCapture');
     sessionStartedAt = sessionStartedAt || Date.now();
+    setMarkButtonsEnabled(true);
     if (statusRegion) {
       statusRegion.textContent = 'Waiting for the microphone…';
     }
@@ -254,11 +352,17 @@ function buildNotSupportedMessage() {
   return p;
 }
 
-function buildMarkdown(title, startedAt, lines) {
+function buildMarkdown(title, startedAt, lines, marks = []) {
   const dateStr = new Date(startedAt || Date.now()).toLocaleString();
   const body = [`# ${title || 'Lecture notes'}`, '', `_${dateStr}_`, ''];
   for (const line of lines) {
     body.push(`- ${line}`);
+  }
+  if (marks.length > 0) {
+    body.push('', '## Your marks', '');
+    for (const m of marksText(marks)) {
+      body.push(`- ${m}`);
+    }
   }
   return body.join('\n');
 }
@@ -285,6 +389,9 @@ async function saveSession() {
     startedAt: sessionStartedAt || Date.now(),
     lines: transcriptLines.slice(),
   };
+  if (markers.length > 0) {
+    session.markers = plainMarkers();
+  }
   try {
     const result = await chrome.storage.local.get(STORAGE_KEY);
     const sessions = Array.isArray(result[STORAGE_KEY]) ? result[STORAGE_KEY].slice() : [];
@@ -360,7 +467,11 @@ async function maybeAddStructureButton(buttonsRow, body) {
         const prompt =
           'Turn this lecture transcript into a Markdown outline: headings for each topic, a bullet ' +
           'summary under each, and a final "Assignments & dates mentioned" section (or "None mentioned" ' +
-          `if there are none). Transcript:\n\n${transcriptText}`;
+          `if there are none). ${
+            markers.length > 0
+              ? `The student marked these moments: ${marksText(markers).join('; ')}. Put them under a "Your marks" heading. `
+              : ''
+          }Transcript:\n\n${transcriptText}`;
         const { text } = await generateWithAI(prompt, modeInfo, {
           feature: 'lecture',
           maxTokens: 800,
@@ -400,6 +511,10 @@ function focusCard() {
  */
 function openCard() {
   transcriptLines = [];
+  markers = [];
+  interimText = '';
+  marksEl = null;
+  markButtons = [];
   sessionStartedAt = null;
   recording = false;
   transcriptEl = null;
@@ -427,6 +542,11 @@ function openCard() {
   transcriptEl = buildTranscriptRegion();
   body.appendChild(transcriptEl);
 
+  marksEl = document.createElement('div');
+  marksEl.className = 'assist-companion-lecture__marks';
+  marksEl.hidden = true;
+  body.appendChild(marksEl);
+
   const buttonsRow = document.createElement('div');
   body.appendChild(buttonsRow);
 
@@ -444,12 +564,38 @@ function openCard() {
       '⬇ Download .md',
       () =>
         downloadMarkdownFile(
-          buildMarkdown(document.title, sessionStartedAt, transcriptLines),
+          buildMarkdown(document.title, sessionStartedAt, transcriptLines, plainMarkers()),
           'lecture-notes.md'
         ),
       { secondary: true }
     )
   );
+
+  const markRow = document.createElement('div');
+  body.appendChild(markRow);
+  for (const [kind, info] of Object.entries(MARK_KINDS)) {
+    const b = companionButton(info.button, () => addMark(kind), { secondary: true });
+    b.setAttribute('aria-disabled', 'true');
+    markButtons.push(b);
+    markRow.appendChild(b);
+  }
+  const hint = document.createElement('p');
+  hint.style.fontSize = '12px';
+  hint.style.margin = '4px 0';
+  hint.textContent =
+    'While listening, mark a moment to find it again: Alt+I for Important, Alt+L for Lost me. No audio is kept.';
+  body.appendChild(hint);
+  // Shortcuts work only while focus is inside this card, so they never clash with the page.
+  root.addEventListener('keydown', event => {
+    if (!event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+    const kind = Object.keys(MARK_KINDS).find(k => MARK_KINDS[k].code === event.code);
+    if (kind) {
+      event.preventDefault();
+      addMark(kind);
+    }
+  });
 
   statusRegion = companionStatusRegion(body);
   statusRegion.textContent = 'Paused';
@@ -559,6 +705,10 @@ export function cleanup() {
   document.getElementById(CARD_ID)?.remove();
   closeCardFn = null;
   transcriptLines = [];
+  markers = [];
+  interimText = '';
+  marksEl = null;
+  markButtons = [];
   sessionStartedAt = null;
   statusRegion = null;
   transcriptEl = null;
