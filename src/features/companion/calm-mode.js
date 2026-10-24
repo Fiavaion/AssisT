@@ -1,6 +1,6 @@
 /**
- * Calm mode: a quieter LMS page. One stylesheet per LMS hides the side panels, badges and banners
- * around the work, and stops the shell's animation and transitions. It never hides the main
+ * Calm mode: a quieter LMS page. One stylesheet per LMS hides named side clutter, badges and banners
+ * around the work (never a whole sidebar that may hold a quiz timer or submission status), and stops the shell's animation and transitions. It never hides the main
  * content, the LMS's own navigation, or any of AssisT's UI (ids and classes starting `assist-`),
  * and it only ever hides or un-decorates: nothing gets a fixed height or width, so text spacing
  * (SC 1.4.12) and reflow (SC 1.4.10) behave as they do without it.
@@ -30,8 +30,13 @@ const NOT_ASSIST = ':not([id^="assist-"]):not([class*="assist-"])';
 const CALM_RULES = {
   canvas: {
     hide: [
-      // The right-hand sidebar: To Do, Coming up, Recent feedback.
-      '#right-side-wrapper',
+      // Named clutter inside the right-hand sidebar. The sidebar itself stays: on assignment and
+      // quiz pages it holds the submission status and the quiz timer and question list. These
+      // class names are from memory of Canvas's markup, not checked against a live page.
+      '.Sidebar__TodoListContainer',
+      '.coming_up',
+      '.recent_feedback',
+      '#right-side .events_list',
       // Unread counts in the global navigation and on dashboard cards.
       '.menu-item__badge',
       '.ic-unread-badge',
@@ -65,6 +70,25 @@ const CALM_RULES = {
   blackboard: { hide: [], plain: [], motionRoot: 'body' },
 };
 
+/** Pages where the side panels carry the task itself: Calm mode only stops motion there. */
+const LIMITED_ROUTES = {
+  // Classic and New Quizzes (a New Quiz opens from its assignment), and submitting an assignment.
+  canvas: [/^\/courses\/[^/]+\/quizzes\/[^/]+/, /^\/courses\/[^/]+\/assignments\/[^/]+/],
+  moodle: [/\/mod\/quiz\//, /\/mod\/assign\//],
+};
+
+/**
+ * Whether this page is one where Calm mode must not hide anything: taking a quiz or handing in
+ * an assignment, where the sidebar or block drawer holds the timer, question list or status.
+ * @param {string|null} lms - from detectLms()
+ * @param {string} pathname - location.pathname
+ * @returns {boolean}
+ */
+export function calmModeLimited(lms, pathname) {
+  const routes = Object.hasOwn(LIMITED_ROUTES, lms ?? '') ? LIMITED_ROUTES[lms] : [];
+  return routes.some(route => route.test(pathname || ''));
+}
+
 function motionRule(root) {
   const scope = ['', '::before', '::after'].map(pseudo => `${root} *${NOT_ASSIST}${pseudo}`);
   return (
@@ -79,12 +103,16 @@ function motionRule(root) {
 /**
  * The calm stylesheet for an LMS.
  * @param {string|null} lms - from detectLms()
+ * @param {string} [pathname] - the route; on a quiz or submission page only motion is stopped
  * @returns {string} CSS, or '' for a page no rule set covers
  */
-export function calmModeCss(lms) {
+export function calmModeCss(lms, pathname = '') {
   const rules = Object.hasOwn(CALM_RULES, lms ?? '') ? CALM_RULES[lms] : null;
   if (!rules) {
     return '';
+  }
+  if (calmModeLimited(lms, pathname)) {
+    return motionRule(rules.motionRoot);
   }
   const parts = [];
   if (rules.hide.length > 0) {
@@ -97,10 +125,11 @@ export function calmModeCss(lms) {
 /**
  * Put the calm stylesheet on the page, replacing any earlier one. Idempotent.
  * @param {string|null} lms - from detectLms()
+ * @param {string} [pathname] - the route; defaults to this page's
  * @returns {boolean} whether a stylesheet is on the page now
  */
-export function applyCalmMode(lms) {
-  const css = calmModeCss(lms);
+export function applyCalmMode(lms, pathname = window.location.pathname) {
+  const css = calmModeCss(lms, pathname);
   if (!css) {
     removeCalmMode();
     return false;

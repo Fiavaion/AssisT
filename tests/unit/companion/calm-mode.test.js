@@ -9,6 +9,7 @@ const {
   CALM_MODE_KEY,
   CALM_STYLE_ID,
   calmModeCss,
+  calmModeLimited,
   applyCalmMode,
   removeCalmMode,
   isCalmModeApplied,
@@ -63,6 +64,46 @@ describe('calmModeCss()', () => {
   });
 });
 
+describe('calmModeLimited()', () => {
+  test.each([
+    ['canvas', '/courses/12/quizzes/34', true],
+    ['canvas', '/courses/12/quizzes/34/take', true],
+    ['canvas', '/courses/12/assignments/56', true],
+    ['canvas', '/courses/12/assignments/56/submissions/7', true],
+    ['canvas', '/courses/12/quizzes', false],
+    ['canvas', '/courses/12/assignments', false],
+    ['canvas', '/courses/12/pages/intro', false],
+    ['canvas', '/', false],
+    ['moodle', '/mod/quiz/attempt.php', true],
+    ['moodle', '/mod/assign/view.php', true],
+    ['moodle', '/mod/page/view.php', false],
+    ['moodle', '/course/view.php', false],
+    ['brightspace', '/d2l/lms/quizzing/user/quiz_attempt_page.d2l', false],
+    [null, '/courses/12/quizzes/34', false],
+  ])('%s %s -> %s', (lms, path, expected) => {
+    expect(calmModeLimited(lms, path)).toBe(expected);
+  });
+
+  test('on a limited page the stylesheet only stops motion, and removes nothing from view', () => {
+    const css = calmModeCss('canvas', '/courses/12/quizzes/34/take');
+    expect(css).not.toContain('display: none');
+    expect(css).toMatch(/animation:\s*none !important/);
+    const moodle = calmModeCss('moodle', '/mod/quiz/attempt.php');
+    expect(moodle).not.toContain('display: none');
+    expect(moodle).not.toContain('margin-right');
+  });
+
+  test('applyCalmMode reads the current route by default', () => {
+    window.history.pushState({}, '', '/courses/12/quizzes/34/take');
+    document.body.innerHTML = '<div id="application"><aside class="coming_up">x</aside></div>';
+    applyCalmMode('canvas');
+    expect(shown(document.querySelector('.coming_up'))).toBe(true);
+    window.history.pushState({}, '', '/');
+    applyCalmMode('canvas');
+    expect(shown(document.querySelector('.coming_up'))).toBe(false);
+  });
+});
+
 describe('applyCalmMode() and removeCalmMode()', () => {
   test('Canvas: hides the right sidebar and badges, keeps content, navigation and AssisT', () => {
     document.body.innerHTML = `
@@ -71,12 +112,23 @@ describe('applyCalmMode() and removeCalmMode()', () => {
           <a href="/conversations">Inbox <span class="menu-item__badge">3</span></a>
         </header>
         <div id="not_right_side"><div id="content"><p>Week one reading</p></div></div>
-        <aside id="right-side-wrapper"><div id="right-side">To Do</div></aside>
+        <aside id="right-side-wrapper"><div id="right-side">
+          <div id="submission-status">Submitted!</div>
+          <div class="Sidebar__TodoListContainer">To Do</div>
+          <div class="coming_up">Coming up</div>
+          <div class="recent_feedback">Recent feedback</div>
+          <ul class="events_list"><li>Event</li></ul>
+        </div></aside>
         <span class="ic-unread-badge">2</span>
         <div id="assist-companion-x" class="assist-companion-card">AssisT</div>
       </div>`;
     expect(applyCalmMode('canvas')).toBe(true);
-    expect(shown(document.getElementById('right-side-wrapper'))).toBe(false);
+    expect(shown(document.getElementById('right-side-wrapper'))).toBe(true);
+    expect(shown(document.getElementById('submission-status'))).toBe(true);
+    expect(shown(document.querySelector('.Sidebar__TodoListContainer'))).toBe(false);
+    expect(shown(document.querySelector('.coming_up'))).toBe(false);
+    expect(shown(document.querySelector('.recent_feedback'))).toBe(false);
+    expect(shown(document.querySelector('#right-side .events_list'))).toBe(false);
     expect(shown(document.querySelector('.ic-unread-badge'))).toBe(false);
     expect(shown(document.querySelector('.menu-item__badge'))).toBe(false);
     expect(shown(document.getElementById('content'))).toBe(true);

@@ -23,6 +23,7 @@ import { dockChip, undockChip } from './chip-dock.js';
 import { countWords, readingTimeLabel } from './reading-time.js';
 import {
   applyCalmMode,
+  calmModeLimited,
   removeCalmMode,
   isCalmModeApplied,
   getCalmMode,
@@ -44,6 +45,7 @@ import { Z } from '../../utils/z-index.js';
 const TOGGLE_ID = 'assist-companion-this-page-toggle';
 const CARD_ID = 'assist-companion-this-page';
 const CALM_SWITCH_ID = 'assist-this-page-calm';
+const CALM_NOTE_ID = 'assist-this-page-calm-note';
 const DOCK_KEY = 'this-page-toggle';
 
 const LMS_NAMES = {
@@ -186,6 +188,14 @@ function renderCalmMode(body) {
   text.textContent = 'Calm mode: hide side panels, badges and banners, and stop motion';
   label.append(input, text);
   body.appendChild(label);
+  if (calmModeLimited(pageLms, window.location.pathname)) {
+    const note = document.createElement('p');
+    note.id = CALM_NOTE_ID;
+    note.style.margin = '4px 0 0';
+    note.textContent = 'Calm mode keeps quiz and submission panels on this page.';
+    input.setAttribute('aria-describedby', CALM_NOTE_ID);
+    body.appendChild(note);
+  }
 }
 
 /** Show the whole playlist once; markCurrent() then moves the marker without re-rendering. */

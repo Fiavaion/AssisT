@@ -213,6 +213,19 @@ describe('calm mode switch', () => {
     expect(status().textContent).toMatch(/calm mode off/i);
   });
 
+  test('tells the student when calm mode is limited on a quiz or submission page', async () => {
+    await openCard();
+    expect(card().textContent).not.toMatch(/keeps quiz and submission panels/);
+    thisPage.cleanup();
+
+    window.history.pushState({}, '', '/courses/12/assignments/56');
+    await openCard();
+    expect(card().textContent).toContain(
+      'Calm mode keeps quiz and submission panels on this page.'
+    );
+    expect(calmSwitch().getAttribute('aria-describedby')).toBeTruthy();
+  });
+
   test('shows as on when calm mode is already on', async () => {
     chrome.storage.local.get.mockResolvedValue({ [CALM_MODE_KEY]: true });
     await openCard();

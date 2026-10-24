@@ -578,6 +578,37 @@ describe('marking moments while listening', () => {
     expect(document.activeElement).toBe(marker);
   });
 
+  test('a mark is announced once: the transcript marker is hidden from the log until jumped to', async () => {
+    const { card, instance } = await startListening();
+    instance.onresult(fakeFinalEvent('first point'));
+    fireMousedown(btn(card, 'Important'));
+    const marker = card.querySelector('.assist-companion-lecture__marker');
+    expect(marker.getAttribute('aria-hidden')).toBe('true');
+    expect(status(card)).toMatch(/Marked as important/);
+    fireMousedown(card.querySelector('.assist-companion-lecture__marks button'));
+    expect(marker.hasAttribute('aria-hidden')).toBe(false);
+    expect(document.activeElement).toBe(marker);
+  });
+
+  test('marking again from a mark button keeps focus: the list grows, it is not rebuilt', async () => {
+    const { card, instance } = await startListening();
+    instance.onresult(fakeFinalEvent('first point'));
+    fireMousedown(btn(card, 'Important'));
+    const jump = card.querySelector('.assist-companion-lecture__marks button');
+    jump.focus();
+    jump.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        code: 'KeyI',
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+    expect(card.querySelectorAll('.assist-companion-lecture__marks li')).toHaveLength(2);
+    expect(card.querySelector('.assist-companion-lecture__marks button')).toBe(jump);
+    expect(document.activeElement).toBe(jump);
+  });
+
   test('marks are saved with the session; sessions without marks still save', async () => {
     let stored = {
       companionLectureNotes: [{ title: 'old', startedAt: 1, lines: ['x'] }],

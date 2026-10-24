@@ -136,38 +136,42 @@ function recentWords() {
   return heard.join(' ').split(/\s+/).filter(Boolean).slice(-MARK_WORDS).join(' ');
 }
 
-function renderMarksList() {
+/**
+ * Add one row to "Your marks", making the heading and list on the first mark. Rows are appended,
+ * never rebuilt, so focus on a jump button survives another mark made from the keyboard.
+ */
+function appendMarkRow(mark) {
   if (!marksEl) {
     return;
   }
-  marksEl.replaceChildren();
-  marksEl.hidden = markers.length === 0;
-  if (markers.length === 0) {
-    return;
+  let list = marksEl.querySelector('ul');
+  if (!list) {
+    const heading = document.createElement('p');
+    heading.style.fontWeight = '600';
+    heading.style.margin = '4px 0';
+    heading.textContent = 'Your marks';
+    marksEl.appendChild(heading);
+    list = document.createElement('ul');
+    list.style.margin = '0 0 8px';
+    list.style.paddingLeft = '18px';
+    marksEl.appendChild(list);
+    marksEl.hidden = false;
   }
-  const heading = document.createElement('p');
-  heading.style.fontWeight = '600';
-  heading.style.margin = '4px 0';
-  heading.textContent = 'Your marks';
-  marksEl.appendChild(heading);
-  const list = document.createElement('ul');
-  list.style.margin = '0 0 8px';
-  list.style.paddingLeft = '18px';
-  markers.forEach(mark => {
-    const item = document.createElement('li');
-    const jump = companionButton(
-      `${MARK_KINDS[mark.kind].label} at ${mark.at}`,
-      () => {
-        mark.el?.scrollIntoView?.({ block: 'center' });
-        mark.el?.focus();
-      },
-      { secondary: true }
-    );
-    item.appendChild(jump);
-    item.appendChild(document.createTextNode(` ${mark.text}`));
-    list.appendChild(item);
-  });
-  marksEl.appendChild(list);
+  const item = document.createElement('li');
+  const jump = companionButton(
+    `${MARK_KINDS[mark.kind].label} at ${mark.at}`,
+    () => {
+      // The marker is hidden from the log's announcements when it is added (the status line
+      // announces the mark); it is a focus target now, so it must be readable.
+      mark.el?.removeAttribute('aria-hidden');
+      mark.el?.scrollIntoView?.({ block: 'center' });
+      mark.el?.focus();
+    },
+    { secondary: true }
+  );
+  item.appendChild(jump);
+  item.appendChild(document.createTextNode(` ${mark.text}`));
+  list.appendChild(item);
 }
 
 function addMark(kind) {
@@ -181,6 +185,8 @@ function addMark(kind) {
     const el = document.createElement('p');
     el.className = 'assist-companion-lecture__marker';
     el.tabIndex = -1;
+    // The status line announces the mark; hidden here so the log does not say it again.
+    el.setAttribute('aria-hidden', 'true');
     el.style.margin = '2px 0';
     el.style.fontWeight = '600';
     el.style.borderLeft = '4px solid #4e6f78';
@@ -191,7 +197,7 @@ function addMark(kind) {
     mark.el = el;
   }
   markers.push(mark);
-  renderMarksList();
+  appendMarkRow(mark);
   if (statusRegion) {
     statusRegion.textContent = `Marked as ${MARK_KINDS[kind].label.toLowerCase()} at ${at}`;
   }
