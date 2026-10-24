@@ -1,0 +1,107 @@
+/**
+ * The one place companion features keep LMS-derived data on the device (draft ADR 0012/0014).
+ *
+ * Rules it enforces, so no feature has to remember them:
+ *  - Local only (`chrome.storage.local`), never sync.
+ *  - Nothing is kept until the student says this is their own device. "No, it's shared" keeps
+ *    nothing and drops what was kept before; features then work for the open page only.
+ *  - Only the stores named in LMS_DATA_NAMES exist, so "clear all" really clears all.
+ *
+ * Grades are never stored here; each feature stores the minimum it needs.
+ *
+ * @module features/companion/lms-data-store
+ */
+
+import { companionButton } from './companion-ui.js';
+
+export const LMS_DATA_NAMES = ['weekSnapshot', 'feedbackLibrary'];
+
+const DEVICE_KEY = 'lmsDataDevice';
+const storageKey = name => `lmsData_${name}`;
+
+function checkName(name) {
+  if (!LMS_DATA_NAMES.includes(name)) {
+    throw new Error(`Unknown LMS data store: ${name}`);
+  }
+}
+
+/** 'own', 'shared', or null when the student has not been asked yet. */
+export async function getDeviceAnswer() {
+  const result = await chrome.storage.local.get(DEVICE_KEY);
+  const answer = result[DEVICE_KEY];
+  return answer === 'own' || answer === 'shared' ? answer : null;
+}
+
+/** Record the answer. 'shared' also drops everything kept so far. */
+export async function setDeviceAnswer(answer) {
+  if (answer !== 'own' && answer !== 'shared') {
+    return;
+  }
+  await chrome.storage.local.set({ [DEVICE_KEY]: answer });
+  if (answer === 'shared') {
+    await clearAllLmsData();
+  }
+}
+
+/** The stored value, or null. */
+export async function readLmsData(name) {
+  checkName(name);
+  if ((await getDeviceAnswer()) !== 'own') {
+    return null;
+  }
+  const result = await chrome.storage.local.get(storageKey(name));
+  return result[storageKey(name)] ?? null;
+}
+
+/** Keep `value`. Resolves false, keeping nothing, unless this is the student's own device. */
+export async function writeLmsData(name, value) {
+  checkName(name);
+  if ((await getDeviceAnswer()) !== 'own') {
+    return false;
+  }
+  await chrome.storage.local.set({ [storageKey(name)]: value });
+  return true;
+}
+
+export async function clearLmsData(name) {
+  checkName(name);
+  await chrome.storage.local.remove(storageKey(name));
+}
+
+/** Clear every store. Resolves the number of stores cleared. */
+export async function clearAllLmsData() {
+  await chrome.storage.local.remove(LMS_DATA_NAMES.map(storageKey));
+  return LMS_DATA_NAMES.length;
+}
+
+/**
+ * The once-only question, inline in a card: "Is this your own device?". Removes itself once
+ * answered and tells `onAnswer`.
+ * @param {HTMLElement} container
+ * @param {{onAnswer: (answer: 'own'|'shared') => void, setStatus: (text: string) => void}} deps
+ * @returns {() => void} cleanup
+ */
+export function renderDeviceQuestion(container, { onAnswer, setStatus }) {
+  const box = document.createElement('div');
+  const question = document.createElement('p');
+  question.textContent =
+    'Is this your own device? If it is, AssisT can remember things here for next time, on this ' +
+    'device only. On a shared computer it keeps nothing.';
+  question.style.margin = '8px 0 4px';
+  box.appendChild(question);
+
+  const answer = async value => {
+    await setDeviceAnswer(value);
+    box.remove();
+    setStatus(
+      value === 'own'
+        ? 'Thanks. AssisT will remember things on this device only.'
+        : "Thanks. AssisT won't keep anything on this device."
+    );
+    onAnswer(value);
+  };
+  box.appendChild(companionButton("Yes, it's mine", () => answer('own')));
+  box.appendChild(companionButton("No, it's shared", () => answer('shared'), { secondary: true }));
+  container.appendChild(box);
+  return () => box.remove();
+}
