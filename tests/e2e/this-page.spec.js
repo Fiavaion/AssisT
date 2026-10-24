@@ -18,7 +18,7 @@ const PAGE_HTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Welcome - Canvas</title></head>
 <body><div id="application">
 <div id="content"><h1>Welcome to the course</h1><p>${'reading '.repeat(346).trim()}</p></div>
-<div id="right-side-wrapper"><aside><h2>Coming up</h2><p>Nothing in the next week.</p></aside></div>
+<div id="right-side-wrapper"><aside id="right-side"><div class="coming_up"><h2>Coming up</h2><p>Nothing in the next week.</p></div><p id="sidebar-status">Submitted!</p></aside></div>
 </div></body></html>`;
 
 // Long enough that the first page is still being read when the test looks.
@@ -139,7 +139,10 @@ test.describe('This page on Canvas', () => {
     await page.goto(PAGE_URL);
     let card = await openThisPage(page);
 
-    const side = page.locator('#right-side-wrapper');
+    // Calm mode hides named clutter in the sidebar, never the sidebar itself: it can hold the
+    // submission status or a quiz timer.
+    const side = page.locator('.coming_up');
+    const sidebarStatus = page.locator('#sidebar-status');
     const content = page.locator('#content');
     const styles = page.locator('#assist-calm-mode-styles');
     await expect(side).toBeVisible();
@@ -152,6 +155,7 @@ test.describe('This page on Canvas', () => {
     await page.keyboard.press('Space');
     await expect(calm).toBeChecked();
     await expect(side).toBeHidden();
+    await expect(sidebarStatus).toBeVisible();
     await expect(content).toBeVisible();
     await expect(styles).toHaveCount(1);
     await expect(card.getByRole('status')).toContainText('Calm mode on.');
@@ -166,6 +170,7 @@ test.describe('This page on Canvas', () => {
     });
     await expect(styles).toHaveCount(1);
     await expect(side).toBeHidden();
+    await expect(sidebarStatus).toBeVisible();
     await expect(content).toBeVisible();
 
     // The switch shows the true state, and unticking puts the page back.
