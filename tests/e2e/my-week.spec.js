@@ -20,7 +20,9 @@ const PAGE_HTML = `<!doctype html>
 <body><div id="application"><main><h1>Art History</h1><p>Welcome to the course.</p>
 <button id="page-button" type="button">A page button</button></main></div></body></html>`;
 
-const iso = offset => new Date(Date.now() + offset).toISOString();
+// One fixed "now" per run, so a second load sees the same due dates, as Canvas would give.
+const SPEC_NOW = Date.now();
+const iso = offset => new Date(SPEC_NOW + offset).toISOString();
 // Late today in local time, so the item stays in "Today" whatever hour the spec runs.
 const lateToday = () => {
   const d = new Date();
@@ -413,5 +415,209 @@ test.describe('My week on Brightspace (all sites allowed)', () => {
     await page.keyboard.press('Space');
     await expect.poll(() => apiCalls.length).toBeGreaterThan(before);
     await expect(card.getByText(/handed in/)).toHaveCount(1);
+  });
+});
+
+/** Late on the day `days` from today, in local time, so the item sits on that day whatever the hour. */
+const lateOnDay = days => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  d.setHours(23, 59, 0, 0);
+  return d.toISOString();
+};
+
+const openItem = (id, title, dueAt) => ({
+  plannable_id: id,
+  plannable_type: 'assignment',
+  course_id: 7,
+  context_name: 'Art History',
+  html_url: `/courses/7/assignments/${id}`,
+  plannable: { title, due_at: dueAt },
+  submissions: false,
+});
+
+/** Three open pieces of work inside one week: a busy stretch. */
+const busyWeek = () => [
+  openItem(41, 'Busy essay', lateOnDay(0)),
+  openItem(42, 'Busy quiz', lateOnDay(1)),
+  openItem(43, 'Busy portfolio', lateOnDay(2)),
+];
+
+/** What the extension has kept, read from an open extension page. */
+const readLocal = (extensionPage, keys) =>
+  extensionPage.evaluate(wanted => chrome.storage.local.get(wanted), keys);
+
+async function openMyWeekByKeyboard(page) {
+  const chip = page.locator('#assist-companion-my-week-toggle');
+  await expect(chip).toBeVisible({ timeout: 15000 });
+  await chip.focus();
+  await page.keyboard.press('Enter');
+  const card = page.locator('#assist-companion-my-week');
+  await expect(card).toBeVisible();
+  return card;
+}
+
+async function closeByKeyboard(page, card) {
+  await card.getByRole('button', { name: /Close/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(card).toHaveCount(0);
+}
+
+test.describe('My week planning on Canvas', () => {
+  test('a busy stretch gets one calm note', async ({ context, extensionId }) => {
+    await routeCanvas(context, { planner: busyWeek });
+    await setMyWeek(context, extensionId, true);
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+    const card = await openMyWeekByKeyboard(page);
+
+    const note = card.getByText(/A busy stretch ahead/);
+    await expect(note).toBeVisible();
+    await expect(note).toContainText('3 things are due between');
+    await expect(note).toContainText('Starting one early spreads it out.');
+    expect(await note.innerText()).not.toMatch(SHAME);
+  });
+
+  test('a light week shows no busy note', async ({ context, extensionId }) => {
+    await routeCanvas(context);
+    await setMyWeek(context, extensionId, true);
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+    const card = await openMyWeekByKeyboard(page);
+    await expect(card.getByRole('heading', { name: 'Today' })).toBeVisible();
+    await expect(card.getByText(/A busy stretch ahead/)).toHaveCount(0);
+  });
+
+  test('Start in ten minutes runs a timer that pauses, resumes and goes with the card', async ({
+    context,
+    extensionId,
+  }) => {
+    await routeCanvas(context, { planner: busyWeek });
+    await setMyWeek(context, extensionId, true);
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+    const card = await openMyWeekByKeyboard(page);
+    const timer = card.getByRole('timer');
+    await expect(timer).toHaveCount(0);
+
+    const start = card.getByRole('button', { name: 'Start in ten minutes' });
+    await expect(start).toBeVisible();
+    await start.focus();
+    await page.keyboard.press('Enter');
+
+    await expect(card).toContainText('Start with: Busy essay');
+    await expect(timer).toHaveText(/^(10:00|9:5\d)$/);
+    await expect(card.getByRole('status')).toContainText('Ten minutes started. First small step:');
+
+    // Focus moves to Pause, which works from the keyboard and holds the clock still.
+    const pause = card.getByRole('button', { name: 'Pause' });
+    await expect(pause).toBeFocused();
+    await page.keyboard.press('Enter');
+    const resume = card.getByRole('button', { name: 'Resume' });
+    await expect(resume).toBeVisible();
+    const held = await timer.innerText();
+    await page.waitForTimeout(2200);
+    await expect(timer).toHaveText(held);
+
+    await resume.focus();
+    await page.keyboard.press('Enter');
+    await expect(card.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await expect.poll(() => timer.innerText(), { timeout: 5000 }).not.toBe(held);
+
+    // Closing the card ends the timer: reopened, there is a Start button and no clock.
+    await closeByKeyboard(page, card);
+    await expect(page.getByRole('timer')).toHaveCount(0);
+    await page.locator('#assist-companion-my-week-toggle').focus();
+    await page.keyboard.press('Enter');
+    await expect(card.getByRole('button', { name: 'Start in ten minutes' })).toBeVisible();
+    await expect(card.getByRole('timer')).toHaveCount(0);
+  });
+
+  test("answering 'No, it's shared' keeps nothing on the device", async ({
+    context,
+    extensionId,
+  }) => {
+    await routeCanvas(context);
+    await setMyWeek(context, extensionId, true);
+    const store = await openReadyPopup(context, extensionId);
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+    const card = await openMyWeekByKeyboard(page);
+    await expect(card.getByRole('heading', { name: 'Today' })).toBeVisible();
+    await expect(card.getByText(/Is this your own device/)).toBeVisible();
+
+    const shared = card.getByRole('button', { name: "No, it's shared" });
+    await shared.focus();
+    await page.keyboard.press('Enter');
+    await expect(card.getByRole('status')).toContainText("AssisT won't keep anything");
+    await expect(card.getByText(/Is this your own device/)).toHaveCount(0);
+
+    // Another load on a shared device neither asks again nor keeps a snapshot.
+    await card.getByRole('button', { name: /Refresh/ }).focus();
+    await page.keyboard.press('Space');
+    await expect(card.getByRole('status')).toContainText('Your week is ready');
+    await page.waitForTimeout(500);
+    await expect(card.getByText(/Is this your own device/)).toHaveCount(0);
+    await expect(card.getByText(/Since you last looked/)).toHaveCount(0);
+
+    const kept = await readLocal(store, ['lmsDataDevice', 'lmsData_weekSnapshot']);
+    expect(kept.lmsDataDevice).toBe('shared');
+    expect(kept.lmsData_weekSnapshot).toBeUndefined();
+  });
+
+  test("answering 'Yes, it's mine' remembers ids, shows what is new next time, and can be forgotten", async ({
+    context,
+    extensionId,
+  }) => {
+    let extra = false;
+    await routeCanvas(context, {
+      planner: () => [
+        ...plannerItems(),
+        ...(extra ? [openItem(51, 'Extra reading', lateOnDay(3))] : []),
+      ],
+    });
+    await setMyWeek(context, extensionId, true);
+    const store = await openReadyPopup(context, extensionId);
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+    let card = await openMyWeekByKeyboard(page);
+    await expect(card.getByRole('heading', { name: 'Today' })).toBeVisible();
+
+    // A first visit has nothing to compare with, so it says nothing about changes.
+    await expect(card.getByText(/Since you last looked/)).toHaveCount(0);
+    const own = card.getByRole('button', { name: "Yes, it's mine" });
+    await own.focus();
+    await page.keyboard.press('Enter');
+    await expect(card.getByRole('status')).toContainText('remember things on this device only');
+
+    await expect
+      .poll(async () => (await readLocal(store, 'lmsData_weekSnapshot')).lmsData_weekSnapshot)
+      .toBeTruthy();
+    const snapshot = (await readLocal(store, 'lmsData_weekSnapshot')).lmsData_weekSnapshot;
+    // Ids, dates and states only: no title reaches storage.
+    const text = JSON.stringify(snapshot);
+    for (const title of ['Essay draft', 'Reading log', 'Portfolio plan']) {
+      expect(text).not.toContain(title);
+    }
+
+    // The next visit has one more piece of work.
+    await closeByKeyboard(page, card);
+    extra = true;
+    await page.locator('#assist-companion-my-week-toggle').focus();
+    await page.keyboard.press('Enter');
+    card = page.locator('#assist-companion-my-week');
+    await expect(card).toContainText('Since you last looked: 1 new');
+    await expect(card.getByText('Extra reading', { exact: true }).first()).toBeVisible();
+    expect(await card.innerText()).not.toMatch(SHAME);
+
+    // Forgetting removes the snapshot and the line.
+    const forget = card.getByRole('button', { name: "Forget what I've seen" });
+    await forget.focus();
+    await page.keyboard.press('Enter');
+    await expect(card.getByRole('status')).toContainText('Forgotten');
+    await expect(card.getByText(/Since you last looked/)).toHaveCount(0);
+    await expect
+      .poll(async () => (await readLocal(store, 'lmsData_weekSnapshot')).lmsData_weekSnapshot)
+      .toBeUndefined();
   });
 });

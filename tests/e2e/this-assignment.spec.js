@@ -9,6 +9,7 @@
  * the card on screen.
  */
 
+import fs from 'fs';
 import { test, expect, openReadyPopup } from './extension-fixture.js';
 
 const ORIGIN = 'https://assignment.instructure.com';
@@ -262,5 +263,246 @@ test.describe('This assignment on Moodle', () => {
     expect(requests.filter(p => p.startsWith('/lib/ajax') || p.startsWith('/webservice'))).toEqual(
       []
     );
+  });
+});
+
+/**
+ * Planning on a Canvas assignment: plan backwards with a calendar file, the "Before you submit"
+ * list, an outline and a message to the lecturer. All of it is worked out on the page from the one
+ * assignment read, so nothing beyond the two Canvas reads may be requested.
+ */
+const PLAN_URL = `${ORIGIN}/courses/7/assignments/23`;
+const PLAN_TITLE = 'Research proposal';
+
+/** Late on the day `days` from today, in local time, so "days left" is the same whatever the hour. */
+const lateOnDay = days => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  d.setHours(23, 59, 0, 0);
+  return d.toISOString();
+};
+
+const plannedAssignment = () => ({
+  id: 23,
+  name: PLAN_TITLE,
+  description:
+    '<p>Write 1,500 words on a designer you admire.</p>' +
+    '<p>Use Harvard referencing and cite at least three sources.</p>',
+  due_at: lateOnDay(6),
+  points_possible: 100,
+  submission_types: ['online_upload'],
+  rubric: [
+    {
+      id: '_201',
+      description: 'Argument',
+      long_description: 'A clear position.',
+      points: 40,
+      ratings: [],
+    },
+    { id: '_202', description: 'Sources', long_description: '', points: 60, ratings: [] },
+  ],
+});
+
+/** Route the planning page and its two reads; returns every API path and every request URL seen. */
+async function routePlanning(context) {
+  const apiCalls = [];
+  await context.route(`${ORIGIN}/**`, route => {
+    const url = new URL(route.request().url());
+    if (!url.pathname.startsWith('/api/v1/')) {
+      return route.fulfill({ status: 200, contentType: 'text/html', body: PAGE_HTML });
+    }
+    apiCalls.push(url.pathname);
+    const json = body => route.fulfill({ status: 200, contentType: 'application/json', body });
+    if (url.pathname === '/api/v1/courses/7/assignments/23') {
+      return json(JSON.stringify(plannedAssignment()));
+    }
+    if (url.pathname === '/api/v1/courses/7/assignments/23/submissions/self') {
+      return json(`while(1);${JSON.stringify(submission())}`);
+    }
+    return route.fulfill({ status: 404, body: '' });
+  });
+  return apiCalls;
+}
+
+/** Every URL the page asks for, so a request to anywhere else shows up. */
+function watchRequests(page) {
+  const urls = [];
+  page.on('request', request => urls.push(request.url()));
+  return urls;
+}
+
+async function openPlanningCard(page) {
+  const chip = page.locator('#assist-companion-this-assignment-toggle');
+  await expect(chip).toBeVisible({ timeout: 15000 });
+  await chip.focus();
+  await page.keyboard.press('Enter');
+  const card = page.locator('#assist-companion-this-assignment');
+  await expect(card).toBeVisible();
+  await expect(card.getByRole('status')).toContainText('This assignment is ready.');
+  return card;
+}
+
+async function pressByKeyboard(page, button) {
+  await button.focus();
+  await page.keyboard.press('Enter');
+}
+
+test.describe('This assignment planning on Canvas', () => {
+  test('plan backwards lists dated steps and downloads them as a calendar file', async ({
+    context,
+    extensionId,
+  }) => {
+    await routePlanning(context);
+    await setThisAssignment(context, extensionId, true);
+    const page = await context.newPage();
+    await page.goto(PLAN_URL);
+    const card = await openPlanningCard(page);
+
+    await expect(card.getByRole('heading', { name: 'Plan backwards' })).toBeVisible();
+    const steps = card.locator('ol > li');
+    expect(await steps.count()).toBeGreaterThanOrEqual(3);
+    expect(await steps.first().innerText()).toMatch(/^Today:/);
+    expect(await card.locator('ol').innerText()).not.toMatch(SHAME);
+    const stepCount = await steps.count();
+
+    const button = card.getByRole('button', { name: 'Download a calendar file (.ics)' });
+    await button.focus();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.keyboard.press('Enter'),
+    ]);
+    expect(download.suggestedFilename()).toMatch(/-plan\.ics$/);
+    const ics = fs.readFileSync(await download.path(), 'utf8');
+    expect(ics.startsWith('BEGIN:VCALENDAR')).toBe(true);
+    expect(ics).toContain('BEGIN:VEVENT');
+    expect(ics.split('BEGIN:VEVENT').length - 1).toBe(stepCount);
+    expect(ics).toContain(PLAN_TITLE);
+    await expect(card.getByRole('status')).toContainText(
+      `Calendar file downloaded with ${stepCount} steps`
+    );
+  });
+
+  test('before you submit turns the brief into a checklist the student ticks', async ({
+    context,
+    extensionId,
+  }) => {
+    await routePlanning(context);
+    await setThisAssignment(context, extensionId, true);
+    const page = await context.newPage();
+    await page.goto(PLAN_URL);
+    const card = await openPlanningCard(page);
+
+    await expect(card.getByRole('heading', { name: 'Before you submit' })).toBeVisible();
+    const words = card.getByRole('checkbox', { name: /1,500 words/ });
+    const harvard = card.getByRole('checkbox', { name: /Harvard/ });
+    const sources = card.getByRole('checkbox', { name: /at least 3 sources/ });
+    for (const box of [words, harvard, sources]) {
+      await expect(box).toBeVisible();
+      await expect(box).not.toBeChecked();
+    }
+    await expect(card).toContainText('0 of 2 marking points ticked.');
+
+    await words.focus();
+    await page.keyboard.press('Space');
+    await expect(words).toBeChecked();
+    await expect(card.getByRole('status')).toContainText('1 of 3 checked.');
+  });
+
+  test('make an outline fills the box from the marking points, with AI off', async ({
+    context,
+    extensionId,
+  }) => {
+    await routePlanning(context);
+    await setThisAssignment(context, extensionId, true);
+    const page = await context.newPage();
+    await page.goto(PLAN_URL);
+    const card = await openPlanningCard(page);
+
+    const box = card.getByRole('textbox', { name: 'Your outline' });
+    await expect(box).toHaveValue('');
+    await pressByKeyboard(page, card.getByRole('button', { name: 'Make an outline', exact: true }));
+    await expect(box).toHaveValue(/Introduction[\s\S]*Argument[\s\S]*Sources[\s\S]*Conclusion/);
+    await expect(card.getByRole('status')).toContainText('Outline ready');
+  });
+
+  test('ask your lecturer drafts a message that follows the reason picked', async ({
+    context,
+    extensionId,
+  }) => {
+    await routePlanning(context);
+    await setThisAssignment(context, extensionId, true);
+    const page = await context.newPage();
+    await page.goto(PLAN_URL);
+    const card = await openPlanningCard(page);
+
+    const reason = card.getByLabel('What would you like to ask about?');
+    const subject = card.getByLabel('Subject', { exact: true });
+    const message = card.getByLabel('Your message (you can change anything)');
+
+    await reason.selectOption('extension');
+    await expect(message).toHaveValue(new RegExp(`"${PLAN_TITLE}"`));
+    await expect(message).toHaveValue(/extension/);
+    await expect(subject).toHaveValue(new RegExp(PLAN_TITLE));
+    const extensionDraft = await message.inputValue();
+
+    await reason.selectOption('feedback');
+    await expect(message).toHaveValue(/feedback/);
+    await expect(message).toHaveValue(new RegExp(PLAN_TITLE));
+    expect(await message.inputValue()).not.toBe(extensionDraft);
+    await expect(card.getByRole('status')).toContainText('A new draft is ready below.');
+
+    // The draft is only ever copied: the card links to the inbox and sends nothing.
+    await expect(card.getByRole('link', { name: /Open your inbox/ })).toHaveAttribute(
+      'href',
+      `${ORIGIN}/conversations`
+    );
+  });
+
+  test('the first draft to the lecturer already names the assignment', async ({
+    context,
+    extensionId,
+  }) => {
+    await routePlanning(context);
+    await setThisAssignment(context, extensionId, true);
+    const page = await context.newPage();
+    await page.goto(PLAN_URL);
+    const card = await openPlanningCard(page);
+
+    // No reason picked yet: the draft the student sees first must already carry the title.
+    await expect(card.getByLabel('Your message (you can change anything)')).toHaveValue(
+      new RegExp(PLAN_TITLE)
+    );
+    await expect(card.getByLabel('Subject', { exact: true })).toHaveValue(new RegExp(PLAN_TITLE));
+  });
+
+  test('using every planning section makes no request beyond the two Canvas reads', async ({
+    context,
+    extensionId,
+  }) => {
+    const apiCalls = await routePlanning(context);
+    await setThisAssignment(context, extensionId, true);
+    const page = await context.newPage();
+    const urls = watchRequests(page);
+    await page.goto(PLAN_URL);
+    const card = await openPlanningCard(page);
+
+    await card.getByRole('checkbox', { name: /Harvard/ }).check();
+    await pressByKeyboard(page, card.getByRole('button', { name: 'Make an outline', exact: true }));
+    await expect(card.getByRole('textbox', { name: 'Your outline' })).not.toHaveValue('');
+    await card.getByLabel('What would you like to ask about?').selectOption('brief');
+    await page.waitForTimeout(500);
+
+    expect([...apiCalls].sort()).toEqual([
+      '/api/v1/courses/7/assignments/23',
+      '/api/v1/courses/7/assignments/23/submissions/self',
+    ]);
+    const elsewhere = urls.filter(
+      url =>
+        !url.startsWith(ORIGIN) &&
+        !url.startsWith('blob:') &&
+        !url.startsWith('data:') &&
+        !url.startsWith('chrome-extension:')
+    );
+    expect(elsewhere).toEqual([]);
   });
 });
