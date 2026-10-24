@@ -250,6 +250,7 @@ describe('canvas-api client', () => {
     expect(Object.keys(client).sort()).toEqual([
       'forgetSignedOut',
       'getAssignment',
+      'getCourse',
       'getCourseModules',
       'getCoursePage',
       'getCourseSubmissions',
@@ -498,6 +499,27 @@ describe('canvas-api: courses, feedback across a course, modules and pages', () 
     const url = new URL(fetchImpl.mock.calls[0][0], ORIGIN);
     expect(url.pathname).toBe('/api/v1/courses/7/modules');
     expect(url.searchParams.getAll('include[]')).toEqual(['items']);
+  });
+
+  test('reads one course, for its name', async () => {
+    const { client, fetchImpl } = makeClient(async () =>
+      res({ body: { id: 7, name: 'Y2 T2 Moving Image Design', course_code: 'Y2T2-MID' } })
+    );
+    const controller = new AbortController();
+    expect(await client.getCourse({ courseId: 7, signal: controller.signal })).toEqual({
+      ok: true,
+      data: { id: 7, name: 'Y2 T2 Moving Image Design', course_code: 'Y2T2-MID' },
+    });
+    expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/courses/7');
+    expect(fetchImpl.mock.calls[0][1].method).toBe('GET');
+    expect(fetchImpl.mock.calls[0][1].signal).toBe(controller.signal);
+  });
+
+  test('refuses a course id that is not a plain number without fetching', async () => {
+    const { client, fetchImpl } = makeClient(async () => res({ body: {} }));
+    expect(await client.getCourse({ courseId: '7/../8' })).toEqual({ ok: false, reason: 'error' });
+    expect(await client.getCourse({})).toEqual({ ok: false, reason: 'error' });
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   test('reads one course page by its url slug, encoded', async () => {

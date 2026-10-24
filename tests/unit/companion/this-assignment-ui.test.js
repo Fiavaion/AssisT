@@ -132,6 +132,7 @@ beforeEach(() => {
   window.history.pushState({}, '', '/courses/7/assignments/22');
   client.getAssignment = jest.fn().mockResolvedValue({ ok: true, data: assignment() });
   client.getOwnSubmission = jest.fn().mockResolvedValue({ ok: true, data: submission() });
+  client.getCourse = jest.fn().mockResolvedValue({ ok: false, reason: 'error' });
   client.forgetSignedOut = jest.fn();
   getSharedCanvasClient.mockReturnValue(client);
   getProfileAddendum.mockResolvedValue('');
@@ -683,6 +684,59 @@ describe('planning sections', () => {
     expect(section('Before you submit').hidden).toBe(true);
   });
 
+  describe('file types Canvas states', () => {
+    const withTypes = (description, extensions) => ({
+      ok: true,
+      data: { ...assignment(), description, rubric: [], allowed_extensions: extensions },
+    });
+    const labelsOf = () =>
+      Array.from(section('Before you submit').querySelectorAll('input[type="checkbox"]')).map(
+        b => b.closest('label').textContent
+      );
+
+    test('a brief that names no requirement still shows Hand in as the types Canvas allows', async () => {
+      client.getAssignment.mockResolvedValue(
+        withTypes('<p>Be creative.</p>', ['jpg', 'pdf', 'mp4'])
+      );
+      await openCard();
+      expect(section('Before you submit').hidden).toBe(false);
+      expect(labelsOf()).toEqual(['Hand in as jpg, pdf or mp4']);
+    });
+
+    test('one allowed type reads Hand in as pdf', async () => {
+      client.getAssignment.mockResolvedValue(withTypes('<p>Be creative.</p>', ['pdf']));
+      await openCard();
+      expect(labelsOf()).toEqual(['Hand in as pdf']);
+    });
+
+    test('a file type already found in the brief is not listed twice', async () => {
+      client.getAssignment.mockResolvedValue(
+        withTypes('<p>Submit your report as a PDF.</p>', ['pdf'])
+      );
+      await openCard();
+      const labels = labelsOf();
+      expect(labels).toHaveLength(1);
+      expect(labels[0]).toMatch(/pdf/i);
+      expect(labels[0]).not.toMatch(/Hand in as/);
+    });
+
+    test('the other requirements keep their place beside it', async () => {
+      client.getAssignment.mockResolvedValue(
+        withTypes('<p>Write 1500 words.</p>', ['docx', 'pdf'])
+      );
+      await openCard();
+      expect(labelsOf()).toEqual(['About 1,500 words', 'Hand in as docx or pdf']);
+    });
+
+    test('reading the checklist aloud includes it', async () => {
+      client.getAssignment.mockResolvedValue(withTypes('<p>Be creative.</p>', ['jpg', 'pdf']));
+      await openCard();
+      mousedown(buttonNamed('Read checklist aloud'));
+      await settle();
+      expect(createSavedUtterance.mock.calls.at(-1)[0]).toContain('Hand in as jpg or pdf.');
+    });
+  });
+
   test('Before you submit shows the rubric count even when the brief names no requirements', async () => {
     client.getAssignment.mockResolvedValue({
       ok: true,
@@ -764,6 +818,44 @@ describe('feedback library save', () => {
     expect(section('Ask your lecturer').querySelector('textarea').value).toContain(
       'in ART101: History of Design'
     );
+  });
+
+  describe('the course name from Canvas', () => {
+    const crumbs = `<nav id="breadcrumbs" aria-label="breadcrumbs"><ul>
+      <li class="home"><a href="/">Home</a></li>
+      <li><a href="/courses/7">Y2T2-MID</a></li></ul></nav>`;
+
+    test('is read through the same client and signal as the assignment, and named in the draft and the saved entry', async () => {
+      document.body.innerHTML = crumbs;
+      client.getCourse.mockResolvedValue({
+        ok: true,
+        data: { id: 7, name: 'Y2 T2 Moving Image Design', course_code: 'Y2T2-MID' },
+      });
+      await openCard();
+      const assignmentCall = client.getAssignment.mock.calls[0][0];
+      expect(client.getCourse).toHaveBeenCalledWith(
+        expect.objectContaining({ courseId: '7', signal: assignmentCall.signal })
+      );
+      expect(saveFeedback.mock.calls[0][0].courseName).toBe('Y2 T2 Moving Image Design');
+      const draft = section('Ask your lecturer').querySelector('textarea').value;
+      expect(draft).toContain('in Y2 T2 Moving Image Design');
+      expect(draft).not.toContain('Y2T2-MID');
+    });
+
+    test('a failed course read leaves the card working and falls back to the breadcrumb', async () => {
+      document.body.innerHTML = crumbs;
+      client.getCourse.mockResolvedValue({ ok: false, reason: 'forbidden' });
+      await openCard();
+      expect(section('Steps').textContent).toContain('Design history essay');
+      expect(saveFeedback.mock.calls[0][0].courseName).toBe('Y2T2-MID');
+      expect(section('Ask your lecturer').querySelector('textarea').value).toContain('in Y2T2-MID');
+    });
+
+    test('a course read that rejects does not fail the card either', async () => {
+      client.getCourse.mockRejectedValue(new Error('boom'));
+      await openCard();
+      expect(section('Steps').textContent).toContain('Design history essay');
+    });
   });
 
   test('no course on the page: the entry has no course name', async () => {

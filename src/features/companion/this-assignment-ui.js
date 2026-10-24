@@ -73,10 +73,15 @@ let pageLms = null;
 let pageIds = null;
 /** Ticked criteria ids: this page only, in memory only. */
 const ticked = new Set();
+/** The course's name: Canvas's own when it was read, else what the page shows. */
+const courseNameNow = () => canvasCourseName ?? readCourseName(document, pageLms);
+
 /** Ticked "Before you submit" lines: this page only, in memory only. */
 const requirementsTicked = new Set();
 
 let detail = null;
+/** The course's name from Canvas, or null when it could not be read (the page's own is used). */
+let canvasCourseName = null;
 let planSection = null;
 let planBody = null;
 let submitSection = null;
@@ -187,15 +192,19 @@ async function fetchDetail(signal) {
   const client = getSharedCanvasClient();
   client.forgetSignedOut();
   const ids = { ...pageIds, signal };
-  const [assignment, submission] = await Promise.all([
+  const [assignment, submission, course] = await Promise.all([
     client.getAssignment(ids),
     client.getOwnSubmission(ids),
+    // The name is a nicety: a failed read never fails the card.
+    Promise.resolve(client.getCourse?.(ids)).catch(() => null),
   ]);
   if (!assignment.ok) {
     return assignment;
   }
+  const name = course?.ok && typeof course.data?.name === 'string' ? course.data.name.trim() : '';
   return {
     ok: true,
+    courseName: name || null,
     detail: canvasAssignmentDetail(assignment.data, submission.ok ? submission.data : null),
     feedbackUnavailable: !submission.ok,
   };
@@ -397,10 +406,29 @@ function updateRubricCount() {
   }
 }
 
+/** "jpg", "jpg or pdf", "jpg, pdf or mp4". */
+function joinOr(items) {
+  return items.length < 2
+    ? items.join('')
+    : `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`;
+}
+
+/**
+ * What the brief asks for, plus the file types the LMS states, unless the brief already names a
+ * file type.
+ */
+function submitRequirements(d) {
+  const found = extractRequirements(d.brief);
+  if (d.fileTypes?.length > 0 && !found.some(r => r.kind === 'fileType')) {
+    found.push({ kind: 'fileType', text: `Hand in as ${joinOr(d.fileTypes)}` });
+  }
+  return found;
+}
+
 function renderSubmit(now) {
   submitBody.replaceChildren();
   rubricCount = null;
-  const requirements = detail ? extractRequirements(detail.brief) : [];
+  const requirements = detail ? submitRequirements(detail) : [];
   const hasCriteria = detail !== null && detail.criteria.length > 0;
   const handedIn = detail?.submitted === true;
   submitSection.hidden = requirements.length === 0 && !hasCriteria && !handedIn;
@@ -553,7 +581,7 @@ function keepFeedback(d) {
     origin: window.location.origin,
     source: pageLms,
     assignmentId,
-    courseName: readCourseName(document, pageLms),
+    courseName: courseNameNow(),
     url: window.location.href,
   });
   if (!entry) {
@@ -591,6 +619,7 @@ async function loadDetail() {
     return;
   }
   detail = result.detail;
+  canvasCourseName = result.courseName ?? null;
   feedbackUnavailable = result.feedbackUnavailable;
   renderAll(Date.now());
   setStatus('This assignment is ready.');
@@ -634,7 +663,7 @@ function spokenSubmit(now) {
   if (detail.submitted === true) {
     parts.push("You've handed this in.");
   }
-  for (const requirement of extractRequirements(detail.brief)) {
+  for (const requirement of submitRequirements(detail)) {
     parts.push(`${requirement.text}.`);
   }
   if (detail.criteria.length > 0) {
@@ -869,6 +898,7 @@ function forgetCard() {
   clearSections();
   currentSummary = null;
   detail = null;
+  canvasCourseName = null;
   feedbackUnavailable = false;
   statusRegion = null;
   stepsBody = null;
@@ -929,7 +959,7 @@ function openCard() {
       lms: pageLms,
       origin: window.location.origin,
       wwwrootPath: readWwwrootPath(document),
-      getCourseName: () => readCourseName(document, pageLms),
+      getCourseName: courseNameNow,
     })
   );
 

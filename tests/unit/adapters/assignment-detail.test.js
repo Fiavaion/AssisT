@@ -214,7 +214,25 @@ describe('canvasAssignmentDetail', () => {
       criteria: [],
       feedback: { grade: null, comments: [], rubric: [] },
       submitted: null,
+      fileTypes: [],
     });
+  });
+
+  test.each([
+    [
+      ['jpg', 'PDF', ' .mp4 '],
+      ['jpg', 'pdf', 'mp4'],
+    ],
+    [[], []],
+    [undefined, []],
+    ['pdf', []],
+    [['', null, 'docx'], ['docx']],
+  ])('fileTypes from allowed_extensions %p are %p', (allowed, expected) => {
+    const detail = canvasAssignmentDetail(
+      { ...canvasAssignment(), allowed_extensions: allowed },
+      null
+    );
+    expect(detail.fileTypes).toEqual(expected);
   });
 
   test('comment text that looks like markup stays text', () => {
@@ -367,6 +385,7 @@ describe('moodleAssignmentDetail', () => {
       criteria: [],
       feedback: { grade: null, comments: [], rubric: [] },
       submitted: null,
+      fileTypes: [],
     });
   });
 

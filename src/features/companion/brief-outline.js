@@ -20,6 +20,11 @@ import { injectAIBadgeStyles } from '../../utils/ai-badge.js';
 const MAX_BRIEF_CHARS = 6000;
 const MAX_MAIN_POINTS = 4;
 const MAX_PROMPT_CHARS = 110;
+const MAX_HEADING_WORDS = 6;
+const MAX_SECTIONS = 6;
+const PROMPTS_PER_SECTION = 2;
+const SMALL_WORDS = new Set(['a', 'an', 'the', 'of', 'and', 'or', 'to', 'in', 'on', 'for', 'with']);
+const ESSAY_WORDS = /\b(?:essay|dissertation|argue|argument|discuss|critically)\b/i;
 
 const BADGE_ICONS = { cloud: '☁️', local: '💻', webllm: '🌐' };
 
@@ -37,6 +42,55 @@ function firstSentence(paragraph) {
 }
 
 /**
+ * Is this brief line a section heading of the brief's own: a few words, no closing full stop, and
+ * either ending in a colon, ALL CAPS, or Title Case.
+ */
+function isHeadingLine(line) {
+  const text = String(line).replace(/\s+/g, ' ').trim();
+  const words = text.replace(/:$/, '').split(' ').filter(Boolean);
+  if (words.length === 0 || words.length > MAX_HEADING_WORDS || /[.!?]$/.test(text)) {
+    return false;
+  }
+  if (text.endsWith(':')) {
+    return true;
+  }
+  const letters = text.replace(/[^A-Za-z]/g, '');
+  if (letters.length > 1 && letters === letters.toUpperCase()) {
+    return true;
+  }
+  return words.every((word, i) => /^[A-Z]/.test(word) || (i > 0 && SMALL_WORDS.has(word)));
+}
+
+/** The brief split at its heading lines: [{heading, body: string[]}], or [] with under two. */
+function briefSections(brief) {
+  const sections = [];
+  let current = null;
+  for (const paragraph of brief) {
+    if (isHeadingLine(paragraph)) {
+      current = { heading: paragraph.replace(/\s+/g, ' ').trim().replace(/:$/, ''), body: [] };
+      sections.push(current);
+    } else {
+      current?.body.push(paragraph);
+    }
+  }
+  return sections.length >= 2 ? sections.slice(0, MAX_SECTIONS) : [];
+}
+
+/** Each section as its heading and one or two "- " prompts from its first sentences. */
+function sectionLines(sections) {
+  const lines = [];
+  for (const { heading, body } of sections) {
+    const prompts = body.slice(0, PROMPTS_PER_SECTION).map(firstSentence);
+    lines.push(heading);
+    for (const prompt of prompts.length > 0 ? prompts : ['What does this part ask of you?']) {
+      lines.push(`- ${prompt}`);
+    }
+    lines.push('');
+  }
+  return lines;
+}
+
+/**
  * The no-AI outline as plain text: a heading per line, a "- " prompt line under it.
  * @param {Object} detail - an AssignmentDetail (adapters/assignment-detail.js)
  * @returns {string}
@@ -44,6 +98,12 @@ function firstSentence(paragraph) {
 export function outlineFromDetail(detail) {
   const criteria = detail?.criteria || [];
   const brief = detail?.brief || [];
+  const sections = criteria.length === 0 ? briefSections(brief) : [];
+  const essayShaped = ESSAY_WORDS.test(`${detail?.title || ''} ${brief.join(' ')}`);
+  if (sections.length > 0 && !essayShaped) {
+    return sectionLines(sections).join('\n').trim();
+  }
+  const mainPoints = brief.filter(paragraph => !isHeadingLine(paragraph));
   const out = ['Introduction', '- What is this about, and what will you show?', ''];
 
   if (criteria.length > 0) {
@@ -54,8 +114,10 @@ export function outlineFromDetail(detail) {
       );
       out.push('');
     });
-  } else if (brief.length > 0) {
-    brief.slice(0, MAX_MAIN_POINTS).forEach((paragraph, index) => {
+  } else if (sections.length > 0) {
+    out.push(...sectionLines(sections));
+  } else if (mainPoints.length > 0) {
+    mainPoints.slice(0, MAX_MAIN_POINTS).forEach((paragraph, index) => {
       out.push(`Main point ${index + 1}`);
       out.push(`- ${firstSentence(paragraph)}`);
       out.push('');

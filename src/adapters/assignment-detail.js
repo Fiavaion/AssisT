@@ -19,6 +19,8 @@
  * @property {string|null} dueText - the date in the LMS's own words, when that is all there is
  * @property {number|null} points
  * @property {{id: string, title: string, detail: string, points: number|null}[]} criteria
+ * @property {string[]} fileTypes - file extensions the LMS says are accepted (lower case, no dot);
+ *   empty when it does not say
  * @property {boolean|null} submitted - true when the student has handed it in, null when the
  *   source does not say
  * @property {{grade: string|null, comments: {author: string, text: string}[],
@@ -206,6 +208,16 @@ function canvasSubmitted(submission) {
   return SUBMITTED_STATES.has(submission.workflow_state);
 }
 
+/** Canvas's allowed_extensions as lower-case extensions without dots. */
+function canvasFileTypes(allowed) {
+  return Array.isArray(allowed)
+    ? allowed
+        .filter(ext => typeof ext === 'string')
+        .map(ext => ext.trim().replace(/^\./, '').toLowerCase())
+        .filter(Boolean)
+    : [];
+}
+
 const emptyFeedback = () => ({ grade: null, comments: [], rubric: [] });
 
 const finiteOrNull = value => (Number.isFinite(value) ? value : null);
@@ -288,6 +300,7 @@ export function canvasAssignmentDetail(assignment, submission) {
     points,
     criteria,
     feedback,
+    fileTypes: canvasFileTypes(a.allowed_extensions),
     submitted: canvasSubmitted(submission),
   };
 }
@@ -463,6 +476,7 @@ export function moodleAssignmentDetail(doc) {
     points: null,
     criteria: rubricCriteria(shownRubric),
     feedback,
+    fileTypes: [],
     submitted: moodleSubmitted(doc),
   };
 }

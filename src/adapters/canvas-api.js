@@ -5,7 +5,7 @@
  * the student's session cookie authenticates the request. It never writes (GET only), never leaves
  * the page's origin (pagination links on another origin are ignored), and exposes only the reads
  * the companion cards need: the planner and missing submissions (My week), and one assignment with
- * the student's own submission of it (This assignment). Nothing about other users, rosters or the
+ * the student's own submission of it and the course's name (This assignment). Nothing about other users, rosters or the
  * inbox is reachable from here by design.
  *
  * Every call resolves to `{ ok: true, data }` or `{ ok: false, reason }` and does not throw.
@@ -311,6 +311,17 @@ export function createCanvasClient(options = {}) {
       query.append('include[]', 'course');
       query.append('filter[]', 'submittable');
       return request(`/api/v1/users/self/missing_submissions?${query}`, signal);
+    },
+
+    /**
+     * One course, for its name (the assignment page does not carry it).
+     * @param {{courseId: string|number, signal?: AbortSignal}} ids
+     */
+    getCourse({ courseId, signal }) {
+      if (!isCanvasId(courseId)) {
+        return Promise.resolve({ ok: false, reason: 'error' });
+      }
+      return requestObject(`/api/v1/courses/${courseId}`, signal);
     },
 
     /**

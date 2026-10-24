@@ -75,6 +75,100 @@ describe('outlineFromDetail', () => {
     }
   });
 
+  describe('a brief with its own section headings', () => {
+    const witness = [
+      'TASK',
+      "You have been assigned a piece of audio, featuring a recording from the pool of 'Your Witness' stories and you are asked to create a visual accompaniment for it.",
+      'You should begin by considering a number of possible ideas and create a moodboard & styleframe for each of them.',
+      'Choice of media, tools, techniques are your decision. But you should provide us with a rationale for all your decisions.',
+      'You can further edit the audio to suit your idea.',
+      'CONSIDER',
+      'How can you create an interesting, surprising response to the audio? Think about pace and tone.',
+      'What will the viewer feel in the first ten seconds?',
+    ];
+
+    test('the Witness brief: its headings, no Introduction, Conclusion or Main point', () => {
+      const lines = outlineFromDetail(detailOf({ title: 'Witness', brief: witness })).split('\n');
+      expect(lines[0]).toBe('TASK');
+      expect(lines[1]).toMatch(/^- You have been assigned a piece of audio/);
+      expect(lines[2]).toMatch(/^- You should begin by considering/);
+      expect(lines).toContain('CONSIDER');
+      expect(lines).toContain(
+        '- How can you create an interesting, surprising response to the audio?'
+      );
+      const text = lines.join('\n');
+      expect(text).not.toMatch(/Introduction|Conclusion|Main point/);
+      expect(text).not.toContain('Choice of media');
+    });
+
+    test.each([
+      ['ALL CAPS', ['AIM', 'Design a poster for the open day.', 'DELIVERABLES', 'One A3 PDF.']],
+      [
+        'Title Case',
+        ['Your Aim', 'Design a poster for the open day.', 'What To Hand In', 'One A3 PDF.'],
+      ],
+      [
+        'ending in a colon',
+        ['Aim:', 'Design a poster for the open day.', 'Hand in:', 'One A3 PDF.'],
+      ],
+    ])('headings in %s are used as the outline headings', (_name, brief) => {
+      const lines = outlineFromDetail(detailOf({ title: 'Poster', brief })).split('\n');
+      expect(lines[0].replace(/:$/, '')).toBe(brief[0].replace(/:$/, ''));
+      expect(lines[1]).toBe('- Design a poster for the open day.');
+      expect(lines).toContain(brief[2].replace(/:$/, ''));
+      expect(lines).toContain('- One A3 PDF.');
+      expect(lines.join('\n')).not.toMatch(/Introduction|Conclusion/);
+    });
+
+    test('a heading is never taken as a main point when only one heading is found', () => {
+      const text = outlineFromDetail(
+        detailOf({
+          title: 'Film',
+          brief: ['TASK', 'Make a short film about home.', 'Show it in class.'],
+        })
+      );
+      expect(text).not.toMatch(/Main point \d\n- TASK/);
+      expect(text).toContain('- Make a short film about home.');
+    });
+
+    test('a section with no text under it still gets a prompt', () => {
+      const text = outlineFromDetail(
+        detailOf({ title: 'Film', brief: ['AIM', 'MATERIALS', 'Bring paper.'] })
+      );
+      expect(text).toMatch(/AIM\n- \S/);
+    });
+
+    test('an essay brief with headings keeps the Introduction and Conclusion', () => {
+      const text = outlineFromDetail(
+        detailOf({
+          brief: [
+            'Write an essay on a designer you admire.',
+            'QUESTION',
+            'Discuss how their work changed practice.',
+            'SOURCES',
+            'Use three sources.',
+          ],
+        })
+      );
+      expect(text.startsWith('Introduction')).toBe(true);
+      expect(text).toContain('QUESTION');
+      expect(text).toContain('Conclusion');
+    });
+
+    test('ordinary sentences are not mistaken for headings', () => {
+      const text = outlineFromDetail(
+        detailOf({
+          brief: [
+            'Discuss the causes of the war.',
+            'Explain what changed afterwards.',
+            'Use two sources.',
+          ],
+        })
+      );
+      expect(text).toContain('Main point 1');
+    });
+  });
+
   test('with neither criteria nor brief, a generic three-part outline', () => {
     const text = outlineFromDetail(detailOf());
     expect(text).toMatch(/Introduction[\s\S]*Main points[\s\S]*Conclusion/);

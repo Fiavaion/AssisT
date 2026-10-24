@@ -269,7 +269,8 @@ test.describe('This assignment on Moodle', () => {
 /**
  * Planning on a Canvas assignment: plan backwards with a calendar file, the "Before you submit"
  * list, an outline and a message to the lecturer. All of it is worked out on the page from the one
- * assignment read, so nothing beyond the two Canvas reads may be requested.
+ * assignment read, the student's own submission and the course's name (its three reads), so
+ * nothing beyond those three Canvas reads may be requested.
  */
 const PLAN_URL = `${ORIGIN}/courses/7/assignments/23`;
 const PLAN_TITLE = 'Research proposal';
@@ -303,7 +304,9 @@ const plannedAssignment = () => ({
   ],
 });
 
-/** Route the planning page and its two reads; returns every API path and every request URL seen. */
+const PLAN_COURSE_NAME = 'Y2 T2 Moving Image Design';
+
+/** Route the planning page and its three reads; returns every API path and every request URL seen. */
 async function routePlanning(context) {
   const apiCalls = [];
   await context.route(`${ORIGIN}/**`, route => {
@@ -318,6 +321,9 @@ async function routePlanning(context) {
     }
     if (url.pathname === '/api/v1/courses/7/assignments/23/submissions/self') {
       return json(`while(1);${JSON.stringify(submission())}`);
+    }
+    if (url.pathname === '/api/v1/courses/7') {
+      return json(JSON.stringify({ id: 7, name: PLAN_COURSE_NAME, course_code: 'Y2T2-MID' }));
     }
     return route.fulfill({ status: 404, body: '' });
   });
@@ -443,6 +449,8 @@ test.describe('This assignment planning on Canvas', () => {
     await expect(message).toHaveValue(new RegExp(`"${PLAN_TITLE}"`));
     await expect(message).toHaveValue(/extension/);
     await expect(subject).toHaveValue(new RegExp(PLAN_TITLE));
+    // The course is named as Canvas names it, not by the breadcrumb's course code.
+    await expect(message).toHaveValue(new RegExp(PLAN_COURSE_NAME));
     const extensionDraft = await message.inputValue();
 
     await reason.selectOption('feedback');
@@ -475,7 +483,7 @@ test.describe('This assignment planning on Canvas', () => {
     await expect(card.getByLabel('Subject', { exact: true })).toHaveValue(new RegExp(PLAN_TITLE));
   });
 
-  test('using every planning section makes no request beyond the two Canvas reads', async ({
+  test('using every planning section makes no request beyond the three Canvas reads (assignment, own submission, course)', async ({
     context,
     extensionId,
   }) => {
@@ -493,6 +501,7 @@ test.describe('This assignment planning on Canvas', () => {
     await page.waitForTimeout(500);
 
     expect([...apiCalls].sort()).toEqual([
+      '/api/v1/courses/7',
       '/api/v1/courses/7/assignments/23',
       '/api/v1/courses/7/assignments/23/submissions/self',
     ]);
