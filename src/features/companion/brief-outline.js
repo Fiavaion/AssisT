@@ -1,0 +1,264 @@
+/**
+ * Brief to outline: turns an assignment's brief and marking criteria into a skeleton the student
+ * fills in, for the blank-page moment. It lays out headings and short prompts only; it never
+ * writes the student's content.
+ *
+ *  - outlineFromDetail: the no-AI outline, from the criteria (or the brief's paragraphs).
+ *  - buildOutlinePrompt: the prompt for the optional fuller outline via the student's AI mode.
+ *  - renderOutlineSection: the buttons, the read-only result and Copy, for the This assignment card.
+ *
+ * Everything is injected through `deps`, so the card's live region and the shared AI client (which
+ * applies the student's AI mode and consent) are reused and tests need neither.
+ *
+ * @module features/companion/brief-outline
+ */
+
+import { companionButton } from './companion-ui.js';
+import { injectAIBadgeStyles } from '../../utils/ai-badge.js';
+
+/** Most of the brief sent to the AI. */
+const MAX_BRIEF_CHARS = 6000;
+const MAX_MAIN_POINTS = 4;
+const MAX_PROMPT_CHARS = 110;
+
+const BADGE_ICONS = { cloud: '☁️', local: '💻', webllm: '🌐' };
+
+let idCounter = 0;
+
+function shorten(text) {
+  const one = String(text).replace(/\s+/g, ' ').trim();
+  return one.length > MAX_PROMPT_CHARS ? `${one.slice(0, MAX_PROMPT_CHARS - 1).trimEnd()}…` : one;
+}
+
+function firstSentence(paragraph) {
+  const text = String(paragraph).replace(/\s+/g, ' ').trim();
+  const match = text.match(/^.*?[.!?](?=\s|$)/);
+  return shorten(match ? match[0] : text);
+}
+
+/**
+ * The no-AI outline as plain text: a heading per line, a "- " prompt line under it.
+ * @param {Object} detail - an AssignmentDetail (adapters/assignment-detail.js)
+ * @returns {string}
+ */
+export function outlineFromDetail(detail) {
+  const criteria = detail?.criteria || [];
+  const brief = detail?.brief || [];
+  const out = ['Introduction', '- What is this about, and what will you show?', ''];
+
+  if (criteria.length > 0) {
+    criteria.forEach((c, index) => {
+      out.push(c.title || `Part ${index + 1}`);
+      out.push(
+        `- ${c.detail ? shorten(c.detail) : 'What will you say here, and what is your evidence?'}`
+      );
+      out.push('');
+    });
+  } else if (brief.length > 0) {
+    brief.slice(0, MAX_MAIN_POINTS).forEach((paragraph, index) => {
+      out.push(`Main point ${index + 1}`);
+      out.push(`- ${firstSentence(paragraph)}`);
+      out.push('');
+    });
+  } else {
+    out.push('Main points', '- What are the two or three things you want to say?', '');
+  }
+
+  out.push('Conclusion', '- What did you show, and what is the one thing to remember?');
+  return out.join('\n');
+}
+
+/**
+ * The prompt for a fuller outline. Asks for headings and one or two prompts each, never prose.
+ * @param {Object} detail
+ * @returns {string}
+ */
+export function buildOutlinePrompt(detail) {
+  const criteria = (detail?.criteria || [])
+    .map(c => `- ${c.title}${c.detail ? `: ${c.detail}` : ''}`)
+    .join('\n');
+  const brief = (detail?.brief || []).join('\n').slice(0, MAX_BRIEF_CHARS);
+  return (
+    'Make an outline for a student to fill in for this assignment. Give a heading for each ' +
+    'section, then one or two short prompts under it, as questions the student can answer. Do ' +
+    'not write any of the essay or any content for the student, and do not give answers. Plain ' +
+    'text only: one heading per line, each prompt on its own line starting with "- ". Use only ' +
+    'what is in the brief and the marking criteria.' +
+    `\n\nTitle: ${detail?.title || 'Assignment'}` +
+    `\n\nBrief:\n${brief || '(no written brief)'}` +
+    (criteria ? `\n\nMarked on:\n${criteria}` : '')
+  );
+}
+
+function plainLines(text) {
+  return String(text)
+    .split('\n')
+    .map(line =>
+      line
+        .replace(/^\s*#+\s*/, '')
+        .replace(/^\s*[*•]\s+/, '- ')
+        .replace(/\*\*/g, '')
+        .trimEnd()
+    )
+    .join('\n')
+    .trim();
+}
+
+/**
+ * Append a badge for the AI mode in use.
+ * @param {HTMLElement} row
+ * @param {{mode: string, label: string}} info
+ */
+export function appendAIBadge(row, info) {
+  injectAIBadgeStyles();
+  const mode = BADGE_ICONS[info?.mode] ? info.mode : 'local';
+  const badge = document.createElement('span');
+  badge.textContent = `${BADGE_ICONS[mode]} ${info?.label || 'AI'}`;
+  badge.className = `assist-ai-badge assist-ai-badge--${mode}`;
+  row.appendChild(badge);
+}
+
+/**
+ * Render the "Make an outline" section into `container`.
+ *
+ * @param {HTMLElement} container
+ * @param {() => Object|null} getDetail - the current AssignmentDetail, or null before it loads
+ * @param {Object} deps
+ * @param {(text: string) => void} deps.setStatus - the card's one live region
+ * @param {() => Promise<string>} deps.getAIMode - 'off' or the mode in use
+ * @param {(prompt: string, opts: {maxTokens: number}) => Promise<{text: string}>} deps.generateWithAI
+ * @param {() => Promise<{mode: string, label: string}>} deps.getAIBadgeInfo
+ * @param {(error: Error) => string} deps.getFailureMessage
+ * @returns {() => void} cleanup
+ */
+export function renderOutlineSection(container, getDetail, deps) {
+  const id = `assist-outline-${++idCounter}`;
+  let alive = true;
+  let run = null;
+
+  const section = document.createElement('section');
+  const heading = document.createElement('h3');
+  heading.textContent = 'Make an outline';
+  Object.assign(heading.style, { fontSize: '15px', margin: '12px 0 4px' });
+  const hint = document.createElement('p');
+  hint.textContent =
+    'A skeleton of headings and questions to answer in your own words. Nothing is written for you.';
+  Object.assign(hint.style, { fontSize: '13px', margin: '0 0 6px' });
+  const row = document.createElement('div');
+
+  const label = document.createElement('label');
+  label.htmlFor = `${id}-text`;
+  label.textContent = 'Your outline';
+  Object.assign(label.style, { display: 'block', fontWeight: '600', margin: '8px 0 2px' });
+  const box = document.createElement('textarea');
+  box.id = `${id}-text`;
+  box.readOnly = true;
+  box.rows = 10;
+  Object.assign(box.style, {
+    width: '100%',
+    boxSizing: 'border-box',
+    font: 'inherit',
+    lineHeight: '1.5',
+  });
+
+  const say = text => {
+    if (alive) {
+      deps.setStatus(text);
+    }
+  };
+
+  const withDetail = () => {
+    const detail = getDetail();
+    if (!detail) {
+      say('The assignment is not ready yet. Press Refresh, then try again.');
+    }
+    return detail;
+  };
+
+  row.appendChild(
+    companionButton('Make an outline', () => {
+      const detail = withDetail();
+      if (!detail) {
+        return;
+      }
+      run = null;
+      box.value = outlineFromDetail(detail);
+      say('Outline ready in the box below.');
+    })
+  );
+
+  const copyButton = companionButton(
+    'Copy outline',
+    async () => {
+      if (!box.value) {
+        say('Make an outline first, then copy it.');
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(box.value);
+        say('Outline copied.');
+      } catch {
+        say("Couldn't copy. Select the outline in the box and copy it yourself.");
+      }
+    },
+    { secondary: true }
+  );
+  row.appendChild(copyButton);
+
+  async function fuller() {
+    const detail = withDetail();
+    if (!detail) {
+      return;
+    }
+    const mine = {};
+    run = mine;
+    say('Making a fuller outline…');
+    try {
+      const { text } = await deps.generateWithAI(buildOutlinePrompt(detail), { maxTokens: 700 });
+      if (!alive || run !== mine) {
+        return;
+      }
+      box.value = plainLines(text);
+      say('Fuller outline ready in the box below.');
+    } catch (error) {
+      if (alive && run === mine) {
+        say(deps.getFailureMessage(error));
+      }
+    }
+  }
+
+  section.append(heading, hint, row, label, box);
+  container.appendChild(section);
+
+  (async () => {
+    let mode = 'off';
+    try {
+      mode = await deps.getAIMode();
+    } catch {
+      return;
+    }
+    if (!alive || !mode || mode === 'off') {
+      return;
+    }
+    let info = { mode, label: '' };
+    try {
+      info = await deps.getAIBadgeInfo();
+    } catch {
+      // The badge falls back to a generic label.
+    }
+    if (!alive) {
+      return;
+    }
+    row.insertBefore(
+      companionButton('✨ Make a fuller outline', fuller, { secondary: true }),
+      copyButton
+    );
+    appendAIBadge(row, info);
+  })();
+
+  return () => {
+    alive = false;
+    run = null;
+    section.remove();
+  };
+}

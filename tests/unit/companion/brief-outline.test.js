@@ -1,0 +1,242 @@
+/**
+ * @jest-environment jsdom
+ *
+ * Unit tests for brief-outline.js: the no-AI outline, the AI prompt, and the card section.
+ */
+
+const {
+  outlineFromDetail,
+  buildOutlinePrompt,
+  renderOutlineSection,
+} = require('../../../src/features/companion/brief-outline.js');
+
+const criterion = (title, detail = '', points = null) => ({ id: title, title, detail, points });
+const detailOf = (over = {}) => ({
+  title: 'Essay one',
+  brief: [],
+  criteria: [],
+  ...over,
+});
+
+describe('outlineFromDetail', () => {
+  test('one heading per criterion between Introduction and Conclusion', () => {
+    const text = outlineFromDetail(
+      detailOf({
+        criteria: [
+          criterion('Argument', 'A clear claim, supported.', 40),
+          criterion('Referencing'),
+        ],
+      })
+    );
+    const lines = text.split('\n');
+    expect(lines[0]).toBe('Introduction');
+    expect(lines).toContain('Argument');
+    expect(lines).toContain('- A clear claim, supported.');
+    expect(lines).toContain('Referencing');
+    expect(lines[lines.length - 2]).toBe('Conclusion');
+    expect(text.indexOf('Argument')).toBeLessThan(text.indexOf('Referencing'));
+    expect(text.indexOf('Referencing')).toBeLessThan(text.indexOf('Conclusion'));
+  });
+
+  test('a criterion without detail still gets a prompt line', () => {
+    const text = outlineFromDetail(detailOf({ criteria: [criterion('Referencing')] }));
+    expect(text).toMatch(/Referencing\n- \S/);
+  });
+
+  test('a criterion without a title is named by position', () => {
+    expect(outlineFromDetail(detailOf({ criteria: [criterion('')] }))).toContain('Part 1');
+  });
+
+  test('without criteria, headings come from the brief paragraphs', () => {
+    const text = outlineFromDetail(
+      detailOf({
+        brief: [
+          'Discuss the causes of the war. Use two sources.',
+          'Explain what changed afterwards.',
+        ],
+      })
+    );
+    expect(text.startsWith('Introduction')).toBe(true);
+    expect(text).toContain('Main point 1');
+    expect(text).toContain('- Discuss the causes of the war.');
+    expect(text).not.toContain('Use two sources');
+    expect(text).toContain('Main point 2');
+    expect(text).toContain('- Explain what changed afterwards.');
+    expect(text).toContain('Conclusion');
+  });
+
+  test('at most four main points, and long sentences are shortened', () => {
+    const brief = Array.from({ length: 7 }, (_, i) => `Point ${i} ${'word '.repeat(60)}`);
+    const text = outlineFromDetail(detailOf({ brief }));
+    expect(text).toContain('Main point 4');
+    expect(text).not.toContain('Main point 5');
+    for (const line of text.split('\n')) {
+      expect(line.length).toBeLessThanOrEqual(140);
+    }
+  });
+
+  test('with neither criteria nor brief, a generic three-part outline', () => {
+    const text = outlineFromDetail(detailOf());
+    expect(text).toMatch(/Introduction[\s\S]*Main points[\s\S]*Conclusion/);
+  });
+
+  test('handles a missing detail without throwing', () => {
+    expect(outlineFromDetail(null)).toContain('Conclusion');
+  });
+});
+
+describe('buildOutlinePrompt', () => {
+  test('carries the brief and criteria and forbids writing the essay', () => {
+    const prompt = buildOutlinePrompt(
+      detailOf({ brief: ['Discuss X.'], criteria: [criterion('Argument', 'Be clear')] })
+    );
+    expect(prompt).toContain('Discuss X.');
+    expect(prompt).toContain('Argument');
+    expect(prompt).toContain('Be clear');
+    expect(prompt).toMatch(/do not write/i);
+    expect(prompt).toMatch(/plain text/i);
+  });
+
+  test('caps the brief it sends', () => {
+    const prompt = buildOutlinePrompt(detailOf({ brief: ['x'.repeat(20000)] }));
+    expect(prompt.length).toBeLessThan(8000);
+  });
+});
+
+describe('renderOutlineSection', () => {
+  let container;
+  let deps;
+  let clipboard;
+
+  const button = name =>
+    [...container.querySelectorAll('button')].find(b => b.textContent.includes(name));
+  const press = btn => btn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  const flush = () => new Promise(r => setTimeout(r, 0));
+  const lastStatus = () => deps.setStatus.mock.calls[deps.setStatus.mock.calls.length - 1][0];
+
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="c"></div>';
+    container = document.getElementById('c');
+    clipboard = { writeText: jest.fn().mockResolvedValue() };
+    Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true });
+    deps = {
+      setStatus: jest.fn(),
+      getAIMode: jest.fn().mockResolvedValue('off'),
+      generateWithAI: jest.fn().mockResolvedValue({ text: '## Intro\n- say what\n**Body**' }),
+      getAIBadgeInfo: jest.fn().mockResolvedValue({ mode: 'local', label: 'Local AI' }),
+      getFailureMessage: jest.fn().mockReturnValue('AI trouble.'),
+    };
+  });
+
+  const getDetail = () => detailOf({ brief: ['Discuss X.'], criteria: [criterion('Argument')] });
+
+  test('Make an outline fills a labelled read-only box, no AI used', async () => {
+    const cleanup = renderOutlineSection(container, getDetail, deps);
+    await flush();
+    press(button('Make an outline'));
+    const box = container.querySelector('textarea');
+    expect(box.readOnly).toBe(true);
+    expect(box.value).toContain('Argument');
+    expect(container.querySelector(`label[for="${box.id}"]`)).not.toBeNull();
+    expect(deps.generateWithAI).not.toHaveBeenCalled();
+    expect(deps.setStatus).toHaveBeenCalled();
+    cleanup();
+  });
+
+  test('no fuller-outline button when AI is off', async () => {
+    renderOutlineSection(container, getDetail, deps);
+    await flush();
+    expect(button('fuller outline')).toBeUndefined();
+  });
+
+  test('fuller outline uses the AI, shows the badge, strips markdown', async () => {
+    deps.getAIMode.mockResolvedValue('local');
+    renderOutlineSection(container, getDetail, deps);
+    await flush();
+    press(button('fuller outline'));
+    await flush();
+    const box = container.querySelector('textarea');
+    expect(deps.generateWithAI).toHaveBeenCalledTimes(1);
+    expect(deps.generateWithAI.mock.calls[0][0]).toContain('Discuss X.');
+    expect(box.value).toBe('Intro\n- say what\nBody');
+    expect(container.querySelector('.assist-ai-badge').textContent).toContain('Local AI');
+  });
+
+  test('an AI failure says so kindly and leaves the box alone', async () => {
+    deps.getAIMode.mockResolvedValue('cloud');
+    deps.generateWithAI.mockRejectedValue(new Error('x'));
+    renderOutlineSection(container, getDetail, deps);
+    await flush();
+    press(button('Make an outline'));
+    const before = container.querySelector('textarea').value;
+    press(button('fuller outline'));
+    await flush();
+    expect(lastStatus()).toBe('AI trouble.');
+    expect(container.querySelector('textarea').value).toBe(before);
+  });
+
+  test('a late AI answer after cleanup is ignored', async () => {
+    deps.getAIMode.mockResolvedValue('local');
+    let resolve;
+    deps.generateWithAI.mockReturnValue(new Promise(r => (resolve = r)));
+    const cleanup = renderOutlineSection(container, getDetail, deps);
+    await flush();
+    press(button('fuller outline'));
+    cleanup();
+    deps.setStatus.mockClear();
+    resolve({ text: 'late' });
+    await flush();
+    expect(deps.setStatus).not.toHaveBeenCalled();
+  });
+
+  test('Copy outline writes the text and says so', async () => {
+    renderOutlineSection(container, getDetail, deps);
+    await flush();
+    press(button('Make an outline'));
+    press(button('Copy outline'));
+    await flush();
+    expect(clipboard.writeText).toHaveBeenCalledWith(container.querySelector('textarea').value);
+    expect(lastStatus()).toBe('Outline copied.');
+  });
+
+  test('Copy before any outline asks to make one first', async () => {
+    renderOutlineSection(container, getDetail, deps);
+    await flush();
+    press(button('Copy outline'));
+    expect(clipboard.writeText).not.toHaveBeenCalled();
+    expect(lastStatus()).toMatch(/make an outline first/i);
+  });
+
+  test('a refused copy says what to do instead', async () => {
+    clipboard.writeText.mockRejectedValue(new Error('denied'));
+    renderOutlineSection(container, getDetail, deps);
+    await flush();
+    press(button('Make an outline'));
+    press(button('Copy outline'));
+    await flush();
+    expect(lastStatus()).toMatch(/select the outline/i);
+  });
+
+  test('buttons work from the keyboard', async () => {
+    renderOutlineSection(container, getDetail, deps);
+    await flush();
+    button('Make an outline').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    );
+    expect(container.querySelector('textarea').value).toContain('Argument');
+  });
+
+  test('cleanup removes the section', () => {
+    const cleanup = renderOutlineSection(container, getDetail, deps);
+    cleanup();
+    expect(container.querySelector('section')).toBeNull();
+  });
+
+  test('no detail yet says so instead of an empty outline', async () => {
+    renderOutlineSection(container, () => null, deps);
+    await flush();
+    press(button('Make an outline'));
+    expect(lastStatus()).toMatch(/not ready/i);
+    expect(container.querySelector('textarea').value).toBe('');
+  });
+});
