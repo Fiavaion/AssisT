@@ -341,7 +341,62 @@ export function createCanvasClient(options = {}) {
         signal
       );
     },
+
+    /** The courses the student is actively enrolled in as a student. */
+    getCourses({ signal } = {}) {
+      const query = new URLSearchParams({
+        enrollment_type: 'student',
+        enrollment_state: 'active',
+        per_page: '50',
+      });
+      return request(`/api/v1/courses?${query}`, signal);
+    },
+
+    /**
+     * The student's own submissions in one course, each with its comments, rubric assessment and
+     * assignment. With no student_ids Canvas answers for the signed-in student only.
+     * @param {{courseId: string|number, signal?: AbortSignal}} ids
+     */
+    getCourseSubmissions({ courseId, signal }) {
+      if (!isCanvasId(courseId)) {
+        return Promise.resolve({ ok: false, reason: 'error' });
+      }
+      const query = new URLSearchParams({ per_page: '50' });
+      query.append('include[]', 'submission_comments');
+      query.append('include[]', 'rubric_assessment');
+      query.append('include[]', 'assignment');
+      return request(`/api/v1/courses/${courseId}/students/submissions?${query}`, signal);
+    },
+
+    /**
+     * A course's modules, each with its items, in the order the lecturer set.
+     * @param {{courseId: string|number, signal?: AbortSignal}} ids
+     */
+    getCourseModules({ courseId, signal }) {
+      if (!isCanvasId(courseId)) {
+        return Promise.resolve({ ok: false, reason: 'error' });
+      }
+      const query = new URLSearchParams({ per_page: '50' });
+      query.append('include[]', 'items');
+      return request(`/api/v1/courses/${courseId}/modules?${query}`, signal);
+    },
+
+    /**
+     * One course page, by the slug Canvas gives it (a module item's page_url).
+     * @param {{courseId: string|number, pageUrl: string, signal?: AbortSignal}} ids
+     */
+    getCoursePage({ courseId, pageUrl, signal }) {
+      if (!isCanvasId(courseId) || !isPageSlug(pageUrl)) {
+        return Promise.resolve({ ok: false, reason: 'error' });
+      }
+      return requestObject(`/api/v1/courses/${courseId}/pages/${pageUrl}`, signal);
+    },
   };
+}
+
+/** A page slug as Canvas makes them: letters, digits, hyphens and underscores, nothing else. */
+function isPageSlug(slug) {
+  return /^[\w-]+$/.test(String(slug ?? ''));
 }
 
 /** A Canvas id as it appears in a path: digits only, so nothing else can be spliced into the URL. */

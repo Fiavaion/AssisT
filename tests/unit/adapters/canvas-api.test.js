@@ -250,6 +250,10 @@ describe('canvas-api client', () => {
     expect(Object.keys(client).sort()).toEqual([
       'forgetSignedOut',
       'getAssignment',
+      'getCourseModules',
+      'getCoursePage',
+      'getCourseSubmissions',
+      'getCourses',
       'getMissingSubmissions',
       'getOwnSubmission',
       'getPlannerItems',
@@ -451,6 +455,78 @@ describe('canvas-api: one assignment and the student’s own submission', () => 
       ok: false,
       reason: 'not-canvas',
     });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('canvas-api: courses, feedback across a course, modules and pages', () => {
+  test('lists the courses the student is enrolled in as a student, active only', async () => {
+    const { client, fetchImpl } = makeClient(async () =>
+      res({ body: [{ id: 7, name: 'Design' }] })
+    );
+    expect(await client.getCourses()).toEqual({ ok: true, data: [{ id: 7, name: 'Design' }] });
+    const url = new URL(fetchImpl.mock.calls[0][0], ORIGIN);
+    expect(url.pathname).toBe('/api/v1/courses');
+    expect(url.searchParams.get('enrollment_type')).toBe('student');
+    expect(url.searchParams.get('enrollment_state')).toBe('active');
+  });
+
+  test('reads the student’s own submissions in one course, with comments, rubric and assignment', async () => {
+    const { client, fetchImpl } = makeClient(async () => res({ body: [{ id: 1 }] }));
+    expect(await client.getCourseSubmissions({ courseId: 7 })).toEqual({
+      ok: true,
+      data: [{ id: 1 }],
+    });
+    const url = new URL(fetchImpl.mock.calls[0][0], ORIGIN);
+    expect(url.pathname).toBe('/api/v1/courses/7/students/submissions');
+    // No student_ids: Canvas then answers for the signed-in student only.
+    expect(url.searchParams.has('student_ids[]')).toBe(false);
+    expect(url.searchParams.getAll('include[]')).toEqual([
+      'submission_comments',
+      'rubric_assessment',
+      'assignment',
+    ]);
+  });
+
+  test('reads a course’s modules with their items', async () => {
+    const { client, fetchImpl } = makeClient(async () => res({ body: [{ id: 3, items: [] }] }));
+    expect(await client.getCourseModules({ courseId: '7' })).toEqual({
+      ok: true,
+      data: [{ id: 3, items: [] }],
+    });
+    const url = new URL(fetchImpl.mock.calls[0][0], ORIGIN);
+    expect(url.pathname).toBe('/api/v1/courses/7/modules');
+    expect(url.searchParams.getAll('include[]')).toEqual(['items']);
+  });
+
+  test('reads one course page by its url slug, encoded', async () => {
+    const { client, fetchImpl } = makeClient(async () => res({ body: { body: '<p>Hi</p>' } }));
+    expect(await client.getCoursePage({ courseId: 7, pageUrl: 'week-1-intro' })).toEqual({
+      ok: true,
+      data: { body: '<p>Hi</p>' },
+    });
+    expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/courses/7/pages/week-1-intro');
+  });
+
+  test.each(['../users/self', 'a/b', '', 'x?y=1', undefined])(
+    'refuses a page slug that could leave the course (%p) without fetching',
+    async slug => {
+      const { client, fetchImpl } = makeClient(async () => res({ body: {} }));
+      expect(await client.getCoursePage({ courseId: 7, pageUrl: slug })).toEqual({
+        ok: false,
+        reason: 'error',
+      });
+      expect(fetchImpl).not.toHaveBeenCalled();
+    }
+  );
+
+  test('refuses course ids that are not plain numbers without fetching', async () => {
+    const { client, fetchImpl } = makeClient(async () => res());
+    expect(await client.getCourseSubmissions({ courseId: '7/../8' })).toEqual({
+      ok: false,
+      reason: 'error',
+    });
+    expect(await client.getCourseModules({ courseId: '' })).toEqual({ ok: false, reason: 'error' });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
