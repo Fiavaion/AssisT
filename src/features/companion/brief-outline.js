@@ -27,7 +27,7 @@ const SMALL_WORDS = new Set(['a', 'an', 'the', 'of', 'and', 'or', 'to', 'in', 'o
 const ESSAY_WORDS = /\b(?:essay|dissertation|argue|argument|discuss|critically)\b/i;
 /** Sections that are logistics or reference, not something the student writes: left out. */
 const NOT_OUTLINE =
-  /^(?:schedule|timeline|key dates|dates|deadlines?|examples?|references?|reading list|further reading|resources|useful links|links|bibliography|contacts?)$/i;
+  /^(?:schedule|timeline|key dates|dates|deadlines?|examples?|references?|reading list|further reading|resources|useful links|links|bibliography|contacts?|tutor contacts?|staff contacts?|contact details|office hours|tutors?)$/i;
 const LINK = /https?:\/\/|www\./i;
 
 const BADGE_ICONS = { cloud: '☁️', local: '💻', webllm: '🌐' };
@@ -45,11 +45,18 @@ function firstSentence(paragraph) {
   return shorten(match ? match[0] : text);
 }
 
-/** A major heading (ALL CAPS, or ending in a colon), as opposed to a Title Case sub-heading. */
-function isMajorHeading(line) {
+/**
+ * How strong a heading looks: 2 for ALL CAPS, 1 for ending in a colon, 0 otherwise (Title Case).
+ * Briefs often put "Briefing:" items under a "SCHEDULE" heading, so strength tells a sub-heading
+ * from the next section.
+ */
+function headingRank(line) {
   const text = String(line).replace(/\s+/g, ' ').trim();
   const letters = text.replace(/[^A-Za-z]/g, '');
-  return text.endsWith(':') || (letters.length > 1 && letters === letters.toUpperCase());
+  if (letters.length > 1 && letters === letters.toUpperCase()) {
+    return 2;
+  }
+  return text.endsWith(':') ? 1 : 0;
 }
 
 /**
@@ -62,7 +69,7 @@ function isHeadingLine(line) {
   if (words.length === 0 || words.length > MAX_HEADING_WORDS || /[.!?]$/.test(text)) {
     return false;
   }
-  if (isMajorHeading(text)) {
+  if (headingRank(text) > 0) {
     return true;
   }
   return words.every((word, i) => /^[A-Z]/.test(word) || (i > 0 && SMALL_WORDS.has(word)));
@@ -77,14 +84,23 @@ function isHeadingLine(line) {
 function briefSections(brief) {
   const sections = [];
   let current = null;
-  let skipping = false;
+  /** The rank of the heading being left out, or -1 when nothing is. */
+  let skippedRank = -1;
   for (const paragraph of brief) {
     if (isHeadingLine(paragraph)) {
       const heading = paragraph.replace(/\s+/g, ' ').trim().replace(/:$/, '');
-      if (isMajorHeading(paragraph) || !skipping) {
-        skipping = NOT_OUTLINE.test(heading);
+      const rank = headingRank(paragraph);
+      // A weaker heading straight under a section heading ("DELIVERABLES" then "Deck containing:")
+      // is that section's first line, not a section of its own.
+      if (current && current.body.length === 0 && rank < current.rank) {
+        current.body.push(paragraph);
+        continue;
       }
-      current = skipping ? null : { heading, body: [] };
+      // Only a heading at least as strong as the left-out one ends it; weaker ones sit under it.
+      if (skippedRank < 0 || rank >= skippedRank) {
+        skippedRank = NOT_OUTLINE.test(heading) ? rank : -1;
+      }
+      current = skippedRank >= 0 ? null : { heading, rank, body: [] };
       if (current) {
         sections.push(current);
       }

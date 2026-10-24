@@ -125,6 +125,45 @@ describe('outlineFromDetail', () => {
       expect(text.split('\n')[0]).toBe('TASK');
     });
 
+    test('the live schedule layout: "Briefing:" sub-items with colons stay out, so do tutor contacts', () => {
+      const brief = [
+        ...witness,
+        'SCHEDULE',
+        'Briefing:',
+        'Thursday 25th January 2024',
+        'Ideas presentation:',
+        'Monday 29 Jan',
+        'Present your three ideas, with visuals (moodboard & styleframes)',
+        'Further presentations/events to follow…',
+        'Submission & Crit:',
+        'Tuesday 13 February 2024, 15:00',
+        'TUTOR CONTACT',
+        'MONDAYS: Ed & Steve',
+        'THURSDAYS: Ed & Rory',
+        'DELIVERABLES',
+        'A finished piece, with your moodboards and a short rationale.',
+      ];
+      const text = outlineFromDetail(detailOf({ title: 'Witness', brief }));
+      expect(text).not.toMatch(
+        /SCHEDULE|Briefing|Ideas presentation|Submission|Crit|2024|29 Jan|TUTOR|MONDAYS|Rory/
+      );
+      expect(text).toContain('DELIVERABLES\n- A finished piece, with your moodboards');
+    });
+
+    test('a weaker heading straight under a section heading is that section’s first line', () => {
+      const brief = [
+        ...witness,
+        'DELIVERABLES',
+        'Google Slides Project Deck Containing:',
+        'Finished piece .mp4',
+      ];
+      const text = outlineFromDetail(detailOf({ title: 'Witness', brief }));
+      expect(text).toContain(
+        'DELIVERABLES\n- Google Slides Project Deck Containing:\n- Finished piece .mp4'
+      );
+      expect(text).not.toMatch(/^Google Slides/m);
+    });
+
     test('a section whose every line is a link gets the general prompt, not the links', () => {
       const brief = ['AIM', 'Design a poster.', 'INSPIRATION', 'https://example.org/a'];
       const text = outlineFromDetail(detailOf({ title: 'Poster', brief }));
