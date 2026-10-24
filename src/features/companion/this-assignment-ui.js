@@ -34,6 +34,10 @@ import {
   moodleAssignmentDetail,
 } from '../../adapters/assignment-detail.js';
 import { getAIMode, generateWithAI, getFailureMessage } from '../shared/ai-feature-client.js';
+import { countWords, readingTimeLabel } from './reading-time.js';
+import { planBackwards } from './plan-backwards.js';
+import { buildIcs } from './ics.js';
+import { extractRequirements } from './brief-requirements.js';
 import { getProfileAddendum } from './profile-addendum.js';
 import { getReadingLevelAddendum } from './reading-level.js';
 import { getAIBadgeInfo, injectAIBadgeStyles } from '../../utils/ai-badge.js';
@@ -63,8 +67,18 @@ let pageLms = null;
 let pageIds = null;
 /** Ticked criteria ids: this page only, in memory only. */
 const ticked = new Set();
+/** Ticked "Before you submit" lines: this page only, in memory only. */
+const requirementsTicked = new Set();
 
 let detail = null;
+let planSection = null;
+let planBody = null;
+let submitSection = null;
+let submitBody = null;
+/** The "N of M marking points ticked" line, kept in step with the rubric ticks. */
+let rubricCount = null;
+/** The plan shown now, so the calendar file matches it exactly. */
+let currentPlan = [];
 let feedbackUnavailable = false;
 let statusRegion = null;
 let stepsBody = null;
@@ -218,6 +232,7 @@ function renderChecklist(criteria) {
         ticked.delete(criterion.id);
       }
       setStatus(`${tickedCount()} of ${criteria.length} ticked.`);
+      updateRubricCount();
     };
     box.addEventListener('change', onChange);
     checklistCleanups.push(() => box.removeEventListener('change', onChange));
@@ -248,6 +263,10 @@ function renderSteps(now) {
   if (detail.brief.length === 0) {
     stepsBody.appendChild(el('p', 'There is no written brief on this page.'));
   }
+  const readingTime = readingTimeLabel(countWords(detail.brief.join(' ')));
+  if (readingTime) {
+    stepsBody.appendChild(el('p', readingTime, { fontSize: '13px', margin: '0 0 6px' }));
+  }
   for (const paragraph of detail.brief) {
     stepsBody.appendChild(el('p', paragraph, { margin: '0 0 8px' }));
   }
@@ -262,6 +281,174 @@ function renderSteps(now) {
     );
     stepsBody.appendChild(renderChecklist(detail.criteria));
   }
+}
+
+// ---- Plan backwards ----
+
+function assignmentKind(title) {
+  if (/\b(quiz|test|exam)\b/i.test(title)) {
+    return 'quiz';
+  }
+  if (/\b(discussion|forum)\b/i.test(title)) {
+    return 'discussion';
+  }
+  return 'assignment';
+}
+
+function stepDay(at, now) {
+  const today = new Date(now);
+  const day = new Date(at);
+  if (today.toDateString() === day.toDateString()) {
+    return 'Today';
+  }
+  return day.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+function currentPlanFor(now) {
+  return planBackwards({
+    dueAt: detail.dueAt,
+    now,
+    kind: assignmentKind(detail.title),
+    criteriaCount: detail.criteria.length,
+  });
+}
+
+const slug = text =>
+  text
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+const localDate = ms => {
+  const d = new Date(ms);
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
+/** Hand the plan to the student as a calendar file; nothing is sent anywhere. */
+function downloadPlan() {
+  if (!detail || currentPlan.length === 0) {
+    setStatus('There is no plan to download yet.');
+    return;
+  }
+  const title = detail.title || 'Assignment';
+  const page = slug(
+    `${window.location.hostname}${window.location.pathname}${window.location.search}`
+  );
+  const ics = buildIcs(
+    currentPlan.map(step => ({
+      uid: `assist-plan-${page}-${step.key}@assist`,
+      date: localDate(step.at),
+      summary: `${title}: ${step.text}`,
+      description: 'A small step towards your assignment, planned in AssisT.',
+    }))
+  );
+  const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${slug(title).slice(0, 50) || 'assignment'}-plan.ics`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  setStatus(
+    `Calendar file downloaded with ${currentPlan.length} ${currentPlan.length === 1 ? 'step' : 'steps'}. Open it to add them to your calendar.`
+  );
+}
+
+function renderPlan(now) {
+  planBody.replaceChildren();
+  currentPlan = detail ? currentPlanFor(now) : [];
+  planSection.hidden = currentPlan.length === 0;
+  if (currentPlan.length === 0) {
+    return;
+  }
+  planBody.appendChild(
+    el('p', 'Small steps back from the due date. Change them to suit you.', {
+      fontSize: '13px',
+      margin: '0 0 4px',
+    })
+  );
+  const ol = el('ol', undefined, LIST);
+  for (const step of currentPlan) {
+    ol.appendChild(el('li', `${stepDay(step.at, now)}: ${step.text}`, { margin: '4px 0' }));
+  }
+  planBody.appendChild(ol);
+  const row = el('div', undefined, { marginTop: '8px' });
+  row.appendChild(companionButton('Download a calendar file (.ics)', downloadPlan));
+  planBody.appendChild(row);
+}
+
+// ---- Before you submit ----
+
+function updateRubricCount() {
+  if (rubricCount && detail) {
+    rubricCount.textContent = `${tickedCount()} of ${detail.criteria.length} marking points ticked.`;
+  }
+}
+
+function renderSubmit(now) {
+  submitBody.replaceChildren();
+  rubricCount = null;
+  const requirements = detail ? extractRequirements(detail.brief) : [];
+  const hasCriteria = detail !== null && detail.criteria.length > 0;
+  submitSection.hidden = requirements.length === 0 && !hasCriteria;
+  if (submitSection.hidden) {
+    return;
+  }
+  if (requirements.length > 0) {
+    submitBody.appendChild(
+      el(
+        'p',
+        'The brief asks for these. Tick each one when you have checked it. Only you see these ticks.',
+        {
+          fontSize: '13px',
+          margin: '0 0 4px',
+        }
+      )
+    );
+    const ul = el('ul', undefined, { ...LIST, listStyle: 'none', paddingLeft: '0' });
+    requirements.forEach((requirement, index) => {
+      const li = el('li', undefined, { margin: '6px 0' });
+      const label = el('label', undefined, {
+        display: 'flex',
+        alignItems: 'flex-start',
+        gap: '8px',
+        cursor: 'pointer',
+      });
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.id = `${CARD_ID}-requirement-${index}`;
+      box.checked = requirementsTicked.has(requirement.text);
+      box.style.minWidth = '20px';
+      box.style.minHeight = '20px';
+      box.style.margin = '2px 0 0';
+      const onChange = () => {
+        if (box.checked) {
+          requirementsTicked.add(requirement.text);
+        } else {
+          requirementsTicked.delete(requirement.text);
+        }
+        const done = requirements.filter(r => requirementsTicked.has(r.text)).length;
+        setStatus(`${done} of ${requirements.length} checked.`);
+      };
+      box.addEventListener('change', onChange);
+      checklistCleanups.push(() => box.removeEventListener('change', onChange));
+      label.appendChild(box);
+      label.appendChild(el('span', requirement.text));
+      li.appendChild(label);
+      ul.appendChild(li);
+    });
+    submitBody.appendChild(ul);
+  }
+  if (hasCriteria) {
+    rubricCount = el('p', undefined, { margin: '6px 0 0' });
+    submitBody.appendChild(rubricCount);
+    updateRubricCount();
+  }
+  submitBody.appendChild(el('p', dueSentence(detail, now), { margin: '6px 0 0' }));
 }
 
 function renderFeedback() {
@@ -319,6 +506,13 @@ function renderFeedback() {
   }
 }
 
+function renderAll(now) {
+  renderSteps(now);
+  renderPlan(now);
+  renderSubmit(now);
+  renderFeedback();
+}
+
 function clearChecklist() {
   for (const undo of checklistCleanups) {
     undo();
@@ -348,15 +542,13 @@ async function loadDetail() {
   summaryBox?.replaceChildren();
   if (!result.ok) {
     detail = null;
-    renderSteps(Date.now());
-    renderFeedback();
+    renderAll(Date.now());
     setStatus(LOAD_MESSAGES[result.reason] || LOAD_MESSAGES.error);
     return;
   }
   detail = result.detail;
   feedbackUnavailable = result.feedbackUnavailable;
-  renderSteps(Date.now());
-  renderFeedback();
+  renderAll(Date.now());
   setStatus('This assignment is ready.');
 }
 
@@ -377,6 +569,26 @@ function spokenSteps(now) {
       parts.push(`${c.title}${c.points !== null ? `, ${pointsText(c.points)}` : ''}.`);
     }
   }
+  return parts.join(' ');
+}
+
+function spokenPlan(now) {
+  const parts = ['Plan backwards.'];
+  for (const step of currentPlan) {
+    parts.push(`${stepDay(step.at, now)}: ${step.text}.`);
+  }
+  return parts.join(' ');
+}
+
+function spokenSubmit(now) {
+  const parts = ['Before you submit.'];
+  for (const requirement of extractRequirements(detail.brief)) {
+    parts.push(`${requirement.text}.`);
+  }
+  if (detail.criteria.length > 0) {
+    parts.push(`${tickedCount()} of ${detail.criteria.length} marking points ticked.`);
+  }
+  parts.push(dueSentence(detail, now));
   return parts.join(' ');
 }
 
@@ -416,7 +628,13 @@ async function readAloud(which, button) {
   const reading = {};
   currentReading = reading;
   window.speechSynthesis.cancel();
-  const text = which === 'steps' ? spokenSteps(Date.now()) : spokenFeedback();
+  const now = Date.now();
+  const text = {
+    steps: () => spokenSteps(now),
+    plan: () => spokenPlan(now),
+    submit: () => spokenSubmit(now),
+    feedback: spokenFeedback,
+  }[which]();
   const utterance = await createSavedUtterance(text);
   if (currentReading !== reading) {
     return;
@@ -431,7 +649,14 @@ async function readAloud(which, button) {
   readingFrom = button;
   showStop(true);
   window.speechSynthesis.speak(utterance);
-  setStatus(which === 'steps' ? 'Reading the steps.' : 'Reading your feedback.');
+  setStatus(
+    {
+      steps: 'Reading the steps.',
+      plan: 'Reading the plan.',
+      submit: 'Reading the checklist.',
+      feedback: 'Reading your feedback.',
+    }[which]
+  );
 }
 
 /** Stop sits beside the read button that started; if it goes while focused, focus moves back. */
@@ -570,6 +795,12 @@ function forgetCard() {
   statusRegion = null;
   stepsBody = null;
   feedbackBody = null;
+  planSection = null;
+  planBody = null;
+  submitSection = null;
+  submitBody = null;
+  rubricCount = null;
+  currentPlan = [];
   summaryBox = null;
   aiRow = null;
   closeCardFn = null;
@@ -599,6 +830,18 @@ function openCard() {
   steps.section.appendChild(summaryBox);
   stepsBody = document.createElement('div');
   steps.section.appendChild(stepsBody);
+
+  const plan = buildSection(body, 'Plan backwards', 'Read plan aloud', 'plan');
+  planSection = plan.section;
+  planSection.hidden = true;
+  planBody = document.createElement('div');
+  planSection.appendChild(planBody);
+
+  const submit = buildSection(body, 'Before you submit', 'Read checklist aloud', 'submit');
+  submitSection = submit.section;
+  submitSection.hidden = true;
+  submitBody = document.createElement('div');
+  submitSection.appendChild(submitBody);
 
   const feedback = buildSection(body, 'Feedback', 'Read feedback aloud', 'feedback');
   feedbackBody = document.createElement('div');
@@ -676,6 +919,7 @@ export function cleanup() {
   document.getElementById(TOGGLE_ID)?.remove();
   document.getElementById(CARD_ID)?.remove();
   ticked.clear();
+  requirementsTicked.clear();
   pageLms = null;
   pageIds = null;
 }

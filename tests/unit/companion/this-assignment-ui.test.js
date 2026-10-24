@@ -328,6 +328,8 @@ describe('the card on Canvas', () => {
     await openCard();
     expect(Array.from(card().querySelectorAll('h3')).map(h => h.textContent)).toEqual([
       'Steps',
+      'Plan backwards',
+      'Before you submit',
       'Feedback',
     ]);
     const status = card().querySelector('[role="status"]');
@@ -501,5 +503,208 @@ describe('cleanup()', () => {
     thisAssignment.cleanup();
     expect(off.mock.calls.some(([type]) => type === 'keydown')).toBe(true);
     off.mockRestore();
+  });
+});
+
+describe('planning sections', () => {
+  const readBlob = blob =>
+    new Promise(resolve => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsText(blob);
+    });
+
+  const itemsOf = name => Array.from(section(name).querySelectorAll('ol li'));
+  const downloadName = 'Download a calendar file (.ics)';
+
+  test('Reading time sits under The brief', async () => {
+    await openCard();
+    const heading = Array.from(section('Steps').querySelectorAll('h4')).find(
+      h => h.textContent === 'The brief'
+    );
+    expect(heading.nextElementSibling.textContent).toBe('Under a minute to read');
+  });
+
+  test('a longer brief says about how many minutes', async () => {
+    const long = Array.from({ length: 5 }, () => `<p>${'word '.repeat(150)}</p>`).join('');
+    client.getAssignment.mockResolvedValue({
+      ok: true,
+      data: { ...assignment(), description: long },
+    });
+    await openCard();
+    expect(section('Steps').textContent).toContain('About 4 minutes to read');
+  });
+
+  test('no brief: no reading time', async () => {
+    client.getAssignment.mockResolvedValue({
+      ok: true,
+      data: { ...assignment(), description: '' },
+    });
+    await openCard();
+    expect(section('Steps').textContent).not.toMatch(/to read/);
+  });
+
+  test('Plan backwards lists dated steps ending on the due day', async () => {
+    await openCard();
+    expect(section('Plan backwards').hidden).toBe(false);
+    const items = itemsOf('Plan backwards');
+    expect(items.length).toBeGreaterThanOrEqual(3);
+    expect(items[0].textContent).toMatch(/today/i);
+    expect(items[items.length - 1].textContent).toMatch(/hand it in/i);
+  });
+
+  test.each([
+    ['no due date', { due_at: null }],
+    ['a due date that has passed', { due_at: new Date(Date.now() - DAY).toISOString() }],
+  ])('Plan backwards is hidden for %s', async (_name, over) => {
+    client.getAssignment.mockResolvedValue({ ok: true, data: { ...assignment(), ...over } });
+    await openCard();
+    expect(section('Plan backwards').hidden).toBe(true);
+  });
+
+  test('a quiz title gets quiz wording', async () => {
+    client.getAssignment.mockResolvedValue({
+      ok: true,
+      data: {
+        ...assignment(),
+        name: 'Week 3 quiz',
+        due_at: new Date(Date.now() + 14 * DAY).toISOString(),
+      },
+    });
+    await openCard();
+    expect(section('Plan backwards').textContent).toMatch(/quiz/i);
+  });
+
+  describe('Download a calendar file (.ics)', () => {
+    let clicks;
+    beforeEach(() => {
+      clicks = [];
+      URL.createObjectURL = jest.fn(() => 'blob:assist-test');
+      URL.revokeObjectURL = jest.fn();
+      jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() {
+        clicks.push({ download: this.download, href: this.href });
+      });
+    });
+    afterEach(() => {
+      jest.restoreAllMocks();
+      delete URL.createObjectURL;
+      delete URL.revokeObjectURL;
+    });
+
+    test('says what it will do, downloads a text/calendar blob, then revokes the URL', async () => {
+      await openCard();
+      const button = buttonNamed(downloadName);
+      expect(button).toBeDefined();
+      expect(section('Plan backwards').contains(button)).toBe(true);
+      mousedown(button);
+      await settle();
+
+      expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+      const blob = URL.createObjectURL.mock.calls[0][0];
+      expect(blob.type).toMatch(/^text\/calendar/);
+      const ics = await readBlob(blob);
+      expect(ics).toContain('BEGIN:VCALENDAR\r\n');
+      expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(itemsOf('Plan backwards').length);
+      expect(ics).toContain('Design history essay');
+      expect(ics).toMatch(/UID:[^\r\n]+@/);
+
+      expect(clicks).toEqual([
+        { download: 'design-history-essay-plan.ics', href: 'blob:assist-test' },
+      ]);
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:assist-test');
+      expect(document.querySelector('a[download]')).toBeNull();
+      await settle();
+      expect(card().querySelector('[role="status"]').textContent).toMatch(/calendar file/i);
+      expect(chrome.storage.local.set).not.toHaveBeenCalled();
+    });
+
+    test('works from the keyboard', async () => {
+      await openCard();
+      buttonNamed(downloadName).dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      );
+      await settle();
+      expect(clicks).toHaveLength(1);
+    });
+
+    test('the same plan gives the same UIDs each time', async () => {
+      await openCard();
+      mousedown(buttonNamed(downloadName));
+      mousedown(buttonNamed(downloadName));
+      const uids = await Promise.all(
+        URL.createObjectURL.mock.calls.map(async ([blob]) =>
+          (await readBlob(blob)).match(/UID:[^\r\n]+/g)
+        )
+      );
+      expect(uids[0]).toEqual(uids[1]);
+      expect(new Set(uids[0]).size).toBe(uids[0].length);
+    });
+  });
+
+  test('Before you submit lists what the brief asks for as a tick-list kept in memory only', async () => {
+    await openCard();
+    const submit = section('Before you submit');
+    expect(submit.hidden).toBe(false);
+    const boxes = submit.querySelectorAll('input[type="checkbox"]');
+    const labels = Array.from(boxes).map(b => b.closest('label').textContent);
+    expect(labels).toEqual(['About 1500 words', 'Use at least 3 sources']);
+    expect(submit.textContent).toMatch(/3 days left/);
+
+    boxes[0].click();
+    await settle();
+    expect(boxes[0].checked).toBe(true);
+    expect(card().querySelector('[role="status"]').textContent).toMatch(/1 of 2/);
+    expect(chrome.storage.local.set).not.toHaveBeenCalled();
+  });
+
+  test('Before you submit follows the rubric ticks', async () => {
+    await openCard();
+    const submit = section('Before you submit');
+    expect(submit.textContent).toMatch(/0 of 2 marking points ticked/);
+    section('Steps').querySelectorAll('ul input[type="checkbox"]')[0].click();
+    expect(submit.textContent).toMatch(/1 of 2 marking points ticked/);
+  });
+
+  test('Before you submit hides when the brief names nothing and there is no rubric', async () => {
+    client.getAssignment.mockResolvedValue({
+      ok: true,
+      data: { ...assignment(), description: '<p>Be creative.</p>', rubric: [] },
+    });
+    await openCard();
+    expect(section('Before you submit').hidden).toBe(true);
+  });
+
+  test('Before you submit shows the rubric count even when the brief names no requirements', async () => {
+    client.getAssignment.mockResolvedValue({
+      ok: true,
+      data: { ...assignment(), description: '<p>Be creative.</p>' },
+    });
+    await openCard();
+    const submit = section('Before you submit');
+    expect(submit.hidden).toBe(false);
+    expect(submit.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+    expect(submit.textContent).toMatch(/0 of 2 marking points ticked/);
+  });
+
+  test('each new section reads aloud through the saved voice', async () => {
+    await openCard();
+    mousedown(buttonNamed('Read plan aloud'));
+    await settle();
+    expect(createSavedUtterance).toHaveBeenLastCalledWith(
+      expect.stringMatching(/Plan backwards.*hand it in/s)
+    );
+    mousedown(buttonNamed('Read checklist aloud'));
+    await settle();
+    expect(createSavedUtterance).toHaveBeenLastCalledWith(
+      expect.stringContaining('About 1500 words')
+    );
+  });
+
+  test('the new sections use no em dashes and no shame words', async () => {
+    await openCard();
+    for (const name of ['Plan backwards', 'Before you submit']) {
+      expect(section(name).textContent).not.toMatch(/—/);
+      expect(section(name).textContent).not.toMatch(SHAME);
+    }
   });
 });
