@@ -18,9 +18,17 @@ jest.mock('../../../src/adapters/lms-detect.js', () => ({
   detectLms: jest.fn(),
 }));
 
+jest.mock('../../../src/features/shared/ai-feature-client.js', () => ({
+  getAIMode: jest.fn(),
+  generateWithAI: jest.fn(),
+  getFailureMessage: jest.fn(),
+}));
+
+const { getAIMode } = require('../../../src/features/shared/ai-feature-client.js');
 const { isCompanionEnabled } = require('../../../src/features/companion/companion-settings.js');
 const { detectLms } = require('../../../src/adapters/lms-detect.js');
 const myWeek = require('../../../src/features/companion/my-week-ui.js');
+const thisAssignment = require('../../../src/features/companion/this-assignment-ui.js');
 
 const TOGGLE_ID = 'assist-companion-my-week-toggle';
 const CARD_ID = 'assist-companion-my-week';
@@ -161,5 +169,69 @@ describe.each([
       await settle();
     }
     expect(net.inFlight).toBe(0);
+  });
+});
+
+describe('My week and This assignment together on one Canvas page', () => {
+  const ASSIGNMENT_CHIP = 'assist-companion-this-assignment-toggle';
+
+  beforeEach(async () => {
+    getAIMode.mockResolvedValue({ isOff: true });
+    window.history.pushState({}, '', '/courses/7/assignments/22');
+    await thisAssignment.init();
+  });
+
+  afterEach(() => {
+    thisAssignment.cleanup();
+    window.history.pushState({}, '', '/');
+  });
+
+  test('share one limit: never more than two requests out in total', async () => {
+    enter(chip());
+    enter(document.getElementById(ASSIGNMENT_CHIP));
+    await settle();
+    expect(document.getElementById(CARD_ID)).not.toBeNull();
+    expect(document.getElementById('assist-companion-this-assignment')).not.toBeNull();
+    expect(net.calls).toBe(2);
+    expect(net.peak).toBeLessThanOrEqual(2);
+    enter(chip());
+    await settle();
+    // My week's two slots went to the assignment card's queued reads, not to anything new.
+    expect(net.inFlight).toBeLessThanOrEqual(2);
+    expect(net.peak).toBeLessThanOrEqual(2);
+  });
+
+  test("the test report records My week's requests from the shared client, and only those", async () => {
+    global.fetch = jest.fn(async url => ({
+      status: 200,
+      ok: true,
+      headers: { get: () => null },
+      text: async () => '[]',
+      clone: () => ({ text: async () => '[]' }),
+      url,
+    }));
+    const writeText = jest.fn().mockResolvedValue();
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    global.chrome = {
+      ...(global.chrome || {}),
+      runtime: { getManifest: () => ({ version: '1' }) },
+    };
+    try {
+      enter(document.getElementById(ASSIGNMENT_CHIP));
+      enter(chip());
+      await settle();
+      const copy = Array.from(document.querySelectorAll(`#${CARD_ID} button`)).find(b =>
+        b.textContent.includes('Copy test report')
+      );
+      enter(copy);
+      await settle();
+      const report = writeText.mock.calls[0][0];
+      expect(report).toContain('GET /api/v1/planner/items | status 200 | ok | items 0');
+      expect(report).toContain('GET /api/v1/users/self/missing_submissions | status 200');
+      expect(report).not.toContain('GET /api/v1/courses');
+      expect(report).not.toMatch(/^ {2}3\./m);
+    } finally {
+      delete navigator.clipboard;
+    }
   });
 });

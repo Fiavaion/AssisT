@@ -10,7 +10,8 @@
  *
  * Where it can read from (lms-detect.js and assignmentPage):
  *  - Canvas, /courses/:c/assignments/:a: the assignment and the student's own submission, through
- *    the content script's one shared Canvas client (GET only, same origin, cancelled on close).
+ *    the content script's one shared Canvas client, which My week uses too (GET only, same
+ *    origin, cancelled on close). Opening and Refresh each forget an earlier signed-out answer.
  *  - Moodle, /mod/assign/view.php?id=: the page itself, since Moodle offers no request for this
  *    to a page's own session.
  *  - Brightspace, Google Classroom and Blackboard: no chip.
@@ -33,6 +34,8 @@ import {
   moodleAssignmentDetail,
 } from '../../adapters/assignment-detail.js';
 import { getAIMode, generateWithAI, getFailureMessage } from '../shared/ai-feature-client.js';
+import { getProfileAddendum } from './profile-addendum.js';
+import { getReadingLevelAddendum } from './reading-level.js';
 import { getAIBadgeInfo, injectAIBadgeStyles } from '../../utils/ai-badge.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
@@ -160,6 +163,7 @@ async function fetchDetail(signal) {
     return { ok: true, detail: moodleAssignmentDetail(document), feedbackUnavailable: false };
   }
   const client = getSharedCanvasClient();
+  client.forgetSignedOut();
   const ids = { ...pageIds, signal };
   const [assignment, submission] = await Promise.all([
     client.getAssignment(ids),
@@ -474,10 +478,15 @@ async function summarise(modeInfo) {
   currentSummary = run;
   setStatus('Making a plain-words version of the brief…');
   const criteria = detail.criteria.map(c => `- ${c.title}`).join('\n');
+  const addenda = `${await getProfileAddendum()}${await getReadingLevelAddendum('summary')}`;
+  if (currentSummary !== run) {
+    return;
+  }
   const prompt =
     'Rewrite this assignment brief for a student in plain words. Use short sentences, then a ' +
-    'short list of the things to do. Add nothing that is not in the brief, and leave out any ' +
-    'warnings about penalties.\n\n' +
+    'short list of the things to do. Add nothing that is not in the brief. Keep every rule, ' +
+    'deadline and penalty in the brief, stated calmly and plainly.' +
+    `${addenda}\n\n` +
     `Brief:\n${detail.brief.join('\n').slice(0, MAX_BRIEF_CHARS)}` +
     (criteria ? `\n\nMarked on:\n${criteria}` : '');
   try {
@@ -573,6 +582,7 @@ function openCard() {
     id: CARD_ID,
     title: '📝 This assignment',
     floating: true,
+    escapeCloses: true,
     onClose: forgetCard,
   });
   closeCardFn = close;
@@ -659,6 +669,8 @@ export async function init() {
 
 /** Remove the chip and card, stop this card's reading, and forget the ticks. Idempotent. */
 export function cleanup() {
+  // Closing through the card takes its Escape listener off the document.
+  closeCardFn?.();
   forgetCard();
   undockChip(CHIP_KEY);
   document.getElementById(TOGGLE_ID)?.remove();

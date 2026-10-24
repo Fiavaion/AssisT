@@ -13,11 +13,15 @@
  * 'aborted'.
  *
  * Instructure's API policy forbids undue load, so requests are limited to two in flight per client
- * (callers share one client per content script: getSharedCanvasClient), a 429 is backed off
- * (honouring Retry-After for up to a minute in total, and giving up at once when Canvas asks for
- * longer), and a low X-Rate-Limit-Remaining
- * slows the next request. Every call takes an AbortSignal that cancels its fetches, its place in
- * the queue and any back-off wait.
+ * (every companion card takes the content script's one client from getSharedCanvasClient), a 429
+ * is backed off (honouring Retry-After for up to a minute in total, and giving up at once when
+ * Canvas asks for longer), and a low X-Rate-Limit-Remaining slows the next request. Every call
+ * takes an AbortSignal that cancels its fetches, its place in the queue and any back-off wait.
+ *
+ * A 401 makes the client answer 'signed-out' without asking again, until forgetSignedOut() is
+ * called (the cards call it when the student opens a card or presses Refresh, so signing in from
+ * another tab recovers without a reload). observeRequests() lets a caller see each request, such
+ * as the My week test report, without a client of its own.
  *
  * @module adapters/canvas-api
  */
@@ -92,6 +96,20 @@ export function createCanvasClient(options = {}) {
   let inFlight = 0;
   const waiting = [];
   let pauseMs = 0;
+  const observers = new Set();
+
+  /** The fetch, with every observer told of it. An observer that throws changes nothing. */
+  function observedFetch(url, init) {
+    const answer = fetchImpl(url, init);
+    for (const observer of observers) {
+      try {
+        observer(url, init, answer);
+      } catch {
+        // Observing is best effort; the request goes on regardless.
+      }
+    }
+    return answer;
+  }
 
   /**
    * Take one of the in-flight slots. The slot is handed over inside release(), so nothing can slip
@@ -143,7 +161,7 @@ export function createCanvasClient(options = {}) {
 
         let response;
         try {
-          response = await fetchImpl(pathAndQuery, {
+          response = await observedFetch(pathAndQuery, {
             method: 'GET',
             credentials: 'same-origin',
             headers: { Accept: 'application/json' },
@@ -265,6 +283,22 @@ export function createCanvasClient(options = {}) {
   }
 
   return {
+    /** Ask Canvas again on the next call, after a signed-out answer. */
+    forgetSignedOut() {
+      signedOut = false;
+    },
+
+    /**
+     * Be told of every request this client makes from now on: `observer(url, init, answer)`, where
+     * `answer` is the fetch's promise. Returns a function that stops it.
+     * @param {(url: string, init: RequestInit, answer: Promise<Response>) => void} observer
+     * @returns {() => void}
+     */
+    observeRequests(observer) {
+      observers.add(observer);
+      return () => observers.delete(observer);
+    },
+
     /** @param {{start: string, end: string, signal?: AbortSignal}} range */
     getPlannerItems({ start, end, signal }) {
       const query = new URLSearchParams({ start_date: start, end_date: end, per_page: '50' });
@@ -319,7 +353,8 @@ let sharedClient = null;
 
 /**
  * The one Canvas client for this content script, created on first use. Every companion card that
- * reads Canvas takes it from here, so the limit of two requests in flight holds across all of them.
+ * reads Canvas (My week and This assignment) takes it from here, so the limit of two requests in
+ * flight holds across all of them.
  * @returns {ReturnType<typeof createCanvasClient>}
  */
 export function getSharedCanvasClient() {

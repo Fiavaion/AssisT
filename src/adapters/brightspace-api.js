@@ -17,7 +17,8 @@
  * Every call resolves to `{ ok: true, data }` or `{ ok: false, reason }` and does not throw.
  * Reasons: 'not-brightspace' | 'signed-out' | 'forbidden' | 'offline' | 'rate-limited' | 'error' |
  * 'aborted'. At most two requests are in flight per client; a 429 is backed off (Retry-After
- * honoured up to a minute in total per public call). Every call takes an AbortSignal.
+ * honoured up to a minute in total per public call). Every call takes an AbortSignal. A signed-out
+ * answer holds for later calls until forgetSignedOut() (the card calls it on open and Refresh).
  *
  * @module adapters/brightspace-api
  */
@@ -314,6 +315,11 @@ export function createBrightspaceClient(options = {}) {
   }
 
   return {
+    /** Ask Brightspace again on the next call, after a signed-out answer. */
+    forgetSignedOut() {
+      signedOut = false;
+    },
+
     /** Active course offerings as [{ id, name }], capped at `maxPages` enrollment pages. */
     getMyCourses,
 

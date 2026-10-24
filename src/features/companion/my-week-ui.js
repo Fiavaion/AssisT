@@ -13,10 +13,13 @@
  *
  * Nothing is fetched until the student opens the card (and again when they press Refresh). The
  * read-only clients call the page's own origin with the student's own session, and nothing is
- * stored or sent anywhere else. One client per LMS serves the page, so its limit of two requests
- * in flight holds however often the card opens; a load is cancelled when the card closes, and
- * Refresh does nothing while one is out. The wording follows deadline-companion.js: no shame
- * states, and work whose date has passed reads as "ready when you are".
+ * stored or sent anywhere else. One client per LMS serves the page (on Canvas, the content
+ * script's shared client, which This assignment uses too), so its limit of two requests in flight
+ * holds however often the card opens; a load is cancelled when the card closes, and Refresh does
+ * nothing while one is out. Opening and Refresh each forget an earlier signed-out answer, so
+ * signing in from another tab recovers without a reload. The wording follows
+ * deadline-companion.js: no shame states, and work whose date has passed reads as "ready when you
+ * are".
  *
  * @module features/companion/my-week-ui
  */
@@ -26,7 +29,7 @@ import { createCompanionCard, companionButton, companionStatusRegion } from './c
 import { bucketTimeLeft } from './deadline-companion.js';
 import { dockChip, undockChip } from './chip-dock.js';
 import { detectLms } from '../../adapters/lms-detect.js';
-import { createCanvasClient } from '../../adapters/canvas-api.js';
+import { getSharedCanvasClient } from '../../adapters/canvas-api.js';
 import {
   normalisePlannerItem,
   normaliseMissingSubmission,
@@ -114,7 +117,7 @@ let stopButton = null;
 let reportEl = null;
 /** The LMS this page belongs to, decided when the chip goes on. */
 let pageLms = null;
-/** One client per LMS per content script, each created on first use. */
+/** The Moodle and Brightspace clients, one per content script, each created on first use. */
 const clients = {};
 /** What the clients asked and were told during the last load, for the test report. */
 const recorder = createRequestRecorder();
@@ -260,15 +263,28 @@ async function fetchWeek(lms, signal, now) {
   const origin = window.location.origin;
   switch (lms) {
     case 'canvas': {
-      clients.canvas ??= createCanvasClient({ fetchImpl: recorder.fetch });
-      const [planned, missingWork] = await Promise.all([
-        clients.canvas.getPlannerItems({
-          start: new Date(now - WINDOW_DAYS * DAY_MS).toISOString(),
-          end: new Date(now + WINDOW_DAYS * DAY_MS).toISOString(),
-          signal,
-        }),
-        clients.canvas.getMissingSubmissions({ signal }),
-      ]);
+      const canvas = getSharedCanvasClient();
+      canvas.forgetSignedOut();
+      // The report lists this load's requests only, not This assignment's on the same client.
+      const stopObserving = canvas.observeRequests((url, init, answer) => {
+        if (init.signal === signal) {
+          recorder.observe(url, init, answer);
+        }
+      });
+      let planned;
+      let missingWork;
+      try {
+        [planned, missingWork] = await Promise.all([
+          canvas.getPlannerItems({
+            start: new Date(now - WINDOW_DAYS * DAY_MS).toISOString(),
+            end: new Date(now + WINDOW_DAYS * DAY_MS).toISOString(),
+            signal,
+          }),
+          canvas.getMissingSubmissions({ signal }),
+        ]);
+      } finally {
+        stopObserving();
+      }
       if (!planned.ok) {
         return planned;
       }
@@ -289,6 +305,7 @@ async function fetchWeek(lms, signal, now) {
     }
     case 'brightspace': {
       clients.brightspace ??= createBrightspaceClient({ fetchImpl: recorder.fetch });
+      clients.brightspace.forgetSignedOut();
       const folders = await clients.brightspace.getAssignmentFolders({ signal });
       if (!folders.ok) {
         return folders;
@@ -542,6 +559,7 @@ function openCard() {
     id: CARD_ID,
     title: '📅 My week',
     floating: true,
+    escapeCloses: true,
     onClose: () => {
       cancelLoad();
       stopOwnReading();
@@ -641,6 +659,8 @@ export async function init() {
 
 /** Remove the chip and card, and stop any reading this card started. Idempotent. */
 export function cleanup() {
+  // Closing through the card takes its Escape listener off the document.
+  closeCardFn?.();
   stopOwnReading();
   cancelLoad();
   undockChip('my-week-toggle');

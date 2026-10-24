@@ -30,6 +30,14 @@ jest.mock('../../../src/features/shared/ai-feature-client.js', () => ({
   getFailureMessage: jest.fn(),
 }));
 
+jest.mock('../../../src/features/companion/profile-addendum.js', () => ({
+  getProfileAddendum: jest.fn(),
+}));
+
+jest.mock('../../../src/features/companion/reading-level.js', () => ({
+  getReadingLevelAddendum: jest.fn(),
+}));
+
 jest.mock('../../../src/utils/ai-badge.js', () => ({
   getAIBadgeInfo: jest.fn(),
   injectAIBadgeStyles: jest.fn(),
@@ -45,6 +53,8 @@ const {
   getFailureMessage,
 } = require('../../../src/features/shared/ai-feature-client.js');
 const { getAIBadgeInfo } = require('../../../src/utils/ai-badge.js');
+const { getProfileAddendum } = require('../../../src/features/companion/profile-addendum.js');
+const { getReadingLevelAddendum } = require('../../../src/features/companion/reading-level.js');
 const thisAssignment = require('../../../src/features/companion/this-assignment-ui.js');
 
 const TOGGLE_ID = 'assist-companion-this-assignment-toggle';
@@ -116,7 +126,10 @@ beforeEach(() => {
   window.history.pushState({}, '', '/courses/7/assignments/22');
   client.getAssignment = jest.fn().mockResolvedValue({ ok: true, data: assignment() });
   client.getOwnSubmission = jest.fn().mockResolvedValue({ ok: true, data: submission() });
+  client.forgetSignedOut = jest.fn();
   getSharedCanvasClient.mockReturnValue(client);
+  getProfileAddendum.mockResolvedValue('');
+  getReadingLevelAddendum.mockResolvedValue('');
   isCompanionEnabled.mockResolvedValue(true);
   detectLms.mockReturnValue('canvas');
   createSavedUtterance.mockImplementation(async text => ({ text }));
@@ -280,6 +293,31 @@ describe('the card on Canvas', () => {
     expect(document.activeElement).toBe(chip);
   });
 
+  test('Escape closes the card and puts focus back on the chip', async () => {
+    await thisAssignment.init();
+    const chip = document.getElementById(TOGGLE_ID);
+    chip.focus();
+    mousedown(chip);
+    await settle();
+    expect(card()).not.toBeNull();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(card()).toBeNull();
+    expect(document.activeElement).toBe(chip);
+  });
+
+  test('opening and Refresh each forget an earlier signed-out answer before asking', async () => {
+    client.getAssignment.mockResolvedValueOnce({ ok: false, reason: 'signed-out' });
+    await openCard();
+    expect(client.forgetSignedOut).toHaveBeenCalledTimes(1);
+    expect(client.forgetSignedOut.mock.invocationCallOrder[0]).toBeLessThan(
+      client.getAssignment.mock.invocationCallOrder[0]
+    );
+    mousedown(buttonNamed('Refresh'));
+    await settle();
+    expect(client.forgetSignedOut).toHaveBeenCalledTimes(2);
+    expect(card().querySelector('[role="status"]').textContent).toBe('This assignment is ready.');
+  });
+
   test('no em dashes and no shame words anywhere in the card', async () => {
     await openCard();
     expect(card().textContent).not.toMatch(/—/);
@@ -368,6 +406,33 @@ describe('Summarise in plain words', () => {
     expect(steps.querySelector('img')).toBeNull();
   });
 
+  test('the prompt keeps every rule, deadline and penalty, said calmly', async () => {
+    getAIMode.mockResolvedValue(AI_LOCAL);
+    generateWithAI.mockResolvedValue({ text: 'ok' });
+    await openCard();
+    mousedown(buttonNamed('Summarise in plain words'));
+    await settle();
+    const [prompt] = generateWithAI.mock.calls[0];
+    expect(prompt).not.toMatch(/leave out/i);
+    expect(prompt).toMatch(/keep every rule, deadline and penalty/i);
+    expect(prompt).toMatch(/calm/i);
+  });
+
+  test("the prompt carries the student's profile and reading-level addenda", async () => {
+    getAIMode.mockResolvedValue(AI_LOCAL);
+    generateWithAI.mockResolvedValue({ text: 'ok' });
+    getProfileAddendum.mockResolvedValue('\n\nAdapt the response to this learner: ADHD.');
+    getReadingLevelAddendum.mockResolvedValue('\n\nWrite at reading age 12.');
+    await openCard();
+    mousedown(buttonNamed('Summarise in plain words'));
+    await settle();
+    const [prompt] = generateWithAI.mock.calls[0];
+    expect(getReadingLevelAddendum).toHaveBeenCalledWith('summary');
+    expect(prompt).toContain('Adapt the response to this learner: ADHD.');
+    expect(prompt).toContain('Write at reading age 12.');
+    expect(prompt.indexOf('reading age 12')).toBeLessThan(prompt.indexOf('Brief:'));
+  });
+
   test('a failed request says so and leaves the steps alone', async () => {
     getAIMode.mockResolvedValue(AI_LOCAL);
     generateWithAI.mockRejectedValue(new Error('nope'));
@@ -428,5 +493,13 @@ describe('cleanup()', () => {
     expect(document.getElementById(TOGGLE_ID)).toBeNull();
     expect(card()).toBeNull();
     expect(window.speechSynthesis.cancel).toHaveBeenCalled();
+  });
+
+  test('takes its Escape listener off the page with the card', async () => {
+    await openCard();
+    const off = jest.spyOn(document, 'removeEventListener');
+    thisAssignment.cleanup();
+    expect(off.mock.calls.some(([type]) => type === 'keydown')).toBe(true);
+    off.mockRestore();
   });
 });

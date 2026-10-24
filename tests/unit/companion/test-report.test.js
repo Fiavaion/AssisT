@@ -113,6 +113,31 @@ describe('recorder', () => {
     expect((await recorder.snapshot()).requests).toHaveLength(0);
   });
 
+  test('observe records a request some other client made, without making one', async () => {
+    global.fetch = jest.fn();
+    const recorder = createRequestRecorder();
+    recorder.startLoad();
+    recorder.observe(
+      '/api/v1/planner/items?access_token=token',
+      { method: 'GET' },
+      Promise.resolve(response(200, 'while(1);[{"id":1},{"id":2}]'))
+    );
+    const failed = Promise.reject(new TypeError('x'));
+    recorder.observe('/api/v1/users/self/missing_submissions', {}, failed);
+    await failed.catch(() => {});
+    const snap = await recorder.snapshot();
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(snap.requests).toHaveLength(2);
+    expect(snap.requests[0]).toMatchObject({
+      endpoint: '/api/v1/planner/items',
+      status: 200,
+      reason: 'ok',
+      items: 2,
+      whilePrefix: true,
+    });
+    expect(snap.requests[1]).toMatchObject({ status: null, reason: 'offline' });
+  });
+
   test('counts a Moodle answer through its data wrapper', async () => {
     global.fetch = jest
       .fn()

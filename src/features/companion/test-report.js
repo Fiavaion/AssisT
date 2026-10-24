@@ -7,8 +7,9 @@
  * except a count of items. Numbers in paths become `#`, query strings are dropped (Moodle puts its
  * session key there), and a path word that is not a known LMS route word becomes `*`.
  *
- * The per-request results come from wrapping the fetch the card hands to each client, so no
- * adapter has to know about the report.
+ * The per-request results come from watching each client's fetches: the card observes the shared
+ * Canvas client while My week loads (observeRequests), and hands the Moodle and Brightspace clients
+ * a recording fetch. No adapter has to know about the report.
  *
  * @module features/companion/test-report
  */
@@ -181,8 +182,9 @@ async function inspectBody(response, entry) {
 }
 
 /**
- * Records one entry per request made through `fetch`. Pass `recorder.fetch` to a client as its
- * `fetchImpl`; call `startLoad()` when a load begins so the report describes the last load only.
+ * Records one entry per request. Either pass `recorder.fetch` to a client as its `fetchImpl`, or
+ * hand `recorder.observe` the requests another client makes (its url, init and the fetch's
+ * promise). Call `startLoad()` when a load begins so the report describes the last load only.
  */
 export function createRequestRecorder() {
   let entries = [];
@@ -190,7 +192,7 @@ export function createRequestRecorder() {
   let loadResult = null;
   let loadedAt = null;
 
-  async function recordedFetch(url, init) {
+  async function observe(url, init, answer) {
     const entry = {
       method: String((init && init.method) || 'GET').toUpperCase(),
       endpoint: endpointPattern(url),
@@ -206,23 +208,30 @@ export function createRequestRecorder() {
     const started = Date.now();
     let response;
     try {
-      response = await fetch(url, init);
-    } catch (error) {
+      response = await answer;
+    } catch {
       entry.ms = Date.now() - started;
       entry.reason = init && init.signal && init.signal.aborted ? 'aborted' : 'offline';
-      throw error;
+      return;
     }
     entry.ms = Date.now() - started;
     entry.status = response.status;
     entry.reason = reasonForStatus(response.status);
+    // Only answered requests are waited for, so a report can still be made while one hangs.
     if (typeof response.clone === 'function') {
       pending.push(inspectBody(response, entry));
     }
-    return response;
+  }
+
+  function recordedFetch(url, init) {
+    const answer = fetch(url, init);
+    observe(url, init, answer);
+    return answer;
   }
 
   return {
     fetch: recordedFetch,
+    observe,
     startLoad() {
       entries = [];
       pending = [];

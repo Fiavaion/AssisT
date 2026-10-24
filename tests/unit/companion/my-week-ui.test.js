@@ -17,7 +17,7 @@ jest.mock('../../../src/adapters/lms-detect.js', () => ({
 }));
 
 jest.mock('../../../src/adapters/canvas-api.js', () => ({
-  createCanvasClient: jest.fn(),
+  getSharedCanvasClient: jest.fn(),
 }));
 
 jest.mock('../../../src/adapters/moodle-api.js', () => ({
@@ -39,7 +39,7 @@ jest.mock('../../../src/utils/speech-voice.js', () => ({
 
 const { isCompanionEnabled } = require('../../../src/features/companion/companion-settings.js');
 const { detectLms } = require('../../../src/adapters/lms-detect.js');
-const { createCanvasClient } = require('../../../src/adapters/canvas-api.js');
+const { getSharedCanvasClient } = require('../../../src/adapters/canvas-api.js');
 const { createMoodleClient } = require('../../../src/adapters/moodle-api.js');
 const { createBrightspaceClient } = require('../../../src/adapters/brightspace-api.js');
 const {
@@ -80,8 +80,8 @@ function missing(id, name, offsetMs) {
   };
 }
 
-// One object for the whole file: the card keeps one client per page, so the methods are swapped
-// in beforeEach rather than the object.
+// One object for the whole file, standing in for the content script's shared Canvas client; the
+// methods are swapped in beforeEach rather than the object.
 const client = {};
 
 function mousedown(el) {
@@ -107,7 +107,9 @@ async function openCard() {
 beforeEach(() => {
   client.getPlannerItems = jest.fn().mockResolvedValue({ ok: true, data: [] });
   client.getMissingSubmissions = jest.fn().mockResolvedValue({ ok: true, data: [] });
-  createCanvasClient.mockReturnValue(client);
+  client.forgetSignedOut = jest.fn();
+  client.observeRequests = jest.fn(() => () => {});
+  getSharedCanvasClient.mockReturnValue(client);
   isCompanionEnabled.mockResolvedValue(true);
   detectLms.mockReturnValue('canvas');
   createSavedUtterance.mockResolvedValue({ spoken: true });
@@ -124,7 +126,7 @@ describe('init()', () => {
   test('puts a chip on a Canvas page and makes no request', async () => {
     await myWeek.init();
     expect(document.getElementById(TOGGLE_ID)).not.toBeNull();
-    expect(createCanvasClient).not.toHaveBeenCalled();
+    expect(getSharedCanvasClient).not.toHaveBeenCalled();
     expect(client.getPlannerItems).not.toHaveBeenCalled();
     expect(client.getMissingSubmissions).not.toHaveBeenCalled();
   });
@@ -196,6 +198,18 @@ describe('opening the card', () => {
     expect(document.activeElement).toBe(chip);
   });
 
+  test('Escape closes the card and returns focus to the chip', async () => {
+    await myWeek.init();
+    const chip = document.getElementById(TOGGLE_ID);
+    chip.focus();
+    mousedown(chip);
+    await settle();
+    expect(card()).not.toBeNull();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(card()).toBeNull();
+    expect(document.activeElement).toBe(chip);
+  });
+
   test('Refresh fetches again, by keyboard', async () => {
     await openCard();
     buttonNamed('Refresh').dispatchEvent(
@@ -257,16 +271,27 @@ describe('load on Canvas', () => {
     expect(client.getMissingSubmissions).toHaveBeenCalledTimes(1);
   });
 
-  test('the card keeps one client for the page, however often it opens', async () => {
+  test('reads through the shared Canvas client, observed only while it loads', async () => {
+    const stop = jest.fn();
+    client.observeRequests.mockReturnValue(stop);
     await openCard();
-    const chip = document.getElementById(TOGGLE_ID);
-    for (let i = 0; i < 4; i += 1) {
-      mousedown(chip);
-      await settle();
-    }
-    myWeek.cleanup();
+    expect(getSharedCanvasClient).toHaveBeenCalled();
+    expect(client.getPlannerItems).toHaveBeenCalledTimes(1);
+    expect(client.observeRequests).toHaveBeenCalledTimes(1);
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  test('opening and Refresh each forget an earlier signed-out answer before asking', async () => {
+    client.getPlannerItems.mockResolvedValueOnce({ ok: false, reason: 'signed-out' });
     await openCard();
-    expect(createCanvasClient.mock.calls.length).toBeLessThanOrEqual(1);
+    expect(card().querySelector('[role="status"]').textContent).toMatch(/signed out of Canvas/);
+    expect(client.forgetSignedOut.mock.invocationCallOrder[0]).toBeLessThan(
+      client.getPlannerItems.mock.invocationCallOrder[0]
+    );
+    mousedown(buttonNamed('Refresh'));
+    await settle();
+    expect(client.forgetSignedOut).toHaveBeenCalledTimes(2);
+    expect(card().querySelector('[role="status"]').textContent).not.toMatch(/signed out/);
   });
 
   test.each([
@@ -638,7 +663,7 @@ describe('on Moodle', () => {
     await openCard();
     expect(moodle.getActionEvents).toHaveBeenCalledTimes(1);
     expect(moodle.getActionEvents.mock.calls[0][0].signal).toBeInstanceOf(AbortSignal);
-    expect(createCanvasClient).not.toHaveBeenCalled();
+    expect(getSharedCanvasClient).not.toHaveBeenCalled();
     const text = card().textContent;
     expect(text).toContain('Lab report');
     expect(text).toContain('Biology');
@@ -682,7 +707,18 @@ describe('on Brightspace', () => {
     brightspace.getAssignmentFolders = jest
       .fn()
       .mockResolvedValue({ ok: true, data: [], skipped: 0, truncated: false });
+    brightspace.forgetSignedOut = jest.fn();
     createBrightspaceClient.mockReturnValue(brightspace);
+  });
+
+  test('opening and Refresh each forget an earlier signed-out answer', async () => {
+    await openCard();
+    mousedown(buttonNamed('Refresh'));
+    await settle();
+    expect(brightspace.forgetSignedOut).toHaveBeenCalledTimes(2);
+    expect(brightspace.forgetSignedOut.mock.invocationCallOrder[1]).toBeLessThan(
+      brightspace.getAssignmentFolders.mock.invocationCallOrder[1]
+    );
   });
 
   test('lists assignment folders due in the two weeks either side', async () => {
@@ -839,7 +875,7 @@ describe('on Blackboard Ultra', () => {
       expect(text).not.toMatch(/[—–]/);
       expect(card().querySelector('a').href).toBe(`${window.location.origin}/ultra/calendar`);
       expect(global.fetch).not.toHaveBeenCalled();
-      expect(createCanvasClient).not.toHaveBeenCalled();
+      expect(getSharedCanvasClient).not.toHaveBeenCalled();
     } finally {
       delete global.fetch;
     }
@@ -859,8 +895,8 @@ describe('Copy test report', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
   }
 
-  // The card keeps one client per page for good, so these tests load a fresh copy of the card (and
-  // of the mocks it uses) to see the fetch it hands the client.
+  // These tests load a fresh copy of the card (and of the mocks it uses) so the shared client's
+  // stand-in can call the observer the card registers, as the real one does.
   let fresh;
   let freshDetect;
 
@@ -878,22 +914,31 @@ describe('Copy test report', () => {
       true
     );
     freshDetect.mockReturnValue('canvas');
-    const freshCanvas = require('../../../src/adapters/canvas-api.js').createCanvasClient;
+    const freshShared = require('../../../src/adapters/canvas-api.js').getSharedCanvasClient;
     global.chrome = {
       ...(global.chrome || {}),
       runtime: { getManifest: () => ({ version: '1.1.0', version_name: '1.1.0-dawn-preview' }) },
     };
-    // The card hands each client a recording fetch; this client calls it as the real one does.
-    const freshClient = {};
-    freshCanvas.mockImplementation(options => {
-      freshClient.getPlannerItems = jest.fn(async () => {
-        const res = await options.fetchImpl('/api/v1/planner/items?access_token=k3yS3sk3y');
-        const text = await res.clone().text();
+    // The card observes the shared client while it loads; this client tells its observers of
+    // each request as the real one does.
+    const observers = new Set();
+    const freshClient = {
+      forgetSignedOut: jest.fn(),
+      observeRequests: jest.fn(observer => {
+        observers.add(observer);
+        return () => observers.delete(observer);
+      }),
+      getPlannerItems: jest.fn(async ({ signal }) => {
+        const url = '/api/v1/planner/items?access_token=k3yS3sk3y';
+        const init = { method: 'GET', signal };
+        const answer = global.fetch(url, init);
+        observers.forEach(observer => observer(url, init, answer));
+        const text = await (await answer).clone().text();
         return { ok: true, data: JSON.parse(text.replace(/^while\(1\);/, '')) };
-      });
-      freshClient.getMissingSubmissions = jest.fn().mockResolvedValue({ ok: true, data: [] });
-      return freshClient;
-    });
+      }),
+      getMissingSubmissions: jest.fn().mockResolvedValue({ ok: true, data: [] }),
+    };
+    freshShared.mockReturnValue(freshClient);
     const body =
       'while(1);' +
       JSON.stringify([
@@ -1000,5 +1045,13 @@ describe('cleanup()', () => {
     myWeek.cleanup();
     expect(document.getElementById(TOGGLE_ID)).toBeNull();
     expect(card()).toBeNull();
+  });
+
+  test('takes its Escape listener off the page with the card', async () => {
+    await openCard();
+    const off = jest.spyOn(document, 'removeEventListener');
+    myWeek.cleanup();
+    expect(off.mock.calls.some(([type]) => type === 'keydown')).toBe(true);
+    off.mockRestore();
   });
 });

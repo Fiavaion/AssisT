@@ -234,14 +234,71 @@ describe('canvas-api client', () => {
     expect(await client.getMissingSubmissions()).toEqual({ ok: false, reason: 'error' });
   });
 
-  test('exposes only the reads the companion cards need', () => {
+  test('forgetSignedOut lets the next call ask again, so signing in elsewhere recovers', async () => {
+    let n = 0;
+    const { client, fetchImpl } = makeClient(async () =>
+      ++n === 1 ? res({ status: 401 }) : res({ body: [{ id: 3 }] })
+    );
+    expect(await client.getMissingSubmissions()).toEqual({ ok: false, reason: 'signed-out' });
+    client.forgetSignedOut();
+    expect(await client.getMissingSubmissions()).toEqual({ ok: true, data: [{ id: 3 }] });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  test('exposes only the reads the companion cards need, plus reset and observe', () => {
     const { client } = makeClient(async () => res());
     expect(Object.keys(client).sort()).toEqual([
+      'forgetSignedOut',
       'getAssignment',
       'getMissingSubmissions',
       'getOwnSubmission',
       'getPlannerItems',
+      'observeRequests',
     ]);
+  });
+});
+
+describe('observeRequests', () => {
+  test('tells each observer of every request: url, init and the answer to come', async () => {
+    const { client } = makeClient(async () => res({ body: [{ id: 1 }] }));
+    const seen = [];
+    client.observeRequests((url, init, answer) => seen.push({ url, init, answer }));
+    const controller = new AbortController();
+    await client.getMissingSubmissions({ signal: controller.signal });
+    expect(seen).toHaveLength(1);
+    expect(seen[0].url.startsWith('/api/v1/users/self/missing_submissions?')).toBe(true);
+    expect(seen[0].init.signal).toBe(controller.signal);
+    expect((await seen[0].answer).status).toBe(200);
+  });
+
+  test('the returned function stops the observer', async () => {
+    const { client } = makeClient(async () => res());
+    const observer = jest.fn();
+    const stop = client.observeRequests(observer);
+    await client.getMissingSubmissions();
+    stop();
+    await client.getMissingSubmissions();
+    expect(observer).toHaveBeenCalledTimes(1);
+  });
+
+  test('an observer that throws never breaks the request', async () => {
+    const { client } = makeClient(async () => res({ body: [{ id: 1 }] }));
+    client.observeRequests(() => {
+      throw new Error('observer broke');
+    });
+    expect(await client.getMissingSubmissions()).toEqual({ ok: true, data: [{ id: 1 }] });
+  });
+
+  test('a failed fetch still reads as offline with an observer attached', async () => {
+    const { client } = makeClient(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    let answer;
+    client.observeRequests((_url, _init, a) => {
+      answer = a;
+    });
+    expect(await client.getMissingSubmissions()).toEqual({ ok: false, reason: 'offline' });
+    await expect(answer).rejects.toThrow('Failed to fetch');
   });
 });
 

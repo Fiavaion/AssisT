@@ -384,6 +384,18 @@ describe('brightspace-api client', () => {
       expect(fetchImpl).toHaveBeenCalledTimes(1);
     });
 
+    test('forgetSignedOut lets the next call ask again, so signing in elsewhere recovers', async () => {
+      let n = 0;
+      const { client, fetchImpl } = makeClient({
+        '/d2l/api/versions/': () =>
+          ++n === 1 ? res({ status: 401 }) : res({ raw: '<html>', status: 200 }),
+      });
+      expect(await client.getDropboxFolders('101')).toEqual({ ok: false, reason: 'signed-out' });
+      client.forgetSignedOut();
+      expect(await client.getDropboxFolders('101')).toEqual({ ok: false, reason: 'error' });
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    });
+
     test('unparseable JSON is an error', async () => {
       const { client } = makeClient({ '/d2l/api/versions/': res({ raw: '<html>' }) });
       expect(await client.getDropboxFolders('101')).toEqual({ ok: false, reason: 'error' });
