@@ -134,13 +134,16 @@ function stretch(control) {
  * @param {(prompt: string, opts: {maxTokens: number}) => Promise<{text: string}>} deps.generateWithAI
  * @param {() => Promise<{mode: string, label: string}>} deps.getAIBadgeInfo
  * @param {(error: Error) => string} deps.getFailureMessage
- * @returns {() => void} cleanup
+ * @returns {(() => void) & {refresh: () => void}} cleanup, with refresh() to redraw the draft for
+ *   a detail that loaded after the section was drawn (skipped once the student has edited it)
  */
 export function renderAskSection(container, getDetail, deps) {
   const id = `assist-ask-${++idCounter}`;
   let alive = true;
   let run = null;
   let mineBeforeRewrite = null;
+  /** True once the student has typed in the draft; a refresh then leaves it alone. */
+  let edited = false;
 
   const say = text => {
     if (alive) {
@@ -190,9 +193,16 @@ export function renderAskSection(container, getDetail, deps) {
     subject.value = draft.subject;
     message.value = draft.body;
     mineBeforeRewrite = null;
+    edited = false;
     undoRow.replaceChildren();
   }
   writeDraft();
+
+  const onEdit = () => {
+    edited = true;
+  };
+  subject.addEventListener('input', onEdit);
+  message.addEventListener('input', onEdit);
 
   // A select takes `change` directly, like the checklist's checkboxes.
   const onReason = () => {
@@ -305,10 +315,19 @@ export function renderAskSection(container, getDetail, deps) {
     appendAIBadge(row, info);
   })();
 
-  return () => {
+  const cleanup = () => {
     alive = false;
     run = null;
     select.removeEventListener('change', onReason);
+    subject.removeEventListener('input', onEdit);
+    message.removeEventListener('input', onEdit);
     section.remove();
   };
+  /** Redraw the draft for a detail that has just loaded, unless the student has started on it. */
+  cleanup.refresh = () => {
+    if (alive && !edited) {
+      writeDraft();
+    }
+  };
+  return cleanup;
 }

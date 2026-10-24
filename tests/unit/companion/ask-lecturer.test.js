@@ -152,6 +152,25 @@ describe('renderAskSection', () => {
     expect(message.value).toContain('History 101');
   });
 
+  test('refresh names the assignment once it loads, but never over the student’s own words', async () => {
+    let current = null;
+    const undo = renderAskSection(container, () => current, deps);
+    await flush();
+    const subject = container.querySelector('input[type="text"]');
+    const message = container.querySelector('textarea');
+    expect(subject.value).not.toContain('Essay one');
+    current = detail;
+    undo.refresh();
+    expect(subject.value).toContain('Essay one');
+
+    message.value = 'My own words';
+    message.dispatchEvent(new Event('input', { bubbles: true }));
+    current = { ...detail, title: 'Essay two' };
+    undo.refresh();
+    expect(message.value).toBe('My own words');
+    expect(subject.value).toContain('Essay one');
+  });
+
   test('changing the reason (change event) writes a new draft and says so', async () => {
     renderAskSection(container, getDetail, deps);
     await flush();

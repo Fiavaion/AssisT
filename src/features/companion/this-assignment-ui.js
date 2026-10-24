@@ -592,6 +592,10 @@ async function loadDetail() {
   feedbackUnavailable = result.feedbackUnavailable;
   renderAll(Date.now());
   setStatus('This assignment is ready.');
+  // Sections drawn before the detail arrived (the message to the lecturer) catch up now.
+  for (const section of sectionCleanups) {
+    section.refresh?.();
+  }
   keepFeedback(detail);
 }
 
