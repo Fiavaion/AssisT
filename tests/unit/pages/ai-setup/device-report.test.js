@@ -1,7 +1,8 @@
 /**
  * @jest-environment jsdom
  *
- * "What AI can this device run?" on the AI setup page, for a student or a Learning Support adviser.
+ * "What AI can this device run?" on the AI setup page, for a Learning Support adviser: it shows
+ * only while Debug mode is on.
  *
  * It runs the device probe on the page itself and asks the service worker to run it in the
  * offscreen document, shows both in one table in plain words, names the suggested tier, and copies
@@ -69,6 +70,7 @@ beforeEach(() => {
     probeOffscreen: jest.fn(() => Promise.resolve({ success: true, probe: OFFSCREEN_PROBE })),
     detectOllama: jest.fn(() => Promise.resolve({ available: false })),
     copyText: jest.fn(() => Promise.resolve()),
+    debugMode: jest.fn(() => Promise.resolve(true)),
   };
   jest.spyOn(console, 'log').mockImplementation(() => {});
 });
@@ -104,6 +106,24 @@ describe('reportRows', () => {
   test('a background helper that could not be reached says so in every row', () => {
     const rows = reportRows(PAGE_PROBE, null);
     expect(rows.every(row => row.offscreen === 'Could not check')).toBe(true);
+  });
+});
+
+describe('the device check is for support staff, not students', () => {
+  test('is hidden in the page as shipped', () => {
+    expect(document.getElementById('device-report').hidden).toBe(true);
+  });
+
+  test('stays hidden while Debug mode is off', async () => {
+    initDeviceReport({ ...deps, debugMode: () => Promise.resolve(false) });
+    await settle();
+    expect(document.getElementById('device-report').hidden).toBe(true);
+  });
+
+  test('appears once Debug mode is known to be on', async () => {
+    initDeviceReport(deps);
+    await settle();
+    expect(document.getElementById('device-report').hidden).toBe(false);
   });
 });
 

@@ -34,3 +34,47 @@ describe('debugLog', () => {
     expect(spy).toHaveBeenCalledWith('[STT] Inserted text:', 'the whole essay');
   });
 });
+
+describe('whenDebugModeKnown', () => {
+  const saved = global.chrome;
+
+  afterEach(() => {
+    global.chrome = saved;
+  });
+
+  /** A fresh copy of the module, loaded against a storage holding `stored`. */
+  function loadWith(stored) {
+    global.chrome = {
+      runtime: {},
+      storage: {
+        local: { get: (_key, callback) => setTimeout(() => callback(stored), 0) },
+        onChanged: { addListener: () => {} },
+      },
+    };
+    let mod;
+    jest.isolateModules(() => {
+      mod = require('../../../src/utils/debug-log.js');
+    });
+    return mod;
+  }
+
+  test('waits for the stored flag before answering', async () => {
+    const mod = loadWith({ assist_settings: { appearance: { debug_mode: true } } });
+    expect(mod.isDebugLoggingEnabled()).toBe(false);
+    await expect(mod.whenDebugModeKnown()).resolves.toBe(true);
+  });
+
+  test('answers false when nobody turned it on', async () => {
+    const mod = loadWith({});
+    await expect(mod.whenDebugModeKnown()).resolves.toBe(false);
+  });
+
+  test('answers false in a realm with no storage', async () => {
+    global.chrome = { runtime: {} };
+    let mod;
+    jest.isolateModules(() => {
+      mod = require('../../../src/utils/debug-log.js');
+    });
+    await expect(mod.whenDebugModeKnown()).resolves.toBe(false);
+  });
+});

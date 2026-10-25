@@ -29,6 +29,7 @@ const { isCompanionEnabled } = require('../../../src/features/companion/companio
 const { detectLms } = require('../../../src/adapters/lms-detect.js');
 const myWeek = require('../../../src/features/companion/my-week-ui.js');
 const thisAssignment = require('../../../src/features/companion/this-assignment-ui.js');
+const { setDebugLoggingForTests } = require('../../../src/utils/debug-log.js');
 
 const TOGGLE_ID = 'assist-companion-my-week-toggle';
 const CARD_ID = 'assist-companion-my-week';
@@ -202,6 +203,7 @@ describe('My week and This assignment together on one Canvas page', () => {
   });
 
   test("the test report records My week's requests from the shared client, and only those", async () => {
+    setDebugLoggingForTests(true);
     global.fetch = jest.fn(async url => ({
       status: 200,
       ok: true,
@@ -231,6 +233,7 @@ describe('My week and This assignment together on one Canvas page', () => {
       expect(report).not.toContain('GET /api/v1/courses');
       expect(report).not.toMatch(/^ {2}3\./m);
     } finally {
+      setDebugLoggingForTests(false);
       delete navigator.clipboard;
     }
   });

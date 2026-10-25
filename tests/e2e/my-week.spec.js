@@ -77,6 +77,23 @@ async function setMyWeek(context, extensionId, enabled) {
   await popup.close();
 }
 
+/** Settings → Preferences → Debug mode, which is what shows the support tools. */
+async function setDebugMode(context, extensionId, enabled) {
+  const popup = await openReadyPopup(context, extensionId);
+  await popup.evaluate(
+    value =>
+      new Promise(resolve => {
+        chrome.storage.local.get('assist_settings', stored => {
+          const settings = stored.assist_settings || {};
+          settings.appearance = { ...settings.appearance, debug_mode: value };
+          chrome.storage.local.set({ assist_settings: settings }, () => resolve());
+        });
+      }),
+    enabled
+  );
+  await popup.close();
+}
+
 /** A long week: `count` assignments spread over the next two weeks. */
 const manyPlannerItems = count =>
   Array.from({ length: count }, (_, i) => ({
@@ -214,12 +231,24 @@ test.describe('My week', () => {
     await expect(card.getByRole('button', { name: /Close/ })).toBeVisible();
   });
 
-  test('Copy test report gives the LMS and statuses, and no course name', async ({
+  test('a student never sees Copy test report', async ({ context, extensionId }) => {
+    await routeCanvas(context);
+    await setMyWeek(context, extensionId, true);
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+    await page.locator('#assist-companion-my-week-toggle').click();
+    const card = page.locator('#assist-companion-my-week');
+    await expect(card).toContainText('Essay draft');
+    await expect(card.getByRole('button', { name: 'Copy test report' })).toHaveCount(0);
+  });
+
+  test('with Debug mode on, Copy test report gives the LMS and statuses, and no course name', async ({
     context,
     extensionId,
   }) => {
     await routeCanvas(context);
     await setMyWeek(context, extensionId, true);
+    await setDebugMode(context, extensionId, true);
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
     const page = await context.newPage();
     await page.goto(PAGE_URL);

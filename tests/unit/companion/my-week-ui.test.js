@@ -888,7 +888,15 @@ describe('on Blackboard Ultra', () => {
   });
 });
 
-describe('Copy test report', () => {
+describe('Copy test report is for support, not students', () => {
+  test('is not offered while Debug mode is off', async () => {
+    await openCard();
+    expect(buttonNamed('Copy test report')).toBeUndefined();
+    expect(card().textContent).not.toMatch(/test report/i);
+  });
+});
+
+describe('Copy test report (Debug mode on)', () => {
   const FORBIDDEN = ['Sam Jones', 'Art History', 'Studio Practice', 'Essay draft', 'k3yS3sk3y'];
 
   function setClipboard(writeText) {
@@ -909,6 +917,7 @@ describe('Copy test report', () => {
   beforeEach(() => {
     jest.resetModules();
     fresh = require('../../../src/features/companion/my-week-ui.js');
+    require('../../../src/utils/debug-log.js').setDebugLoggingForTests(true);
     freshDetect = require('../../../src/adapters/lms-detect.js').detectLms;
     require('../../../src/features/companion/companion-settings.js').isCompanionEnabled.mockResolvedValue(
       true
@@ -917,7 +926,7 @@ describe('Copy test report', () => {
     const freshShared = require('../../../src/adapters/canvas-api.js').getSharedCanvasClient;
     global.chrome = {
       ...(global.chrome || {}),
-      runtime: { getManifest: () => ({ version: '1.1.0', version_name: '1.1.0-dawn-preview' }) },
+      runtime: { getManifest: () => ({ version: '1.1.0', version_name: '1.1.0-pilot' }) },
     };
     // The card observes the shared client while it loads; this client tells its observers of
     // each request as the real one does.
@@ -953,6 +962,7 @@ describe('Copy test report', () => {
 
   afterEach(() => {
     fresh.cleanup();
+    require('../../../src/utils/debug-log.js').setDebugLoggingForTests(false);
     delete global.fetch;
     delete navigator.clipboard;
   });
@@ -969,7 +979,7 @@ describe('Copy test report', () => {
     expect(text).toContain('LMS: Canvas (matched by host)');
     expect(text).toContain('GET /api/v1/planner/items | status 200 | ok | items 2');
     expect(text).toContain('while(1) prefix yes');
-    expect(text).toContain('Extension: 1.1.0 (1.1.0-dawn-preview)');
+    expect(text).toContain('Extension: 1.1.0 (1.1.0-pilot)');
     for (const word of FORBIDDEN) {
       expect(text).not.toContain(word);
     }

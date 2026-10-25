@@ -51,6 +51,7 @@ import { normaliseDropboxFolders } from '../../adapters/brightspace-study-items.
 import { classroomTodoView, parseClassroomTodo } from '../../adapters/classroom-study-items.js';
 import { buildReport, createRequestRecorder } from './test-report.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { isDebugLoggingEnabled } from '../../utils/debug-log.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
 import { Z } from '../../utils/z-index.js';
 
@@ -852,9 +853,12 @@ function openCard() {
       companionButton("Forget what I've seen", () => forgetSeen(), { secondary: true })
     );
   }
-  buttons.appendChild(
-    companionButton('Copy test report', () => copyTestReport(), { secondary: true })
-  );
+  // A support tool, not a student one: only Debug mode offers it.
+  if (isDebugLoggingEnabled()) {
+    buttons.appendChild(
+      companionButton('Copy test report', () => copyTestReport(), { secondary: true })
+    );
+  }
   body.appendChild(buttons);
 
   if (pageLms === 'brightspace') {

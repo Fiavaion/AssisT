@@ -31,18 +31,23 @@ const CALM_RULES = {
   canvas: {
     hide: [
       // Named clutter inside the right-hand sidebar. The sidebar itself stays: on assignment and
-      // quiz pages it holds the submission status and the quiz timer and question list. These
-      // class names are from memory of Canvas's markup, not checked against a live page.
+      // quiz pages it holds the submission status and the quiz timer and question list. Checked
+      // against instructure/canvas-lms master (Oct 2026): the planner To Do in
+      // app/views/users/dashboard_sidebar.html.erb, and the Coming Up and Recent Feedback
+      // wrappers (`events_list coming_up` / `events_list recent_feedback`) in
+      // app/views/shared/_event_list.html.erb, inside aside#right-side in the application layout.
       '.Sidebar__TodoListContainer',
       '.coming_up',
       '.recent_feedback',
       '#right-side .events_list',
-      // Unread counts in the global navigation and on dashboard cards.
+      // Unread counts: the global navigation badge (app/views/shared/_new_nav_header.html.erb)
+      // and the announcement and discussion list badge (ui/shared/unread-badge).
       '.menu-item__badge',
       '.ic-unread-badge',
     ],
     plain: [
-      // Dashboard card pictures: the card keeps its colour, its name and its menu.
+      // Dashboard card pictures (ui/shared/dashboard-card), set as an inline style, hence
+      // !important: the card keeps its colour, its name and its menu.
       '.ic-DashboardCard__header_image { background-image: none !important; }',
     ],
     motionRoot: '#application',

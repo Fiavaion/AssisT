@@ -17,6 +17,8 @@
  */
 
 let enabled = false;
+/** Settles once the first read of the stored flag has answered, or failed. */
+let firstRead = Promise.resolve();
 
 /** Reads the stored flag, and keeps it current. Failures leave debug logging off. */
 function watchFlag() {
@@ -25,11 +27,15 @@ function watchFlag() {
     return;
   }
   try {
+    let done;
+    firstRead = new Promise(resolve => {
+      done = resolve;
+    });
     storage.local.get('assist_settings', result => {
-      if (globalThis.chrome?.runtime?.lastError) {
-        return;
+      if (!globalThis.chrome?.runtime?.lastError) {
+        enabled = result?.assist_settings?.appearance?.debug_mode === true;
       }
-      enabled = result?.assist_settings?.appearance?.debug_mode === true;
+      done();
     });
     storage.onChanged?.addListener?.((changes, area) => {
       if (area !== 'local' || !changes.assist_settings) {
@@ -39,6 +45,7 @@ function watchFlag() {
     });
   } catch {
     enabled = false;
+    firstRead = Promise.resolve();
   }
 }
 
@@ -47,6 +54,14 @@ watchFlag();
 /** True when the student has switched debug mode on for this browser. */
 export function isDebugLoggingEnabled() {
   return enabled;
+}
+
+/**
+ * The flag once its first read has answered. Support tools that render once, at page load, wait
+ * on this; `isDebugLoggingEnabled()` alone could still be the default false at that moment.
+ */
+export function whenDebugModeKnown() {
+  return firstRead.then(() => enabled);
 }
 
 /**

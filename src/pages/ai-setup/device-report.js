@@ -5,7 +5,7 @@
  * document (where AssisT's Gemini Nano mode generates), and shows both side by side in plain
  * words, with the suggested tier and a Copy results button for a support request. Which of Chrome's
  * built-in AI APIs each extension context exposes is not documented, which is why both are shown.
- * Nothing is downloaded.
+ * Nothing is downloaded. It is for support staff, so it shows only while Debug mode is on.
  *
  * @module pages/ai-setup/device-report
  */
@@ -13,6 +13,7 @@
 import { probeDevice, deviceTier } from '../../ai/device-probe.js';
 import { detectOllamaAvailability } from './system-detector.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { whenDebugModeKnown } from '../../utils/debug-log.js';
 
 const WORDS = {
   available: 'Ready on this device',
@@ -136,13 +137,25 @@ function renderRows(tbody, rows) {
  * @param {() => Promise<{success: boolean, probe?: Object}>} [deps.probeOffscreen]
  * @param {() => Promise<{available: boolean}>} [deps.detectOllama]
  * @param {(text: string) => Promise<void>} [deps.copyText]
+ * @param {() => Promise<boolean>} [deps.debugMode] whether Debug mode is on; the check is a
+ *   support tool, so the page ships it hidden and only Debug mode shows it
  */
 export function initDeviceReport({
   probe = probeDevice,
   probeOffscreen = () => chrome.runtime.sendMessage({ action: 'DEVICE_PROBE' }),
   detectOllama = detectOllamaAvailability,
   copyText = text => navigator.clipboard.writeText(text),
+  debugMode = whenDebugModeKnown,
 } = {}) {
+  const section = document.getElementById('device-report');
+  if (section) {
+    Promise.resolve()
+      .then(debugMode)
+      .then(on => {
+        section.hidden = on !== true;
+      })
+      .catch(() => {});
+  }
   const checkBtn = document.getElementById('btn-device-check');
   const copyBtn = document.getElementById('btn-device-copy');
   const status = document.getElementById('device-report-status');

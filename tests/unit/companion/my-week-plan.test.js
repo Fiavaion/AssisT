@@ -235,10 +235,14 @@ describe('what changed since you last looked', () => {
   });
 
   test('an old item sliding into the rolling window is not counted as new', async () => {
+    // One instant for both sides: two Date.now() calls a millisecond apart read as a moved date.
+    const due = Date.now() + DAY;
     store.readLmsData.mockResolvedValue(
-      stored([{ id: 'canvas:assignment:1', dueAt: Date.now() + DAY, state: 'open' }])
+      stored([{ id: 'canvas:assignment:1', dueAt: due, state: 'open' }])
     );
-    await openWith([planner(1, 'Essay one', DAY), planner(2, 'Slid in', 20 * DAY)]);
+    const essay = planner(1, 'Essay one', DAY);
+    essay.plannable.due_at = new Date(due).toISOString();
+    await openWith([essay, planner(2, 'Slid in', 20 * DAY)]);
     // The week loads 14 days either side, so a date 20 days out is outside the window of the
     // earlier visit and cannot be seen as new.
     expect(cardText()).toContain('Since you last looked: nothing has changed.');
