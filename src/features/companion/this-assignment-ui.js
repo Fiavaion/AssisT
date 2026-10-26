@@ -25,7 +25,12 @@
  */
 
 import { isCompanionEnabled } from './companion-settings.js';
-import { createCompanionCard, companionButton, companionStatusRegion } from './companion-ui.js';
+import {
+  createCompanionCard,
+  companionButton,
+  companionStatusRegion,
+  swapButton,
+} from './companion-ui.js';
 import { bucketTimeLeft } from './deadline-companion.js';
 import { dockChip, undockChip } from './chip-dock.js';
 import { detectLms } from '../../adapters/lms-detect.js';
@@ -722,13 +727,16 @@ async function readAloud(which, button) {
   }
   const ended = () => {
     if (currentReading === reading) {
-      endReading();
+      endReading('Finished reading.');
     }
   };
   utterance.onend = ended;
   utterance.onerror = ended;
+  // Stop stands in for the read button that started, so a section read before this one gets
+  // its button back first.
+  swapButton(stopButton, readingFrom);
   readingFrom = button;
-  showStop(true);
+  swapButton(readingFrom, stopButton);
   window.speechSynthesis.speak(utterance);
   setStatus(
     {
@@ -740,31 +748,16 @@ async function readAloud(which, button) {
   );
 }
 
-/** Stop sits beside the read button that started; if it goes while focused, focus moves back. */
-function showStop(visible) {
-  if (!stopButton) {
-    return;
-  }
-  if (visible) {
-    readingFrom?.after(stopButton);
-    return;
-  }
-  const hadFocus = stopButton.contains(document.activeElement);
-  stopButton.remove();
-  if (hadFocus) {
-    readingFrom?.focus();
-  }
-}
-
-function endReading() {
+function endReading(message) {
   currentReading = null;
-  showStop(false);
+  swapButton(stopButton, readingFrom);
   readingFrom = null;
+  setStatus(message);
 }
 
 function stopReading() {
   window.speechSynthesis?.cancel();
-  endReading();
+  endReading('Stopped.');
 }
 
 function stopOwnReading() {
@@ -791,7 +784,9 @@ async function summarise(modeInfo) {
   const prompt =
     'Rewrite this assignment brief for a student in plain words. Use short sentences, then a ' +
     'short list of the things to do. Add nothing that is not in the brief. Keep every rule, ' +
-    'deadline and penalty in the brief, stated calmly and plainly.' +
+    'deadline and penalty in the brief, stated calmly and plainly. Speak to the student as ' +
+    '"you", not as the lecturer: say "your lecturer" or "your course", never "we", "us" or ' +
+    '"our". Start straight away, with no title or label. Use UK English spelling.' +
     `${addenda}\n\n` +
     `Brief:\n${detail.brief.join('\n').slice(0, MAX_BRIEF_CHARS)}` +
     (criteria ? `\n\nMarked on:\n${criteria}` : '');

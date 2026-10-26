@@ -412,6 +412,24 @@ export function companionButton(label, handler, opts = {}) {
 }
 
 /**
+ * Put one button where another is (Read aloud and Stop), at least as wide, so the buttons after
+ * it never move under the pointer that just pressed it. Focus follows if the old one had it.
+ * @param {HTMLElement|null} from - the button on the card now
+ * @param {HTMLElement|null} to - the button to show in its place
+ */
+export function swapButton(from, to) {
+  if (!from?.isConnected || !to || from === to) {
+    return;
+  }
+  const hadFocus = from.contains(document.activeElement);
+  to.style.minWidth = `${from.offsetWidth}px`;
+  from.replaceWith(to);
+  if (hadFocus) {
+    to.focus();
+  }
+}
+
+/**
  * A polite live region inside a card for status updates.
  * @param {HTMLElement} parent
  * @returns {HTMLElement}

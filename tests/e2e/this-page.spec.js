@@ -223,6 +223,8 @@ test.describe('This page on Canvas', () => {
     await stop.focus();
     await page.keyboard.press('Enter');
     await expect(card.getByRole('status')).toContainText('Stopped.');
+    await expect(card.locator('li[aria-current]')).toHaveCount(0);
+    await expect(card).not.toContainText('(now reading)');
     await page.waitForTimeout(800);
     expect(apiCalls.filter(p => p.startsWith('/api/v1/courses/7/pages/'))).toEqual([
       '/api/v1/courses/7/pages/welcome',

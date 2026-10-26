@@ -416,7 +416,78 @@ describe('read aloud, clear, summarise', () => {
     mousedown(button('Summarise the themes'));
     await settle();
     expect(generateWithAI).toHaveBeenCalledTimes(1);
+    const [prompt] = generateWithAI.mock.calls[0];
+    expect(prompt).toMatch(/"you"/);
+    expect(prompt).toMatch(/never "the student"/);
+    expect(prompt).toMatch(/UK English/);
     expect(card().textContent).toContain('Referencing comes up.');
     expect(card().querySelector('.assist-ai-badge')).not.toBeNull();
+  });
+
+  it('clearing the library takes the themes summary off the card too', async () => {
+    getAIMode.mockResolvedValue({ isOff: false, displayLabel: 'Local' });
+    generateWithAI.mockResolvedValue({ text: 'Referencing comes up.' });
+    await openCard();
+    mousedown(button('Gather my feedback'));
+    await settle();
+    mousedown(button('Summarise the themes'));
+    await settle();
+    expect(card().textContent).toContain('The themes in plain words');
+    mousedown(button('Clear library'));
+    mousedown(button('Yes, clear it'));
+    await settle();
+    expect(card().textContent).not.toContain('The themes in plain words');
+    expect(card().textContent).not.toContain('Referencing comes up.');
+  });
+
+  it('a summary still being written when the library is cleared never appears', async () => {
+    getAIMode.mockResolvedValue({ isOff: false, displayLabel: 'Local' });
+    let answer;
+    generateWithAI.mockReturnValue(new Promise(resolve => (answer = resolve)));
+    await openCard();
+    mousedown(button('Gather my feedback'));
+    await settle();
+    mousedown(button('Summarise the themes'));
+    mousedown(button('Clear library'));
+    mousedown(button('Yes, clear it'));
+    await settle();
+    answer({ text: 'Referencing comes up.' });
+    await settle();
+    expect(card().textContent).not.toContain('Referencing comes up.');
+  });
+
+  it('Stop takes the place of Read aloud, so Clear library does not move under the pointer', async () => {
+    await openCard();
+    mousedown(button('Gather my feedback'));
+    await settle();
+    const read = button('Read aloud');
+    const row = read.parentElement;
+    const clearAt = [...row.children].indexOf(button('Clear library'));
+    Object.defineProperty(read, 'offsetWidth', { configurable: true, value: 96 });
+    mousedown(read);
+    await settle();
+    expect(button('Read aloud')).toBeUndefined();
+    expect(button('Stop').style.minWidth).toBe('96px');
+    expect([...row.children].indexOf(button('Clear library'))).toBe(clearAt);
+    mousedown(button('Stop'));
+    expect([...row.children].indexOf(button('Clear library'))).toBe(clearAt);
+    expect(button('Read aloud')).toBeDefined();
+  });
+
+  it('the status says Stopped after Stop, and Finished reading when the speech ends', async () => {
+    const utterance = {};
+    createSavedUtterance.mockResolvedValue(utterance);
+    await openCard();
+    mousedown(button('Gather my feedback'));
+    await settle();
+    const status = () => card().querySelector('[role="status"]').textContent;
+    mousedown(button('Read aloud'));
+    await settle();
+    mousedown(button('Stop'));
+    expect(status()).toBe('Stopped.');
+    mousedown(button('Read aloud'));
+    await settle();
+    utterance.onend();
+    expect(status()).toBe('Finished reading.');
   });
 });

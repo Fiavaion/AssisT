@@ -392,6 +392,41 @@ describe('read aloud', () => {
     window.speechSynthesis.speak.mock.calls[0][0].onend();
     expect(buttonNamed('Stop')).toBeUndefined();
   });
+
+  test('Stop takes the place of the read button that started, at least as wide', async () => {
+    await openCard();
+    const read = buttonNamed('Read steps aloud');
+    const row = read.parentElement;
+    const place = [...row.children].indexOf(read);
+    Object.defineProperty(read, 'offsetWidth', { configurable: true, value: 130 });
+    mousedown(read);
+    await settle();
+    expect(buttonNamed('Read steps aloud')).toBeUndefined();
+    expect([...row.children].indexOf(buttonNamed('Stop'))).toBe(place);
+    expect(buttonNamed('Stop').style.minWidth).toBe('130px');
+
+    // Reading another section puts the first button back and Stop in the new one's place.
+    mousedown(buttonNamed('Read feedback aloud'));
+    await settle();
+    expect([...row.children].indexOf(buttonNamed('Read steps aloud'))).toBe(place);
+    expect(buttonNamed('Read feedback aloud')).toBeUndefined();
+    mousedown(buttonNamed('Stop'));
+    expect(buttonNamed('Read feedback aloud')).toBeDefined();
+    expect(buttonNamed('Stop')).toBeUndefined();
+  });
+
+  test('the status says Stopped after Stop, and Finished reading when the speech ends', async () => {
+    await openCard();
+    const status = () => card().querySelector('[role="status"]').textContent;
+    mousedown(buttonNamed('Read steps aloud'));
+    await settle();
+    mousedown(buttonNamed('Stop'));
+    expect(status()).toBe('Stopped.');
+    mousedown(buttonNamed('Read steps aloud'));
+    await settle();
+    window.speechSynthesis.speak.mock.calls.at(-1)[0].onend();
+    expect(status()).toBe('Finished reading.');
+  });
 });
 
 describe('Summarise in plain words', () => {
@@ -413,6 +448,11 @@ describe('Summarise in plain words', () => {
     const [prompt, mode] = generateWithAI.mock.calls[0];
     expect(prompt).toContain('Write 1500 words on a designer.');
     expect(mode).toBe(AI_LOCAL);
+    // Spoken to the student, not as the lecturer, with no label of its own, in UK spelling.
+    expect(prompt).toMatch(/"you"/);
+    expect(prompt).toMatch(/not as the lecturer/i);
+    expect(prompt).toMatch(/no title or label/i);
+    expect(prompt).toMatch(/UK English/);
     const steps = section('Steps');
     expect(steps.textContent).toContain('You write an essay.');
     expect(steps.querySelector('img')).toBeNull();

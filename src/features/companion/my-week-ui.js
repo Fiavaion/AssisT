@@ -31,7 +31,12 @@
  */
 
 import { isCompanionEnabled } from './companion-settings.js';
-import { createCompanionCard, companionButton, companionStatusRegion } from './companion-ui.js';
+import {
+  createCompanionCard,
+  companionButton,
+  companionStatusRegion,
+  swapButton,
+} from './companion-ui.js';
 import { bucketTimeLeft } from './deadline-companion.js';
 import { dockChip, undockChip } from './chip-dock.js';
 import { findBusyStretches } from './workload.js';
@@ -752,40 +757,25 @@ async function readAloud() {
   }
   const ended = () => {
     if (currentReading === reading) {
-      endReading();
+      endReading('Finished reading.');
     }
   };
   utterance.onend = ended;
   utterance.onerror = ended;
-  showStop(true);
+  swapButton(readButton, stopButton);
   window.speechSynthesis.speak(utterance);
   setStatus('Reading your week.');
 }
 
-/** Stop only means something while this card is reading; if it goes while focused, focus moves to Read aloud. */
-function showStop(visible) {
-  if (!stopButton) {
-    return;
-  }
-  if (visible) {
-    readButton?.after(stopButton);
-    return;
-  }
-  const hadFocus = stopButton.contains(document.activeElement);
-  stopButton.remove();
-  if (hadFocus) {
-    readButton?.focus();
-  }
-}
-
-function endReading() {
+function endReading(message) {
   currentReading = null;
-  showStop(false);
+  swapButton(stopButton, readButton);
+  setStatus(message);
 }
 
 function stopReading() {
   window.speechSynthesis?.cancel();
-  endReading();
+  endReading('Stopped.');
 }
 
 function stopOwnReading() {

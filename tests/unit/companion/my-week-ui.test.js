@@ -592,14 +592,6 @@ describe('read aloud', () => {
     mousedown(buttonNamed('Read aloud'));
     await settle();
     expect(window.speechSynthesis.speak).toHaveBeenCalledTimes(1);
-
-    // A second press while reading starts again; the first utterance's end (fired by the
-    // cancel) must not hide Stop for the reading that replaced it.
-    mousedown(buttonNamed('Read aloud'));
-    await settle();
-    expect(window.speechSynthesis.speak).toHaveBeenCalledTimes(2);
-    const spoken = window.speechSynthesis.speak.mock.calls.map(([u]) => u);
-    spoken[0].onend?.();
     expect(buttonNamed('Stop')).toBeDefined();
 
     window.speechSynthesis.cancel.mockClear();
@@ -633,6 +625,38 @@ describe('read aloud', () => {
     window.speechSynthesis.cancel.mockClear();
     myWeek.cleanup();
     expect(window.speechSynthesis.cancel).toHaveBeenCalled();
+  });
+
+  test('Stop takes the place of Read aloud, at least as wide, so nothing after it moves', async () => {
+    client.getPlannerItems.mockResolvedValue({ ok: true, data: [planner(1, 'Essay', DAY)] });
+    await openCard();
+    const read = buttonNamed('Read aloud');
+    const row = read.parentElement;
+    const place = [...row.children].indexOf(read);
+    Object.defineProperty(read, 'offsetWidth', { configurable: true, value: 96 });
+    mousedown(read);
+    await settle();
+    expect(buttonNamed('Read aloud')).toBeUndefined();
+    expect([...row.children].indexOf(buttonNamed('Stop'))).toBe(place);
+    expect(buttonNamed('Stop').style.minWidth).toBe('96px');
+    mousedown(buttonNamed('Stop'));
+    expect([...row.children].indexOf(buttonNamed('Read aloud'))).toBe(place);
+  });
+
+  test('the status says Stopped after Stop, and Finished reading when the speech ends', async () => {
+    client.getPlannerItems.mockResolvedValue({ ok: true, data: [planner(1, 'Essay', DAY)] });
+    const utterance = {};
+    createSavedUtterance.mockResolvedValue(utterance);
+    await openCard();
+    const status = () => card().querySelector('[role="status"]').textContent;
+    mousedown(buttonNamed('Read aloud'));
+    await settle();
+    mousedown(buttonNamed('Stop'));
+    expect(status()).toBe('Stopped.');
+    mousedown(buttonNamed('Read aloud'));
+    await settle();
+    utterance.onend();
+    expect(status()).toBe('Finished reading.');
   });
 });
 

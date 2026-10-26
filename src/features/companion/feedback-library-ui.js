@@ -14,7 +14,12 @@
  */
 
 import { isCompanionEnabled } from './companion-settings.js';
-import { createCompanionCard, companionButton, companionStatusRegion } from './companion-ui.js';
+import {
+  createCompanionCard,
+  companionButton,
+  companionStatusRegion,
+  swapButton,
+} from './companion-ui.js';
 import { dockChip, undockChip } from './chip-dock.js';
 import { saveFeedback, listFeedback, clearFeedback } from './feedback-library-store.js';
 import { findThemes } from './feedback-themes.js';
@@ -499,39 +504,25 @@ async function readAloud() {
   }
   const ended = () => {
     if (currentReading === reading) {
-      endReading();
+      endReading('Finished reading.');
     }
   };
   utterance.onend = ended;
   utterance.onerror = ended;
-  showStop(true);
+  swapButton(readButton, stopButton);
   window.speechSynthesis.speak(utterance);
   setStatus('Reading your feedback library.');
 }
 
-function showStop(visible) {
-  if (!stopButton) {
-    return;
-  }
-  if (visible) {
-    readButton?.after(stopButton);
-    return;
-  }
-  const hadFocus = stopButton.contains(document.activeElement);
-  stopButton.remove();
-  if (hadFocus) {
-    readButton?.focus();
-  }
-}
-
-function endReading() {
+function endReading(message) {
   currentReading = null;
-  showStop(false);
+  swapButton(stopButton, readButton);
+  setStatus(message);
 }
 
 function stopReading() {
   window.speechSynthesis?.cancel();
-  endReading();
+  endReading('Stopped.');
 }
 
 function stopOwnReading() {
@@ -561,7 +552,9 @@ async function summarise(modeInfo) {
     "Here are points that recur in a student's feedback from their lecturers. Write a short, " +
     'calm summary in plain words of what the lecturers often mention, and one small thing the ' +
     'student could try next time. Do not grade, rate or judge the student. Add nothing that is ' +
-    `not in the feedback.\n\nRecurring points:\n${themes}\n\nThe feedback:\n${comments}`;
+    'not in the feedback. Speak to the student as "you" ("your lecturers often mention"), ' +
+    'never "the student". Start straight away, with no title or label. Use UK English spelling.' +
+    `\n\nRecurring points:\n${themes}\n\nThe feedback:\n${comments}`;
   try {
     const { text } = await generateWithAI(prompt, modeInfo, {
       feature: 'feedbackLibrary',
@@ -637,6 +630,10 @@ function askToClear() {
   const yes = companionButton('Yes, clear it', async () => {
     await clearFeedback();
     lastGathered = [];
+    // The summary is never stored, only shown: clearing takes it off the card, and one still
+    // being written is dropped.
+    currentSummary = null;
+    summaryBox?.replaceChildren();
     closeConfirm(false);
     await showLibrary();
     setStatus('Your feedback library is cleared.');

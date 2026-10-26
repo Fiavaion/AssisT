@@ -348,6 +348,29 @@ describe('listen to the course on Canvas', () => {
     expect(status().textContent).toMatch(/stopped/i);
   });
 
+  test('Stop clears the "now reading" marker from the list', async () => {
+    await openCard();
+    mousedown(buttonNamed('Start'));
+    await settle();
+    expect(card().textContent).toContain('(now reading)');
+    mousedown(buttonNamed('Stop'));
+    await settle();
+    expect(card().textContent).not.toContain('(now reading)');
+    expect(card().querySelector('[aria-current]')).toBeNull();
+  });
+
+  test('the marker goes when the last page has been read', async () => {
+    await openCard();
+    mousedown(buttonNamed('Next'));
+    await settle();
+    mousedown(buttonNamed('Next'));
+    await settle();
+    lastUtterance().onend();
+    await settle();
+    expect(status().textContent).toMatch(/end of the course pages/i);
+    expect(card().querySelector('[aria-current]')).toBeNull();
+  });
+
   test('an utterance still being prepared when Next is pressed is never spoken', async () => {
     let releaseFirst;
     createSavedUtterance.mockImplementationOnce(

@@ -234,10 +234,12 @@ function renderPlaylist() {
   playlistEl.replaceChildren(list);
 }
 
-/** Mark the page being read, in place, so focus on a link in the list is not lost. */
-function markCurrent() {
-  const current = playlist.pages[position];
-  for (const [entry, li] of playlist.pageItems || []) {
+/**
+ * Mark the page being read, in place, so focus on a link in the list is not lost.
+ * @param {object|null} [current] - the page being read; null clears the mark
+ */
+function markCurrent(current = playlist?.pages[position]) {
+  for (const [entry, li] of playlist?.pageItems || []) {
     const isCurrent = entry === current;
     li.textContent = isCurrent ? `${entry.title} (now reading)` : entry.title;
     li.style.fontWeight = isCurrent ? '600' : '';
@@ -380,6 +382,7 @@ async function speakFrom(token, paragraphs, i) {
       playAt(position + 1);
     } else {
       playback = null;
+      markCurrent(null);
       setStatus("That's the end of the course pages.");
     }
   };
@@ -424,6 +427,7 @@ function stop() {
   const wasBusy = playback !== null || buildController !== null;
   cancelBuild();
   haltPlayback();
+  markCurrent(null);
   setStatus(wasBusy ? 'Stopped.' : 'Nothing is being read.');
 }
 

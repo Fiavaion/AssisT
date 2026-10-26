@@ -261,6 +261,14 @@ describe('buildOutlinePrompt', () => {
     expect(prompt).toMatch(/plain text/i);
   });
 
+  test('asks for questions to the student, in UK spelling, with no claims of its own', () => {
+    const prompt = buildOutlinePrompt(detailOf({ brief: ['Discuss X.'] }));
+    expect(prompt).toMatch(/"you"/);
+    expect(prompt).toMatch(/UK English/);
+    expect(prompt).toMatch(/never a statement/i);
+    expect(prompt).toMatch(/no facts, opinions or examples/i);
+  });
+
   test('caps the brief it sends', () => {
     const prompt = buildOutlinePrompt(detailOf({ brief: ['x'.repeat(20000)] }));
     expect(prompt.length).toBeLessThan(8000);

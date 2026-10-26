@@ -180,7 +180,9 @@ export function buildOutlinePrompt(detail) {
     'section, then one or two short prompts under it, as questions the student can answer. Do ' +
     'not write any of the essay or any content for the student, and do not give answers. Plain ' +
     'text only: one heading per line, each prompt on its own line starting with "- ". Use only ' +
-    'what is in the brief and the marking criteria.' +
+    'what is in the brief and the marking criteria. Every prompt is a question to the student ' +
+    'as "you", never a statement: add no facts, opinions or examples of your own. Use UK ' +
+    'English spelling.' +
     `\n\nTitle: ${detail?.title || 'Assignment'}` +
     `\n\nBrief:\n${brief || '(no written brief)'}` +
     (criteria ? `\n\nMarked on:\n${criteria}` : '')

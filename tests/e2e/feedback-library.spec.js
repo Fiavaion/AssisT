@@ -214,4 +214,31 @@ test.describe('My feedback library on Canvas', () => {
     await expect(card).not.toContainText('Your referencing needs more care.');
     await expect(card.getByText(/Nothing here yet/)).toBeVisible();
   });
+
+  test('Stop takes the place of Read aloud, so Clear library never moves under the pointer', async ({
+    context,
+    extensionId,
+  }) => {
+    await routeCanvas(context);
+    await enableFeedbackLibrary(context, extensionId);
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+    const card = await openLibrary(page);
+
+    await pressByKeyboard(page, card.getByRole('button', { name: 'Gather my feedback' }));
+    await expect(card).toContainText('Your referencing needs more care.');
+    const clear = card.getByRole('button', { name: 'Clear library' });
+    const before = await clear.boundingBox();
+
+    await card.getByRole('button', { name: 'Read aloud' }).click();
+    const stop = card.getByRole('button', { name: 'Stop' });
+    await expect(stop).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Read aloud' })).toHaveCount(0);
+    expect(await clear.boundingBox()).toEqual(before);
+
+    await stop.click();
+    await expect(card.getByRole('status')).toHaveText('Stopped.');
+    await expect(card.getByRole('button', { name: 'Read aloud' })).toBeVisible();
+    expect(await clear.boundingBox()).toEqual(before);
+  });
 });
