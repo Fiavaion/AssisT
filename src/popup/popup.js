@@ -58,6 +58,7 @@ import { describeNanoStatus } from '../ai/nano-client.js';
 import { getHardcodedFallbackModels, resolveModel } from '../ai/model-registry.js';
 import { takePopupSurfaceRequest, POPUP_SURFACE_AI } from '../utils/popup-open-request.js';
 import { renderYourData } from './your-data.js';
+import { downloadFile } from '../utils/download-file.js';
 import { DESTINATIONS, describeCloudConsent, getConsent, recordConsent } from '../utils/consent.js';
 import {
   originsFor,
@@ -2458,12 +2459,7 @@ export class PopupController {
     this.attachInteractiveHandler(exportBtn, 'Save settings to a file', async () => {
       try {
         const { json, filename, keyCount } = await exportSettings();
-        const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = filename;
-        link.click();
-        URL.revokeObjectURL(url);
+        downloadFile(json, filename, 'application/json');
         report(`Saved ${keyCount} settings to ${filename}. The file contains no API keys.`);
       } catch (error) {
         console.error('[Settings] Export failed:', error);
@@ -6993,15 +6989,11 @@ export class PopupController {
       vocabulary: words,
     };
 
-    const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `assist-vocabulary-${new Date().toISOString().split('T')[0]}.json`;
-    a.click();
-
-    URL.revokeObjectURL(url);
+    downloadFile(
+      JSON.stringify(exportData, null, 2),
+      `assist-vocabulary-${new Date().toISOString().split('T')[0]}.json`,
+      'application/json'
+    );
   }
 
   /**
@@ -8037,16 +8029,11 @@ export class PopupController {
       profiles: this.profiles,
     };
 
-    const json = JSON.stringify(data, null, 2);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `assist-profiles-${Date.now()}.json`;
-    a.click();
-
-    URL.revokeObjectURL(url);
+    downloadFile(
+      JSON.stringify(data, null, 2),
+      `assist-profiles-${Date.now()}.json`,
+      'application/json'
+    );
 
     this.updateStatus('Profiles exported!', 'success');
     console.log('[Profiles] Exported', Object.keys(this.profiles).length, 'profiles');

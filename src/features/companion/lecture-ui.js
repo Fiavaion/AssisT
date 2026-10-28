@@ -20,6 +20,7 @@ import {
 } from './companion-ui.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { Z } from '../../utils/z-index.js';
+import { downloadFile } from '../../utils/download-file.js';
 import { dockChip, undockChip } from './chip-dock.js';
 import { getAIMode, generateWithAI } from '../shared/ai-feature-client.js';
 import { allowDictation, onDictationWithdrawn } from '../../utils/dictation-consent.js';
@@ -374,13 +375,7 @@ function buildMarkdown(title, startedAt, lines, marks = []) {
 }
 
 function downloadMarkdownFile(markdown, filename) {
-  const blob = new Blob([markdown], { type: 'text/markdown' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadFile(markdown, filename, 'text/markdown');
 }
 
 async function saveSession() {

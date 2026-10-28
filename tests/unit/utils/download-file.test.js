@@ -49,6 +49,14 @@ describe('downloadFile', () => {
     expect(blob.size).toBe(7);
   });
 
+  test('hands a ready-made Blob to the browser as it is', () => {
+    const picture = new Blob(['png-bytes'], { type: 'image/png' });
+
+    downloadFile(picture, 'map.png');
+
+    expect(global.URL.createObjectURL.mock.calls[0][0]).toBe(picture);
+  });
+
   test('leaves nothing behind in the page', () => {
     downloadFile('x', 'x.txt', 'text/plain');
 

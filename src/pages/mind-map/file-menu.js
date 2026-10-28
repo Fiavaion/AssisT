@@ -33,6 +33,7 @@ import { toMarkdown } from '../../features/mindMap/core/serialisers/markdown.js'
 import { toOPML } from '../../features/mindMap/core/serialisers/opml.js';
 import { toSVG } from '../../features/mindMap/core/serialisers/svg.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { downloadFile } from '../../utils/download-file.js';
 
 import { IMPORT_ACCEPT, createImportFlow } from './import-flow.js';
 
@@ -66,18 +67,6 @@ function slugify(title) {
     .slice(0, MAX_NAME)
     .replace(/-+$/, '');
   return slug || 'mind-map';
-}
-
-/** Hand the browser a file. The anchor is removed straight away; the URL is released with it. */
-function downloadBlob(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
 }
 
 const loadImage = source =>
@@ -198,7 +187,7 @@ export function mountFileMenu(host, options = {}) {
 
   function saveText(text, extension, type) {
     const filename = nameFor(extension);
-    downloadBlob(new Blob([text], { type: `${type};charset=utf-8` }), filename);
+    downloadFile(text, filename, `${type};charset=utf-8`);
     announce(`Downloaded ${filename}`);
   }
 
@@ -229,7 +218,7 @@ export function mountFileMenu(host, options = {}) {
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
       const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
       const filename = nameFor('png');
-      downloadBlob(blob, filename);
+      downloadFile(blob, filename);
       announce(`Downloaded ${filename}`);
     } catch (error) {
       reportFailure(`The picture could not be saved: ${error.message}`);

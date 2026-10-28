@@ -22,6 +22,7 @@
 
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { Z } from '../../utils/z-index.js';
+import { downloadFile } from '../../utils/download-file.js';
 import { attachAccessibleHandler, attachBackdropDismiss } from '../../utils/event-handlers.js';
 import { debugLog } from '../../utils/debug-log.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
@@ -2452,17 +2453,10 @@ function ocr_stopPlayback() {
  * @param {string} text - Text to save
  */
 function ocr_saveAsFile(text) {
-  const blob = new Blob([text], { type: 'text/plain' });
-  const url = URL.createObjectURL(blob);
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   const filename = `ocr-extract-${timestamp}.txt`;
 
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-
-  URL.revokeObjectURL(url);
+  downloadFile(text, filename, 'text/plain');
   console.log('[OCR] Text saved');
 }
 

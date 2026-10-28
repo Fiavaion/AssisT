@@ -20,11 +20,12 @@
 const REVOKE_AFTER_MS = 1000;
 
 /**
- * Save a text file through the browser's own download.
+ * Save a file through the browser's own download.
  *
- * @param {string} content - File content.
+ * @param {string|Blob} content - File text, or a Blob that is already made (a canvas picture); a
+ *   Blob is used as it is and keeps its own type.
  * @param {string} filename - Name the file is saved under.
- * @param {string} mimeType - MIME type of the content.
+ * @param {string} [mimeType] - MIME type of text content; unused for a Blob.
  * @throws {Error} When there is no document or no object-URL factory, as in a service worker.
  */
 export function downloadFile(content, filename, mimeType) {
@@ -38,7 +39,9 @@ export function downloadFile(content, filename, mimeType) {
     );
   }
 
-  const url = URL.createObjectURL(new Blob([content], { type: mimeType }));
+  const url = URL.createObjectURL(
+    content instanceof Blob ? content : new Blob([content], { type: mimeType })
+  );
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
