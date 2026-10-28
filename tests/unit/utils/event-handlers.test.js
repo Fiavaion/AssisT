@@ -16,6 +16,7 @@ import {
   attachAccessibleHandler,
   attachAccessibleDelegatedHandler,
   isChord,
+  attachBackdropDismiss,
 } from '../../../src/utils/event-handlers.js';
 
 /** Dispatch a real event and report whether default/propagation were blocked. */
@@ -561,5 +562,60 @@ describe('isChord', () => {
   it('matches nothing else', () => {
     expect(isChord(press('n', 'KeyN'), 'KeyM', 'm')).toBe(false);
     expect(isChord(press('Enter', 'Enter'), 'KeyM', 'm')).toBe(false);
+  });
+});
+
+describe('attachBackdropDismiss', () => {
+  let backdrop;
+  let dialog;
+  let onDismiss;
+  let cleanup;
+
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="backdrop"><div id="dialog"><input id="field"></div></div>';
+    backdrop = document.getElementById('backdrop');
+    dialog = document.getElementById('dialog');
+    onDismiss = jest.fn();
+    cleanup = attachBackdropDismiss(backdrop, onDismiss);
+  });
+
+  afterEach(() => cleanup());
+
+  test('a press and release on the backdrop dismisses, on the release', () => {
+    fire(backdrop, 'mousedown');
+    expect(onDismiss).not.toHaveBeenCalled();
+    fire(backdrop, 'mouseup');
+    fire(backdrop, 'click');
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  test('pressing on the backdrop and sliding into the dialog does not dismiss (SC 2.5.2)', () => {
+    fire(backdrop, 'mousedown');
+    fire(dialog, 'mouseup');
+    // The browser sends the click to the nearest common ancestor: the backdrop.
+    fire(backdrop, 'click');
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  test('a text selection dragged out of the dialog onto the backdrop does not dismiss', () => {
+    fire(dialog, 'mousedown');
+    fire(backdrop, 'mouseup');
+    fire(backdrop, 'click');
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  test('a press inside the dialog is left alone, so text can still be selected', () => {
+    const field = document.getElementById('field');
+    const event = new window.MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    field.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  test('cleanup removes the listeners', () => {
+    cleanup();
+    fire(backdrop, 'mousedown');
+    fire(backdrop, 'mouseup');
+    fire(backdrop, 'click');
+    expect(onDismiss).not.toHaveBeenCalled();
   });
 });

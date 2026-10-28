@@ -41,7 +41,7 @@ import { createControlFinder, mountFlat } from './flat/flat-mount.js';
 import { bindCompanionSwitches } from './companion-switches.js';
 import { THEMES, THEME_LABELS, loadAndApplyTheme, setThemePreference } from './theme.js';
 import { createHeaderMenu } from './header-menu.js';
-import { attachAccessibleHandler } from '../utils/event-handlers.js';
+import { attachAccessibleHandler, attachBackdropDismiss } from '../utils/event-handlers.js';
 import { Z } from '../utils/z-index.js';
 import { renderedId } from './registry/control-renderer.js';
 import { waitForVoices } from '../utils/speech-voice.js';
@@ -336,15 +336,10 @@ export class PopupController {
       }
     };
 
-    // A press on the backdrop dismisses. Deliberately a plain mousedown listener and not
-    // attachInteractiveHandler: that helper also binds Enter and Space on the element it is given
-    // and calls preventDefault(), and every key pressed inside the dialog bubbles up to here — it
-    // was swallowing the space bar in the Add Custom Word field, so a phrase could not be typed.
-    backdrop.addEventListener('mousedown', e => {
-      if (e.target === backdrop) {
-        close();
-      }
-    });
+    // A completed press on the backdrop dismisses. Not attachAccessibleHandler: that binds Enter
+    // and Space, and every key pressed inside the dialog bubbles up to here; it swallowed the space
+    // bar in the Add Custom Word field. attachBackdropDismiss binds no keys.
+    attachBackdropDismiss(backdrop, close);
 
     release = trapFocus(dialog, { onEscape: close, initialFocus });
     return close;

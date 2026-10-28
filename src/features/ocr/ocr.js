@@ -22,7 +22,7 @@
 
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { Z } from '../../utils/z-index.js';
-import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler, attachBackdropDismiss } from '../../utils/event-handlers.js';
 import { debugLog } from '../../utils/debug-log.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
 import { VISION_MODEL } from '../../utils/ollama-models.js';
@@ -2328,12 +2328,8 @@ This is one section of a larger page; do not add an intro or conclusion, and do 
       })
       .catch(() => {});
 
-    // Backdrop click (only when the backdrop itself is clicked, not the modal contents).
-    overlay.addEventListener('mousedown', e => {
-      if (e.target === overlay) {
-        close();
-      }
-    });
+    // A completed press on the backdrop itself, not the modal contents, closes it.
+    attachBackdropDismiss(overlay, close);
 
     modal.append(header, toolbar, playerBar, body, status);
     overlay.appendChild(modal);

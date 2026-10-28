@@ -13,6 +13,7 @@
 import { injectCitationStyles } from './citation-styles.js';
 import { trapFocus } from '../../../utils/focus-trap.js';
 import { Z } from '../../../utils/z-index.js';
+import { attachBackdropDismiss } from '../../../utils/event-handlers.js';
 
 /**
  * Mount an element inside a modal overlay.
@@ -62,12 +63,8 @@ export function openOverlay(options = {}) {
     }
   }
 
-  // Backdrop click (outside the dialog) closes — a deliberate, undo-safe dismissal.
-  backdrop.addEventListener('mousedown', e => {
-    if (e.target === backdrop) {
-      close();
-    }
-  });
+  // A completed press on the backdrop (outside the dialog) closes it.
+  attachBackdropDismiss(backdrop, close);
 
   (document.body || document.documentElement).appendChild(backdrop);
 

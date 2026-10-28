@@ -20,7 +20,7 @@ import { textStatsEngine } from './textStats.js';
 import { Z } from '../../utils/z-index.js';
 import { placeInRail, releaseFromRail } from '../../utils/corner-slots.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
-import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import { attachAccessibleHandler, attachBackdropDismiss } from '../../utils/event-handlers.js';
 import { registerShortcut } from '../../utils/keyboard-shortcuts.js';
 import { trapFocus } from '../../utils/focus-trap.js';
 
@@ -370,15 +370,9 @@ export class TextStatsUI {
     attachAccessibleHandler(modalClose, 'TextStats Modal Close', () => this.hideModal());
     attachAccessibleHandler(modalDone, 'TextStats Modal Done', () => this.hideModal());
 
-    // A press on the backdrop dismisses. Deliberately a plain mousedown listener and not
-    // attachInteractiveHandler: that helper calls preventDefault() and stopPropagation() for every
-    // press anywhere inside the overlay, which would cancel text selection in the statistics panel.
-    // The target check keeps a press on the panel itself from closing the dialog.
-    this.modal.addEventListener('mousedown', e => {
-      if (e.target === this.modal) {
-        this.hideModal();
-      }
-    });
+    // A completed press on the backdrop dismisses. attachBackdropDismiss prevents nothing, so
+    // text in the statistics panel stays selectable.
+    attachBackdropDismiss(this.modal, () => this.hideModal());
 
     // Scope buttons
     const scopeButtons = this.modal.querySelectorAll('.scope-btn');

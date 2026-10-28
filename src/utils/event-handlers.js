@@ -259,6 +259,53 @@ export function attachQuietHandler(element, label, handler) {
 }
 
 /**
+ * Dismiss a modal when the student presses and releases on its backdrop.
+ *
+ * Closing on the press alone fails SC 2.5.2 (Pointer Cancellation): a student who presses on the
+ * backdrop by mistake cannot slide off to cancel. Here the press and the release must both land on
+ * the backdrop itself, so sliding into the dialog cancels, and a text selection dragged out of the
+ * dialog onto the backdrop never closes it. Nothing is prevented, so text inside the dialog stays
+ * selectable, and no key is bound: Escape belongs to the dialog's focus trap.
+ *
+ * @param {HTMLElement} backdrop - the element behind the dialog
+ * @param {Function} onDismiss - runs once per completed press on the backdrop
+ * @returns {Function} cleanup that removes the listeners
+ *
+ * @example
+ * const stopDismiss = attachBackdropDismiss(overlay, close);
+ */
+export function attachBackdropDismiss(backdrop, onDismiss) {
+  let pressedOnBackdrop = false;
+  let releasedOnBackdrop = false;
+
+  const onDown = event => {
+    pressedOnBackdrop = event.target === backdrop;
+    releasedOnBackdrop = false;
+  };
+  const onUp = event => {
+    releasedOnBackdrop = event.target === backdrop;
+  };
+  const onClick = event => {
+    const completed = pressedOnBackdrop && releasedOnBackdrop && event.target === backdrop;
+    pressedOnBackdrop = false;
+    releasedOnBackdrop = false;
+    if (completed) {
+      onDismiss(event);
+    }
+  };
+
+  backdrop.addEventListener('mousedown', onDown);
+  backdrop.addEventListener('mouseup', onUp);
+  backdrop.addEventListener('click', onClick);
+
+  return () => {
+    backdrop.removeEventListener('mousedown', onDown);
+    backdrop.removeEventListener('mouseup', onUp);
+    backdrop.removeEventListener('click', onClick);
+  };
+}
+
+/**
  * Batch attaches handlers to multiple elements
  *
  * @param {Array<{element: HTMLElement, label: string, handler: Function}>} handlers

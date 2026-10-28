@@ -47,8 +47,11 @@ function pressKey(element, key) {
 }
 
 /** @param {HTMLElement} element */
+/** A full press and release: dialogs close on the release, not the press (SC 2.5.2). */
 function pressPointer(element) {
-  element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  for (const type of ['mousedown', 'mouseup', 'click']) {
+    element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+  }
 }
 
 describe('the voice commands dialog', () => {

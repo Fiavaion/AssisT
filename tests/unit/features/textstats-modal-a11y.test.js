@@ -111,14 +111,19 @@ describe('the detailed statistics dialog', () => {
   test('closes on a press on the backdrop, but not on a press inside the panel', async () => {
     await openFromBadge();
 
-    // The backdrop dismisses on a plain mousedown listener, not through the shared click helper.
-    const pressDown = element =>
-      element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    // The backdrop dismisses on a completed press and release (SC 2.5.2), never on the press alone.
+    const fire = (element, type) =>
+      element.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+    const press = element => ['mousedown', 'mouseup', 'click'].forEach(type => fire(element, type));
 
-    pressDown(document.getElementById('assist-textstats-modal-title'));
+    press(document.getElementById('assist-textstats-modal-title'));
     expect(modal().style.display).toBe('flex');
 
-    pressDown(modal());
+    fire(modal(), 'mousedown');
+    expect(modal().style.display).toBe('flex');
+
+    fire(modal(), 'mouseup');
+    fire(modal(), 'click');
     expect(modal().style.display).toBe('none');
   });
 

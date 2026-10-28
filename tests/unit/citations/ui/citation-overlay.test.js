@@ -47,14 +47,19 @@ describe('openOverlay()', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  test('mousedown on the backdrop closes, but mousedown inside the dialog does not', () => {
+  test('a press and release on the backdrop closes, a press alone or inside the dialog does not', () => {
     const { el } = openOverlay({ content: content() });
     const dialog = el.querySelector('[role="dialog"]');
+    const press = (target, types) =>
+      types.forEach(type => target.dispatchEvent(new MouseEvent(type, { bubbles: true })));
     // Inside the dialog: no close.
-    dialog.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    press(dialog, ['mousedown', 'mouseup', 'click']);
     expect(document.querySelector('.assist-cite-overlay-backdrop')).toBeTruthy();
-    // On the backdrop itself: close.
-    el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    // A press on the backdrop that is not released there does nothing yet (SC 2.5.2).
+    press(el, ['mousedown']);
+    expect(document.querySelector('.assist-cite-overlay-backdrop')).toBeTruthy();
+    // Released on the backdrop: close.
+    press(el, ['mouseup', 'click']);
     expect(document.querySelector('.assist-cite-overlay-backdrop')).toBeNull();
   });
 });
