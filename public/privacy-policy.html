@@ -110,7 +110,7 @@
 
         .tldr-box h3 {
             margin-top: 0;
-            color: #2a9d9d;
+            color: #0a7a7a;
             font-size: 1.2em;
         }
 
@@ -252,7 +252,7 @@
         }
 
         .important-box strong {
-            color: #d39e00;
+            color: #7a5600;
         }
 
         .summary-box {
@@ -348,7 +348,7 @@
         </div>
 
         <div class="meta">
-            <strong>Last Updated:</strong> September 26, 2026<br>
+            <strong>Last Updated:</strong> October 28, 2026<br>
             <strong>Effective Date:</strong> April 12, 2026<br>
             <strong>Version:</strong> 1.0.0
         </div>
@@ -359,7 +359,7 @@
                 <li><strong>Nothing leaves your device until you say yes.</strong> AssisT asks about each online service separately, in setup or the first time a feature needs it, and remembers your answer</li>
                 <li><strong>No data collection by us:</strong> we don't track you, and there is no Fiavaion server to send anything to</li>
                 <li><strong>Local-only storage:</strong> your settings, notes, citations, and consent answers stay on your device</li>
-                <li><strong>Every service named:</strong> the full list of services AssisT can reach, and exactly what each receives, is below &mdash; nothing outside that list is contacted</li>
+                <li><strong>Every service named:</strong> the full list of services AssisT can reach, and exactly what each receives, is below, and nothing outside that list is contacted</li>
                 <li><strong>AI privacy options:</strong> local AI (Ollama) and in-browser AI (WebLLM) never send your text anywhere; cloud AI only sends it if you choose a provider and save your own key</li>
                 <li><strong>Change your mind any time:</strong> every consent answer and saved key can be reviewed and revoked in the popup, under Advanced Options &gt; Your data</li>
                 <li><strong>Open source:</strong> our code is transparent and auditable on GitHub</li>
@@ -367,7 +367,7 @@
         </div>
 
         <h2>1. Overview</h2>
-        <p>AssisT is a Chrome browser extension that provides accessibility features for students and learners. This policy explains exactly what data AssisT accesses, stores, and, in the specific cases listed below, sends to an outside service &mdash; and what it never does.</p>
+        <p>AssisT is a Chrome browser extension that provides accessibility features for students and learners. This policy explains exactly what data AssisT accesses, stores, and, in the specific cases listed below, sends to an outside service, and what it never does.</p>
         <p>Your educational data is yours. We don't need it and haven't built anything for AssisT to send it to us: there is no Fiavaion server that receives it.</p>
 
         <hr>
@@ -401,7 +401,7 @@
         <hr>
 
         <h2>3. Consent: nothing leaves your device until you say yes</h2>
-        <p>Every request AssisT makes to an outside service is checked against one rule: has the student said yes to that specific service. Until they have, the request is refused and nothing is sent.</p>
+        <p>Every request that would send something you selected, typed or said to an outside service is checked against one rule: has the student said yes to that specific service. Until they have, the request is refused and nothing is sent. The only services not asked about are Hugging Face, which serves an in-browser AI model when you choose one and receives no text of yours, and online read-aloud voices, which you choose in the voice picker.</p>
 
         <h3>3.1 How you are asked</h3>
         <p>The first-run setup asks about the services your own choices would use, one question per service, with Allow and Don't allow. If you skip setup, you are asked the same question the first time you use a feature that needs it. A skipped question is not a yes. Declining is never a dead end: a dictionary or translation you decline still explains itself rather than doing nothing.</p>
@@ -454,10 +454,19 @@
         </div>
 
         <div class="service-card">
+            <h4>Hugging Face (in-browser AI model downloads)</h4>
+            <ul>
+                <li><strong>Data sent:</strong> an ordinary download request, which carries your IP address and the name of the model. No text of yours, no account and no key</li>
+                <li><strong>When:</strong> only when you choose to download an in-browser AI (WebLLM) model. This is the one service that is not asked about separately, because it receives nothing you wrote. The model is kept in your browser afterwards, and answering your questions makes no further request. The addresses are huggingface.co, hf.co and the Hugging Face file storage at xethub.hf.co</li>
+                <li><strong>Website:</strong> <a href="https://huggingface.co/privacy" target="_blank" rel="noopener noreferrer">huggingface.co</a></li>
+            </ul>
+        </div>
+
+        <div class="service-card">
             <h4>Semantic Scholar</h4>
             <ul>
                 <li><strong>Data sent:</strong> up to 120 characters of a citation's title</li>
-                <li><strong>When:</strong> only if you turn on online citation checking, which is off by default and asks you twice &mdash; once for a Chrome permission to reach the site, and once for consent to send the title</li>
+                <li><strong>When:</strong> only if you turn on online citation checking, which is off by default and asks you twice: once for a Chrome permission to reach the site, and once for consent to send the title</li>
                 <li><strong>Website:</strong> <a href="https://www.semanticscholar.org/product/api" target="_blank" rel="noopener noreferrer">semanticscholar.org</a></li>
             </ul>
         </div>
@@ -494,6 +503,7 @@
             <li>Google Gemini</li>
             <li>Perplexity</li>
         </ul>
+        <p>While Personalised AI is on, a short line about how you like things explained, worked out from the optional record of how you work (Section 5.2), is sent with your question. It holds nothing you read, typed or dictated, and none of the counts behind it. Switch Personalised AI off in the popup and it is not sent.</p>
         <p>Each provider is subject to its own privacy policy once your request reaches it. AssisT is not an intermediary: your browser talks to the provider directly, and we never see or store what is sent.</p>
 
         <h3>4.2 Local AI: nothing leaves the device</h3>
@@ -503,7 +513,7 @@
         </ul>
 
         <div class="important-box">
-            <strong>Important:</strong> Fiavaion does not receive, store, or have access to anything sent to the services above. When you use cloud AI, translation, or citation lookups, the request goes directly from your browser to that service &mdash; we are not in the middle of it.
+            <strong>Important:</strong> Fiavaion does not receive, store, or have access to anything sent to the services above. When you use cloud AI, translation, or citation lookups, the request goes directly from your browser to that service. We are not in the middle of it.
         </div>
 
         <hr>
@@ -527,7 +537,10 @@
         <ul>
             <li><strong>Annotations and sticky notes:</strong> stored locally, organised by the page you created them on</li>
             <li><strong>Citations:</strong> bibliography entries and citation projects, stored locally</li>
+            <li><strong>Mind maps, flashcards and writing history:</strong> mind maps (including anything sent with "Add to mind map"), flashcards and when each is next due, and, if Authorship Shield is on, a record of how your writing developed. None of it is uploaded</li>
             <li><strong>Custom vocabulary:</strong> words you add to your Speech-to-Text dictionary</li>
+            <li><strong>Downloaded files:</strong> in-browser AI models you chose to download, and text-recognition language files for languages other than English, kept on your device until you remove them or uninstall</li>
+            <li><strong>Record of how you work:</strong> off until you turn it on. When on, it counts how often you use each tool, the reading speed you choose, how many words were read to you, how many days in a row you have used AssisT, whether you said an answer helped, and which kinds of explanation you take. The counts stay on your device, and you can view or delete them in the popup</li>
         </ul>
 
         <h3>5.3 Consent answers</h3>
@@ -555,7 +568,7 @@
             </div>
             <div class="permission-row">
                 <div class="permission-name">tabs</div>
-                <div class="permission-reason">Detect when you navigate to supported educational sites</div>
+                <div class="permission-reason">Notice when you move to a supported learning site, and apply your settings in the tabs where AssisT runs</div>
             </div>
             <div class="permission-row">
                 <div class="permission-name">contextMenus</div>
@@ -567,7 +580,7 @@
             </div>
             <div class="permission-row">
                 <div class="permission-name">offscreen</div>
-                <div class="permission-reason">Run in-browser AI (WebLLM) and other on-device work that needs a page context the background script does not have</div>
+                <div class="permission-reason">Open a hidden page inside the extension that holds your citation library and runs in-browser AI (WebLLM), which the background script cannot do on its own. It runs on your computer and sends nothing</div>
             </div>
         </div>
 
@@ -584,11 +597,11 @@
         <h3>6.2 Optional: enable everywhere</h3>
         <p>You may choose to grant AssisT permission to run on all websites. This is:</p>
         <ul>
-            <li><strong>Completely optional</strong> &mdash; AssisT works fully on educational sites without it</li>
-            <li><strong>Requested only when you choose "Enable Everywhere"</strong> &mdash; never automatically</li>
+            <li><strong>Completely optional:</strong> AssisT works fully on educational sites without it</li>
+            <li><strong>Requested only when you choose "Enable Everywhere"</strong>, never automatically</li>
             <li><strong>Revocable at any time</strong> in Chrome Settings &rarr; Extensions &rarr; AssisT &rarr; Site access</li>
         </ul>
-        <p>The services in Section 4 that need their own host permission are requested the same way: none is requested at install. Each one (Dictionary, Translation, Crossref, jsDelivr, Semantic Scholar, Ollama's loopback address, and the cloud AI providers in Section 4.1) is requested only when you allow that service or save a key, in the same step as the consent question. Withdrawing your consent under Your data gives the permission back.</p>
+        <p>The services in Section 4 that need their own host permission are requested the same way. Only Hugging Face is granted at install, and it is contacted only when you choose to download an in-browser AI model. Each of the others (Dictionary, Translation, Crossref, jsDelivr, Semantic Scholar, Ollama's loopback address, and the cloud AI providers in Section 4.1) is requested only when you allow that service or save a key, in the same step as the consent question. Withdrawing your consent under Your data gives the permission back.</p>
 
         <hr>
 
@@ -613,7 +626,7 @@
         <hr>
 
         <h2>9. Information for institutions and data protection officers</h2>
-        <p>We are not going to describe AssisT as certified compliant with FERPA, COPPA, or GDPR. What we can tell you, precisely, is what data moves, when, and to whom: that is Section 4 above, in full. If your institution needs that read against a specific legal requirement, your own data protection officer is better placed to make that judgement than we are, and this policy is written to give them what they need to do it:</p>
+        <p>We are not going to describe AssisT as certified compliant with GDPR, FERPA or COPPA. What we can tell you, precisely, is what data moves, when, and to whom: that is Section 4 above, in full. If your institution needs that read against a specific legal requirement, your own data protection officer is better placed to make that judgement than we are, and this policy is written to give them what they need to do it:</p>
         <ul>
             <li>No student education record is ever collected or stored by Fiavaion, because there is no Fiavaion server to store it on</li>
             <li>Everything is processed in the student's own browser, on their own device</li>
@@ -621,16 +634,16 @@
             <li>A school can deploy AssisT without a data-sharing agreement with Fiavaion, because there is no data flow to Fiavaion to cover</li>
         </ul>
 
-        <h3>9.1 European users</h3>
-        <p>Because AssisT has no server receiving personal data, most of the obligations GDPR places on a data controller do not arise here. What we can offer instead is full local control:</p>
+        <h3>9.1 Data protection law: GDPR</h3>
+        <p>Fiavaion processes no personal data through AssisT. We operate no server that receives data from the extension, so for AssisT we are neither controller nor processor of your personal data, and most of the obligations GDPR places on a controller do not arise. A service you say yes to in Section 4 receives what is described there directly from your browser, under that service's own terms, and is not a sub-processor of ours. What we can offer instead is full local control:</p>
         <ul>
             <li><strong>Access:</strong> view everything stored via the extension's own screens, or Chrome DevTools (Application &rarr; Storage)</li>
             <li><strong>Rectification:</strong> edit any stored preference or content through the extension</li>
             <li><strong>Erasure:</strong> delete data through the extension's own controls, or remove it all by uninstalling</li>
-            <li><strong>Portability:</strong> export your settings, annotations, and citations as files</li>
+            <li><strong>Portability:</strong> save your settings to a file, and export citations and mind maps in standard formats</li>
             <li><strong>Objection:</strong> disable any feature, or uninstall, at any time</li>
         </ul>
-        <p>If you believe your data protection rights have been affected, contact us first at info@fiavaion.com. EU/EEA residents may also contact their local <a href="https://edpb.europa.eu/about-edpb/about-edpb/members_en" target="_blank" rel="noopener noreferrer">Data Protection Authority</a>; UK residents may contact the <a href="https://ico.org.uk/" target="_blank" rel="noopener noreferrer">Information Commissioner's Office</a>.</p>
+        <p>If you believe your data protection rights have been affected, contact us first at info@fiavaion.com. Fiavaion is based in Dublin, so the Irish supervisory authority is the <a href="https://www.dataprotection.ie/" target="_blank" rel="noopener noreferrer">Data Protection Commission</a>; residents of other EU/EEA states may also contact their local <a href="https://edpb.europa.eu/about-edpb/about-edpb/members_en" target="_blank" rel="noopener noreferrer">Data Protection Authority</a>; UK residents may contact the <a href="https://ico.org.uk/" target="_blank" rel="noopener noreferrer">Information Commissioner's Office</a>.</p>
 
         <hr>
 
@@ -671,8 +684,10 @@
         <p>Questions about this policy or AssisT's data practices:</p>
         <ul>
             <li><strong>Email:</strong> <a href="mailto:info@fiavaion.com">info@fiavaion.com</a></li>
+            <li><strong>Accessibility:</strong> <a href="mailto:accessibility@fiavaion.com">accessibility@fiavaion.com</a>, acknowledged within 5 working days</li>
             <li><strong>GitHub:</strong> <a href="https://github.com/Fiavaion/AssisT/issues" target="_blank" rel="noopener noreferrer">github.com/Fiavaion/AssisT/issues</a></li>
             <li><strong>Documentation:</strong> <a href="https://www.fiavaion.com/docs/assist" target="_blank" rel="noopener noreferrer">fiavaion.com/docs/assist</a></li>
+            <li><strong>Third-party services list:</strong> <a href="https://www.fiavaion.com/docs/assist/sub-processors" target="_blank" rel="noopener noreferrer">fiavaion.com/docs/assist/sub-processors</a></li>
         </ul>
 
         <div class="summary-box">
