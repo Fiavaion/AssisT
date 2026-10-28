@@ -16,19 +16,8 @@ import {
   exportToPlainText,
   exportToJSON,
   exportToCSV,
-  downloadFile,
   exportAnnotations
 } from '../../../src/features/annotations/export-manager.js';
-
-// Mock chrome APIs
-global.chrome = {
-  downloads: {
-    download: jest.fn()
-  },
-  runtime: {
-    lastError: null
-  }
-};
 
 // Mock URL.createObjectURL and revokeObjectURL
 global.URL.createObjectURL = jest.fn(() => 'blob:mock-url');
@@ -505,89 +494,37 @@ describe('CSV Export', () => {
   });
 });
 
-describe('File Download', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    chrome.runtime.lastError = null;
-    global.URL.createObjectURL.mockReturnValue('blob:mock-url');
-  });
-
-  test('should download file successfully', async () => {
-    chrome.downloads.download.mockImplementation((options, callback) => {
-      callback(123); // download ID
-    });
-
-    await expect(
-      downloadFile('test content', 'test.txt', 'text/plain')
-    ).resolves.toBeUndefined();
-
-    expect(chrome.downloads.download).toHaveBeenCalledWith(
-      expect.objectContaining({
-        url: 'blob:mock-url',
-        filename: 'test.txt',
-        saveAs: false
-      }),
-      expect.any(Function)
-    );
-  });
-
-  test('should create blob with correct content and type', async () => {
-    chrome.downloads.download.mockImplementation((options, callback) => {
-      callback(123);
-    });
-
-    await downloadFile('test content', 'test.txt', 'text/plain');
-
-    expect(global.Blob).toHaveBeenCalledWith(
-      ['test content'],
-      { type: 'text/plain' }
-    );
-  });
-
-  test('should revoke object URL after download', async () => {
-    chrome.downloads.download.mockImplementation((options, callback) => {
-      callback(123);
-    });
-
-    await downloadFile('test', 'test.txt', 'text/plain');
-
-    // Wait for setTimeout
-    await new Promise(resolve => setTimeout(resolve, 150));
-
-    expect(global.URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-url');
-  });
-
-  test('should handle download errors', async () => {
-    chrome.downloads.download.mockImplementation((options, callback) => {
-      chrome.runtime.lastError = { message: 'Download failed' };
-      callback(null);
-    });
-
-    await expect(
-      downloadFile('test', 'test.txt', 'text/plain')
-    ).rejects.toMatchObject({ message: 'Download failed' });
-
-    expect(global.URL.revokeObjectURL).toHaveBeenCalled();
-  });
-
-  test('should handle blob creation errors', async () => {
-    global.Blob = jest.fn(() => {
-      throw new Error('Blob error');
-    });
-
-    await expect(
-      downloadFile('test', 'test.txt', 'text/plain')
-    ).rejects.toThrow('Blob error');
-  });
-});
-
 describe('Export Annotations (Main Function)', () => {
+  // The file reaches the student through an `<a download>` click (src/utils/download-file.js), not
+  // chrome.downloads: that permission is not in the manifest.
+  let clickSpy;
+  let clicked;
+
   beforeEach(() => {
     jest.clearAllMocks();
-    chrome.runtime.lastError = null;
-    chrome.downloads.download.mockImplementation((options, callback) => {
-      callback(123);
+    clicked = [];
+    global.URL.createObjectURL.mockReturnValue('blob:mock-url');
+    clickSpy = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() {
+      clicked.push({ href: this.getAttribute('href'), download: this.download });
     });
+  });
+
+  afterEach(() => {
+    clickSpy.mockRestore();
+  });
+
+  test('should hand the file over as a download link, never through chrome.downloads', async () => {
+    const annotations = [
+      { id: 1, type: 'note', content: 'Test', color: 'yellow', tags: [], createdAt: Date.now() }
+    ];
+
+    const result = await exportAnnotations(annotations, 'md');
+
+    expect(result.success).toBe(true);
+    expect(clicked).toHaveLength(1);
+    expect(clicked[0].href).toBe('blob:mock-url');
+    expect(clicked[0].download).toMatch(/^annotations-export-\d{4}-\d{2}-\d{2}-\d{4}\.md$/);
+    expect(global.chrome?.downloads).toBeUndefined();
   });
 
   test('should handle empty annotations', async () => {
@@ -617,7 +554,7 @@ describe('Export Annotations (Main Function)', () => {
     expect(result.success).toBe(true);
     expect(result.count).toBe(1);
     expect(result.message).toContain('MD');
-    expect(chrome.downloads.download).toHaveBeenCalled();
+    expect(clickSpy).toHaveBeenCalledTimes(1);
   });
 
   test('should export as Plain Text', async () => {
@@ -635,7 +572,7 @@ describe('Export Annotations (Main Function)', () => {
     const result = await exportAnnotations(annotations, 'txt');
 
     expect(result.success).toBe(true);
-    expect(chrome.downloads.download).toHaveBeenCalled();
+    expect(clickSpy).toHaveBeenCalledTimes(1);
   });
 
   test('should export as JSON', async () => {
@@ -653,7 +590,7 @@ describe('Export Annotations (Main Function)', () => {
     const result = await exportAnnotations(annotations, 'json');
 
     expect(result.success).toBe(true);
-    expect(chrome.downloads.download).toHaveBeenCalled();
+    expect(clickSpy).toHaveBeenCalledTimes(1);
   });
 
   test('should export as CSV', async () => {
@@ -671,7 +608,7 @@ describe('Export Annotations (Main Function)', () => {
     const result = await exportAnnotations(annotations, 'csv');
 
     expect(result.success).toBe(true);
-    expect(chrome.downloads.download).toHaveBeenCalled();
+    expect(clickSpy).toHaveBeenCalledTimes(1);
   });
 
   test('should handle invalid format', async () => {
@@ -693,9 +630,8 @@ describe('Export Annotations (Main Function)', () => {
   });
 
   test('should handle download errors', async () => {
-    chrome.downloads.download.mockImplementation((options, callback) => {
-      chrome.runtime.lastError = { message: 'Download failed' };
-      callback(null);
+    clickSpy.mockImplementation(() => {
+      throw new Error('Download failed');
     });
 
     const annotations = [

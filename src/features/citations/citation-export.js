@@ -20,6 +20,7 @@ import { normalizeCitation, getBibTeXType, getRISType } from './citation-types.j
 import { notesWithQuote, quoteNote } from './citation-quote-note.js';
 import { doiUrl } from './citation-styles/shared.js';
 import { extractYear } from './citation-model.js';
+import { downloadFile } from '../../utils/download-file.js';
 
 /**
  * The export menu, in the order it is offered: the placeholder first, then one entry per format
@@ -389,37 +390,6 @@ function exportAsRIS(citations) {
       return lines.map(line => line.replace(/\s*[\r\n]+\s*/g, ' ')).join('\n');
     })
     .join('\n\n');
-}
-
-/**
- * Download file helper — safe in MV3 popup context.
- * Throws a clear Error if document/URL.createObjectURL is unavailable
- * (e.g. called from a service-worker context).
- * @param {string} content - File content
- * @param {string} filename - Filename
- * @param {string} mimeType - MIME type
- */
-function downloadFile(content, filename, mimeType) {
-  if (
-    typeof document === 'undefined' ||
-    typeof URL === 'undefined' ||
-    typeof URL.createObjectURL !== 'function'
-  ) {
-    console.warn('[CitationExport] downloadFile: document or URL.createObjectURL not available');
-    throw new Error(
-      'downloadFile requires a document context (popup) — cannot run in a service worker'
-    );
-  }
-
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
 }
 
 /**

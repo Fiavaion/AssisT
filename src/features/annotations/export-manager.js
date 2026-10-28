@@ -4,7 +4,7 @@
  * ARCHITECTURAL PATTERN: Utility Module
  *
  * Provides export functionality for annotations and sticky notes in multiple
- * formats (Markdown, Plain Text, JSON, CSV) with support for chrome.downloads API.
+ * formats (Markdown, Plain Text, JSON, CSV), saved through a download link (no permission).
  *
  * FEATURES:
  * - Export to Markdown with hierarchical structure and metadata
@@ -16,10 +16,12 @@
  * - WCAG 2.2 Level AA compliant
  *
  * DEPENDENCIES:
- * - None (uses standard Chrome APIs)
+ * - utils/download-file.js (Blob + `<a download>`; runs in the content script's document)
  *
  * @module features/annotations/export-manager
  */
+
+import { downloadFile } from '../../utils/download-file.js';
 
 /**
  * Export annotations to Markdown format with hierarchical structure
@@ -333,51 +335,6 @@ function generateFilename(format) {
 }
 
 /**
- * Download file using Chrome downloads API
- * @param {string} content - File content
- * @param {string} filename - Filename
- * @param {string} mimeType - MIME type
- * @returns {Promise<void>}
- */
-export function downloadFile(content, filename, mimeType) {
-  return new Promise((resolve, reject) => {
-    try {
-      // Create blob
-      const blob = new Blob([content], { type: mimeType });
-      const url = URL.createObjectURL(blob);
-
-      // Use chrome.downloads API
-      chrome.downloads.download(
-        {
-          url: url,
-          filename: filename,
-          saveAs: false,
-        },
-        downloadId => {
-          if (chrome.runtime.lastError) {
-            console.error('[ExportManager] Download failed:', chrome.runtime.lastError);
-            URL.revokeObjectURL(url);
-            reject(chrome.runtime.lastError);
-          } else {
-            console.log(`[ExportManager] File downloaded (ID: ${downloadId})`);
-
-            // Revoke blob URL after download
-            setTimeout(() => {
-              URL.revokeObjectURL(url);
-            }, 100);
-
-            resolve();
-          }
-        }
-      );
-    } catch (error) {
-      console.error('[ExportManager] Error creating download:', error);
-      reject(error);
-    }
-  });
-}
-
-/**
  * Export annotations in specified format and download
  * @param {Array<Object>} annotations - Annotations to export
  * @param {string} format - Export format: 'md', 'txt', 'json', or 'csv'
@@ -433,7 +390,7 @@ export async function exportAnnotations(annotations, format) {
     const filename = generateFilename(extension);
 
     // Download file
-    await downloadFile(content, filename, mimeType);
+    downloadFile(content, filename, mimeType);
 
     return {
       success: true,
