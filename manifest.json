@@ -1,6 +1,7 @@
 {
   "manifest_version": 3,
   "version": "1.0.0",
+  "minimum_chrome_version": "109",
   "author": "AssisT Development Team",
   "icons": {
     "16": "public/icons/icon16.png",
