@@ -12,6 +12,47 @@ For download links and full release notes see the
 
 ## [Unreleased]
 
+## [1.0.1] - Unreleased
+
+Accessibility and reliability fixes to 1.0.0.
+
+### Fixed
+
+- **Pointer cancellation (WCAG 2.2 SC 2.5.2):** buttons and controls now act when the mouse
+  button is released, not when it is pressed, so a student who presses the wrong control can
+  slide off it to cancel. Dialogs close on a press and release on their backdrop, never on the
+  press alone, and never when a text selection is dragged out of the dialog.
+- **Moving floating panels (SC 2.5.7):** the summary, simplified text, assignment breakdown,
+  citation analyser and Pomodoro panels can be moved with the arrow keys from their header, as
+  well as by dragging. Shift moves them further.
+- **Mind map help key (SC 2.1.4):** the question mark that opens the shortcuts list can now be
+  changed or switched off like every other shortcut. The import field in the library has a name
+  for screen readers.
+- **Contrast:** text in the popup and on the AI setup page meets AA contrast.
+- **Simplified Interface:** content that fades in, such as video cards and page headings, no
+  longer stays invisible when decorative animations are hidden. Animations now finish at once.
+- **Annotation export:** exporting annotations as Markdown, text, JSON or CSV saves the file
+  again. It now uses an ordinary download link, so no extra Chrome permission is needed.
+- **Gemini Nano:** the on-device Chrome AI mode works again. It uses Chrome's current
+  built-in AI interface and runs in the extension's background page rather than the service
+  worker.
+
+### Added
+
+- **On-device AI check:** the AI setup page shows what this computer can run on the device and
+  how to download Gemini Nano when Chrome offers it.
+
+### Changed
+
+- **Minimum Chrome version:** the extension now declares Chrome 109 as its minimum, the first
+  version with the background page that reading from images and on-device AI need. Reading a
+  PDF page by page needs Chrome 119; on 109 to 118 it falls back to capturing the visible tab.
+- **Privacy policy:** the copy bundled with the extension lists every service as the code uses
+  it, including model downloads from Hugging Face, puts GDPR first and names the Data Protection
+  Commission.
+- **README:** feature counts corrected (12 built-in profiles, 37 translation languages, 13 mind
+  map shortcuts).
+
 ## [1.0.0] - 2026-10-12
 
 First stable release. Everything here has landed since 0.9.3, including the 0.10.0
@@ -821,7 +862,8 @@ history and rollback reference.
 
 ---
 
-[Unreleased]: https://github.com/fiavaion/AssisT/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/fiavaion/AssisT/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/fiavaion/AssisT/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/fiavaion/AssisT/compare/v0.9.3...v1.0.0
 [0.9.3]: https://github.com/fiavaion/AssisT/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/fiavaion/AssisT/compare/v0.9.1...v0.9.2
