@@ -418,7 +418,10 @@
                   </div>
                   <p class="feature-description">Highlight each word as it's spoken</p>
                   <div id="word-highlight-mode-row" style="margin-top: 10px; display: none">
-                    <label style="font-size: 12px; color: #555; display: block; margin-bottom: 6px">
+                    <label
+                      class="popup-hint-text"
+                      style="font-size: 12px; display: block; margin-bottom: 6px"
+                    >
                       Highlight sync method
                     </label>
                     <div style="display: flex; gap: 12px; flex-wrap: wrap">
@@ -439,7 +442,7 @@
                         />
                         <span>
                           <strong>Boundary events</strong>
-                          <span style="color: #888; font-size: 11px; display: block"
+                          <span class="popup-hint-text" style="font-size: 11px; display: block"
                             >Best sync — Chrome built-in voices</span
                           >
                         </span>
@@ -461,7 +464,7 @@
                         />
                         <span>
                           <strong>Timer prediction</strong>
-                          <span style="color: #888; font-size: 11px; display: block"
+                          <span class="popup-hint-text" style="font-size: 11px; display: block"
                             >Fallback for other voices</span
                           >
                         </span>
@@ -476,14 +479,17 @@
                           margin-bottom: 4px;
                         "
                       >
-                        <label for="word-highlight-speed" style="font-size: 12px; color: #555"
+                        <label
+                          for="word-highlight-speed"
+                          class="popup-hint-text"
+                          style="font-size: 12px"
                           >Highlight speed</label
                         >
                         <span
                           id="word-highlight-speed-value"
+                          class="popup-accent-text"
                           style="
                             font-size: 12px;
-                            color: #2196f3;
                             font-weight: 600;
                             min-width: 28px;
                             text-align: right;
@@ -502,11 +508,11 @@
                         aria-label="Word highlight speed multiplier"
                       />
                       <div
+                        class="popup-hint-text"
                         style="
                           display: flex;
                           justify-content: space-between;
                           font-size: 10px;
-                          color: #999;
                           margin-top: 2px;
                         "
                       >
@@ -1006,11 +1012,10 @@
                   <button
                     type="button"
                     id="stt-show-commands"
-                    class="btn-link"
+                    class="btn-link popup-accent-text"
                     aria-label="View all voice commands"
                     style="
                       font-size: 12px;
-                      color: #4a90d9;
                       cursor: pointer;
                       background: none;
                       border: none;
@@ -1214,8 +1219,8 @@
                       </div>
                       <span
                         id="stt-whisper-progress-text"
-                        class="progress-text"
-                        style="font-size: 10px; color: #666; margin-top: 4px; display: block"
+                        class="progress-text popup-hint-text"
+                        style="font-size: 10px; margin-top: 4px; display: block"
                         >0%</span
                       >
                     </div>
@@ -1261,14 +1266,12 @@
                       />
                       <span
                         id="stt-confidence-threshold-value"
-                        style="min-width: 45px; text-align: right; font-weight: 600; color: #4a90d9"
+                        class="popup-accent-text"
+                        style="min-width: 45px; text-align: right; font-weight: 600"
                         >60%</span
                       >
                     </div>
-                    <p
-                      class="feature-description"
-                      style="margin-top: 4px; font-size: 11px; color: #666"
-                    >
+                    <p class="feature-description" style="margin-top: 4px; font-size: 11px">
                       Words below this threshold are highlighted for review
                     </p>
                   </div>
@@ -2955,7 +2958,7 @@
                       >🌐 Verify citations online
                       <span
                         class="label-hint"
-                        style="font-size: 10px; color: #6b7280; display: block; font-weight: 400"
+                        style="font-size: 10px; display: block; font-weight: 400"
                         >Checks CrossRef &amp; Semantic Scholar by DOI/title only</span
                       ></span
                     >
@@ -3820,7 +3823,7 @@
                   justify-content: center;
                   font-size: 12px;
                   font-weight: 600;
-                  color: #333;
+                  color: var(--text-primary);
                 "
               >
                 0%
@@ -3829,7 +3832,8 @@
           </div>
           <p
             id="migration-details"
-            style="margin: 8px 0 0 0; font-size: 12px; color: #666; text-align: center"
+            class="popup-hint-text"
+            style="margin: 8px 0 0 0; font-size: 12px; text-align: center"
           ></p>
         </div>
         <div class="modal-actions">

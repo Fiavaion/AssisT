@@ -178,6 +178,94 @@ describe('the Help page', () => {
   });
 });
 
+describe('the privacy policy', () => {
+  const PRIVACY_HTML = read('public/privacy-policy.html');
+
+  test('the important-box emphasis clears AA on both ends of its gradient', () => {
+    const ink = declaration(PRIVACY_HTML, '.important-box strong', 'color');
+    expect(ratio(ink, '#fff8e6')).toBeGreaterThanOrEqual(AA_TEXT);
+    expect(ratio(ink, '#fffcf0')).toBeGreaterThanOrEqual(AA_TEXT);
+  });
+
+  test('the TL;DR heading clears AA on both ends of its gradient', () => {
+    const ink = declaration(PRIVACY_HTML, '.tldr-box h3', 'color');
+    expect(ratio(ink, '#e3f7f7')).toBeGreaterThanOrEqual(AA_TEXT);
+    expect(ratio(ink, '#f0fafa')).toBeGreaterThanOrEqual(AA_TEXT);
+  });
+});
+
+describe('the popup markup', () => {
+  const POPUP_HTML = read('src/popup/popup.html');
+
+  test('every literal inline text colour sits on a background the same style declares, at AA', () => {
+    // A hex text colour has one value in both themes, so it is only safe over a surface it also
+    // fixes; everything else must take a token (a class or var()).
+    const full = hex =>
+      hex.length === 4 ? '#' + [...hex.slice(1)].map(ch => ch + ch).join('') : hex;
+    const failures = [];
+    for (const [style] of POPUP_HTML.matchAll(/style="[^"]*"/g)) {
+      const text = /(?:^|[\s;"])color:\s*(#[0-9a-f]{3,8})\b/i.exec(style);
+      if (!text) {
+        continue;
+      }
+      const ground = /background(?:-color)?:\s*(#[0-9a-f]{3,8})\b/i.exec(style);
+      if (!ground || ratio(full(text[1]), full(ground[1])) < AA_TEXT) {
+        failures.push(style.replace(/\s+/g, ' '));
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+
+  test('the hint and link text classes use tokens that hold in light and dark', () => {
+    const hint = declaration(POPUP_CSS, '.popup-hint-text', 'color');
+    const link = declaration(POPUP_CSS, '.popup-accent-text', 'color');
+    expect(hint).toBe('var(--text-secondary)');
+    expect(link).toBe('var(--primary-color)');
+    expect(ratio(token(POPUP_CSS, '--text-secondary'), '#ffffff')).toBeGreaterThanOrEqual(AA_TEXT);
+    expect(ratio('#2c5d8a', '#ffffff')).toBeGreaterThanOrEqual(AA_TEXT);
+
+    expect(declaration(POPUP_CSS, '.popup-container.dark-mode .popup-hint-text', 'color')).toBe(
+      'var(--dm-text-secondary)'
+    );
+    expect(declaration(POPUP_CSS, '.popup-container.dark-mode .popup-accent-text', 'color')).toBe(
+      'var(--dm-text-primary)'
+    );
+    // The accent itself is 4.45:1 on a sub-section's tint over the surface (where the voice
+    // commands link and the confidence value sit), so dark mode takes the primary text colour.
+    const subsection = compositeOver(
+      parseCssColor('rgba(91, 155, 213, 0.05)'),
+      rgb(token(POPUP_CSS, '--dm-bg-surface'))
+    );
+    for (const ink of ['--dm-text-primary', '--dm-text-secondary']) {
+      expect(contrastRatio(rgb(token(POPUP_CSS, ink)), subsection)).toBeGreaterThanOrEqual(AA_TEXT);
+      for (const surface of ['--dm-bg-primary', '--dm-bg-secondary', '--dm-bg-surface']) {
+        expect(ratio(token(POPUP_CSS, ink), token(POPUP_CSS, surface))).toBeGreaterThanOrEqual(
+          AA_TEXT
+        );
+      }
+    }
+  });
+
+  test('the error status pill clears AA with its white text', () => {
+    expect(declaration(POPUP_CSS, '.status-indicator', 'color')).toBe('white');
+    expect(
+      ratio('#ffffff', declaration(POPUP_CSS, '.status-indicator.error', 'background'))
+    ).toBeGreaterThanOrEqual(AA_TEXT);
+  });
+});
+
+describe('the AI setup page', () => {
+  const AI_SETUP_HTML = read('src/pages/ai-setup/ai-setup.html');
+  const ROLES_THAT_ALLOW_A_NAME = ['group', 'region', 'status', 'img', 'list', 'form', 'search'];
+
+  test.each(['done-mode-badge', 'scan-results'])('#%s has a role that may carry aria-label', id => {
+    const tag = new RegExp(`<div[^>]*id="${id}"[^>]*>`).exec(AI_SETUP_HTML)[0];
+    const role = /role="([^"]+)"/.exec(tag);
+    expect(role && ROLES_THAT_ALLOW_A_NAME).toBeTruthy();
+    expect(ROLES_THAT_ALLOW_A_NAME).toContain(role && role[1]);
+  });
+});
+
 /** Custom properties a stylesheet reads with no fallback and never declares. */
 function undefinedTokens(css) {
   const declared = new Set([...css.matchAll(/^\s*(--[a-z0-9-]+)\s*:/gm)].map(m => m[1]));

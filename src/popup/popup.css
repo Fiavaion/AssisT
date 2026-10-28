@@ -781,8 +781,30 @@ body.dark-mode .settings-failure {
   background: var(--warning);
 }
 
+/* White on --error measures 3.68:1; this red carries the pill's white text at 6.5:1. */
 .status-indicator.error {
-  background: var(--error);
+  background: #b3261e;
+}
+
+/*
+ * Secondary hint text and accent-coloured text that used to be inline hex (#888, #999, #4a90d9,
+ * 3.5:1 or less). Tokens, so the dark theme gets its own pair instead of grey on dark.
+ */
+.popup-hint-text {
+  color: var(--text-secondary);
+}
+
+.popup-accent-text {
+  color: var(--primary-color);
+}
+
+body.dark-mode .popup-hint-text,
+.popup-container.dark-mode .popup-hint-text {
+  color: var(--dm-text-secondary);
+}
+
+.popup-container.dark-mode .popup-accent-text {
+  color: var(--dm-text-primary);
 }
 
 @keyframes pulse {
