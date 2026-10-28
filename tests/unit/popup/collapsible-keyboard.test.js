@@ -44,7 +44,7 @@ function pressKey(element, key) {
 
 /** @param {HTMLElement} element */
 function pressPointer(element) {
-  element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 describe('an accordion section header', () => {

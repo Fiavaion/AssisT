@@ -57,7 +57,7 @@ test('never shows again after Got it', async () => {
   const gotIt = [...document.querySelectorAll('button')].find(b =>
     b.textContent.includes('Got it')
   );
-  gotIt.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  gotIt.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   await Promise.resolve();
   expect(store.companionStudyTipSeen).toBe(true);
   expect(document.getElementById('assist-companion-study-tip')).toBeNull();
@@ -105,7 +105,7 @@ test('a later Escape does nothing once the card has gone', async () => {
   await init();
   const card = document.getElementById('assist-companion-study-tip');
   card.querySelector('.assist-companion-card__close').dispatchEvent(
-    new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    new MouseEvent('click', { bubbles: true, cancelable: true })
   );
   await Promise.resolve();
   expect(document.getElementById('assist-companion-study-tip')).toBeNull();

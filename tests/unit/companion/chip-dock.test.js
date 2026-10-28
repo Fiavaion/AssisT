@@ -10,7 +10,7 @@
  * put-away that is remembered per site — is exercised against the DOM.
  *
  * EVENT DISPATCH NOTE: the put-away control and the handle use attachAccessibleHandler(), which
- * wires mousedown plus Enter/Space. Trigger them with a mousedown or a keydown, never a click.
+ * wires click plus Enter/Space. Trigger them with a click or a keydown.
  */
 
 import {
@@ -518,7 +518,7 @@ describe('putting AssisT away', () => {
 
     document
       .querySelector(AWAY)
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     for (let i = 0; i < 4; i++) {
       await Promise.resolve();
     }
@@ -533,14 +533,14 @@ describe('putting AssisT away', () => {
     dockChip('lecture-toggle', lecture);
     document
       .querySelector(AWAY)
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     chrome.storage.local.get.mockResolvedValue({
       companionDockAwaySites: { [location.origin]: true, 'https://elsewhere.example': true },
     });
 
     document
       .querySelector(HANDLE)
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     for (let i = 0; i < 4; i++) {
       await Promise.resolve();
     }

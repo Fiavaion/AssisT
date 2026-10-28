@@ -145,6 +145,7 @@ test('a mouse press still keeps the page selection (default prevented)', () => {
   const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
   document.querySelector(READ).dispatchEvent(press);
   document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  document.querySelector(READ).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
   expect(press.defaultPrevented).toBe(true);
   expect(window.readSelection).toHaveBeenCalledTimes(1);
 });

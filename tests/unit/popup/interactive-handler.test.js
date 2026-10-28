@@ -3,11 +3,11 @@
  *
  * The popup's own `attachInteractiveHandler`, exercised on the real popup markup.
  *
- * Eighty-odd buttons in this popup are wired with this one helper, and it bound `mousedown` and
- * nothing else. A native button pressed with Enter fires `click`; Space fires `click` on the way
- * up. Neither is a mousedown, so every one of those buttons was mouse-only — SC 2.1.1 failed
- * across the entire surface, and no per-button test could have caught it because the defect was
- * in the shared helper. These assertions are on the helper for that reason.
+ * Eighty-odd buttons in this popup are wired with this one helper. It once bound `mousedown` and
+ * nothing else, so every one of those buttons was mouse-only (SC 2.1.1) and activated on the
+ * down-event (SC 2.5.2); no per-button test could have caught either because the defect was in
+ * the shared helper. These assertions are on the helper for that reason: the pointer activates on
+ * the click that ends a press, and Enter and Space activate through their own keydown.
  */
 
 import fs from 'fs';
@@ -45,12 +45,6 @@ function pressKey(element, key, init = {}) {
 }
 
 describe('a button wired by the popup helper', () => {
-  it('still answers the pointer on mousedown', () => {
-    const { button, handler } = wire();
-    button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    expect(handler).toHaveBeenCalledTimes(1);
-  });
-
   it('answers Enter', () => {
     const { button, handler } = wire();
     pressKey(button, 'Enter');
@@ -83,24 +77,35 @@ describe('a button wired by the popup helper', () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
-  it('does not fire twice when a press produces both a keydown and a click', () => {
+  it('does not fire on a bare mousedown, so a press that slides off can be abandoned (SC 2.5.2)', () => {
     const { button, handler } = wire();
-    pressKey(button, 'Enter');
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    expect(handler).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not fire on a bare click, which is what the mousedown rule is for', () => {
-    const { button, handler } = wire();
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it('replaces its keyboard listener when the same control is wired twice', () => {
+  it('swallows the mousedown, so no document listener sees a press inside the control', () => {
+    const { button } = wire();
+    const seen = jest.fn();
+    document.addEventListener('mousedown', seen);
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    button.dispatchEvent(down);
+    document.removeEventListener('mousedown', seen);
+    expect(down.defaultPrevented).toBe(true);
+    expect(seen).not.toHaveBeenCalled();
+  });
+
+  it('fires once on the click that ends a press', () => {
+    const { button, handler } = wire();
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('replaces its listeners when the same control is wired twice', () => {
     const { popup, button, handler } = wire();
     popup.attachInteractiveHandler(button, 'Advanced options', handler);
     pressKey(button, 'Enter');
-    expect(handler).toHaveBeenCalledTimes(1);
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(handler).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the element free for its own keyboard wiring rather than taking the onkeydown slot', () => {

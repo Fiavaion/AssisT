@@ -310,7 +310,7 @@ describe('the way out', () => {
 
     document
       .querySelector(CLOSE)
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 
     expect(document.querySelector(OVERLAY)).toBeNull();
     expect(readingMode.isActive()).toBe(false);

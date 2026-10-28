@@ -49,7 +49,7 @@ function press(element, key, shiftKey = false) {
 }
 
 function clickButton(selector) {
-  modal().querySelector(selector).dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  modal().querySelector(selector).dispatchEvent(new MouseEvent('click', { bubbles: true }));
 }
 
 describe('Annotation modal keyboard and screen-reader behaviour', () => {

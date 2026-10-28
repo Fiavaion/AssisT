@@ -33,12 +33,6 @@ let highlightMenu_autoHideTimeout = null;
 let highlightMenu_currentFocusIndex = 0;
 let highlightMenu_returnFocus = null; // where keyboard focus was before Tab entered the menu
 let highlightMenu_announceTimeout = null;
-/**
- * The buttons activate on mousedown, but the menu is shown from a document-level mouseup.
- * Without this, the mouseup that completes the very same click found the selection still in
- * place and put the menu straight back — over the RSVP overlay it had just opened.
- */
-let highlightMenu_suppressNextSelection = false;
 const highlightMenu_settings = {
   enabled: true,
   compactMode: true, // Compact mode (icons only) vs descriptive mode (icons + labels)
@@ -110,14 +104,10 @@ function highlightMenu_handleSelection(event) {
     return;
   }
 
-  // An action has just run on this click: its own mouseup must not re-open the menu.
-  if (highlightMenu_suppressNextSelection) {
-    highlightMenu_suppressNextSelection = false;
-    return;
-  }
-
   // The menu is for the page's text. A press inside AssisT's own UI (Speed Read keeps the page
-  // selection while its buttons are used) or words selected inside a panel never open it.
+  // selection while its buttons are used) or words selected inside a panel never open it. That
+  // includes the menu's own buttons: a button activates on the click that follows its mouseup, and
+  // this is what stops that mouseup re-opening the menu over the selection the action is using.
   if (highlightMenu_isAssistUI(event?.target)) {
     return;
   }
@@ -578,20 +568,10 @@ function highlightMenu_createButton(icon, shortLabel, fullLabel, onClick, index)
   labelSpan.textContent = shortLabel;
   button.appendChild(labelSpan);
 
-  // Mousedown (with preventDefault, so the page selection survives) plus Enter/Space.
-  attachAccessibleHandler(
-    button,
-    `HighlightMenu ${fullLabel}`,
-    event => {
-      onClick();
-      // Only a mouse press has a mouseup still to come; after Enter or Space the student's
-      // next mouse selection must open the menu.
-      if (event.type === 'keydown') {
-        highlightMenu_suppressNextSelection = false;
-      }
-    },
-    { enableVisualFeedback: false }
-  );
+  // Click (its mousedown is cancelled, so the page selection survives) plus Enter/Space.
+  attachAccessibleHandler(button, `HighlightMenu ${fullLabel}`, () => onClick(), {
+    enableVisualFeedback: false,
+  });
 
   return button;
 }
@@ -734,16 +714,6 @@ function highlightMenu_hide() {
 }
 
 /**
- * Hides the toolbar after one of its actions has run, and keeps it hidden for the rest of
- * that click. The selection survives the action (RSVP reads it, the citation keeps it), so
- * the mouseup completing the press would otherwise be read as a brand new selection.
- */
-function highlightMenu_dismiss() {
-  highlightMenu_suppressNextSelection = true;
-  highlightMenu_hide();
-}
-
-/**
  * Say something to the student about an action they just took.
  *
  * Forced past the "minimize clutter" setting: these are answers to something the student did,
@@ -771,7 +741,7 @@ function highlightMenu_openDialog(action) {
   const range = highlightMenu_selectionRange ? highlightMenu_selectionRange.cloneRange() : null;
   const returnFocus = selectionContainer(range);
 
-  highlightMenu_dismiss();
+  highlightMenu_hide();
 
   action(text, range, returnFocus);
 }
@@ -873,7 +843,7 @@ function highlightMenu_handleTTS() {
     highlightMenu_tell('There is no readable text in that selection to read aloud.');
   }
 
-  highlightMenu_dismiss();
+  highlightMenu_hide();
 }
 
 /**
@@ -986,7 +956,7 @@ function highlightMenu_handleAddToMindMap() {
       highlightMenu_tell('Could not add that to a mind map. Try again.');
     });
 
-  highlightMenu_dismiss();
+  highlightMenu_hide();
 }
 
 /**
@@ -999,7 +969,7 @@ function highlightMenu_handleAddToMindMap() {
  */
 function highlightMenu_handleFlashcard() {
   const text = highlightMenu_selectedText;
-  highlightMenu_dismiss();
+  highlightMenu_hide();
 
   createCardFromSelection(text)
     .then(result => {
@@ -1031,7 +1001,7 @@ function highlightMenu_handleSummarize() {
     highlightMenu_tell('Summarize is not ready on this page yet. Reload the page and try again.');
   }
 
-  highlightMenu_dismiss();
+  highlightMenu_hide();
 }
 
 /**
@@ -1052,7 +1022,7 @@ function highlightMenu_handleSimplify() {
     );
   }
 
-  highlightMenu_dismiss();
+  highlightMenu_hide();
 }
 
 /**
@@ -1073,7 +1043,7 @@ function highlightMenu_handleBreakdown() {
     );
   }
 
-  highlightMenu_dismiss();
+  highlightMenu_hide();
 }
 
 /**
@@ -1089,7 +1059,7 @@ function highlightMenu_handleSocraticTutor() {
     );
   }
 
-  highlightMenu_dismiss();
+  highlightMenu_hide();
 }
 
 /**
@@ -1105,7 +1075,7 @@ function highlightMenu_handleKnowledgeGraph() {
     );
   }
 
-  highlightMenu_dismiss();
+  highlightMenu_hide();
 }
 
 /**
@@ -1138,7 +1108,7 @@ function highlightMenu_handleCitationAnalyzer() {
     );
   }
 
-  highlightMenu_dismiss();
+  highlightMenu_hide();
 }
 
 /**
@@ -1155,7 +1125,7 @@ function highlightMenu_handleMultiDocCompare() {
     );
   }
 
-  highlightMenu_dismiss();
+  highlightMenu_hide();
 }
 
 /**
@@ -1170,7 +1140,7 @@ function highlightMenu_handleStudyPath() {
     highlightMenu_tell('Study Path is not ready on this page yet. Reload the page and try again.');
   }
 
-  highlightMenu_dismiss();
+  highlightMenu_hide();
 }
 
 /**
@@ -1188,10 +1158,6 @@ function highlightMenu_init() {
 
   // Hide toolbar when clicking outside (bubble phase - runs AFTER button handlers)
   document.addEventListener('mousedown', e => {
-    // A press that did not come from a menu button starts a fresh gesture, so any
-    // suppression left over from a keyboard activation ends here.
-    highlightMenu_suppressNextSelection = false;
-
     // Don't hide if clicking on the toolbar or its buttons
     // Note: If button handler called stopPropagation(), this won't run
     if (highlightMenu_toolbar && !highlightMenu_toolbar.contains(e.target)) {

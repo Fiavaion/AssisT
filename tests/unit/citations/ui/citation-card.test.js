@@ -4,9 +4,9 @@
  * Unit tests for ui/citation-card.js — createCitationCard().
  *
  * EVENT DISPATCH NOTE:
- *   attachInteractiveHandler() wires mousedown (not click) and calls
- *   e.preventDefault() + e.stopPropagation(). Trigger button handlers by
- *   dispatching a mousedown MouseEvent (bubbles + cancelable).
+ *   attachInteractiveHandler() wires click (the up-event) and
+ *   swallows mousedown (preventDefault + stopPropagation). Trigger button handlers by
+ *   dispatching a click MouseEvent (bubbles + cancelable).
  */
 
 import { createCitationCard } from '../../../../src/features/citations/ui/citation-card.js';
@@ -38,8 +38,8 @@ const NO_TITLE = {
 
 // ── Helper ────────────────────────────────────────────────────────────────────
 
-function fireMousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function fireClick(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 // ── createCitationCard — structure ────────────────────────────────────────────
@@ -145,11 +145,11 @@ describe('createCitationCard()', () => {
     expect(btns[0].classList.contains('assist-cite-btn--primary')).toBe(true);
   });
 
-  test('Insert button calls onInsert with the citation on mousedown', () => {
+  test('Insert button calls onInsert with the citation on click', () => {
     const onInsert = jest.fn();
     const card = createCitationCard(COMPLETE, { onInsert });
     const btn = card.el.querySelector('button');
-    fireMousedown(btn);
+    fireClick(btn);
     expect(onInsert).toHaveBeenCalledTimes(1);
     expect(onInsert).toHaveBeenCalledWith(expect.objectContaining({ id: 'abc-123' }));
   });
@@ -163,20 +163,20 @@ describe('createCitationCard()', () => {
     expect(onInsert).toHaveBeenCalledWith(expect.objectContaining({ id: 'abc-123' }));
   });
 
-  test('Edit button calls onEdit with the citation on mousedown', () => {
+  test('Edit button calls onEdit with the citation on click', () => {
     const onEdit = jest.fn();
     const card = createCitationCard(COMPLETE, { onEdit });
     const btn = card.el.querySelector('button');
-    fireMousedown(btn);
+    fireClick(btn);
     expect(onEdit).toHaveBeenCalledTimes(1);
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 'abc-123' }));
   });
 
-  test('Remove button calls onRemove with the citation on mousedown', () => {
+  test('Remove button calls onRemove with the citation on click', () => {
     const onRemove = jest.fn();
     const card = createCitationCard(COMPLETE, { onRemove });
     const btn = card.el.querySelector('button');
-    fireMousedown(btn);
+    fireClick(btn);
     expect(onRemove).toHaveBeenCalledTimes(1);
     expect(onRemove).toHaveBeenCalledWith(expect.objectContaining({ id: 'abc-123' }));
   });
@@ -208,7 +208,7 @@ describe('createCitationCard()', () => {
     const card = createCitationCard(COMPLETE, { onCopyInText });
     const btn = [...card.el.querySelectorAll('button')].find(b => b.textContent === 'Copy in-text');
     expect(btn).toBeTruthy();
-    fireMousedown(btn);
+    fireClick(btn);
     expect(onCopyInText).toHaveBeenCalledWith(expect.objectContaining({ id: 'abc-123' }));
   });
 
@@ -224,7 +224,7 @@ describe('createCitationCard()', () => {
       /copy quote/i.test(b.textContent)
     );
     expect(btn).toBeTruthy();
-    fireMousedown(btn);
+    fireClick(btn);
     expect(onCopyQuote).toHaveBeenCalledWith(expect.objectContaining({ quote: 'Exact words.' }));
   });
 
@@ -318,7 +318,7 @@ describe('createCitationCard()', () => {
 
     card.update(COMPLETE, { onEdit: second });
 
-    fireMousedown(btn);
+    fireClick(btn);
     expect(second).toHaveBeenCalledTimes(1);
     expect(first).not.toHaveBeenCalled();
   });
@@ -341,13 +341,13 @@ describe('createCitationCard()', () => {
     expect(() => card.destroy()).not.toThrow();
   });
 
-  test('mousedown on a destroyed button does not throw', () => {
+  test('click on a destroyed button does not throw', () => {
     const onInsert = jest.fn();
     const card = createCitationCard(COMPLETE, { onInsert });
     const btn = card.el.querySelector('button');
     card.destroy();
-    // The button no longer has handlers registered; firing mousedown is safe.
-    expect(() => fireMousedown(btn)).not.toThrow();
+    // The button no longer has handlers registered; firing click is safe.
+    expect(() => fireClick(btn)).not.toThrow();
     expect(onInsert).not.toHaveBeenCalled();
   });
 
@@ -473,7 +473,7 @@ describe('createCitationCard() — AI analyser', () => {
     });
     const card = createCitationCard(COMPLETE, { analyser });
 
-    fireMousedown(analyseButton(card.el));
+    fireClick(analyseButton(card.el));
     expect(analyser.analyse).toHaveBeenCalledTimes(1);
     expect(analyser.analyse.mock.calls[0][0].id).toBe('abc-123');
 
@@ -496,7 +496,7 @@ describe('createCitationCard() — AI analyser', () => {
     });
     const card = createCitationCard(COMPLETE, { analyser });
 
-    fireMousedown(analyseButton(card.el));
+    fireClick(analyseButton(card.el));
     await flush();
 
     const panel = card.el.querySelector('.assist-cite-card__analysis');
@@ -509,7 +509,7 @@ describe('createCitationCard() — AI analyser', () => {
     const analyser = fakeAnalyser({ available: false, reason: 'No AI mode configured' });
     const card = createCitationCard(COMPLETE, { analyser });
 
-    fireMousedown(analyseButton(card.el));
+    fireClick(analyseButton(card.el));
     await flush();
 
     const panel = card.el.querySelector('.assist-cite-card__analysis');
@@ -522,7 +522,7 @@ describe('createCitationCard() — AI analyser', () => {
     const card = createCitationCard(COMPLETE, { analyser });
     const btn = analyseButton(card.el);
 
-    fireMousedown(btn);
+    fireClick(btn);
     await flush();
 
     const panel = card.el.querySelector('.assist-cite-card__analysis');
@@ -539,7 +539,7 @@ describe('createCitationCard() — AI analyser', () => {
     });
     const card = createCitationCard(COMPLETE, { analyser });
 
-    fireMousedown(analyseButton(card.el));
+    fireClick(analyseButton(card.el));
     await flush();
     const panel = card.el.querySelector('.assist-cite-card__analysis');
     expect(panel.textContent).toContain('Old analysis text');
@@ -558,7 +558,7 @@ describe('createCitationCard() — AI analyser', () => {
     });
     const card = createCitationCard(COMPLETE, { analyser, style: 'harvard' });
 
-    fireMousedown(analyseButton(card.el));
+    fireClick(analyseButton(card.el));
     await flush();
     const panel = card.el.querySelector('.assist-cite-card__analysis');
     expect(panel.textContent).toContain('Stable analysis text');
@@ -576,7 +576,7 @@ describe('createCitationCard() — AI analyser', () => {
     const btn = analyseButton(card.el);
 
     card.destroy();
-    fireMousedown(btn);
+    fireClick(btn);
     expect(analyser.analyse).not.toHaveBeenCalled();
   });
 });

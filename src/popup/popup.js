@@ -100,7 +100,7 @@ const RUNTIME_OPTION_SOURCES = {
 /**
  * The keyboard listener `attachInteractiveHandler` last put on an element.
  *
- * `element.onmousedown = ...` replaces itself; `addEventListener` stacks. Wiring the same control
+ * `element.onclick = ...` replaces itself; `addEventListener` stacks. Wiring the same control
  * twice — a panel rebuilt, a section re-rendered — would otherwise leave two listeners and fire the
  * handler twice per keypress, so the previous one is taken off first.
  */
@@ -220,14 +220,14 @@ export class PopupController {
   }
 
   /**
-   * Attaches the popup's activation handlers: mousedown for the pointer, Enter and Space for the
+   * Attaches the popup's activation handlers: `click` for the pointer, Enter and Space for the
    * keyboard.
    *
-   * Mousedown is what beats the document-level listeners that would otherwise hide the control
-   * before a click landed. It is also the one event a keyboard
-   * never sends: a native button pressed with Enter fires `click`, and Space fires `click` on the
-   * way up, so mousedown alone made every button in this popup mouse-only — a straight SC 2.1.1
-   * failure across the whole surface.
+   * The pointer activates on the up-event (SC 2.5.2 Pointer Cancellation): a press that slides off
+   * the control before release does nothing. The mousedown is still bound, but only to swallow the
+   * press (preventDefault, stopPropagation), which is what beats the document-level listeners that
+   * would otherwise hide the control before the click landed. Enter and Space are bound as well,
+   * because the handler must run once per key press and a held key must not repeat it.
    *
    * @param {HTMLElement} element - The element to attach handler to
    * @param {string} label - Debug label for logging
@@ -241,7 +241,6 @@ export class PopupController {
 
     const activate = e => {
       console.log(`[Popup] ${label} triggered`);
-      e.preventDefault();
       e.stopPropagation();
 
       try {
@@ -252,16 +251,22 @@ export class PopupController {
       }
     };
 
-    element.onmousedown = activate;
+    // Property slots, so wiring the same control twice replaces the listener instead of stacking.
+    element.onmousedown = e => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    element.onclick = activate;
 
     // addEventListener, not `.onkeydown`: the property is a single slot, and the popup's own
     // keyboard wiring (Escape on the menus, arrow keys on the sliders) sets it on some of these
-    // elements. `preventDefault()` above also cancels the click the browser would synthesise from
+    // elements. `preventDefault()` also cancels the click the browser would synthesise from
     // the key, so the handler runs once per press, and `repeat` keeps a held key to one run.
     const onKeydown = e => {
       if ((e.key !== 'Enter' && e.key !== ' ') || e.repeat) {
         return;
       }
+      e.preventDefault();
       activate(e);
     };
 
@@ -709,7 +714,7 @@ export class PopupController {
       const freshBtn = document.getElementById('btn-enable-all-sites');
       console.log('[Popup][PermBanner] Fresh button reference:', !!freshBtn);
 
-      // BUG-7 fix: use attachInteractiveHandler (mousedown + preventDefault/stopPropagation)
+      // BUG-7 fix: use attachInteractiveHandler (click, with the mousedown swallowed)
       this.attachInteractiveHandler(freshBtn, 'Enable Everywhere Button', async () => {
         // Visual feedback
         freshBtn.textContent = 'Requesting...';
@@ -1249,7 +1254,7 @@ export class PopupController {
       this.setAccordionState(header, content, isExpanded, false);
 
       // One activation path, pointer and keyboard together: attachInteractiveHandler binds
-      // mousedown AND Enter/Space. A second keydown toggle used to sit here as well, so every
+      // click AND Enter/Space. A second keydown toggle used to sit here as well, so every
       // key press toggled twice and cancelled itself out — the sections were mouse-only, and a
       // keyboard-only student could not reach Speech-to-Text at all.
       this.attachInteractiveHandler(header, `Accordion: ${sectionId}`, () => {
@@ -6708,7 +6713,7 @@ export class PopupController {
       addWord
     );
 
-    // Enter in the field submits. It calls addWord directly: the confirm button answers mousedown
+    // Enter in the field submits. It calls addWord directly: the confirm button answers click
     // and Enter/Space on itself, so a synthetic .click() on it did nothing at all.
     wordInput.addEventListener('keydown', e => {
       if (e.key === 'Enter') {

@@ -2,8 +2,8 @@
  * Unit tests for flashcards-ui.js — the floating "cards ready" companion card.
  *
  * EVENT DISPATCH NOTE: companionButton() wires attachAccessibleHandler(), which triggers on
- * mousedown (not click) — see src/utils/event-handlers.js. Trigger button handlers by
- * dispatching a mousedown MouseEvent (bubbles + cancelable), matching the citation-card tests.
+ * click, the up-event — see src/utils/event-handlers.js. Trigger button handlers by
+ * dispatching a click MouseEvent (bubbles + cancelable), matching the citation-card tests.
  */
 
 jest.mock('../../../src/features/companion/companion-settings.js', () => ({
@@ -29,8 +29,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 let store;
 
-function fireMousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function fireClick(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 function flush() {
@@ -136,14 +136,14 @@ describe('review flow', () => {
     await init();
     const el = document.getElementById(CARD_ID);
 
-    fireMousedown(findButton(el, '▶ Review'));
+    fireClick(findButton(el, '▶ Review'));
     expect(el.textContent).toContain('Front a');
     expect(el.textContent).not.toContain('Back a');
 
-    fireMousedown(findButton(el, '👁 Show answer'));
+    fireClick(findButton(el, '👁 Show answer'));
     expect(el.textContent).toContain('Back a');
 
-    fireMousedown(findButton(el, 'Good'));
+    fireClick(findButton(el, 'Good'));
     await flush();
 
     expect(el.textContent).toContain('Front b');
@@ -156,9 +156,9 @@ describe('review flow', () => {
     await init();
     const el = document.getElementById(CARD_ID);
 
-    fireMousedown(findButton(el, '▶ Review'));
-    fireMousedown(findButton(el, '👁 Show answer'));
-    fireMousedown(findButton(el, 'Good'));
+    fireClick(findButton(el, '▶ Review'));
+    fireClick(findButton(el, '👁 Show answer'));
+    fireClick(findButton(el, 'Good'));
     await flush();
 
     expect(findButton(el, 'Close')).toBeTruthy();
@@ -172,9 +172,9 @@ describe('review flow', () => {
     await init();
     const el = document.getElementById(CARD_ID);
 
-    fireMousedown(findButton(el, '▶ Review'));
-    fireMousedown(findButton(el, '👁 Show answer'));
-    fireMousedown(findButton(el, 'Easy'));
+    fireClick(findButton(el, '▶ Review'));
+    fireClick(findButton(el, '👁 Show answer'));
+    fireClick(findButton(el, 'Easy'));
     await flush();
 
     expect(store[STORE_KEY][0].srs.reps).toBe(1);
@@ -223,7 +223,7 @@ describe('createCardFromSelection', () => {
     await init();
     const el = document.getElementById(CARD_ID);
 
-    fireMousedown(findButton(el, '➕ Card from selection'));
+    fireClick(findButton(el, '➕ Card from selection'));
     await flush();
 
     const status = el.querySelector('[role="status"]');

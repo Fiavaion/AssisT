@@ -83,7 +83,7 @@ describe('the assignment breakdown step checkboxes', () => {
     const step = second.getAttribute('data-task-step');
     second.focus();
 
-    second.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    second.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     await settle();
 
     const active = document.activeElement;

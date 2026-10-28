@@ -623,8 +623,8 @@ function summarization_show(selectionRect = null) {
     summarization_panel.remove();
   }
 
-  // The highlight menu is gone by the time the panel opens and its buttons activate on
-  // mousedown, so there may be nothing for the trap to give the keyboard back to. The words
+  // The highlight menu is gone by the time the panel opens and its buttons cancel
+  // their mousedown, so there may be nothing for the trap to give the keyboard back to. The words
   // the student selected are the fallback.
   const selection = window.getSelection?.();
   summarization_returnFocus = selectionContainer(

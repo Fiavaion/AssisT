@@ -144,7 +144,7 @@ describe('when a stored key is applying an institution skin', () => {
     await openPreferences();
     const status = document.getElementById('institution-branding-status');
     expect(status.getAttribute('aria-live')).toBe('polite');
-    removeButton().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    removeButton().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     await flush();
     expect(clearInstitutionKey).toHaveBeenCalledTimes(1);
     expect(status.textContent).toMatch(/removed/i);
@@ -153,7 +153,7 @@ describe('when a stored key is applying an institution skin', () => {
 
   it('is gone the next time Preferences opens, with nothing stored', async () => {
     await openPreferences();
-    removeButton().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    removeButton().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     await flush();
     getStoredInstitutionKey.mockResolvedValue(null);
     await openPreferences();

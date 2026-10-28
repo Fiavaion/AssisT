@@ -80,7 +80,7 @@ describe('the Advanced Options panel', () => {
     const { modal, gear } = openModal();
     modal
       .querySelector('#modal-close')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     expect(document.getElementById('advanced-options-modal')).toBeNull();
     expect(document.activeElement).toBe(gear);
   });

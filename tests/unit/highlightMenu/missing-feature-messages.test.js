@@ -53,7 +53,7 @@ beforeEach(() => {
 
 test.each(ACTIONS)('%s with its feature missing tells the student in the page', label => {
   const button = document.querySelector(`[aria-label="${label}"]`);
-  button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
   // The release of the same click lands on the page and is swallowed.
   document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   expect(window.alert).not.toHaveBeenCalled();

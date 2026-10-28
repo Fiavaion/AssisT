@@ -34,7 +34,7 @@ function pressKey(element, key) {
 
 /** @param {HTMLElement} element */
 function pressPointer(element) {
-  element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 const modal = () => document.getElementById('assist-textstats-modal');
@@ -111,10 +111,14 @@ describe('the detailed statistics dialog', () => {
   test('closes on a press on the backdrop, but not on a press inside the panel', async () => {
     await openFromBadge();
 
-    pressPointer(document.getElementById('assist-textstats-modal-title'));
+    // The backdrop dismisses on a plain mousedown listener, not through the shared click helper.
+    const pressDown = element =>
+      element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+
+    pressDown(document.getElementById('assist-textstats-modal-title'));
     expect(modal().style.display).toBe('flex');
 
-    pressPointer(modal());
+    pressDown(modal());
     expect(modal().style.display).toBe('none');
   });
 

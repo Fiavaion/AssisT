@@ -69,7 +69,7 @@ afterEach(() => {
 async function pressMic() {
   await createStickyNote({ x: 10, y: 10, content: 'Notes' });
   const mic = document.querySelector('.assist-toolbar-btn-stt');
-  mic.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  mic.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
   await flush();
   return mic;
 }
@@ -93,7 +93,7 @@ test('starts dictating into the note after a yes, and stops without asking again
   expect(FakeRecognition.instances).toHaveLength(1);
   expect(FakeRecognition.instances[0].start).toHaveBeenCalled();
 
-  mic.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  mic.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
   await flush();
   expect(allowDictation).toHaveBeenCalledTimes(1);
   expect(FakeRecognition.instances[0].stop).toHaveBeenCalled();

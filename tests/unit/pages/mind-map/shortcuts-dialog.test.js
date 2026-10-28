@@ -103,7 +103,7 @@ it('closes from its own button', () => {
 
   element()
     .querySelector('[data-command="close"]')
-    .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 
   expect(element().open).toBe(false);
 });

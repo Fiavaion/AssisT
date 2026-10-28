@@ -4,8 +4,8 @@
  * Focus: idempotent mount/unmount, FAB open/close, keyboard entry into the live-region display,
  * Escape behaviour, roving-tabindex keypad navigation, debounced scratchpad persistence, and copy.
  *
- * Note: interactive buttons are wired with attachAccessibleHandler, which listens on `mousedown`
- * (and Enter/Space `keydown`), NOT `click`. Tests therefore dispatch `mousedown` to activate.
+ * Note: interactive buttons are wired with attachAccessibleHandler, which listens on `click`
+ * (and Enter/Space `keydown`); a bare `mousedown` does nothing. Tests dispatch `click` to activate.
  */
 
 import {
@@ -16,7 +16,7 @@ import {
 } from '../../../src/features/maths/math-calculator.js';
 
 function press(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 }
 
 function keydown(target, key) {

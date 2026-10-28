@@ -63,7 +63,7 @@ function fire(element, type) {
 
 /** Press a button the way `attachInteractiveHandler` listens for. */
 function press(element) {
-  element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 /**

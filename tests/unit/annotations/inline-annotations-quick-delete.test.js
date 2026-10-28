@@ -175,7 +175,7 @@ describe('One-action annotation delete', () => {
       const position = getPositionFromRange(range.cloneRange());
       openAnnotationModal(null, range.toString(), position, range.cloneRange());
       document.querySelector('#annotation-comment').value = 'spans two blocks';
-      mouse(document.querySelector('.assist-annotation-btn-save'), 'mousedown');
+      mouse(document.querySelector('.assist-annotation-btn-save'), 'click');
       await settle();
       expect(highlights().length).toBeGreaterThan(1);
 
@@ -349,7 +349,7 @@ describe('The Alt-held delete cue', () => {
     const position = getPositionFromRange(range.cloneRange());
     openAnnotationModal(null, range.toString(), position, range.cloneRange());
     document.querySelector('#annotation-comment').value = 'across two blocks';
-    mouse(document.querySelector('.assist-annotation-btn-save'), 'mousedown');
+    mouse(document.querySelector('.assist-annotation-btn-save'), 'click');
     await settle();
     return highlights();
   }

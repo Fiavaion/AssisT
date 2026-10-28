@@ -12,7 +12,7 @@
  * Design principles:
  *   - Colour + icon + word together — never colour alone (SC 1.4.1).
  *   - Plain-language reason messages via textContent — no error codes (SC 3.3.1 / 3.3.3).
- *   - Fix buttons wired with attachAccessibleHandler: mousedown-first PLUS Enter/Space
+ *   - Fix buttons wired with attachAccessibleHandler: click PLUS Enter/Space
  *     keyboard activation (SC 2.1.1).
  *   - update() patches in place; destroys previous fix-button handlers before rebuilding.
  *   - destroy() runs all current fix-button cleanups; no leaked listeners.
@@ -165,7 +165,7 @@ export function createReassurancePanel(options = {}) {
         btn.className = 'assist-cite-reassure__fix';
         btn.textContent = `Fix the ${fix.label}`;
 
-        // attachAccessibleHandler: mousedown-first (race-safe) + Enter/Space keyboard
+        // attachAccessibleHandler: click + Enter/Space keyboard
         // activation — these are primary affordances and MUST be keyboard-operable (SC 2.1.1).
         const cleanup = attachAccessibleHandler(btn, `Fix the ${fix.label}`, () => onFix(fix.step));
         fixEntries.push({ btn, cleanup });

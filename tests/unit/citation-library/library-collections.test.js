@@ -34,8 +34,8 @@ const SKELETON = `
     </main>
   </div>`;
 
-function fireMousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function fireClick(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 /** Let the page's async chain (store refresh over the RPC bridge) settle. */
@@ -91,12 +91,12 @@ const trayButton = text =>
 
 /** Create a collection through the rail, exactly as a student would. */
 async function createCollection(name, description = '') {
-  fireMousedown(newCollectionBtn());
+  fireClick(newCollectionBtn());
   dialogField('Name').value = name;
   if (description) {
     dialogField('Description').value = description;
   }
-  fireMousedown(dialogButton('Create'));
+  fireClick(dialogButton('Create'));
   await settle();
 }
 
@@ -157,19 +157,19 @@ describe('collections on the full-page library', () => {
     picker.dispatchEvent(new Event('change', { bubbles: true }));
     await settle();
 
-    fireMousedown(railItem('Essay 1'));
+    fireClick(railItem('Essay 1'));
     await settle();
     expect(cardTitles()).toEqual([filedTitle]);
     expect(railItem('Essay 1').getAttribute('aria-current')).toBe('true');
 
-    fireMousedown(rail().querySelector('.assist-lib-sidebar__all'));
+    fireClick(rail().querySelector('.assist-lib-sidebar__all'));
     await settle();
     expect(cardTitles()).toHaveLength(2);
   });
 
   it('announces the filter change with the resulting count', async () => {
     await createCollection('Essay 1');
-    fireMousedown(railItem('Essay 1'));
+    fireClick(railItem('Essay 1'));
     await settle();
 
     const status = rail().querySelector('[role="status"]').textContent;
@@ -180,10 +180,10 @@ describe('collections on the full-page library', () => {
   it('renames a collection in place', async () => {
     await createCollection('Draft name');
 
-    fireMousedown(railRowButton('Draft name', 'rename'));
+    fireClick(railRowButton('Draft name', 'rename'));
     expect(dialogField('Name').value).toBe('Draft name');
     dialogField('Name').value = 'Final name';
-    fireMousedown(dialogButton('Save'));
+    fireClick(dialogButton('Save'));
     await settle();
 
     expect(railLabels()).toEqual(['Final name (0)']);
@@ -196,7 +196,7 @@ describe('collections on the full-page library', () => {
     picker.dispatchEvent(new Event('change', { bubbles: true }));
     await settle();
 
-    fireMousedown(railRowButton('Doomed', 'delete'));
+    fireClick(railRowButton('Doomed', 'delete'));
     await settle();
 
     // The collection is gone; both sources are still in the library.
@@ -218,9 +218,9 @@ describe('collections on the full-page library', () => {
     picker.dispatchEvent(new Event('change', { bubbles: true }));
     await settle();
 
-    fireMousedown(railRowButton('Doomed', 'delete'));
+    fireClick(railRowButton('Doomed', 'delete'));
     await settle();
-    fireMousedown(trayButton('Undo'));
+    fireClick(trayButton('Undo'));
     await settle();
 
     expect(railLabels()).toEqual(['Doomed (1)']);
@@ -243,10 +243,10 @@ describe('collections on the full-page library', () => {
     picker.dispatchEvent(new Event('change', { bubbles: true }));
     await settle();
 
-    fireMousedown(railRowButton('Doomed', 'delete'));
+    fireClick(railRowButton('Doomed', 'delete'));
     await settle();
     await ProjectStorage.create('DOOMED', 'Made in another tab');
-    fireMousedown(trayButton('Undo'));
+    fireClick(trayButton('Undo'));
     await settle();
 
     const names = (await ProjectStorage.getAll()).map(p => p.name.toLowerCase());
@@ -268,17 +268,17 @@ describe('collections on the full-page library', () => {
     await createCollection('Essay');
     await createCollection('Lab report');
 
-    fireMousedown(railRowButton('Lab report', 'rename'));
+    fireClick(railRowButton('Lab report', 'rename'));
     dialogField('Name').value = 'essay';
-    fireMousedown(dialogButton('Save'));
+    fireClick(dialogButton('Save'));
     await settle();
     expect(document.querySelector('[role="dialog"] [role="alert"]').textContent).toMatch(/already/i);
-    fireMousedown(dialogButton('Cancel'));
+    fireClick(dialogButton('Cancel'));
     await settle();
 
-    fireMousedown(railRowButton('Essay', 'rename'));
+    fireClick(railRowButton('Essay', 'rename'));
     dialogField('Name').value = 'ESSAY';
-    fireMousedown(dialogButton('Save'));
+    fireClick(dialogButton('Save'));
     await settle();
     expect(railLabels()).toEqual(['ESSAY (0)', 'Lab report (0)']);
   });
@@ -324,7 +324,7 @@ describe('collections on the full-page library', () => {
     expect(cardTitles()).toEqual(['Rehearsal and memory']);
 
     // A mouse press on the rail does not take the focus from the search box.
-    fireMousedown(rail().querySelector('.assist-lib-sidebar__all'));
+    fireClick(rail().querySelector('.assist-lib-sidebar__all'));
     await settle();
 
     expect(search.value).toBe('');

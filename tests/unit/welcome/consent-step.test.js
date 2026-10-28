@@ -219,8 +219,8 @@ describe('the panel', () => {
     const bulk = panel => panel.querySelector('[role="group"].consent-step__bulk');
     const bulkButton = (panel, text) =>
       [...bulk(panel).querySelectorAll('button')].find(b => b.textContent === text);
-    const mousedown = button =>
-      button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    const click = button =>
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     const answersIn = panel =>
       [...panel.querySelectorAll('fieldset')].map(
         f => f.querySelector('input:checked')?.value ?? null
@@ -243,7 +243,7 @@ describe('the panel', () => {
     it('Allow all sets every question to Allow and says so politely, without saving', () => {
       const onSave = jest.fn();
       const panel = createConsentPanel(three(), { onSave });
-      mousedown(bulkButton(panel, 'Allow all'));
+      click(bulkButton(panel, 'Allow all'));
       expect(answersIn(panel)).toEqual(['allow', 'allow', 'allow']);
       const status = panel.querySelector('.consent-step__bulk-status');
       expect(status.getAttribute('role')).toBe('status');
@@ -266,7 +266,7 @@ describe('the panel', () => {
 
     it('records nothing and asks Chrome for nothing until Save my choices is pressed', () => {
       const panel = createConsentPanel(three(), {});
-      mousedown(bulkButton(panel, 'Allow all'));
+      click(bulkButton(panel, 'Allow all'));
       expect(chrome.permissions.request).not.toHaveBeenCalled();
       expect(chrome.storage.local.set).not.toHaveBeenCalled();
     });
@@ -274,9 +274,9 @@ describe('the panel', () => {
     it('leaves each answer changeable, and the save hands over what is chosen then', () => {
       const onSave = jest.fn();
       const panel = createConsentPanel(three(), { onSave });
-      mousedown(bulkButton(panel, 'Allow all'));
+      click(bulkButton(panel, 'Allow all'));
       choose(panel, 'translation', false);
-      mousedown(panel.querySelector('.btn-save-consent'));
+      click(panel.querySelector('.btn-save-consent'));
       expect(onSave).toHaveBeenCalledWith({
         dictionary: true,
         translation: false,
@@ -286,7 +286,7 @@ describe('the panel', () => {
 
     it('clears the status once a single answer is changed, since it is no longer true', () => {
       const panel = createConsentPanel(three(), {});
-      mousedown(bulkButton(panel, 'Allow all'));
+      click(bulkButton(panel, 'Allow all'));
       const status = panel.querySelector('.consent-step__bulk-status');
       expect(status.textContent).not.toBe('');
       choose(panel, 'translation', false);
@@ -308,7 +308,7 @@ describe('the panel', () => {
     choose(panel, 'translation', false);
     panel
       .querySelector('.btn-save-consent')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     expect(onSave).toHaveBeenCalledWith({ dictionary: true, translation: false });
   });
 
@@ -337,7 +337,7 @@ describe('the panel', () => {
     expect(panel.querySelectorAll('fieldset')).toHaveLength(0);
     panel
       .querySelector('.btn-save-consent')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     expect(onSave).toHaveBeenCalledWith({});
   });
 });

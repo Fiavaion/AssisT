@@ -33,7 +33,7 @@ beforeAll(async () => {
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
 function press(element) {
-  element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 function escape(element) {

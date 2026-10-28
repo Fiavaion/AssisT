@@ -22,9 +22,9 @@ async function mountPage() {
   return import('../../../../src/pages/citation-guide/guide.js');
 }
 
-/** The mousedown-first activation the shared handler listens for. */
+/** The activation the shared handler listens for: the click that ends a press. */
 function press(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 /** Let the handler's promise settle. */

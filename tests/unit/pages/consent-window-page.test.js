@@ -23,9 +23,9 @@ function button(name) {
   return [...document.querySelectorAll('button')].find(b => b.textContent.trim() === name);
 }
 
-function mousedown(target) {
+function click(target) {
   target.dispatchEvent(
-    new window.MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })
+    new window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
   );
 }
 
@@ -124,7 +124,7 @@ describe('answering', () => {
 
   test('Allow asks Chrome for the host in the same press, then hands the yes to the worker', async () => {
     await open();
-    mousedown(button('Allow'));
+    click(button('Allow'));
 
     expect(chrome.permissions.request).toHaveBeenCalledWith({
       origins: ['https://api.dictionaryapi.dev/*'],
@@ -142,7 +142,7 @@ describe('answering', () => {
   test('says it is asking Chrome while Chrome’s own prompt is up', async () => {
     chrome.permissions.request.mockReturnValue(new Promise(() => {}));
     await open();
-    mousedown(button('Allow'));
+    click(button('Allow'));
     expect(status().textContent).toBe('Asking Chrome for access…');
   });
 
@@ -159,7 +159,7 @@ describe('answering', () => {
     for (const button of [1, 2]) {
       [allowButton(), notNowButton()].forEach(target =>
         target.dispatchEvent(
-          new window.MouseEvent('mousedown', { bubbles: true, cancelable: true, button })
+          new window.MouseEvent('click', { bubbles: true, cancelable: true, button })
         )
       );
     }
@@ -181,7 +181,7 @@ describe('answering', () => {
   test('a refused Chrome prompt is answered as a no', async () => {
     chrome.permissions.request.mockResolvedValue(false);
     await open();
-    mousedown(button('Allow'));
+    click(button('Allow'));
     await settle();
     expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({ answer: 'declined' })
@@ -189,7 +189,7 @@ describe('answering', () => {
   });
 
   test.each([
-    ['Not now', () => mousedown(button('Not now'))],
+    ['Not now', () => click(button('Not now'))],
     ['Escape', () => press('Escape')],
   ])('%s answers no and asks Chrome nothing', async (_, act) => {
     await open();
@@ -206,7 +206,7 @@ describe('answering', () => {
   test('a question the worker no longer holds says so, with only Close', async () => {
     chrome.runtime.sendMessage.mockResolvedValue({ success: false });
     await open();
-    mousedown(button('Not now'));
+    click(button('Not now'));
     await settle();
     expect(status().textContent).toBe(
       'This question was already closed, so nothing was recorded. You can close this window.'
@@ -217,8 +217,8 @@ describe('answering', () => {
 
   test('a second press while the first is answered does nothing more', async () => {
     await open();
-    mousedown(button('Allow'));
-    mousedown(button('Allow'));
+    click(button('Allow'));
+    click(button('Allow'));
     await settle();
     expect(chrome.permissions.request).toHaveBeenCalledTimes(1);
     expect(chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);

@@ -4,8 +4,8 @@
  * Unit tests for ui/verification-badge.js — createVerificationBadge().
  *
  * EVENT DISPATCH NOTE:
- *   attachAccessibleHandler() wires mousedown (race-safe) and keydown (Enter/Space).
- *   Trigger the badge by dispatching a MouseEvent('mousedown') or KeyboardEvent('keydown').
+ *   attachAccessibleHandler() wires click (the up-event) and keydown (Enter/Space).
+ *   Trigger the badge by dispatching a MouseEvent('click') or KeyboardEvent('keydown').
  *
  * SC 2.1.1 — keyboard operable (Enter/Space activate the badge).
  * SC 1.4.1 — never colour alone: each state shows an icon AND a word.
@@ -17,8 +17,8 @@ import { createVerificationBadge } from '../../../../src/features/citations/ui/v
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function fireMousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function fireClick(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 function fireEnter(el) {
@@ -78,11 +78,11 @@ describe('createVerificationBadge() — default (verified: false)', () => {
     expect(ctrl.readOnly).toBe(false);
   });
 
-  test('not verified: activating the badge (mousedown) does nothing — no lock change', () => {
+  test('not verified: activating the badge (click) does nothing — no lock change', () => {
     const onLock = jest.fn();
     const onUnlock = jest.fn();
     const badge = createVerificationBadge({ onLock, onUnlock });
-    fireMousedown(badge.el);
+    fireClick(badge.el);
     expect(onLock).not.toHaveBeenCalled();
     expect(onUnlock).not.toHaveBeenCalled();
     expect(badge.isLocked()).toBe(false);
@@ -143,26 +143,26 @@ describe('createVerificationBadge() — setVerified(true)', () => {
   });
 });
 
-// ── Toggling lock via mousedown ───────────────────────────────────────────────
+// ── Toggling lock via click ───────────────────────────────────────────────
 
-describe('createVerificationBadge() — mousedown toggles lock when verified', () => {
+describe('createVerificationBadge() — click toggles lock when verified', () => {
   test('activating a locked verified badge unlocks it', () => {
     const badge = createVerificationBadge({ verified: true });
-    fireMousedown(badge.el);
+    fireClick(badge.el);
     expect(badge.isLocked()).toBe(false);
   });
 
   test('unlocking makes control.readOnly false', () => {
     const ctrl = makeInput();
     const badge = createVerificationBadge({ verified: true, controls: [ctrl] });
-    fireMousedown(badge.el);
+    fireClick(badge.el);
     expect(ctrl.readOnly).toBe(false);
   });
 
   test('unlocking shows open-lock icon 🔓', () => {
     const { el, setVerified } = createVerificationBadge();
     setVerified(true);
-    fireMousedown(el);
+    fireClick(el);
     const icon = el.querySelector('.assist-cite-verify__icon');
     expect(icon.textContent).toBe('🔓');
   });
@@ -170,51 +170,51 @@ describe('createVerificationBadge() — mousedown toggles lock when verified', (
   test('unlocking word reads "Verified · editing"', () => {
     const { el, setVerified } = createVerificationBadge();
     setVerified(true);
-    fireMousedown(el);
+    fireClick(el);
     expect(el.textContent).toContain('Verified · editing');
   });
 
   test('unlocking removes --locked class', () => {
     const { el, setVerified } = createVerificationBadge();
     setVerified(true);
-    fireMousedown(el);
+    fireClick(el);
     expect(el.classList.contains('assist-cite-verify--locked')).toBe(false);
   });
 
   test('unlocking calls onUnlock once', () => {
     const onUnlock = jest.fn();
     const badge = createVerificationBadge({ verified: true, onUnlock });
-    fireMousedown(badge.el);
+    fireClick(badge.el);
     expect(onUnlock).toHaveBeenCalledTimes(1);
   });
 
   test('aria-pressed is false when unlocked-but-verified', () => {
     const { el, setVerified } = createVerificationBadge();
     setVerified(true);
-    fireMousedown(el);
+    fireClick(el);
     expect(el.getAttribute('aria-pressed')).toBe('false');
   });
 
   test('activating an unlocked verified badge re-locks it', () => {
     const badge = createVerificationBadge({ verified: true });
-    fireMousedown(badge.el); // unlock
-    fireMousedown(badge.el); // re-lock
+    fireClick(badge.el); // unlock
+    fireClick(badge.el); // re-lock
     expect(badge.isLocked()).toBe(true);
   });
 
   test('re-locking restores control.readOnly true', () => {
     const ctrl = makeInput();
     const badge = createVerificationBadge({ verified: true, controls: [ctrl] });
-    fireMousedown(badge.el); // unlock
-    fireMousedown(badge.el); // re-lock
+    fireClick(badge.el); // unlock
+    fireClick(badge.el); // re-lock
     expect(ctrl.readOnly).toBe(true);
   });
 
   test('re-locking calls onLock once', () => {
     const onLock = jest.fn();
     const badge = createVerificationBadge({ verified: true, onLock });
-    fireMousedown(badge.el); // unlock (no onLock call expected here)
-    fireMousedown(badge.el); // re-lock
+    fireClick(badge.el); // unlock (no onLock call expected here)
+    fireClick(badge.el); // re-lock
     expect(onLock).toHaveBeenCalledTimes(1);
   });
 });
@@ -343,10 +343,10 @@ describe('createVerificationBadge() — setVerified(false)', () => {
 // ── destroy() ────────────────────────────────────────────────────────────────
 
 describe('createVerificationBadge() — destroy()', () => {
-  test('mousedown after destroy() does not toggle state', () => {
+  test('click after destroy() does not toggle state', () => {
     const badge = createVerificationBadge({ verified: true });
     badge.destroy();
-    fireMousedown(badge.el);
+    fireClick(badge.el);
     // Still locked — the handler is gone so the click had no effect.
     expect(badge.isLocked()).toBe(true);
   });

@@ -100,7 +100,7 @@ describe('Start lecture captions', () => {
   async function press() {
     document
       .getElementById('btn-open-lecture-notes')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     for (let i = 0; i < 10; i += 1) {
       await Promise.resolve();
     }

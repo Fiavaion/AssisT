@@ -68,7 +68,7 @@ async function settle(rounds = 12) {
 }
 
 function press(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 /** The card for a citation with this title. */

@@ -4,16 +4,20 @@
  * Provides robust event handling patterns to prevent race conditions
  * with document-level mousedown listeners.
  *
- * Why mousedown:
- * - Use mousedown instead of click to prevent race conditions
- * - Always call preventDefault() and stopPropagation()
+ * Activation is on the UP-event (`click`), as WCAG 2.2 SC 2.5.2 (Pointer Cancellation)
+ * requires: a press that slides off the control before release fires no click on it, so the
+ * student can abort. The `mousedown` is still bound, but only to swallow the press:
+ * - preventDefault() so the press neither steals focus nor starts a text selection
+ * - stopPropagation() so a document-level mousedown listener (an outside-press handler that
+ *   hides a panel) never sees a press inside the control and cannot remove it before the
+ *   click arrives. That race is the reason these helpers exist.
  * - Provide visual feedback for accessibility
  * - Include error handling and debug logging
  *
- * The one exception is inline text living in a host page (annotation highlights, for
- * example): preventDefault() on mousedown cancels text selection, so a student can no
- * longer select or copy their own highlighted words. Those call sites pass
- * `allowTextSelection: true` — see attachInteractiveHandler below.
+ * Inline text living in a host page (annotation highlights, for example) is the exception:
+ * preventDefault() on mousedown cancels text selection, so a student can no longer select
+ * or copy their own highlighted words. Those call sites pass `allowTextSelection: true`,
+ * which leaves mousedown alone entirely — see attachInteractiveHandler below.
  *
  * @module utils/event-handlers
  */
@@ -131,17 +135,22 @@ export function pointerActivatedElement() {
 
 /**
  * Attaches a robust interactive handler to an element.
- * Uses mousedown instead of click to prevent race conditions, unless the element is
- * selectable text (see options.allowTextSelection).
+ * Activates on `click` (the up-event, SC 2.5.2). A `mousedown` listener swallows the press
+ * (preventDefault + stopPropagation) to win the race against document-level listeners, unless
+ * the element is selectable text (see options.allowTextSelection).
+ *
+ * This helper binds no key listener of its own. A native <button> still activates from the
+ * keyboard because the browser turns Enter and Space into a `click`; a non-button element
+ * needs attachAccessibleHandler to be keyboard-operable.
  *
  * @param {HTMLElement} element - Target element
  * @param {string} label - Debug label for logging
  * @param {Function} handler - Handler function (receives event)
  * @param {Object} options - Configuration options
  * @param {boolean} [options.allowTextSelection=false] - For inline text in a host page.
- *   Activates on click instead of mousedown and never calls preventDefault(), so the
- *   student can still select and copy the text; a click that merely ends a drag-select
- *   is ignored so the selection survives.
+ *   Leaves mousedown alone and never calls preventDefault(), so the student can still
+ *   select and copy the text; a click that merely ends a drag-select is ignored so the
+ *   selection survives.
  * @returns {Function} Cleanup function to remove handlers
  *
  * @example
@@ -166,10 +175,6 @@ export function attachInteractiveHandler(element, label, handler, options = {}) 
     return () => {};
   }
 
-  // Selectable text activates on click (mousedown fires at the START of a drag, which
-  // would open the editor the moment the student began selecting).
-  const activationEvent = config.allowTextSelection ? 'click' : 'mousedown';
-
   const activationHandler = e => {
     // A click that merely finished a drag-select is not an activation.
     if (config.allowTextSelection && hasSelectionOver(element)) {
@@ -180,10 +185,6 @@ export function attachInteractiveHandler(element, label, handler, options = {}) 
       console.log(`${config.logPrefix} ${label} triggered`);
     }
 
-    // preventDefault() is what cancels text selection, so selectable text never calls it.
-    if (!config.allowTextSelection) {
-      e.preventDefault();
-    }
     e.stopPropagation();
     rememberPointerActivation(element);
 
@@ -194,9 +195,19 @@ export function attachInteractiveHandler(element, label, handler, options = {}) 
     }
   };
 
-  // BUG-6 fix: use addEventListener instead of direct .onmousedown assignment
-  // so we don't clobber existing handlers set by Canvas/Moodle on the same element.
-  element.addEventListener(activationEvent, activationHandler);
+  // Swallow the press so the control keeps its place until the click lands. preventDefault()
+  // is what cancels text selection, so selectable text binds nothing here.
+  const pressHandler = e => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  // addEventListener rather than an on* property, so we don't clobber handlers set by
+  // Canvas/Moodle on the same element.
+  if (!config.allowTextSelection) {
+    element.addEventListener('mousedown', pressHandler);
+  }
+  element.addEventListener('click', activationHandler);
 
   // Visual feedback for accessibility
   let mouseenterHandler = null;
@@ -218,7 +229,8 @@ export function attachInteractiveHandler(element, label, handler, options = {}) 
 
   // Return cleanup function
   return () => {
-    element.removeEventListener(activationEvent, activationHandler);
+    element.removeEventListener('mousedown', pressHandler);
+    element.removeEventListener('click', activationHandler);
     if (mouseenterHandler) {
       element.removeEventListener('mouseenter', mouseenterHandler);
     }
@@ -273,11 +285,12 @@ export function attachHandlerBatch(handlers, options = {}) {
  * Delegated handler for dynamically created elements, operable by keyboard (SC 2.1.1).
  *
  * Delegation here listens for `click` plus Enter/Space `keydown` on the container and
- * resolves the target with closest(). It does NOT use `mousedown` like the single-element
- * helpers above: a keyboard never produces one. Enter and Space on a native <button> fire
- * `click`, and a programmatic `.click()` fires `click` too, so a mousedown delegate is
- * dead to every keyboard-only student — which is exactly how the citation manager's Copy
- * and Open buttons shipped unreachable.
+ * resolves the target with closest(). It binds no `mousedown` swallow, unlike the
+ * single-element helpers above, so a document-level mousedown listener still sees presses
+ * inside the container. Enter and Space on a native <button> fire `click`, and a
+ * programmatic `.click()` fires `click` too, so a mousedown-only delegate was dead to every
+ * keyboard-only student — which is exactly how the citation manager's Copy and Open buttons
+ * shipped unreachable.
  *
  * The keydown path always calls preventDefault(), which is what stops the browser
  * synthesising the follow-up click on a native button — the handler runs once per
@@ -351,7 +364,9 @@ export function attachAccessibleDelegatedHandler(container, selector, label, han
 }
 
 /**
- * Attaches handler with keyboard support for accessibility
+ * Attaches handler with keyboard support for accessibility: pointer activation on `click`
+ * (as attachInteractiveHandler) plus Enter and Space. The keydown calls preventDefault(), so
+ * a native <button> does not also fire a click and the handler runs once per key press.
  *
  * @param {HTMLElement} element - Target element
  * @param {string} label - Debug label

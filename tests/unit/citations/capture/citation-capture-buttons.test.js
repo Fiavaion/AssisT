@@ -6,8 +6,8 @@
 
 import { createCaptureButtons } from '../../../../src/features/citations/capture/citation-capture-buttons.js';
 
-function fireMousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function fireClick(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 describe('createCaptureButtons()', () => {
@@ -23,7 +23,7 @@ describe('createCaptureButtons()', () => {
     const onCiteSource = jest.fn();
     const { el } = createCaptureButtons({ onCiteSource });
     const btn = el.querySelector('button');
-    fireMousedown(btn);
+    fireClick(btn);
     btn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     expect(onCiteSource).toHaveBeenCalledTimes(2);
   });
@@ -33,7 +33,7 @@ describe('createCaptureButtons()', () => {
     const api = createCaptureButtons({ onToggleVoice });
     const voiceBtn = api.el.querySelectorAll('button')[1];
     expect(voiceBtn.getAttribute('aria-pressed')).toBe('false');
-    fireMousedown(voiceBtn);
+    fireClick(voiceBtn);
     expect(onToggleVoice).toHaveBeenCalledTimes(1);
     api.setVoiceActive(true);
     expect(voiceBtn.getAttribute('aria-pressed')).toBe('true');
@@ -73,7 +73,7 @@ describe('createCaptureButtons()', () => {
     const btn = api.el.querySelector('button');
     api.destroy();
     expect(api.el.parentNode).toBeNull();
-    fireMousedown(btn);
+    fireClick(btn);
     expect(onCiteSource).not.toHaveBeenCalled();
   });
 });

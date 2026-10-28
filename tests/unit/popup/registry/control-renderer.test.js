@@ -276,12 +276,12 @@ describe('chips', () => {
     });
     node
       .querySelector('#flat-vocab-preset-stem')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(changes[0]).toEqual(['medical', 'stem']);
 
     node
       .querySelector('#flat-vocab-preset-medical')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(changes[1]).toEqual(['stem']);
   });
 
@@ -329,7 +329,7 @@ describe('renderAction', () => {
     const action = { id: 'btn-read-page', label: 'Read Page' };
     const button = renderAction(tool, action, a => invoked.push(a.id));
     expect(button.getAttribute('aria-label')).toBe('Read Aloud — Read Page');
-    button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(invoked).toEqual(['btn-read-page']);
   });
 
@@ -390,7 +390,7 @@ describe('range — presets', () => {
       onChange: value => changes.push(value),
     });
     const fast = presetsIn(node)[3];
-    fast.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    fast.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 
     expect(node.querySelector('input[type="range"]').value).toBe('2');
     expect(node.querySelector('#flat-rate-slider-value').textContent).toBe('2x');

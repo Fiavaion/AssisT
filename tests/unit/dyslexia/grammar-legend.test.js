@@ -215,7 +215,7 @@ describe('folding the key away', () => {
   test('a pointer press folds it too', async () => {
     await enable('grammar');
 
-    toggle().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    toggle().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
   });
 

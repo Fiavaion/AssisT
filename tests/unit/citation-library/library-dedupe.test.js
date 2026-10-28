@@ -58,7 +58,7 @@ const dedupeButton = () =>
   );
 
 async function pressRemoveDuplicates() {
-  dedupeButton().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  dedupeButton().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
   await settle();
 }
 

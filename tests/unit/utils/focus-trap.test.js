@@ -142,8 +142,11 @@ describe('trapFocus return target after a mouse-opened dialog', () => {
   let release;
   let cleanup;
 
-  const mousedown = target =>
+  // A whole pointer press: the helper swallows the down-event and activates on the click.
+  const press = target => {
     target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  };
 
   beforeEach(() => {
     jest.spyOn(console, 'log').mockImplementation(() => {});
@@ -171,7 +174,7 @@ describe('trapFocus return target after a mouse-opened dialog', () => {
   });
 
   test('returns focus to the button that opened it, not to <body>', async () => {
-    mousedown(opener);
+    press(opener);
     expect(document.activeElement).toBe(document.body); // the helper kept the focus where it was
     await settle();
     release();
@@ -185,7 +188,7 @@ describe('trapFocus return target after a mouse-opened dialog', () => {
     document.body.appendChild(field);
     field.focus();
 
-    mousedown(opener);
+    press(opener);
     await settle();
     release();
 
@@ -193,7 +196,7 @@ describe('trapFocus return target after a mouse-opened dialog', () => {
   });
 
   test('a press that has since been overtaken by the keyboard is not used', async () => {
-    mousedown(opener);
+    press(opener);
     release();
     release = undefined;
     document.activeElement.blur();
@@ -210,7 +213,7 @@ describe('trapFocus return target after a mouse-opened dialog', () => {
   });
 
   test('an opener that has left the page is not focused', async () => {
-    mousedown(opener);
+    press(opener);
     await settle();
     opener.remove();
     release();

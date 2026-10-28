@@ -32,7 +32,7 @@ describe('createMigrationPromptContent', () => {
     const onResolved = jest.fn();
     const { freshBtn } = createMigrationPromptContent({ migration, onResolved });
 
-    freshBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    freshBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await Promise.resolve();
     await Promise.resolve();
 
@@ -46,7 +46,7 @@ describe('createMigrationPromptContent', () => {
     const onResolved = jest.fn();
     const { root, importBtn, status } = createMigrationPromptContent({ migration, onResolved });
 
-    importBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    importBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await Promise.resolve();
     await Promise.resolve();
 
@@ -58,7 +58,7 @@ describe('createMigrationPromptContent', () => {
     const cont = root.querySelector('.assist-cite-migration__actions button');
     expect(cont.textContent).toBe('Continue to library');
 
-    cont.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    cont.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await Promise.resolve();
     expect(onResolved).toHaveBeenCalledWith({ mode: 'import', imported: 2, skipped: 1 });
   });
@@ -69,7 +69,7 @@ describe('createMigrationPromptContent', () => {
     });
     const { importBtn, status } = createMigrationPromptContent({ migration, onResolved: () => {} });
 
-    importBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    importBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await Promise.resolve();
     await Promise.resolve();
 
@@ -86,7 +86,7 @@ describe('createMigrationPromptContent', () => {
     const onResolved = jest.fn();
     const { freshBtn, importBtn, status } = createMigrationPromptContent({ migration, onResolved });
 
-    importBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    importBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await Promise.resolve();
     await Promise.resolve();
 

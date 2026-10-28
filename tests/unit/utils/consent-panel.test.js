@@ -62,9 +62,9 @@ function press(key, target = focused() || document.body, init = {}) {
   target.dispatchEvent(event);
 }
 
-function mousedown(target, init = {}) {
+function click(target, init = {}) {
   target.dispatchEvent(
-    new window.MouseEvent('mousedown', {
+    new window.MouseEvent('click', {
       bubbles: true,
       cancelable: true,
       composed: true,
@@ -227,7 +227,7 @@ describe('a dialog like every other', () => {
   test('Allow with the mouse records a yes', async () => {
     const answer = askForConsent('dictionary', { acceptsEvent: trusted });
     await settle();
-    mousedown(button('Allow'));
+    click(button('Allow'));
     await expect(answer).resolves.toBe('granted');
   });
 
@@ -256,7 +256,7 @@ describe('a dialog like every other', () => {
     const second = askForConsent('dictionary', { acceptsEvent: trusted });
     await settle();
     expect(document.querySelectorAll('[data-assist-consent-panel]')).toHaveLength(1);
-    mousedown(button('Allow'));
+    click(button('Allow'));
     await expect(first).resolves.toBe('granted');
     await expect(second).resolves.toBe('granted');
   });
@@ -275,7 +275,7 @@ describe('a yes the page made up is not a yes', () => {
     const state = watch(askForConsent('dictionary'));
     await settle();
 
-    mousedown(button('Allow'));
+    click(button('Allow'));
     button('Allow').focus();
     press('Enter', button('Allow'));
     await settle();
@@ -311,8 +311,8 @@ describe('a yes the page made up is not a yes', () => {
     const state = watch(askForConsent('dictionary', { acceptsEvent: trusted }));
     await settle();
 
-    mousedown(button('Allow'), { button: 2 });
-    mousedown(button('Allow'), { button: 1 });
+    click(button('Allow'), { button: 2 });
+    click(button('Allow'), { button: 1 });
     await settle();
 
     expect(state.settled).toBe(false);
@@ -389,12 +389,12 @@ describe('a yes the page made up is not a yes', () => {
       await settle();
 
       reportVisible(false);
-      mousedown(button('Allow'));
+      click(button('Allow'));
       await settle();
       expect(state.settled).toBe(false);
 
       reportVisible(true);
-      mousedown(button('Allow'));
+      click(button('Allow'));
       await expect(answer).resolves.toBe('granted');
     });
 
@@ -445,7 +445,7 @@ describe('a yes the page made up is not a yes', () => {
       const state = watch(askForConsent('dictionary', { acceptsEvent: trusted }));
       await settle();
 
-      mousedown(button('Allow'));
+      click(button('Allow'));
       reportVisible(true);
       await settle();
 
@@ -466,7 +466,7 @@ describe('a yes the page made up is not a yes', () => {
       await settle();
 
       reportVisible(true);
-      mousedown(button('Allow'));
+      click(button('Allow'));
 
       expect(panel()).toBeNull();
       await expect(answer).resolves.toBe('granted');
@@ -483,7 +483,7 @@ describe('a yes the page made up is not a yes', () => {
       expect(button('Allow').hasAttribute('aria-disabled')).toBe(false);
       expect(dialog().textContent).not.toMatch(/Getting ready/);
 
-      mousedown(button('Allow'));
+      click(button('Allow'));
       await expect(answer).resolves.toBe('granted');
     });
 
@@ -493,7 +493,7 @@ describe('a yes the page made up is not a yes', () => {
 
       reportVisible(false);
       jest.advanceTimersByTime(3000);
-      mousedown(button('Allow'));
+      click(button('Allow'));
       await settle();
 
       expect(button('Allow').getAttribute('aria-disabled')).toBe('true');
@@ -516,7 +516,7 @@ describe('a yes the page made up is not a yes', () => {
       jest.advanceTimersByTime(10);
       expect(status.textContent).toBe(COVERED_MESSAGE);
       expect(button('Allow').getAttribute('aria-disabled')).toBe('true');
-      mousedown(button('Allow'));
+      click(button('Allow'));
       await settle();
       expect(state.settled).toBe(false);
       expect(noAnswerStored()).toBe(true);
@@ -561,7 +561,7 @@ describe('the message after a "not now"', () => {
     expect(onAllowed).not.toHaveBeenCalled();
     expect(dialog()).not.toBeNull();
 
-    mousedown(button('Allow'));
+    click(button('Allow'));
     await settle();
 
     expect(stored[consentStorageKey('dictionary')].granted).toBe(true);
@@ -573,7 +573,7 @@ describe('the message after a "not now"', () => {
     const notice = createDeclinedNotice('dictionary', { onAllowed });
     document.body.appendChild(notice);
 
-    mousedown(notice.querySelector('button'));
+    click(notice.querySelector('button'));
     await settle();
     press('Escape');
     await settle();
@@ -596,7 +596,7 @@ describe('a service that needs a Chrome host (ADR 0009)', () => {
     const answer = askForConsent('dictionary', { acceptsEvent: trusted });
     await settle();
 
-    mousedown(button('Allow'));
+    click(button('Allow'));
 
     // Asked before anything was awaited: a gesture does not survive an await.
     expect(chrome.permissions.request).toHaveBeenCalledWith({
@@ -612,7 +612,7 @@ describe('a service that needs a Chrome host (ADR 0009)', () => {
     const answer = askForConsent('dictionary', { acceptsEvent: trusted });
     await settle();
 
-    mousedown(button('Allow'));
+    click(button('Allow'));
     await settle();
 
     await expect(answer).resolves.toBe('declined');

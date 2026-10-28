@@ -98,11 +98,11 @@ describe('annotation dialog focus return', () => {
     range.selectNodeContents(para);
 
     // Opened from the highlight menu: nothing is focused, because the menu that opened the
-    // dialog activated on mousedown and has already been removed.
+    // dialog activated on click and has already been removed.
     openAnnotationModal(null, 'The quick brown fox', {}, range);
     overlay()
       .querySelector('.assist-annotation-btn-cancel')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
     expect(overlay()).toBeNull();
     expect(document.activeElement).toBe(para);

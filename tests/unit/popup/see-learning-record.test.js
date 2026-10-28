@@ -32,7 +32,7 @@ function status() {
 function press() {
   document
     .getElementById(BUTTON_ID)
-    .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 function flush() {

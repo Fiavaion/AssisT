@@ -4,9 +4,9 @@
  * Unit tests for lecture-ui.js — the mic-based live captions/notes companion card.
  *
  * EVENT DISPATCH NOTE:
- *   companionButton()/the toggle button use attachAccessibleHandler(), which wires mousedown
- *   (not click) and calls preventDefault()/stopPropagation(). Trigger handlers by dispatching a
- *   mousedown MouseEvent (bubbles + cancelable).
+ *   companionButton()/the toggle button use attachAccessibleHandler(), which wires click
+ *   (the up-event) and keydown. Trigger handlers by dispatching a click MouseEvent (bubbles +
+ *   cancelable).
  */
 
 jest.mock('../../../src/features/companion/companion-settings.js', () => ({
@@ -33,8 +33,8 @@ const { allowDictation, onDictationWithdrawn } = require('../../../src/utils/dic
 const TOGGLE_ID = 'assist-companion-lecture-toggle';
 const CARD_ID = 'assist-companion-lecture';
 
-function fireMousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function fireClick(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 /** Start waits for the student's answer to the dictation question. */
@@ -78,14 +78,14 @@ async function startListening() {
   const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
     b.textContent.includes('Start listening')
   );
-  fireMousedown(startBtn);
+  fireClick(startBtn);
   await flush();
   return { card, instance: FakeSpeechRecognition.instances.at(-1) };
 }
 
 async function openCardViaToggle() {
   await lectureUi.init();
-  fireMousedown(document.getElementById(TOGGLE_ID));
+  fireClick(document.getElementById(TOGGLE_ID));
 }
 
 beforeEach(() => {
@@ -165,7 +165,7 @@ describe('recording flow', () => {
     const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
       b.textContent.includes('Start listening')
     );
-    fireMousedown(startBtn);
+    fireClick(startBtn);
     await flush();
     expect(FakeSpeechRecognition.instances.length).toBe(1);
     expect(FakeSpeechRecognition.instances[0].start).toHaveBeenCalled();
@@ -177,7 +177,7 @@ describe('recording flow', () => {
     const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
       b.textContent.includes('Start listening')
     );
-    fireMousedown(startBtn);
+    fireClick(startBtn);
     await flush();
 
     const instance = FakeSpeechRecognition.instances[0];
@@ -194,14 +194,14 @@ describe('recording flow', () => {
     const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
       b.textContent.includes('Start listening')
     );
-    fireMousedown(startBtn);
+    fireClick(startBtn);
     await flush();
     const instance = FakeSpeechRecognition.instances[0];
 
     const stopBtn = Array.from(card.querySelectorAll('button')).find(b =>
       b.textContent.includes('Stop')
     );
-    fireMousedown(stopBtn);
+    fireClick(stopBtn);
     expect(instance.stop).toHaveBeenCalled();
   });
 });
@@ -277,7 +277,7 @@ describe('what the student is told while the microphone starts, fails and pauses
     const stopBtn = Array.from(card.querySelectorAll('button')).find(b =>
       b.textContent.includes('Stop')
     );
-    fireMousedown(stopBtn);
+    fireClick(stopBtn);
     jest.advanceTimersByTime(5000);
     expect(instance.start).toHaveBeenCalledTimes(1);
   });
@@ -328,7 +328,7 @@ describe('asking before any audio is sent', () => {
     const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
       b.textContent.includes('Start listening')
     );
-    fireMousedown(startBtn);
+    fireClick(startBtn);
     await flush();
 
     expect(allowDictation).toHaveBeenCalledTimes(1);
@@ -349,7 +349,7 @@ describe('asking before any audio is sent', () => {
     const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
       b.textContent.includes('Start listening')
     );
-    fireMousedown(startBtn);
+    fireClick(startBtn);
     await flush();
 
     expect(onDictationWithdrawn).toHaveBeenCalledWith(expect.any(Function), 'lectureCapture');
@@ -378,7 +378,7 @@ describe('save notes', () => {
     const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
       b.textContent.includes('Start listening')
     );
-    fireMousedown(startBtn);
+    fireClick(startBtn);
     await flush();
     const instance = FakeSpeechRecognition.instances[0];
     instance.onresult(fakeFinalEvent('new session content'));
@@ -386,7 +386,7 @@ describe('save notes', () => {
     const saveBtn = Array.from(card.querySelectorAll('button')).find(b =>
       b.textContent.includes('Save notes')
     );
-    fireMousedown(saveBtn);
+    fireClick(saveBtn);
     await Promise.resolve();
     await Promise.resolve();
 
@@ -406,7 +406,7 @@ describe('cleanup()', () => {
     const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
       b.textContent.includes('Start listening')
     );
-    fireMousedown(startBtn);
+    fireClick(startBtn);
     await flush();
     const instance = FakeSpeechRecognition.instances[0];
 
@@ -452,7 +452,7 @@ describe('openLectureNotes() — the way in from the popup', () => {
 
   test('a second press keeps the card open, with what it has heard, and focuses it again', async () => {
     await lectureUi.openLectureNotes();
-    fireMousedown(startButton());
+    fireClick(startButton());
     await flush();
     FakeSpeechRecognition.instances[0].onresult(fakeFinalEvent('first point'));
     document.activeElement.blur();
@@ -481,7 +481,7 @@ describe('openLectureNotes() — the way in from the popup', () => {
   test('Start asks the same consent question as the chip-opened card', async () => {
     allowDictation.mockResolvedValue(false);
     await lectureUi.openLectureNotes();
-    fireMousedown(startButton());
+    fireClick(startButton());
     await flush();
     expect(allowDictation).toHaveBeenCalledWith({ destination: 'lectureCapture' });
     expect(FakeSpeechRecognition.instances).toHaveLength(0);

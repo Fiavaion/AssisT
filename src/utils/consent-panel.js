@@ -490,7 +490,7 @@ function isStudentsYes(event, { allow, root, isReal }) {
   if (!event || !isReal(event)) {
     return false;
   }
-  if (event.type === 'mousedown' || event.type === 'click') {
+  if (event.type === 'click') {
     return event.button === 0;
   }
   if (event.type === 'keydown') {

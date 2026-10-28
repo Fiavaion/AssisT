@@ -11,7 +11,7 @@
  * Design principles:
  *   - Composes already-built, already-tested components; never re-implements their logic.
  *   - The search input is wired with the native `input` event (text field — not a button).
- *     All other interactive elements use attachAccessibleHandler (mousedown-first, race-safe).
+ *     All other interactive elements use attachAccessibleHandler (click plus Enter/Space).
  *   - Style feedback loop prevention: the store subscriber calls switcher.setStyle() which is
  *     programmatic and does NOT fire onChange; onChange -> store.setStyle() -> emit -> setStyle()
  *     is therefore a one-shot path, not a cycle.

@@ -209,7 +209,7 @@ describe('saving a cloud AI key', () => {
     container.querySelector('.ai-panel-key-input').value = 'sk-openai-test-0003';
     container
       .querySelector('.ai-panel-save-btn')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     await waitFor(() => /saved/i.test(container.querySelector('.ai-panel-status').textContent));
     await expect(getConsent('openai')).resolves.toBe('granted');
     await expect(getConsent('anthropic')).resolves.toBe('unasked');
@@ -219,7 +219,7 @@ describe('saving a cloud AI key', () => {
     const container = await cloudPanel('openai');
     container
       .querySelector('.ai-panel-save-btn')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     await settle();
     await expect(getConsent('openai')).resolves.toBe('unasked');
   });

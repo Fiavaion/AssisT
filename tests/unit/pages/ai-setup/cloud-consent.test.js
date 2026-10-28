@@ -101,7 +101,7 @@ function saveKey(key) {
   document.getElementById('api-key-input').value = key;
   document
     .getElementById('btn-verify-key')
-    .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 describe('the AI setup page and cloud AI consent', () => {

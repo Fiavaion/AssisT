@@ -149,7 +149,7 @@ describe('proxyControl', () => {
 
     const pressed = [];
     [medical, stem].forEach(chip =>
-      chip.addEventListener('mousedown', () => pressed.push(chip.id))
+      chip.addEventListener('click', () => pressed.push(chip.id))
     );
 
     proxyControl(find, chips, ['medical', 'stem']);
@@ -162,7 +162,7 @@ describe('proxyAction', () => {
     const { controlsRoot, find } = setup();
     const real = controlsRoot.querySelector('#btn-read-page');
     const pressed = [];
-    real.addEventListener('mousedown', () => pressed.push(1));
+    real.addEventListener('click', () => pressed.push(1));
 
     expect(proxyAction(find, { id: 'btn-read-page' })).toBe(true);
     expect(pressed).toEqual([1]);
@@ -469,7 +469,7 @@ describe('proxying into a section that is shut and inert', () => {
     const pressed = [];
     document
       .getElementById('btn-ai-advanced')
-      .addEventListener('mousedown', () => pressed.push('advanced'));
+      .addEventListener('click', () => pressed.push('advanced'));
 
     expect(proxyAction(find, { id: 'btn-ai-advanced' })).toBe(true);
     expect(pressed).toEqual(['advanced']);
@@ -546,7 +546,7 @@ describe('Read Aloud’s speed presets', () => {
 
     const presets = [...container.querySelectorAll('.assist-reg-preset')];
     expect(presets.map(button => button.textContent)).toEqual(['0.5x', '1x', '1.5x', '2x']);
-    presets[2].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    presets[2].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 
     expect(real.value).toBe('1.5');
     expect(heard).toEqual(['1.5']);

@@ -275,7 +275,7 @@ export function mountLibraryView(host, options = {}) {
       // The visible word starts the accessible name, so speech input still reaches it (SC 2.5.3).
       button.setAttribute('aria-label', `${label} ${summary.title}`);
       actions.appendChild(button);
-      // Bound per card rather than delegated from the list: a delegated mousedown handler answers
+      // Bound per card rather than delegated from the list: a delegated handler would answer
       // the pointer only, and Open, Rename and Delete are the whole of what this page does.
       cardCleanups.push(
         attachAccessibleHandler(button, `Map ${action}`, () => runCardAction(summary, action))

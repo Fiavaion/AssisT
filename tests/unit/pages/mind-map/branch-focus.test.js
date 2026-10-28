@@ -558,7 +558,7 @@ describe('teardown', () => {
 /** Press a control the way the shared event helper listens for it. */
 function press(element) {
   element.dispatchEvent(
-    new window.MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window })
+    new window.MouseEvent('click', { bubbles: true, cancelable: true, view: window })
   );
 }
 

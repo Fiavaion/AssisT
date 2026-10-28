@@ -2,8 +2,8 @@
  * Where focus lands when a dialog opened from the highlight menu closes.
  *
  * `trapFocus` restores focus to whatever was focused when the dialog opened. For a dialog
- * opened from the highlight menu there is nothing to restore to: the menu's buttons activate
- * on mousedown (before the browser has moved focus onto them) and the menu is removed the
+ * opened from the highlight menu there is nothing to restore to: the menu's buttons cancel
+ * their mousedown (so the browser never moves focus onto them) and the menu is removed the
  * instant the action runs, so the remembered element is either <body> or a node that no
  * longer exists. Focus then drops to the top of the page and the student has to Tab back
  * through everything they had already passed — SC 2.4.3.

@@ -630,11 +630,11 @@ describe('Highlight visibility and editing (live DOM path)', () => {
     if (color) {
       modal
         .querySelector(`.assist-annotation-color-option[data-color="${color}"]`)
-        .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     }
     modal
       .querySelector('.assist-annotation-btn-save')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await new Promise(resolve => setTimeout(resolve, 0));
 
     return document.querySelector('.assist-inline-annotation');
@@ -681,10 +681,10 @@ describe('Highlight visibility and editing (live DOM path)', () => {
     editModal.querySelector('#annotation-comment').value = 'Revised comment';
     editModal
       .querySelector('.assist-annotation-color-option[data-color="green"]')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     editModal
       .querySelector('.assist-annotation-btn-save')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await new Promise(resolve => setTimeout(resolve, 0));
 
     expect(span.style.backgroundColor).toBe(ANNOTATION_COLORS.green.fill);

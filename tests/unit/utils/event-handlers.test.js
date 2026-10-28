@@ -2,8 +2,9 @@
  * Unit tests for the shared event-handler utilities.
  *
  * Two contracts are pinned here:
- *  1. The DEFAULT behaviour (mousedown + preventDefault + stopPropagation) that the whole
- *     extension depends on. Any drift breaks every button in the product.
+ *  1. The DEFAULT behaviour that the whole extension depends on: activation on the up-event
+ *     (click, WCAG 2.2 SC 2.5.2 Pointer Cancellation), with a mousedown that only swallows the
+ *     press (preventDefault + stopPropagation). Any drift breaks every button in the product.
  *  2. The `allowTextSelection` opt-out used by inline text inside host pages, where
  *     preventDefault would cancel the student's own text selection.
  */
@@ -39,7 +40,7 @@ function selectContentsOf(node) {
   selection.addRange(range);
 }
 
-describe('attachInteractiveHandler — default behaviour (unchanged)', () => {
+describe('attachInteractiveHandler — default behaviour', () => {
   let button;
 
   beforeEach(() => {
@@ -51,22 +52,48 @@ describe('attachInteractiveHandler — default behaviour (unchanged)', () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
   });
 
-  test('activates on mousedown', () => {
+  test('a mousedown alone does not activate (SC 2.5.2: the down-event is abortable)', () => {
     const handler = jest.fn();
     attachInteractiveHandler(button, 'Play', handler);
 
     fire(button, 'mousedown');
 
-    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler).not.toHaveBeenCalled();
   });
 
-  test('does NOT activate on click', () => {
+  test('activates on the up-event: mousedown then click', () => {
     const handler = jest.fn();
     attachInteractiveHandler(button, 'Play', handler);
 
+    fire(button, 'mousedown');
+    fire(button, 'mouseup');
     fire(button, 'click');
 
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  test('pressing down and moving off the control does not activate it', () => {
+    const handler = jest.fn();
+    document.body.insertAdjacentHTML('beforeend', '<div id="elsewhere">x</div>');
+    const elsewhere = document.getElementById('elsewhere');
+    attachInteractiveHandler(button, 'Play', handler);
+
+    // A real browser fires the click on the nearest common ancestor of the down and up targets,
+    // which here is <body>, so the button never sees it.
+    fire(button, 'mousedown');
+    fire(button, 'mouseleave');
+    fire(elsewhere, 'mouseup');
+    fire(document.body, 'click');
+
     expect(handler).not.toHaveBeenCalled();
+  });
+
+  test('stops the activating click from reaching enclosing handlers', () => {
+    attachInteractiveHandler(button, 'Play', () => {});
+
+    const { propagated } = fire(button, 'click');
+
+    expect(propagated).toBe(false);
   });
 
   test('prevents default and stops propagation on mousedown', () => {
@@ -83,7 +110,7 @@ describe('attachInteractiveHandler — default behaviour (unchanged)', () => {
     attachInteractiveHandler(button, 'Play', handler);
     selectContentsOf(button);
 
-    fire(button, 'mousedown');
+    fire(button, 'click');
 
     expect(handler).toHaveBeenCalledTimes(1);
   });
@@ -99,9 +126,9 @@ describe('attachInteractiveHandler — default behaviour (unchanged)', () => {
     cleanup();
 
     const removed = removeSpy.mock.calls.map(call => call[0]).sort();
-    expect(removed).toEqual(['mousedown', 'mouseenter', 'mouseleave']);
+    expect(removed).toEqual(['click', 'mousedown', 'mouseenter', 'mouseleave']);
 
-    fire(button, 'mousedown');
+    fire(button, 'click');
     expect(handler).toHaveBeenCalledTimes(0);
   });
 
@@ -116,11 +143,11 @@ describe('attachInteractiveHandler — default behaviour (unchanged)', () => {
       throw new Error('boom');
     });
 
-    expect(() => fire(button, 'mousedown')).not.toThrow();
+    expect(() => fire(button, 'click')).not.toThrow();
     expect(console.error).toHaveBeenCalled();
   });
 
-  test('attachQuietHandler keeps mousedown semantics without visual feedback', () => {
+  test('attachQuietHandler keeps the same semantics without visual feedback', () => {
     const handler = jest.fn();
     attachQuietHandler(button, 'Close', handler);
 
@@ -128,6 +155,8 @@ describe('attachInteractiveHandler — default behaviour (unchanged)', () => {
     expect(button.style.transform).toBe('');
 
     const { defaultPrevented } = fire(button, 'mousedown');
+    expect(handler).not.toHaveBeenCalled();
+    fire(button, 'click');
     expect(handler).toHaveBeenCalledTimes(1);
     expect(defaultPrevented).toBe(true);
   });
@@ -278,7 +307,7 @@ describe('attachInteractiveHandler — allowTextSelection', () => {
     });
 
     const down = fire(span, 'mousedown');
-    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler).not.toHaveBeenCalled();
     expect(down.defaultPrevented).toBe(true);
     expect(down.propagated).toBe(false);
 
@@ -338,10 +367,12 @@ describe('attachAccessibleHandler', () => {
     return event;
   }
 
-  test('default: mousedown plus Enter/Space keyboard activation', () => {
+  test('default: click plus Enter/Space keyboard activation, and none on mousedown', () => {
     attachAccessibleHandler(span, 'Submit', handler);
 
     fire(span, 'mousedown');
+    expect(handler).not.toHaveBeenCalled();
+    fire(span, 'click');
     key(span, 'Enter');
     key(span, ' ');
 

@@ -6,8 +6,8 @@
 
 import { showCollectionDialog } from '../../../src/pages/citation-library/collection-dialog.js';
 
-function fireMousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function fireClick(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 function dialog() {
@@ -43,7 +43,7 @@ describe('showCollectionDialog', () => {
 
     field('Name').value = 'Essay 1';
     field('Description').value = 'Memory and rehearsal';
-    fireMousedown(button('Create'));
+    fireClick(button('Create'));
 
     await expect(result).resolves.toEqual({ name: 'Essay 1', description: 'Memory and rehearsal' });
     expect(dialog()).toBeNull();
@@ -66,7 +66,7 @@ describe('showCollectionDialog', () => {
     showCollectionDialog({ heading: 'New collection' });
 
     field('Name').value = '   ';
-    fireMousedown(button('Create'));
+    fireClick(button('Create'));
 
     const error = document.querySelector('[role="alert"]');
     expect(error.hidden).toBe(false);
@@ -78,7 +78,7 @@ describe('showCollectionDialog', () => {
 
   it('clears the error as soon as the student starts typing a name', () => {
     showCollectionDialog({ heading: 'New collection' });
-    fireMousedown(button('Create'));
+    fireClick(button('Create'));
     expect(document.querySelector('[role="alert"]').hidden).toBe(false);
 
     field('Name').value = 'E';
@@ -90,7 +90,7 @@ describe('showCollectionDialog', () => {
 
   it('resolves null when cancelled', async () => {
     const result = showCollectionDialog({ heading: 'New collection' });
-    fireMousedown(button('Cancel'));
+    fireClick(button('Cancel'));
     await expect(result).resolves.toBeNull();
     expect(dialog()).toBeNull();
   });
@@ -116,7 +116,7 @@ describe('showCollectionDialog', () => {
       showCollectionDialog({ heading: 'New collection', takenNames: ['Essay'] }).then(result);
 
       field('Name').value = '  ESSAY ';
-      fireMousedown(button('Create'));
+      fireClick(button('Create'));
 
       const error = document.querySelector('[role="alert"]');
       expect(error.hidden).toBe(false);
@@ -138,7 +138,7 @@ describe('showCollectionDialog', () => {
       });
 
       field('Name').value = 'ESSAY';
-      fireMousedown(button('Save'));
+      fireClick(button('Save'));
 
       await expect(result).resolves.toEqual({ name: 'ESSAY', description: '' });
     });
@@ -146,7 +146,7 @@ describe('showCollectionDialog', () => {
     it('lets a different name through', async () => {
       const result = showCollectionDialog({ heading: 'New collection', takenNames: ['Essay'] });
       field('Name').value = 'Essay 2';
-      fireMousedown(button('Create'));
+      fireClick(button('Create'));
       await expect(result).resolves.toEqual({ name: 'Essay 2', description: '' });
     });
   });

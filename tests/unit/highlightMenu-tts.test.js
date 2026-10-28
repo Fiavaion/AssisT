@@ -21,10 +21,11 @@ function selectWords(text, start, end) {
 
 function pressRead() {
   const button = document.querySelector('[aria-label="Read Aloud (TTS)"]');
-  // A whole click. The menu is gone by mouseup, so the release lands on the page, where it is
-  // swallowed so the menu does not reopen.
+  // A whole press: the release lands on the menu's own button (which must not reopen the menu),
+  // and the click that follows runs the action.
   button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-  document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  button.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 beforeAll(() => {

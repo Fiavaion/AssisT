@@ -125,7 +125,7 @@ describe('no number pretends to be a score', () => {
     const writeText = jest.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const copy = panel().querySelector('[data-command="copy"]');
-    copy.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    copy.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
     await settle();
     expect(writeText).toHaveBeenCalledTimes(1);
     const report = writeText.mock.calls[0][0];
@@ -136,7 +136,7 @@ describe('no number pretends to be a score', () => {
 
     window.readText = jest.fn();
     const speak = panel().querySelector('[data-command="speak"]');
-    speak.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    speak.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
     expect(window.readText).toHaveBeenCalledTimes(1);
     const spoken = window.readText.mock.calls[0][0];
     expect(spoken).toContain(BAND.reliable);

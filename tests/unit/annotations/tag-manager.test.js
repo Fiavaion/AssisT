@@ -341,7 +341,7 @@ describe('Tag Pill Rendering', () => {
     const pill = createTagPill('work', onRemove);
 
     const removeBtn = pill.querySelector('.assist-tag-remove');
-    removeBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    removeBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
     expect(onRemove).toHaveBeenCalled();
   });

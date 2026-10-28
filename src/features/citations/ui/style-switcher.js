@@ -13,7 +13,7 @@
  *   - The reference is the one part that is not plain text: it carries the style's italics and is
  *     painted through the shared reference-html helper (<em>/<i> only, no attributes, and the
  *     formatter has already escaped the record's own metadata). Every other string is textContent.
- *   - Pointer + Enter/Space activation via attachAccessibleHandler (mousedown-first, race-safe).
+ *   - Pointer + Enter/Space activation via attachAccessibleHandler (click plus Enter/Space).
  *   - ArrowRight/ArrowLeft/ArrowDown/ArrowUp/Home/End navigation handled with a dedicated
  *     keydown listener on the radiogroup container; stored for removal in destroy().
  *   - Roving tabindex: the selected option has tabindex="0", all others tabindex="-1".

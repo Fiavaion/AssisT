@@ -13,8 +13,8 @@
  *     which carries the style's italics and goes through the shared renderReference in
  *     reference-html.js (<em>/<i> only, no attributes). Nothing else ever touches innerHTML.
  *   - Every reassurance state pairs colour with an icon + word — never colour alone (SC 1.4.1).
- *   - Buttons wired via attachAccessibleHandler (mousedown plus Enter/Space; stopPropagation
- *     prevents races with document-level listeners). The
+ *   - Buttons wired via attachAccessibleHandler (click plus Enter/Space; its mousedown is swallowed
+ *     so document-level listeners cannot race it). The
  *     selection checkbox and the collection picker bind their native 'change' event instead.
  *   - destroy() runs all cleanup functions and removes el from the DOM.
  *   - update() patches in place — never rebuilds el or sets innerHTML on the whole card.
@@ -141,7 +141,7 @@ function makeButton(label, extraClasses, cb, citationRef) {
   btn.type = 'button';
   btn.classList.add('assist-cite-btn', ...extraClasses);
   btn.textContent = label;
-  // Accessible handler = mousedown (race-safe) PLUS Enter/Space keyboard activation (SC 2.1.1).
+  // Accessible handler = click (up-event, SC 2.5.2) PLUS Enter/Space keyboard activation (SC 2.1.1).
   const cleanup = attachAccessibleHandler(btn, label, () => cb(citationRef.current));
   return { el: btn, cleanup };
 }

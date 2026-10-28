@@ -6,8 +6,8 @@
 
 import { createStepRailWizard } from '../../../../../src/features/citations/ui/wizard/step-rail-wizard.js';
 
-function fireMousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function fireClick(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 /** Find a nav button by its visible label. */
@@ -41,7 +41,7 @@ describe('createStepRailWizard()', () => {
 
   test('blocks Next from WHAT when the required title is empty', () => {
     const wiz = createStepRailWizard();
-    fireMousedown(navButton(wiz, 'Next'));
+    fireClick(navButton(wiz, 'Next'));
     // Still on WHAT, error shown.
     expect(currentLegend(wiz)).toContain('What is the source?');
     expect(wiz.el.querySelector('[role="alert"]').hidden).toBe(false);
@@ -51,7 +51,7 @@ describe('createStepRailWizard()', () => {
     const wiz = createStepRailWizard({ draft: { title: 'Captured Title' } });
     const titleInput = wiz.el.querySelector('input');
     expect(titleInput.value).toBe('Captured Title');
-    fireMousedown(navButton(wiz, 'Next'));
+    fireClick(navButton(wiz, 'Next'));
     expect(currentLegend(wiz)).toContain('Who is behind it?');
     // WHAT is now a completed rail step.
     const what = wiz.el.querySelector('.assist-cite-breadcrumb__step');
@@ -83,14 +83,14 @@ describe('createStepRailWizard()', () => {
       /fix the year/i.test(b.textContent)
     );
     expect(fixYear).toBeTruthy();
-    fireMousedown(fixYear);
+    fireClick(fixYear);
     expect(currentLegend(wiz)).toContain('When was it published?');
   });
 
   test('Back returns to the previous step without validation', () => {
     const wiz = createStepRailWizard({ draft: { title: 'T' } });
-    fireMousedown(navButton(wiz, 'Next')); // -> who
-    fireMousedown(navButton(wiz, 'Back')); // -> what
+    fireClick(navButton(wiz, 'Next')); // -> who
+    fireClick(navButton(wiz, 'Back')); // -> what
     expect(currentLegend(wiz)).toContain('What is the source?');
   });
 
@@ -98,7 +98,7 @@ describe('createStepRailWizard()', () => {
     const onComplete = jest.fn();
     const wiz = createStepRailWizard({ draft: COMPLETE_DRAFT, onComplete });
     wiz.goToStep('check');
-    fireMousedown(navButton(wiz, 'Save'));
+    fireClick(navButton(wiz, 'Save'));
     expect(onComplete).toHaveBeenCalledTimes(1);
     expect(onComplete.mock.calls[0][0]).toEqual(
       expect.objectContaining({ title: 'A Complete Source', authors: ['Smith, Jane'] })
@@ -110,7 +110,7 @@ describe('createStepRailWizard()', () => {
     const wiz = createStepRailWizard({ draft: { title: 'Quick One' }, onComplete });
     // Still on WHAT — Save finishes immediately.
     expect(currentLegend(wiz)).toContain('What is the source?');
-    fireMousedown(navButton(wiz, 'Save'));
+    fireClick(navButton(wiz, 'Save'));
     expect(onComplete).toHaveBeenCalledTimes(1);
     expect(onComplete.mock.calls[0][0]).toEqual(expect.objectContaining({ title: 'Quick One' }));
   });
@@ -119,7 +119,7 @@ describe('createStepRailWizard()', () => {
     const onComplete = jest.fn();
     const wiz = createStepRailWizard({ onComplete });
     wiz.goToStep('where'); // jump away from the title field
-    fireMousedown(navButton(wiz, 'Save'));
+    fireClick(navButton(wiz, 'Save'));
     expect(onComplete).not.toHaveBeenCalled();
     expect(currentLegend(wiz)).toContain('What is the source?');
     expect(wiz.el.querySelector('[role="alert"]').hidden).toBe(false);
@@ -142,7 +142,7 @@ describe('createStepRailWizard()', () => {
   test('Cancel calls onCancel and never shows a confirm dialog', () => {
     const onCancel = jest.fn();
     const wiz = createStepRailWizard({ onCancel });
-    fireMousedown(navButton(wiz, 'Cancel'));
+    fireClick(navButton(wiz, 'Cancel'));
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
@@ -193,7 +193,7 @@ describe('filing a citation from the wizard', () => {
     const select = collectionSelect(wiz);
     select.value = '2';
     select.dispatchEvent(new Event('change', { bubbles: true }));
-    fireMousedown(navButton(wiz, 'Save'));
+    fireClick(navButton(wiz, 'Save'));
     expect(String(saved.projectId)).toBe('2');
   });
 
@@ -212,7 +212,7 @@ describe('filing a citation from the wizard', () => {
     const select = collectionSelect(wiz);
     select.value = '';
     select.dispatchEvent(new Event('change', { bubbles: true }));
-    fireMousedown(navButton(wiz, 'Save'));
+    fireClick(navButton(wiz, 'Save'));
     expect(saved.projectId).toBeNull();
   });
 
@@ -225,7 +225,7 @@ describe('filing a citation from the wizard', () => {
     expect(tagInput).toBeTruthy();
     tagInput.value = 'memory, ADHD';
     tagInput.dispatchEvent(new Event('input', { bubbles: true }));
-    fireMousedown(navButton(wiz, 'Save'));
+    fireClick(navButton(wiz, 'Save'));
     expect(saved.tags).toEqual(['memory', 'ADHD']);
   });
 

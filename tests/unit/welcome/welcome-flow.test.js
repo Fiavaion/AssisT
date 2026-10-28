@@ -57,7 +57,7 @@ function tick(trackId) {
 }
 
 function press(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 async function pressContinue() {
@@ -355,8 +355,8 @@ describe('resuming after an external guide', () => {
 // ---------------------------------------------------------------------------
 
 describe('working the page without a mouse', () => {
-  // A native button never emits mousedown from the keyboard: Enter and Space produce a click.
-  // `press` above therefore proves nothing about the keyboard, and a page wired to mousedown alone
+  // A browser turns Enter and Space on a native button into a click, but jsdom does not.
+  // `press` above therefore proves nothing about the keyboard, and a page with no key path
   // passes every test in this file while leaving a keyboard user stuck on the first screen.
   const pressKey = (el, key) =>
     el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));

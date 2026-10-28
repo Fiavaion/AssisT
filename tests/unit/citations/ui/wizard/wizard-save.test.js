@@ -16,8 +16,8 @@
 import { createStepRailWizard } from '../../../../../src/features/citations/ui/wizard/step-rail-wizard.js';
 import { formatReference } from '../../../../../src/features/citations/citation-styles/index.js';
 
-function fireMousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function fireClick(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 /** The Save button by role rather than label — its label changes while a write is in flight. */
@@ -26,7 +26,7 @@ function saveButton(wiz) {
 }
 
 function save(wiz) {
-  fireMousedown(saveButton(wiz));
+  fireClick(saveButton(wiz));
 }
 
 /**

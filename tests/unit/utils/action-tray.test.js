@@ -5,10 +5,10 @@
  *
  * KEY DETAIL — event dispatching:
  *   Tray buttons are wired with attachAccessibleHandler() from
- *   src/utils/event-handlers.js.  That utility activates on the 'mousedown'
- *   DOM event (NOT 'click') and calls e.preventDefault() + e.stopPropagation(),
- *   and separately on Enter and Space. So a pointer press is a MouseEvent of type
- *   'mousedown', and a keyboard press is a real KeyboardEvent — see the last block.
+ *   src/utils/event-handlers.js.  That utility activates on the 'click'
+ *   DOM event (the up-event, SC 2.5.2) and separately on Enter and Space. So a pointer
+ *   press is a MouseEvent of type 'click', and a keyboard press is a real KeyboardEvent —
+ *   see the last block.
  *
  *   requestAnimationFrame is not implemented in jsdom so we call the
  *   rAF callback synchronously via a spy in beforeEach, which ensures the
@@ -37,11 +37,11 @@ afterEach(() => {
 });
 
 // ---------------------------------------------------------------------------
-// Helper: fire a mousedown event on an element
+// Helper: fire a click event on an element
 // ---------------------------------------------------------------------------
 
-function fireMousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function fireClick(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 // ---------------------------------------------------------------------------
@@ -83,7 +83,7 @@ describe('showSaveTray()', () => {
 
   // ── button callbacks ──────────────────────────────────────────────────────
 
-  test('onUndo callback is invoked when the Undo button fires mousedown', () => {
+  test('onUndo callback is invoked when the Undo button fires click', () => {
     const onUndo = jest.fn();
     showSaveTray({ title: 'T', projectName: 'P', onUndo });
 
@@ -91,12 +91,12 @@ describe('showSaveTray()', () => {
       btn => btn.textContent === 'Undo'
     );
     expect(undoBtn).toBeDefined();
-    fireMousedown(undoBtn);
+    fireClick(undoBtn);
 
     expect(onUndo).toHaveBeenCalledTimes(1);
   });
 
-  test('onEdit callback is invoked when the Edit button fires mousedown', () => {
+  test('onEdit callback is invoked when the Edit button fires click', () => {
     const onEdit = jest.fn();
     showSaveTray({ title: 'T', projectName: 'P', onEdit });
 
@@ -104,7 +104,7 @@ describe('showSaveTray()', () => {
       btn => btn.textContent === 'Edit'
     );
     expect(editBtn).toBeDefined();
-    fireMousedown(editBtn);
+    fireClick(editBtn);
 
     expect(onEdit).toHaveBeenCalledTimes(1);
   });
@@ -193,14 +193,14 @@ describe('showInfoTray()', () => {
     expect(btn).toBeDefined();
   });
 
-  test('onAction is invoked when the action button fires mousedown', () => {
+  test('onAction is invoked when the action button fires click', () => {
     const onAction = jest.fn();
     showInfoTray({ message: 'Already saved', actionLabel: 'Edit', onAction });
 
     const btn = Array.from(document.querySelectorAll('.assist-action-tray-btn')).find(
       b => b.textContent === 'Edit'
     );
-    fireMousedown(btn);
+    fireClick(btn);
     expect(onAction).toHaveBeenCalledTimes(1);
   });
 
@@ -216,9 +216,9 @@ describe('showInfoTray()', () => {
 // ---------------------------------------------------------------------------
 
 /**
- * A native button never emits mousedown from the keyboard: Enter and Space produce a click.
- * These press the key itself rather than going through fireMousedown, which is the whole point —
- * a tray wired to mousedown alone passes every test above and is still dead to a keyboard.
+ * A browser turns Enter and Space on a native button into a click, but jsdom does not.
+ * These press the key itself rather than going through fireClick, which is the whole point —
+ * a tray with no key path passes every test above and is still dead to a keyboard.
  */
 function pressEnter(el) {
   el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));

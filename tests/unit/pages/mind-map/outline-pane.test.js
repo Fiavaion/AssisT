@@ -165,7 +165,7 @@ const type = text => {
 function focusRow(id) {
   item(id)
     .querySelector('.assist-mm-row')
-    .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 /**
@@ -1197,7 +1197,7 @@ describe('no run of keys leaves a nameless node, or a selection that lies', () =
   const pressRow = (id, init = {}) =>
     item(id)
       ?.querySelector('.assist-mm-row')
-      ?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, ...init }));
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...init }));
 
   /**
    * Every key worth pressing, and whether it is an ACT — a change to the map that the student made
@@ -1446,7 +1446,7 @@ describe('the question mark', () => {
 
 describe('the pointer', () => {
   const clickOn = element => {
-    const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
     element.dispatchEvent(event);
     return event;
   };
@@ -1632,7 +1632,7 @@ describe('more than one node at a time', () => {
   const clickRow = (id, init = {}) =>
     item(id)
       .querySelector('.assist-mm-row')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, ...init }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...init }));
 
   it('says the tree takes more than one selection', () => {
     mount();
@@ -1760,14 +1760,14 @@ describe('more than one node at a time', () => {
     expect(document.activeElement).toBe(host.querySelector('.assist-mm-outline__hint'));
   });
 
-  it('selects a row the moment the button goes down, with no release to wait for', () => {
+  it('selects a row on the click that ends the press, with no drag to wait for', () => {
     mount();
     focusRow('intro');
     // The outline has no drag, so a press here can never be the start of one: there is nothing to
     // hold off for, and a row press means the row it landed on straight away.
     item('conc')
       .querySelector('.assist-mm-row')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 
     expect(selection.ids()).toEqual(['conc']);
   });

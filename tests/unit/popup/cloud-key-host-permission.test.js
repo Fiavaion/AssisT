@@ -84,7 +84,7 @@ function saveKey(container, key) {
   container.querySelector('.ai-panel-key-input').value = key;
   container
     .querySelector('.ai-panel-save-btn')
-    .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 function statusText(container) {
@@ -275,7 +275,7 @@ describe('a key saved before consent existed, or after a no', () => {
     await settle();
 
     allowButton(container).dispatchEvent(
-      new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+      new MouseEvent('click', { bubbles: true, cancelable: true })
     );
     await settle();
 

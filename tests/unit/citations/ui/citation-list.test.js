@@ -212,8 +212,8 @@ describe('createCitationList() — style propagation', () => {
 // ── Callbacks passed through ───────────────────────────────────────────────────
 
 describe('createCitationList() — callbacks', () => {
-  function fireMousedown(el) {
-    el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  function fireClick(el) {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
   }
 
   test('onInsert callback fires when Insert button is clicked on a card', () => {
@@ -224,7 +224,7 @@ describe('createCitationList() — callbacks', () => {
     const ul = list.el.querySelector('ul.assist-cite-list');
     const insertBtn = ul.querySelector('button');
     expect(insertBtn).not.toBeNull();
-    fireMousedown(insertBtn);
+    fireClick(insertBtn);
     expect(onInsert).toHaveBeenCalledTimes(1);
   });
 });

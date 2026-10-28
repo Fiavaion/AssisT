@@ -16,8 +16,8 @@ import { createStepRailWizard } from '../../../../../src/features/citations/ui/w
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function fireMousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function fireClick(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 function fireEnter(el) {
@@ -151,13 +151,13 @@ describe('a CrossRef-verified record', () => {
     const wiz = createStepRailWizard({ draft: VERIFIED });
     expect(fieldByLabel(wiz, 'Title').readOnly).toBe(true);
 
-    fireMousedown(navButton(wiz, 'Next')); // WHO
+    fireClick(navButton(wiz, 'Next')); // WHO
     expect(fieldByLabel(wiz, 'Author(s)').readOnly).toBe(true);
 
-    fireMousedown(navButton(wiz, 'Next')); // WHEN
+    fireClick(navButton(wiz, 'Next')); // WHEN
     expect(fieldByLabel(wiz, 'Year published').readOnly).toBe(true);
 
-    fireMousedown(navButton(wiz, 'Next')); // WHERE
+    fireClick(navButton(wiz, 'Next')); // WHERE
     expect(fieldByLabel(wiz, 'Link (URL)').readOnly).toBe(true);
     expect(fieldByLabel(wiz, 'DOI').readOnly).toBe(true);
     expect(fieldByLabel(wiz, 'Site or journal name').readOnly).toBe(true);
@@ -166,7 +166,7 @@ describe('a CrossRef-verified record', () => {
 
   test('never locks the student’s own material on the NOTES step', () => {
     const wiz = createStepRailWizard({ draft: VERIFIED });
-    ['Next', 'Next', 'Next', 'Next'].forEach(() => fireMousedown(navButton(wiz, 'Next')));
+    ['Next', 'Next', 'Next', 'Next'].forEach(() => fireClick(navButton(wiz, 'Next')));
     expect(fieldByLabel(wiz, 'Why you saved it').readOnly).toBe(false);
     expect(fieldByLabel(wiz, 'Tags').readOnly).toBe(false);
     expect(fieldByLabel(wiz, 'Page or spot').readOnly).toBe(false);
@@ -175,7 +175,7 @@ describe('a CrossRef-verified record', () => {
   test('takes the provenance row off the steps it does not govern', () => {
     const wiz = createStepRailWizard({ draft: VERIFIED });
     expect(provenance(wiz)).toBeTruthy();
-    ['Next', 'Next', 'Next', 'Next'].forEach(() => fireMousedown(navButton(wiz, 'Next')));
+    ['Next', 'Next', 'Next', 'Next'].forEach(() => fireClick(navButton(wiz, 'Next')));
     expect(provenance(wiz)).toBeNull(); // NOTES
     wiz.goToStep('check');
     expect(provenance(wiz)).toBeNull();
@@ -244,9 +244,9 @@ describe('a locked field', () => {
     const wiz = createStepRailWizard({ draft: VERIFIED });
     const title = fieldByLabel(wiz, 'Title');
     const sentenceId = wiz.el.querySelector('.assist-cite-wizard__provenance-text').id;
-    fireMousedown(badgeEl(wiz));
+    fireClick(badgeEl(wiz));
     expect(title.getAttribute('aria-describedby').split(' ')).not.toContain(sentenceId);
-    fireMousedown(badgeEl(wiz));
+    fireClick(badgeEl(wiz));
     expect(title.getAttribute('aria-describedby').split(' ')).toContain(sentenceId);
   });
 
@@ -277,7 +277,7 @@ describe('a locked field', () => {
     });
     wiz.goToStep('where');
     typeInto(fieldByLabel(wiz, 'Publisher'), 'A publisher I found myself');
-    fireMousedown(navButton(wiz, 'Save'));
+    fireClick(navButton(wiz, 'Save'));
     expect(saved.mock.calls[0][0].extra.verified.source).toBe('crossref');
   });
 
@@ -293,7 +293,7 @@ describe('a locked field', () => {
 describe('unlocking a verified record', () => {
   test('activating the badge makes the fields editable', () => {
     const wiz = createStepRailWizard({ draft: VERIFIED });
-    fireMousedown(badgeEl(wiz));
+    fireClick(badgeEl(wiz));
     expect(fieldByLabel(wiz, 'Title').readOnly).toBe(false);
     expect(badgeEl(wiz).getAttribute('aria-pressed')).toBe('false');
     expect(badgeEl(wiz).querySelector('.assist-cite-verify__word').textContent).toMatch(/editing/i);
@@ -307,8 +307,8 @@ describe('unlocking a verified record', () => {
 
   test('activating it again locks the fields back down', () => {
     const wiz = createStepRailWizard({ draft: VERIFIED });
-    fireMousedown(badgeEl(wiz));
-    fireMousedown(badgeEl(wiz));
+    fireClick(badgeEl(wiz));
+    fireClick(badgeEl(wiz));
     expect(fieldByLabel(wiz, 'Title').readOnly).toBe(true);
     expect(badgeEl(wiz).getAttribute('aria-pressed')).toBe('true');
   });
@@ -320,8 +320,8 @@ describe('what the save carries', () => {
   test('keeps the CrossRef mark when nothing was changed', () => {
     const saved = jest.fn();
     const wiz = createStepRailWizard({ draft: VERIFIED, onComplete: saved });
-    fireMousedown(badgeEl(wiz)); // unlock, then think better of it
-    fireMousedown(navButton(wiz, 'Save'));
+    fireClick(badgeEl(wiz)); // unlock, then think better of it
+    fireClick(navButton(wiz, 'Save'));
     expect(saved).toHaveBeenCalledTimes(1);
     expect(saved.mock.calls[0][0].extra.verified).toEqual({
       source: 'crossref',
@@ -332,15 +332,15 @@ describe('what the save carries', () => {
   test('drops the mark when a locked field is edited after unlocking', () => {
     const saved = jest.fn();
     const wiz = createStepRailWizard({ draft: VERIFIED, onComplete: saved });
-    fireMousedown(badgeEl(wiz));
+    fireClick(badgeEl(wiz));
     typeInto(fieldByLabel(wiz, 'Title'), 'Attention Is All You Need (my version)');
-    fireMousedown(navButton(wiz, 'Save'));
+    fireClick(navButton(wiz, 'Save'));
     expect(saved.mock.calls[0][0].extra.verified).toBeUndefined();
   });
 
   test('says so the moment the edit happens, rather than silently at save', () => {
     const wiz = createStepRailWizard({ draft: VERIFIED });
-    fireMousedown(badgeEl(wiz));
+    fireClick(badgeEl(wiz));
     typeInto(fieldByLabel(wiz, 'Title'), 'Something else entirely');
     expect(provenanceText(wiz)).toMatch(/your own/i);
     expect(fieldByLabel(wiz, 'Title').readOnly).toBe(false);
@@ -351,7 +351,7 @@ describe('what the save carries', () => {
     const status = statusEl(wiz);
     expect(status.getAttribute('aria-live')).toBe('polite');
     expect(status.textContent).toBe('');
-    fireMousedown(badgeEl(wiz));
+    fireClick(badgeEl(wiz));
     typeInto(fieldByLabel(wiz, 'Title'), 'Something else entirely');
     expect(status.textContent).toMatch(/your own/i);
   });
@@ -368,7 +368,7 @@ describe('what the save carries', () => {
 
   test('takes the badge away once the mark is gone, rather than leaving a dead control', () => {
     const wiz = createStepRailWizard({ draft: VERIFIED });
-    fireMousedown(badgeEl(wiz));
+    fireClick(badgeEl(wiz));
     typeInto(fieldByLabel(wiz, 'Title'), 'Something else entirely');
     expect(badgeEl(wiz)).toBeNull();
     expect(provenanceText(wiz)).toMatch(/your own/i);
@@ -381,7 +381,7 @@ describe('what the save carries', () => {
     const wiz = createStepRailWizard({ draft: VERIFIED });
     const title = fieldByLabel(wiz, 'Title');
     const sentenceId = wiz.el.querySelector('.assist-cite-wizard__provenance-text').id;
-    fireMousedown(badgeEl(wiz));
+    fireClick(badgeEl(wiz));
     typeInto(title, 'Something else entirely');
     expect(title.getAttribute('aria-describedby').split(' ')).not.toContain(sentenceId);
   });
@@ -389,10 +389,10 @@ describe('what the save carries', () => {
   test('keeps the mark when the student only adds notes and tags', () => {
     const saved = jest.fn();
     const wiz = createStepRailWizard({ draft: VERIFIED, onComplete: saved });
-    ['Next', 'Next', 'Next', 'Next'].forEach(() => fireMousedown(navButton(wiz, 'Next')));
+    ['Next', 'Next', 'Next', 'Next'].forEach(() => fireClick(navButton(wiz, 'Next')));
     typeInto(fieldByLabel(wiz, 'Why you saved it'), 'Backs up my point about attention.');
     typeInto(fieldByLabel(wiz, 'Tags'), 'transformers, memory');
-    fireMousedown(navButton(wiz, 'Save'));
+    fireClick(navButton(wiz, 'Save'));
     const result = saved.mock.calls[0][0];
     expect(result.extra.verified.source).toBe('crossref');
     expect(result.notes).toBe('Backs up my point about attention.');
@@ -402,7 +402,7 @@ describe('what the save carries', () => {
   test('does not touch the caller’s draft object', () => {
     const draft = { ...VERIFIED, extra: { verified: { source: 'crossref', at: 'x' } } };
     const wiz = createStepRailWizard({ draft, onComplete: () => {} });
-    fireMousedown(badgeEl(wiz));
+    fireClick(badgeEl(wiz));
     typeInto(fieldByLabel(wiz, 'Title'), 'Changed');
     expect(draft.extra.verified).toEqual({ source: 'crossref', at: 'x' });
   });
@@ -416,7 +416,7 @@ describe('destroy()', () => {
     const badge = badgeEl(wiz);
     const title = fieldByLabel(wiz, 'Title');
     wiz.destroy();
-    fireMousedown(badge);
+    fireClick(badge);
     expect(title.readOnly).toBe(true);
   });
 });

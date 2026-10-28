@@ -125,7 +125,7 @@ describe('message text follows the theme (SC 1.4.3)', () => {
     await mod.citation_runAnalysis('Smith, J. (2020). A title. Journal.');
     await settle();
     const useLocal = document.querySelector('.citation-use-local');
-    useLocal.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    useLocal.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
     await settle();
     expect(document.querySelector('.assist-citation-content').textContent).toMatch(
       /Now using Local AI mode/

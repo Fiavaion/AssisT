@@ -5,9 +5,9 @@
  *
  * EVENT DISPATCH NOTES:
  *   attachAccessibleHandler() wires:
- *     - mousedown (not click) via attachInteractiveHandler — preventDefault + stopPropagation.
+ *     - click (the up-event) via attachInteractiveHandler; its mousedown only swallows the press.
  *     - keydown for Enter and Space.
- *   Trigger fix buttons by mouse:     fireMousedown(btn)
+ *   Trigger fix buttons by mouse:     fireClick(btn)
  *   Trigger fix buttons by keyboard:  fireKeydown(btn, 'Enter')
  */
 
@@ -78,8 +78,8 @@ const XSS_TITLE = {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function fireMousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function fireClick(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 function fireKeydown(el, key) {
@@ -171,12 +171,12 @@ describe('createReassurancePanel()', () => {
       expect(titleBtn).toBeTruthy();
     });
 
-    test('"Fix the title" button calls onFix("what") on mousedown', () => {
+    test('"Fix the title" button calls onFix("what") on click', () => {
       const onFix = jest.fn();
       const { el, update } = createReassurancePanel({ onFix });
       update(NO_TITLE);
       const titleBtn = getFixButtons(el).find(b => b.textContent === 'Fix the title');
-      fireMousedown(titleBtn);
+      fireClick(titleBtn);
       expect(onFix).toHaveBeenCalledWith('what');
     });
 
@@ -192,13 +192,13 @@ describe('createReassurancePanel()', () => {
 
   // Wrong year
   describe('bad-year citation', () => {
-    test('"Fix the year" button calls onFix("when") on mousedown', () => {
+    test('"Fix the year" button calls onFix("when") on click', () => {
       const onFix = jest.fn();
       const { el, update } = createReassurancePanel({ onFix });
       update(BAD_YEAR);
       const yearBtn = getFixButtons(el).find(b => b.textContent === 'Fix the year');
       expect(yearBtn).toBeTruthy();
-      fireMousedown(yearBtn);
+      fireClick(yearBtn);
       expect(onFix).toHaveBeenCalledWith('when');
     });
   });
@@ -266,7 +266,7 @@ describe('createReassurancePanel()', () => {
       const oldBtn = getFixButtons(el).find(b => b.textContent === 'Fix the title');
       update(COMPLETE);
       // Firing the now-detached button should not call onFix again.
-      fireMousedown(oldBtn);
+      fireClick(oldBtn);
       expect(onFix).not.toHaveBeenCalled();
     });
   });
@@ -299,7 +299,7 @@ describe('createReassurancePanel()', () => {
       update(NO_TITLE);
       const btn = getFixButtons(el).find(b => b.textContent === 'Fix the title');
       destroy();
-      fireMousedown(btn);
+      fireClick(btn);
       expect(onFix).not.toHaveBeenCalled();
     });
   });

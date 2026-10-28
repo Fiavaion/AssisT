@@ -85,7 +85,7 @@ describe('show-key toggle', () => {
   it('still works with the mouse', async () => {
     const container = await renderPanel('anthropic');
     const toggle = container.querySelector('.ai-panel-key-toggle');
-    toggle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    toggle.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     expect(container.querySelector('.ai-panel-key-input').type).toBe('text');
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
   });

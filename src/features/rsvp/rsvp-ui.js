@@ -45,7 +45,7 @@ export class RSVPUI {
    * @param {Object} [options]
    * @param {HTMLElement|null} [options.returnFocus] - Where focus should go when the overlay
    *   closes and the element it was opened from is no longer there. Speed Read is usually
-   *   started from the highlight menu, which activates on mousedown and is removed before the
+   *   started from the highlight menu, which is removed as its action runs, before the
    *   overlay exists, so the remembered opener is <body> or a detached button and focus would
    *   otherwise drop to the top of the page (SC 2.4.3). The caller passes the element the
    *   selection sits in.
@@ -273,8 +273,8 @@ export class RSVPUI {
   /**
    * Hide and remove the overlay, handing focus back to whatever opened it
    *
-   * <body> counts as nothing to return to, not as a real opener: a menu button that activates on
-   * mousedown never took focus in the first place.
+   * <body> counts as nothing to return to, not as a real opener: a menu button whose mousedown
+   * is cancelled never took focus in the first place.
    */
   hide() {
     if (this.overlay) {
@@ -429,7 +429,7 @@ export class RSVPUI {
     const fasterBtn = this.overlay.querySelector('#assist-rsvp-faster');
     const closeBtn = this.overlay.querySelector('#assist-rsvp-close');
 
-    // Use mousedown pattern to prevent race conditions with document listeners
+    // Click, with the press swallowed so document listeners cannot race it
     attachAccessibleHandler(this.playPauseBtn, 'RSVP Play/Pause', () => {
       if (this.onPlayPause) {
         this.onPlayPause();

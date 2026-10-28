@@ -105,7 +105,7 @@ describe('RSVP overlay — a labelled modal dialog', () => {
     ui.show();
     overlay()
       .querySelector('#assist-rsvp-close')
-      .dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }));
+      .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 
     expect(overlay()).toBeNull();
     expect(document.activeElement).toBe(opener);
@@ -122,7 +122,7 @@ describe('RSVP overlay — a labelled modal dialog', () => {
   });
 
   test('focus goes to the selected text when the opener was the highlight menu', () => {
-    // The highlight menu activates on mousedown and is removed before the overlay exists, so
+    // The highlight menu activates on click and is removed before the overlay exists, so
     // the remembered opener is a detached button. Focus must land on the words the student
     // selected, not at the top of the page (SC 2.4.3).
     document.body.innerHTML =

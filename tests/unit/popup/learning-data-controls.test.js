@@ -41,7 +41,7 @@ const status = () => el('learning-profile-delete-status').textContent;
 const deleteButton = () => el('btn-delete-learning-data');
 
 function press(button) {
-  button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 function flip(checkbox, checked) {

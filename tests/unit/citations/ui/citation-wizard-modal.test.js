@@ -10,8 +10,8 @@ afterEach(() => {
   document.querySelectorAll('.assist-cite-overlay-backdrop').forEach(el => el.remove());
 });
 
-function fireMousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function fireClick(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 function navButton(label) {
@@ -35,7 +35,7 @@ describe('showCitationWizard()', () => {
       url: 'https://example.com',
     });
     // Save is available immediately — no need to march through every step.
-    fireMousedown(navButton('Save'));
+    fireClick(navButton('Save'));
     const result = await promise;
     expect(result).toEqual(expect.objectContaining({ title: 'A Source' }));
     // Overlay is gone after saving.
@@ -44,7 +44,7 @@ describe('showCitationWizard()', () => {
 
   test('resolves null when the student cancels', async () => {
     const promise = showCitationWizard({ title: 'X' });
-    fireMousedown(navButton('Cancel'));
+    fireClick(navButton('Cancel'));
     await expect(promise).resolves.toBeNull();
     expect(document.querySelector('.assist-cite-overlay-backdrop')).toBeNull();
   });

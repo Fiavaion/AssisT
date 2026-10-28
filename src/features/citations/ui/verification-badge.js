@@ -22,7 +22,7 @@
  * Design principles:
  *   - Three states each combine icon + word + aria — never colour alone (SC 1.4.1).
  *   - Consistent `assist-cite-verify` class identifier across all states (SC 3.2.4).
- *   - Keyboard operable via attachAccessibleHandler (mousedown + Enter/Space, SC 2.1.1).
+ *   - Keyboard operable via attachAccessibleHandler (click + Enter/Space, SC 2.1.1).
  *   - Re-entrancy guard: lock() when already locked and unlock() when already unlocked
  *     are strict no-ops — callbacks are NOT fired — eliminating re-check loops.
  *   - All text via textContent; aria via setAttribute. No innerHTML with user data.
@@ -196,7 +196,7 @@ export function createVerificationBadge(options = {}) {
     }
   }
 
-  // Wire via attachAccessibleHandler: mousedown (race-safe) + Enter/Space (SC 2.1.1).
+  // Wire via attachAccessibleHandler: click + Enter/Space (SC 2.1.1).
   const cleanup = attachAccessibleHandler(el, 'Verification lock', handleActivate);
 
   // ── Public methods ────────────────────────────────────────────────────────

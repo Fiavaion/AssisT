@@ -122,7 +122,7 @@ describe('the bar', () => {
 
     container
       .querySelector('.assist-flat__filter')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
     expect(container.querySelectorAll('.assist-flat__row').length).toBeLessThan(before);
     expect(container.querySelector('.assist-flat__count').textContent).toMatch(
@@ -139,7 +139,7 @@ describe('the bar', () => {
     const { container } = mount(settingsWith(['tts']));
     container
       .querySelector('.assist-flat__filter')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(document.activeElement).toBe(container.querySelector('.assist-flat__filter'));
   });
 
@@ -147,7 +147,7 @@ describe('the bar', () => {
     const { container } = mount(settingsWith([]));
     container
       .querySelector('.assist-flat__filter')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(container.querySelector('.assist-flat__empty').textContent).toMatch(/Show all/);
     expect(container.querySelector('.assist-flat__count').textContent).toMatch(/Nothing in use/);
   });
@@ -224,7 +224,7 @@ describe('the bar holding still', () => {
     const { container } = mount(settingsWith(['tts']));
     container
       .querySelector('.assist-flat__filter')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
     const wordings = [...container.querySelectorAll('.assist-flat__filter-text')];
     expect(wordings).toHaveLength(2);
@@ -299,7 +299,7 @@ describe('the theme control', () => {
 
     container
       .querySelector('[data-theme-choice="dark"]')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
     expect(theme.chosen.value).toBe('dark');
     expect(container.querySelector('[data-theme-choice="dark"]').getAttribute('aria-checked')).toBe(
@@ -359,7 +359,7 @@ describe('groups', () => {
     const { container } = mount(settingsWith(['pomodoro']));
     container
       .querySelector('.assist-flat__filter')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     const jumps = [...container.querySelectorAll('.assist-flat__jump-btn')].map(b => b.textContent);
     expect(jumps).toEqual(['Focus']);
   });
@@ -509,7 +509,7 @@ describe('settings under a row', () => {
       onAction: (tool, action) => invoked.push([tool.id, action.id]),
     });
     const button = container.querySelector('#flat-btn-read-page');
-    button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(invoked).toEqual([['tts', 'btn-read-page']]);
   });
 
@@ -668,9 +668,9 @@ describe('lifecycle', () => {
 });
 
 describe('the bar and the jump strip from the keyboard', () => {
-  // A native button never emits mousedown from the keyboard — Enter and Space produce a click —
-  // so these press the key itself. Wired to mousedown alone, both controls pass every test above
-  // and are still dead to a keyboard (WCAG 2.2 SC 2.1.1).
+  // A browser turns Enter and Space on a native button into a click, but jsdom does not, so
+  // these press the key itself. A control with no key path passes every pointer test above and
+  // is still dead to a keyboard (WCAG 2.2 SC 2.1.1).
   const pressKey = (el, key) =>
     el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 
@@ -838,7 +838,7 @@ describe('the search field', () => {
     const { container } = mount(settingsWith(['pomodoro']));
     container
       .querySelector('.assist-flat__filter')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     type(container, 'read to me');
     expect(container.querySelectorAll('.assist-flat__row')).toHaveLength(0);
     expect(container.querySelector('.assist-flat__filter').getAttribute('aria-pressed')).toBe(
@@ -882,7 +882,7 @@ describe('the search field', () => {
     typeBurst(container, 'karaoke');
     container
       .querySelector('.assist-flat__search-clear')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     settle();
 
     expect(setQuery).toHaveBeenCalledTimes(1);
@@ -955,7 +955,7 @@ describe('the search field', () => {
     type(container, 'i procrastinate');
     container
       .querySelector('.assist-flat__filter')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(field(container).value).toBe('i procrastinate');
   });
 });
@@ -995,7 +995,7 @@ describe('clearing the search', () => {
     const { container } = mount();
     const total = container.querySelectorAll('.assist-flat__row').length;
     type(container, 'read to me');
-    clear(container).dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    clear(container).dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
     expect(field(container).value).toBe('');
     expect(container.querySelectorAll('.assist-flat__row')).toHaveLength(total);
@@ -1005,7 +1005,7 @@ describe('clearing the search', () => {
   });
 
   it('clears from the keyboard as well as the pointer', () => {
-    // attachInteractiveHandler binds mousedown alone; a clear button reachable only by mouse is a
+    // attachInteractiveHandler has no key path of its own; a clear button reachable only by mouse is a
     // control a keyboard user can see and cannot use.
     const { container } = mount();
     type(container, 'read to me');

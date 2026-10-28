@@ -77,7 +77,7 @@ describe('Anchoring, through the feature', () => {
     modal.querySelector('#annotation-comment').value = 'Worth remembering';
     modal
       .querySelector('.assist-annotation-btn-save')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await new Promise(resolve => setTimeout(resolve, 0));
 
     const { position } = stored[0];

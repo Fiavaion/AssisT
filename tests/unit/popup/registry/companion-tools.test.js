@@ -123,7 +123,7 @@ describe('companion switches in Flat', () => {
     find('[id="companion-lecture"]').checked = true;
     const real = find('[id="btn-open-lecture-notes"]');
     const pressed = jest.fn();
-    real.addEventListener('mousedown', pressed);
+    real.addEventListener('click', pressed);
     mountFlat({ container, find, getSettings: () => ({}) });
 
     container

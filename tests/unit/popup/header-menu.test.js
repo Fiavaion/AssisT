@@ -36,9 +36,15 @@ function press(key, target = document.activeElement) {
   return event;
 }
 
-/** A real mousedown, which is the event the shared handler utility listens for. */
+/** A real mousedown: what the menu's outside-press listener (capture phase) is bound to. */
 function mousedown(element) {
   element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+}
+
+/** A pointer press on the trigger: down, then the click the shared handler utility acts on. */
+function pressTrigger(element) {
+  mousedown(element);
+  element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 describe('the closed state', () => {
@@ -76,9 +82,9 @@ describe('opening', () => {
 
   it('opens on a press of the trigger and closes on a second press', () => {
     const { trigger, controller } = setup();
-    mousedown(trigger);
+    pressTrigger(trigger);
     expect(controller.isOpen()).toBe(true);
-    mousedown(trigger);
+    pressTrigger(trigger);
     expect(controller.isOpen()).toBe(false);
   });
 
@@ -186,7 +192,7 @@ describe('destroy', () => {
     controller.open();
     controller.destroy();
     expect(controller.isOpen()).toBe(false);
-    mousedown(trigger);
+    pressTrigger(trigger);
     expect(controller.isOpen()).toBe(false);
   });
 });

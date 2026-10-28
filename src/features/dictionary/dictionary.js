@@ -761,7 +761,7 @@ function dictionary_showError(word, error) {
  *
  * Every one of these dialogs claims aria-modal="true", so Tab has to stay in and Escape has to
  * close (SC 2.1.2). Focus is moved explicitly rather than left where it was: the highlight menu
- * that opened the lookup activates on mousedown and is removed straight away, so there is
+ * that opened the lookup is removed as its action runs, so there is
  * nothing for the trap to restore to and focus was dropping to the top of the page.
  *
  * @param {HTMLElement} modal - The dialog to show.

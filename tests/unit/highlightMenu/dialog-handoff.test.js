@@ -62,7 +62,7 @@ function menu() {
 function press(label) {
   menu()
     .querySelector(`[aria-label="${label}"]`)
-    .dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }));
+    .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 }
 
 /** Tell the feature the mind map setting changed, the way chrome.storage does. */

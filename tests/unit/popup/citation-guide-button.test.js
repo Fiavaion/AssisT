@@ -75,7 +75,7 @@ describe('the citation guide button — Flat reaches the same button', () => {
     document.body.innerHTML = `<button id="${GUIDE_BUTTON_ID}" type="button">How to use citations</button>`;
     const button = document.getElementById(GUIDE_BUTTON_ID);
     const pressed = jest.fn();
-    button.addEventListener('mousedown', pressed);
+    button.addEventListener('click', pressed);
 
     const find = selector => document.querySelector(selector);
     const action = citationTool.actions.find(a => a.id === GUIDE_BUTTON_ID);

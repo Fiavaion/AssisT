@@ -92,7 +92,7 @@ function choose(panel, destination, allow) {
 }
 
 function press(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 describe('what the student has allowed', () => {

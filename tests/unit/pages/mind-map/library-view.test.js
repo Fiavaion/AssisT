@@ -75,15 +75,15 @@ const listed = () => [...host.querySelectorAll('.assist-mm-card')].map(el => el.
 
 /** @param {HTMLElement} element - pressed the way a pointer presses it */
 function activate(element) {
-  element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 /**
  * Activate a control the way a keyboard student does: Enter on the focused element.
  *
- * `element.click()` proves nothing here. The shared event helper binds `mousedown` and `keydown`,
- * never `click`, so a dispatched click would run no handler at all — and a control only a pointer
- * can reach is the defect this covers (SC 2.1.1).
+ * `element.click()` proves nothing here. It exercises the pointer path only; a browser turns a
+ * key press into a click on a native button but jsdom does not, so the key is dispatched itself —
+ * and a control only a pointer can reach is the defect this covers (SC 2.1.1).
  *
  * @param {HTMLElement} element
  */

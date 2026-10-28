@@ -251,7 +251,7 @@ describe('saving — details the saved type has no use for', () => {
     wiz.goToStep('check');
     wiz.el.querySelectorAll('.assist-cite-step__nav button').forEach(b => {
       if (b.textContent === 'Save') {
-        b.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
       }
     });
     const { extra } = onComplete.mock.calls[0][0];

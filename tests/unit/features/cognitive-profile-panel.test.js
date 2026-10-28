@@ -208,7 +208,7 @@ describe('keyboard and focus', () => {
     await flush();
 
     const close = panel().querySelector('[data-testid="profile-panel-close"]');
-    close.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    close.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 
     expect(panel().style.display).toBe('none');
     expect(document.activeElement.id).toBe('before');

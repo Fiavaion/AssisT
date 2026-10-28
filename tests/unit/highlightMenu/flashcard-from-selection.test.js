@@ -159,7 +159,7 @@ describe('a first card from a text selection', () => {
     selectSomeText();
     document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
 
-    cardButton().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    cardButton().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     await flush();
 
     expect(store[STORE_KEY]).toHaveLength(1);
@@ -170,7 +170,7 @@ describe('a first card from a text selection', () => {
     selectSomeText('too short');
     document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
 
-    cardButton().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    cardButton().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     await flush();
 
     expect(store[STORE_KEY]).toBeUndefined();

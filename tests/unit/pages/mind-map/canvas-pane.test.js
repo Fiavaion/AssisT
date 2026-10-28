@@ -64,6 +64,11 @@ function centreOnScreen(host, pane, id) {
 /** The pane is 900x600 in jsdom (the fallback the module uses when nothing has been laid out). */
 const VIEW_CENTRE = { x: 450, y: 300 };
 
+// A drag that moved makes d3-drag swallow the next click on the window, and take that swallower off
+// again on a timer. The click it is after is the one that ends the drag; in a browser the next press
+// is far outside the timer. Tests run back to back, so let it expire before the next one starts.
+afterEach(() => new Promise(resolve => setTimeout(resolve, 0)));
+
 describe('canvas pane — the picture', () => {
   let host;
   let history;
@@ -2415,17 +2420,22 @@ describe('canvas pane — more than one node at a time', () => {
     }
   }
 
+  /** A whole press with modifiers held: down, up where it began, then the click that chooses. */
+  function pressWith(id, init) {
+    nodeGroup(host, id).dispatchEvent(mouse('mousedown', init));
+    window.dispatchEvent(mouse('mouseup'));
+    nodeGroup(host, id).dispatchEvent(mouse('click', init));
+  }
+
   it('adds a node to the set on Ctrl+click and takes it out again', () => {
     mountWith();
     press(nodeGroup(host, 'ev'));
     expect(selection.ids()).toEqual(['ev']);
 
-    nodeGroup(host, 'counter').dispatchEvent(mouse('mousedown', { ctrlKey: true }));
-    window.dispatchEvent(mouse('mouseup'));
+    pressWith('counter', { ctrlKey: true });
     expect(selection.ids()).toEqual(['ev', 'counter']);
 
-    nodeGroup(host, 'counter').dispatchEvent(mouse('mousedown', { ctrlKey: true }));
-    window.dispatchEvent(mouse('mouseup'));
+    pressWith('counter', { ctrlKey: true });
     expect(selection.ids()).toEqual(['ev']);
   });
 
@@ -2433,8 +2443,7 @@ describe('canvas pane — more than one node at a time', () => {
     mountWith();
     press(nodeGroup(host, 'ev'));
 
-    nodeGroup(host, 'src').dispatchEvent(mouse('mousedown', { shiftKey: true }));
-    window.dispatchEvent(mouse('mouseup'));
+    pressWith('src', { shiftKey: true });
 
     expect(selection.ids()).toEqual(['ev', 'src']);
   });
@@ -2633,6 +2642,10 @@ describe('canvas pane — press and release', () => {
   /** The pointer moving — on the window, where d3-drag listens for it. */
   const moveTo = id => window.dispatchEvent(mouse('mousemove', middleOf(id)));
 
+  /** The click that ends a press which began and ended on the same node. */
+  const clickOn = (id, init = {}) =>
+    nodeGroup(host, id).dispatchEvent(mouse('click', { ...middleOf(id), ...init }));
+
   it('selects a node that was not selected the moment the button goes down', () => {
     selection.set('src', { source: 'outline' });
 
@@ -2670,13 +2683,21 @@ describe('canvas pane — press and release', () => {
     for (const modifier of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }]) {
       selection.set('ev', { source: 'outline' });
       pressDown('counter', modifier);
-      // A press the drag turned down: the node is in the set, and moving the mouse moves nothing.
-      expect(selection.ids()).toEqual(['ev', 'counter']);
+      // A press the drag turned down: nothing is chosen until the click that ends it, and moving
+      // the mouse moves nothing.
+      expect(selection.ids()).toEqual(['ev']);
       moveTo('src');
       expect(host.querySelector('.mm-node--dragging')).toBeNull();
       expect(nodeGroup(host, 'counter').getAttribute('transform')).toBeNull();
       release('src');
+      expect(selection.ids()).toEqual(['ev']);
       expect(history.current().nodes.arg.children).toEqual(['ev', 'counter']);
+
+      // Released where it began, it is a click, and the node joins the set.
+      pressDown('counter', modifier);
+      release('counter', modifier);
+      clickOn('counter', modifier);
+      expect(selection.ids()).toEqual(['ev', 'counter']);
     }
   });
 
@@ -2685,13 +2706,14 @@ describe('canvas pane — press and release', () => {
 
     pressDown('ev', { button: 1 });
     moveTo('arg');
+    release('arg');
 
-    // No drag, and the press still means "this node": there is nothing else it could mean.
-    expect(selection.ids()).toEqual(['ev']);
+    // No drag, and no click either: a middle press ends in an auxclick, so it chooses nothing.
+    expect(selection.ids()).toEqual(['src']);
     expect(host.querySelector('.mm-node--dragging')).toBeNull();
   });
 
-  it('selects the centre on a press but never drags it, and raises nothing', () => {
+  it('selects the centre on a click but never drags it, and raises nothing', () => {
     const before = history.current();
 
     expect(() => {
@@ -2705,6 +2727,14 @@ describe('canvas pane — press and release', () => {
       expect(nodeGroup(host, ROOT_ID).getAttribute('transform')).toBeNull();
       release('ev');
     }).not.toThrow();
+
+    // Released somewhere else, so there was no click on the centre and it was not chosen.
+    expect(selection.ids()).toEqual([]);
+
+    // The press that ends where it began is the click that chooses it.
+    pressDown(ROOT_ID);
+    release(ROOT_ID);
+    clickOn(ROOT_ID);
 
     expect(selection.ids()).toEqual([ROOT_ID]);
     expect(announce).not.toHaveBeenCalledWith(expect.stringContaining('cannot move'));

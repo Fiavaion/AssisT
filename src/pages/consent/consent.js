@@ -47,7 +47,7 @@ function isAnswerPress(event) {
   if (!event) {
     return true;
   }
-  if (event.type === 'mousedown' || event.type === 'click') {
+  if (event.type === 'click') {
     return event.button === 0;
   }
   return !event.repeat;

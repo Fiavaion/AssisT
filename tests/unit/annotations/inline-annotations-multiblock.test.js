@@ -85,7 +85,7 @@ describe('Multi-block selections (the invisible-highlight defect)', () => {
     modal.querySelector('#annotation-comment').value = comment;
     modal
       .querySelector('.assist-annotation-btn-save')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await new Promise(resolve => setTimeout(resolve, 0));
 
     return highlights();

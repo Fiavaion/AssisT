@@ -5,9 +5,9 @@
  *
  * EVENT DISPATCH NOTES:
  *   attachAccessibleHandler() wires:
- *     - mousedown (not click) via attachInteractiveHandler — preventDefault + stopPropagation.
+ *     - click (the up-event) via attachInteractiveHandler; its mousedown only swallows the press.
  *     - keydown for Enter and Space.
- *   Trigger option selection by: fireMousedown(btn)
+ *   Trigger option selection by: fireClick(btn)
  *   Arrow navigation fires keydown on the radiogroup container.
  *
  * SC 1.4.1  — never colour alone: diff is amber text + amber bg (CSS; structural test checks span).
@@ -35,8 +35,8 @@ const CITATION = {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function fireMousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function fireClick(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 function fireKeydown(el, key) {
@@ -132,7 +132,7 @@ describe('createStyleSwitcher() — pointer selection', () => {
   test('clicking an option selects it: aria-checked + tabindex move', () => {
     const { el } = createStyleSwitcher({ citation: CITATION, style: 'harvard' });
     const mla9Btn = getOption(el, 'mla9');
-    fireMousedown(mla9Btn);
+    fireClick(mla9Btn);
 
     expect(mla9Btn.getAttribute('aria-checked')).toBe('true');
     expect(mla9Btn.tabIndex).toBe(0);
@@ -147,7 +147,7 @@ describe('createStyleSwitcher() — pointer selection', () => {
     const onChange = jest.fn();
     const { el } = createStyleSwitcher({ citation: CITATION, style: 'harvard', onChange });
     const apa7Btn = getOption(el, 'apa7');
-    fireMousedown(apa7Btn);
+    fireClick(apa7Btn);
 
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith('apa7');
@@ -157,7 +157,7 @@ describe('createStyleSwitcher() — pointer selection', () => {
     const onChange = jest.fn();
     const { el } = createStyleSwitcher({ citation: CITATION, style: 'harvard', onChange });
     const harvardBtn = getOption(el, 'harvard');
-    fireMousedown(harvardBtn);
+    fireClick(harvardBtn);
 
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -165,7 +165,7 @@ describe('createStyleSwitcher() — pointer selection', () => {
   test('preview text updates to formatReference(citation, selectedStyle) after click', () => {
     const { el } = createStyleSwitcher({ citation: CITATION, style: 'harvard' });
     const apa7Btn = getOption(el, 'apa7');
-    fireMousedown(apa7Btn);
+    fireClick(apa7Btn);
 
     const preview = getPreview(el);
     expect(preview.textContent).toBe(formatReference(CITATION, 'apa7'));
@@ -271,7 +271,7 @@ describe('createStyleSwitcher() — amber diff', () => {
   test('after switching styles, at least one .assist-cite-switcher__diff span appears', () => {
     const { el } = createStyleSwitcher({ citation: CITATION, style: 'harvard' });
     const apa7Btn = getOption(el, 'apa7');
-    fireMousedown(apa7Btn);
+    fireClick(apa7Btn);
 
     // Harvard and APA 7 produce different strings for this citation, so a diff MUST appear.
     const spans = getDiffSpans(el);
@@ -281,7 +281,7 @@ describe('createStyleSwitcher() — amber diff', () => {
   test('preview textContent reassembles to exactly formatReference(citation, newStyle)', () => {
     const { el } = createStyleSwitcher({ citation: CITATION, style: 'harvard' });
     const mla9Btn = getOption(el, 'mla9');
-    fireMousedown(mla9Btn);
+    fireClick(mla9Btn);
 
     const expected = formatReference(CITATION, 'mla9');
     expect(getPreview(el).textContent).toBe(expected);
@@ -456,13 +456,13 @@ describe('createStyleSwitcher() — destroy', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  test('destroy() removes option mousedown handlers: clicking an option does not fire onChange', () => {
+  test('destroy() removes option click handlers: clicking an option does not fire onChange', () => {
     const onChange = jest.fn();
     const sw = createStyleSwitcher({ citation: CITATION, style: 'harvard', onChange });
     sw.destroy();
 
     const apa7Btn = getOption(sw.el, 'apa7');
-    fireMousedown(apa7Btn);
+    fireClick(apa7Btn);
 
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -504,7 +504,7 @@ describe('createStyleSwitcher() — the preview shows the style’s italics', ()
 
   test('switching style keeps the italics AND marks what changed', () => {
     const sw = createStyleSwitcher({ citation: BOOK, style: 'harvard' });
-    fireMousedown(getOption(sw.el, 'apa7'));
+    fireClick(getOption(sw.el, 'apa7'));
 
     const preview = getPreview(sw.el);
     expect(preview.textContent).toBe(formatReference(BOOK, 'apa7'));

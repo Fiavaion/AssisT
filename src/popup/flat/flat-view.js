@@ -209,7 +209,7 @@ export function createFlatView({
    * and no request.
    *
    * The field binds `input` directly rather than going through the shared handler: that helper
-   * listens for mousedown and calls preventDefault, which on a text field would stop it taking focus
+   * calls preventDefault on mousedown, which on a text field would stop it taking focus
    * at all. The clear button beside it IS a button, and goes through the handler as every other does.
    */
   function buildSearch() {
@@ -429,7 +429,7 @@ export function createFlatView({
       // Which one is checked, and which one carries the tab stop, is `markTheme`'s business — one
       // function for it, so a freshly drawn group and a pressed one cannot disagree.
 
-      // Accessible, not merely interactive: the shared handler listens for mousedown alone, which
+      // Accessible, not merely interactive: attachInteractiveHandler has no key path of its own, which
       // would leave this reachable by pointer only. No hover scaling — these are 11px pills sitting
       // against the filter, and growing one of them nudges the row.
       attachAccessibleHandler(button, `Theme: ${choice.label}`, () => choose(choice.value), {

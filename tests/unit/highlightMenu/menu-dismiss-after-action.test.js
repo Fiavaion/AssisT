@@ -1,15 +1,22 @@
 /**
  * @jest-environment jsdom
  *
- * The highlight menu's buttons are wired with the shared helper, which activates on
- * mousedown. The menu itself is shown from a document-level `mouseup` listener whenever
- * text is selected. So a real click on "Speed" hid the menu on mousedown and the paired
- * mouseup — with the selection still in place — put it straight back, on top of the RSVP
- * overlay it had just opened.
+ * The highlight menu's buttons are wired with the shared helper, which activates on the click
+ * that ends a press (SC 2.5.2). The menu itself is shown from a document-level `mouseup`
+ * listener whenever text is selected. A real press on "Speed" is mousedown, mouseup, click: the
+ * mouseup lands on the menu's own button, with the selection still in place, and must not put the
+ * menu back; the click then runs the action and removes it, and it must not come back over the RSVP
+ * overlay it opened.
  *
- * An action dismisses the menu for that click: the mouseup that finishes the same press
- * must not re-show it, while the next genuine selection still does.
+ * An action dismisses the menu, while the next genuine selection still shows it.
  */
+
+/** A whole pointer press on a menu button: down, up (reaches the document), then click. */
+function press(button) {
+  button.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  button.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+  button.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+}
 
 jest.mock('../../../src/features/mindMap/capture.js', () => ({
   captureFromSelection: jest.fn(),
@@ -108,18 +115,26 @@ describe('highlight menu — an action dismisses it for that click', () => {
     const speed = buttonLabelled('Speed Read (RSVP)');
     expect(speed).not.toBeNull();
 
-    // A real click: mousedown activates the button, then mouseup reaches the document.
-    speed.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }));
+    // A real press: the mouseup reaches the document before the click activates the button.
+    press(speed);
     // The overlay is handed the element the selection sits in: the button that opened it is
     // gone by the time it closes, so that is where focus goes back to.
     expect(rsvpStart).toHaveBeenCalledWith('Working memory holds a little', {
       returnFocus: document.getElementById('para'),
     });
     expect(menu()).toBeNull();
+  });
 
+  test('a mousedown alone runs nothing and leaves the menu up', () => {
+    selectSomeText();
     document.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true }));
 
-    expect(menu()).toBeNull();
+    const speed = buttonLabelled('Speed Read (RSVP)');
+    speed.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    speed.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+
+    expect(rsvpStart).not.toHaveBeenCalled();
+    expect(menu()).not.toBeNull();
   });
 
   test('every other action is dismissed the same way', () => {
@@ -129,8 +144,7 @@ describe('highlight menu — an action dismisses it for that click', () => {
     const cite = buttonLabelled('Save as Citation');
     expect(cite).not.toBeNull();
 
-    cite.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }));
-    document.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true }));
+    press(cite);
 
     expect(menu()).toBeNull();
   });
@@ -138,10 +152,7 @@ describe('highlight menu — an action dismisses it for that click', () => {
   test('the next genuine selection still shows the menu', () => {
     selectSomeText();
     document.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true }));
-    buttonLabelled('Speed Read (RSVP)').dispatchEvent(
-      new window.MouseEvent('mousedown', { bubbles: true })
-    );
-    document.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true }));
+    press(buttonLabelled('Speed Read (RSVP)'));
     expect(menu()).toBeNull();
 
     // A fresh drag-select somewhere else on the page.

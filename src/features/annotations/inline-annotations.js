@@ -630,7 +630,7 @@ export function openAnnotationModal(
   pendingRange = savedRange;
   deleteArmed = false;
 
-  // The highlight menu that opened this dialog activates on mousedown and is removed before the
+  // The highlight menu that opened this dialog is removed as its action runs, before the
   // dialog exists, so the focus trap has nothing to restore to and focus was landing on <body>.
   // Cancel and Escape put it back on the student's own text instead (SC 2.4.3).
   modalReturnFocus = annotation

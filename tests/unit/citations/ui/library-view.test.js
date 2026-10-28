@@ -104,10 +104,10 @@ function makeFakeStore({
   return store;
 }
 
-// ── Helper: fire a mousedown event ────────────────────────────────────────────
+// ── Helper: fire a click event ────────────────────────────────────────────
 
-function mousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function click(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 // ── Structure ─────────────────────────────────────────────────────────────────
@@ -181,13 +181,13 @@ describe('createLibraryView() — toolbar interactions', () => {
     expect(store.setFilter).toHaveBeenCalledWith('Smith');
   });
 
-  test('activating "New citation" (mousedown) calls onNewCitation', () => {
+  test('activating "New citation" (click) calls onNewCitation', () => {
     const onNewCitation = jest.fn();
     const store = makeFakeStore();
     const { el } = createLibraryView({ store, onNewCitation });
 
     const btn = el.querySelector('button.assist-cite-btn--primary');
-    mousedown(btn);
+    click(btn);
 
     expect(onNewCitation).toHaveBeenCalledTimes(1);
   });
@@ -197,14 +197,14 @@ describe('createLibraryView() — toolbar interactions', () => {
     const { el } = createLibraryView({ store });
 
     const btn = el.querySelector('button.assist-cite-btn--primary');
-    expect(() => mousedown(btn)).not.toThrow();
+    expect(() => click(btn)).not.toThrow();
   });
 });
 
 // ── Card callbacks ────────────────────────────────────────────────────────────
 
 describe('createLibraryView() — card callbacks', () => {
-  test('card Insert (mousedown) calls onInsertCitation with the citation', () => {
+  test('card Insert (click) calls onInsertCitation with the citation', () => {
     const onInsertCitation = jest.fn();
     const store = makeFakeStore({ citations: [CITE_A], visibleCitations: [CITE_A] });
     const { el } = createLibraryView({ store, onInsertCitation });
@@ -213,21 +213,21 @@ describe('createLibraryView() — card callbacks', () => {
       '.assist-cite-card__actions button.assist-cite-btn--primary'
     );
     expect(insertBtn).not.toBeNull();
-    mousedown(insertBtn);
+    click(insertBtn);
 
     expect(onInsertCitation).toHaveBeenCalledTimes(1);
     // The first argument should be the citation object (title check is enough).
     expect(onInsertCitation.mock.calls[0][0].title).toBe('Alpha Source');
   });
 
-  test('card Remove (mousedown) calls store.remove with the citation id', () => {
+  test('card Remove (click) calls store.remove with the citation id', () => {
     const store = makeFakeStore({ citations: [CITE_B], visibleCitations: [CITE_B] });
     const { el } = createLibraryView({ store });
 
     // Remove button is the ghost button on the card.
     const removeBtn = el.querySelector('.assist-cite-card__actions .assist-cite-btn--ghost');
     expect(removeBtn).not.toBeNull();
-    mousedown(removeBtn);
+    click(removeBtn);
 
     expect(store.remove).toHaveBeenCalledWith(CITE_B.id);
   });
@@ -625,7 +625,7 @@ describe('createLibraryView() — the trash', () => {
     const store = makeTrashStore();
     const { el } = createLibraryView({ store });
 
-    mousedown(buttonNamed(el, 'Restore'));
+    click(buttonNamed(el, 'Restore'));
 
     expect(store.restore).toHaveBeenCalledWith('t1');
   });
@@ -635,7 +635,7 @@ describe('createLibraryView() — the trash', () => {
     const { el } = createLibraryView({ store });
     const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true);
 
-    mousedown(buttonNamed(el, 'Delete permanently'));
+    click(buttonNamed(el, 'Delete permanently'));
 
     expect(confirmSpy).toHaveBeenCalled();
     expect(store.purge).toHaveBeenCalledWith('t1');
@@ -647,13 +647,13 @@ describe('createLibraryView() — the trash', () => {
     const { el } = createLibraryView({ store });
     const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(false);
 
-    mousedown(el.querySelector('.assist-cite-trash__empty'));
+    click(el.querySelector('.assist-cite-trash__empty'));
 
     expect(confirmSpy).toHaveBeenCalled();
     expect(store.emptyTrash).not.toHaveBeenCalled();
 
     confirmSpy.mockReturnValue(true);
-    mousedown(el.querySelector('.assist-cite-trash__empty'));
+    click(el.querySelector('.assist-cite-trash__empty'));
     expect(store.emptyTrash).toHaveBeenCalled();
     confirmSpy.mockRestore();
   });
@@ -662,7 +662,7 @@ describe('createLibraryView() — the trash', () => {
     const store = makeTrashStore();
     const { el } = createLibraryView({ store });
 
-    mousedown(el.querySelector('.assist-cite-trash__back'));
+    click(el.querySelector('.assist-cite-trash__back'));
 
     expect(store.setView).toHaveBeenCalledWith('library');
   });
@@ -704,7 +704,7 @@ describe('createLibraryView() — the trash', () => {
       const [first, second] = cardButtons(el, 'Restore');
       first.focus();
 
-      mousedown(first);
+      click(first);
       await settle();
 
       expect(document.activeElement).not.toBe(document.body);
@@ -717,7 +717,7 @@ describe('createLibraryView() — the trash', () => {
       const [first, second] = cardButtons(el, 'Delete permanently');
       first.focus();
 
-      mousedown(first);
+      click(first);
       await settle();
 
       expect(document.activeElement).not.toBe(document.body);
@@ -730,7 +730,7 @@ describe('createLibraryView() — the trash', () => {
       const [only] = cardButtons(el, 'Restore');
       only.focus();
 
-      mousedown(only);
+      click(only);
       await settle();
 
       expect(document.activeElement).toBe(el.querySelector('.assist-cite-trash__back'));
@@ -741,7 +741,7 @@ describe('createLibraryView() — the trash', () => {
 
       const back = el.querySelector('.assist-cite-trash__back');
       back.focus();
-      mousedown(back);
+      click(back);
 
       expect(document.activeElement).not.toBe(document.body);
       expect(document.activeElement).toBe(el.querySelector('input[type="search"]'));
@@ -754,7 +754,7 @@ describe('createLibraryView() — the trash', () => {
     const store = makeTrashStore({ restoreResult: false });
     const { el } = createLibraryView({ store });
 
-    mousedown(buttonNamed(el, 'Restore'));
+    click(buttonNamed(el, 'Restore'));
     await new Promise(resolve => setTimeout(resolve, 0));
 
     expect(showInfoTray).toHaveBeenCalledTimes(1);
@@ -767,7 +767,7 @@ describe('createLibraryView() — the trash', () => {
   test('confirms the restore when it worked', async () => {
     const { el } = createLibraryView({ store: makeTrashStore() });
 
-    mousedown(buttonNamed(el, 'Restore'));
+    click(buttonNamed(el, 'Restore'));
     await new Promise(resolve => setTimeout(resolve, 0));
 
     expect(showInfoTray.mock.calls[0][0].message).toContain('Restored');
@@ -960,7 +960,7 @@ describe('createLibraryView() — multi-select', () => {
     tick(boxesOf(el)[0]);
     tick(boxesOf(el)[1]);
 
-    mousedown(barButton(el, 'Remove'));
+    click(barButton(el, 'Remove'));
     await settle();
 
     expect(store.remove).toHaveBeenCalledTimes(2);
@@ -975,7 +975,7 @@ describe('createLibraryView() — multi-select', () => {
     tick(boxesOf(el)[0]);
     tick(boxesOf(el)[1]);
 
-    mousedown(barButton(el, 'Remove'));
+    click(barButton(el, 'Remove'));
     await settle();
 
     await showInfoTray.mock.calls[0][0].onAction();
@@ -990,7 +990,7 @@ describe('createLibraryView() — multi-select', () => {
     tick(boxesOf(el)[0]);
     tick(boxesOf(el)[1]);
 
-    mousedown(barButton(el, 'Remove'));
+    click(barButton(el, 'Remove'));
     await settle();
     await showInfoTray.mock.calls[0][0].onAction();
 
@@ -1004,7 +1004,7 @@ describe('createLibraryView() — multi-select', () => {
     tick(boxesOf(el)[0]);
     tick(boxesOf(el)[1]);
 
-    mousedown(barButton(el, 'Remove'));
+    click(barButton(el, 'Remove'));
     await settle();
     await showInfoTray.mock.calls[0][0].onAction();
 
@@ -1021,7 +1021,7 @@ describe('createLibraryView() — multi-select', () => {
     );
     removeButtons[0].focus();
 
-    mousedown(removeButtons[0]);
+    click(removeButtons[0]);
     await settle();
 
     expect(document.activeElement).not.toBe(document.body);
@@ -1035,7 +1035,7 @@ describe('createLibraryView() — multi-select', () => {
     tick(boxesOf(el)[1]);
     barButton(el, 'Remove').focus();
 
-    mousedown(barButton(el, 'Remove'));
+    click(barButton(el, 'Remove'));
     await settle();
 
     expect(document.activeElement).not.toBe(document.body);
@@ -1047,7 +1047,7 @@ describe('createLibraryView() — multi-select', () => {
     tick(selectAllOf(el));
     barButton(el, 'Remove').focus();
 
-    mousedown(barButton(el, 'Remove'));
+    click(barButton(el, 'Remove'));
     await settle();
 
     expect(document.activeElement).toBe(el.querySelector('input[type="search"]'));
@@ -1057,7 +1057,7 @@ describe('createLibraryView() — multi-select', () => {
     const { el } = mountedView();
     tick(boxesOf(el)[0]);
 
-    mousedown(barButton(el, 'Remove'));
+    click(barButton(el, 'Remove'));
     await settle();
 
     expect(barOf(el).hidden).toBe(true);
@@ -1097,7 +1097,7 @@ describe('createLibraryView() — multi-select', () => {
     const { el } = mountedView({ onCopyBibliography });
     tick(boxesOf(el)[1]);
 
-    mousedown(barButton(el, 'Copy bibliography'));
+    click(barButton(el, 'Copy bibliography'));
 
     expect(onCopyBibliography).toHaveBeenCalledTimes(1);
     expect(onCopyBibliography.mock.calls[0][0].map(c => c.id)).toEqual(['b']);
@@ -1292,7 +1292,7 @@ describe('createLibraryView() — focus survives the storage echo', () => {
     const removes = cardsOf(el).map(card => buttonIn(card, 'Remove'));
     removes[0].focus();
 
-    mousedown(removes[0]);
+    click(removes[0]);
     await settle();
     expect(document.activeElement).toBe(removes[1]);
 

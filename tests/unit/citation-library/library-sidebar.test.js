@@ -7,8 +7,8 @@
 
 import { createLibrarySidebar } from '../../../src/pages/citation-library/library-sidebar.js';
 
-function fireMousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function fireClick(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 function snapshot(overrides = {}) {
@@ -105,7 +105,7 @@ describe('structure and semantics', () => {
     const all = sb.el.querySelector('.assist-lib-sidebar__all');
     expect(all).not.toBeNull();
     expect(all.closest('ul').hidden).toBe(false);
-    fireMousedown(all);
+    fireClick(all);
     expect(onAll).toHaveBeenCalledTimes(1);
   });
 
@@ -157,7 +157,7 @@ describe('announcing a filter change', () => {
     sb = createLibrarySidebar({ onProject: jest.fn() });
     sb.update(snapshot());
 
-    fireMousedown(itemFor(sb, 'Essay'));
+    fireClick(itemFor(sb, 'Essay'));
     sb.update(snapshot({ activeProjectId: '1' }), { visibleCount: 2 });
 
     expect(status(sb)).toContain('Essay');
@@ -169,7 +169,7 @@ describe('announcing a filter change', () => {
     sb = createLibrarySidebar({ onAll: jest.fn() });
     sb.update(snapshot({ activeProjectId: '1', filter: 'memory' }));
 
-    fireMousedown(sb.el.querySelector('.assist-lib-sidebar__all'));
+    fireClick(sb.el.querySelector('.assist-lib-sidebar__all'));
     sb.update(snapshot());
 
     expect(status(sb)).toBe('Search cleared. Showing all 4 citations.');
@@ -179,7 +179,7 @@ describe('announcing a filter change', () => {
     sb = createLibrarySidebar({ onAll: jest.fn() });
     sb.update(snapshot({ activeProjectId: '1' }));
 
-    fireMousedown(sb.el.querySelector('.assist-lib-sidebar__all'));
+    fireClick(sb.el.querySelector('.assist-lib-sidebar__all'));
     sb.update(snapshot(), { visibleCount: 4 });
 
     expect(status(sb)).toMatch(/all/i);
@@ -190,7 +190,7 @@ describe('announcing a filter change', () => {
     sb = createLibrarySidebar({ onTag: jest.fn() });
     sb.update(snapshot());
 
-    fireMousedown(sb.el.querySelector('.assist-lib-sidebar__tag'));
+    fireClick(sb.el.querySelector('.assist-lib-sidebar__tag'));
     sb.update(snapshot({ filter: 'ethics' }), { visibleCount: 1 });
 
     expect(status(sb)).toContain('ethics');
@@ -211,7 +211,7 @@ describe('announcing a filter change', () => {
   it('stays quiet when the list merely reloads under an unchanged filter', () => {
     sb = createLibrarySidebar({ onProject: jest.fn() });
     sb.update(snapshot());
-    fireMousedown(itemFor(sb, 'Essay'));
+    fireClick(itemFor(sb, 'Essay'));
     sb.update(snapshot({ activeProjectId: '1' }), { visibleCount: 2 });
     const first = status(sb);
 
@@ -228,9 +228,9 @@ describe('the actions', () => {
     sb = createLibrarySidebar({ onAll, onProject, onTag });
     sb.update(snapshot());
 
-    fireMousedown(sb.el.querySelector('.assist-lib-sidebar__all'));
-    fireMousedown(itemFor(sb, 'Essay'));
-    fireMousedown(sb.el.querySelector('.assist-lib-sidebar__tag'));
+    fireClick(sb.el.querySelector('.assist-lib-sidebar__all'));
+    fireClick(itemFor(sb, 'Essay'));
+    fireClick(sb.el.querySelector('.assist-lib-sidebar__tag'));
 
     expect(onAll).toHaveBeenCalled();
     expect(onProject).toHaveBeenCalledWith('1');
@@ -244,9 +244,9 @@ describe('the actions', () => {
     sb = createLibrarySidebar({ onNewCollection, onRenameCollection, onDeleteCollection });
     sb.update(snapshot());
 
-    fireMousedown(sb.el.querySelector('.assist-lib-sidebar__new'));
-    fireMousedown(rowButton(sb, 'Essay', 'rename'));
-    fireMousedown(rowButton(sb, 'Thesis', 'delete'));
+    fireClick(sb.el.querySelector('.assist-lib-sidebar__new'));
+    fireClick(rowButton(sb, 'Essay', 'rename'));
+    fireClick(rowButton(sb, 'Thesis', 'delete'));
 
     expect(onNewCollection).toHaveBeenCalled();
     expect(onRenameCollection).toHaveBeenCalledWith(
@@ -340,7 +340,7 @@ describe('the Recently removed entry', () => {
     sb = createLibrarySidebar({ onTrash });
     sb.update({ ...snapshot(), trashed: [{ id: 1 }] });
 
-    fireMousedown(trashBtn(sb));
+    fireClick(trashBtn(sb));
 
     expect(onTrash).toHaveBeenCalled();
   });
@@ -377,7 +377,7 @@ describe('the Recently removed entry', () => {
     sb = createLibrarySidebar({ onTrash: () => {} });
     sb.update({ ...snapshot(), trashed: [{ id: 1 }, { id: 2 }] });
 
-    fireMousedown(trashBtn(sb));
+    fireClick(trashBtn(sb));
     sb.update({ ...snapshot(), trashed: [{ id: 1 }, { id: 2 }], view: 'trash' });
 
     expect(status(sb)).toContain('2');

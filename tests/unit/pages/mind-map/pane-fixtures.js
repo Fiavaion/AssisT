@@ -61,9 +61,9 @@ export const mouse = (type, init = {}) =>
 /**
  * Activate a control the way a keyboard student does: Enter on the focused element.
  *
- * `element.click()` proves nothing here. The shared event helper binds `mousedown` and `keydown`,
- * never `click`, so a dispatched click would run no handler at all — and a button that only a
- * pointer can reach is the defect this helper exists to catch.
+ * `element.click()` proves nothing here. It exercises the pointer path only: a browser turns Enter
+ * into a click on a native button, but jsdom does not, so the key is dispatched itself — and a
+ * button that only a pointer can reach is the defect this helper exists to catch.
  */
 export function activate(element) {
   element.focus();
@@ -72,10 +72,14 @@ export function activate(element) {
   );
 }
 
-/** Press an element the way the shared event helper listens for it. */
+/**
+ * Press an element the way a pointer does: down, up, then the click the shared event helper
+ * activates on.
+ */
 export function press(element) {
   element.dispatchEvent(mouse('mousedown'));
   // d3-drag arms a window-level gesture on mousedown; releasing keeps one test from leaking a
   // half-finished drag into the next.
   window.dispatchEvent(mouse('mouseup'));
+  element.dispatchEvent(mouse('click'));
 }

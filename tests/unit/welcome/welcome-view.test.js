@@ -17,8 +17,8 @@ import {
 } from '../../../src/pages/welcome/welcome.js';
 import { TRACK_CONFIG, buildQueue, markDone } from '../../../src/pages/onboarding/onboarding-queue.js';
 
-function fireMousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function fireClick(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 // ---------------------------------------------------------------------------
@@ -121,7 +121,7 @@ describe('createHubStep()', () => {
     const li = createHubStep(discoverStep, { actionable: true }, { onSetup });
     const button = li.querySelector('button');
     expect(button.getAttribute('aria-label')).toContain(TRACK_CONFIG.discover.label);
-    fireMousedown(button);
+    fireClick(button);
     expect(onSetup).toHaveBeenCalledWith(discoverStep);
   });
 
@@ -138,7 +138,7 @@ describe('createHubStep()', () => {
     expect(warning).toContain('switches off every AssisT feature');
     expect(warning).toContain('not deleted');
     expect(onRunClean).not.toHaveBeenCalled();
-    fireMousedown(li.querySelector('button'));
+    fireClick(li.querySelector('button'));
     expect(onRunClean).toHaveBeenCalledWith(cleanStep);
   });
 
@@ -251,7 +251,7 @@ describe('renderImportResult()', () => {
     const onUndo = jest.fn();
     const result = { ok: true, applied: ['aiMode'], ignored: [], undo: jest.fn() };
     renderImportResult(container, result, onUndo);
-    fireMousedown(container.querySelector('button'));
+    fireClick(container.querySelector('button'));
     expect(onUndo).toHaveBeenCalledWith(result);
   });
 
@@ -270,8 +270,8 @@ describe('renderImportResult()', () => {
 
 /**
  * The welcome page is the first thing a student meets, and for several of them it is the first
- * thing they meet without a mouse. A native button never emits mousedown from the keyboard —
- * Enter and Space produce a click — so these press the key rather than reusing fireMousedown.
+ * thing they meet without a mouse. A browser turns Enter and Space on a native button into
+ * a click, but jsdom does not, so these press the key rather than reusing fireClick.
  */
 describe('the welcome buttons from the keyboard', () => {
   const pressKey = (el, key) =>

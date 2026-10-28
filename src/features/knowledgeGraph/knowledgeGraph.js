@@ -1325,8 +1325,8 @@ async function graph_show() {
     graph_releaseFocus = null;
   }
 
-  // The highlight menu is gone by the time the panel opens and its buttons activate on
-  // mousedown, so there may be nothing for the trap to give the keyboard back to. The words
+  // The highlight menu is gone by the time the panel opens and its buttons cancel
+  // their mousedown, so there may be nothing for the trap to give the keyboard back to. The words
   // the student selected are the fallback.
   const selection = window.getSelection?.();
   graph_returnFocus = selectionContainer(

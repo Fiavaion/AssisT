@@ -3,7 +3,7 @@
  *
  * Expanding a study-path topic, and ticking one off, from the keyboard.
  *
- * Both controls were plain divs with no role and no tabindex, bound with a mousedown-only helper.
+ * Both controls were plain divs with no role and no tabindex, bound with a pointer-only helper.
  * A student who navigates by keyboard could reach neither: they could not open a topic to read its
  * objectives, and they could not record that they had finished one — on the feature whose whole
  * purpose is keeping track of what you have studied (SC 2.1.1, SC 4.1.2).
@@ -109,7 +109,7 @@ describe('opening a topic', () => {
   it('still opens with the mouse', async () => {
     const { topic, toggle } = await firstTopic();
 
-    toggle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    toggle.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 
     expect(topic.classList.contains('expanded')).toBe(true);
   });

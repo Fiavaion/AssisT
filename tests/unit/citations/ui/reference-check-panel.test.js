@@ -8,8 +8,8 @@
 
 import { createReferenceCheckPanel } from '../../../../src/features/citations/ui/reference-check-panel.js';
 
-function fireMousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function fireClick(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 const LIBRARY = [
@@ -47,31 +47,31 @@ describe('createReferenceCheckPanel', () => {
   it('reports the all-clear when every in-text citation is in the library', () => {
     panel.el.querySelector('textarea').value =
       'Rehearsal aids recall (Smith, 2023). Doe (2021) agrees.';
-    fireMousedown([...panel.el.querySelectorAll('button')].find(b => /check/i.test(b.textContent)));
+    fireClick([...panel.el.querySelectorAll('button')].find(b => /check/i.test(b.textContent)));
     expect(panel.el.textContent).toMatch(/nice work|all|every source/i);
   });
 
   it('flags a source cited in the essay but missing from the library', () => {
     panel.el.querySelector('textarea').value = 'As shown by (Nguyen, 2020), memory is fallible.';
-    fireMousedown([...panel.el.querySelectorAll('button')].find(b => /check/i.test(b.textContent)));
+    fireClick([...panel.el.querySelectorAll('button')].find(b => /check/i.test(b.textContent)));
     expect(panel.el.textContent).toContain('Nguyen');
   });
 
   it('flags library references never cited in the essay', () => {
     panel.el.querySelector('textarea').value = 'Only one source here (Smith, 2023).';
-    fireMousedown([...panel.el.querySelectorAll('button')].find(b => /check/i.test(b.textContent)));
+    fireClick([...panel.el.querySelectorAll('button')].find(b => /check/i.test(b.textContent)));
     expect(panel.el.textContent).toMatch(/never cited|not cited/i);
     expect(panel.el.textContent).toContain('Sleep and learning');
   });
 
   it('offers a near-miss suggestion for a year mismatch', () => {
     panel.el.querySelector('textarea').value = 'Memory research shows this (Smith, 2019).';
-    fireMousedown([...panel.el.querySelectorAll('button')].find(b => /check/i.test(b.textContent)));
+    fireClick([...panel.el.querySelectorAll('button')].find(b => /check/i.test(b.textContent)));
     expect(panel.el.textContent).toMatch(/2023/);
   });
 
   it('asks for text instead of erroring when the textarea is empty', () => {
-    fireMousedown([...panel.el.querySelectorAll('button')].find(b => /check/i.test(b.textContent)));
+    fireClick([...panel.el.querySelectorAll('button')].find(b => /check/i.test(b.textContent)));
     expect(panel.el.textContent).toMatch(/paste|add some text/i);
   });
 });

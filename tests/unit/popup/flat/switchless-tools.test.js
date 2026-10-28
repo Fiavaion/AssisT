@@ -83,7 +83,7 @@ describe('the AI Assist row', () => {
     const { container } = mount({ handlers: { onOpenTool: tool => opened.push(tool.id) } });
     const button = aiRow(container).querySelector('.assist-flat__state');
 
-    button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     button.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
     );
@@ -103,10 +103,10 @@ describe('opening the chooser in the popup', () => {
     const cta = document.getElementById('btn-ai-setup-cta');
     cta.style.display = '';
     const pressed = [];
-    cta.addEventListener('mousedown', () => pressed.push('cta'));
+    cta.addEventListener('click', () => pressed.push('cta'));
     document
       .getElementById('btn-ai-advanced')
-      .addEventListener('mousedown', () => pressed.push('advanced'));
+      .addEventListener('click', () => pressed.push('advanced'));
 
     expect(proxyOpen(find, toolById('ai'))).toBe(true);
     expect(pressed).toEqual(['cta']);
@@ -119,7 +119,7 @@ describe('opening the chooser in the popup', () => {
     const pressed = [];
     document
       .getElementById('btn-ai-advanced')
-      .addEventListener('mousedown', () => pressed.push('advanced'));
+      .addEventListener('click', () => pressed.push('advanced'));
 
     expect(proxyOpen(find, toolById('ai'))).toBe(true);
     expect(pressed).toEqual(['advanced']);
@@ -130,12 +130,12 @@ describe('opening the chooser in the popup', () => {
     const pressed = [];
     document
       .getElementById('btn-ai-advanced')
-      .addEventListener('mousedown', () => pressed.push('advanced'));
+      .addEventListener('click', () => pressed.push('advanced'));
 
     mountFlat({ container, find, getSettings: () => ({}), getAiMode: () => 'off' });
     container
       .querySelector('[data-tool="ai"] .assist-flat__state')
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 
     expect(pressed).toEqual(['advanced']);
   });

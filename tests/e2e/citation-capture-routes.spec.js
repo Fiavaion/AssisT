@@ -89,7 +89,7 @@ test.beforeEach(() => {
 });
 
 test.describe('capturing a citation from a course page', () => {
-  // Fails if: the button does nothing on mousedown, the record is not stored, the metadata is not
+  // Fails if: the button does nothing on click, the record is not stored, the metadata is not
   // read from the meta tags, or the library does not show what was stored.
   test('Cite this source by mouse files a correct record and the library shows it', async ({
     context,

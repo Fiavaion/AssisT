@@ -22,8 +22,8 @@ import { createProvenanceLog } from '../../../src/features/authorship/provenance
 
 const INDICATOR_SELECTOR = '[aria-label="Writing history — Authorship Shield"]';
 
-function fireMousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function fireClick(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 /** Flush pending microtasks (promise chains not gated behind a timer). */
@@ -271,7 +271,7 @@ describe('the "your writing history" card', () => {
     await typeAndRecord(el, 'This is a long enough sentence to count as a real snapshot.');
 
     const indicator = document.querySelector(INDICATOR_SELECTOR);
-    fireMousedown(indicator);
+    fireClick(indicator);
     await flush();
 
     const card = document.getElementById('assist-companion-authorship');
@@ -290,13 +290,13 @@ describe('the "your writing history" card', () => {
     await init();
     await typeAndRecord(el, 'This is a long enough sentence to count as a real snapshot.');
 
-    fireMousedown(document.querySelector(INDICATOR_SELECTOR));
+    fireClick(document.querySelector(INDICATOR_SELECTOR));
     await flush();
     const card = document.getElementById('assist-companion-authorship');
     const copyBtn = Array.from(card.querySelectorAll('button')).find(b =>
       b.textContent.includes('Copy report')
     );
-    fireMousedown(copyBtn);
+    fireClick(copyBtn);
     await flush();
 
     expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1);
@@ -311,7 +311,7 @@ describe('the "your writing history" card', () => {
     document.body.innerHTML = '<textarea id="essay"></textarea>';
     await init();
 
-    fireMousedown(document.querySelector(INDICATOR_SELECTOR));
+    fireClick(document.querySelector(INDICATOR_SELECTOR));
     await flush();
     const card = document.getElementById('assist-companion-authorship');
     expect(card.textContent).toContain(
