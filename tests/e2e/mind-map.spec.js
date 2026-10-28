@@ -1454,12 +1454,18 @@ test.describe('Mind map more than one node at a time', () => {
 
     const centre = await nodeBox(page, ids[0]);
     const first = await nodeBox(page, ids[1]);
+    const before = await selectedText(page);
     await dragBetween(page, centre, first);
 
-    // The centre cannot move, so the map is untouched — and the press still chose it.
+    // The centre cannot move, so the map is untouched. A press on it activates on release, and
+    // this one was released on another node, so it chose nothing either (SC 2.5.2).
     await expect.poll(() => levels(page)).toEqual([1, 2, 2]);
-    await expect.poll(() => selectedText(page)).toEqual(['Centre drag']);
+    await expect.poll(() => selectedText(page)).toEqual(before);
     await expect(page.locator('.mm-node--dragging')).toHaveCount(0);
+
+    // A press released where it began still chooses the centre.
+    await page.mouse.click(centre.x + centre.width / 2, centre.y + centre.height / 2);
+    await expect.poll(() => selectedText(page)).toEqual(['Centre drag']);
     expect(errors).toEqual([]);
     await page.close();
   });
