@@ -22,6 +22,7 @@
 
 import { showToast } from '../../core/ui/toast.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
+import { makeDraggablePanel } from '../../utils/draggable-panel.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { getAIBadgeInfo, renderAIBadge, injectAIBadgeStyles } from '../../utils/ai-badge.js';
 import {
@@ -734,7 +735,10 @@ async function citation_createPanel() {
   );
 
   // Make draggable
-  citation_makeDraggable(panel);
+  makeDraggablePanel(panel, panel.querySelector('.assist-citation-header'), {
+    label: 'Citation analyzer',
+    ignoreSelector: '.assist-citation-controls',
+  });
 
   return panel;
 }
@@ -772,6 +776,12 @@ function citation_injectStyles() {
       flex-direction: column;
       overflow: hidden;
       border: 1px solid #e0e0e0;
+    }
+
+    .assist-citation-header:focus-visible {
+      outline: 2px solid #000;
+      outline-offset: -4px;
+      box-shadow: inset 0 0 0 2px #fff;
     }
 
     .assist-citation-header {
@@ -1284,56 +1294,6 @@ function citation_injectStyles() {
   `;
 
   document.head.appendChild(style);
-}
-
-/**
- * Make the panel draggable
- * @param {HTMLElement} panel - Panel element
- */
-function citation_makeDraggable(panel) {
-  const header = panel.querySelector('.assist-citation-header');
-  let isDragging = false;
-  let startX, startY, startLeft, startTop;
-
-  header.addEventListener('mousedown', e => {
-    if (e.target.closest('.assist-citation-controls')) {
-      return;
-    }
-
-    isDragging = true;
-    startX = e.clientX;
-    startY = e.clientY;
-    startLeft = panel.offsetLeft;
-    startTop = panel.offsetTop;
-
-    e.preventDefault();
-  });
-
-  document.addEventListener('mousemove', e => {
-    if (!isDragging) {
-      return;
-    }
-
-    const deltaX = e.clientX - startX;
-    const deltaY = e.clientY - startY;
-
-    const newLeft = Math.max(
-      0,
-      Math.min(window.innerWidth - panel.offsetWidth, startLeft + deltaX)
-    );
-    const newTop = Math.max(
-      0,
-      Math.min(window.innerHeight - panel.offsetHeight, startTop + deltaY)
-    );
-
-    panel.style.left = `${newLeft}px`;
-    panel.style.top = `${newTop}px`;
-    panel.style.right = 'auto';
-  });
-
-  document.addEventListener('mouseup', () => {
-    isDragging = false;
-  });
 }
 
 /**

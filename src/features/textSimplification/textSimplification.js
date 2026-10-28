@@ -23,6 +23,7 @@
 
 import { showToast } from '../../core/ui/toast.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
+import { makeDraggablePanel } from '../../utils/draggable-panel.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { getAIBadgeInfo, renderAIBadge, injectAIBadgeStyles } from '../../utils/ai-badge.js';
 import {
@@ -634,7 +635,10 @@ async function simplification_createPanel() {
     }
   });
 
-  simplification_makeDraggable(panel);
+  makeDraggablePanel(panel, panel.querySelector('.assist-simplify-header'), {
+    label: 'Simplified text',
+    ignoreSelector: '.assist-simplify-controls',
+  });
 
   return panel;
 }
@@ -667,6 +671,12 @@ function simplification_injectStyles() {
       display: flex;
       flex-direction: column;
       overflow: hidden;
+    }
+
+    .assist-simplify-header:focus-visible {
+      outline: 2px solid #000;
+      outline-offset: -4px;
+      box-shadow: inset 0 0 0 2px #fff;
     }
 
     .assist-simplify-header {
@@ -977,52 +987,6 @@ function simplification_injectStyles() {
   `;
 
   document.head.appendChild(style);
-}
-
-function simplification_makeDraggable(panel) {
-  const header = panel.querySelector('.assist-simplify-header');
-  let isDragging = false;
-  let startX, startY, startLeft, startTop;
-
-  header.addEventListener('mousedown', e => {
-    if (e.target.closest('.assist-simplify-controls')) {
-      return;
-    }
-
-    isDragging = true;
-    startX = e.clientX;
-    startY = e.clientY;
-    startLeft = panel.offsetLeft;
-    startTop = panel.offsetTop;
-
-    e.preventDefault();
-  });
-
-  document.addEventListener('mousemove', e => {
-    if (!isDragging) {
-      return;
-    }
-
-    const deltaX = e.clientX - startX;
-    const deltaY = e.clientY - startY;
-
-    const newLeft = Math.max(
-      0,
-      Math.min(window.innerWidth - panel.offsetWidth, startLeft + deltaX)
-    );
-    const newTop = Math.max(
-      0,
-      Math.min(window.innerHeight - panel.offsetHeight, startTop + deltaY)
-    );
-
-    panel.style.left = `${newLeft}px`;
-    panel.style.top = `${newTop}px`;
-    panel.style.right = 'auto';
-  });
-
-  document.addEventListener('mouseup', () => {
-    isDragging = false;
-  });
 }
 
 async function simplification_show(selectionRect = null) {

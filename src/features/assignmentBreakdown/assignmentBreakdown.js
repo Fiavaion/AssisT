@@ -23,6 +23,7 @@
 
 import { showToast } from '../../core/ui/toast.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
+import { makeDraggablePanel } from '../../utils/draggable-panel.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { getAIBadgeInfo, renderAIBadge, injectAIBadgeStyles } from '../../utils/ai-badge.js';
 import {
@@ -486,7 +487,10 @@ async function breakdown_createPanel() {
     }
   });
 
-  breakdown_makeDraggable(panel);
+  makeDraggablePanel(panel, panel.querySelector('.assist-breakdown-header'), {
+    label: 'Assignment breakdown',
+    ignoreSelector: '.assist-breakdown-controls',
+  });
 
   return panel;
 }
@@ -520,6 +524,12 @@ function breakdown_injectStyles() {
       display: flex;
       flex-direction: column;
       overflow: hidden;
+    }
+
+    .assist-breakdown-header:focus-visible {
+      outline: 2px solid #000;
+      outline-offset: -4px;
+      box-shadow: inset 0 0 0 2px #fff;
     }
 
     .assist-breakdown-header {
@@ -1018,56 +1028,6 @@ function breakdown_injectStyles() {
   `;
 
   document.head.appendChild(style);
-}
-
-/**
- * Make the panel draggable
- * @param {HTMLElement} panel - Panel element
- */
-function breakdown_makeDraggable(panel) {
-  const header = panel.querySelector('.assist-breakdown-header');
-  let isDragging = false;
-  let startX, startY, startLeft, startTop;
-
-  header.addEventListener('mousedown', e => {
-    if (e.target.closest('.assist-breakdown-controls')) {
-      return;
-    }
-
-    isDragging = true;
-    startX = e.clientX;
-    startY = e.clientY;
-    startLeft = panel.offsetLeft;
-    startTop = panel.offsetTop;
-
-    e.preventDefault();
-  });
-
-  document.addEventListener('mousemove', e => {
-    if (!isDragging) {
-      return;
-    }
-
-    const deltaX = e.clientX - startX;
-    const deltaY = e.clientY - startY;
-
-    const newLeft = Math.max(
-      0,
-      Math.min(window.innerWidth - panel.offsetWidth, startLeft + deltaX)
-    );
-    const newTop = Math.max(
-      0,
-      Math.min(window.innerHeight - panel.offsetHeight, startTop + deltaY)
-    );
-
-    panel.style.left = `${newLeft}px`;
-    panel.style.top = `${newTop}px`;
-    panel.style.right = 'auto';
-  });
-
-  document.addEventListener('mouseup', () => {
-    isDragging = false;
-  });
 }
 
 /**

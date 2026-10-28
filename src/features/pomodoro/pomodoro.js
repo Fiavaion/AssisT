@@ -28,6 +28,7 @@
  */
 
 import { showToast } from '../../core/ui/toast.js';
+import { makeDraggablePanel } from '../../utils/draggable-panel.js';
 import { Z } from '../../utils/z-index.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
@@ -103,20 +104,6 @@ let pomodoro_isMinimized = false;
  */
 // eslint-disable-next-line no-unused-vars
 const pomodoro_audioElement = null;
-
-/**
- * Tracks if widget is being dragged
- * @type {boolean}
- * @private
- */
-let pomodoro_isDragging = false;
-
-/**
- * Drag offset coordinates
- * @type {{x: number, y: number}}
- * @private
- */
-const pomodoro_dragOffset = { x: 0, y: 0 };
 
 /**
  * Pomodoro Timer configuration settings
@@ -257,6 +244,12 @@ function pomodoro_injectStyles() {
     }
 
     /* Header */
+    .pomodoro-header:focus-visible {
+      outline: 2px solid #000;
+      outline-offset: 2px;
+      box-shadow: 0 0 0 4px #fff;
+    }
+
     .pomodoro-header {
       display: flex;
       justify-content: space-between;
@@ -652,7 +645,15 @@ function pomodoro_attachEventListeners() {
   // Drag functionality
   const header = pomodoro_uiElement.querySelector('.pomodoro-header');
   if (header) {
-    header.addEventListener('mousedown', pomodoro_handleDragStart);
+    makeDraggablePanel(pomodoro_uiElement, header, {
+      label: 'Pomodoro timer',
+      ignoreSelector: '.pomodoro-controls',
+      draggingClass: 'dragging',
+      canMove: () => !pomodoro_isMinimized,
+      // A corner class anchors the widget with top/left/right/bottom; once it is moved by hand
+      // those must not fight the inline position.
+      onBeforeMove: () => pomodoro_uiElement.classList.remove(pomodoro_settings.position),
+    });
   }
 
   // Restore button - the way back from the minimised state, by mouse or by Enter/Space.
@@ -1059,85 +1060,6 @@ function pomodoro_toggleMinimize() {
 }
 
 /**
- * Handle drag start
- * @function pomodoro_handleDragStart
- * @param {MouseEvent} e - Mouse event
- * @returns {void}
- * @private
- */
-function pomodoro_handleDragStart(e) {
-  if (pomodoro_isMinimized) {
-    return;
-  } // Don't drag when minimized (let click expand)
-
-  pomodoro_isDragging = true;
-
-  const rect = pomodoro_uiElement.getBoundingClientRect();
-  pomodoro_dragOffset.x = e.clientX - rect.left;
-  pomodoro_dragOffset.y = e.clientY - rect.top;
-
-  pomodoro_uiElement.classList.add('dragging');
-
-  // Add global listeners
-  document.addEventListener('mousemove', pomodoro_handleDragMove);
-  document.addEventListener('mouseup', pomodoro_handleDragEnd);
-
-  e.preventDefault();
-}
-
-/**
- * Handle drag move
- * @function pomodoro_handleDragMove
- * @param {MouseEvent} e - Mouse event
- * @returns {void}
- * @private
- */
-function pomodoro_handleDragMove(e) {
-  if (!pomodoro_isDragging || !pomodoro_uiElement) {
-    return;
-  }
-
-  // Remove position class
-  pomodoro_uiElement.className = 'dragging';
-
-  // Calculate new position
-  const x = e.clientX - pomodoro_dragOffset.x;
-  const y = e.clientY - pomodoro_dragOffset.y;
-
-  // Constrain to viewport
-  const maxX = window.innerWidth - pomodoro_uiElement.offsetWidth;
-  const maxY = window.innerHeight - pomodoro_uiElement.offsetHeight;
-
-  const constrainedX = Math.max(0, Math.min(x, maxX));
-  const constrainedY = Math.max(0, Math.min(y, maxY));
-
-  pomodoro_uiElement.style.left = `${constrainedX}px`;
-  pomodoro_uiElement.style.top = `${constrainedY}px`;
-  pomodoro_uiElement.style.right = 'auto';
-  pomodoro_uiElement.style.bottom = 'auto';
-
-  e.preventDefault();
-}
-
-/**
- * Handle drag end
- * @function pomodoro_handleDragEnd
- * @returns {void}
- * @private
- */
-function pomodoro_handleDragEnd() {
-  pomodoro_isDragging = false;
-
-  if (pomodoro_uiElement) {
-    pomodoro_uiElement.classList.remove('dragging');
-  }
-
-  // Remove global listeners
-  document.removeEventListener('mousemove', pomodoro_handleDragMove);
-  document.removeEventListener('mouseup', pomodoro_handleDragEnd);
-}
-
-/**
  * Enable the Pomodoro Timer
  * @function pomodoro_enable
  * @returns {void}
@@ -1225,7 +1147,7 @@ function applySettings(settings, isInit = false) {
     // Update UI if already enabled (settings changed)
     if (pomodoro_uiElement) {
       // Update position if changed
-      if (pomodoro_settings.position && !pomodoro_isDragging) {
+      if (pomodoro_settings.position && !pomodoro_uiElement.classList.contains('dragging')) {
         pomodoro_uiElement.className = pomodoro_settings.position;
       }
 
