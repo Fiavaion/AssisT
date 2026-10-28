@@ -158,19 +158,19 @@ function simplify_generateCSS() {
   if (simplify_settings.hideAnimations) {
     css += `
     /* Decorative Animation Removal */
+    /* Run animations to their end at once rather than cancelling them: many sites start content
+       at opacity 0 and fade it in, and a cancelled fade leaves that content invisible. */
     [class*="animate"]:not(video):not(audio),
     [class*="animation"],
     .animated,
-    .animating {
-      animation: none !important;
-      transition: none !important;
-    }
-
-    /* Disable infinite scrolling loaders */
+    .animating,
     [class*="loading"],
     [class*="spinner"]:not(input[type="number"]),
     .loader {
-      animation: none !important;
+      animation-duration: 0.01ms !important;
+      animation-delay: 0s !important;
+      animation-iteration-count: 1 !important;
+      transition: none !important;
     }
     `;
   }

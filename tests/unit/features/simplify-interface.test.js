@@ -130,6 +130,19 @@ describe('what it must never hide', () => {
     expect(css()).not.toContain(':not(.assist-)');
   });
 
+  test('content that fades in is finished, not left invisible', async () => {
+    await load({ simplify: { enabled: true } });
+
+    // Sites commonly start a block at opacity 0 and animate it in (class "animate-fade-up").
+    // `animation: none` cancelled the fade, so the How-To video cards stayed invisible. Running
+    // every animation to its end at once leaves the content where the site meant it to be.
+    const motionBlock = css().split('/* Decorative Animation Removal */')[1];
+    expect(motionBlock).not.toMatch(/animation:\s*none/);
+    expect(motionBlock).toContain('animation-duration: 0.01ms !important');
+    expect(motionBlock).toContain('animation-delay: 0s !important');
+    expect(motionBlock).toContain('animation-iteration-count: 1 !important');
+  });
+
   test('the main content keeps its place in the stack', async () => {
     await load({ simplify: { enabled: true, focusMainContent: true } });
 
