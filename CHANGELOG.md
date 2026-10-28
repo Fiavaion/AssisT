@@ -33,6 +33,8 @@ Accessibility and reliability fixes to 1.0.0.
   longer stays invisible when decorative animations are hidden. Animations now finish at once.
 - **Annotation export:** exporting annotations as Markdown, text, JSON or CSV saves the file
   again. It now uses an ordinary download link, so no extra Chrome permission is needed.
+- **See what is recorded:** pressing it just after a page has loaded opens the learning record,
+  instead of saying it could not.
 - **Gemini Nano:** the on-device Chrome AI mode works again. It uses Chrome's current
   built-in AI interface and runs in the extension's background page rather than the service
   worker.
