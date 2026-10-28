@@ -990,31 +990,43 @@ async function profile_initialize() {
     settings: profile_settings,
   };
 
-  profile_settings.enabled = await isProfileEnabled();
-
-  if (profile_settings.enabled) {
-    await profile_load();
-  }
-
   // Sent by the popup's "See what is recorded" button (profile-record-button.js). The panel belongs
   // to the page, not the popup: the popup closes itself once the page has answered, so focus can
   // move into the dialog.
+  //
+  // Registered before the record is read from storage, because the content script answers the
+  // popup's PING before that read finishes: a press in that gap found nobody listening and the
+  // popup reported a failure. The answer waits for the read instead.
+  let markLoaded;
+  const loaded = new Promise(resolve => {
+    markLoaded = resolve;
+  });
   chrome.runtime?.onMessage?.addListener((message, _sender, sendResponse) => {
     if (message?.type !== 'COGNITIVE_PROFILE_SHOW') {
       return false;
     }
-    // Answered synchronously: nothing here awaits, and the popup needs the answer before it
-    // closes itself.
-    sendResponse(
-      profile_show()
-        ? { success: true }
-        : {
-            success: false,
-            reason: 'Your record is switched off, so nothing is being kept about how you work.',
-          }
-    );
-    return false;
+    loaded.then(() => {
+      sendResponse(
+        profile_show()
+          ? { success: true }
+          : {
+              success: false,
+              reason: 'Your record is switched off, so nothing is being kept about how you work.',
+            }
+      );
+    });
+    return true;
   });
+
+  try {
+    profile_settings.enabled = await isProfileEnabled();
+
+    if (profile_settings.enabled) {
+      await profile_load();
+    }
+  } finally {
+    markLoaded();
+  }
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') {

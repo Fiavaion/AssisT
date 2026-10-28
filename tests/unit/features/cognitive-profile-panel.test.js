@@ -63,13 +63,14 @@ async function loadFeature() {
 }
 
 /** Deliver the message the popup sends, and hand back what the page answered. */
-function sendShow() {
+async function sendShow() {
   let answer;
   for (const listener of messageListeners) {
     listener({ type: SHOW_MESSAGE }, { id: 'popup' }, value => {
       answer = value;
     });
   }
+  await flush();
   return answer;
 }
 
@@ -106,6 +107,33 @@ afterEach(() => {
 });
 
 describe('opening it from the popup control', () => {
+  // The page answers the popup's PING as soon as the content script runs, while the record is still
+  // being read from storage. A press in that gap found nobody listening and the popup said it had
+  // failed, so the listener is there from the start and answers once the record has loaded.
+  test('a press while the record is still loading is answered once it has loaded', async () => {
+    let release;
+    chrome.storage.local.get.mockReturnValue(
+      new Promise(resolve => {
+        release = () =>
+          resolve({ [SETTINGS_KEY]: { enabled: true }, [PROFILE_KEY]: recordedProfile() });
+      })
+    );
+    await import(FEATURE);
+
+    let answer;
+    for (const listener of messageListeners) {
+      listener({ type: SHOW_MESSAGE }, { id: 'popup' }, value => {
+        answer = value;
+      });
+    }
+    expect(answer).toBeUndefined();
+
+    release();
+    await flush();
+    expect(answer).toEqual({ success: true });
+    expect(panel()).toBeTruthy();
+  });
+
   test('the page answers the popup and the panel appears', async () => {
     chrome.storage.local.get.mockResolvedValue({
       [SETTINGS_KEY]: { enabled: true },
@@ -113,7 +141,7 @@ describe('opening it from the popup control', () => {
     });
     await loadFeature();
 
-    expect(sendShow()).toEqual({ success: true });
+    expect(await sendShow()).toEqual({ success: true });
     expect(panel()).toBeTruthy();
   });
 
@@ -123,7 +151,7 @@ describe('opening it from the popup control', () => {
       [PROFILE_KEY]: recordedProfile(),
     });
     await loadFeature();
-    sendShow();
+    await sendShow();
 
     expect(panel().getAttribute('role')).toBe('dialog');
     expect(panel().getAttribute('aria-modal')).toBe('true');
@@ -138,7 +166,7 @@ describe('opening it from the popup control', () => {
       [PROFILE_KEY]: recordedProfile(),
     });
     await loadFeature();
-    sendShow();
+    await sendShow();
 
     const css = Array.from(panel().querySelectorAll('style'))
       .map(style => style.textContent)
@@ -150,7 +178,7 @@ describe('opening it from the popup control', () => {
   test('nothing opens while the record is switched off, and the popup is told why', async () => {
     await loadFeature();
 
-    const answer = sendShow();
+    const answer = await sendShow();
 
     expect(answer.success).toBe(false);
     expect(typeof answer.reason).toBe('string');
@@ -170,7 +198,7 @@ describe('keyboard and focus', () => {
   });
 
   test('focus moves into the panel when it opens', async () => {
-    sendShow();
+    await sendShow();
     await flush();
 
     expect(panel().contains(document.activeElement)).toBe(true);
@@ -180,7 +208,7 @@ describe('keyboard and focus', () => {
   // list here; what this locks is that Tab is intercepted and focus cannot leave the panel. The
   // real wrap order is a browser check.
   test('Tab is intercepted, so focus cannot leave the panel (SC 2.1.2)', async () => {
-    sendShow();
+    await sendShow();
     await flush();
 
     const focusable = Array.from(panel().querySelectorAll('button'));
@@ -194,7 +222,7 @@ describe('keyboard and focus', () => {
   });
 
   test('Escape closes it and focus goes back where it was', async () => {
-    sendShow();
+    await sendShow();
     await flush();
 
     panel().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -204,7 +232,7 @@ describe('keyboard and focus', () => {
   });
 
   test('the close button also returns focus', async () => {
-    sendShow();
+    await sendShow();
     await flush();
 
     const close = panel().querySelector('[data-testid="profile-panel-close"]');
@@ -215,11 +243,11 @@ describe('keyboard and focus', () => {
   });
 
   test('closing and reopening traps focus again', async () => {
-    sendShow();
+    await sendShow();
     await flush();
     panel().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 
-    sendShow();
+    await sendShow();
     await flush();
 
     expect(panel().contains(document.activeElement)).toBe(true);
@@ -233,7 +261,7 @@ describe('it says what the numbers mean', () => {
       [PROFILE_KEY]: recordedProfile(),
     });
     await loadFeature();
-    sendShow();
+    await sendShow();
 
     const text = words();
     // The counts themselves, each next to what it counts rather than under a bare label.
@@ -260,7 +288,7 @@ describe('it says what the numbers mean', () => {
       [PROFILE_KEY]: profile,
     });
     await loadFeature();
-    sendShow();
+    await sendShow();
 
     const text = words();
     expect(text).toMatch(/3 times you said an answer did not help/i);
@@ -283,7 +311,7 @@ describe('it says what the numbers mean', () => {
       [PROFILE_KEY]: recordedProfile(),
     });
     await loadFeature();
-    sendShow();
+    await sendShow();
 
     const text = words();
     expect(text).not.toMatch(/never sent anywhere/i);
@@ -299,7 +327,7 @@ describe('it says what the numbers mean', () => {
       [PROFILE_KEY]: recordedProfile(),
     });
     await loadFeature();
-    sendShow();
+    await sendShow();
 
     const text = words();
     for (const jargon of [
@@ -341,7 +369,7 @@ describe('it says what the numbers mean', () => {
       [PROFILE_KEY]: empty,
     });
     await loadFeature();
-    sendShow();
+    await sendShow();
 
     expect(words()).toMatch(/nothing has been recorded yet/i);
   });
@@ -352,7 +380,7 @@ describe('it says what the numbers mean', () => {
       [PROFILE_KEY]: recordedProfile(),
     });
     await loadFeature();
-    sendShow();
+    await sendShow();
     expect(panel()).toBeTruthy();
 
     for (const listener of changeListeners) {
@@ -369,7 +397,7 @@ describe('it says what the numbers mean', () => {
     // has to read that copy rather than one imported before the reset.
     const { showToast } = await import('../../../src/core/ui/toast.js');
 
-    sendShow();
+    await sendShow();
 
     expect(showToast).toHaveBeenCalledWith(expect.stringMatching(/off/i));
   });
