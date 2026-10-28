@@ -133,6 +133,7 @@ export function mountLibraryView(host, options = {}) {
   // The same list the editor's Import offers: one place decides what a mind map file is.
   fileInput.accept = IMPORT_ACCEPT;
   fileInput.hidden = true;
+  fileInput.setAttribute('aria-label', 'Import a mind map file');
   fileInput.dataset.testid = 'library-import-file';
 
   bar.append(searchLabel, search, newButton, importButton, fileInput);

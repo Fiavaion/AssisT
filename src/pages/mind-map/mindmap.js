@@ -1300,10 +1300,13 @@ function wirePage() {
       shortcuts.open();
       return;
     }
-    // '?' stays bound directly: it carries no modifier, so it cannot be a registry binding, and it
-    // is the spelling every other application uses for "show me the keys". The shortcuts list says
-    // so, so nobody goes looking for it in Settings.
-    if (event.key === '?' && !consumesKey(event.target, '?') && !modalIsOpen()) {
+    // The question mark is a registry binding like the rest, so a student can move it to a chord or
+    // switch it off (SC 2.1.4). A text box, a select and a slider keep the character for themselves.
+    if (
+      matchesBinding(event, 'mm_help_question') &&
+      !consumesKey(event.target, event.key) &&
+      !modalIsOpen()
+    ) {
       event.preventDefault();
       shortcuts.open();
     }

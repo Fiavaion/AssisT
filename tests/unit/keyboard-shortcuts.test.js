@@ -109,8 +109,8 @@ describe('Keyboard Shortcuts', () => {
     });
 
     test('All default shortcuts should be valid', () => {
-      for (const shortcut of Object.values(DEFAULT_SHORTCUTS)) {
-        expect(isValidShortcut(shortcut)).toBe(true);
+      for (const [key, shortcut] of Object.entries(DEFAULT_SHORTCUTS)) {
+        expect(isValidShortcut(shortcut, scopeOf(key))).toBe(true);
       }
     });
 

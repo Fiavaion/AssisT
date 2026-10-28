@@ -178,6 +178,11 @@ export function matchesBinding(event, featureKey) {
   if (typeof chord !== 'string' || !chord.trim()) {
     return false; // Switched off on purpose.
   }
+  // A bare question mark has no modifier to compare. Shift is how most layouts reach it, so whether
+  // the event reports Shift says nothing about what the student meant.
+  if (normalizeShortcut(chord) === '?') {
+    return event.key === '?' && !event.ctrlKey && !event.altKey && !event.metaKey;
+  }
   // Command counts as Control on a Mac, which is what the inline comparisons here did and what a Mac
   // student's hands do. The registry's own matcher looks only at `ctrlKey`, so the event is presented
   // to it with Command folded in rather than teaching every page's matcher about it.

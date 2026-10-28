@@ -73,6 +73,10 @@ export const DEFAULT_SHORTCUTS = {
   mm_shortcuts_help: 'Ctrl+/',
   mm_select_siblings: 'Ctrl+A',
   mm_rename: 'F2',
+  // The one bare character in the registry. It is the spelling every other application uses for
+  // "show me the keys", and it only fires in the mind map editor outside a text box. A student can
+  // move it to a chord or clear it (SC 2.1.4).
+  mm_help_question: '?',
 };
 
 /**
@@ -124,6 +128,7 @@ export const SHORTCUT_LABELS = {
   mm_shortcuts_help: 'Mind map: Open the keyboard shortcuts list',
   mm_select_siblings: 'Mind map: Select this node and its siblings',
   mm_rename: 'Mind map: Edit the node text',
+  mm_help_question: 'Mind map: Open the keyboard shortcuts list with the question mark key',
 };
 
 /** Shortcuts that fire on a page the student is browsing, through the content script. */
@@ -155,6 +160,7 @@ export const SHORTCUT_SCOPES = Object.freeze({
   mm_shortcuts_help: MIND_MAP_SCOPE,
   mm_select_siblings: MIND_MAP_SCOPE,
   mm_rename: MIND_MAP_SCOPE,
+  mm_help_question: MIND_MAP_SCOPE,
 });
 
 /**
@@ -424,6 +430,7 @@ export function normalizeShortcut(shortcut) {
  * Checks if a shortcut is valid (has at least one modifier or is Escape)
  *
  * @param {string} shortcut - Shortcut string to validate
+ * @param {string} [scope=PAGE_SCOPE] - which surface the shortcut fires on
  * @returns {boolean} True if valid
  * @example
  * isValidShortcut('Ctrl+A') // true
@@ -431,7 +438,7 @@ export function normalizeShortcut(shortcut) {
  * isValidShortcut('Escape') // true (special case)
  * isValidShortcut('F2') // true (a function key carries no character to type)
  */
-export function isValidShortcut(shortcut) {
+export function isValidShortcut(shortcut, scope = PAGE_SCOPE) {
   // Normalize first
   const normalized = normalizeShortcut(shortcut);
 
@@ -444,6 +451,13 @@ export function isValidShortcut(shortcut) {
   // character the student meant to type, and F1–F12 type nothing — which is why F2 has been the
   // rename key in every outliner since before the web.
   if (/^F([1-9]|1[0-2])$/.test(normalized)) {
+    return true;
+  }
+
+  // The mind map editor's question mark is the one bare character allowed: that page guards every
+  // text box before it asks the registry, so it cannot swallow typing. On somebody else's page it
+  // would, so no page-scope shortcut may be bare.
+  if (scope === MIND_MAP_SCOPE && normalized === '?') {
     return true;
   }
 
@@ -523,7 +537,7 @@ export function validateShortcut(shortcut, currentShortcuts = {}, excludeKey = n
   const scope = excludeKey ? scopeOf(excludeKey) : PAGE_SCOPE;
 
   // Check if valid format
-  if (!isValidShortcut(shortcut)) {
+  if (!isValidShortcut(shortcut, scope)) {
     return {
       valid: false,
       error: 'Shortcut must include a modifier key (Ctrl, Alt, or Shift)',

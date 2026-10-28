@@ -539,4 +539,13 @@ describe('destroy', () => {
 
     expect(host.innerHTML).toBe('');
   });
+
+  test('the hidden import file input is named after the visible Import button', async () => {
+    await mount();
+    const label = host.querySelector('[data-testid="library-import-file"]').getAttribute('aria-label');
+
+    expect(label).toBeTruthy();
+    // SC 2.5.3: the accessible name starts with the words on the button that opens it.
+    expect(label.toLowerCase().startsWith('import')).toBe(true);
+  });
 });

@@ -258,3 +258,39 @@ describe('the shortcuts list the page shows', () => {
     expect(note).toMatch(/Settings/);
   });
 });
+
+describe('the question-mark spelling of Help (SC 2.1.4)', () => {
+  it('is a registry entry in the mind map scope, on by default', () => {
+    expect(scopeOf('mm_help_question')).toBe(MIND_MAP_SCOPE);
+    expect(DEFAULT_SHORTCUTS.mm_help_question).toBe('?');
+    expect(SHORTCUT_LABELS.mm_help_question).toBeTruthy();
+  });
+
+  it('answers a question mark, with or without Shift reported, and nothing with Ctrl, Alt or Meta', () => {
+    expect(matchesBinding(press({ key: '?' }), 'mm_help_question')).toBe(true);
+    expect(matchesBinding(press({ key: '?', shiftKey: true }), 'mm_help_question')).toBe(true);
+    expect(matchesBinding(press({ key: '?', ctrlKey: true }), 'mm_help_question')).toBe(false);
+    expect(matchesBinding(press({ key: '?', altKey: true }), 'mm_help_question')).toBe(false);
+    expect(matchesBinding(press({ key: '/' }), 'mm_help_question')).toBe(false);
+  });
+
+  it('goes quiet when the student switches it off', () => {
+    applySavedBindings({ mm_help_question: '' });
+    expect(bindingFor('mm_help_question')).toBeNull();
+    expect(matchesBinding(press({ key: '?' }), 'mm_help_question')).toBe(false);
+  });
+
+  it('moves to the chord the student chose, and the bare key stops answering', () => {
+    applySavedBindings({ mm_help_question: 'Alt+H' });
+    expect(matchesBinding(press({ key: '?' }), 'mm_help_question')).toBe(false);
+    expect(matchesBinding(press({ key: 'h', code: 'KeyH', altKey: true }), 'mm_help_question')).toBe(
+      true
+    );
+  });
+
+  it('is a valid default for the mind map only, not a licence for any page shortcut to be bare', () => {
+    expect(validateShortcut('?', {}, 'mm_help_question').valid).toBe(true);
+    expect(validateShortcut('?', {}, 'tts_stop').valid).toBe(false);
+    expect(validateShortcut('a', {}, 'mm_help_question').valid).toBe(false);
+  });
+});

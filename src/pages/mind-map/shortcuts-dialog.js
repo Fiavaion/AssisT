@@ -9,7 +9,7 @@
  * here — `bindingFor()` reads what they actually have, so the list cannot drift from the keys the
  * page answers and it shows their own binding rather than the shipped one. Only the sentence saying
  * what a key does lives in this file. The structural keys (a bare arrow, Enter, Tab, Escape, Space,
- * Delete, a typed character, `?`) are still written out, because they are not registry entries: they
+ * Delete, a typed character) are still written out, because they are not registry entries: they
  * are the grammar of the editor, not shortcuts to it, and the list says so where a student would
  * otherwise go looking for them in Settings.
  *
@@ -67,7 +67,7 @@ const SHORTCUT_GROUPS = Object.freeze([
       { key: 'Shift+Enter in the search box', does: 'Go to the previous match' },
       { registry: 'mm_read_aloud', does: 'Read the map aloud, and pause or carry on' },
       { registry: 'mm_shortcuts_help', does: 'Open this list' },
-      { key: '?', does: 'Opens this list too. That one is fixed, so help is always a key away' },
+      { registry: 'mm_help_question', does: 'Open this list from the question mark key' },
     ],
   },
   {

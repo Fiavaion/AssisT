@@ -2511,6 +2511,39 @@ describe('the page keys and the control the keyboard is on', () => {
   });
 });
 
+describe('the bare question mark (SC 2.1.4)', () => {
+  it('opens nothing once the student has switched that key off, and Ctrl+/ still does', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const { applySavedBindings, stopWatchingBindings } = await import(
+      '../../../../src/pages/mind-map/shortcut-bindings.js'
+    );
+    applySavedBindings({ mm_help_question: '' });
+
+    expect(pressAndRead(document.body, { key: '?' }).defaultPrevented).toBe(false);
+    expect(mockRegistry.handles.shortcuts.open).not.toHaveBeenCalled();
+    expect(pressAndRead(document.body, { key: '/', ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(mockRegistry.handles.shortcuts.open).toHaveBeenCalledTimes(1);
+
+    stopWatchingBindings();
+  });
+
+  it('answers the chord the student moved it to, and not the bare key', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const { applySavedBindings, stopWatchingBindings } = await import(
+      '../../../../src/pages/mind-map/shortcut-bindings.js'
+    );
+    applySavedBindings({ mm_help_question: 'Alt+H' });
+
+    expect(pressAndRead(document.body, { key: '?' }).defaultPrevented).toBe(false);
+    expect(
+      pressAndRead(document.body, { key: 'h', code: 'KeyH', altKey: true }).defaultPrevented
+    ).toBe(true);
+    expect(mockRegistry.handles.shortcuts.open).toHaveBeenCalledTimes(1);
+
+    stopWatchingBindings();
+  });
+});
+
 describe('Help and a dialog that is already open', () => {
   const openADialog = () => {
     const dialog = document.createElement('dialog');
