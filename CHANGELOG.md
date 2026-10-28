@@ -48,7 +48,8 @@ Accessibility and reliability fixes to 1.0.0.
   version with the background page that reading from images and on-device AI need. Reading a
   PDF page by page needs Chrome 119; on 109 to 118 it falls back to capturing the visible tab.
 - **Privacy policy:** the copy bundled with the extension lists every service as the code uses
-  it, including model downloads from Hugging Face, puts GDPR first and names the Data Protection
+  it, including model downloads from Hugging Face and the Gemini Nano download that Chrome makes
+  when you ask for it, puts GDPR first and names the Data Protection
   Commission.
 - **README:** feature counts corrected (12 built-in profiles, 37 translation languages, 13 mind
   map shortcuts).

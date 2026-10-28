@@ -510,6 +510,7 @@
         <ul>
             <li><strong>Ollama</strong> runs on your own computer, reached over the loopback address (<code>localhost</code>). AssisT asks Chrome for permission to reach it, but no student text goes anywhere else</li>
             <li><strong>WebLLM</strong> (in-browser AI) downloads a model's weights once from Hugging Face, then runs entirely in your browser tab. The code that runs the model is built into AssisT and is never downloaded. After the download, no student text leaves the device</li>
+            <li><strong>Gemini Nano</strong> (Chrome's built-in AI) answers on your own computer, where Chrome offers it. If Chrome does not have the model yet, the AI setup page offers a <strong>Download Gemini Nano</strong> button. Pressing it asks Chrome to fetch the model, a download of a few gigabytes, from Google, under Google's own terms. Chrome makes that request, not AssisT, no text of yours is part of it, and nothing downloads until you press the button</li>
         </ul>
 
         <div class="important-box">
