@@ -43,8 +43,11 @@ const PAGE_PROBE = {
 
 const OFFSCREEN_PROBE = { ...PAGE_PROBE, context: 'offscreen', languageModel: 'no-api' };
 
+// A full press: the shared handlers activate on the click that follows the release (SC 2.5.2).
 function press(el) {
   el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 function pressEnter(el) {
