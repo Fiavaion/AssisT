@@ -21,18 +21,18 @@ Built by Mark Jones, a former assistive technology technician, as an independent
 ## Features
 
 - **Text-to-Speech** with word-by-word synchronized highlighting
-- **Speech-to-Text** with 60+ voice commands and neurodivergent profiles
+- **Speech-to-Text** with 80 spoken command forms and seven speech-to-text profiles
 - **AI Writing Coach** — summarization, simplification, assignment breakdown, Socratic tutor
 - **Dyslexia-Optimized Reading** — Bionic Reading, Syllable Highlighting, Grammar Colours
 - **OCR** — extract text from images and PDFs
 - **Reading Mode** — distraction-free article view
-- **Translation** — 35+ languages, no API key required
+- **Translation** — 37 languages, no API key required
 - **Citation Management** — Harvard, APA 7, MLA 9 and Chicago 17; import BibTeX, RIS and CSL-JSON files; export BibTeX, RIS, CSL-JSON, CSV, JSON and plain text
 - **Annotations & Sticky Notes**
 - **Screen Overlays** and True Dark Mode
 - **Pomodoro Timer** for focus support
-- **8 built-in profiles** — ADHD, Autism, Dyslexia, Anxiety, Sensory Sensitive, Night Study, Motor Impairment and Low Vision
-- **Customizable keyboard shortcuts** — 18 page shortcuts plus 12 in the mind map editor
+- **12 built-in profiles** — Default, Reading Mode, Quiz Mode, Low Vision, ADHD Focus, Autism Comfort, Dyslexia Support, Sensory Sensitive, Night Study, Anxiety Calm, Motor Impairment and Low Vision STT
+- **Customizable keyboard shortcuts** — 18 page shortcuts plus 13 in the mind map editor
 - **Local AI** via Ollama or WebLLM (in-browser, no cloud required)
 
 ---
