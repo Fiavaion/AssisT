@@ -26,6 +26,7 @@
  * assembled once rather than grown an insert at a time (see `import-map.js`).
  */
 
+import { pictureLine } from '../image.js';
 import { walk } from '../map-ops.js';
 import { MAX_DEPTH, startImport } from './import-map.js';
 import { safeLink } from './xml-scan.js';
@@ -75,6 +76,11 @@ export function toMarkdown(map) {
       for (const noteLine of node.notes.split('\n')) {
         lines.push(`${pad}${INDENT}> ${noteLine}`.trimEnd());
       }
+    }
+    // A picture cannot travel in an outline, so its description does, as the node's last note line
+    // (ADR 0015). It reads back as a line of notes; the picture itself is left out.
+    if (node.image) {
+      lines.push(`${pad}${INDENT}> ${pictureLine(node.image)}`);
     }
   });
 

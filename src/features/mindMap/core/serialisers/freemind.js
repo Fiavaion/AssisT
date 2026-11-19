@@ -26,6 +26,7 @@
  * through the same `validateMap` as our own JSON.
  */
 
+import { pictureLine } from '../image.js';
 import { MindMapError } from '../map-model.js';
 import { walk } from '../map-ops.js';
 import { BRANCH_COLOURS, nearestBranchColour } from '../palette.js';
@@ -100,6 +101,11 @@ function noteLines(node) {
   }
   if (source.title) {
     lines.push(`Source: ${source.title}`);
+  }
+  // The picture's description, not the picture (ADR 0015): Freeplane is known to resolve `data:`
+  // URLs, but no reader in the field has been seen to draw one inside a node, and FreeMind cannot.
+  if (node.image) {
+    lines.push(pictureLine(node.image));
   }
   return lines;
 }
@@ -279,6 +285,9 @@ const badFreeMind = detail => new MindMapError('BAD_FREEMIND', detail);
  * @param {() => string} [options.ids] - fresh id source; core never calls crypto.
  * @param {number} [options.maxNodes] - a node cap below the shared 5,000.
  * @param {number} [options.maxDepth] - a depth cap below the shared 100.
+ * @param {(count: number) => void} [options.onImagesLeftOut] - called once, with the number of
+ *   pictures in the file (`ExternalObject` hooks, `<img>` in a label or note), when there were any.
+ *   None is imported; the map opens without them.
  * @returns {Object} a valid map.
  * @throws {MindMapError} UNSAFE_XML for a DOCTYPE declaring entities, BAD_XML when the file is
  *   malformed or cut short, BAD_FREEMIND when it is XML but holds no map, TOO_MANY_NODES and
@@ -298,6 +307,7 @@ export function fromFreeMind(xmlText, options = {}) {
   let rich = null;
   // The element depth at which a subtree that is not the node's own began, or 0 outside one.
   let skippingFrom = 0;
+  let picturesLeftOut = 0;
 
   const current = () => stack[stack.length - 1];
 
@@ -335,6 +345,11 @@ export function fromFreeMind(xmlText, options = {}) {
     open(name, attributes) {
       depth += 1;
       if (rich) {
+        // A picture in a label or a note is counted and never read: its source is whatever the
+        // file says, a web address or a path on someone else's disk as easily as data (ADR 0015).
+        if (name === 'img') {
+          picturesLeftOut += 1;
+        }
         rich.open(name);
       } else if (skippingFrom > 0) {
         // Inside a hook, a style sheet or anything unknown: nothing here belongs to a node.
@@ -354,6 +369,11 @@ export function fromFreeMind(xmlText, options = {}) {
       } else if (name === 'arrowlink' && current() && attributes.destination) {
         arrows.push({ from: current(), destination: attributes.destination });
       } else {
+        // Freeplane's picture on a node is a hook naming a file or address by URI. It is counted,
+        // and skipped with everything else that is not the node's own.
+        if (name === 'hook' && current() && attributes.name === 'ExternalObject') {
+          picturesLeftOut += 1;
+        }
         skippingFrom = depth;
       }
     },
@@ -411,10 +431,14 @@ export function fromFreeMind(xmlText, options = {}) {
     }
   }
 
-  return build.finish({
+  const map = build.finish({
     id: id || build.ids(),
     title: root.text.trim() || fallbackTitle,
     root,
     links,
   });
+  if (picturesLeftOut > 0 && typeof options.onImagesLeftOut === 'function') {
+    options.onImagesLeftOut(picturesLeftOut);
+  }
+  return map;
 }

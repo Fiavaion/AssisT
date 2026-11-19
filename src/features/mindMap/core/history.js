@@ -25,6 +25,8 @@ import {
   setCitation,
   setColour,
   setDone,
+  setImage,
+  setImageAlt,
   setNotes,
   setSource,
   setSymbol,
@@ -52,6 +54,8 @@ const OPS = {
   setCitation,
   setColour,
   setDone,
+  setImage,
+  setImageAlt,
   setNotes,
   setSource,
   setSymbol,
@@ -62,6 +66,9 @@ const OPS = {
 
 /** Typing produces one op per keystroke; anything closer together than this is one undo step. */
 const COALESCE_MS = 800;
+
+/** The ops a student types into: a node's label and its picture's description. */
+const TYPED_OPS = new Set(['setText', 'setImageAlt']);
 
 /** Entries kept before the oldest is forgotten. */
 const MAX_ENTRIES = 200;
@@ -74,7 +81,8 @@ const MAX_ENTRIES = 200;
  * @param {() => number} [options.now] - clock in epoch ms; injected so tests drive coalescing
  *   without sleeping, and so core never reads the real clock.
  * @param {number} [options.limit=200] - entries kept.
- * @param {number} [options.coalesceMs=800] - window in which consecutive setText on one node merge.
+ * @param {number} [options.coalesceMs=800] - window in which consecutive setText, or
+ *   consecutive setImageAlt, on one node merge.
  * @returns {{
  *   apply: (op: string|Function, args: Object, options?: {mark?: symbol}) => Object,
  *   applyBatch: (steps: Array<{op: string|Function, args: Object}>,
@@ -165,8 +173,8 @@ export function createHistory(map, options = {}) {
       const targetId = args && typeof args.id === 'string' ? args.id : null;
       const coalesces =
         index > 0 &&
-        opName === 'setText' &&
-        previous.opName === 'setText' &&
+        TYPED_OPS.has(opName) &&
+        previous.opName === opName &&
         previous.targetId === targetId &&
         targetId !== null &&
         at - previous.at <= coalesceMs &&

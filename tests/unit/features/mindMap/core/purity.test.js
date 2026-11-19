@@ -41,6 +41,7 @@ describe('mind map core', () => {
     expect(files.map(relative).sort()).toEqual([
       'branch-view.js',
       'history.js',
+      'image.js',
       'layout.js',
       'map-model.js',
       'map-ops.js',
@@ -54,32 +55,42 @@ describe('mind map core', () => {
       'serialisers/svg.js',
       'serialisers/xmind.js',
       'serialisers/xml-scan.js',
-      'templates.js'
+      'templates.js',
     ]);
   });
 
   it.each(files.map(file => [relative(file), file]))('%s touches no browser API', (_name, file) => {
     const source = codeOf(file);
     expect(source).not.toMatch(/\bchrome\s*\./);
-    expect(source).not.toMatch(/\b(?:document|window|localStorage|DOMParser|XMLSerializer|fetch)\s*[.(]/);
+    expect(source).not.toMatch(
+      /\b(?:document|window|localStorage|DOMParser|XMLSerializer|fetch)\s*[.(]/
+    );
     expect(source).not.toMatch(/\bcrypto\s*\./);
     expect(source).not.toMatch(/\bDate\s*\.\s*now\b/);
     expect(source).not.toMatch(/Math\s*\.\s*random/);
   });
 
-  it.each(files.map(file => [relative(file), file]))('%s imports nothing outside core', (_name, file) => {
-    const source = fs.readFileSync(file, 'utf8');
-    const specifiers = [...source.matchAll(/(?:^|\n)import[^;]*?from\s+['"]([^'"]+)['"]/g)].map(match => match[1]);
-    for (const specifier of specifiers) {
-      expect(specifier.startsWith('.')).toBe(true);
-      const resolved = path.resolve(path.dirname(file), specifier);
-      expect(path.relative(CORE, resolved).startsWith('..')).toBe(false);
+  it.each(files.map(file => [relative(file), file]))(
+    '%s imports nothing outside core',
+    (_name, file) => {
+      const source = fs.readFileSync(file, 'utf8');
+      const specifiers = [...source.matchAll(/(?:^|\n)import[^;]*?from\s+['"]([^'"]+)['"]/g)].map(
+        match => match[1]
+      );
+      for (const specifier of specifiers) {
+        expect(specifier.startsWith('.')).toBe(true);
+        const resolved = path.resolve(path.dirname(file), specifier);
+        expect(path.relative(CORE, resolved).startsWith('..')).toBe(false);
+      }
     }
-  });
+  );
 
-  it.each(files.map(file => [relative(file), file]))('%s exports by name and leaves no TODO', (_name, file) => {
-    const source = fs.readFileSync(file, 'utf8');
-    expect(source).not.toMatch(/export\s+default/);
-    expect(source).not.toMatch(/TODO|FIXME|DEFERRED|TEMPORARY/);
-  });
+  it.each(files.map(file => [relative(file), file]))(
+    '%s exports by name and leaves no TODO',
+    (_name, file) => {
+      const source = fs.readFileSync(file, 'utf8');
+      expect(source).not.toMatch(/export\s+default/);
+      expect(source).not.toMatch(/TODO|FIXME|DEFERRED|TEMPORARY/);
+    }
+  );
 });

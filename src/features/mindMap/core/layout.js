@@ -9,6 +9,7 @@
  * Coordinates are the top-left corner of a node box, in layout units the renderer treats as pixels.
  */
 
+import { displaySize } from './image.js';
 import { MindMapError } from './map-model.js';
 import { walk } from './map-ops.js';
 
@@ -22,6 +23,9 @@ const WIDTH_PER_CHAR = 8;
 const WIDTH_PADDING = 24;
 const LINE_HEIGHT = 18;
 const BASE_HEIGHT = 36;
+
+/** Space between the top of a box and the picture in it. */
+const IMAGE_INSET = 8;
 
 /** Space between a parent column and its children, and between stacked subtrees. */
 const H_GAP = 40;
@@ -81,19 +85,47 @@ export function wrapText(text, width = WRAP_AT) {
 }
 
 /**
- * Box size for a node's text, per the contract: width from the character count, height from the
- * number of wrapped lines.
+ * Box size for a node, per the contract: width from the character count, height from the number
+ * of wrapped lines.
  *
- * @param {string} text
+ * A node with a picture (ADR 0015) stacks it above the text: the box grows by the picture's
+ * display size and IMAGE_INSET above it, and is at least as wide as the picture and the same
+ * padding the text has. The display size is capped (`displaySize`), so a large picture costs a
+ * branch no more room than DISPLAY_MAX_WIDTH by DISPLAY_MAX_HEIGHT, and MAX_WIDTH still holds.
+ *
+ * @param {Object} node
  * @returns {{w: number, h: number}}
  */
-function sizeOf(text) {
+function sizeOf(node) {
+  const { text } = node;
   const lines = wrapText(text, WRAP_AT).length;
-  const w = Math.max(
+  const textWidth = Math.max(
     MIN_WIDTH,
     Math.min(WIDTH_PER_CHAR * String(text).length + WIDTH_PADDING, MAX_WIDTH)
   );
-  return { w, h: BASE_HEIGHT + LINE_HEIGHT * (lines - 1) };
+  const textHeight = BASE_HEIGHT + LINE_HEIGHT * (lines - 1);
+  if (!node.image) {
+    return { w: textWidth, h: textHeight };
+  }
+  const picture = displaySize(node.image);
+  return {
+    w: Math.max(textWidth, picture.w + WIDTH_PADDING),
+    h: IMAGE_INSET + picture.h + textHeight,
+  };
+}
+
+/**
+ * Where a node's picture is drawn: centred across the box, IMAGE_INSET below its top edge. The text
+ * belongs in the band below it, from the picture's bottom edge to the box's, which is exactly as
+ * tall as the box would be without the picture.
+ *
+ * @param {Object} node
+ * @param {{x: number, y: number, w: number}} box - the placed, rounded box.
+ * @returns {{x: number, y: number, w: number, h: number}}
+ */
+function pictureBox(node, box) {
+  const { w, h } = displaySize(node.image);
+  return { x: round(box.x + (box.w - w) / 2), y: round(box.y + IMAGE_INSET), w, h };
 }
 
 /**
@@ -152,7 +184,7 @@ function placeSubtree(map, kidsOf, id, depth, top, columnX, boxes) {
       continue;
     }
 
-    const { w, h } = sizeOf(map.nodes[frame.id].text);
+    const { w, h } = sizeOf(map.nodes[frame.id]);
     let y = frame.top;
     let height = h;
     if (frame.kids.length > 0) {
@@ -182,7 +214,7 @@ function columnWidths(map, kidsOf, rootIds, startDepth) {
   const pending = rootIds.map(id => ({ id, depth: startDepth }));
   while (pending.length > 0) {
     const { id, depth } = pending.pop();
-    widths[depth] = Math.max(widths[depth] || 0, sizeOf(map.nodes[id].text).w);
+    widths[depth] = Math.max(widths[depth] || 0, sizeOf(map.nodes[id]).w);
     for (const childId of kidsOf.get(id)) {
       pending.push({ id: childId, depth: depth + 1 });
     }
@@ -234,7 +266,7 @@ function layoutTree(map, kidsOf) {
  * which keeps one placement routine for both sides and makes the two halves symmetrical.
  */
 function layoutRadial(map, kidsOf) {
-  const rootSize = sizeOf(map.nodes[map.rootId].text);
+  const rootSize = sizeOf(map.nodes[map.rootId]);
   const branches = kidsOf.get(map.rootId);
   const rightIds = branches.filter((_id, at) => at % 2 === 0);
   const leftIds = branches.filter((_id, at) => at % 2 === 1);
@@ -298,10 +330,13 @@ function edgePath(from, to) {
  * @param {'map'|'tree'} [options.mode='map'] - 'map' centres the root with branches either side;
  *   'tree' tiers strictly left to right.
  * @returns {{
- *   nodes: Array<{id: string, x: number, y: number, w: number, h: number, depth: number, side: string}>,
+ *   nodes: Array<{id: string, x: number, y: number, w: number, h: number, depth: number, side: string,
+ *     image?: {x: number, y: number, w: number, h: number}}>,
  *   edges: Array<{from: string, to: string, path: string}>,
  *   bounds: {minX: number, minY: number, maxX: number, maxY: number}
- * }} boxes in outline order; collapsed subtrees appear in neither list.
+ * }} boxes in outline order; collapsed subtrees appear in neither list. A node with a picture
+ *   has `image`, the rectangle to draw it in, in the same coordinates as its box; its text is
+ *   centred in the band from `image.y + image.h` to `y + h`.
  * @throws {MindMapError} UNKNOWN_MODE for any other mode.
  */
 export function layoutMap(map, options = {}) {
@@ -317,7 +352,7 @@ export function layoutMap(map, options = {}) {
   const boxes = mode === 'tree' ? layoutTree(map, kidsOf) : layoutRadial(map, kidsOf);
   const nodes = Array.from(kidsOf.keys(), id => {
     const box = boxes.get(id);
-    return {
+    const placed = {
       id,
       x: round(box.x),
       y: round(box.y),
@@ -326,6 +361,8 @@ export function layoutMap(map, options = {}) {
       depth: box.depth,
       side: box.side,
     };
+    // Only a node with a picture carries the key, so a map without pictures lays out as it did.
+    return map.nodes[id].image ? { ...placed, image: pictureBox(map.nodes[id], placed) } : placed;
   });
 
   // Placement and this loop read the same visible tree, so every visible child has a box.

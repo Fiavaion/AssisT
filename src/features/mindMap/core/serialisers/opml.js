@@ -14,6 +14,7 @@
  * student can safely follow.
  */
 
+import { pictureLine } from '../image.js';
 import { MindMapError } from '../map-model.js';
 import { walk } from '../map-ops.js';
 import { MAX_DEPTH, startImport } from './import-map.js';
@@ -52,8 +53,13 @@ export function toOPML(map) {
     }
     const pad = padFor(depth);
     const attributes = [`text="${escapeXml(node.text)}"`];
-    if (node.notes) {
-      attributes.push(`_note="${escapeXml(node.notes)}"`);
+    // A picture's description is the note's last line, since an outline has nowhere for the
+    // picture itself (ADR 0015).
+    const note = [node.notes, node.image ? pictureLine(node.image) : '']
+      .filter(part => part !== '')
+      .join('\n');
+    if (note) {
+      attributes.push(`_note="${escapeXml(note)}"`);
     }
     if (node.source && node.source.url) {
       attributes.push(`_source="${escapeXml(node.source.url)}"`);

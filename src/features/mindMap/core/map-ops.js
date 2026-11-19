@@ -10,6 +10,13 @@
  *    throws a MindMapError with a code, rather than quietly repairing itself.
  */
 
+import {
+  MAX_ALT_LENGTH,
+  MAX_MAP_IMAGE_BYTES,
+  checkImage,
+  imageBytes,
+  mapImageBytes,
+} from './image.js';
 import { MindMapError, createNode, hasNode, nodeAt } from './map-model.js';
 import { BRANCH_COLOURS } from './palette.js';
 
@@ -304,6 +311,79 @@ export function setCitation(map, { id, citationId } = {}) {
 export function setDone(map, { id, done } = {}) {
   requireType(done, typeof done === 'boolean', 'setDone wants a boolean');
   return setField(map, id, 'done', done);
+}
+
+const samePicture = (a, b) =>
+  a.id === b.id &&
+  a.src === b.src &&
+  a.width === b.width &&
+  a.height === b.height &&
+  a.alt === b.alt;
+
+/**
+ * Put a picture on a node, replace the one it has, or take it off with `image: null`. The node's
+ * text, notes and everything else stay as they were.
+ *
+ * The picture is checked in full (`checkImage`), so this is where the editor learns, by code, that
+ * a file it re-encoded is still not one a map can hold. A node without a picture has no `image`
+ * key at all, which is what taking one off leaves behind.
+ *
+ * @param {Object} map
+ * @param {{id: string, image: {id: string, src: string, width: number, height: number, alt: string}|null}} args
+ *   - `image.id` comes from the caller, like every id in core; a new picture needs a new one.
+ * @returns {Object} a new map, or the same one when the node already has exactly this picture, or
+ *   has none and is asked for none.
+ * @throws {MindMapError} UNKNOWN_NODE; any code `checkImage` raises; MAP_IMAGES_FULL when the
+ *   map's pictures would add up to more than MAX_MAP_IMAGE_BYTES, the one being replaced not
+ *   counted.
+ */
+export function setImage(map, { id, image } = {}) {
+  const node = requireNode(map, id);
+  if (image === null) {
+    if (node.image === undefined) {
+      return map;
+    }
+    const { image: _removed, ...without } = node;
+    return withNodes(map, { [id]: without });
+  }
+  const checked = checkImage(image);
+  if (node.image !== undefined && samePicture(node.image, checked)) {
+    return map;
+  }
+  const others = mapImageBytes(map) - (node.image ? imageBytes(node.image.src) : 0);
+  if (others + imageBytes(checked.src) > MAX_MAP_IMAGE_BYTES) {
+    throw new MindMapError(
+      'MAP_IMAGES_FULL',
+      'This map already holds as many pictures as one map can, so this one was not added.'
+    );
+  }
+  return withNodes(map, { [id]: { ...node, image: checked } });
+}
+
+/**
+ * Describe a node's picture: the words read aloud for it and written where a picture cannot go.
+ *
+ * @param {Object} map
+ * @param {{id: string, alt: string}} args - may be empty; at most MAX_ALT_LENGTH characters.
+ * @returns {Object} a new map, or the same one when the description is already this.
+ * @throws {MindMapError} UNKNOWN_NODE; NO_IMAGE when the node has no picture to describe;
+ *   IMAGE_INVALID when the description is not text or is too long.
+ */
+export function setImageAlt(map, { id, alt } = {}) {
+  const node = requireNode(map, id);
+  if (node.image === undefined) {
+    throw new MindMapError('NO_IMAGE', `Node ${String(id)} has no picture to describe.`);
+  }
+  if (typeof alt !== 'string' || alt.length > MAX_ALT_LENGTH) {
+    throw new MindMapError(
+      'IMAGE_INVALID',
+      'A picture description has to be text of at most 1,000 characters.'
+    );
+  }
+  if (node.image.alt === alt) {
+    return map;
+  }
+  return withNodes(map, { [id]: { ...node, image: { ...node.image, alt } } });
 }
 
 /**

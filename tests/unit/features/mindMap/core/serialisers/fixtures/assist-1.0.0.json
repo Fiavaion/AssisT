@@ -1,0 +1,83 @@
+{
+  "schema": "assist-mindmap/1",
+  "id": "map-100",
+  "title": "Photosynthesis",
+  "rootId": "map-100-root",
+  "nodes": {
+    "map-100-root": {
+      "id": "map-100-root",
+      "text": "Photosynthesis",
+      "notes": "",
+      "children": [
+        "light",
+        "dark"
+      ],
+      "parentId": null,
+      "collapsed": false,
+      "colour": 0,
+      "symbol": null,
+      "source": null,
+      "citationId": null,
+      "done": false
+    },
+    "light": {
+      "id": "light",
+      "text": "Light reactions",
+      "notes": "Happen in the thylakoid.\nNeed water.",
+      "children": [
+        "atp"
+      ],
+      "parentId": "map-100-root",
+      "collapsed": true,
+      "colour": null,
+      "symbol": "💡",
+      "source": null,
+      "citationId": null,
+      "done": false
+    },
+    "dark": {
+      "id": "dark",
+      "text": "Calvin cycle",
+      "notes": "",
+      "children": [],
+      "parentId": "map-100-root",
+      "collapsed": false,
+      "colour": 3,
+      "symbol": null,
+      "source": {
+        "url": "https://example.org/calvin",
+        "quote": "Carbon is fixed",
+        "title": "Calvin"
+      },
+      "citationId": "cite-7",
+      "done": false
+    },
+    "atp": {
+      "id": "atp",
+      "text": "ATP made",
+      "notes": "",
+      "children": [],
+      "parentId": "light",
+      "collapsed": false,
+      "colour": null,
+      "symbol": null,
+      "source": null,
+      "citationId": null,
+      "done": true
+    }
+  },
+  "links": [
+    {
+      "id": "atp->dark",
+      "from": "atp",
+      "to": "dark",
+      "label": "feeds"
+    }
+  ],
+  "source": {
+    "url": "https://example.org/biology",
+    "title": "Biology notes"
+  },
+  "createdAt": 1760000000000,
+  "updatedAt": 1760000500000
+}

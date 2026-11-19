@@ -88,9 +88,11 @@ describe('fromXMind — current content.json', () => {
 
   // The count is what the import sentence needs: "the first of 3 sheets". The sheet's own name was
   // returned beside it and nothing ever read it — the sentence names the map, whose title is that
-  // same name — so the result holds the count and the map, and nothing a caller has to ignore.
-  it('hands back the map and the sheet count, and nothing else', () => {
+  // same name — so the result holds the count and the map, and nothing a caller has to ignore. The
+  // pictures left out are counted beside them, because the sentence has to say so too (ADR 0015).
+  it('hands back the map, the sheet count and the pictures left out, and nothing else', () => {
     expect(Object.keys(read({ contentJson: CURRENT_CONTENT_JSON })).sort()).toEqual([
+      'imagesLeftOut',
       'map',
       'sheetCount',
     ]);

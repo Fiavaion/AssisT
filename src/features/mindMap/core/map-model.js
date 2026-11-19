@@ -75,6 +75,91 @@ export const nodeAt = (map, id) => (hasNode(map, id) ? map.nodes[id] : null);
 const isColourIndex = value =>
   Number.isInteger(value) && value >= 0 && value < BRANCH_COLOURS.length;
 
+/*
+ * A node's picture (ADR 0015). The full check of one — decoding its header — is `checkImage` in
+ * `image.js`, run on every way a picture comes in. What lives here is the part of the contract
+ * `validateMap` needs on every save, so that this module imports nothing from that one and the
+ * two never form a cycle. `image.js` re-exports all of it; code outside `core/` imports from there.
+ */
+
+/**
+ * Bytes one picture may hold once decoded. A 1600-pixel JPEG of a lecture slide re-encodes to
+ * between 150 and 500 KB, and a screenshot as a PNG to well under a megabyte; the editor lowers
+ * the quality or the size until a picture fits, so the cap is a ceiling it aims under, not a size a
+ * student meets.
+ */
+export const MAX_IMAGE_BYTES = 1024 * 1024;
+
+/**
+ * Bytes of pictures one map may hold. Eight full-size pictures, or two or three dozen ordinary
+ * ones. It keeps a JSON export of a full map (about 11 MB once base64 is counted) inside the 20 MB
+ * an import will read, so every map AssisT writes it can open again.
+ */
+export const MAX_MAP_IMAGE_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Longest side, in pixels. More than any node shows and enough to zoom into a slide; at most 16 MB
+ * of pixels for the tab to decode.
+ */
+export const MAX_IMAGE_SIDE = 2048;
+
+/** A description is a caption, not an essay: long enough for a detailed diagram. */
+export const MAX_ALT_LENGTH = 1000;
+
+/** The three types the editor's re-encode produces, in the one spelling a canvas writes. */
+export const IMAGE_DATA_URL = /^data:image\/(png|jpeg|webp);base64,/;
+
+/**
+ * Decoded length of a base64 data URL, worked out from its length without decoding it.
+ *
+ * @param {string} src
+ * @returns {number} bytes.
+ */
+export function imageBytes(src) {
+  const data = src.slice(src.indexOf(',') + 1);
+  const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
+  return Math.floor((data.length * 3) / 4) - padding;
+}
+
+const isSide = value => Number.isInteger(value) && value >= 1 && value <= MAX_IMAGE_SIDE;
+
+/**
+ * The quick test `validateMap` runs on every save: the shape of a checked picture, without
+ * decoding it. A full check of every picture on every autosave would decode megabytes a few times
+ * a minute; every way a picture gets in has already been through `checkImage`, so this is there to
+ * catch a value that is plainly not one.
+ *
+ * @param {*} value
+ * @returns {boolean}
+ */
+export function isImageShape(value) {
+  return (
+    isObject(value) &&
+    isSafeId(value.id) &&
+    typeof value.src === 'string' &&
+    IMAGE_DATA_URL.test(value.src) &&
+    imageBytes(value.src) <= MAX_IMAGE_BYTES &&
+    isSide(value.width) &&
+    isSide(value.height) &&
+    typeof value.alt === 'string' &&
+    value.alt.length <= MAX_ALT_LENGTH
+  );
+}
+
+/**
+ * @param {Object} map
+ * @returns {number} decoded bytes of every picture in the map, a picture on two nodes twice.
+ */
+export function mapImageBytes(map) {
+  let total = 0;
+  for (const node of Object.values(map.nodes)) {
+    if (isObject(node) && isObject(node.image) && typeof node.image.src === 'string') {
+      total += imageBytes(node.image.src);
+    }
+  }
+  return total;
+}
+
 /**
  * What each scalar field of a node may hold. A key that is absent is left alone, so a map stored
  * before a field existed still saves; a key that is present and wrong is a fault, because the
@@ -87,6 +172,9 @@ const FIELD_RULES = Object.freeze([
   ['colour', value => value === null || isColourIndex(value), 'a palette index or null'],
   ['done', value => typeof value === 'boolean', 'true or false'],
   ['collapsed', value => typeof value === 'boolean', 'true or false'],
+  // Absent on a node with no picture rather than null, so that a map made before pictures existed
+  // is the same map, byte for byte, after this build has opened and saved it.
+  ['image', value => isImageShape(value), 'a PNG, JPEG or WebP picture held in the map'],
 ]);
 
 /**
@@ -104,6 +192,9 @@ const FIELD_RULES = Object.freeze([
  * @param {{url: string, quote: string, title: string}|null} [spec.source] - highlight capture.
  * @param {string|null} [spec.citationId] - id in the citation library.
  * @param {boolean} [spec.done] - task tick, used by project-plan maps.
+ * @param {{id: string, src: string, width: number, height: number, alt: string}|null} [spec.image]
+ *   - a picture beside the text, already through `checkImage`. The one optional field: a node with
+ *   no picture has no `image` key at all, so maps from before pictures keep their exact shape.
  * @returns {Object} a new node.
  * @throws {MindMapError} INVALID_ID when the id is not one `isSafeId` accepts.
  */
@@ -120,6 +211,7 @@ export function createNode(spec = {}) {
     source = null,
     citationId = null,
     done = false,
+    image = null,
   } = spec;
 
   if (!isSafeId(id)) {
@@ -141,6 +233,7 @@ export function createNode(spec = {}) {
     source,
     citationId,
     done: Boolean(done),
+    ...(image === null || image === undefined ? {} : { image }),
   };
 }
 
@@ -320,6 +413,25 @@ export function validateMap(map) {
         add('ORPHAN', `Node ${id} cannot be reached from the root.`, id);
       }
     }
+  }
+
+  // The store files a picture's data under the map and the picture's id, so one id naming two
+  // different pictures would keep one of them and quietly lose the other on the next save. The same
+  // picture on two nodes under one id is fine: it is one picture.
+  const pictures = new Map();
+  for (const id of ids) {
+    const image = isObject(map.nodes[id]) ? map.nodes[id].image : undefined;
+    if (!isImageShape(image)) {
+      continue;
+    }
+    if (pictures.has(image.id) && pictures.get(image.id) !== image.src) {
+      add('IMAGE_ID_CLASH', `Picture ${image.id} names two different pictures.`, id);
+    } else {
+      pictures.set(image.id, image.src);
+    }
+  }
+  if (mapImageBytes(map) > MAX_MAP_IMAGE_BYTES) {
+    add('IMAGES_TOO_LARGE', 'The pictures in this map add up to more than one map can hold.');
   }
 
   if (Array.isArray(map.links)) {

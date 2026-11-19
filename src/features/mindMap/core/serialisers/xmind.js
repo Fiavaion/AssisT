@@ -25,7 +25,8 @@
  * | `branch: "folded"` | `collapsed` |
  * | `relationships` | cross-links, when both ends are in the imported sheet |
  * | `style.properties["svg:fill"]` | the nearest branch colour, or inherited; current layout only |
- * | positions, layout, images, attachments, summaries, boundaries | dropped (ADR 0001) |
+ * | `image` (current) or `xhtml:img` (legacy) on a topic | counted as `imagesLeftOut`, not imported (ADR 0015) |
+ * | positions, layout, attachments, summaries, boundaries | dropped (ADR 0001) |
  *
  * The file is treated as hostile throughout: no recursion anywhere, so depth cannot exhaust the
  * stack; the node and depth caps every importer shares; markup in a title kept as text and never
@@ -156,6 +157,7 @@ function jsonTopic(raw) {
     ),
     collapsed: topic.branch === 'folded',
     colour: nearestBranchColour(style['svg:fill']),
+    pictured: isObject(topic.image),
     attached: Array.isArray(children.attached) ? children.attached : [],
     detached: Array.isArray(children.detached) ? children.detached : [],
   };
@@ -310,6 +312,7 @@ function xmlTopic(element) {
       : [],
     collapsed: element.attributes.branch === 'folded',
     colour: null, // Legacy files keep style in a separate styles.xml, which is not read.
+    pictured: childNamed(element, 'img') !== null,
     attached: topicsOfType('attached'),
     detached: topicsOfType('detached'),
   };
@@ -358,9 +361,13 @@ function buildSheet(sheet, build, { title, id }) {
   const byXmindId = new Map();
   const floating = [];
   const mapId = id || build.ids();
+  let imagesLeftOut = 0;
 
   const add = (raw, parent) => {
     const topic = readTopic(raw);
+    if (topic.pictured) {
+      imagesLeftOut += 1;
+    }
     const record = build.add(parent, {
       text: topic.text,
       notes: topic.notes,
@@ -417,7 +424,10 @@ function buildSheet(sheet, build, { title, id }) {
     }
   }
 
-  return build.finish({ id: mapId, title: sheet.sheetTitle || root.text || title, root, links });
+  return {
+    map: build.finish({ id: mapId, title: sheet.sheetTitle || root.text || title, root, links }),
+    imagesLeftOut,
+  };
 }
 
 /**
@@ -438,10 +448,11 @@ function buildSheet(sheet, build, { title, id }) {
  * @param {() => string} [options.ids] - fresh id source; core never calls crypto.
  * @param {number} [options.maxNodes] - a node cap below the shared 5,000.
  * @param {number} [options.maxDepth] - a depth cap below the shared 100.
- * @returns {{map: Object, sheetCount: number}} the map built from the first sheet and how many
- *   sheets the file held, so the import can say "imported the first of 3 sheets" rather than
- *   silently dropping the rest. The sheet's own name is the map's title, so it is not repeated
- *   here.
+ * @returns {{map: Object, sheetCount: number, imagesLeftOut: number}} the map built from the first
+ *   sheet, how many sheets the file held, so the import can say "imported the first of 3 sheets"
+ *   rather than silently dropping the rest, and how many topics on that sheet carried a picture,
+ *   none of which is imported (ADR 0015). The sheet's own name is the map's title, so it is not
+ *   repeated here.
  * @throws {MindMapError} BAD_XMIND when there is nothing to import, BAD_JSON when the only part is
  *   unparseable JSON, BAD_XML or UNSAFE_XML when the legacy part is malformed or declares its own
  *   entities, TOO_MANY_NODES or TOO_DEEP when the file is past the caps, INVALID_MAP (with a
@@ -480,6 +491,6 @@ export function fromXMind(parts = {}, options = {}) {
     );
   }
 
-  const map = buildSheet(sheet, build, { title, id });
-  return { map, sheetCount: sheet.sheetCount };
+  const { map, imagesLeftOut } = buildSheet(sheet, build, { title, id });
+  return { map, sheetCount: sheet.sheetCount, imagesLeftOut };
 }

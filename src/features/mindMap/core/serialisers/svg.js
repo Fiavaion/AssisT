@@ -30,6 +30,8 @@ const THEMES = {
 
 const TITLE_ID = 'mindmap-title';
 
+const XLINK = 'http://www.w3.org/1999/xlink';
+
 /**
  * Render a laid-out map as one SVG document.
  *
@@ -47,8 +49,12 @@ export function toSVG(map, layout, options = {}) {
   const width = bounds.maxX - bounds.minX + PADDING * 2;
   const height = bounds.maxY - bounds.minY + PADDING * 2;
 
+  // The XLink namespace is declared only for a picture that needs it, so a map with none writes the
+  // file it always wrote.
+  const pictured = layout.nodes.some(node => node.image);
   const parts = [
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX} ${minY} ${width} ${height}" ` +
+    `<svg xmlns="http://www.w3.org/2000/svg"${pictured ? ` xmlns:xlink="${XLINK}"` : ''} ` +
+      `viewBox="${minX} ${minY} ${width} ${height}" ` +
       `width="${width}" height="${height}" role="img" aria-labelledby="${TITLE_ID}">`,
     `<title id="${TITLE_ID}">${escapeXml(map.title)}</title>`,
     `<rect x="${minX}" y="${minY}" width="${width}" height="${height}" fill="${theme.background}"/>`,
@@ -64,8 +70,11 @@ export function toSVG(map, layout, options = {}) {
   for (const node of layout.nodes) {
     const colour = colourOf(node.id);
     const lines = wrapText(map.nodes[node.id].text, 28);
-    // First baseline sits so the block of lines is centred in the box.
-    const firstBaseline = node.y + node.h / 2 - ((lines.length - 1) * LINE_HEIGHT) / 2 + 5;
+    // First baseline sits so the block of lines is centred in the box, or in the band below the
+    // picture when there is one.
+    const bandTop = node.image ? node.image.y + node.image.h : node.y;
+    const bandMiddle = (bandTop + node.y + node.h) / 2;
+    const firstBaseline = bandMiddle - ((lines.length - 1) * LINE_HEIGHT) / 2 + 5;
     const centreX = node.x + node.w / 2;
 
     parts.push('<g role="presentation">');
@@ -73,6 +82,17 @@ export function toSVG(map, layout, options = {}) {
       `<rect x="${node.x}" y="${node.y}" width="${node.w}" height="${node.h}" rx="${CORNER_RADIUS}" ` +
         `fill="${colour.fill}" stroke="${theme.background}" stroke-width="1"/>`
     );
+    if (node.image) {
+      // The picture is a data URL the model has already checked, so the file stays self-contained:
+      // a browser drawing it as an image (the PNG export) loads nothing from anywhere, and a data
+      // URL does not taint the canvas it is drawn on. `xlink:href` rather than SVG 2's bare `href`,
+      // because the word processors and older editors a picture is dropped into read only that.
+      const { x, y, w, h } = node.image;
+      parts.push(
+        `<image x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet" ` +
+          `xlink:href="${escapeXml(map.nodes[node.id].image.src)}"/>`
+      );
+    }
     parts.push(
       `<text x="${centreX}" y="${firstBaseline}" fill="${colour.ink}" font-family="system-ui, sans-serif" ` +
         `font-size="14" text-anchor="middle">` +
