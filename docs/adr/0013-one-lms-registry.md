@@ -59,8 +59,12 @@ ever disagree.
 3. The same place offers to stop, which gives the origin back.
 
 **Injection reuses the existing programmatic path.** The service worker used to inject a page the
-manifest does not cover when it held `<all_urls>`. It now injects when it holds access to that
-page's origin. `chrome.permissions.contains` with the origin's pattern is true in both cases. When
+manifest does not cover when it held `<all_urls>`. It now also injects a site the student added.
+`chrome.permissions.contains` with the origin's pattern cannot decide that alone: it is also true
+for a host AssisT holds for one of its own services (the AI model downloads it holds from install,
+an online service the student allowed). `src/utils/site-access.js` therefore answers "all sites",
+"this site, which the student added" or "neither", and a host named in the manifest's own host
+permission lists is never a student-added site. The worker and the popup both ask it. When
 one origin is granted, the open tabs on that origin get the script at once, through the same
 catch-up sweep and the same one-attempt-per-tab guard. When it is removed, the worker behaves as it
 does when access to all sites is removed. The injected file is the bundled one the manifest names.
@@ -85,9 +89,10 @@ AssisT, where before it got nothing.
 
 The companion features gated to learning sites no longer appear on a host of the form
 `canvas.<anything>` that is not on the list. They still appear on every listed host, Google Docs
-included. On a site the student added, these features stay off: their gate is the registry, and the
-content script cannot tell from the page which origins Chrome has granted. Features that use
-`detectLms()` work there.
+included. On a college's own Canvas or Moodle that the student added they appear too, because the
+page's markers prove the platform (the two-marker rule below). The looser signs `detectLms()`
+accepts for Brightspace and Blackboard (a path, one element) are enough to offer a card there, but
+not to start these features, one of which keeps a writing history.
 
 The Canvas markers have not been checked against a live self-hosted tenant.
 

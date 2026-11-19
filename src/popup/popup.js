@@ -59,7 +59,8 @@ import { getHardcodedFallbackModels, resolveModel } from '../ai/model-registry.j
 import { takePopupSurfaceRequest, POPUP_SURFACE_AI } from '../utils/popup-open-request.js';
 import { renderYourData } from './your-data.js';
 import { renderLearningSiteOffer } from './learning-site-offer.js';
-import { isManifestUrl, sitePermissionPattern } from '../adapters/lms-registry.js';
+import { isManifestUrl } from '../adapters/lms-registry.js';
+import { studentAccess } from '../utils/site-access.js';
 import { downloadFile } from '../utils/download-file.js';
 import { DESTINATIONS, describeCloudConsent, getConsent, recordConsent } from '../utils/consent.js';
 import {
@@ -832,9 +833,7 @@ export class PopupController {
     // Access to all sites, or to this one site the student added
     let hasAccess = false;
     try {
-      hasAccess = await chrome.permissions.contains({
-        origins: [sitePermissionPattern(url) || '<all_urls>'],
-      });
+      hasAccess = (await studentAccess(url)) !== null;
     } catch (e) {
       console.log('[Popup] Could not check permissions:', e.message);
       return;

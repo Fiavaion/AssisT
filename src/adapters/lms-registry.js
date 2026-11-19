@@ -120,8 +120,43 @@ export function manifestMatchPatterns() {
 }
 
 /**
- * The host permission to ask Chrome for, for one site: its scheme and host, any port. With
- * `<all_urls>` held, `chrome.permissions.contains` is true for this pattern too.
+ * Does one of these match patterns name this URL's host? A pattern names a host when it spells
+ * one out (`https://api.example.com/*`, `https://*.example.com/*`), with the same scheme and,
+ * where it gives one, the same port. `<all_urls>`, and a pattern whose host is a bare `*`, name
+ * no host.
+ * @param {string} url
+ * @param {string[]} patterns - match patterns, as in the manifest's host permission lists
+ * @returns {boolean}
+ */
+export function patternsNameHost(url, patterns) {
+  const parsed = webUrl(url);
+  if (!parsed) {
+    return false;
+  }
+  const host = parsed.hostname.toLowerCase();
+  return patterns.some(pattern => {
+    const match = /^(\*|https?):\/\/([^/:]+)(?::(\d+))?\//.exec(pattern);
+    if (!match || match[2] === '*') {
+      return false;
+    }
+    const [, scheme, named, port] = match;
+    if (scheme !== '*' && `${scheme}:` !== parsed.protocol) {
+      return false;
+    }
+    if (port && port !== parsed.port) {
+      return false;
+    }
+    const name = named.toLowerCase();
+    return name.startsWith('*.')
+      ? host === name.slice(2) || host.endsWith(name.slice(1))
+      : host === name;
+  });
+}
+
+/**
+ * The host permission to ask Chrome for, for one site: its scheme and host, any port. `chrome.permissions.contains`
+ * is also true for this pattern with `<all_urls>` held, and for a host AssisT holds for one of its
+ * own services, so ask utils/site-access.js whether the student added a site.
  * @param {string} url
  * @returns {string|null} e.g. 'https://canvas.someuni.ie/*', or null for a non-http(s) URL
  */

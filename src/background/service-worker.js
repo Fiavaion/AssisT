@@ -163,7 +163,8 @@ import {
   OFFSCREEN_DOCUMENT_PATH,
 } from '../config/citation-messages.js';
 import { createOffscreenHost } from './offscreen-host.js';
-import { isManifestUrl, sitePermissionPattern } from '../adapters/lms-registry.js';
+import { isManifestUrl } from '../adapters/lms-registry.js';
+import { studentAccess } from '../utils/site-access.js';
 import { authorizeOffscreenStorageRequest } from '../pages/assist-offscreen/offscreen-storage.js';
 
 // ── Shared offscreen document helpers ────────────────────────────────────────
@@ -1845,13 +1846,11 @@ async function maybeInjectContentScript(tabId, url) {
     return;
   }
 
-  // Access to this page's origin. With <all_urls> held this is true for every http(s) origin; a
-  // page that has no such origin (a local file) needs <all_urls> itself.
+  // All sites, or this one site the student added. A host AssisT holds for one of its own
+  // services is neither, whatever Chrome says about access to it.
   let hasAccess = false;
   try {
-    hasAccess = await chrome.permissions.contains({
-      origins: [sitePermissionPattern(url) || '<all_urls>'],
-    });
+    hasAccess = (await studentAccess(url)) !== null;
   } catch {
     return;
   }

@@ -18,7 +18,12 @@
  * @module popup/learning-site-offer
  */
 
-import { isManifestUrl, sitePermissionPattern } from '../adapters/lms-registry.js';
+import {
+  isManifestUrl,
+  patternsNameHost,
+  sitePermissionPattern,
+} from '../adapters/lms-registry.js';
+import { studentAccess } from '../utils/site-access.js';
 import { MARKER_SELECTORS, readMarkers, lmsFromMarkers } from '../adapters/lms-detect.js';
 import { attachAccessibleHandler } from '../utils/event-handlers.js';
 
@@ -53,19 +58,27 @@ export async function renderLearningSiteOffer({ tab, banner }) {
     return null;
   }
 
-  let allSites;
-  let thisSite;
+  const manifest = chrome.runtime.getManifest();
+  // A host AssisT holds for one of its own services is not a learning site to add or remove.
+  if (
+    patternsNameHost(tab.url, [
+      ...(manifest.host_permissions || []),
+      ...(manifest.optional_host_permissions || []),
+    ])
+  ) {
+    return null;
+  }
+
+  let access;
   try {
-    [allSites, thisSite] = await Promise.all([
-      chrome.permissions.contains({ origins: ['<all_urls>'] }),
-      chrome.permissions.contains({ origins: [pattern] }),
-    ]);
+    access = await studentAccess(tab.url);
   } catch {
     return null;
   }
-  if (allSites) {
+  if (access === 'all') {
     return null;
   }
+  const thisSite = access === 'site';
 
   const host = new URL(tab.url).hostname;
   const lms = thisSite ? null : await probeLms(tab.id);

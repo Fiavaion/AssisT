@@ -199,6 +199,10 @@ describe('injecting one tab from two callers at once', () => {
 
     await releasePing();
     await second;
+    // Wait for the first attempt to inject, however many steps the access check takes.
+    while (injectedFiles.length === 0) {
+      await Promise.resolve();
+    }
     // The first attempt's injection went into the page that has just been replaced.
     present.delete(7);
     await first;
@@ -245,11 +249,22 @@ describe('which pages the worker injects into', () => {
   let realChrome;
   // The origins Chrome holds for AssisT beyond the manifest's own.
   let granted;
+  // What the manifest holds from install, and what it may ask for later, for its own services.
+  const HOST_PERMISSIONS = ['https://huggingface.co/*'];
+  const OPTIONAL_HOST_PERMISSIONS = ['<all_urls>', 'https://api.anthropic.com/*'];
 
-  /** chrome.permissions.contains as Chrome answers it: <all_urls> covers every http(s) origin. */
+  /**
+   * chrome.permissions.contains as Chrome answers it: <all_urls> covers every http(s) origin, and
+   * a host permission the manifest holds from install counts as held.
+   */
   const contains = ({ origins }) =>
     Promise.resolve(
-      origins.every(origin => granted.includes('<all_urls>') || granted.includes(origin))
+      origins.every(
+        origin =>
+          granted.includes('<all_urls>') ||
+          granted.includes(origin) ||
+          HOST_PERMISSIONS.includes(origin)
+      )
     );
 
   beforeEach(() => {
@@ -261,7 +276,11 @@ describe('which pages the worker injects into', () => {
     tabs = [];
 
     chromeFake = fakeChrome({
-      'runtime.getManifest': () => ({ content_scripts: [{ js: [CONTENT_SCRIPT] }] }),
+      'runtime.getManifest': () => ({
+        content_scripts: [{ js: [CONTENT_SCRIPT] }],
+        host_permissions: HOST_PERMISSIONS,
+        optional_host_permissions: OPTIONAL_HOST_PERMISSIONS,
+      }),
       'storage.local.get': () => Promise.resolve({}),
       'storage.sync.get': () => Promise.resolve({}),
       'storage.session.get': () => Promise.resolve({}),
@@ -367,6 +386,35 @@ describe('which pages the worker injects into', () => {
       expect(injectedTabs()).toEqual([13, 14]);
       // The all-sites confirmation says "ready on all websites", which would not be true.
       expect(toasted).toEqual([]);
+    });
+  });
+
+  describe('a host AssisT holds for one of its own services', () => {
+    it('is not injected when it loads, though Chrome says AssisT has access to it', async () => {
+      tabs = [{ id: 16, url: 'https://huggingface.co/models' }];
+      await load(tabs[0]);
+      await chromeFake.listener('runtime.onStartup')();
+      expect(injectedFiles).toEqual([]);
+    });
+
+    it('is not injected when the student allows an online service, and no other tab is', async () => {
+      granted = ['https://api.anthropic.com/*'];
+      tabs = [
+        { id: 17, url: 'https://api.anthropic.com/' },
+        { id: 18, url: 'https://example.com/article' },
+      ];
+      await chromeFake.listener('permissions.onAdded')({
+        origins: ['https://api.anthropic.com/*'],
+      });
+      await load(tabs[0]);
+      expect(injectedFiles).toEqual([]);
+    });
+
+    it('is injected like any other page once the student has given access to all sites', async () => {
+      granted = ['<all_urls>'];
+      tabs = [{ id: 19, url: 'https://huggingface.co/models' }];
+      await load(tabs[0]);
+      expect(injectedTabs()).toEqual([19]);
     });
   });
 

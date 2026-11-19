@@ -64,6 +64,13 @@ describe('isLmsHost', () => {
     expect(isLmsHost()).toBe(true);
   });
 
+  // A path is not proof enough to start the study tools or a writing history on a page.
+  test('no on a page that only looks like Brightspace by its path', () => {
+    delete window.location;
+    window.location = { hostname: 'shop.example', pathname: '/d2l/home' };
+    expect(isLmsHost()).toBe(false);
+  });
+
   test('no on a page that carries only one Canvas marker', () => {
     setHost('blog.example');
     document.body.innerHTML = '<div id="application" class="ic-app"></div>';

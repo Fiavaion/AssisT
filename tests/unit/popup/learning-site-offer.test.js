@@ -18,6 +18,11 @@ const CANVAS_MARKERS = {
 let banner;
 let held;
 let probeAnswer;
+// What the manifest holds from install, and may ask for later, for AssisT's own services.
+const MANIFEST = {
+  host_permissions: ['https://huggingface.co/*'],
+  optional_host_permissions: ['<all_urls>', 'https://api.anthropic.com/*'],
+};
 
 beforeEach(() => {
   document.body.innerHTML =
@@ -43,11 +48,26 @@ beforeEach(() => {
   chrome.scripting = {
     executeScript: jest.fn(() => Promise.resolve([{ result: probeAnswer }])),
   };
+  chrome.runtime.getManifest = jest.fn(() => MANIFEST);
 });
 
 const tab = url => ({ id: 21, url });
 const offerButton = offer => offer.querySelector('button');
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+describe('a host AssisT holds for one of its own services', () => {
+  beforeEach(() => {
+    held = ['https://huggingface.co/*'];
+  });
+
+  test('is never called a site the student added, and gets no offer', async () => {
+    probeAnswer = { found: { canvasApp: true, canvasHeader: true }, bodyClasses: [], keywords: '' };
+    expect(
+      await renderLearningSiteOffer({ tab: tab('https://huggingface.co/models'), banner })
+    ).toBeNull();
+    expect(document.body.textContent).not.toMatch(/which you added/);
+  });
+});
 
 describe('when the popup offers nothing', () => {
   test.each([

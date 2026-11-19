@@ -487,7 +487,9 @@ export function companionStatusRegion(parent) {
 
 /**
  * A learning site: a host the manifest injects into by default (the LMS registry, Google Docs
- * included), or a page detectLms knows as an LMS, which covers a college's own Canvas or Moodle
- * that the student added from the popup.
+ * included), or a college's own Canvas or Moodle, known by its page markers, that the student added
+ * from the popup. The looser signs detectLms accepts for other platforms (a path, one element) are
+ * enough to offer a card, not to start the study tools or a writing history on a page.
  */
-export const isLmsHost = () => isManifestHost(location.hostname) || detectLms() !== null;
+export const isLmsHost = () =>
+  isManifestHost(location.hostname) || ['canvas', 'moodle'].includes(detectLms());

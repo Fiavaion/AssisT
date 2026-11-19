@@ -15,6 +15,7 @@ import {
   isManifestHost,
   isManifestUrl,
   manifestMatchPatterns,
+  patternsNameHost,
   sitePermissionPattern,
 } from '../../../src/adapters/lms-registry.js';
 
@@ -108,6 +109,44 @@ describe('sitePermissionPattern', () => {
       expect(sitePermissionPattern(url)).toBeNull();
     }
   );
+});
+
+// A host the manifest already holds for one of its own services (the AI model downloads, an
+// optional API) is not a site the student added, though Chrome says AssisT has access to it.
+describe('patternsNameHost', () => {
+  const patterns = [
+    'https://huggingface.co/*',
+    'https://*.hf.co/*',
+    'http://localhost:11434/*',
+    '<all_urls>',
+    '*://*/*',
+  ];
+
+  test.each([
+    'https://huggingface.co/models',
+    'https://cdn.hf.co/file',
+    'https://hf.co/x',
+    'http://localhost:11434/api/tags',
+    'HTTPS://HuggingFace.co/',
+  ])('%s is named', url => {
+    expect(patternsNameHost(url, patterns)).toBe(true);
+  });
+
+  test.each([
+    ['another site', 'https://canvas.someuni.ie/courses/7'],
+    ['a look-alike suffix', 'https://huggingface.co.evil.test/'],
+    ['a look-alike prefix', 'https://nothuggingface.co/'],
+    ['another scheme', 'http://huggingface.co/'],
+    ['another port', 'http://localhost:8085/my/'],
+    ['a local file', 'file:///C:/a.html'],
+    ['nonsense', 'nonsense'],
+  ])('%s is not: %s', (_name, url) => {
+    expect(patternsNameHost(url, patterns)).toBe(false);
+  });
+
+  test('the wildcard patterns name no host', () => {
+    expect(patternsNameHost('https://example.com/', ['<all_urls>', '*://*/*'])).toBe(false);
+  });
 });
 
 // The manifest is hand-written and is a change boundary, so it cannot be generated from the
