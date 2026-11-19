@@ -12,6 +12,50 @@ For download links and full release notes see the
 
 ## [Unreleased]
 
+## [1.1.0] - Unreleased
+
+AssisT now works with your course, not only the page: on Canvas, Moodle and Google Classroom it
+can show what is due, explain an assignment, read your course aloud and gather your feedback. It
+reads your own course information as you, on your device, and only when you open a card.
+
+### Added
+
+- **My week:** what is due across your courses, in calm groups, with what is new since last time,
+  announcements from your lecturers, the last pages you had open, a ten-minute start timer and a
+  calendar file. Full on Canvas and Moodle; on Google Classroom it reads your To-do page.
+- **This assignment:** the brief in plain words, a plan back from the due date, a checklist from
+  the rubric or marking guide, an outline, a draft message to your lecturer, and your feedback.
+  On Canvas and Moodle.
+- **This page:** how long a page takes to read, a Calm mode that hides sidebars and counters, and
+  Listen to the course, which reads a course's pages aloud one after another.
+- **My feedback library:** your lecturers' comments from across your courses in one place, with
+  the themes that come up most. Grades are never stored.
+- **A short introduction** the first time you open a learning site, saying what the cards do and
+  that nothing is read from your course until you open one. One button switches them off.
+- **Your own college's Canvas or Moodle:** when your college runs its learning site at its own
+  address, the popup offers to switch AssisT on for that one site. It asks Chrome for that site
+  only.
+- **Course data in Your data:** see what is kept on this device, change your answer to "Is this
+  your own device?", and delete everything kept about your course with one button.
+- **Pictures in mind maps:** a node can carry a picture with a description. Pictures are
+  re-encoded when added, so location data from a camera is removed, and they stay on your device.
+
+### Changed
+
+- **Grades are shown only when you ask.** This assignment shows a "Show my grade" button and does
+  not display or read aloud a grade, or the marks for each criterion, until you press it.
+- AI summaries of an assignment and of your feedback speak to you directly, in UK spelling, and
+  an AI outline keeps to the headings found in the brief.
+- Learning sites are matched by their exact address. A page whose address only contains the name
+  of a learning site is no longer treated as one.
+
+### Privacy
+
+- Course information is read from your own learning site with the sign-in you already have. It
+  goes from your browser to your learning site and nowhere else.
+- Deadlines, feedback and recently opened pages are kept only if you say the device is your own.
+- No new Chrome permission is requested at install.
+
 ## [1.0.1] - Unreleased
 
 Accessibility and reliability fixes to 1.0.0.
