@@ -1,12 +1,12 @@
 /**
  * @jest-environment jsdom
  *
- * Unit tests for brief-outline.js: the no-AI outline, the AI prompt, and the card section.
+ * Unit tests for brief-outline.js: the no-AI outline and the card section. The fuller outline's
+ * prompt and the filter on its answer are covered in companion-prompts.test.js.
  */
 
 const {
   outlineFromDetail,
-  buildOutlinePrompt,
   renderOutlineSection,
 } = require('../../../src/features/companion/brief-outline.js');
 
@@ -249,32 +249,6 @@ describe('outlineFromDetail', () => {
   });
 });
 
-describe('buildOutlinePrompt', () => {
-  test('carries the brief and criteria and forbids writing the essay', () => {
-    const prompt = buildOutlinePrompt(
-      detailOf({ brief: ['Discuss X.'], criteria: [criterion('Argument', 'Be clear')] })
-    );
-    expect(prompt).toContain('Discuss X.');
-    expect(prompt).toContain('Argument');
-    expect(prompt).toContain('Be clear');
-    expect(prompt).toMatch(/do not write/i);
-    expect(prompt).toMatch(/plain text/i);
-  });
-
-  test('asks for questions to the student, in UK spelling, with no claims of its own', () => {
-    const prompt = buildOutlinePrompt(detailOf({ brief: ['Discuss X.'] }));
-    expect(prompt).toMatch(/"you"/);
-    expect(prompt).toMatch(/UK English/);
-    expect(prompt).toMatch(/never a statement/i);
-    expect(prompt).toMatch(/no facts, opinions or examples/i);
-  });
-
-  test('caps the brief it sends', () => {
-    const prompt = buildOutlinePrompt(detailOf({ brief: ['x'.repeat(20000)] }));
-    expect(prompt.length).toBeLessThan(8000);
-  });
-});
-
 describe('renderOutlineSection', () => {
   let container;
   let deps;
@@ -294,7 +268,9 @@ describe('renderOutlineSection', () => {
     deps = {
       setStatus: jest.fn(),
       getAIMode: jest.fn().mockResolvedValue('off'),
-      generateWithAI: jest.fn().mockResolvedValue({ text: '## Intro\n- say what\n**Body**' }),
+      generateWithAI: jest.fn().mockResolvedValue({
+        text: '## Introduction\n- What will you show?\n**Argument**\n- Plastic is the worst.\n- What is your claim?\nExtra\n- Why?',
+      }),
       getAIBadgeInfo: jest.fn().mockResolvedValue({ mode: 'local', label: 'Local AI' }),
       getFailureMessage: jest.fn().mockReturnValue('AI trouble.'),
     };
@@ -321,7 +297,7 @@ describe('renderOutlineSection', () => {
     expect(button('fuller outline')).toBeUndefined();
   });
 
-  test('fuller outline uses the AI, shows the badge, strips markdown', async () => {
+  test('fuller outline asks the AI for questions under the outline headings and keeps only those', async () => {
     deps.getAIMode.mockResolvedValue('local');
     renderOutlineSection(container, getDetail, deps);
     await flush();
@@ -329,9 +305,26 @@ describe('renderOutlineSection', () => {
     await flush();
     const box = container.querySelector('textarea');
     expect(deps.generateWithAI).toHaveBeenCalledTimes(1);
-    expect(deps.generateWithAI.mock.calls[0][0]).toContain('Discuss X.');
-    expect(box.value).toBe('Intro\n- say what\nBody');
+    const prompt = deps.generateWithAI.mock.calls[0][0];
+    expect(prompt).toContain('Discuss X.');
+    expect(prompt).toContain('Introduction\nArgument\nConclusion');
+    // The statement and the section the brief never asked for are gone.
+    expect(box.value).toBe(
+      'Introduction\n- What will you show?\n\nArgument\n- What is your claim?'
+    );
+    expect(lastStatus()).toBe('Fuller outline ready in the box below.');
     expect(container.querySelector('.assist-ai-badge').textContent).toContain('Local AI');
+  });
+
+  test('an AI answer that keeps to none of the outline gives the plain outline, and says so', async () => {
+    deps.getAIMode.mockResolvedValue('local');
+    deps.generateWithAI.mockResolvedValue({ text: 'Plastic is the worst problem on campus.' });
+    renderOutlineSection(container, getDetail, deps);
+    await flush();
+    press(button('fuller outline'));
+    await flush();
+    expect(container.querySelector('textarea').value).toBe(outlineFromDetail(getDetail()));
+    expect(lastStatus()).toMatch(/plain outline is in the box/i);
   });
 
   test('an AI failure says so kindly and leaves the box alone', async () => {

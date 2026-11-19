@@ -437,7 +437,9 @@ describe('Summarise in plain words', () => {
 
   test('with AI on: shows the AI badge, sends the brief, shows the answer as text', async () => {
     getAIMode.mockResolvedValue(AI_LOCAL);
-    generateWithAI.mockResolvedValue({ text: 'You write an essay.\n<img src=x onerror=alert(1)>' });
+    generateWithAI.mockResolvedValue({
+      text: 'Assignment Brief:\nYou write an essay.\n<img src=x onerror=alert(1)>',
+    });
     await openCard();
     const badge = card().querySelector('.assist-ai-badge');
     expect(badge).not.toBeNull();
@@ -450,11 +452,12 @@ describe('Summarise in plain words', () => {
     expect(mode).toBe(AI_LOCAL);
     // Spoken to the student, not as the lecturer, with no label of its own, in UK spelling.
     expect(prompt).toMatch(/"you"/);
-    expect(prompt).toMatch(/not as the lecturer/i);
-    expect(prompt).toMatch(/no title or label/i);
+    expect(prompt).toMatch(/not the lecturer/i);
+    expect(prompt).toMatch(/no title, label or greeting/i);
     expect(prompt).toMatch(/UK English/);
     const steps = section('Steps');
     expect(steps.textContent).toContain('You write an essay.');
+    expect(steps.textContent).not.toContain('Assignment Brief');
     expect(steps.querySelector('img')).toBeNull();
   });
 

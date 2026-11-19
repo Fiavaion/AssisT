@@ -23,6 +23,7 @@ import {
 import { dockChip, undockChip } from './chip-dock.js';
 import { saveFeedback, listFeedback, clearFeedback } from './feedback-library-store.js';
 import { findThemes } from './feedback-themes.js';
+import { themesPrompt, answerLines } from './companion-prompts.js';
 import { getDeviceAnswer, renderDeviceQuestion } from './lms-data-store.js';
 import { detectLms } from '../../adapters/lms-detect.js';
 import { getSharedCanvasClient } from '../../adapters/canvas-api.js';
@@ -36,7 +37,6 @@ import { Z } from '../../utils/z-index.js';
 const TOGGLE_ID = 'assist-companion-feedback-library-toggle';
 const CARD_ID = 'assist-companion-feedback-library';
 const BADGE_ICONS = { cloud: '☁️', local: '💻', webllm: '🌐' };
-const MAX_AI_CHARS = 3000;
 
 /** Reasons that mean the next course would fail the same way: stop asking. */
 const STOP_REASONS = new Set(['rate-limited', 'offline', 'signed-out']);
@@ -541,22 +541,12 @@ async function summarise(modeInfo) {
   const run = {};
   currentSummary = run;
   setStatus('Writing a short summary of the themes…');
-  const themes = shown.themes
-    .map(t => `- ${t.term} (${plural(t.count, 'piece', 'pieces')} of work)`)
-    .join('\n');
-  const comments = shown.entries
-    .flatMap(e => [...e.comments.map(c => c.text), ...e.rubric.map(r => r.comment)])
-    .join('\n')
-    .slice(0, MAX_AI_CHARS);
-  const prompt =
-    "Here are points that recur in a student's feedback from their lecturers. Write a short, " +
-    'calm summary in plain words of what the lecturers often mention, and one small thing the ' +
-    'student could try next time. Do not grade, rate or judge the student. Add nothing that is ' +
-    'not in the feedback. Speak to the student as "you" ("your lecturers often mention"), ' +
-    'never "the student". Start straight away, with no title or label. Use UK English spelling.' +
-    `\n\nRecurring points:\n${themes}\n\nThe feedback:\n${comments}`;
+  const comments = shown.entries.flatMap(e => [
+    ...e.comments.map(c => c.text),
+    ...e.rubric.map(r => r.comment),
+  ]);
   try {
-    const { text } = await generateWithAI(prompt, modeInfo, {
+    const { text } = await generateWithAI(themesPrompt(shown.themes, comments), modeInfo, {
       feature: 'feedbackLibrary',
       maxTokens: 400,
     });
@@ -564,17 +554,11 @@ async function summarise(modeInfo) {
       return;
     }
     summaryBox.replaceChildren(heading('The themes in plain words'));
-    for (const line of String(text).split('\n')) {
-      const words = line
-        .replace(/^[\s#>*-]+/, '')
-        .replace(/\*\*/g, '')
-        .trim();
-      if (words) {
-        const p = document.createElement('p');
-        p.textContent = words;
-        p.style.margin = '0 0 6px';
-        summaryBox.appendChild(p);
-      }
+    for (const words of answerLines(text)) {
+      const p = document.createElement('p');
+      p.textContent = words;
+      p.style.margin = '0 0 6px';
+      summaryBox.appendChild(p);
     }
     setStatus('The summary is below the buttons.');
   } catch (error) {

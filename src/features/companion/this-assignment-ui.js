@@ -48,6 +48,7 @@ import { extractRequirements } from './brief-requirements.js';
 import { getProfileAddendum } from './profile-addendum.js';
 import { getReadingLevelAddendum } from './reading-level.js';
 import { renderOutlineSection } from './brief-outline.js';
+import { plainWordsPrompt, answerLines } from './companion-prompts.js';
 import { renderAskSection, readCourseName } from './ask-lecturer.js';
 import { readWwwrootPath } from '../../adapters/moodle-api.js';
 import { saveFeedback, entryFromDetail } from './feedback-library-store.js';
@@ -59,8 +60,6 @@ import { Z } from '../../utils/z-index.js';
 const TOGGLE_ID = 'assist-companion-this-assignment-toggle';
 const CARD_ID = 'assist-companion-this-assignment';
 const CHIP_KEY = 'this-assignment-toggle';
-/** Most of the brief sent for a plain-words summary. */
-const MAX_BRIEF_CHARS = 6000;
 
 const LOAD_MESSAGES = {
   loading: 'Getting this assignment…',
@@ -776,22 +775,12 @@ async function summarise(modeInfo) {
   const run = {};
   currentSummary = run;
   setStatus('Making a plain-words version of the brief…');
-  const criteria = detail.criteria.map(c => `- ${c.title}`).join('\n');
   const addenda = `${await getProfileAddendum()}${await getReadingLevelAddendum('summary')}`;
   if (currentSummary !== run) {
     return;
   }
-  const prompt =
-    'Rewrite this assignment brief for a student in plain words. Use short sentences, then a ' +
-    'short list of the things to do. Add nothing that is not in the brief. Keep every rule, ' +
-    'deadline and penalty in the brief, stated calmly and plainly. Speak to the student as ' +
-    '"you", not as the lecturer: say "your lecturer" or "your course", never "we", "us" or ' +
-    '"our". Start straight away, with no title or label. Use UK English spelling.' +
-    `${addenda}\n\n` +
-    `Brief:\n${detail.brief.join('\n').slice(0, MAX_BRIEF_CHARS)}` +
-    (criteria ? `\n\nMarked on:\n${criteria}` : '');
   try {
-    const { text } = await generateWithAI(prompt, modeInfo, {
+    const { text } = await generateWithAI(plainWordsPrompt(detail, addenda), modeInfo, {
       feature: 'thisAssignment',
       maxTokens: 500,
     });
@@ -799,14 +788,8 @@ async function summarise(modeInfo) {
       return;
     }
     summaryBox.replaceChildren(el('h4', 'In plain words', SUBHEADING));
-    for (const line of String(text).split('\n')) {
-      const words = line
-        .replace(/^[\s#>*-]+/, '')
-        .replace(/\*\*/g, '')
-        .trim();
-      if (words) {
-        summaryBox.appendChild(el('p', words, { margin: '0 0 6px' }));
-      }
+    for (const words of answerLines(text)) {
+      summaryBox.appendChild(el('p', words, { margin: '0 0 6px' }));
     }
     setStatus('The plain-words version is below the buttons.');
   } catch (error) {

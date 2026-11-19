@@ -4,8 +4,9 @@
  * writes the student's content.
  *
  *  - outlineFromDetail: the no-AI outline, from the criteria (or the brief's paragraphs).
- *  - buildOutlinePrompt: the prompt for the optional fuller outline via the student's AI mode.
  *  - renderOutlineSection: the buttons, the read-only result and Copy, for the This assignment card.
+ *    The optional fuller outline asks the student's AI mode for questions under the no-AI outline's
+ *    own headings (companion-prompts.js), and keeps only what stays inside them.
  *
  * Everything is injected through `deps`, so the card's live region and the shared AI client (which
  * applies the student's AI mode and consent) are reused and tests need neither.
@@ -15,9 +16,8 @@
 
 import { companionButton } from './companion-ui.js';
 import { injectAIBadgeStyles } from '../../utils/ai-badge.js';
+import { outlinePrompt, outlineFromAnswer } from './companion-prompts.js';
 
-/** Most of the brief sent to the AI. */
-const MAX_BRIEF_CHARS = 6000;
 const MAX_MAIN_POINTS = 4;
 const MAX_PROMPT_CHARS = 110;
 const MAX_HEADING_WORDS = 6;
@@ -166,44 +166,6 @@ export function outlineFromDetail(detail) {
 }
 
 /**
- * The prompt for a fuller outline. Asks for headings and one or two prompts each, never prose.
- * @param {Object} detail
- * @returns {string}
- */
-export function buildOutlinePrompt(detail) {
-  const criteria = (detail?.criteria || [])
-    .map(c => `- ${c.title}${c.detail ? `: ${c.detail}` : ''}`)
-    .join('\n');
-  const brief = (detail?.brief || []).join('\n').slice(0, MAX_BRIEF_CHARS);
-  return (
-    'Make an outline for a student to fill in for this assignment. Give a heading for each ' +
-    'section, then one or two short prompts under it, as questions the student can answer. Do ' +
-    'not write any of the essay or any content for the student, and do not give answers. Plain ' +
-    'text only: one heading per line, each prompt on its own line starting with "- ". Use only ' +
-    'what is in the brief and the marking criteria. Every prompt is a question to the student ' +
-    'as "you", never a statement: add no facts, opinions or examples of your own. Use UK ' +
-    'English spelling.' +
-    `\n\nTitle: ${detail?.title || 'Assignment'}` +
-    `\n\nBrief:\n${brief || '(no written brief)'}` +
-    (criteria ? `\n\nMarked on:\n${criteria}` : '')
-  );
-}
-
-function plainLines(text) {
-  return String(text)
-    .split('\n')
-    .map(line =>
-      line
-        .replace(/^\s*#+\s*/, '')
-        .replace(/^\s*[*•]\s+/, '- ')
-        .replace(/\*\*/g, '')
-        .trimEnd()
-    )
-    .join('\n')
-    .trim();
-}
-
-/**
  * Append a badge for the AI mode in use.
  * @param {HTMLElement} row
  * @param {{mode: string, label: string}} info
@@ -312,13 +274,21 @@ export function renderOutlineSection(container, getDetail, deps) {
     const mine = {};
     run = mine;
     say('Making a fuller outline…');
+    const skeleton = outlineFromDetail(detail);
     try {
-      const { text } = await deps.generateWithAI(buildOutlinePrompt(detail), { maxTokens: 700 });
+      const { text } = await deps.generateWithAI(outlinePrompt(detail, skeleton), {
+        maxTokens: 700,
+      });
       if (!alive || run !== mine) {
         return;
       }
-      box.value = plainLines(text);
-      say('Fuller outline ready in the box below.');
+      const fullerOutline = outlineFromAnswer(text, skeleton);
+      box.value = fullerOutline || skeleton;
+      say(
+        fullerOutline
+          ? 'Fuller outline ready in the box below.'
+          : "The AI's outline didn't keep to the brief, so the plain outline is in the box below."
+      );
     } catch (error) {
       if (alive && run === mine) {
         say(deps.getFailureMessage(error));
