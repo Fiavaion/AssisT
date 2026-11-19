@@ -214,3 +214,71 @@ describe('the on/off store', () => {
     expect(chrome.storage.local.remove).toHaveBeenCalledWith(CALM_MODE_KEY);
   });
 });
+
+describe('Moodle 4.5 Boost dashboard', () => {
+  // Shape from Moodle 4.5.4 (Boost) as a student sees /my/, cut down; names are invented. The
+  // block drawer and its toggler are what Calm mode hides; the course-index drawer, the top bar,
+  // the main region and the Timeline in it are what it must leave.
+  const DASHBOARD = `
+    <div id="page-wrapper">
+      <nav class="navbar fixed-top">
+        <a id="home-link" href="/">Home</a>
+        <div id="usernavigation"><div id="count-notes" class="count-container">4</div></div>
+      </nav>
+      <div id="theme_boost-drawers-primary" class="drawer drawer-left drawer-primary">
+        <nav id="primary-nav"><a href="/my/">Dashboard</a></nav></div>
+      <div id="page" class="drawers">
+        <div class="drawer-toggles"><div id="blocks-toggle" class="drawer-toggler drawer-right-toggle">
+          <button type="button">Open block drawer</button></div></div>
+        <div id="page-content">
+          <div id="region-main"><div role="main">
+            <section id="block-region-content" class="block-region">
+              <section id="timeline" class="block_timeline block card"><h3>Timeline</h3>
+                <a id="timeline-task" href="/mod/assign/view.php?id=7">Essay due</a></section>
+            </section></div></div>
+        </div>
+      </div>
+      <div id="theme_boost-drawers-blocks" class="drawer drawer-right">
+        <aside id="block-region-side-pre" class="block-region">
+          <section id="recent" class="block_recentlyaccesseditems block"><h3>Recently accessed items</h3></section>
+        </aside>
+      </div>
+    </div>`;
+
+  test('hides the block drawer, its toggle and the notification count, nothing else', () => {
+    document.body.innerHTML = DASHBOARD;
+    applyCalmMode('moodle', '/my/');
+    // The drawer and the region inside it are each matched; the block is hidden with them.
+    for (const id of ['theme_boost-drawers-blocks', 'block-region-side-pre']) {
+      expect(shown(document.getElementById(id))).toBe(false);
+    }
+    expect(shown(document.getElementById('blocks-toggle'))).toBe(false);
+    expect(shown(document.getElementById('count-notes'))).toBe(false);
+
+    for (const id of [
+      'page-wrapper',
+      'page',
+      'page-content',
+      'region-main',
+      'block-region-content',
+      'timeline',
+      'timeline-task',
+      'theme_boost-drawers-primary',
+      'primary-nav',
+      'home-link',
+      'usernavigation',
+    ]) {
+      expect(shown(document.getElementById(id))).toBe(true);
+    }
+  });
+
+  test('an open block drawer gives its room back to the content', () => {
+    document.body.innerHTML = DASHBOARD;
+    document.getElementById('page').classList.add('show-drawer-right');
+    applyCalmMode('moodle', '/my/');
+    expect(document.getElementById('page').style.marginRight).toBe('');
+    expect(calmModeCss('moodle', '/my/')).toContain(
+      '#page.drawers.show-drawer-right { margin-right: 0 !important; }'
+    );
+  });
+});

@@ -200,6 +200,38 @@ describe('buildMoodlePlaylist()', () => {
     const doc = document.implementation.createHTMLDocument('');
     expect(buildMoodlePlaylist(doc, ORIGIN)).toEqual([]);
   });
+
+  test('Moodle 4.5 Boost course: section links and the course index are not activities', () => {
+    // Shape from Moodle 4.5.4 (Boost): the section title is a link to course/section.php, each
+    // activity card carries data-activityname, and the course index sits in a drawer outside
+    // #region-main. Names are invented.
+    const doc = document.implementation.createHTMLDocument('');
+    doc.body.innerHTML = `
+      <div id="theme_boost-drawers-courseindex"><a href="${ORIGIN}/mod/page/view.php?id=70">Drawer</a></div>
+      <div id="region-main"><div role="main"><ul class="topics">
+        <li class="section course-section" data-sectionname="Orientation">
+          <h3 class="h4 sectionname course-content-item" data-for="section_title">
+            <a href="${ORIGIN}/course/section.php?id=75">Orientation</a></h3>
+          <ul><li class="activity page modtype_page">
+            <div class="activity-item" data-activityname="Reading a mural" data-region="activity-card">
+              <a href="${ORIGIN}/mod/page/view.php?id=93" class=" aalink stretched-link">
+                <span class="instancename">Reading a mural <span class="accesshide "> Page</span></span></a>
+            </div></li>
+            <li class="activity forum modtype_forum"><div class="activity-item" data-activityname="Notices">
+              <a href="${ORIGIN}/mod/forum/view.php?id=94" class="aalink">
+                <span class="instancename">Notices <span class="accesshide "> Forum</span></span></a></div></li>
+          </ul></li></ul></div></div>`;
+    expect(buildMoodlePlaylist(doc, ORIGIN)).toEqual([
+      { kind: 'section', title: 'Orientation' },
+      { kind: 'page', title: 'Reading a mural', url: `${ORIGIN}/mod/page/view.php?id=93` },
+      {
+        kind: 'other',
+        title: 'Notices',
+        url: `${ORIGIN}/mod/forum/view.php?id=94`,
+        typeLabel: 'forum',
+      },
+    ]);
+  });
 });
 
 describe('loadMoodlePage()', () => {
@@ -239,6 +271,20 @@ describe('loadMoodlePage()', () => {
     expect(text).not.toContain('Menu');
     expect(text).not.toContain('Mark as done');
     expect(text).not.toContain('alert');
+  });
+
+  test('Moodle 4.5 Boost page: the "Last modified" footer is not read aloud', async () => {
+    // Shape from Moodle 4.5.4 (Boost): the page text and a div.modified sit inside [role="main"].
+    const html = `<html><body><div id="region-main"><div role="main">
+      <div class="box py-3 generalbox center clearfix"><div class="no-overflow">
+        <p>Look at the ground first.</p><p>Then look at the scale.</p></div></div>
+      <div class="modified">Last modified: Friday, 6 November 2026, 9:15 AM</div>
+    </div></div></body></html>`;
+    const result = await loadMoodlePage({
+      url: `${ORIGIN}/mod/page/view.php?id=11`,
+      fetchImpl: jest.fn().mockResolvedValue(answer({ html })),
+    });
+    expect(result.paragraphs).toEqual(['Look at the ground first.', 'Then look at the scale.']);
   });
 
   test('never fetches another origin', async () => {

@@ -6,8 +6,9 @@
  *  - Canvas: the assignment and the student's own submission from canvas-api.js.
  *  - Moodle: the assignment page the student has open (mod/assign/view.php). Moodle's web services
  *    for this are not open to a page's own session, so the page's markup is read instead. The
- *    selectors below are Moodle 4.x's, each with a fallback; the labels matched ("Due", "Grade",
- *    "Feedback comments", "Graded by") are the English language pack's.
+ *    selectors below are Moodle 4.5's, each with a fallback. The due date, the marker and the
+ *    feedback comment are read whatever the site language; only the grade and submission-status
+ *    rows are matched by the English language pack's labels ("Grade", "Submission status").
  *
  * Page HTML is parsed (DOMParser) or walked, never inserted: everything that leaves this module is
  * text, and scripts, styles and form controls are skipped.
@@ -306,44 +307,154 @@ export function canvasAssignmentDetail(assignment, submission) {
 }
 
 // ---- Moodle ----
+// Checked against a real Moodle 4.5.4 (Boost) page as a student sees it. Older releases and the
+// Classic theme keep the fallbacks below; they are unconfirmed there.
 
-const MONTHS = [
-  'january',
-  'february',
-  'march',
-  'april',
-  'may',
-  'june',
-  'july',
-  'august',
-  'september',
-  'october',
-  'november',
-  'december',
-];
+/** A date line longer than this is not a date. */
+const MAX_DATE_TEXT = 200;
+
+/** Per page language: month names and am/pm markers as the browser's own Intl data writes them. */
+const dateTables = new Map();
+
+const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** A BCP 47 tag the browser knows, from Moodle's `<html lang>` ("pt-br", "de_du"); else English. */
+function knownLocale(lang) {
+  const tag = String(lang || '')
+    .replace(/_/g, '-')
+    .trim();
+  for (const candidate of [tag, tag.split('-')[0]]) {
+    try {
+      if (candidate && Intl.DateTimeFormat.supportedLocalesOf(candidate).length > 0) {
+        return candidate;
+      }
+    } catch {
+      // Not a language tag: try the next form, then English.
+    }
+  }
+  return 'en';
+}
+
+/** "p. m." and "PM." alike: lower case, no dots or spaces, so markers compare equal. */
+const markerForm = text => (text || '').replace(/[.\s  ]+/g, '').toLowerCase();
+
+function dateTable(lang) {
+  const locale = knownLocale(lang);
+  if (dateTables.has(locale)) {
+    return dateTables.get(locale);
+  }
+  // A name two months share (a short form, say) is dropped, so it can never pick the wrong month.
+  const byName = new Map();
+  const addName = (name, month) => {
+    const key = name.toLocaleLowerCase(locale).replace(/\.$/, '').trim();
+    if (!/\p{L}/u.test(key)) {
+      return;
+    }
+    byName.set(key, byName.has(key) && byName.get(key) !== month ? -1 : month);
+  };
+  for (let month = 0; month < 12; month++) {
+    const sample = new Date(2026, month, 14, 13, 0);
+    for (const width of ['long', 'short']) {
+      addName(new Intl.DateTimeFormat(locale, { month: width }).format(sample), month);
+      const inDate = new Intl.DateTimeFormat(locale, { day: 'numeric', month: width })
+        .formatToParts(sample)
+        .find(part => part.type === 'month');
+      if (inDate) {
+        addName(inDate.value, month);
+      }
+    }
+  }
+  const dayPeriod = hour =>
+    markerForm(
+      new Intl.DateTimeFormat(locale, { hour: 'numeric', hour12: true })
+        .formatToParts(new Date(2026, 0, 1, hour))
+        .find(part => part.type === 'dayPeriod')?.value
+    );
+  const table = {
+    locale,
+    // Longest first, so "deireadh fómhair" is taken before anything inside it.
+    months: [...byName].filter(([, month]) => month >= 0).sort((a, b) => b[0].length - a[0].length),
+    am: new Set(['am', dayPeriod(1)].filter(Boolean)),
+    pm: new Set(['pm', dayPeriod(13)].filter(Boolean)),
+  };
+  dateTables.set(locale, table);
+  return table;
+}
 
 /**
- * Moodle's English long date ("Friday, 31 October 2026, 5:00 PM", or 24-hour "17:00") as local
- * time. Anything else gives null, and the card shows Moodle's own words instead.
+ * Moodle's date line ("Friday, 31 October 2026, 5:00 PM", "vendredi 31 octobre 2026, 17:00",
+ * "Freitag, 31. Oktober 2026, 17:00") as local time, whatever the site language and the order of
+ * its parts. It needs exactly one month name of the page language, one four-digit year, one day
+ * number and one time (24-hour, or 12-hour with that language's am/pm marker), and a real calendar
+ * date. Anything else, including all-numeric dates whose day/month order cannot be known, gives
+ * null, and the card shows Moodle's own words instead of a wrong date.
+ * @param {string} text
+ * @param {string} lang - the page's `<html lang>`
+ * @returns {number|null} ms epoch
  */
-function parseMoodleDate(text) {
-  const match = text.match(/(\d{1,2})\s+([A-Za-z]+)\s+(\d{4}),?\s+(\d{1,2}):(\d{2})\s*([AP]M)?/i);
-  if (!match) {
+function parseMoodleDate(text, lang) {
+  if (!text || text.length > MAX_DATE_TEXT) {
     return null;
   }
-  const month = MONTHS.indexOf(match[2].toLowerCase());
-  if (month < 0) {
+  const table = dateTable(lang);
+  let rest = text.toLocaleLowerCase(table.locale);
+
+  const months = new Set();
+  for (const [name, month] of table.months) {
+    const pattern = new RegExp(`(?<![\\p{L}\\d])${escapeRegExp(name)}\\.?(?![\\p{L}\\d])`, 'gu');
+    rest = rest.replace(pattern, () => {
+      months.add(month);
+      return ' ';
+    });
+  }
+  if (months.size !== 1) {
     return null;
   }
-  let hour = Number(match[4]);
-  const meridiem = match[6]?.toUpperCase();
-  if (meridiem === 'PM' && hour < 12) {
-    hour += 12;
-  } else if (meridiem === 'AM' && hour === 12) {
-    hour = 0;
+
+  const times = [...rest.matchAll(/(?<![\d:])(\d{1,2}):(\d{2})(?::\d{2})?(?![\d:])/g)];
+  if (times.length !== 1) {
+    return null;
   }
-  const ms = new Date(Number(match[3]), month, Number(match[1]), hour, Number(match[5])).getTime();
-  return Number.isFinite(ms) ? ms : null;
+  const [time] = times;
+  const before = markerForm(rest.slice(Math.max(0, time.index - 10), time.index));
+  const after = markerForm(
+    rest.slice(time.index + time[0].length, time.index + time[0].length + 10)
+  );
+  const marked = markers => [...markers].some(m => after.startsWith(m) || before.endsWith(m));
+  const am = marked(table.am);
+  const pm = marked(table.pm);
+  if (am && pm) {
+    return null;
+  }
+  let hour = Number(time[1]);
+  const minute = Number(time[2]);
+  if (am || pm) {
+    if (hour < 1 || hour > 12) {
+      return null;
+    }
+    hour = (hour % 12) + (pm ? 12 : 0);
+  }
+  if (hour > 23 || minute > 59) {
+    return null;
+  }
+  rest = rest.slice(0, time.index) + ' ' + rest.slice(time.index + time[0].length);
+
+  const years = [...rest.matchAll(/(?<!\d)\d{4}(?!\d)/g)];
+  if (years.length !== 1) {
+    return null;
+  }
+  const year = Number(years[0][0]);
+  rest = rest.slice(0, years[0].index) + ' ' + rest.slice(years[0].index + 4);
+  const days = [...rest.matchAll(/(?<!\d)\d{1,2}(?!\d)/g)];
+  if (days.length !== 1 || year < 1900 || year > 2200) {
+    return null;
+  }
+  const day = Number(days[0][0]);
+  const [month] = months;
+
+  const date = new Date(year, month, day, hour, minute);
+  const real = date.getFullYear() === year && date.getMonth() === month && date.getDate() === day;
+  return real ? date.getTime() : null;
 }
 
 /** A table's rows as [label, value cell], for Moodle's two-column status and feedback tables. */
@@ -380,15 +491,37 @@ function moodleTitle(doc) {
   return clean((doc.title || '').split('|')[0]);
 }
 
-function moodleDue(doc) {
-  // Moodle 4.x: the activity dates under the page heading ("Due: ...").
-  for (const row of doc.querySelectorAll(
-    '[data-region="activity-dates"] > div, .activity-dates > div'
-  )) {
-    const match = clean(row.textContent).match(/^Due:\s*(.+)$/i);
-    if (match) {
-      return match[1];
+/** The English labels of the activity dates; a page with none of them is in another language. */
+const ENGLISH_DATE_LABEL = /^(opened|opens|due|closes|closed)\b/i;
+
+function activityDates(doc) {
+  return [
+    ...doc.querySelectorAll('[data-region="activity-dates"] > div, .activity-dates > div'),
+  ].map(row => {
+    const strong = row.querySelector('strong');
+    if (!strong) {
+      const match = clean(row.textContent).match(/^(Due):\s*(.*)$/i);
+      return { label: match ? match[1] : '', value: match ? match[2] : clean(row.textContent) };
     }
+    const copy = row.cloneNode(true);
+    copy.querySelector('strong').remove();
+    return { label: clean(strong.textContent), value: clean(copy.textContent) };
+  });
+}
+
+function moodleDue(doc) {
+  // Moodle 4.x: the activity dates under the page heading, "Opened:" then "Due:". In another
+  // language the labels are not known, so the last of two lines is taken (the due date follows the
+  // opening date); a single unlabelled line could be either, so it is not guessed.
+  const rows = activityDates(doc);
+  const named = rows.some(row => ENGLISH_DATE_LABEL.test(row.label));
+  const due = named
+    ? rows.find(row => /^due\b/i.test(row.label))
+    : rows.length >= 2
+      ? rows[rows.length - 1]
+      : null;
+  if (due?.value) {
+    return due.value;
   }
   // Older pages, and 4.x with the dates hidden: the submission status table's "Due date" row.
   const cell = rowValue(
@@ -403,11 +536,32 @@ function firstNumber(text) {
   return match ? Number(match[0]) : null;
 }
 
-function rubricCriteria(rubric) {
-  if (!rubric) {
+/** Both advanced-grading forms a student can be shown: a rubric and a marking guide. */
+const GRADING_FORM = '.gradingform_rubric, .gradingform_guide';
+
+const isGuide = form => form.matches('.gradingform_guide');
+
+/** "31 / 40" as "31 of 40" (how it is read aloud); anything else as Moodle wrote it. */
+function scoreText(text) {
+  const words = clean(text);
+  const match = words.match(/^([\d.,]+)\s*\/\s*([\d.,]+)$/);
+  return match ? `${match[1]} of ${match[2]}` : words;
+}
+
+/** The criteria a form shows: a rubric's levels give the top score, a guide states the maximum. */
+function formCriteria(form) {
+  if (!form) {
     return [];
   }
-  return [...rubric.querySelectorAll('.criterion')].map((row, index) => {
+  if (isGuide(form)) {
+    return [...form.querySelectorAll('.criterion')].map((row, index) => ({
+      id: `moodle-criterion-${index}`,
+      title: clean(row.querySelector('.criterionshortname')?.textContent),
+      detail: clean(row.querySelector('.criteriondescription')?.textContent),
+      points: firstNumber(row.querySelector('.criteriondescriptionscore')?.textContent),
+    }));
+  }
+  return [...form.querySelectorAll('.criterion')].map((row, index) => {
     const scores = [...row.querySelectorAll('.level .score')]
       .map(el => firstNumber(el.textContent))
       .filter(n => n !== null);
@@ -420,11 +574,20 @@ function rubricCriteria(rubric) {
   });
 }
 
-function rubricResults(rubric) {
-  if (!rubric) {
+/** What the marker gave per criterion: a rubric's ticked level, or a guide's score and remark. */
+function formResults(form) {
+  if (!form) {
     return [];
   }
-  return [...rubric.querySelectorAll('.criterion')].map(row => {
+  if (isGuide(form)) {
+    return [...form.querySelectorAll('.criterion')].map(row => ({
+      title: clean(row.querySelector('.criterionshortname')?.textContent),
+      rating: '',
+      points: scoreText(row.querySelector('td.score')?.textContent),
+      comment: clean(row.querySelector('td.remark > div:not(.hidden)')?.textContent),
+    }));
+  }
+  return [...form.querySelectorAll('.criterion')].map(row => {
     const checked = row.querySelector('.level.checked');
     return {
       title: clean(row.querySelector('.description')?.textContent),
@@ -436,33 +599,59 @@ function rubricResults(rubric) {
 }
 
 /**
+ * The marker's name from the "Graded by" cell. The row is found by its link to the user's profile,
+ * so it does not depend on the label's language; the initials avatar is not part of the name.
+ */
+function markerName(rows) {
+  const cell =
+    rows.find(([, value]) => value.querySelector('a[href*="/user/view.php"]'))?.[1] ||
+    rowValue(rows, /^Graded by$/i);
+  if (!cell) {
+    return '';
+  }
+  const copy = cell.cloneNode(true);
+  copy.querySelectorAll('.userinitials, img, [aria-hidden="true"]').forEach(el => el.remove());
+  return clean(copy.textContent);
+}
+
+/**
+ * The feedback comment as text. Moodle prints a truncated summary and, beside it, the full text
+ * in a hidden block; only the full text is read, so nothing is said twice. Found by the plugin's
+ * class, so the row label's language does not matter.
+ */
+function feedbackComment(box, rows) {
+  const full = box.querySelector('[class*="full_assignfeedback_comments"]');
+  const cell =
+    full ||
+    box.querySelector('[class*="summary_assignfeedback_comments"]')?.closest('td') ||
+    rowValue(rows, /^Feedback comments$/i);
+  return textLines(cell).join('\n');
+}
+
+/**
  * Read the Moodle assignment page the student has open.
  * @param {Document} doc
  * @returns {AssignmentDetail}
  */
 export function moodleAssignmentDetail(doc) {
   const feedbackBox = doc.querySelector('.feedback') || doc.querySelector('.feedbacktable');
-  const feedbackRubric = feedbackBox?.querySelector('.gradingform_rubric') || null;
-  // The rubric a student is shown before marking sits outside the feedback; after marking it may
+  const feedbackForm = feedbackBox?.querySelector(GRADING_FORM) || null;
+  // The form a student is shown before marking sits outside the feedback; after marking it may
   // only appear inside it, and the checklist still comes from it then.
-  const shownRubric =
-    [...doc.querySelectorAll('.gradingform_rubric')].find(
-      el => !feedbackBox || !feedbackBox.contains(el)
-    ) || feedbackRubric;
+  const shownForm =
+    [...doc.querySelectorAll(GRADING_FORM)].find(el => !feedbackBox || !feedbackBox.contains(el)) ||
+    feedbackForm;
 
   const feedback = emptyFeedback();
   if (feedbackBox) {
     const rows = labelledRows(feedbackBox.querySelector('table'));
     const grade = rowValue(rows, /^Grade$/i);
     feedback.grade = grade ? clean(grade.textContent) || null : null;
-    const gradedBy = rowValue(rows, /^Graded by$/i);
-    const author = (gradedBy && clean(gradedBy.textContent)) || 'Your lecturer';
-    const comments = rowValue(rows, /^Feedback comments$/i);
-    const text = textLines(comments).join('\n');
+    const text = feedbackComment(feedbackBox, rows);
     if (text) {
-      feedback.comments.push({ author, text });
+      feedback.comments.push({ author: markerName(rows) || 'Your lecturer', text });
     }
-    feedback.rubric = rubricResults(feedbackRubric);
+    feedback.rubric = formResults(feedbackForm);
   }
 
   const dueText = moodleDue(doc);
@@ -471,10 +660,10 @@ export function moodleAssignmentDetail(doc) {
   return {
     title: moodleTitle(doc),
     brief: shortParagraphs(textLines(intro)),
-    dueAt: dueText ? parseMoodleDate(dueText) : null,
+    dueAt: dueText ? parseMoodleDate(dueText, doc.documentElement?.getAttribute('lang')) : null,
     dueText,
     points: null,
-    criteria: rubricCriteria(shownRubric),
+    criteria: formCriteria(shownForm),
     feedback,
     fileTypes: [],
     submitted: moodleSubmitted(doc),

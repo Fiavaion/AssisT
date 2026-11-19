@@ -45,10 +45,13 @@ const MOODLE_TYPE_LABELS = {
 
 const MOODLE_ACTIVITY_PATH = /\/mod\/([a-z0-9_]+)\/view\.php$/;
 
-/** Elements in a fetched Moodle page that are about the activity, not its text. */
+/**
+ * Elements in a fetched Moodle page that are about the activity, not its text. `.modified` is the
+ * "Last modified" line Moodle 4.5 puts at the foot of a page activity's main region.
+ */
 const MOODLE_NOT_CONTENT =
   '.activity-header, .activity-information, [data-region="activity-information"], ' +
-  '.completion-info, form, script, style, noscript';
+  '.completion-info, .modified, form, script, style, noscript';
 
 const isAssistUi = el => el.closest('[id^="assist-"], [class*="assist-"]') !== null;
 

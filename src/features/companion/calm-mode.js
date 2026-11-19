@@ -59,10 +59,15 @@ const CALM_RULES = {
   },
   moodle: {
     hide: [
-      // Moodle 4 block drawer and the button that opens it.
+      // Checked against Moodle 4.5.4 Boost (dashboard and course page, as a student): the block
+      // drawer, its toggler, `aside#block-region-side-pre` inside the drawer, and the two
+      // `.count-container` badges in the top bar all match. The dashboard's Timeline and Calendar
+      // sit in the main region (`#block-region-content`), so they stay. A course page has no block
+      // drawer, only the course index drawer, which is navigation and stays.
       '#theme_boost-drawers-blocks',
       '.drawer-toggler.drawer-right-toggle',
-      // Moodle 3.x Boost blocks column, and the classic side block regions.
+      // Unconfirmed on 4.5, kept for older releases: Moodle 3.x Boost's blocks column and the
+      // Classic theme's post-side region (the 4.5 dashboard has no `side-post`).
       '[data-region="blocks-column"]',
       '#block-region-side-pre',
       '#block-region-side-post',
@@ -70,7 +75,9 @@ const CALM_RULES = {
       '.count-container',
     ],
     plain: [
-      // The page leaves room for an open block drawer; give it back to the content.
+      // The page leaves room for an open block drawer; give it back to the content. 4.5 sets
+      // `drawers show-drawer-left` on `#page` for the course index; the right-hand twin is the same
+      // mechanism but could not be seen in a capture, the block drawer being closed.
       '#page.drawers.show-drawer-right { margin-right: 0 !important; }',
     ],
     motionRoot: '#page-wrapper',
