@@ -139,7 +139,20 @@ test.describe('This assignment on Canvas', () => {
     await expect(card.getByRole('status')).toContainText('1 of 2 ticked');
 
     await expect(card.getByRole('heading', { name: 'Feedback' })).toBeVisible();
+    // The grade and the marks wait until they are asked for, and the button works from the keyboard.
+    await expect(card).not.toContainText('72 out of 100');
+    await expect(card).not.toContainText('20 of 40');
+    const showGrade = card.getByRole('button', { name: 'Show my grade' });
+    await expect(showGrade).toHaveAttribute('aria-expanded', 'false');
+    await showGrade.focus();
+    await page.keyboard.press('Enter');
     await expect(card).toContainText('72 out of 100');
+    await expect(card).toContainText('20 of 40');
+    const hideGrade = card.getByRole('button', { name: 'Hide my grade' });
+    await expect(hideGrade).toBeFocused();
+    await expect(hideGrade).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Enter');
+    await expect(card).not.toContainText('72 out of 100');
     await expect(card).toContainText('Dr Aoife Byrne');
     await expect(card).toContainText('A thoughtful start.');
     await expect(card).toContainText('Developing');
@@ -255,6 +268,8 @@ test.describe('This assignment on Moodle', () => {
     await page.keyboard.press('Space');
     await expect(method).toBeChecked();
 
+    await expect(card).not.toContainText('18.00 / 25.00');
+    await card.getByRole('button', { name: 'Show my grade' }).click();
     await expect(card).toContainText('18.00 / 25.00');
     await expect(card).toContainText('Ciara Walsh');
     await expect(card).toContainText('Good method.');

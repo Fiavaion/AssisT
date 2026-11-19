@@ -55,6 +55,8 @@ const DROPPED_HEADERS = [
  * jar for the real address (see signIn), which route.fetch uses, so the page's own cookie header is
  * not forwarded.
  */
+const unreached = [];
+
 async function serveLocalMoodle(context) {
   await context.route(`${MOCK}/**`, async route => {
     const request = route.request();
@@ -74,10 +76,10 @@ async function serveLocalMoodle(context) {
         maxRedirects: 0,
       });
     } catch (error) {
-      throw new Error(
-        `Could not reach the local Moodle at ${LOCAL} for ${request.url()}: ${error.message}. ` +
-          'Is it running (docker compose up -d in .scratch/moodle-local)?'
-      );
+      // A page that closes or moves on drops its requests in flight; that is not a failure. A site
+      // that is down shows up as the chip never appearing, and the message there says where to look.
+      unreached.push(`${request.url()}: ${error.message}`);
+      return route.abort().catch(() => {});
     }
     const out = { ...response.headers() };
     for (const name of DROPPED_HEADERS) {
@@ -144,7 +146,7 @@ async function openCard(page, chipId, cardId) {
   const chip = page.locator(`#${chipId}`);
   await expect(
     chip,
-    `the ${chipId} chip never appeared; is this page detected as Moodle?`
+    `the ${chipId} chip never appeared on ${page.url()}; unreached: ${unreached.slice(-3).join(' | ') || 'none'}`
   ).toBeVisible({ timeout: 30000 });
   await chip.focus();
   await page.keyboard.press('Enter');
@@ -172,7 +174,9 @@ const groupOf = async link => (await link.locator('xpath=preceding::h3[1]').inne
 
 async function hrefOf(locator, what) {
   await expect(locator, `no link with the text ${what} on the page`).toBeVisible();
-  return locator.getAttribute('href');
+  // Some links are built in the page from data the route does not rewrite (the course index), and
+  // keep the real address; the test stays on the mocked host either way.
+  return asMock(await locator.getAttribute('href'));
 }
 
 test.describe('The Moodle cards on a real Moodle 4.5', () => {
@@ -259,7 +263,7 @@ test.describe('The Moodle cards on a real Moodle 4.5', () => {
     );
     // The course, from the breadcrumb of an assignment page, then the graded assignment in it.
     const course = await hrefOf(
-      page.locator('a[href*="/course/view.php?id="]', { hasText: 'Art History 101' }).first(),
+      page.locator('.breadcrumb a[href*="/course/view.php?id="]').first(),
       'Art History 101 (breadcrumb)'
     );
     await page.goto(course);
@@ -299,7 +303,7 @@ test.describe('The Moodle cards on a real Moodle 4.5', () => {
       await hrefOf(week.getByRole('link', { name: /Harbour mural essay/ }), 'Harbour mural essay')
     );
     const course = await hrefOf(
-      page.locator('a[href*="/course/view.php?id="]', { hasText: 'Art History 101' }).first(),
+      page.locator('.breadcrumb a[href*="/course/view.php?id="]').first(),
       'Art History 101 (breadcrumb)'
     );
 
