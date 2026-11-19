@@ -18,6 +18,7 @@ const thisPage = require('../../../src/features/companion/this-page-ui.js');
 const {
   COURSE_ID,
   WORK_ID,
+  OTHER_ITEM_ID,
   assignmentDoc,
 } = require('../adapters/classroom-assignment-fixtures.js');
 
@@ -64,6 +65,29 @@ test('an assignment page counts the instructions only, not the comments around t
   showDoc(doc);
   // 450 words at 200 a minute; the 900 words of comments would make it 7 minutes.
   expect(await readingTime()).toBe('About 3 minutes to read');
+});
+
+test('an assignment page it cannot read counts nothing, not the page around it', async () => {
+  window.history.pushState({}, '', `/u/0/c/${COURSE_ID}/a/${WORK_ID}/details`);
+  // The page still shows another assignment, with its comments.
+  const doc = assignmentDoc({ itemId: OTHER_ITEM_ID, instructions: words('build', 450) });
+  doc
+    .querySelector('[role="main"]')
+    .insertAdjacentHTML('beforeend', `<div><span>${words('comment', 900)}</span></div>`);
+  showDoc(doc);
+  expect(await readingTime()).toBe("There's no text on this page to time.");
+});
+
+test('a page left behind by in-place navigation, hidden by the browser, is not the one timed', async () => {
+  // Measured on Classroom: earlier pages stay in the document, before the live one, hidden only by
+  // a stylesheet. jsdom has no layout, so the browser's answer is stubbed.
+  window.history.pushState({}, '', `/u/0/c/${COURSE_ID}`);
+  document.body.innerHTML = `
+    <div role="main" id="stale"><p>${words('old', 2000)}</p></div>
+    <div role="main" id="live"><p>${words('stream', 300)}</p></div>`;
+  document.getElementById('stale').checkVisibility = () => false;
+  document.getElementById('live').checkVisibility = () => true;
+  expect(await readingTime()).toBe('About 2 minutes to read');
 });
 
 test('another Classroom page counts the main region without icon names or tooltips', async () => {

@@ -20,8 +20,8 @@
  *  - Google Classroom, /c/<course>/a/<work>/details: the page itself (classroom-assignment.js),
  *    with no request at all. The brief, plan, checklist, outline and message work from it; the
  *    student's feedback is not read there, and the Feedback section says so in one sentence.
- *    Classroom renders after its URL changes, so a page with no title, or a title but no
- *    instructions yet, is read again a few times before the card says it is still loading.
+ *    Classroom renders after its URL changes, so a page the reader cannot accept yet, or a title
+ *    but no instructions yet, is read again a few times before the card says it cannot read it.
  *  - Brightspace and Blackboard: no chip.
  *
  * Nothing is fetched until the student opens the card. Wording follows deadline-companion.js: no
@@ -78,8 +78,9 @@ const LOAD_MESSAGES = {
   'rate-limited': 'Canvas asked for a short pause. Wait a minute, then press Refresh.',
   forbidden: "Canvas wouldn't show this assignment just now. Press Refresh to try again.",
   error: 'Something went wrong getting this assignment. Press Refresh to try again.',
-  'still-loading':
-    'This assignment is still loading on the page. Wait a moment, then press Refresh.',
+  // Classroom: true whether the page is slow or is a shape AssisT cannot read.
+  'classroom-unreadable':
+    "AssisT can't read this assignment page just now. Press Refresh to try again.",
   partial:
     'Part of this assignment may still be loading on the page. Press Refresh in a moment to read it again.',
 };
@@ -87,7 +88,7 @@ const LOAD_MESSAGES = {
 /** Google Classroom: what the card cannot read there, and where the student finds it. */
 const CLASSROOM_FEEDBACK =
   "AssisT can't read feedback, private comments or a returned mark on Google Classroom yet. " +
-  'Look for them on this assignment page, near Your work and Private comments.';
+  'They are on this assignment page in Classroom.';
 /** Shown in Plan backwards when the page gives no due date the card can read. */
 const NO_DUE_PLAN =
   "AssisT can't see a due date to plan back from, so there's no plan here. The first small step above is a good place to start.";
@@ -247,12 +248,12 @@ async function readClassroomPage(signal) {
     if (attempt > 0) {
       await pause(CLASSROOM_RETRY_MS, signal);
       if (signal.aborted) {
-        return { ok: false, reason: 'still-loading' };
+        return { ok: false, reason: 'classroom-unreadable' };
       }
     }
     const url = window.location.href;
     if (classroomAssignmentPage(url)?.workId !== pageIds?.workId) {
-      return { ok: false, reason: 'still-loading' };
+      return { ok: false, reason: 'classroom-unreadable' };
     }
     result = readClassroomAssignment(document, { url, now: Date.now() });
     if (result.ok && result.complete) {
@@ -260,7 +261,7 @@ async function readClassroomPage(signal) {
     }
   }
   if (!result.ok) {
-    return { ok: false, reason: 'still-loading' };
+    return { ok: false, reason: 'classroom-unreadable' };
   }
   return { ok: true, detail: result.detail, feedbackUnavailable: false, partial: !result.complete };
 }
@@ -365,7 +366,14 @@ function renderSteps(now) {
 
   stepsBody.appendChild(el('h4', 'The brief', SUBHEADING));
   if (detail.brief.length === 0) {
-    stepsBody.appendChild(el('p', 'There is no written brief on this page.'));
+    stepsBody.appendChild(
+      el(
+        'p',
+        pageLms === 'classroom'
+          ? "AssisT can't see the instructions on this page."
+          : 'There is no written brief on this page.'
+      )
+    );
   }
   const readingTime = readingTimeLabel(countWords(detail.brief.join(' ')));
   if (readingTime) {

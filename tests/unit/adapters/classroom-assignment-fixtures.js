@@ -1,22 +1,37 @@
 /**
- * Synthetic Google Classroom assignment pages (/c/<courseId>/a/<workId>/details).
+ * Synthetic Google Classroom assignment pages (/u/<n>/c/<courseId>/a/<workId>/details).
  *
- * The shape was measured on Google Classroom's teacher view of a demo class in November 2026 (UI
- * language en-GB). The student view is UNMEASURED: where it differs, these fixtures do not know.
- * Every name, title and sentence here is invented. Class names and jsname attributes are left out
- * on purpose: they are minified on the real page and the reader must not depend on them.
+ * Measured 2026-11-19 on Classroom's TEACHER view of one assignment with no due date, UI language
+ * en-GB. The student view is UNMEASURED, and so are: where a due line sits when a due date is set,
+ * an attachments block with files in it, and formatted instructions (bold, lists, links). Every
+ * name, title and sentence here is invented; class names and jsname attributes are left out on
+ * purpose, since they are minified on the real page and the reader must not depend on them.
  *
- * Measured order inside div[role="main"]: the stream item (header block with an icon ligature, the
- * h1 and an options button; a meta row with the teacher, a "•" separator and the posted date; a
- * points row; the instructions as text nodes separated by <br>; an attachments block), then the
- * "Class comments" h2 and the Add comment button. The due line ("Due 25 Nov, 23:59") is expected
- * in the points row when a due date is set; that placement is expected, not seen.
+ * The measured structure of the live [role="main"]:
+ *   DIV                                     child 0 of 5
+ *     DIV[data-stream-item-id=<digits>]     the item; its id is atob(<workId in the URL>)
+ *       DIV                                 header: icon ligature, h1 > span, an empty div, and the
+ *                                           options menu (a second [data-stream-item-id] element)
+ *       DIV                                 meta row: teacher, aria-hidden "•", "18 May" "(Edited 18 May)"
+ *       DIV > DIV > DIV "100 points"        points row
+ *     DIV > SPAN                            the instructions: text nodes and <br>, the item's next sibling
+ *   DIV (empty), DIV (empty)
+ *   DIV[data-is-edit-mode …]                attachments (empty in the capture)
+ *   DIV[id data-type data-visibility]       class comments: h2 "No class comments", h2 "Class comments"
+ * Stale mains from earlier in-place navigation stay in the document, hidden only by an ancestor's
+ * CSS. The fixtures put the due line in the points row; that placement is a guess, not measured.
  */
 
 export const ORIGIN = 'https://classroom.google.com';
 export const COURSE_ID = 'NzY1NDMyMTA5ODc2';
-export const WORK_ID = 'ODc2NTQzMjEwOTg3';
-export const OTHER_WORK_ID = 'OTg3NjU0MzIxMDk4';
+
+/** A decimal stream item id as the URL carries it: base64, with the padding left off. */
+export const workIdFor = digits => btoa(digits).replace(/=+$/, '');
+
+export const ITEM_ID = '876543210987';
+export const WORK_ID = workIdFor(ITEM_ID);
+export const OTHER_ITEM_ID = '987654321098';
+export const OTHER_WORK_ID = workIdFor(OTHER_ITEM_ID);
 export const ASSIGNMENT_URL = `${ORIGIN}/u/0/c/${COURSE_ID}/a/${WORK_ID}/details`;
 
 /** Instructions as Classroom writes them: text nodes and <br>, a blank line is two <br>. */
@@ -26,63 +41,84 @@ export const INSTRUCTIONS =
   '<br><br>Hand in a PDF by the due date.';
 
 /**
- * One assignment page as the measured structure has it.
+ * One [role="main"] as measured.
  * @param {Object} [o]
  * @param {string|null} [o.title] - null leaves the h1 out
+ * @param {string} [o.itemId] - the item's data-stream-item-id
  * @param {string} [o.teacher]
  * @param {string[]} [o.details] - the points row's texts ("100 points", "Due 25 Nov, 23:59")
+ * @param {string} [o.rows] - more rows inside the item, after the points row
  * @param {string|null} [o.instructions] - HTML of the instructions span; null leaves the block out
- * @param {boolean} [o.comments] - the "Class comments" h2 after the item
- * @param {string} [o.lang]
+ * @param {string|null} [o.sibling] - raw markup in place of the whole instructions block
+ * @param {boolean} [o.comments] - the class comments block with its two h2
  * @param {string} [o.extra] - more markup at the end of main
  */
-export function assignmentHtml({
+export function mainHtml({
   title = 'Reflection on a public building',
+  itemId = ITEM_ID,
   teacher = 'Orla Kinsella',
   details = ['100 points'],
+  rows = '',
   instructions = INSTRUCTIONS,
+  sibling = null,
   comments = true,
-  lang = 'en-GB',
   extra = '',
 } = {}) {
-  const heading =
-    title === null
-      ? ''
-      : `<h1><span>${title}</span></h1>
-        <div><button type="button" aria-label="Assignment options for ${title}"><i aria-hidden="true">more_vert</i></button>
-        <div role="tooltip" aria-hidden="true">More options</div></div>`;
+  const heading = title === null ? '' : `<h1><span>${title}</span></h1>`;
   const detailRow = details.length
     ? `<div>${details.map(text => `<div><div>${text}</div></div>`).join('')}</div>`
     : '';
-  const instructionsBlock = instructions === null ? '' : `<div><span>${instructions}</span></div>`;
-  return `<!doctype html><html lang="${lang}"><head><title>Classroom</title></head><body>
-<div aria-label="Google Classroom">
-  <nav aria-label="Main menu"><a href="/h">Home</a><a href="/a/not-turned-in/all">To-do</a></nav>
-  <div role="main">
-    <div data-stream-item-id="765432109876">
-      <div>
-        <div><i aria-hidden="true">assignment</i></div>
-        ${heading}
+  const next =
+    sibling !== null
+      ? sibling
+      : instructions === null
+        ? ''
+        : `<div><span>${instructions}</span></div>`;
+  return `<div role="main">
+    <div>
+      <div data-stream-item-id="${itemId}">
+        <div>
+          <div><i aria-hidden="true">assignment</i></div>
+          ${heading}
+          <div></div>
+          <div data-stream-item-id="${itemId}" data-user-id="1029384756"><i aria-hidden="true">more_vert</i></div>
+        </div>
+        <div><div>${teacher}</div><div aria-hidden="true">•</div><div>18 May<!-- -->(Edited 18 May)</div></div>
+        ${detailRow}
+        ${rows}
       </div>
-      <div>
-        <div>${teacher}</div>
-        <div aria-hidden="true">•</div>
-        <div>18 May<!-- -->(Edited 18 May)</div>
-      </div>
-      ${detailRow}
-      ${instructionsBlock}
-      <div></div>
+      ${next}
     </div>
+    <div></div>
+    <div></div>
+    <div data-is-edit-mode="false" data-filter="all" data-material-parent-id="${itemId}"></div>
     ${
       comments
-        ? `<h2><span>Class comments</span></h2>
-    <button type="button" aria-label="Add comment"><i aria-hidden="true">person_add</i></button>
-    <div role="tooltip" aria-hidden="true">Add comment</div>
-    <div><span>Niamh Doyle</span><span>Is the reflection one page or two?</span></div>`
+        ? `<div id="c${itemId}" data-type="1" data-visibility="1">
+      <h2>No class comments</h2><h2>Class comments</h2>
+      <div><span>Niamh Doyle</span><span>Is the reflection one page or two?</span></div>
+    </div>`
         : ''
     }
     ${extra}
-  </div>
+  </div>`;
+}
+
+/**
+ * The whole page.
+ * @param {Object} [o] - mainHtml's options, and:
+ * @param {string|null} [o.lang] - null leaves <html lang> out
+ * @param {string} [o.before] - markup before the live main (a stale main, say)
+ */
+export function assignmentHtml(options = {}) {
+  const { lang = 'en-GB', before = '' } = options;
+  const title = options.title === undefined ? 'Reflection on a public building' : options.title;
+  const langAttr = lang === null ? '' : ` lang="${lang}"`;
+  return `<!doctype html><html${langAttr}><head><title>${title ?? ''} - Classroom</title></head><body>
+<div aria-label="Google Classroom">
+  <nav aria-label="Main menu"><a href="/h">Home</a><a href="/a/not-turned-in/all">To-do</a></nav>
+  ${before}
+  ${mainHtml(options)}
 </div></body></html>`;
 }
 

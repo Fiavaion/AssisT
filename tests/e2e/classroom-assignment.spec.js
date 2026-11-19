@@ -1,25 +1,33 @@
 /**
  * "This assignment" on a mocked Google Classroom assignment page, in real Chrome.
  *
- * The page is built from the structure measured on Classroom's teacher view (November 2026, en-GB);
- * the student view is unmeasured, and every name and sentence here is invented. Classroom is read
+ * The page is built from the structure measured on Classroom's teacher view (2026-11-19, en-GB):
+ * the stream item's data-stream-item-id is the URL's workId decoded from base64, the instructions
+ * are the item's next sibling, and the class comments block follows. The student view and the due
+ * line's position are unmeasured, and every name and sentence here is invented. Classroom is read
  * from the page alone: the card must show the title, the brief and the plan, work from the
  * keyboard, say plainly that feedback is not read there, ask nothing of any origin beyond the page
- * itself, and follow Classroom's in-place navigation (history.pushState plus a new DOM) to
- * another assignment.
+ * itself, and follow Classroom's in-place navigation to another assignment. As measured, that
+ * navigation leaves the old main in the document hidden by CSS, and here the URL changes before
+ * the new page is drawn.
  */
 
 import { test, expect, openReadyPopup } from './extension-fixture.js';
 
 const ORIGIN = 'https://classroom.google.com';
 const COURSE = 'NzY1NDMyMTA5ODc2';
-const WORK_A = 'ODc2NTQzMjEwOTg3';
-const WORK_B = 'OTg3NjU0MzIxMDk4';
+/** The stream item ids, and the URL's workIds: their base64 with the padding left off. */
+const ITEM_A = '876543210987';
+const ITEM_B = '987654321098';
+const workIdFor = digits => Buffer.from(digits).toString('base64').replace(/=+$/, '');
+const WORK_A = workIdFor(ITEM_A);
+const WORK_B = workIdFor(ITEM_B);
 const PAGE_URL = `${ORIGIN}/u/0/c/${COURSE}/a/${WORK_A}/details`;
 const PATH_B = `/u/0/c/${COURSE}/a/${WORK_B}/details`;
 const DAY = 24 * 60 * 60 * 1000;
 const FEEDBACK_LINE =
-  "AssisT can't read feedback, private comments or a returned mark on Google Classroom yet.";
+  "AssisT can't read feedback, private comments or a returned mark on Google Classroom yet. " +
+  'They are on this assignment page in Classroom.';
 
 /** "Due 24 Nov, 23:59", five days from now, as Classroom is expected to write it. */
 function dueLine(days) {
@@ -27,27 +35,34 @@ function dueLine(days) {
   return `Due ${due.getDate()} ${due.toLocaleString('en-GB', { month: 'short' })}, 23:59`;
 }
 
-/** The stream item of one assignment, as measured; the comments h2 follows it. */
-function itemHtml({ title, teacher, due, instructions }) {
-  return `
-    <div data-stream-item-id="765432109876">
-      <div>
-        <div><i aria-hidden="true">assignment</i></div>
-        <h1><span>${title}</span></h1>
-        <div><button type="button" aria-label="Assignment options for ${title}"><i aria-hidden="true">more_vert</i></button>
-        <div role="tooltip" aria-hidden="true">More options</div></div>
+/** One assignment's [role="main"], as measured; the due line's place in the points row is a guess. */
+function mainHtml({ id, title, teacher, due, instructions }) {
+  return `<div role="main">
+    <div>
+      <div data-stream-item-id="${id}">
+        <div>
+          <div><i aria-hidden="true">assignment</i></div>
+          <h1><span>${title}</span></h1>
+          <div></div>
+          <div data-stream-item-id="${id}" data-user-id="1029384756"><i aria-hidden="true">more_vert</i></div>
+        </div>
+        <div><div>${teacher}</div><div aria-hidden="true">•</div><div>18 May<!-- -->(Edited 18 May)</div></div>
+        <div><div><div>100 points</div></div><div><div>${due}</div></div></div>
       </div>
-      <div><div>${teacher}</div><div aria-hidden="true">•</div><div>18 May<!-- -->(Edited 18 May)</div></div>
-      <div><div><div>100 points</div></div><div><div>${due}</div></div></div>
       <div><span>${instructions}</span></div>
-      <div></div>
     </div>
-    <h2><span>Class comments</span></h2>
-    <button type="button" aria-label="Add comment"><i aria-hidden="true">person_add</i></button>
-    <div role="tooltip" aria-hidden="true">Add comment</div>`;
+    <div></div>
+    <div></div>
+    <div data-is-edit-mode="false" data-filter="all" data-material-parent-id="${id}"></div>
+    <div id="c${id}" data-type="1" data-visibility="1">
+      <h2>No class comments</h2><h2>Class comments</h2>
+      <div><span>Niamh Doyle</span><span>Is the reflection one page or two?</span></div>
+    </div>
+  </div>`;
 }
 
-const ITEM_A = {
+const PAGE_A = {
+  id: ITEM_A,
   title: 'Reflection on a public building',
   teacher: 'Orla Kinsella',
   due: dueLine(5),
@@ -56,7 +71,8 @@ const ITEM_A = {
     '<br>Use Harvard referencing.<br><br>Hand in a PDF.',
 };
 
-const ITEM_B = {
+const PAGE_B = {
+  id: ITEM_B,
   title: 'Clay tile series',
   teacher: 'Sean Prendergast',
   due: dueLine(9),
@@ -64,10 +80,11 @@ const ITEM_B = {
 };
 
 const PAGE_HTML = `<!doctype html>
-<html lang="en-GB"><head><meta charset="utf-8"><title>Classroom</title></head>
+<html lang="en-GB"><head><meta charset="utf-8"><title>${PAGE_A.title} - Classroom</title>
+<style>.route.gone { display: none; }</style></head>
 <body><div aria-label="Google Classroom">
   <nav aria-label="Main menu"><a href="/u/0/h">Home</a><a href="/u/0/a/not-turned-in/all">To-do</a></nav>
-  <div role="main" id="page-main">${itemHtml(ITEM_A)}</div>
+  <div id="routes"><div class="route">${mainHtml(PAGE_A)}</div></div>
 </div></body></html>`;
 
 async function setThisAssignment(context, extensionId, enabled) {
@@ -196,13 +213,18 @@ test.describe('This assignment on Google Classroom', () => {
     const { card } = await openCardByKeyboard(page);
     await expect(card).toContainText('Reflection on a public building');
 
-    // What Classroom does: a new URL, then the new page in the same document.
+    // What Classroom does: a new URL first, then, a moment later, the new page drawn after the
+    // old main, which stays in the document hidden only by a stylesheet rule.
     await page.evaluate(
       ({ path, html }) => {
         history.pushState({}, '', path);
-        document.getElementById('page-main').innerHTML = html;
+        setTimeout(() => {
+          const routes = document.getElementById('routes');
+          routes.querySelector('.route').classList.add('gone');
+          routes.insertAdjacentHTML('beforeend', `<div class="route">${html}</div>`);
+        }, 300);
       },
-      { path: PATH_B, html: itemHtml(ITEM_B) }
+      { path: PATH_B, html: mainHtml(PAGE_B) }
     );
     await expect(page).toHaveURL(`${ORIGIN}${PATH_B}`);
     await expect(card).toHaveCount(0);

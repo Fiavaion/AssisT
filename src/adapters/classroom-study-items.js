@@ -177,11 +177,10 @@ export function parseClassroomDue(text, now, mode = 'open') {
 }
 
 /**
- * The due, no-due and points grammar above, for the assignment page reader
- * (classroom-assignment.js), so the two readers share one grammar.
+ * The due and points grammar above, for the assignment page reader (classroom-assignment.js), so
+ * the two readers share one grammar.
  */
 export const isClassroomDueLine = text => DUE_GRAMMAR.test(clean(text));
-export const isClassroomNoDue = text => NO_DUE.test(clean(text));
 /** @returns {number|null} the points in "100 points" / "1 point", or null for anything else */
 export function classroomPoints(text) {
   const m = clean(text).match(POINTS_TEXT);

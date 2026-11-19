@@ -62,6 +62,7 @@ const {
   COURSE_ID,
   WORK_ID,
   OTHER_WORK_ID,
+  OTHER_ITEM_ID,
   assignmentDoc,
 } = require('../adapters/classroom-assignment-fixtures.js');
 
@@ -73,7 +74,9 @@ const AI_OFF = { isOff: true, displayLabel: 'AI Off' };
 const AI_LOCAL = { isOff: false, isLocal: true, displayLabel: 'Local AI (Ollama)' };
 const FEEDBACK_LINE =
   "AssisT can't read feedback, private comments or a returned mark on Google Classroom yet. " +
-  'Look for them on this assignment page, near Your work and Private comments.';
+  'They are on this assignment page in Classroom.';
+const CANT_READ = "AssisT can't read this assignment page just now. Press Refresh to try again.";
+const NO_INSTRUCTIONS = "AssisT can't see the instructions on this page.";
 
 const card = () => document.getElementById(CARD_ID);
 const chip = () => document.getElementById(TOGGLE_ID);
@@ -271,6 +274,27 @@ describe('the card on Google Classroom', () => {
     expect(createSavedUtterance).toHaveBeenCalledWith(FEEDBACK_LINE);
   });
 
+  test('no instructions it can read: the Steps say so, once', async () => {
+    showPage({ instructions: null });
+    await openCard();
+    const steps = section('Steps').textContent;
+    expect(steps).toContain(NO_INSTRUCTIONS);
+    expect(steps).not.toContain('There is no written brief');
+    expect(steps).toContain('Reflection on a public building');
+    expect(status()).toBe('This assignment is ready.');
+  });
+
+  test('no instructions: Summarise in plain words does not send an empty brief', async () => {
+    getAIMode.mockResolvedValue(AI_LOCAL);
+    showPage({ instructions: null });
+    await openCard();
+    await settle();
+    press(buttonNamed('Summarise in plain words'));
+    await settle();
+    expect(generateWithAI).not.toHaveBeenCalled();
+    expect(status()).toBe('There is no brief to summarise.');
+  });
+
   test('with AI on, Summarise in plain words works from the brief', async () => {
     getAIMode.mockResolvedValue(AI_LOCAL);
     generateWithAI.mockResolvedValue({ text: 'Write about one building near you.' });
@@ -289,6 +313,7 @@ describe('Classroom changes page in place', () => {
     expect(card().textContent).toContain('Reflection on a public building');
 
     await navigate(PATH_B, {
+      itemId: OTHER_ITEM_ID,
       title: 'Clay tile series',
       teacher: 'Sean Prendergast',
       instructions: 'Make six glazed tiles.',
@@ -304,6 +329,48 @@ describe('Classroom changes page in place', () => {
     expect(card().textContent).not.toContain('Orla Kinsella');
   });
 
+  test('the URL is assignment B but the page still shows A: none of A is shown', async () => {
+    jest.useFakeTimers();
+    await openCard();
+    expect(card().textContent).toContain('Reflection on a public building');
+
+    // Classroom has changed the URL, and has not yet replaced the page.
+    await navigate(PATH_B);
+    press(chip());
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(status()).toBe(CANT_READ);
+    expect(card().textContent).not.toContain('Reflection on a public building');
+    expect(card().textContent).not.toContain('Write a 1500 word');
+    expect(card().textContent).not.toContain('Orla Kinsella');
+
+    showPage({
+      itemId: OTHER_ITEM_ID,
+      title: 'Clay tile series',
+      instructions: 'Make six glazed tiles.',
+    });
+    press(buttonNamed('Refresh'));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(section('Steps').textContent).toContain('Clay tile series');
+    expect(section('Steps').textContent).toContain('Make six glazed tiles.');
+    expect(status()).toBe('This assignment is ready.');
+  });
+
+  test('B arriving while the card waits is read, and A never shown', async () => {
+    jest.useFakeTimers();
+    await navigate(PATH_B);
+    press(chip());
+    await settle();
+    expect(card().textContent).not.toContain('Reflection on a public building');
+    showPage({
+      itemId: OTHER_ITEM_ID,
+      title: 'Clay tile series',
+      instructions: 'Make six glazed tiles.',
+    });
+    await jest.advanceTimersByTimeAsync(600);
+    expect(section('Steps').textContent).toContain('Clay tile series');
+    expect(card().textContent).not.toContain('Reflection on a public building');
+  });
+
   test('navigating away from an assignment takes the chip and the card off', async () => {
     await openCard();
     await navigate(`/u/1/c/${COURSE_ID}`);
@@ -315,7 +382,11 @@ describe('Classroom changes page in place', () => {
     jest.useFakeTimers();
     showPage({ title: null });
     await openCard();
-    await navigate(PATH_B, { title: 'Clay tile series', instructions: 'Make six glazed tiles.' });
+    await navigate(PATH_B, {
+      itemId: OTHER_ITEM_ID,
+      title: 'Clay tile series',
+      instructions: 'Make six glazed tiles.',
+    });
     // The old page fills in after the student has moved on.
     await jest.advanceTimersByTimeAsync(5000);
     expect(card()).toBeNull();
@@ -323,15 +394,15 @@ describe('Classroom changes page in place', () => {
 });
 
 describe('a Classroom page still rendering', () => {
-  test('main with no title yet: waits, then says it is still loading, never an empty card', async () => {
+  test('main with no title yet: waits, then says it cannot read the page, never an empty card', async () => {
     jest.useFakeTimers();
     showPage({ title: null });
     await openCard();
     await jest.advanceTimersByTimeAsync(5000);
-    expect(status()).toBe(
-      'This assignment is still loading on the page. Wait a moment, then press Refresh.'
+    expect(status()).toBe(CANT_READ);
+    expect(section('Steps').textContent).not.toMatch(
+      /There is no written brief|can't see the instructions/
     );
-    expect(section('Steps').textContent).not.toMatch(/There is no written brief/);
 
     showPage();
     press(buttonNamed('Refresh'));

@@ -122,14 +122,21 @@ function nextFrame(callback) {
  */
 function mainContentWords(lms) {
   if (lms === 'classroom') {
-    // An assignment page: the instructions, not the teacher, the dates or the class comments.
+    // An assignment page: the instructions, not the teacher, the dates or the class comments. A
+    // page the reader cannot accept counts nothing: it may still show another assignment.
     const read = readClassroomAssignment(document, { url: window.location.href, now: Date.now() });
     if (read.ok) {
       return countWords(read.detail.brief.join(' '));
     }
+    if (read.reason !== 'not-assignment-page') {
+      return 0;
+    }
   }
   const selectors = [...(MAIN_CONTENT[lms] || []), ...MAIN_FALLBACK];
-  const main = selectors.map(s => document.querySelector(s)).find(Boolean);
+  // The first one the browser shows: a page that changes in place (Classroom) leaves its earlier
+  // main regions in the document, hidden by a stylesheet, ahead of the live one.
+  const shown = el => typeof el.checkVisibility !== 'function' || el.checkVisibility();
+  const main = selectors.map(s => [...document.querySelectorAll(s)].find(shown)).find(Boolean);
   if (!main) {
     return 0;
   }
