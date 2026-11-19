@@ -19,7 +19,12 @@ const assignEvent = {
   timesort: 1792000000,
   overdue: false,
   course: { id: 9, fullname: 'Drawing &amp; Print', shortname: 'DP1' },
-  action: { name: 'Add submission', url: `${ORIGIN}/mod/assign/view.php?id=55&action=editsubmission`, itemcount: 1, actionable: true },
+  action: {
+    name: 'Add submission',
+    url: `${ORIGIN}/mod/assign/view.php?id=55&action=editsubmission`,
+    itemcount: 1,
+    actionable: true,
+  },
   url: `${ORIGIN}/mod/assign/view.php?id=55`,
 };
 
@@ -34,7 +39,8 @@ describe('moodle-study-items', () => {
       kind: 'assignment',
       dueAt: 1792000000 * 1000,
       assignedAt: null,
-      url: `${ORIGIN}/mod/assign/view.php?id=55&action=editsubmission`,
+      // The activity page, where the brief is, not the action's "Add submission" editor.
+      url: `${ORIGIN}/mod/assign/view.php?id=55`,
       state: 'open',
       points: null,
     });
@@ -44,19 +50,29 @@ describe('moodle-study-items', () => {
     expect(normaliseActionEvent({ ...assignEvent, overdue: true }, ORIGIN).state).toBe('missing');
   });
 
-  test('falls back to name, timestart and event.url', () => {
+  test('falls back to name, timestart and the action url', () => {
     const item = normaliseActionEvent(
-      { ...assignEvent, activityname: undefined, timesort: undefined, action: {}, modulename: 'quiz' },
+      {
+        ...assignEvent,
+        activityname: undefined,
+        timesort: undefined,
+        url: undefined,
+        action: { url: `${ORIGIN}/mod/quiz/view.php?id=55` },
+        modulename: 'quiz',
+      },
       ORIGIN
     );
     expect(item.title).toBe('Essay 1 is due');
     expect(item.dueAt).toBe(1792000000 * 1000);
-    expect(item.url).toBe(`${ORIGIN}/mod/assign/view.php?id=55`);
+    expect(item.url).toBe(`${ORIGIN}/mod/quiz/view.php?id=55`);
     expect(item.kind).toBe('quiz');
   });
 
   test('unknown module is an event; no course is an empty name', () => {
-    const item = normaliseActionEvent({ ...assignEvent, modulename: 'lti', course: undefined }, ORIGIN);
+    const item = normaliseActionEvent(
+      { ...assignEvent, modulename: 'lti', course: undefined },
+      ORIGIN
+    );
     expect(item.kind).toBe('event');
     expect(item.courseName).toBe('');
     expect(item.courseId).toBe('');

@@ -72,7 +72,9 @@ export function normaliseActionEvent(raw, origin) {
     kind: KIND_BY_MODULE[raw.modulename] || 'event',
     dueAt: secondsToMs(raw.timesort) ?? secondsToMs(raw.timestart),
     assignedAt: null,
-    url: sameOriginUrl(action.url, origin) || sameOriginUrl(raw.url, origin),
+    // `url` is the activity page, where the brief is. `action.url` opens the action itself (for an
+    // assignment, the "Add submission" editor), so it is only the fallback. Seen on Moodle 4.5.
+    url: sameOriginUrl(raw.url, origin) || sameOriginUrl(action.url, origin),
     // `overdue` is Moodle's own flag. Submitted work drops out of the action-event list, so no
     // 'submitted' is inferred (action.actionable as a submitted signal is unconfirmed).
     state: raw.overdue === true ? 'missing' : 'open',
