@@ -98,7 +98,10 @@ let currentPlan = [];
 let feedbackUnavailable = false;
 /** Whether the student has pressed Show my grade on this card. Never stored. */
 let gradeShown = false;
-/** The marks for each rubric criterion on the page, shown and hidden with the grade. */
+/**
+ * The rating and marks for each rubric criterion on the page, shown and hidden with the grade: a
+ * rating such as "Full marks" is a grade in words.
+ */
 let markParts = [];
 let statusRegion = null;
 let stepsBody = null;
@@ -565,8 +568,8 @@ function renderFeedback() {
     );
     return;
   }
-  // A criterion's marks are part of the grade, so one button holds both back.
-  if (f.grade || f.rubric.some(result => result.points)) {
+  // A criterion's rating and marks are part of the grade, so one button holds them all back.
+  if (f.grade || f.rubric.some(result => result.rating || result.points)) {
     feedbackBody.appendChild(renderGradeToggle(f.grade, f.comments.length + f.rubric.length === 0));
   }
   if (f.comments.length > 0) {
@@ -590,12 +593,10 @@ function renderFeedback() {
     for (const result of f.rubric) {
       const li = el('li', undefined, { margin: '6px 0' });
       li.appendChild(el('span', result.title, { fontWeight: '600' }));
-      if (result.rating) {
-        li.appendChild(document.createTextNode(`: ${result.rating}`));
-      }
-      if (result.points) {
+      const line = [result.rating, result.points].filter(Boolean).join(', ');
+      if (line) {
         const marks = el('span');
-        markParts.push({ node: marks, text: `${result.rating ? ',' : ':'} ${result.points}` });
+        markParts.push({ node: marks, text: `: ${line}` });
         li.appendChild(marks);
       }
       if (result.comment) {
@@ -749,7 +750,7 @@ function spokenFeedback() {
     parts.push(`${c.author} says: ${c.text.replace(/\n/g, ' ')}`);
   }
   for (const r of f.rubric) {
-    const line = [r.rating, gradeShown && r.points].filter(Boolean).join(', ');
+    const line = gradeShown ? [r.rating, r.points].filter(Boolean).join(', ') : '';
     parts.push(`${r.title}${line ? `: ${line}` : ''}.${r.comment ? ` ${r.comment}` : ''}`);
   }
   return parts.join(' ');

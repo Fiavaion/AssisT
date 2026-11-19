@@ -2,9 +2,9 @@
  * The Moodle cards against a real, seeded Moodle 4.5.4 (Boost) running on this machine.
  *
  * Off by default: it needs the local site (`.scratch/moodle-local`, `docker compose up -d`, then
- * `bash seed.sh`) and runs only with MOODLE_LOCAL=1. Optional: MOODLE_LOCAL_URL (default
- * http://localhost:8085), MOODLE_LOCAL_USER (student1), MOODLE_LOCAL_PASSWORD (the local test
- * account's, from the README there).
+ * `bash seed.sh`) and runs only with MOODLE_LOCAL=1 and MOODLE_LOCAL_PASSWORD (the seeded
+ * student's, from the notes there). Optional: MOODLE_LOCAL_URL (default http://localhost:8085) and
+ * MOODLE_LOCAL_USER (student1).
  *
  * The extension only runs on the hosts its manifest lists, and localhost is not one. So the page is
  * served under a host that is (school.moodlecloud.com): every request for it is fetched from the
@@ -15,7 +15,7 @@
  * from a link on a page, because ids change on every re-seed.
  *
  * Run (the orchestrator, headed, nothing else running):
- *   MOODLE_LOCAL=1 npx playwright test tests/e2e/moodle-local.spec.js
+ *   MOODLE_LOCAL=1 MOODLE_LOCAL_PASSWORD=... npx playwright test tests/e2e/moodle-local.spec.js
  */
 
 import { test, expect, openReadyPopup } from './extension-fixture.js';
@@ -23,9 +23,13 @@ import { test, expect, openReadyPopup } from './extension-fixture.js';
 const LOCAL = (process.env.MOODLE_LOCAL_URL || 'http://localhost:8085').replace(/\/$/, '');
 const MOCK = 'https://school.moodlecloud.com';
 const USER = process.env.MOODLE_LOCAL_USER || 'student1';
-const PASSWORD = process.env.MOODLE_LOCAL_PASSWORD || 'Student-Local-1!';
+// The seeded student's password, from the local site's own notes. Never a real account.
+const PASSWORD = process.env.MOODLE_LOCAL_PASSWORD;
 
-test.skip(process.env.MOODLE_LOCAL !== '1', 'Set MOODLE_LOCAL=1 with the local Moodle running');
+test.skip(
+  process.env.MOODLE_LOCAL !== '1' || !PASSWORD,
+  'Set MOODLE_LOCAL=1 and MOODLE_LOCAL_PASSWORD with the local Moodle running'
+);
 test.describe.configure({ timeout: 120000 });
 
 /** The same text with the real site's address written as the mocked one, plain, JSON and URL-encoded. */

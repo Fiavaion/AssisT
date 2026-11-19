@@ -142,12 +142,13 @@ test.describe('This assignment on Canvas', () => {
     // The grade and the marks wait until they are asked for, and the button works from the keyboard.
     await expect(card).not.toContainText('72 out of 100');
     await expect(card).not.toContainText('20 of 40');
+    await expect(card).not.toContainText('Developing');
     const showGrade = card.getByRole('button', { name: 'Show my grade' });
     await expect(showGrade).toHaveAttribute('aria-expanded', 'false');
     await showGrade.focus();
     await page.keyboard.press('Enter');
     await expect(card).toContainText('72 out of 100');
-    await expect(card).toContainText('20 of 40');
+    await expect(card).toContainText('Developing, 20 of 40');
     const hideGrade = card.getByRole('button', { name: 'Hide my grade' });
     await expect(hideGrade).toBeFocused();
     await expect(hideGrade).toHaveAttribute('aria-expanded', 'true');
@@ -155,7 +156,7 @@ test.describe('This assignment on Canvas', () => {
     await expect(card).not.toContainText('72 out of 100');
     await expect(card).toContainText('Dr Aoife Byrne');
     await expect(card).toContainText('A thoughtful start.');
-    await expect(card).toContainText('Developing');
+    await expect(card).toContainText('Hold your position.');
     expect(await card.innerText()).not.toMatch(SHAME);
     expect(await card.innerText()).not.toContain('—');
 

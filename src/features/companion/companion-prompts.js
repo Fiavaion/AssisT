@@ -11,6 +11,8 @@
 
 export const MAX_BRIEF_CHARS = 6000;
 export const MAX_FEEDBACK_CHARS = 3000;
+const MAX_CRITERIA = 30;
+const MAX_CRITERION_CHARS = 400;
 
 /** How every answer is voiced. One sentence set, so the three prompts cannot drift apart. */
 const VOICE =
@@ -19,7 +21,10 @@ const VOICE =
 
 function criteriaList(criteria, withDetail) {
   return (criteria || [])
-    .map(c => `- ${c.title}${withDetail && c.detail ? `: ${c.detail}` : ''}`)
+    .slice(0, MAX_CRITERIA)
+    .map(c =>
+      `- ${c.title}${withDetail && c.detail ? `: ${c.detail}` : ''}`.slice(0, MAX_CRITERION_CHARS)
+    )
     .join('\n');
 }
 

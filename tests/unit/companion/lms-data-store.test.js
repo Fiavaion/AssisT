@@ -35,6 +35,22 @@ const press = button => button.dispatchEvent(new MouseEvent('click', { bubbles: 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('lms-data-store', () => {
+  test('a write that crosses a change to a shared device is taken back', async () => {
+    await setDeviceAnswer('own');
+    const realSet = chrome.storage.local.set.getMockImplementation();
+    // The student answers "shared" in the popup while the card's write is on its way.
+    chrome.storage.local.set.mockImplementation(async items => {
+      await realSet(items);
+      if ('lmsData:weekSnapshot' in items || Object.keys(items).some(k => /weekSnapshot/.test(k))) {
+        chrome.storage.local.set.mockImplementation(realSet);
+        await setDeviceAnswer('shared');
+      }
+    });
+
+    expect(await writeLmsData('weekSnapshot', { a: 1 })).toBe(false);
+    expect(Object.keys(stored).filter(k => /weekSnapshot/.test(k))).toEqual([]);
+  });
+
   test('every store has a plain-words label, and no label is left over', () => {
     expect(Object.keys(LMS_DATA_LABELS).sort()).toEqual([...LMS_DATA_NAMES].sort());
     for (const name of LMS_DATA_NAMES) {

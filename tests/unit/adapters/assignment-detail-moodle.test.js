@@ -122,6 +122,8 @@ describe('due dates in the site language', () => {
     ['ga', 'Dé Sathairn, 14 Samhain 2026, 5:00 i.n.', local(2026, 11, 14, 17)],
     ['pt-br', 'sexta-feira, 31 de outubro de 2026, 17:00', local(2026, 10, 31, 17)],
     ['de_du', 'Freitag, 31. Oktober 2026, 17:00', local(2026, 10, 31, 17)],
+    // After midday a 24-hour time is plain, whatever word follows it.
+    ['de', 'Freitag, 31. Oktober 2026, 17:00 Uhr', local(2026, 10, 31, 17)],
   ])('lang=%s: %s', (lang, line, expected) => {
     const detail = due(lang, line);
     expect(detail.dueAt).toBe(expected);
@@ -139,6 +141,10 @@ describe('due dates in the site language', () => {
     ['en', 'Friday, 32 October 2026, 5:00 PM'],
     ['en', 'Friday, 31 October 2026, 25:61'],
     ['en', 'Friday, 31 October 2026, 13:00 PM'],
+    // A 12-hour time whose marker this browser does not know could be morning or afternoon.
+    ['de', 'Freitag, 31. Oktober 2026, 5:00 nachm.'],
+    ['de', 'Freitag, 31. Oktober 2026, 5:00nachm.'],
+    ['en', 'Friday, 31 October 2026, 5:00 in the afternoon'],
     ['en', 'Friday, 31 October 2026, 0:30 AM'],
     ['en', 'Friday, 31 October 99999, 5:00 PM'],
     ['en', 'Friday, 31 October 26, 5:00 PM'],

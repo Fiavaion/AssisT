@@ -259,8 +259,9 @@ describe('the card on Canvas', () => {
     expect(text).toContain('A thoughtful start.');
     expect(text).toContain('Your lecturer');
     expect(text).toContain('Argument');
-    expect(text).toContain('Developing');
-    // Marks for one criterion are part of the grade, so they wait for the same button.
+    // The rating and the marks for one criterion are part of the grade ("Full marks" is a
+    // grade), so they wait for the same button. The lecturer's remark is feedback and stays.
+    expect(text).not.toContain('Developing');
     expect(text).not.toContain('20 of 40');
     expect(text).toContain('Hold your position.');
     expect(feedback.querySelectorAll('ul').length).toBeGreaterThan(0);
@@ -304,7 +305,8 @@ describe('the card on Canvas', () => {
 
     test('the marks for each criterion are shown and spoken with the grade, not before', async () => {
       await openCard();
-      expect(await spokenFeedback()).not.toMatch(/20 of 40/);
+      expect(await spokenFeedback()).not.toMatch(/20 of 40|Developing/);
+      expect(await spokenFeedback()).toContain('Hold your position.');
 
       press(gradeButton());
       expect(section('Feedback').textContent).toContain('Developing, 20 of 40');
@@ -312,7 +314,8 @@ describe('the card on Canvas', () => {
 
       press(gradeButton());
       expect(section('Feedback').textContent).not.toContain('20 of 40');
-      expect(section('Feedback').textContent).toContain('Developing');
+      expect(section('Feedback').textContent).not.toContain('Developing');
+      expect(section('Feedback').textContent).toContain('Hold your position.');
     });
 
     test('marks with no overall grade still wait for the button', async () => {

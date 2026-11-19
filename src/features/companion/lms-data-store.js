@@ -67,6 +67,12 @@ export async function writeLmsData(name, value) {
     return false;
   }
   await chrome.storage.local.set({ [storageKey(name)]: value });
+  // The answer can change in the popup while the write is on its way. "Shared" means nothing is
+  // kept, so a write that lost that race is taken back.
+  if ((await getDeviceAnswer()) !== 'own') {
+    await chrome.storage.local.remove(storageKey(name));
+    return false;
+  }
   return true;
 }
 

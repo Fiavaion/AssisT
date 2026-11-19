@@ -72,6 +72,12 @@ feedback library is meant to last, with the student clearing it. Both can be add
 
 ## Consequences
 
+A write re-checks the device answer after it lands, and takes itself back if the answer is no
+longer "own", so a change to "shared" in the popup wins over a card that was writing at that
+moment. Deleting is not guarded the same way: a card that had read its store just before the delete
+can write its entry again a moment later. The answer is still "own" in that case, so nothing is
+kept against the student's wishes, and the delete button removes it again.
+
 AssisT's position is "reads your LMS while you use it, and remembers a little, on your own device,
 only if you say so". On a shared computer, or before the question is answered, it keeps nothing.
 

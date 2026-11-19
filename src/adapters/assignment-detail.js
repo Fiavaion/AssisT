@@ -385,7 +385,8 @@ function dateTable(lang) {
  * Moodle's date line ("Friday, 31 October 2026, 5:00 PM", "vendredi 31 octobre 2026, 17:00",
  * "Freitag, 31. Oktober 2026, 17:00") as local time, whatever the site language and the order of
  * its parts. It needs exactly one month name of the page language, one four-digit year, one day
- * number and one time (24-hour, or 12-hour with that language's am/pm marker), and a real calendar
+ * number and one time (24-hour, or 12-hour with that language's am/pm marker; an hour up to 12
+ * with some other word against it is not trusted), and a real calendar
  * date. Anything else, including all-numeric dates whose day/month order cannot be known, gives
  * null, and the card shows Moodle's own words instead of a wrong date.
  * @param {string} text
@@ -433,6 +434,10 @@ function parseMoodleDate(text, lang) {
       return null;
     }
     hour = (hour % 12) + (pm ? 12 : 0);
+  } else if (hour <= 12 && (/^\s*\p{L}/u.test(after) || /\p{L}$/u.test(before))) {
+    // A word against the time that is no marker this browser knows ("5:00 nachm.") may be one it
+    // does not, and then morning and afternoon cannot be told apart.
+    return null;
   }
   if (hour > 23 || minute > 59) {
     return null;
