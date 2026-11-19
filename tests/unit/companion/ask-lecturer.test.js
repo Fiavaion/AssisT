@@ -45,6 +45,17 @@ describe('draftMessage', () => {
     expect(body).toContain("[the part you'd like explained]");
   });
 
+  test('greets the teacher by the name the page shows, when it shows one', () => {
+    const named = { ...detail, lecturer: 'Orla Kinsella' };
+    expect(draftMessage({ reason: 'brief', detail: named, lms: 'classroom' }).body).toMatch(
+      /^Hello Orla Kinsella,/
+    );
+    const blank = { ...detail, lecturer: '  ' };
+    expect(draftMessage({ reason: 'brief', detail: blank, lms: 'classroom' }).body).toMatch(
+      /^Hello \[lecturer's name\],/
+    );
+  });
+
   test('copes with no course name and no title', () => {
     const { subject, body } = draftMessage({
       reason: 'brief',

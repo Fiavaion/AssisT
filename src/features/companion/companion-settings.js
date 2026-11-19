@@ -84,9 +84,10 @@ export const COMPANION_FEATURES = [
     key: 'thisAssignment',
     label: 'This assignment',
     description:
-      'On a Canvas or Moodle assignment page: the steps in plain words, a plan back from the due ' +
-      'date for your calendar, what to check before you submit, an outline, a message to your ' +
-      'lecturer, and your feedback. Not on D2L Brightspace, Google Classroom or Blackboard yet.',
+      'On a Canvas, Moodle or Google Classroom assignment page: the steps in plain words, a plan ' +
+      'back from the due date for your calendar, what to check before you submit, an outline and ' +
+      'a message to your lecturer. Your feedback too on Canvas and Moodle, not on Google ' +
+      'Classroom yet. Not on D2L Brightspace or Blackboard yet.',
   },
   {
     num: 23,
@@ -102,7 +103,8 @@ export const COMPANION_FEATURES = [
     label: 'My feedback library',
     description:
       "Your lecturers' comments in one place on this device, with the points that come up " +
-      'often. Canvas gathers it for you; elsewhere it fills from assignments you open.',
+      'often. Canvas gathers it for you; on Moodle it fills from the assignments you open. ' +
+      'Not on other learning sites yet.',
   },
 ];
 // Feature numbering is sparse on purpose: LMS-page-specific companions are developed separately.

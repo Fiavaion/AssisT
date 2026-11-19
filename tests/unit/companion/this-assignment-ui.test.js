@@ -176,7 +176,8 @@ describe('init()', () => {
     expect(document.getElementById(TOGGLE_ID)).toBeNull();
   });
 
-  test.each(['brightspace', 'classroom', 'blackboard', null])('%p: no chip', async lms => {
+  // Google Classroom has its own suite (this-assignment-classroom.test.js), on its own origin.
+  test.each(['brightspace', 'blackboard', null])('%p: no chip', async lms => {
     detectLms.mockReturnValue(lms);
     await thisAssignment.init();
     expect(document.getElementById(TOGGLE_ID)).toBeNull();

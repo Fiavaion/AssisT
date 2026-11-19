@@ -17,7 +17,12 @@
  *    origin, cancelled on close). Opening and Refresh each forget an earlier signed-out answer.
  *  - Moodle, /mod/assign/view.php?id=: the page itself, since Moodle offers no request for this
  *    to a page's own session.
- *  - Brightspace, Google Classroom and Blackboard: no chip.
+ *  - Google Classroom, /c/<course>/a/<work>/details: the page itself (classroom-assignment.js),
+ *    with no request at all. The brief, plan, checklist, outline and message work from it; the
+ *    student's feedback is not read there, and the Feedback section says so in one sentence.
+ *    Classroom renders after its URL changes, so a page with no title, or a title but no
+ *    instructions yet, is read again a few times before the card says it is still loading.
+ *  - Brightspace and Blackboard: no chip.
  *
  * Nothing is fetched until the student opens the card. Wording follows deadline-companion.js: no
  * shame states, and a date that has passed reads as "ready when you are".
@@ -41,6 +46,10 @@ import {
   canvasAssignmentDetail,
   moodleAssignmentDetail,
 } from '../../adapters/assignment-detail.js';
+import {
+  classroomAssignmentPage,
+  readClassroomAssignment,
+} from '../../adapters/classroom-assignment.js';
 import { getAIMode, generateWithAI, getFailureMessage } from '../shared/ai-feature-client.js';
 import { countWords, readingTimeLabel } from './reading-time.js';
 import { planBackwards } from './plan-backwards.js';
@@ -69,7 +78,23 @@ const LOAD_MESSAGES = {
   'rate-limited': 'Canvas asked for a short pause. Wait a minute, then press Refresh.',
   forbidden: "Canvas wouldn't show this assignment just now. Press Refresh to try again.",
   error: 'Something went wrong getting this assignment. Press Refresh to try again.',
+  'still-loading':
+    'This assignment is still loading on the page. Wait a moment, then press Refresh.',
+  partial:
+    'Part of this assignment may still be loading on the page. Press Refresh in a moment to read it again.',
 };
+
+/** Google Classroom: what the card cannot read there, and where the student finds it. */
+const CLASSROOM_FEEDBACK =
+  "AssisT can't read feedback, private comments or a returned mark on Google Classroom yet. " +
+  'Look for them on this assignment page, near Your work and Private comments.';
+/** Shown in Plan backwards when the page gives no due date the card can read. */
+const NO_DUE_PLAN =
+  "AssisT can't see a due date to plan back from, so there's no plan here. The first small step above is a good place to start.";
+
+/** A Classroom page still rendering is read again this often, this many times in all. */
+const CLASSROOM_RETRY_MS = 500;
+const CLASSROOM_READS = 4;
 
 const BADGE_ICONS = { cloud: '☁️', local: '💻', webllm: '🌐' };
 
@@ -171,7 +196,10 @@ function dueSentence(d, now) {
   if (d.dueText) {
     return `Due: ${d.dueText}.`;
   }
-  return 'No due date is set.';
+  // Classroom is read from the page alone, so the card can say what it sees, not what was set.
+  return pageLms === 'classroom'
+    ? "AssisT can't see a due date on this page."
+    : 'No due date is set.';
 }
 
 function firstSmallStep(d) {
@@ -193,13 +221,60 @@ function cancelLoad() {
   loadController = null;
 }
 
+/** Resolves after `ms`, or at once when the load is cancelled. */
+function pause(ms, signal) {
+  return new Promise(resolve => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true }
+    );
+  });
+}
+
 /**
- * @returns {Promise<{ok: true, detail: Object, feedbackUnavailable: boolean}
+ * Read the Classroom page, again a few times while it is still rendering. Only ever the page the
+ * chip was put on: Classroom changes the URL and the page in place, and the card is taken down on
+ * every navigation (companion_reinit), so a URL that no longer matches stops the read.
+ */
+async function readClassroomPage(signal) {
+  let result = null;
+  for (let attempt = 0; attempt < CLASSROOM_READS; attempt += 1) {
+    if (attempt > 0) {
+      await pause(CLASSROOM_RETRY_MS, signal);
+      if (signal.aborted) {
+        return { ok: false, reason: 'still-loading' };
+      }
+    }
+    const url = window.location.href;
+    if (classroomAssignmentPage(url)?.workId !== pageIds?.workId) {
+      return { ok: false, reason: 'still-loading' };
+    }
+    result = readClassroomAssignment(document, { url, now: Date.now() });
+    if (result.ok && result.complete) {
+      break;
+    }
+  }
+  if (!result.ok) {
+    return { ok: false, reason: 'still-loading' };
+  }
+  return { ok: true, detail: result.detail, feedbackUnavailable: false, partial: !result.complete };
+}
+
+/**
+ * @returns {Promise<{ok: true, detail: Object, feedbackUnavailable: boolean, partial?: boolean}
  *   | {ok: false, reason: string}>}
  */
 async function fetchDetail(signal) {
   if (pageLms === 'moodle') {
     return { ok: true, detail: moodleAssignmentDetail(document), feedbackUnavailable: false };
+  }
+  if (pageLms === 'classroom') {
+    return readClassroomPage(signal);
   }
   const client = getSharedCanvasClient();
   client.forgetSignedOut();
@@ -297,7 +372,8 @@ function renderSteps(now) {
     stepsBody.appendChild(el('p', readingTime, { fontSize: '13px', margin: '0 0 6px' }));
   }
   for (const paragraph of detail.brief) {
-    stepsBody.appendChild(el('p', paragraph, { margin: '0 0 8px' }));
+    // pre-line shows the line breaks a Classroom brief keeps within a paragraph.
+    stepsBody.appendChild(el('p', paragraph, { margin: '0 0 8px', whiteSpace: 'pre-line' }));
   }
 
   if (detail.criteria.length > 0) {
@@ -387,11 +463,20 @@ function downloadPlan() {
   );
 }
 
+/**
+ * On Classroom a missing due date is said in Plan backwards, since the page is all the card has;
+ * elsewhere the section stays hidden without a plan, as before.
+ */
+const saysNoDue = () => pageLms === 'classroom' && detail !== null && detail.dueAt === null;
+
 function renderPlan(now) {
   planBody.replaceChildren();
   currentPlan = detail ? currentPlanFor(now) : [];
-  planSection.hidden = currentPlan.length === 0;
+  planSection.hidden = currentPlan.length === 0 && !saysNoDue();
   if (currentPlan.length === 0) {
+    if (saysNoDue()) {
+      planBody.appendChild(el('p', NO_DUE_PLAN, { margin: '4px 0' }));
+    }
     return;
   }
   planBody.appendChild(
@@ -556,6 +641,10 @@ function renderFeedback() {
     return;
   }
   const f = detail.feedback;
+  if (pageLms === 'classroom') {
+    feedbackBody.appendChild(el('p', CLASSROOM_FEEDBACK));
+    return;
+  }
   if (feedbackUnavailable) {
     feedbackBody.appendChild(
       el('p', "Your feedback couldn't be checked just now. Press Refresh to try again.")
@@ -683,7 +772,7 @@ async function loadDetail() {
   canvasCourseName = result.courseName ?? null;
   feedbackUnavailable = result.feedbackUnavailable;
   renderAll(Date.now());
-  setStatus('This assignment is ready.');
+  setStatus(result.partial ? LOAD_MESSAGES.partial : 'This assignment is ready.');
   // Sections drawn before the detail arrived (the message to the lecturer) catch up now.
   for (const section of sectionCleanups) {
     section.refresh?.();
@@ -713,6 +802,9 @@ function spokenSteps(now) {
 
 function spokenPlan(now) {
   const parts = ['Plan backwards.'];
+  if (currentPlan.length === 0 && saysNoDue()) {
+    parts.push(NO_DUE_PLAN);
+  }
   for (const step of currentPlan) {
     parts.push(`${stepDay(step.at, now)}: ${step.text}.`);
   }
@@ -736,6 +828,9 @@ function spokenSubmit(now) {
 
 function spokenFeedback() {
   const f = detail.feedback;
+  if (pageLms === 'classroom') {
+    return CLASSROOM_FEEDBACK;
+  }
   if (feedbackUnavailable) {
     return "Your feedback couldn't be checked just now.";
   }
@@ -1039,8 +1134,8 @@ function mountToggleButton() {
 }
 
 /**
- * Mount the chip on a Canvas or Moodle assignment page when the feature is switched on. Makes no
- * request. Idempotent.
+ * Mount the chip on a Canvas, Moodle or Google Classroom assignment page when the feature is
+ * switched on. Makes no request. Idempotent.
  * @returns {Promise<void>}
  */
 export async function init() {
@@ -1054,7 +1149,10 @@ export async function init() {
     return;
   }
   const lms = detectLms();
-  const ids = assignmentPage(window.location, lms);
+  const ids =
+    lms === 'classroom'
+      ? classroomAssignmentPage(window.location.href)
+      : assignmentPage(window.location, lms);
   if (!ids) {
     return;
   }

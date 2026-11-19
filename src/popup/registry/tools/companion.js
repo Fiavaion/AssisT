@@ -89,7 +89,7 @@ const PRESENTATION = {
     group: 'Study',
     keywords:
       'this assignment brief steps rubric checklist marking criteria feedback grade comments ' +
-      'canvas moodle plain words what do i have to do how was it marked ' +
+      'canvas moodle classroom plain words what do i have to do how was it marked ' +
       'plan backwards calendar ics outline email lecturer extension before you submit',
   },
   thisPage: {

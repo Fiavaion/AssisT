@@ -66,6 +66,9 @@ const SITES = {
     name: 'Google Classroom',
     lines: {
       myWeek: 'My week: what is due. Open your To-do page first.',
+      thisAssignment:
+        'This assignment: the brief in plain words, a plan back from the due date, a checklist ' +
+        'and an outline. It cannot read your feedback on Classroom yet.',
       thisPage: PAGE_LINE_WITHOUT_READING,
     },
   },

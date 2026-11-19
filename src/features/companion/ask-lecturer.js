@@ -35,7 +35,9 @@ export function draftMessage({ reason, detail, courseName }) {
   const title = detail?.title?.trim() || '';
   const what = title ? `"${title}"` : 'my assignment';
   const inCourse = courseName ? ` in ${courseName}` : '';
-  const greeting = "Hello [lecturer's name],";
+  // The page's own name for the teacher when it shows one plainly (Google Classroom); else a gap.
+  const lecturer = detail?.lecturer?.trim() || '';
+  const greeting = lecturer ? `Hello ${lecturer},` : "Hello [lecturer's name],";
   const close = 'Thank you for your time.\n\n[your name]';
 
   switch (reason) {

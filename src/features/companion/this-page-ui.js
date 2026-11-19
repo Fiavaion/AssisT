@@ -1,7 +1,8 @@
 /**
  * This page companion: three small things for the LMS page the student has open.
  *
- *  - Reading time of the page's main content (no request; AssisT's own UI is not counted).
+ *  - Reading time of the page's main content (no request; AssisT's own UI is not counted). On a
+ *    Google Classroom assignment page, the instructions only (classroom-assignment.js).
  *  - Calm mode (calm-mode.js): hides the side panels, badges and banners and stops motion. A real
  *    switch; on or off applies at once and is remembered, and a page loads calm when it is on.
  *  - Listen to the course (course-playlist.js), on a Canvas course page or a Moodle course page:
@@ -38,6 +39,7 @@ import {
 } from './course-playlist.js';
 import { detectLms } from '../../adapters/lms-detect.js';
 import { getSharedCanvasClient } from '../../adapters/canvas-api.js';
+import { readClassroomAssignment } from '../../adapters/classroom-assignment.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
 import { Z } from '../../utils/z-index.js';
@@ -65,6 +67,8 @@ const MAIN_FALLBACK = ['main', '[role="main"]'];
 
 /** Not text the student reads: AssisT's UI, scripts, and the like. */
 const NOT_READING = '[id^="assist-"], [class*="assist-"], script, style, noscript, template';
+/** Classroom also writes icon names ("more_vert") and tooltips as hidden text. */
+const NOT_READING_CLASSROOM = `${NOT_READING}, [aria-hidden="true"], [role="tooltip"]`;
 
 function reasonMessage(reason, lms) {
   const name = LMS_NAMES[lms] || 'your LMS';
@@ -117,13 +121,22 @@ function nextFrame(callback) {
  * @returns {number}
  */
 function mainContentWords(lms) {
+  if (lms === 'classroom') {
+    // An assignment page: the instructions, not the teacher, the dates or the class comments.
+    const read = readClassroomAssignment(document, { url: window.location.href, now: Date.now() });
+    if (read.ok) {
+      return countWords(read.detail.brief.join(' '));
+    }
+  }
   const selectors = [...(MAIN_CONTENT[lms] || []), ...MAIN_FALLBACK];
   const main = selectors.map(s => document.querySelector(s)).find(Boolean);
   if (!main) {
     return 0;
   }
   const copy = main.cloneNode(true);
-  copy.querySelectorAll(NOT_READING).forEach(el => el.remove());
+  copy
+    .querySelectorAll(lms === 'classroom' ? NOT_READING_CLASSROOM : NOT_READING)
+    .forEach(el => el.remove());
   // Text nodes joined by spaces, so words either side of a tag are not run together.
   const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
   const parts = [];

@@ -5,9 +5,10 @@
  * and it only ever hides or un-decorates: nothing gets a fixed height or width, so text spacing
  * (SC 1.4.12) and reflow (SC 1.4.10) behave as they do without it.
  *
- * The selectors are kept few and to ones each LMS has shipped for years; brightspace, classroom and
+ * The selectors are kept few and to ones each LMS has shipped for years; brightspace and
  * blackboard build their side panels from web components or rotating class names that a page
- * stylesheet cannot reach safely, so there calm mode only stops motion.
+ * stylesheet cannot reach safely, so there calm mode only stops motion. Classroom's class names
+ * rotate too, so it hides only its tips banner, found by role and name.
  *
  * On/off is one boolean in chrome.storage.local; off removes the key, so nothing is kept for a
  * student who never uses it.
@@ -83,7 +84,18 @@ const CALM_RULES = {
     motionRoot: '#page-wrapper',
   },
   brightspace: { hide: [], plain: [], motionRoot: 'body' },
-  classroom: { hide: [], plain: [], motionRoot: 'body' },
+  classroom: {
+    hide: [
+      // The tips banner on a class stream, measured on Classroom's teacher view (Nov 2026): a
+      // region with a "Dismiss banner" button. Its English name is the only stable hook (class
+      // names are minified and rotate), so on a page in another language this matches nothing
+      // and Calm mode hides nothing here. The Upcoming box, the stream, the navigation and the
+      // assignment pages are never hidden.
+      '[role="region"][aria-label="Education cards"]',
+    ],
+    plain: [],
+    motionRoot: 'body',
+  },
   blackboard: { hide: [], plain: [], motionRoot: 'body' },
 };
 

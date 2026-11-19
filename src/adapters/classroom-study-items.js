@@ -66,7 +66,8 @@ const DUE_GRAMMAR = new RegExp(
 );
 const NO_DUE = /^no due date$/i;
 const POINTS_TEXT = /^(\d+(?:\.\d+)?)\s+points?$/i;
-const STATUS_WORDS = 'assigned|posted|missing|done|done late|turned in|returned|graded|no grade|late';
+const STATUS_WORDS =
+  'assigned|posted|missing|done|done late|turned in|returned|graded|no grade|late';
 const STATUS_TEXT = new RegExp(`^(${STATUS_WORDS})\\b`, 'i');
 const STATUS_ONLY = new RegExp(`^(${STATUS_WORDS})$`, 'i');
 
@@ -149,7 +150,10 @@ export function parseClassroomDue(text, now, mode = 'open') {
   if (typeof text !== 'string' || !DUE_TEXT.test(text.trim()) || !Number.isFinite(now)) {
     return null;
   }
-  const body = text.trim().replace(DUE_TEXT, '').replace(/^[\s:]+/, '');
+  const body = text
+    .trim()
+    .replace(DUE_TEXT, '')
+    .replace(/^[\s:]+/, '');
   const datePart = body.split(/,\s*(?=\d{1,2}:\d{2})/)[0];
   const time = timeOfDay(body);
   if (!time) {
@@ -170,6 +174,18 @@ export function parseClassroomDue(text, now, mode = 'open') {
     return null;
   }
   return new Date(day.getFullYear(), day.getMonth(), day.getDate(), time[0], time[1]).getTime();
+}
+
+/**
+ * The due, no-due and points grammar above, for the assignment page reader
+ * (classroom-assignment.js), so the two readers share one grammar.
+ */
+export const isClassroomDueLine = text => DUE_GRAMMAR.test(clean(text));
+export const isClassroomNoDue = text => NO_DUE.test(clean(text));
+/** @returns {number|null} the points in "100 points" / "1 point", or null for anything else */
+export function classroomPoints(text) {
+  const m = clean(text).match(POINTS_TEXT);
+  return m ? Number(m[1]) : null;
 }
 
 /**

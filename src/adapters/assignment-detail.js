@@ -24,6 +24,8 @@
  *   empty when it does not say
  * @property {boolean|null} submitted - true when the student has handed it in, null when the
  *   source does not say
+ * @property {string|null} [lecturer] - the teacher's name, when the page shows it plainly
+ *   (Google Classroom only; the message to the lecturer greets them by it)
  * @property {{grade: string|null, comments: {author: string, text: string}[],
  *   rubric: {title: string, rating: string, points: string, comment: string}[]}} feedback
  *
@@ -134,7 +136,7 @@ function textLines(node) {
 }
 
 /** Break a long paragraph at sentence ends into pieces of at most MAX_PARAGRAPH_CHARS. */
-function shortParagraphs(lines) {
+export function shortParagraphs(lines) {
   const out = [];
   for (const line of lines) {
     if (line.length <= MAX_PARAGRAPH_CHARS) {

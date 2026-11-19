@@ -326,14 +326,15 @@ describe('introLines', () => {
     expect(introLines('canvas').notes).toEqual([]);
   });
 
-  test('Google Classroom says My week needs the To-do page and This assignment is not there yet', () => {
+  test('Google Classroom: My week needs the To-do page, This assignment works without feedback', () => {
     const lines = introLines('classroom');
     const week = lines.cards.find(card => card.key === 'myWeek');
-    expect(week.text).toMatch(/To-do page/);
-    expect(keysFor('classroom')).not.toContain('thisAssignment');
-    expect(lines.notes.join(' ')).toMatch(
-      /This assignment is not available on Google Classroom yet/
+    expect(week.text).toBe('My week: what is due. Open your To-do page first.');
+    const assignment = lines.cards.find(card => card.key === 'thisAssignment');
+    expect(assignment.text).toBe(
+      'This assignment: the brief in plain words, a plan back from the due date, a checklist and an outline. It cannot read your feedback on Classroom yet.'
     );
+    expect(lines.notes).toEqual([]);
   });
 
   test('other learning sites promise less, and say so', () => {
@@ -345,15 +346,23 @@ describe('introLines', () => {
     expect(week.text).toMatch(/handed in/);
   });
 
-  test('on Classroom, the page shows the note only while that card is on', async () => {
-    detectLms.mockReturnValue('classroom');
+  test('on Brightspace, the page shows the note only while that card is on', async () => {
+    detectLms.mockReturnValue('brightspace');
     store[COMPANION_STORAGE_KEY] = { thisAssignment: false };
     await init();
-    expect(intro().textContent).not.toMatch(/not available on Google Classroom/);
+    expect(intro().textContent).not.toMatch(/not available on Brightspace/);
     cleanup();
 
     store[COMPANION_STORAGE_KEY] = {};
     await init();
-    expect(intro().textContent).toMatch(/not available on Google Classroom/);
+    expect(intro().textContent).toMatch(/not available on Brightspace/);
+  });
+
+  test('on Classroom, the page lists This assignment and promises no feedback', async () => {
+    detectLms.mockReturnValue('classroom');
+    await init();
+    expect(intro().textContent).toMatch(/This assignment: the brief in plain words/);
+    expect(intro().textContent).toMatch(/cannot read your feedback on Classroom/);
+    expect(intro().textContent).not.toMatch(/not available/);
   });
 });

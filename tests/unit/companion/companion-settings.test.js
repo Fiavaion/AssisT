@@ -60,6 +60,17 @@ describe('COMPANION_FEATURES', () => {
       expect(f.description.length).toBeGreaterThan(0);
     }
   });
+
+  test('the learning-site cards say what works on Google Classroom, and what does not', () => {
+    const describe = key => COMPANION_FEATURES.find(f => f.key === key).description;
+    expect(describe('thisAssignment')).toBe(
+      'On a Canvas, Moodle or Google Classroom assignment page: the steps in plain words, a plan ' +
+        'back from the due date for your calendar, what to check before you submit, an outline and ' +
+        'a message to your lecturer. Your feedback too on Canvas and Moodle, not on Google ' +
+        'Classroom yet. Not on D2L Brightspace or Blackboard yet.'
+    );
+    expect(describe('myWeek')).toMatch(/Google Classroom needs your To-do page open/);
+  });
 });
 
 describe('getCompanionSettings', () => {
@@ -87,6 +98,15 @@ describe('getCompanionSettings', () => {
     const settings = await getCompanionSettings();
     expect(settings.lecture).toBe(false);
     expect(settings.flashcards).toBe(true);
+  });
+});
+
+describe('the feedback library description', () => {
+  test('names the two sites it fills on, and promises nothing elsewhere', () => {
+    const { description } = COMPANION_FEATURES.find(f => f.key === 'feedbackLibrary');
+    expect(description).toContain('Canvas gathers it for you');
+    expect(description).toContain('on Moodle it fills from the assignments you open');
+    expect(description).not.toMatch(/elsewhere/i);
   });
 });
 

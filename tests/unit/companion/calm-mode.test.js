@@ -165,6 +165,31 @@ describe('applyCalmMode() and removeCalmMode()', () => {
     expect(shown(document.querySelector('.navbar'))).toBe(true);
   });
 
+  test('Google Classroom: hides the tips banner on the class stream, and nothing a student needs', () => {
+    // Shape measured on a class stream (teacher view, November 2026); names are invented.
+    document.body.innerHTML = `
+      <div aria-label="Google Classroom">
+        <nav aria-label="Main menu"><a href="/h">Home</a></nav>
+        <div role="main">
+          <div role="region" aria-label="Education cards">
+            <p>Try a new way to share work</p><button type="button">Dismiss banner</button>
+          </div>
+          <div role="region" aria-label="Class details">Studio Practice</div>
+          <aside role="complementary"><div>Upcoming</div><a href="/u/0/a/not-turned-in/all">View all</a></aside>
+          <div data-stream-item-id="1"><h2>New assignment: Clay tiles</h2></div>
+        </div>
+        <div id="assist-companion-x" class="assist-companion-card">AssisT</div>
+      </div>`;
+    applyCalmMode('classroom', '/u/0/c/NzY1');
+    expect(shown(document.querySelector('[aria-label="Education cards"]'))).toBe(false);
+    expect(shown(document.querySelector('[aria-label="Class details"]'))).toBe(true);
+    expect(shown(document.querySelector('aside[role="complementary"]'))).toBe(true);
+    expect(shown(document.querySelector('[data-stream-item-id]'))).toBe(true);
+    expect(shown(document.querySelector('nav'))).toBe(true);
+    expect(shown(document.querySelector('[role="main"]'))).toBe(true);
+    expect(shown(document.getElementById('assist-companion-x'))).toBe(true);
+  });
+
   test('one stylesheet, however often it is applied, and it follows the LMS asked for', () => {
     applyCalmMode('canvas');
     applyCalmMode('canvas');
