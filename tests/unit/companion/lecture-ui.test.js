@@ -511,7 +511,7 @@ describe('marking moments while listening', () => {
     const card = document.getElementById(CARD_ID);
     expect(btn(card, 'Important').getAttribute('aria-disabled')).toBe('true');
     expect(btn(card, 'Lost me').getAttribute('aria-disabled')).toBe('true');
-    fireMousedown(btn(card, 'Important'));
+    fireClick(btn(card, 'Important'));
     expect(card.querySelector('.assist-companion-lecture__marker')).toBeNull();
   });
 
@@ -520,7 +520,7 @@ describe('marking moments while listening', () => {
     const words = Array.from({ length: 30 }, (_, i) => `w${i + 1}`).join(' ');
     instance.onresult(fakeFinalEvent(words));
     expect(btn(card, 'Important').getAttribute('aria-disabled')).toBe('false');
-    fireMousedown(btn(card, 'Important'));
+    fireClick(btn(card, 'Important'));
 
     const marker = card.querySelector('.assist-companion-lecture__marker');
     expect(marker.textContent).toMatch(/Important/);
@@ -536,7 +536,7 @@ describe('marking moments while listening', () => {
   test('Lost me is marked in its own words', async () => {
     const { card, instance } = await startListening();
     instance.onresult(fakeFinalEvent('and then the enzyme binds'));
-    fireMousedown(btn(card, 'Lost me'));
+    fireClick(btn(card, 'Lost me'));
     expect(status(card)).toMatch(/Marked as lost me at \d{2}:\d{2}/);
     expect(card.querySelector('.assist-companion-lecture__marks').textContent).toContain(
       'the enzyme binds'
@@ -569,11 +569,11 @@ describe('marking moments while listening', () => {
   test('a mark in the list jumps back to its place in the transcript', async () => {
     const { card, instance } = await startListening();
     instance.onresult(fakeFinalEvent('first point'));
-    fireMousedown(btn(card, 'Important'));
+    fireClick(btn(card, 'Important'));
     const marker = card.querySelector('.assist-companion-lecture__marker');
     marker.scrollIntoView = jest.fn();
     const jump = card.querySelector('.assist-companion-lecture__marks button');
-    fireMousedown(jump);
+    fireClick(jump);
     expect(marker.scrollIntoView).toHaveBeenCalled();
     expect(document.activeElement).toBe(marker);
   });
@@ -581,11 +581,11 @@ describe('marking moments while listening', () => {
   test('a mark is announced once: the transcript marker is hidden from the log until jumped to', async () => {
     const { card, instance } = await startListening();
     instance.onresult(fakeFinalEvent('first point'));
-    fireMousedown(btn(card, 'Important'));
+    fireClick(btn(card, 'Important'));
     const marker = card.querySelector('.assist-companion-lecture__marker');
     expect(marker.getAttribute('aria-hidden')).toBe('true');
     expect(status(card)).toMatch(/Marked as important/);
-    fireMousedown(card.querySelector('.assist-companion-lecture__marks button'));
+    fireClick(card.querySelector('.assist-companion-lecture__marks button'));
     expect(marker.hasAttribute('aria-hidden')).toBe(false);
     expect(document.activeElement).toBe(marker);
   });
@@ -593,7 +593,7 @@ describe('marking moments while listening', () => {
   test('marking again from a mark button keeps focus: the list grows, it is not rebuilt', async () => {
     const { card, instance } = await startListening();
     instance.onresult(fakeFinalEvent('first point'));
-    fireMousedown(btn(card, 'Important'));
+    fireClick(btn(card, 'Important'));
     const jump = card.querySelector('.assist-companion-lecture__marks button');
     jump.focus();
     jump.dispatchEvent(
@@ -619,8 +619,8 @@ describe('marking moments while listening', () => {
     });
     const { card, instance } = await startListening();
     instance.onresult(fakeFinalEvent('remember this part'));
-    fireMousedown(btn(card, 'Important'));
-    fireMousedown(btn(card, 'Save notes'));
+    fireClick(btn(card, 'Important'));
+    fireClick(btn(card, 'Save notes'));
     await flush();
     const saved = stored.companionLectureNotes.at(-1);
     expect(saved.markers).toEqual([
@@ -638,8 +638,8 @@ describe('marking moments while listening', () => {
     };
     const { card, instance } = await startListening();
     instance.onresult(fakeFinalEvent('exam format changes'));
-    fireMousedown(btn(card, 'Lost me'));
-    fireMousedown(btn(card, 'Download .md'));
+    fireClick(btn(card, 'Lost me'));
+    fireClick(btn(card, 'Download .md'));
     expect(blobText).toMatch(/## Your marks/);
     expect(blobText).toMatch(/Lost me/);
     expect(blobText).toContain('exam format changes');
@@ -662,12 +662,12 @@ describe('marking moments while listening', () => {
     const ui = require('../../../src/features/companion/lecture-ui.js');
     await ui.openLectureNotes();
     const card = document.getElementById(CARD_ID);
-    fireMousedown(btn(card, 'Start listening'));
+    fireClick(btn(card, 'Start listening'));
     await flush();
     FakeSpeechRecognition.instances.at(-1).onresult(fakeFinalEvent('the key formula is here'));
-    fireMousedown(btn(card, 'Important'));
+    fireClick(btn(card, 'Important'));
     await flush();
-    fireMousedown(btn(card, 'Structure notes'));
+    fireClick(btn(card, 'Structure notes'));
     await flush();
     expect(generateWithAI.mock.calls[0][0]).toMatch(/The student marked these moments:/);
     expect(generateWithAI.mock.calls[0][0]).toContain('the key formula is here');

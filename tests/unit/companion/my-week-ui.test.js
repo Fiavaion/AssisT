@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  *
  * Unit tests for my-week-ui.js: the "My week" card on LMS pages (Canvas, Moodle, Brightspace,
- * Google Classroom, Blackboard Ultra). Buttons use attachAccessibleHandler, which acts on mousedown
+ * Google Classroom, Blackboard Ultra). Buttons use attachAccessibleHandler, which acts on click
  * and on Enter/Space.
  */
 
@@ -84,8 +84,8 @@ function missing(id, name, offsetMs) {
 // methods are swapped in beforeEach rather than the object.
 const client = {};
 
-function mousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function press(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 async function settle() {
@@ -100,7 +100,7 @@ const buttonNamed = text =>
 
 async function openCard() {
   await myWeek.init();
-  mousedown(document.getElementById(TOGGLE_ID));
+  press(document.getElementById(TOGGLE_ID));
   await settle();
 }
 
@@ -163,7 +163,7 @@ describe('opening the card', () => {
   test('fetches only when opened, a two-week window each way, and moves focus in', async () => {
     await myWeek.init();
     expect(client.getPlannerItems).not.toHaveBeenCalled();
-    mousedown(document.getElementById(TOGGLE_ID));
+    press(document.getElementById(TOGGLE_ID));
     await settle();
 
     expect(client.getPlannerItems).toHaveBeenCalledTimes(1);
@@ -188,7 +188,7 @@ describe('opening the card', () => {
     await myWeek.init();
     const chip = document.getElementById(TOGGLE_ID);
     chip.focus();
-    mousedown(chip);
+    press(chip);
     await settle();
     const close = card().querySelector('.assist-companion-card__close');
     close.dispatchEvent(
@@ -202,7 +202,7 @@ describe('opening the card', () => {
     await myWeek.init();
     const chip = document.getElementById(TOGGLE_ID);
     chip.focus();
-    mousedown(chip);
+    press(chip);
     await settle();
     expect(card()).not.toBeNull();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -264,8 +264,8 @@ describe('load on Canvas', () => {
     client.getPlannerItems.mockImplementation(never);
     client.getMissingSubmissions.mockImplementation(never);
     await openCard();
-    mousedown(buttonNamed('Refresh'));
-    mousedown(buttonNamed('Refresh'));
+    press(buttonNamed('Refresh'));
+    press(buttonNamed('Refresh'));
     await settle();
     expect(client.getPlannerItems).toHaveBeenCalledTimes(1);
     expect(client.getMissingSubmissions).toHaveBeenCalledTimes(1);
@@ -288,14 +288,14 @@ describe('load on Canvas', () => {
     expect(client.forgetSignedOut.mock.invocationCallOrder[0]).toBeLessThan(
       client.getPlannerItems.mock.invocationCallOrder[0]
     );
-    mousedown(buttonNamed('Refresh'));
+    press(buttonNamed('Refresh'));
     await settle();
     expect(client.forgetSignedOut).toHaveBeenCalledTimes(2);
     expect(card().querySelector('[role="status"]').textContent).not.toMatch(/signed out/);
   });
 
   test.each([
-    ['closing the card', () => mousedown(document.getElementById(TOGGLE_ID))],
+    ['closing the card', () => press(document.getElementById(TOGGLE_ID))],
     ['cleanup (switch-off or navigation)', () => myWeek.cleanup()],
   ])('%s cancels the load in flight', async (_name, close) => {
     client.getPlannerItems.mockImplementation(never);
@@ -314,9 +314,9 @@ describe('load on Canvas', () => {
     client.getPlannerItems.mockImplementation(never);
     await openCard();
     const chip = document.getElementById(TOGGLE_ID);
-    mousedown(chip);
+    press(chip);
     client.getPlannerItems.mockResolvedValue({ ok: true, data: [planner(1, 'Essay', DAY)] });
-    mousedown(chip);
+    press(chip);
     await settle();
     expect(client.getPlannerItems).toHaveBeenCalledTimes(2);
     expect(card().textContent).toContain('Essay');
@@ -533,7 +533,7 @@ describe('read aloud', () => {
 
   test('with nothing to read it says so instead of going silent', async () => {
     await openCard();
-    mousedown(buttonNamed('Read aloud'));
+    press(buttonNamed('Read aloud'));
     await settle();
     expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
     expect(card().querySelector('[role="status"]').textContent).toMatch(/nothing/i);
@@ -548,21 +548,21 @@ describe('read aloud', () => {
     client.getPlannerItems.mockResolvedValue({ ok: true, data: [planner(1, 'Essay', DAY)] });
     await openCard();
     expect(buttonNamed('Stop')).toBeUndefined();
-    mousedown(buttonNamed('Read aloud'));
+    press(buttonNamed('Read aloud'));
     await settle();
     expect(buttonNamed('Stop')).toBeDefined();
     window.speechSynthesis.cancel.mockClear();
-    mousedown(buttonNamed('Stop'));
+    press(buttonNamed('Stop'));
     expect(window.speechSynthesis.cancel).toHaveBeenCalled();
   });
 
   test('stopping while Stop has focus moves focus to Read aloud', async () => {
     client.getPlannerItems.mockResolvedValue({ ok: true, data: [planner(1, 'Essay', DAY)] });
     await openCard();
-    mousedown(buttonNamed('Read aloud'));
+    press(buttonNamed('Read aloud'));
     await settle();
     buttonNamed('Stop').focus();
-    mousedown(buttonNamed('Stop'));
+    press(buttonNamed('Stop'));
     expect(buttonNamed('Stop')).toBeUndefined();
     expect(document.activeElement).toBe(buttonNamed('Read aloud'));
   });
@@ -572,7 +572,7 @@ describe('read aloud', () => {
     const utterance = {};
     createSavedUtterance.mockResolvedValue(utterance);
     await openCard();
-    mousedown(buttonNamed('Read aloud'));
+    press(buttonNamed('Read aloud'));
     await settle();
     expect(buttonNamed('Stop')).toBeDefined();
     utterance.onend();
@@ -588,14 +588,14 @@ describe('read aloud', () => {
       return utterance;
     });
     await openCard();
-    mousedown(buttonNamed('Read aloud'));
-    mousedown(buttonNamed('Read aloud'));
+    press(buttonNamed('Read aloud'));
+    press(buttonNamed('Read aloud'));
     await settle();
     expect(window.speechSynthesis.speak).toHaveBeenCalledTimes(1);
     expect(buttonNamed('Stop')).toBeDefined();
 
     window.speechSynthesis.cancel.mockClear();
-    mousedown(buttonNamed('Stop'));
+    press(buttonNamed('Stop'));
     expect(window.speechSynthesis.cancel).toHaveBeenCalled();
     expect(buttonNamed('Stop')).toBeUndefined();
   });
@@ -605,9 +605,9 @@ describe('read aloud', () => {
     let ready;
     createSavedUtterance.mockReturnValue(new Promise(resolve => (ready = resolve)));
     await openCard();
-    mousedown(buttonNamed('Read aloud'));
+    press(buttonNamed('Read aloud'));
     await settle();
-    mousedown(document.getElementById(TOGGLE_ID));
+    press(document.getElementById(TOGGLE_ID));
     ready({});
     await settle();
     expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
@@ -620,7 +620,7 @@ describe('read aloud', () => {
 
     client.getPlannerItems.mockResolvedValue({ ok: true, data: [planner(1, 'Essay', DAY)] });
     await openCard();
-    mousedown(buttonNamed('Read aloud'));
+    press(buttonNamed('Read aloud'));
     await settle();
     window.speechSynthesis.cancel.mockClear();
     myWeek.cleanup();
@@ -634,12 +634,12 @@ describe('read aloud', () => {
     const row = read.parentElement;
     const place = [...row.children].indexOf(read);
     Object.defineProperty(read, 'offsetWidth', { configurable: true, value: 96 });
-    mousedown(read);
+    press(read);
     await settle();
     expect(buttonNamed('Read aloud')).toBeUndefined();
     expect([...row.children].indexOf(buttonNamed('Stop'))).toBe(place);
     expect(buttonNamed('Stop').style.minWidth).toBe('96px');
-    mousedown(buttonNamed('Stop'));
+    press(buttonNamed('Stop'));
     expect([...row.children].indexOf(buttonNamed('Read aloud'))).toBe(place);
   });
 
@@ -649,11 +649,11 @@ describe('read aloud', () => {
     createSavedUtterance.mockResolvedValue(utterance);
     await openCard();
     const status = () => card().querySelector('[role="status"]').textContent;
-    mousedown(buttonNamed('Read aloud'));
+    press(buttonNamed('Read aloud'));
     await settle();
-    mousedown(buttonNamed('Stop'));
+    press(buttonNamed('Stop'));
     expect(status()).toBe('Stopped.');
-    mousedown(buttonNamed('Read aloud'));
+    press(buttonNamed('Read aloud'));
     await settle();
     utterance.onend();
     expect(status()).toBe('Finished reading.');
@@ -709,7 +709,7 @@ describe('on Moodle', () => {
     moodle.getActionEvents.mockImplementation(() => new Promise(() => {}));
     await openCard();
     const { signal } = moodle.getActionEvents.mock.calls[0][0];
-    mousedown(document.getElementById(TOGGLE_ID));
+    press(document.getElementById(TOGGLE_ID));
     expect(signal.aborted).toBe(true);
   });
 });
@@ -737,7 +737,7 @@ describe('on Brightspace', () => {
 
   test('opening and Refresh each forget an earlier signed-out answer', async () => {
     await openCard();
-    mousedown(buttonNamed('Refresh'));
+    press(buttonNamed('Refresh'));
     await settle();
     expect(brightspace.forgetSignedOut).toHaveBeenCalledTimes(2);
     expect(brightspace.forgetSignedOut.mock.invocationCallOrder[1]).toBeLessThan(
@@ -768,7 +768,7 @@ describe('on Brightspace', () => {
 
   test('says once, gently and outside the live region, that handed-in work is not known', async () => {
     await openCard();
-    mousedown(buttonNamed('Refresh'));
+    press(buttonNamed('Refresh'));
     await settle();
     const notes = Array.from(card().querySelectorAll('p')).filter(p => NOTE.test(p.textContent));
     expect(notes).toHaveLength(1);
@@ -934,7 +934,7 @@ describe('Copy test report (Debug mode on)', () => {
 
   async function openFresh() {
     await fresh.init();
-    mousedown(document.getElementById(TOGGLE_ID));
+    press(document.getElementById(TOGGLE_ID));
     await settle();
   }
 
@@ -995,7 +995,7 @@ describe('Copy test report (Debug mode on)', () => {
     const writeText = jest.fn().mockResolvedValue();
     setClipboard(writeText);
     await openFresh();
-    mousedown(buttonNamed('Copy test report'));
+    press(buttonNamed('Copy test report'));
     await settle();
 
     expect(writeText).toHaveBeenCalledTimes(1);
@@ -1016,7 +1016,7 @@ describe('Copy test report (Debug mode on)', () => {
     const writeText = jest.fn().mockResolvedValue();
     setClipboard(writeText);
     await openFresh();
-    mousedown(buttonNamed('Copy test report'));
+    press(buttonNamed('Copy test report'));
     await settle();
     expect(writeText.mock.calls[0][0]).toContain('matched by markers');
   });
@@ -1024,7 +1024,7 @@ describe('Copy test report (Debug mode on)', () => {
   test('when the clipboard refuses, shows the report in a labelled read-only box', async () => {
     setClipboard(jest.fn().mockRejectedValue(new Error('denied')));
     await openFresh();
-    mousedown(buttonNamed('Copy test report'));
+    press(buttonNamed('Copy test report'));
     await settle();
 
     const box = card().querySelector('textarea');
@@ -1041,7 +1041,7 @@ describe('Copy test report (Debug mode on)', () => {
 
   test('with no clipboard at all, falls back the same way', async () => {
     await openFresh();
-    mousedown(buttonNamed('Copy test report'));
+    press(buttonNamed('Copy test report'));
     await settle();
     expect(card().querySelector('textarea')).not.toBeNull();
   });
@@ -1067,7 +1067,7 @@ describe('Copy test report (Debug mode on)', () => {
     const writeText = jest.fn().mockResolvedValue();
     setClipboard(writeText);
     await openFresh();
-    mousedown(buttonNamed('Copy test report'));
+    press(buttonNamed('Copy test report'));
     await settle();
     expect(writeText.mock.calls[0][0]).toContain('Requests:\n  none');
   });

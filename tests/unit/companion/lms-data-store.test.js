@@ -30,7 +30,7 @@ beforeEach(() => {
   });
 });
 
-const press = button => button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+const press = button => button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('lms-data-store', () => {

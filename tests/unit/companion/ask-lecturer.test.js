@@ -181,7 +181,7 @@ describe('renderAskSection', () => {
 
   const button = name =>
     [...container.querySelectorAll('button')].find(b => b.textContent.includes(name));
-  const press = btn => btn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  const press = btn => btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   const flush = () => new Promise(r => setTimeout(r, 0));
   const lastStatus = () => deps.setStatus.mock.calls[deps.setStatus.mock.calls.length - 1][0];
   const getDetail = () => detail;

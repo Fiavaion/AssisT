@@ -3,7 +3,7 @@
  *
  * Unit tests for this-page-ui.js: the "This page" card on LMS pages, with the page's reading
  * time, a Calm mode switch, and Listen to the course. Buttons use attachAccessibleHandler, which
- * acts on mousedown and on Enter/Space; the Calm mode switch is a checkbox bound on change.
+ * acts on click and on Enter/Space; the Calm mode switch is a checkbox bound on change.
  */
 
 jest.mock('../../../src/features/companion/companion-settings.js', () => ({
@@ -54,8 +54,8 @@ const PAGES = {
 
 const client = {};
 
-function mousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function press(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 async function settle() {
@@ -74,7 +74,7 @@ const lastUtterance = () => window.speechSynthesis.speak.mock.calls.at(-1)[0];
 
 async function openCard() {
   await thisPage.init();
-  mousedown(document.getElementById(TOGGLE_ID));
+  press(document.getElementById(TOGGLE_ID));
   await settle();
 }
 
@@ -250,7 +250,7 @@ describe('listen to the course on Canvas', () => {
 
   test('Start reads the modules once and only the first page, in the saved voice', async () => {
     await openCard();
-    mousedown(buttonNamed('Start'));
+    press(buttonNamed('Start'));
     await settle();
     expect(client.forgetSignedOut).toHaveBeenCalled();
     expect(client.getCourseModules).toHaveBeenCalledTimes(1);
@@ -263,7 +263,7 @@ describe('listen to the course on Canvas', () => {
 
   test('lists items it cannot read aloud, with a link to open them', async () => {
     await openCard();
-    mousedown(buttonNamed('Start'));
+    press(buttonNamed('Start'));
     await settle();
     const item = Array.from(card().querySelectorAll('li')).find(li =>
       li.textContent.includes('Slides.pdf')
@@ -278,7 +278,7 @@ describe('listen to the course on Canvas', () => {
 
   test('reads paragraph after paragraph, then moves on to the next page by itself', async () => {
     await openCard();
-    mousedown(buttonNamed('Start'));
+    press(buttonNamed('Start'));
     await settle();
     lastUtterance().onend();
     await settle();
@@ -298,27 +298,27 @@ describe('listen to the course on Canvas', () => {
 
   test('Next and Previous move between pages; Previous replays without asking again', async () => {
     await openCard();
-    mousedown(buttonNamed('Start'));
+    press(buttonNamed('Start'));
     await settle();
-    mousedown(buttonNamed('Next'));
+    press(buttonNamed('Next'));
     await settle();
     expect(status().textContent).toBe('Now reading: Colour (2 of 2)');
-    mousedown(buttonNamed('Next'));
+    press(buttonNamed('Next'));
     await settle();
     expect(status().textContent).toMatch(/last page/i);
 
-    mousedown(buttonNamed('Previous'));
+    press(buttonNamed('Previous'));
     await settle();
     expect(status().textContent).toBe('Now reading: Introduction (1 of 2)');
     expect(client.getCoursePage).toHaveBeenCalledTimes(2);
-    mousedown(buttonNamed('Previous'));
+    press(buttonNamed('Previous'));
     await settle();
     expect(status().textContent).toMatch(/first page/i);
   });
 
   test('Next before Start starts at the first page', async () => {
     await openCard();
-    mousedown(buttonNamed('Next'));
+    press(buttonNamed('Next'));
     await settle();
     expect(status().textContent).toBe('Now reading: Introduction (1 of 2)');
   });
@@ -326,16 +326,16 @@ describe('listen to the course on Canvas', () => {
   test('Stop cancels the speech and the page being fetched; a stale end changes nothing', async () => {
     let signal;
     await openCard();
-    mousedown(buttonNamed('Start'));
+    press(buttonNamed('Start'));
     await settle();
     const first = lastUtterance();
     client.getCoursePage.mockImplementation(options => {
       signal = options.signal;
       return new Promise(() => {});
     });
-    mousedown(buttonNamed('Next'));
+    press(buttonNamed('Next'));
     await settle();
-    mousedown(buttonNamed('Stop'));
+    press(buttonNamed('Stop'));
     await settle();
     expect(signal.aborted).toBe(true);
     expect(window.speechSynthesis.cancel).toHaveBeenCalled();
@@ -350,10 +350,10 @@ describe('listen to the course on Canvas', () => {
 
   test('Stop clears the "now reading" marker from the list', async () => {
     await openCard();
-    mousedown(buttonNamed('Start'));
+    press(buttonNamed('Start'));
     await settle();
     expect(card().textContent).toContain('(now reading)');
-    mousedown(buttonNamed('Stop'));
+    press(buttonNamed('Stop'));
     await settle();
     expect(card().textContent).not.toContain('(now reading)');
     expect(card().querySelector('[aria-current]')).toBeNull();
@@ -361,9 +361,9 @@ describe('listen to the course on Canvas', () => {
 
   test('the marker goes when the last page has been read', async () => {
     await openCard();
-    mousedown(buttonNamed('Next'));
+    press(buttonNamed('Next'));
     await settle();
-    mousedown(buttonNamed('Next'));
+    press(buttonNamed('Next'));
     await settle();
     lastUtterance().onend();
     await settle();
@@ -380,9 +380,9 @@ describe('listen to the course on Canvas', () => {
         })
     );
     await openCard();
-    mousedown(buttonNamed('Start'));
+    press(buttonNamed('Start'));
     await settle();
-    mousedown(buttonNamed('Next'));
+    press(buttonNamed('Next'));
     await settle();
     releaseFirst();
     await settle();
@@ -397,16 +397,16 @@ describe('listen to the course on Canvas', () => {
       return new Promise(() => {});
     });
     await openCard();
-    mousedown(buttonNamed('Start'));
+    press(buttonNamed('Start'));
     await settle();
-    mousedown(card().querySelector('.assist-companion-card__close'));
+    press(card().querySelector('.assist-companion-card__close'));
     expect(signal.aborted).toBe(true);
     expect(card()).toBeNull();
   });
 
   test('cleanup stops a reading in progress', async () => {
     await openCard();
-    mousedown(buttonNamed('Start'));
+    press(buttonNamed('Start'));
     await settle();
     window.speechSynthesis.cancel.mockClear();
     thisPage.cleanup();
@@ -416,7 +416,7 @@ describe('listen to the course on Canvas', () => {
   test('a signed-out answer says so, without shame words', async () => {
     client.getCourseModules.mockResolvedValue({ ok: false, reason: 'signed-out' });
     await openCard();
-    mousedown(buttonNamed('Start'));
+    press(buttonNamed('Start'));
     await settle();
     expect(status().textContent).toMatch(/signed out of Canvas/i);
     expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
@@ -425,7 +425,7 @@ describe('listen to the course on Canvas', () => {
   test('a page with no text says so and waits for Next', async () => {
     client.getCoursePage.mockResolvedValue({ ok: true, data: { body: '' } });
     await openCard();
-    mousedown(buttonNamed('Start'));
+    press(buttonNamed('Start'));
     await settle();
     expect(status().textContent).toMatch(/no text to read aloud/i);
     expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
@@ -435,7 +435,7 @@ describe('listen to the course on Canvas', () => {
     const frames = [];
     window.requestAnimationFrame = callback => frames.push(callback);
     await openCard();
-    mousedown(buttonNamed('Start'));
+    press(buttonNamed('Start'));
     await settle();
     expect(status().textContent).not.toMatch(/now reading/i);
     frames.splice(0).forEach(callback => callback());
@@ -472,7 +472,7 @@ describe('listen to the course on Moodle', () => {
   test('Start reads the course page from the page and fetches only the first page', async () => {
     await openCard();
     expect(global.fetch).not.toHaveBeenCalled();
-    mousedown(buttonNamed('Start'));
+    press(buttonNamed('Start'));
     await settle();
     expect(global.fetch).toHaveBeenCalledTimes(1);
     expect(global.fetch.mock.calls[0][0]).toBe(`${ORIGIN}/mod/page/view.php?id=11`);

@@ -3,7 +3,7 @@
  *
  * Unit tests for this-assignment-ui.js: the "This assignment" card on a Canvas or Moodle
  * assignment page, with its Steps and Feedback sections. Buttons use attachAccessibleHandler,
- * which acts on mousedown and on Enter/Space; the rubric checklist is real checkboxes.
+ * which acts on click and on Enter/Space; the rubric checklist is real checkboxes.
  */
 
 jest.mock('../../../src/features/companion/companion-settings.js', () => ({
@@ -104,8 +104,8 @@ const emptySubmission = () => ({ user_id: 55, grade: null, submission_comments: 
 
 const client = {};
 
-function mousedown(el) {
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+function press(el) {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 }
 
 async function settle() {
@@ -124,7 +124,7 @@ const section = name =>
 
 async function openCard() {
   await thisAssignment.init();
-  mousedown(document.getElementById(TOGGLE_ID));
+  press(document.getElementById(TOGGLE_ID));
   await settle();
 }
 
@@ -243,8 +243,8 @@ describe('the card on Canvas', () => {
     expect(chrome.storage.local.set).not.toHaveBeenCalled();
 
     // Closing and opening again on the same page keeps the ticks.
-    mousedown(card().querySelector('.assist-companion-card__close'));
-    mousedown(document.getElementById(TOGGLE_ID));
+    press(card().querySelector('.assist-companion-card__close'));
+    press(document.getElementById(TOGGLE_ID));
     await settle();
     expect(section('Steps').querySelectorAll('ul input[type="checkbox"]')[0].checked).toBe(true);
   });
@@ -293,9 +293,9 @@ describe('the card on Canvas', () => {
     await thisAssignment.init();
     const chip = document.getElementById(TOGGLE_ID);
     chip.focus();
-    mousedown(chip);
+    press(chip);
     await settle();
-    mousedown(card().querySelector('.assist-companion-card__close'));
+    press(card().querySelector('.assist-companion-card__close'));
     expect(card()).toBeNull();
     expect(seenSignal.aborted).toBe(true);
     expect(document.activeElement).toBe(chip);
@@ -305,7 +305,7 @@ describe('the card on Canvas', () => {
     await thisAssignment.init();
     const chip = document.getElementById(TOGGLE_ID);
     chip.focus();
-    mousedown(chip);
+    press(chip);
     await settle();
     expect(card()).not.toBeNull();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -320,7 +320,7 @@ describe('the card on Canvas', () => {
     expect(client.forgetSignedOut.mock.invocationCallOrder[0]).toBeLessThan(
       client.getAssignment.mock.invocationCallOrder[0]
     );
-    mousedown(buttonNamed('Refresh'));
+    press(buttonNamed('Refresh'));
     await settle();
     expect(client.forgetSignedOut).toHaveBeenCalledTimes(2);
     expect(card().querySelector('[role="status"]').textContent).toBe('This assignment is ready.');
@@ -350,12 +350,12 @@ describe('the card on Canvas', () => {
 describe('read aloud', () => {
   test('each section reads its own words, through the saved voice', async () => {
     await openCard();
-    mousedown(buttonNamed('Read steps aloud'));
+    press(buttonNamed('Read steps aloud'));
     await settle();
     expect(createSavedUtterance).toHaveBeenLastCalledWith(
       expect.stringContaining('Write 1500 words on a designer.')
     );
-    mousedown(buttonNamed('Read feedback aloud'));
+    press(buttonNamed('Read feedback aloud'));
     await settle();
     expect(createSavedUtterance).toHaveBeenLastCalledWith(
       expect.stringContaining('A thoughtful start.')
@@ -372,9 +372,9 @@ describe('read aloud', () => {
         })
     );
     await openCard();
-    mousedown(buttonNamed('Read steps aloud'));
+    press(buttonNamed('Read steps aloud'));
     await settle();
-    mousedown(buttonNamed('Read steps aloud'));
+    press(buttonNamed('Read steps aloud'));
     await settle();
     releaseFirst();
     await settle();
@@ -385,7 +385,7 @@ describe('read aloud', () => {
 
   test('Stop appears while reading and goes when it ends', async () => {
     await openCard();
-    mousedown(buttonNamed('Read steps aloud'));
+    press(buttonNamed('Read steps aloud'));
     await settle();
     const stop = buttonNamed('Stop');
     expect(stop).toBeDefined();
@@ -399,18 +399,18 @@ describe('read aloud', () => {
     const row = read.parentElement;
     const place = [...row.children].indexOf(read);
     Object.defineProperty(read, 'offsetWidth', { configurable: true, value: 130 });
-    mousedown(read);
+    press(read);
     await settle();
     expect(buttonNamed('Read steps aloud')).toBeUndefined();
     expect([...row.children].indexOf(buttonNamed('Stop'))).toBe(place);
     expect(buttonNamed('Stop').style.minWidth).toBe('130px');
 
     // Reading another section puts the first button back and Stop in the new one's place.
-    mousedown(buttonNamed('Read feedback aloud'));
+    press(buttonNamed('Read feedback aloud'));
     await settle();
     expect([...row.children].indexOf(buttonNamed('Read steps aloud'))).toBe(place);
     expect(buttonNamed('Read feedback aloud')).toBeUndefined();
-    mousedown(buttonNamed('Stop'));
+    press(buttonNamed('Stop'));
     expect(buttonNamed('Read feedback aloud')).toBeDefined();
     expect(buttonNamed('Stop')).toBeUndefined();
   });
@@ -418,11 +418,11 @@ describe('read aloud', () => {
   test('the status says Stopped after Stop, and Finished reading when the speech ends', async () => {
     await openCard();
     const status = () => card().querySelector('[role="status"]').textContent;
-    mousedown(buttonNamed('Read steps aloud'));
+    press(buttonNamed('Read steps aloud'));
     await settle();
-    mousedown(buttonNamed('Stop'));
+    press(buttonNamed('Stop'));
     expect(status()).toBe('Stopped.');
-    mousedown(buttonNamed('Read steps aloud'));
+    press(buttonNamed('Read steps aloud'));
     await settle();
     window.speechSynthesis.speak.mock.calls.at(-1)[0].onend();
     expect(status()).toBe('Finished reading.');
@@ -443,7 +443,7 @@ describe('Summarise in plain words', () => {
     expect(badge).not.toBeNull();
     expect(badge.textContent).toContain('Local AI');
 
-    mousedown(buttonNamed('Summarise in plain words'));
+    press(buttonNamed('Summarise in plain words'));
     await settle();
     const [prompt, mode] = generateWithAI.mock.calls[0];
     expect(prompt).toContain('Write 1500 words on a designer.');
@@ -462,7 +462,7 @@ describe('Summarise in plain words', () => {
     getAIMode.mockResolvedValue(AI_LOCAL);
     generateWithAI.mockResolvedValue({ text: 'ok' });
     await openCard();
-    mousedown(buttonNamed('Summarise in plain words'));
+    press(buttonNamed('Summarise in plain words'));
     await settle();
     const [prompt] = generateWithAI.mock.calls[0];
     expect(prompt).not.toMatch(/leave out/i);
@@ -476,7 +476,7 @@ describe('Summarise in plain words', () => {
     getProfileAddendum.mockResolvedValue('\n\nAdapt the response to this learner: ADHD.');
     getReadingLevelAddendum.mockResolvedValue('\n\nWrite at reading age 12.');
     await openCard();
-    mousedown(buttonNamed('Summarise in plain words'));
+    press(buttonNamed('Summarise in plain words'));
     await settle();
     const [prompt] = generateWithAI.mock.calls[0];
     expect(getReadingLevelAddendum).toHaveBeenCalledWith('summary');
@@ -489,7 +489,7 @@ describe('Summarise in plain words', () => {
     getAIMode.mockResolvedValue(AI_LOCAL);
     generateWithAI.mockRejectedValue(new Error('nope'));
     await openCard();
-    mousedown(buttonNamed('Summarise in plain words'));
+    press(buttonNamed('Summarise in plain words'));
     await settle();
     expect(card().querySelector('[role="status"]').textContent).toMatch(/did not finish/);
     expect(section('Steps').textContent).toContain('Write 1500 words on a designer.');
@@ -518,7 +518,7 @@ describe('the card on Moodle', () => {
   test('reads the page it is on, with no request', async () => {
     await thisAssignment.init();
     document.body.insertAdjacentHTML('afterbegin', MOODLE_PAGE);
-    mousedown(document.getElementById(TOGGLE_ID));
+    press(document.getElementById(TOGGLE_ID));
     await settle();
     expect(getSharedCanvasClient).not.toHaveBeenCalled();
     expect(section('Steps').textContent).toContain('Write up the lab.');
@@ -538,7 +538,7 @@ describe('the card on Moodle', () => {
 describe('cleanup()', () => {
   test('removes the chip and card and stops its own reading', async () => {
     await openCard();
-    mousedown(buttonNamed('Read steps aloud'));
+    press(buttonNamed('Read steps aloud'));
     await settle();
     window.speechSynthesis.cancel.mockClear();
     thisAssignment.cleanup();
@@ -646,7 +646,7 @@ describe('planning sections', () => {
       const button = buttonNamed(downloadName);
       expect(button).toBeDefined();
       expect(section('Plan backwards').contains(button)).toBe(true);
-      mousedown(button);
+      press(button);
       await settle();
 
       expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
@@ -679,8 +679,8 @@ describe('planning sections', () => {
 
     test('the same plan gives the same UIDs each time', async () => {
       await openCard();
-      mousedown(buttonNamed(downloadName));
-      mousedown(buttonNamed(downloadName));
+      press(buttonNamed(downloadName));
+      press(buttonNamed(downloadName));
       const uids = await Promise.all(
         URL.createObjectURL.mock.calls.map(async ([blob]) =>
           (await readBlob(blob)).match(/UID:[^\r\n]+/g)
@@ -771,7 +771,7 @@ describe('planning sections', () => {
     test('reading the checklist aloud includes it', async () => {
       client.getAssignment.mockResolvedValue(withTypes('<p>Be creative.</p>', ['jpg', 'pdf']));
       await openCard();
-      mousedown(buttonNamed('Read checklist aloud'));
+      press(buttonNamed('Read checklist aloud'));
       await settle();
       expect(createSavedUtterance.mock.calls.at(-1)[0]).toContain('Hand in as jpg or pdf.');
     });
@@ -791,12 +791,12 @@ describe('planning sections', () => {
 
   test('each new section reads aloud through the saved voice', async () => {
     await openCard();
-    mousedown(buttonNamed('Read plan aloud'));
+    press(buttonNamed('Read plan aloud'));
     await settle();
     expect(createSavedUtterance).toHaveBeenLastCalledWith(
       expect.stringMatching(/Plan backwards.*hand it in/s)
     );
-    mousedown(buttonNamed('Read checklist aloud'));
+    press(buttonNamed('Read checklist aloud'));
     await settle();
     expect(createSavedUtterance).toHaveBeenLastCalledWith(
       expect.stringContaining('About 1,500 words')

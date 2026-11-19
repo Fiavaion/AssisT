@@ -59,8 +59,8 @@ function planner(id, title, offsetMs, extra = {}) {
 }
 
 const client = {};
-const mousedown = el =>
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+const press = el =>
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 const enter = el =>
   el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
 
@@ -79,7 +79,7 @@ const cardText = () => card().textContent;
 async function openWith(planned) {
   client.getPlannerItems.mockResolvedValue({ ok: true, data: planned });
   await myWeek.init();
-  mousedown(document.getElementById(TOGGLE_ID));
+  press(document.getElementById(TOGGLE_ID));
   await settle();
 }
 
@@ -333,7 +333,7 @@ describe('what changed since you last looked', () => {
   test('a failed load keeps nothing', async () => {
     client.getPlannerItems.mockResolvedValue({ ok: false, reason: 'offline' });
     await myWeek.init();
-    mousedown(document.getElementById(TOGGLE_ID));
+    press(document.getElementById(TOGGLE_ID));
     await settle();
     expect(store.writeLmsData).not.toHaveBeenCalled();
   });

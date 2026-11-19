@@ -48,8 +48,8 @@ const client = {};
 let device;
 let answer;
 
-const mousedown = el =>
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+const press = el =>
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 async function settle() {
   for (let i = 0; i < 20; i += 1) {
     await Promise.resolve();
@@ -86,7 +86,7 @@ const comment = (authorId, text) => ({
 
 async function openCard() {
   await ui.init();
-  mousedown(document.getElementById(TOGGLE_ID));
+  press(document.getElementById(TOGGLE_ID));
   await settle();
 }
 
@@ -163,7 +163,7 @@ describe('Gather my feedback', () => {
   it('reads courses then each course and shows the lecturers words, not the students', async () => {
     await openCard();
     expect(client.getCourses).not.toHaveBeenCalled();
-    mousedown(button('Gather my feedback'));
+    press(button('Gather my feedback'));
     await settle();
     expect(client.getCourses).toHaveBeenCalledTimes(1);
     expect(client.getCourseSubmissions).toHaveBeenCalledTimes(1);
@@ -191,7 +191,7 @@ describe('Gather my feedback', () => {
       ],
     });
     await openCard();
-    mousedown(button('Gather my feedback'));
+    press(button('Gather my feedback'));
     await settle();
     expect(client.getCourseSubmissions.mock.calls.map(([args]) => args.courseId)).toEqual([7, 9]);
   });
@@ -206,7 +206,7 @@ describe('Gather my feedback', () => {
       ],
     });
     await openCard();
-    mousedown(button('Gather my feedback'));
+    press(button('Gather my feedback'));
     await settle();
     expect(card().querySelector('a')).toBeNull();
     expect(card().textContent).toContain('Elsewhere');
@@ -221,7 +221,7 @@ describe('Gather my feedback', () => {
       return jest.fn();
     });
     await openCard();
-    mousedown(button('Gather my feedback'));
+    press(button('Gather my feedback'));
     await settle();
     expect(store.renderDeviceQuestion).toHaveBeenCalledTimes(1);
     expect(device).toBeNull();
@@ -266,7 +266,7 @@ describe('Gather my feedback', () => {
         })
         .mockResolvedValueOnce({ ok: false, reason });
       await openCard();
-      mousedown(button('Gather my feedback'));
+      press(button('Gather my feedback'));
       await settle();
       expect(client.getCourseSubmissions).toHaveBeenCalledTimes(2);
       expect(card().textContent).toContain('Check your referencing.');
@@ -280,7 +280,7 @@ describe('Gather my feedback', () => {
   it('with nothing gathered before a rate limit, gives the plain rate-limit message', async () => {
     client.getCourseSubmissions.mockResolvedValue({ ok: false, reason: 'rate-limited' });
     await openCard();
-    mousedown(button('Gather my feedback'));
+    press(button('Gather my feedback'));
     await settle();
     expect(client.getCourseSubmissions).toHaveBeenCalledTimes(1);
     expect(card().querySelector('[role="status"]').textContent).toMatch(/short pause/i);
@@ -289,7 +289,7 @@ describe('Gather my feedback', () => {
   it('says in one line that a shared device keeps it for this page only', async () => {
     answer = 'shared';
     await openCard();
-    mousedown(button('Gather my feedback'));
+    press(button('Gather my feedback'));
     await settle();
     expect(device).toBeNull();
     expect(card().textContent).toContain('kept for this page only');
@@ -303,16 +303,16 @@ describe('Gather my feedback', () => {
       return new Promise(() => {});
     });
     await openCard();
-    mousedown(button('Gather my feedback'));
+    press(button('Gather my feedback'));
     await settle();
-    mousedown(card().querySelector('.assist-companion-card__close'));
+    press(card().querySelector('.assist-companion-card__close'));
     expect(signal.aborted).toBe(true);
   });
 
   it('reports a signed-out answer calmly', async () => {
     client.getCourses.mockResolvedValue({ ok: false, reason: 'signed-out' });
     await openCard();
-    mousedown(button('Gather my feedback'));
+    press(button('Gather my feedback'));
     await settle();
     const status = card().querySelector('[role="status"]').textContent;
     expect(status).toMatch(/signed out/i);
@@ -381,9 +381,9 @@ describe('other LMSs', () => {
 describe('read aloud, clear, summarise', () => {
   it('reads the library with the saved voice', async () => {
     await openCard();
-    mousedown(button('Gather my feedback'));
+    press(button('Gather my feedback'));
     await settle();
-    mousedown(button('Read aloud'));
+    press(button('Read aloud'));
     await settle();
     expect(createSavedUtterance.mock.calls[0][0]).toContain('referencing');
     expect(window.speechSynthesis.speak).toHaveBeenCalled();
@@ -391,14 +391,14 @@ describe('read aloud, clear, summarise', () => {
 
   it('asks inside the card before clearing', async () => {
     await openCard();
-    mousedown(button('Gather my feedback'));
+    press(button('Gather my feedback'));
     await settle();
-    mousedown(button('Clear library'));
+    press(button('Clear library'));
     expect(device).toHaveLength(2);
-    mousedown(button('Keep it'));
+    press(button('Keep it'));
     expect(device).toHaveLength(2);
-    mousedown(button('Clear library'));
-    mousedown(button('Yes, clear it'));
+    press(button('Clear library'));
+    press(button('Yes, clear it'));
     await settle();
     expect(device).toBeNull();
     expect(card().textContent).not.toContain('Check your referencing.');
@@ -411,9 +411,9 @@ describe('read aloud, clear, summarise', () => {
     getAIMode.mockResolvedValue({ isOff: false, displayLabel: 'Local' });
     generateWithAI.mockResolvedValue({ text: 'Referencing comes up.' });
     await openCard();
-    mousedown(button('Gather my feedback'));
+    press(button('Gather my feedback'));
     await settle();
-    mousedown(button('Summarise the themes'));
+    press(button('Summarise the themes'));
     await settle();
     expect(generateWithAI).toHaveBeenCalledTimes(1);
     const [prompt] = generateWithAI.mock.calls[0];
@@ -428,13 +428,13 @@ describe('read aloud, clear, summarise', () => {
     getAIMode.mockResolvedValue({ isOff: false, displayLabel: 'Local' });
     generateWithAI.mockResolvedValue({ text: 'Referencing comes up.' });
     await openCard();
-    mousedown(button('Gather my feedback'));
+    press(button('Gather my feedback'));
     await settle();
-    mousedown(button('Summarise the themes'));
+    press(button('Summarise the themes'));
     await settle();
     expect(card().textContent).toContain('The themes in plain words');
-    mousedown(button('Clear library'));
-    mousedown(button('Yes, clear it'));
+    press(button('Clear library'));
+    press(button('Yes, clear it'));
     await settle();
     expect(card().textContent).not.toContain('The themes in plain words');
     expect(card().textContent).not.toContain('Referencing comes up.');
@@ -445,11 +445,11 @@ describe('read aloud, clear, summarise', () => {
     let answer;
     generateWithAI.mockReturnValue(new Promise(resolve => (answer = resolve)));
     await openCard();
-    mousedown(button('Gather my feedback'));
+    press(button('Gather my feedback'));
     await settle();
-    mousedown(button('Summarise the themes'));
-    mousedown(button('Clear library'));
-    mousedown(button('Yes, clear it'));
+    press(button('Summarise the themes'));
+    press(button('Clear library'));
+    press(button('Yes, clear it'));
     await settle();
     answer({ text: 'Referencing comes up.' });
     await settle();
@@ -458,18 +458,18 @@ describe('read aloud, clear, summarise', () => {
 
   it('Stop takes the place of Read aloud, so Clear library does not move under the pointer', async () => {
     await openCard();
-    mousedown(button('Gather my feedback'));
+    press(button('Gather my feedback'));
     await settle();
     const read = button('Read aloud');
     const row = read.parentElement;
     const clearAt = [...row.children].indexOf(button('Clear library'));
     Object.defineProperty(read, 'offsetWidth', { configurable: true, value: 96 });
-    mousedown(read);
+    press(read);
     await settle();
     expect(button('Read aloud')).toBeUndefined();
     expect(button('Stop').style.minWidth).toBe('96px');
     expect([...row.children].indexOf(button('Clear library'))).toBe(clearAt);
-    mousedown(button('Stop'));
+    press(button('Stop'));
     expect([...row.children].indexOf(button('Clear library'))).toBe(clearAt);
     expect(button('Read aloud')).toBeDefined();
   });
@@ -478,14 +478,14 @@ describe('read aloud, clear, summarise', () => {
     const utterance = {};
     createSavedUtterance.mockResolvedValue(utterance);
     await openCard();
-    mousedown(button('Gather my feedback'));
+    press(button('Gather my feedback'));
     await settle();
     const status = () => card().querySelector('[role="status"]').textContent;
-    mousedown(button('Read aloud'));
+    press(button('Read aloud'));
     await settle();
-    mousedown(button('Stop'));
+    press(button('Stop'));
     expect(status()).toBe('Stopped.');
-    mousedown(button('Read aloud'));
+    press(button('Read aloud'));
     await settle();
     utterance.onend();
     expect(status()).toBe('Finished reading.');
