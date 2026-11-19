@@ -8,7 +8,11 @@
 import {
   isBrightspacePage,
   isBlackboardUltraPage,
+  isGoogleClassroomPage,
   detectLms,
+  MARKER_SELECTORS,
+  readMarkers,
+  lmsFromMarkers,
 } from '../../../src/adapters/lms-detect.js';
 
 const at = url => new URL(url);
@@ -115,8 +119,9 @@ describe('detectLms', () => {
 
   test('canvas only on an instructure.com host', () => {
     expect(detectLms(at('https://instructure.com/'), docWith())).toBe('canvas');
-    expect(detectLms(at('https://canvas.example.org/'), docWith('<div id="application"></div>')))
-      .toBeNull();
+    expect(
+      detectLms(at('https://canvas.example.org/'), docWith('<div id="application"></div>'))
+    ).toBeNull();
   });
 
   test('Moodle on moodle.org and moodlecloud.com hosts', () => {
@@ -151,9 +156,84 @@ describe('detectLms', () => {
   });
 
   test('a sesskey in the logout link counts as the sesskey marker', () => {
-    const doc = docWith('<a href="https://vle.uni.ac.uk/login/logout.php?sesskey=abc123">Log out</a>');
+    const doc = docWith(
+      '<a href="https://vle.uni.ac.uk/login/logout.php?sesskey=abc123">Log out</a>'
+    );
     doc.body.className = 'path-course';
     doc.head.innerHTML = '<meta name="keywords" content="moodle, Course">';
     expect(detectLms(at('https://vle.uni.ac.uk/course/view.php?id=2'), doc)).toBe('moodle');
+  });
+
+  // A college's own Canvas (canvas.someuni.ie) is reached once the student grants that one site, and
+  // its name proves nothing, so it is known by Canvas's own app shell and global navigation together.
+  test('a self-hosted Canvas by its app shell and global navigation together', () => {
+    const shell =
+      '<header class="ic-app-header"></header><div id="application" class="ic-app"></div>';
+    expect(detectLms(at('https://canvas.someuni.ie/courses/7'), docWith(shell))).toBe('canvas');
+    expect(
+      detectLms(at('https://canvas.someuni.ie/'), docWith('<div id="application" class="ic-app">'))
+    ).toBeNull();
+    expect(
+      detectLms(
+        at('https://canvas.someuni.ie/'),
+        docWith('<header class="ic-app-header"></header>')
+      )
+    ).toBeNull();
+  });
+
+  test('no LMS for a URL that only mentions an LMS host', () => {
+    expect(detectLms(at('https://example.com/?next=instructure.com'), docWith())).toBeNull();
+    expect(detectLms(at('https://notmoodle.org.evil.test/'), docWith())).toBeNull();
+  });
+});
+
+// The popup asks the active tab for the same markers without loading this module into the page: it
+// sends readMarkers itself, then judges the answer with lmsFromMarkers.
+describe('readMarkers and lmsFromMarkers', () => {
+  test('give the same answer detectLms gives from the markers', () => {
+    const canvas = docWith(
+      '<header class="ic-app-header"></header><div id="application" class="ic-app"></div>'
+    );
+    expect(lmsFromMarkers(readMarkers(MARKER_SELECTORS, canvas))).toBe('canvas');
+
+    const moodle = docWith('<input type="hidden" name="sesskey" value="abc123">');
+    moodle.body.className = 'path-my';
+    moodle.head.innerHTML = '<meta name="keywords" content="moodle, Dashboard">';
+    expect(lmsFromMarkers(readMarkers(MARKER_SELECTORS, moodle))).toBe('moodle');
+
+    expect(lmsFromMarkers(readMarkers(MARKER_SELECTORS, docWith('<p>Hi</p>')))).toBeNull();
+  });
+
+  test('an answer that is missing or malformed names nothing', () => {
+    expect(lmsFromMarkers(undefined)).toBeNull();
+    expect(lmsFromMarkers({})).toBeNull();
+  });
+
+  // executeScript sends a function's source, not its closure: it may use only its arguments.
+  // Coverage instrumentation adds counters from outside the function, so this runs without it.
+  const instrumented = /\bcov_\w+/.test(readMarkers.toString());
+  (instrumented ? test.skip : test)(
+    'readMarkers is self-contained, so it can be sent into a page as it is',
+    () => {
+      const rebuilt = new Function(`return (${readMarkers.toString()})`)();
+      const doc = docWith(
+        '<header class="ic-app-header"></header><div id="application" class="ic-app">'
+      );
+      expect(lmsFromMarkers(rebuilt(MARKER_SELECTORS, doc))).toBe('canvas');
+    }
+  );
+});
+
+describe('isGoogleClassroomPage', () => {
+  const app = '<div data-id="app"></div>';
+
+  test('yes on classroom.google.com with the app loaded', () => {
+    expect(isGoogleClassroomPage(at('https://classroom.google.com/h'), docWith(app))).toBe(true);
+  });
+
+  test('no on a host that only contains the name', () => {
+    expect(
+      isGoogleClassroomPage(at('https://classroom.google.com.example.test/'), docWith(app))
+    ).toBe(false);
   });
 });

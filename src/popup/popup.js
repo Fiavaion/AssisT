@@ -58,6 +58,8 @@ import { describeNanoStatus } from '../ai/nano-client.js';
 import { getHardcodedFallbackModels, resolveModel } from '../ai/model-registry.js';
 import { takePopupSurfaceRequest, POPUP_SURFACE_AI } from '../utils/popup-open-request.js';
 import { renderYourData } from './your-data.js';
+import { renderLearningSiteOffer } from './learning-site-offer.js';
+import { isManifestUrl, sitePermissionPattern } from '../adapters/lms-registry.js';
 import { downloadFile } from '../utils/download-file.js';
 import { DESTINATIONS, describeCloudConsent, getConsent, recordConsent } from '../utils/consent.js';
 import {
@@ -746,6 +748,10 @@ export class PopupController {
 
       console.log('[Popup][PermBanner] ========== SETUP COMPLETE ==========');
 
+      // A college's own Canvas or Moodle: offer that one site, before the popup is ready, for the
+      // same reason as the banner above.
+      await renderLearningSiteOffer({ tab: this.currentTab, banner: permissionBanner });
+
       // Try to inject content script if needed
       this.ensureContentScriptLoaded();
     } catch (error) {
@@ -785,15 +791,7 @@ export class PopupController {
 
     // Check if this is an LMS site (content script already loaded via manifest)
     const url = this.currentTab.url || '';
-    const isLmsSite =
-      url.includes('instructure.com') ||
-      url.includes('canvas.com') ||
-      url.includes('moodle.org') ||
-      url.includes('moodlecloud.com') ||
-      url.includes('classroom.google.com') ||
-      url.includes('docs.google.com');
-
-    if (isLmsSite) {
+    if (isManifestUrl(url)) {
       console.log('[Popup] LMS site detected, content script should be loaded via manifest');
       return;
     }
@@ -831,17 +829,19 @@ export class PopupController {
       return;
     }
 
-    // Check if user has <all_urls> permission
-    let hasAllUrls = false;
+    // Access to all sites, or to this one site the student added
+    let hasAccess = false;
     try {
-      hasAllUrls = await chrome.permissions.contains({ origins: ['<all_urls>'] });
+      hasAccess = await chrome.permissions.contains({
+        origins: [sitePermissionPattern(url) || '<all_urls>'],
+      });
     } catch (e) {
       console.log('[Popup] Could not check permissions:', e.message);
       return;
     }
 
-    if (!hasAllUrls) {
-      console.log('[Popup] No <all_urls> permission, cannot inject content script');
+    if (!hasAccess) {
+      console.log('[Popup] No access to this site, cannot inject content script');
       return;
     }
 

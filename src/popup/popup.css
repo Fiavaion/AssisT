@@ -381,6 +381,77 @@ body.dark-mode .settings-failure {
   outline-offset: 2px;
 }
 
+/* "Use AssisT on this learning site": prominent on its own, or quiet inside the banner above */
+.learning-site-offer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-xs);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.learning-site-offer.is-prominent {
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--primary-light);
+  border-bottom: 1px solid var(--border);
+}
+
+.permission-banner:has(> .learning-site-offer) {
+  flex-wrap: wrap;
+}
+
+.permission-banner > .learning-site-offer {
+  flex: 1 1 100%;
+  color: #78350f;
+}
+
+.learning-site-text,
+.learning-site-status {
+  margin: 0;
+}
+
+.learning-site-btn {
+  padding: 6px 12px;
+  background: var(--primary-dark);
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.learning-site-btn[aria-disabled='true'] {
+  cursor: progress;
+  opacity: 0.8;
+}
+
+.learning-site-btn:focus-visible {
+  outline: 2px solid var(--primary-dark);
+  outline-offset: 2px;
+}
+
+.popup-container.dark-mode .learning-site-offer,
+.popup-container.dark-mode .permission-banner > .learning-site-offer {
+  color: var(--dm-text-primary);
+}
+
+.popup-container.dark-mode .learning-site-offer.is-prominent {
+  background: var(--dm-bg-tertiary);
+  border-bottom-color: var(--dm-border);
+}
+
+.popup-container.dark-mode .learning-site-btn {
+  background: var(--dm-accent);
+  color: var(--dm-accent-ink);
+}
+
+.popup-container.dark-mode .learning-site-btn:focus-visible {
+  outline-color: var(--dm-accent);
+}
+
 /* Popup Toast Notification */
 .popup-toast {
   position: fixed;

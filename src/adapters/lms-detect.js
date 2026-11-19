@@ -13,8 +13,13 @@
  * Every predicate takes the location and document to judge, defaulting to the current page's, so
  * a test can ask about any host without navigating.
  *
+ * Which hosts are learning sites by name comes from the LMS registry (lms-registry.js); this module
+ * adds what the page itself shows.
+ *
  * @module adapters/lms-detect
  */
+
+import { hostEntry } from './lms-registry.js';
 
 /**
  * Check if current page is a Canvas LMS page
@@ -63,10 +68,9 @@ export function isMoodlePage(loc = window.location, doc = document) {
  * @returns {boolean} True if on Google Classroom
  */
 export function isGoogleClassroomPage(loc = window.location, doc = document) {
-  const hostname = loc.hostname;
   const isMockPage = doc.querySelector('[data-assist-mock="google-classroom"]') !== null;
 
-  if (!hostname.includes('classroom.google.com') && !isMockPage) {
+  if (hostEntry(loc.hostname)?.platform !== 'classroom' && !isMockPage) {
     return false;
   }
 
@@ -112,18 +116,57 @@ export function isBlackboardUltraPage(loc = window.location, doc = document) {
   );
 }
 
+/** The page markers a self-hosted Canvas or Moodle is known by; see lmsFromMarkers. */
+export const MARKER_SELECTORS = Object.freeze({
+  sesskeyInput: 'input[name="sesskey"]',
+  sesskeyLink: 'a[href*="sesskey="]',
+  canvasApp: '#application.ic-app',
+  canvasHeader: '.ic-app-header',
+});
+
 /**
- * A self-hosted Moodle by three of its own markers together: a sesskey (hidden input or the logout
- * link), a `path-` class on the body, and the `keywords` meta Moodle's page head starts with
- * "moodle". Any one of them alone is common enough elsewhere to be a guess.
+ * Read the markers from a page: which selectors are present, the body's classes and the keywords
+ * meta. The popup sends this function into the active tab with `chrome.scripting.executeScript`,
+ * which sends its source and not its closure, so it uses nothing but its arguments.
+ * @param {Object<string, string>} selectors - MARKER_SELECTORS
+ * @param {Document} [doc]
+ * @returns {{found: Object<string, boolean>, bodyClasses: string[], keywords: string}}
  */
-function hasMoodleMarkers(doc) {
-  const hasSesskey =
-    doc.querySelector('input[name="sesskey"]') !== null ||
-    doc.querySelector('a[href*="sesskey="]') !== null;
-  const hasPathClass = Array.from(doc.body?.classList || []).some(name => /^path-[a-z]/.test(name));
-  const keywords = doc.querySelector('meta[name="keywords"]')?.getAttribute('content') || '';
-  return hasSesskey && hasPathClass && /^moodle\b/i.test(keywords.trim());
+export function readMarkers(selectors, doc = document) {
+  const found = {};
+  Object.keys(selectors).forEach(function (name) {
+    found[name] = doc.querySelector(selectors[name]) !== null;
+  });
+  const meta = doc.querySelector('meta[name="keywords"]');
+  return {
+    found: found,
+    bodyClasses: doc.body ? Array.from(doc.body.classList) : [],
+    keywords: (meta && meta.getAttribute('content')) || '',
+  };
+}
+
+/**
+ * Which LMS a page's markers prove. Never one marker alone: each is common enough elsewhere to be
+ * a guess.
+ *  - Canvas: its app shell (`#application.ic-app`) and its global navigation (`.ic-app-header`)
+ *    together. Unverified against a live self-hosted tenant.
+ *  - Moodle: a sesskey (hidden input or the logout link), a `path-` class on the body, and the
+ *    `keywords` meta Moodle's page head starts with "moodle", all three.
+ * @param {ReturnType<typeof readMarkers>|undefined} markers
+ * @returns {'canvas'|'moodle'|null}
+ */
+export function lmsFromMarkers(markers) {
+  const found = markers?.found || {};
+  if (found.canvasApp && found.canvasHeader) {
+    return 'canvas';
+  }
+  const hasSesskey = found.sesskeyInput || found.sesskeyLink;
+  const hasPathClass = (markers?.bodyClasses || []).some(name => /^path-[a-z]/.test(name));
+  const keywords = String(markers?.keywords || '').trim();
+  if (hasSesskey && hasPathClass && /^moodle\b/i.test(keywords)) {
+    return 'moodle';
+  }
+  return null;
 }
 
 /**
@@ -131,15 +174,16 @@ function hasMoodleMarkers(doc) {
  * the is*Page predicates above, which also serve page-reading features: a host qualifies by an
  * anchored hostname match, or by a path and markers its LMS is known for, never by a substring of
  * the hostname or one DOM marker alone.
- *  - Classroom: classroom.google.com exactly.
+ *  - Classroom, Canvas and Moodle by name: a registry host whose name proves its platform
+ *    (classroom.google.com, instructure.com, moodle.org, moodlecloud.com).
  *  - Brightspace and Blackboard Ultra: as isBrightspacePage and isBlackboardUltraPage.
- *  - Canvas: an instructure.com host.
- *  - Moodle: a moodle.org or moodlecloud.com host, or hasMoodleMarkers.
+ *  - Canvas or Moodle on any other host, such as a college's own: lmsFromMarkers.
  * @returns {'classroom'|'brightspace'|'blackboard'|'canvas'|'moodle'|null}
  */
 export function detectLms(loc = window.location, doc = document) {
-  const host = loc.hostname.toLowerCase();
-  if (host === 'classroom.google.com') {
+  const entry = hostEntry(loc.hostname);
+  const named = entry?.provesPlatform ? entry.platform : null;
+  if (named === 'classroom') {
     return 'classroom';
   }
   if (isBrightspacePage(loc, doc)) {
@@ -148,11 +192,5 @@ export function detectLms(loc = window.location, doc = document) {
   if (isBlackboardUltraPage(loc, doc)) {
     return 'blackboard';
   }
-  if (/(\.|^)instructure\.com$/.test(host)) {
-    return 'canvas';
-  }
-  if (/(\.|^)(moodle\.org|moodlecloud\.com)$/.test(host) || hasMoodleMarkers(doc)) {
-    return 'moodle';
-  }
-  return null;
+  return named || lmsFromMarkers(readMarkers(MARKER_SELECTORS, doc));
 }

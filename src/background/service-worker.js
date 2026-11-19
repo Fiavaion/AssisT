@@ -163,6 +163,7 @@ import {
   OFFSCREEN_DOCUMENT_PATH,
 } from '../config/citation-messages.js';
 import { createOffscreenHost } from './offscreen-host.js';
+import { isManifestUrl, sitePermissionPattern } from '../adapters/lms-registry.js';
 import { authorizeOffscreenStorageRequest } from '../pages/assist-offscreen/offscreen-storage.js';
 
 // ── Shared offscreen document helpers ────────────────────────────────────────
@@ -207,14 +208,12 @@ function sendToOffscreen(
       await ensureAssistOffscreen();
       // A send that fails never produces a reply, so fail the caller now rather than leaving it
       // to wait out the full timeout for an answer that cannot come.
-      chrome.runtime
-        .sendMessage({ ...payload, action, target, requestId })
-        .catch(err => {
-          if (pendingOffscreenRequests.delete(requestId)) {
-            clearTimeout(timer);
-            reject(err);
-          }
-        });
+      chrome.runtime.sendMessage({ ...payload, action, target, requestId }).catch(err => {
+        if (pendingOffscreenRequests.delete(requestId)) {
+          clearTimeout(timer);
+          reject(err);
+        }
+      });
     } catch (err) {
       clearTimeout(timer);
       pendingOffscreenRequests.delete(requestId);
@@ -1766,26 +1765,6 @@ chrome.tabs.onActivated.addListener(async activeInfo => {
   }
 });
 
-// LMS domains where content script is auto-injected via manifest
-const LMS_DOMAINS = [
-  'instructure.com',
-  'canvas.com',
-  'moodle.org',
-  'moodlecloud.com',
-  'classroom.google.com',
-  'docs.google.com',
-];
-
-/**
- * Check if a URL is an LMS site (where content script auto-loads via manifest)
- */
-function isLmsSite(url) {
-  if (!url) {
-    return false;
-  }
-  return LMS_DOMAINS.some(domain => url.includes(domain));
-}
-
 /**
  * Check if a URL is a browser system page that can't have scripts injected
  */
@@ -1852,8 +1831,8 @@ async function withTabInjectionGuard(tabId, attempt) {
 }
 
 /**
- * Inject content script into a tab if user has <all_urls> permission
- * and the tab is not an LMS site (which auto-loads via manifest)
+ * Inject content script into a tab the student has given AssisT access to, either all sites or
+ * this one site (added from the popup), when the manifest does not already put it there.
  */
 async function maybeInjectContentScript(tabId, url) {
   // Skip system pages
@@ -1861,20 +1840,23 @@ async function maybeInjectContentScript(tabId, url) {
     return;
   }
 
-  // Skip LMS sites - they auto-load via manifest
-  if (isLmsSite(url)) {
+  // Skip the registry's sites - they auto-load via manifest
+  if (isManifestUrl(url)) {
     return;
   }
 
-  // Check if user has <all_urls> permission
-  let hasAllUrls = false;
+  // Access to this page's origin. With <all_urls> held this is true for every http(s) origin; a
+  // page that has no such origin (a local file) needs <all_urls> itself.
+  let hasAccess = false;
   try {
-    hasAllUrls = await chrome.permissions.contains({ origins: ['<all_urls>'] });
+    hasAccess = await chrome.permissions.contains({
+      origins: [sitePermissionPattern(url) || '<all_urls>'],
+    });
   } catch {
     return;
   }
 
-  if (!hasAllUrls) {
+  if (!hasAccess) {
     return;
   }
 
@@ -1925,9 +1907,10 @@ async function maybeInjectContentScript(tabId, url) {
  *   browser handles them. On an already-open tab nobody has handled them, so they are injected here
  *   directly. This is the Success Metric path: a student who installs AssisT while looking at a
  *   Canvas assignment should see the reader without touching the address bar.
- * - Any other page needs access to all sites, which is optional and, on a fresh install, not yet
- *   granted. Those go through `maybeInjectContentScript`, which checks the permission, skips system
- *   pages, and asks the page whether the script is already there before adding it again.
+ * - Any other page needs access to all sites, or to its own site, which is optional and, on a fresh
+ *   install, not yet granted. Those go through `maybeInjectContentScript`, which checks the
+ *   permission, skips system pages, and asks the page whether the script is already there before
+ *   adding it again.
  *
  * @param {string} reason - for the log, so a student's console says why this happened.
  */
@@ -1951,7 +1934,7 @@ async function injectIntoOpenTabs(reason) {
     // One at a time, and never a tab someone else is already injecting: each is cheap, and a slow
     // tab must not hold up the rest.
     await withTabInjectionGuard(tab.id, async () => {
-      if (isLmsSite(tab.url)) {
+      if (isManifestUrl(tab.url)) {
         if (!contentScriptPath) {
           return;
         }
@@ -1986,7 +1969,7 @@ chrome.runtime.onStartup.addListener(async () => {
 
 /**
  * Tab update listener: on a site the manifest does not match, AssisT's own script has to be put
- * into the page from here, once the student has granted access to all sites.
+ * into the page from here, once the student has granted access to all sites or to that site.
  *
  * The work happens INSIDE the listener, awaited, and never on a timer. This worker is not a page:
  * the browser keeps it alive while an event it handed us is still being awaited, and shuts it down
@@ -2031,7 +2014,15 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 // Listen for permission changes, inject content scripts, show toast
 chrome.permissions.onAdded.addListener(async permissions => {
   console.log('[AssisT] Permissions added:', permissions);
-  if (permissions.origins?.includes('<all_urls>')) {
+  const origins = permissions.origins || [];
+  if (origins.length > 0 && !origins.includes('<all_urls>')) {
+    // One site, such as a college's own Canvas added from the popup. The sweep checks each tab
+    // against what Chrome now holds, so only that site's open tabs get the script. There is no
+    // toast: the all-sites one says "ready on all websites", and the popup says what happened.
+    await injectIntoOpenTabs('site access granted');
+    return;
+  }
+  if (origins.includes('<all_urls>')) {
     console.log('[AssisT] ✓ All-sites permission granted - injecting content scripts');
 
     try {

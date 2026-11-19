@@ -231,3 +231,149 @@ describe('injecting one tab from two callers at once', () => {
     expect(injectedFiles).toEqual([7]);
   });
 });
+
+/*
+ * Where the worker puts AssisT itself. The manifest covers the learning sites it lists; anywhere
+ * else the worker injects, and only where the student has given access: to all sites, or to one
+ * site they added from the popup (a college's own Canvas or Moodle).
+ */
+describe('which pages the worker injects into', () => {
+  let chromeFake;
+  let injectedFiles;
+  let toasted;
+  let tabs;
+  let realChrome;
+  // The origins Chrome holds for AssisT beyond the manifest's own.
+  let granted;
+
+  /** chrome.permissions.contains as Chrome answers it: <all_urls> covers every http(s) origin. */
+  const contains = ({ origins }) =>
+    Promise.resolve(
+      origins.every(origin => granted.includes('<all_urls>') || granted.includes(origin))
+    );
+
+  beforeEach(() => {
+    realChrome = global.chrome;
+    jest.resetModules();
+    injectedFiles = [];
+    toasted = [];
+    granted = [];
+    tabs = [];
+
+    chromeFake = fakeChrome({
+      'runtime.getManifest': () => ({ content_scripts: [{ js: [CONTENT_SCRIPT] }] }),
+      'storage.local.get': () => Promise.resolve({}),
+      'storage.sync.get': () => Promise.resolve({}),
+      'storage.session.get': () => Promise.resolve({}),
+      'permissions.contains': contains,
+      'tabs.query': query => Promise.resolve(query?.active ? [tabs[0]] : tabs.slice()),
+      'tabs.get': tabId => Promise.resolve(tabs.find(tab => tab.id === tabId)),
+      'tabs.sendMessage': () => Promise.reject(new Error('Receiving end does not exist')),
+      'scripting.executeScript': options => {
+        if (options.files) {
+          injectedFiles.push({ tabId: options.target.tabId, files: options.files });
+        } else {
+          toasted.push(options.target.tabId);
+        }
+        return Promise.resolve([]);
+      },
+    });
+
+    global.chrome = chromeFake.api;
+    require('../../../src/background/service-worker.js');
+  });
+
+  afterEach(() => {
+    global.chrome = realChrome;
+  });
+
+  const load = tab => chromeFake.listener('tabs.onUpdated')(tab.id, { status: 'complete' }, tab);
+  const injectedTabs = () => injectedFiles.map(entry => entry.tabId);
+
+  describe('a learning site the manifest lists', () => {
+    it.each([
+      'https://uni.instructure.com/courses/7',
+      'https://school.moodlecloud.com/my/',
+      'https://classroom.google.com/h',
+      'https://docs.google.com/document/d/1/edit',
+    ])('is left to the manifest when it loads, with access to all sites too: %s', async url => {
+      granted = ['<all_urls>'];
+      tabs = [{ id: 3, url }];
+      await load(tabs[0]);
+      expect(injectedFiles).toEqual([]);
+    });
+
+    it('is injected directly by the catch-up sweep, with no extra access at all', async () => {
+      tabs = [{ id: 3, url: 'https://uni.instructure.com/courses/7' }];
+      await chromeFake.listener('runtime.onStartup')();
+      expect(injectedFiles).toEqual([{ tabId: 3, files: [CONTENT_SCRIPT] }]);
+    });
+  });
+
+  describe('with access to all sites', () => {
+    it('injects an ordinary page when it loads, with the bundled script', async () => {
+      granted = ['<all_urls>'];
+      tabs = [{ id: 4, url: 'https://example.com/article' }];
+      await load(tabs[0]);
+      expect(injectedFiles).toEqual([{ tabId: 4, files: [CONTENT_SCRIPT] }]);
+    });
+
+    // The old check was a substring of the whole URL, so this page was taken for Canvas, left to a
+    // manifest that never matches it, and got no AssisT at all.
+    it('injects a page whose URL merely mentions a learning site', async () => {
+      granted = ['<all_urls>'];
+      tabs = [
+        { id: 5, url: 'https://example.com/?next=instructure.com' },
+        { id: 6, url: 'https://notmoodle.org.evil.test/' },
+      ];
+      await load(tabs[0]);
+      await load(tabs[1]);
+      expect(injectedTabs()).toEqual([5, 6]);
+    });
+  });
+
+  describe('with access to one site the student added', () => {
+    beforeEach(() => {
+      granted = ['https://canvas.someuni.ie/*'];
+    });
+
+    it('injects that site when it loads', async () => {
+      tabs = [{ id: 8, url: 'https://canvas.someuni.ie/courses/7' }];
+      await load(tabs[0]);
+      expect(injectedFiles).toEqual([{ tabId: 8, files: [CONTENT_SCRIPT] }]);
+    });
+
+    it('injects no other site', async () => {
+      tabs = [
+        { id: 9, url: 'https://example.com/article' },
+        { id: 10, url: 'https://moodle.someuni.ie/my/' },
+        { id: 11, url: 'https://canvas.someuni.ie.evil.test/' },
+      ];
+      for (const tab of tabs) {
+        await load(tab);
+      }
+      expect(injectedFiles).toEqual([]);
+    });
+
+    it('reaches the tabs already open on that site the moment it is granted, and only those', async () => {
+      tabs = [
+        { id: 12, url: 'https://example.com/article' },
+        { id: 13, url: 'https://canvas.someuni.ie/courses/7' },
+        { id: 14, url: 'https://canvas.someuni.ie/calendar' },
+      ];
+      await chromeFake.listener('permissions.onAdded')({
+        origins: ['https://canvas.someuni.ie/*'],
+      });
+      expect(injectedTabs()).toEqual([13, 14]);
+      // The all-sites confirmation says "ready on all websites", which would not be true.
+      expect(toasted).toEqual([]);
+    });
+  });
+
+  it('injects nothing off a learning site without access', async () => {
+    tabs = [{ id: 15, url: 'https://canvas.someuni.ie/courses/7' }];
+    await load(tabs[0]);
+    await chromeFake.listener('runtime.onStartup')();
+    expect(injectedFiles).toEqual([]);
+  });
+});

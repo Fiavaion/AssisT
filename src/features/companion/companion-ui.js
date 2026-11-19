@@ -18,6 +18,8 @@ import {
 } from '../../utils/corner-slots.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { dockExtent } from './chip-dock.js';
+import { isManifestHost } from '../../adapters/lms-registry.js';
+import { detectLms } from '../../adapters/lms-detect.js';
 
 const STYLE_ID = 'assist-companion-styles';
 
@@ -445,15 +447,9 @@ export function companionStatusRegion(parent) {
 
 // ---- Page detection ----
 
-const host = () => location.hostname;
-
-export const isCanvasHost = () =>
-  /(\.|^)instructure\.com$/.test(host()) || /(\.|^)canvas\.[^.]+$/.test(host());
-
-/** Any LMS host the extension injects into by default — not Canvas-specific. */
-export const isLmsHost = () =>
-  isCanvasHost() ||
-  /(\.|^)moodle\.org$/.test(host()) ||
-  /(\.|^)moodlecloud\.com$/.test(host()) ||
-  host() === 'classroom.google.com' ||
-  host() === 'docs.google.com';
+/**
+ * A learning site: a host the manifest injects into by default (the LMS registry, Google Docs
+ * included), or a page detectLms knows as an LMS, which covers a college's own Canvas or Moodle
+ * that the student added from the popup.
+ */
+export const isLmsHost = () => isManifestHost(location.hostname) || detectLms() !== null;
