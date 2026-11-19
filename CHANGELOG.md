@@ -25,7 +25,9 @@ reads your own course information as you, on your device, and only when you open
   calendar file. Full on Canvas and Moodle; on Google Classroom it reads your To-do page.
 - **This assignment:** the brief in plain words, a plan back from the due date, a checklist from
   the rubric or marking guide, an outline, a draft message to your lecturer, and your feedback.
-  On Canvas and Moodle.
+  On Canvas and Moodle. On Google Classroom it reads the assignment page you have open and
+  gives the brief, plan, checklist, outline and message; it does not read feedback, private
+  comments or a returned mark there yet, and says so.
 - **This page:** how long a page takes to read, a Calm mode that hides sidebars and counters, and
   Listen to the course, which reads a course's pages aloud one after another.
 - **My feedback library:** your lecturers' comments from across your courses in one place, with
@@ -37,8 +39,11 @@ reads your own course information as you, on your device, and only when you open
   only.
 - **Course data in Your data:** see what is kept on this device, change your answer to "Is this
   your own device?", and delete everything kept about your course with one button.
-- **Pictures in mind maps:** a node can carry a picture with a description. Pictures are
-  re-encoded when added, so location data from a camera is removed, and they stay on your device.
+- **Pictures in mind maps:** a node can carry a picture with a description. Add one from the
+  Details panel, by pasting, or by dropping a file on a node. Pictures are re-encoded when added,
+  so location data from a camera is removed, and they stay on your device. The description is
+  read aloud and is kept in Markdown, OPML and FreeMind files, which cannot hold the picture
+  itself; the JSON file keeps the picture. A map with pictures cannot be opened by AssisT 1.0.
 
 ### Changed
 

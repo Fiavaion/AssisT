@@ -1,6 +1,6 @@
 # AssisT — Adaptive Augmentative Tool for All Learners
 
-**Version:** 1.0.0 | **License:** EUPL-1.2 | **Platform:** Chrome Extension (Manifest V3)
+**Version:** 1.1.0 | **License:** EUPL-1.2 | **Platform:** Chrome Extension (Manifest V3)
 
 [![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-Install-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/assist-adaptive-augmentat/dkekfjomoacmhbkekjkngmpbdlljjfhi)
 [![WCAG 2.2 AA](https://img.shields.io/badge/WCAG-2.2%20AA-blue?style=for-the-badge)](https://www.w3.org/WAI/WCAG22/quickref/)
@@ -10,7 +10,7 @@
 
 ## About
 
-AssisT adds text-to-speech, speech-to-text, and AI-powered writing support directly into Canvas LMS, Moodle, and Google Classroom. Moodle matching covers `*.moodle.org` and `*.moodlecloud.com`; other self-hosted Moodle and LMS sites work through the optional all-sites mode, which you grant in the browser. It was built for students who didn't get early literacy support and arrive at third level already behind — and who can't access or afford the tools that exist.
+AssisT adds text-to-speech, speech-to-text, and AI-powered writing support directly into Canvas LMS, Moodle, and Google Classroom. It runs on `*.instructure.com`, `*.moodle.org`, `*.moodlecloud.com` and `classroom.google.com` from install. When a college runs Canvas or Moodle at its own address, the popup offers to switch AssisT on for that one site, and Chrome is asked for that site only; an optional all-sites mode covers everything else. It was built for students who didn't get early literacy support and arrive at third level already behind — and who can't access or afford the tools that exist.
 
 It is free, non-commercial, and runs client-side. Nothing you select on a page is sent anywhere until you say yes: AssisT asks about each online service the first time it would be used, in setup or on first use, and remembers your answer.
 
@@ -22,6 +22,12 @@ Built by Mark Jones, a former assistive technology technician, as an independent
 
 - **Text-to-Speech** with word-by-word synchronized highlighting
 - **Speech-to-Text** with 80 spoken command forms and seven speech-to-text profiles
+- **Course cards on Canvas, Moodle and Google Classroom** (new in 1.1) — read as the signed-in student, on the device, and only when a card is opened:
+  - **My week** — what is due across your courses, announcements and the pages you last had open (on Classroom, from the To-do page)
+  - **This assignment** — the brief in plain words, a plan back from the due date, a checklist, an outline and a draft message to your lecturer; your feedback on Canvas and Moodle, with the grade shown only when you ask
+  - **This page** — reading time, Calm mode, and Listen to the course on Canvas and Moodle
+  - **My feedback library** — your lecturers' comments in one place, on Canvas and Moodle; grades are never stored
+- **Mind maps** — an outline-first editor with pictures on nodes, import and export in JSON, Markdown, OPML and FreeMind
 - **AI Writing Coach** — summarization, simplification, assignment breakdown, Socratic tutor
 - **Dyslexia-Optimized Reading** — Bionic Reading, Syllable Highlighting, Grammar Colours
 - **OCR** — extract text from images and PDFs

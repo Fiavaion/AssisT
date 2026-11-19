@@ -6,6 +6,9 @@
 > citation manager, Maths Support and an alternative popup layout — and it also changes some of
 > what is described here, including the number of keyboard shortcuts. A separate report for
 > 1.0.0 is scheduled. **Do not read this document as a conformance statement for version 1.0.0.**
+> Version 1.1.0 adds further features it does not cover: the course cards on Canvas, Moodle and
+> Google Classroom (My week, This assignment, This page, My feedback library), their first-run
+> introduction, and pictures on mind map nodes.
 > For the current accessibility position of a build you are evaluating, write to the contact
 > address below.
 
