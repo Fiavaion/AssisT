@@ -122,8 +122,8 @@ export function renderDeviceQuestion(container, { onAnswer, setStatus, focusAfte
   const box = document.createElement('div');
   const question = document.createElement('p');
   question.textContent =
-    'Is this your own device? If it is, AssisT can remember things here for next time, on this ' +
-    'device only. On a shared computer it keeps nothing.';
+    'Is this your own device? If it is, AssisT can remember what was due, your feedback and the ' +
+    'last course pages you opened, here on this device only. On a shared computer it keeps nothing.';
   question.style.margin = '8px 0 4px';
   box.appendChild(question);
 

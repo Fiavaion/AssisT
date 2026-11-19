@@ -108,6 +108,10 @@ describe('lms-data-store', () => {
     const setStatus = jest.fn();
     const cleanup = renderDeviceQuestion(container, { onAnswer, setStatus });
     expect(container.textContent).toMatch(/your own device/i);
+    // The question names what a "yes" keeps, so the answer is given knowing it.
+    expect(container.textContent).toMatch(/what was due/i);
+    expect(container.textContent).toMatch(/your feedback/i);
+    expect(container.textContent).toMatch(/course pages you opened/i);
     const buttons = container.querySelectorAll('button');
     expect([...buttons].map(b => b.textContent)).toEqual(["Yes, it's mine", "No, it's shared"]);
     press(buttons[1]);
