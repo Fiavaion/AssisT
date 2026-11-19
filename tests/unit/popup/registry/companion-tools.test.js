@@ -40,7 +40,7 @@ describe('companion features in the registry', () => {
       expect(tool.state).toEqual({
         store: 'local',
         path: `${COMPANION_STORAGE_KEY}.${key}`,
-        default: feature.defaultOn !== false,
+        default: true,
       });
     }
   );
@@ -128,7 +128,9 @@ describe('companion switches in Flat', () => {
 
     container
       .querySelector(`[id="${renderedId('btn-open-lecture-notes')}"]`)
-      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      .dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      );
 
     expect(pressed).toHaveBeenCalled();
   });

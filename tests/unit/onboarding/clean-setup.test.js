@@ -13,7 +13,10 @@ import {
   applyCleanSetup,
 } from '../../../src/pages/onboarding/clean-setup.js';
 import { TOOLS, toolById } from '../../../src/popup/registry/tool-registry.js';
-import { COMPANION_FEATURES } from '../../../src/features/companion/companion-settings.js';
+import {
+  COMPANION_FEATURES,
+  LEARNING_SITE_CARDS,
+} from '../../../src/features/companion/companion-settings.js';
 
 /** The write for one store/path, or undefined. */
 function writeFor(writes, store, path) {
@@ -143,6 +146,16 @@ describe('applyCleanSetup()', () => {
     expect(payload.companionFeatures).toEqual(
       Object.fromEntries(COMPANION_FEATURES.map(feature => [feature.key, false]))
     );
+  });
+
+  it('switches the four learning-site cards off, though they ship on', async () => {
+    // Nothing stored: a fresh profile has them on, and clean setup has to say otherwise.
+    await applyCleanSetup();
+    const [payload] = chrome.storage.local.set.mock.calls[0];
+    expect(LEARNING_SITE_CARDS).toHaveLength(4);
+    LEARNING_SITE_CARDS.forEach(key => {
+      expect(payload.companionFeatures[key]).toBe(false);
+    });
   });
 
   it('merges into the stored settings rather than replacing them', async () => {

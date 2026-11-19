@@ -288,8 +288,39 @@ export function fitFloatingCard(base, cardHeight, viewportHeight, stylesheetMax 
 }
 
 /**
+ * The control a press just activated, for the instant the press is being handled. The shared button
+ * helper swallows mousedown, so a chip pressed with the mouse never takes focus and
+ * document.activeElement cannot say what opened a card. The click that follows can, and it is
+ * handled synchronously, so the control is kept for one task and then forgotten: a card opened
+ * later by something else (a voice command, the popup) must not return focus to an old press.
+ */
+let recentActivator = null;
+let activatorTimer = null;
+
+if (typeof document !== 'undefined') {
+  document.addEventListener(
+    'click',
+    event => {
+      const control = event.target?.closest?.(
+        'button, a[href], summary, [role="button"], input, select, textarea'
+      );
+      recentActivator = control || null;
+      clearTimeout(activatorTimer);
+      activatorTimer = setTimeout(() => {
+        recentActivator = null;
+      }, 0);
+    },
+    true
+  );
+}
+
+const isUsableFocusTarget = el =>
+  Boolean(el) && el.isConnected && el !== document.body && typeof el.focus === 'function';
+
+/**
  * Build a companion card. Word+icon in the title (never colour alone); the close button is
- * keyboard-accessible and returns focus to the element focused before the card appeared.
+ * keyboard-accessible and returns focus to the control that opened the card: the one just pressed,
+ * or else the element focused before the card appeared.
  *
  * @param {Object} opts
  * @param {string} opts.id - Unique DOM id; an existing card with the same id is replaced
@@ -297,6 +328,9 @@ export function fitFloatingCard(base, cardHeight, viewportHeight, stylesheetMax 
  * @param {boolean} [opts.floating=false] - Fixed-position bottom-right instead of in-flow
  * @param {boolean} [opts.compact=false] - Narrow, short card for a hint rather than a panel
  * @param {boolean} [opts.escapeCloses=false] - Escape closes the card as well as the close button
+ * @param {(state: {hadFocus: boolean}) => (HTMLElement|null|undefined)} [opts.focusOnClose] -
+ *   Chooses where focus goes when the card closes, in place of the opener: given whether focus was
+ *   inside the card, it returns an element to focus, or null to leave focus to the browser
  * @param {() => void} [opts.onClose]
  * @returns {{root: HTMLElement, body: HTMLElement, close: () => void}}
  */
@@ -306,12 +340,14 @@ export function createCompanionCard({
   floating = false,
   compact = false,
   escapeCloses = false,
+  focusOnClose,
   onClose,
 }) {
   injectCompanionStyles();
   document.getElementById(id)?.remove();
 
   const previousFocus = document.activeElement;
+  const opener = recentActivator;
   const root = document.createElement('section');
   root.id = id;
   root.className =
@@ -368,13 +404,15 @@ export function createCompanionCard({
       document.removeEventListener('keydown', onKeydown);
     }
     resizeObserver?.disconnect();
+    const hadFocus = root.contains(document.activeElement);
     root.remove();
     if (floating) {
       restackFloatingCards();
     }
-    if (previousFocus && typeof previousFocus.focus === 'function') {
-      previousFocus.focus();
-    }
+    const target = focusOnClose
+      ? focusOnClose({ hadFocus })
+      : [opener, previousFocus].find(isUsableFocusTarget);
+    target?.focus?.();
     if (onClose) {
       onClose();
     }

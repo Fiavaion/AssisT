@@ -1,13 +1,25 @@
 /**
  * Companion settings: one on/off switch per companion feature, stored under companionFeatures.
  *
- * Each feature is on by default, unless it says `defaultOn: false` (a pilot), and has its own switch in the popup (src/popup/registry/tools/
- * companion.js builds those switches from this list). Clean setup switches them all off.
+ * Every feature is on by default and has its own switch in the popup
+ * (src/popup/registry/tools/companion.js builds those switches from this list). A student's own
+ * choice, a stored `false`, always wins over the default. Clean setup switches them all off.
  *
  * @module features/companion/companion-settings
  */
 
 export const COMPANION_STORAGE_KEY = 'companionFeatures';
+
+/** The four cards that help on a learning site; the one-time introduction speaks for them. */
+export const LEARNING_SITE_CARDS = ['myWeek', 'thisAssignment', 'thisPage', 'feedbackLibrary'];
+
+/**
+ * Whether the one-time introduction to those cards has been shown and answered. A plain setting on
+ * this device: it holds no course data and is read from nothing but this key.
+ */
+export const LMS_INTRO_SEEN_KEY = 'companionLmsIntroSeen';
+const LMS_INTRO_SHOWINGS_KEY = 'companionLmsIntroShowings';
+const LMS_INTRO_MAX_SHOWINGS = 3;
 
 export const COMPANION_FEATURES = [
   {
@@ -66,7 +78,6 @@ export const COMPANION_FEATURES = [
       'What is due across your courses, in calm groups. Full on Canvas and Moodle. On D2L Brightspace it ' +
       "can't see what you've handed in, Google Classroom needs your To-do page open, and " +
       'Blackboard links to its calendar.',
-    defaultOn: false,
   },
   {
     num: 22,
@@ -76,7 +87,6 @@ export const COMPANION_FEATURES = [
       'On a Canvas or Moodle assignment page: the steps in plain words, a plan back from the due ' +
       'date for your calendar, what to check before you submit, an outline, a message to your ' +
       'lecturer, and your feedback. Not on D2L Brightspace, Google Classroom or Blackboard yet.',
-    defaultOn: false,
   },
   {
     num: 23,
@@ -85,7 +95,6 @@ export const COMPANION_FEATURES = [
     description:
       'On any LMS page: how long it takes to read, a Calm mode that hides the clutter, and the ' +
       "course's pages read aloud in order (Canvas and Moodle).",
-    defaultOn: false,
   },
   {
     num: 24,
@@ -94,7 +103,6 @@ export const COMPANION_FEATURES = [
     description:
       "Your lecturers' comments in one place on this device, with the points that come up " +
       'often. Canvas gathers it for you; elsewhere it fills from assignments you open.',
-    defaultOn: false,
   },
 ];
 // Feature numbering is sparse on purpose: LMS-page-specific companions are developed separately.
@@ -104,7 +112,7 @@ const KNOWN_KEYS = new Set(COMPANION_FEATURES.map(f => f.key));
 function defaults() {
   const out = {};
   for (const f of COMPANION_FEATURES) {
-    out[f.key] = f.defaultOn !== false;
+    out[f.key] = true;
   }
   return out;
 }
@@ -167,4 +175,27 @@ export async function setCompanionEnabled(key, enabled) {
   const result = await chrome.storage.local.get(COMPANION_STORAGE_KEY);
   const stored = { ...(result[COMPANION_STORAGE_KEY] || {}), [key]: enabled === true };
   await chrome.storage.local.set({ [COMPANION_STORAGE_KEY]: stored });
+}
+
+/** @returns {Promise<boolean>} whether the learning-site introduction has been answered */
+export async function hasSeenLmsIntro() {
+  const result = await chrome.storage.local.get(LMS_INTRO_SEEN_KEY);
+  return result[LMS_INTRO_SEEN_KEY] === true;
+}
+
+export async function markLmsIntroSeen() {
+  await chrome.storage.local.set({ [LMS_INTRO_SEEN_KEY]: true });
+}
+
+/**
+ * Count one showing of the introduction. A student who never answers it has still seen it: after
+ * the third page it counts as seen, so it stops coming back.
+ */
+export async function countLmsIntroShowing() {
+  const result = await chrome.storage.local.get(LMS_INTRO_SHOWINGS_KEY);
+  const showings = (Number(result[LMS_INTRO_SHOWINGS_KEY]) || 0) + 1;
+  await chrome.storage.local.set({ [LMS_INTRO_SHOWINGS_KEY]: showings });
+  if (showings >= LMS_INTRO_MAX_SHOWINGS) {
+    await markLmsIntroSeen();
+  }
 }

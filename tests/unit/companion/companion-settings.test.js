@@ -9,6 +9,10 @@ import {
   getCompanionSettings,
   isCompanionEnabled,
   setCompanionEnabled,
+  hasSeenLmsIntro,
+  markLmsIntroSeen,
+  LMS_INTRO_SEEN_KEY,
+  LEARNING_SITE_CARDS,
 } from '../../../src/features/companion/companion-settings.js';
 
 let store;
@@ -59,15 +63,23 @@ describe('COMPANION_FEATURES', () => {
 });
 
 describe('getCompanionSettings', () => {
-  test('defaults every feature ON when nothing is stored, except the pilot ones', async () => {
+  test('defaults every feature ON when nothing is stored, the four learning-site cards included', async () => {
     const settings = await getCompanionSettings();
     for (const f of COMPANION_FEATURES) {
-      expect(settings[f.key]).toBe(f.defaultOn !== false);
+      expect(settings[f.key]).toBe(true);
     }
+    for (const key of LEARNING_SITE_CARDS) {
+      await expect(isCompanionEnabled(key)).resolves.toBe(true);
+    }
+  });
+
+  test('a learning-site card the student switched off stays off', async () => {
+    store[COMPANION_STORAGE_KEY] = { myWeek: false, thisPage: false };
+    const settings = await getCompanionSettings();
     expect(settings.myWeek).toBe(false);
-    expect(settings.thisAssignment).toBe(false);
     expect(settings.thisPage).toBe(false);
-    expect(settings.feedbackLibrary).toBe(false);
+    expect(settings.thisAssignment).toBe(true);
+    expect(settings.feedbackLibrary).toBe(true);
   });
 
   test('merges stored overrides over the defaults', async () => {
@@ -75,6 +87,35 @@ describe('getCompanionSettings', () => {
     const settings = await getCompanionSettings();
     expect(settings.lecture).toBe(false);
     expect(settings.flashcards).toBe(true);
+  });
+});
+
+describe('LEARNING_SITE_CARDS', () => {
+  test('is the four cards of a learning site, all real features', () => {
+    expect(LEARNING_SITE_CARDS).toEqual([
+      'myWeek',
+      'thisAssignment',
+      'thisPage',
+      'feedbackLibrary',
+    ]);
+    const keys = COMPANION_FEATURES.map(f => f.key);
+    for (const key of LEARNING_SITE_CARDS) {
+      expect(keys).toContain(key);
+    }
+  });
+});
+
+describe('the introduction flag', () => {
+  test('reads as not seen on a fresh profile, and as seen once marked', async () => {
+    await expect(hasSeenLmsIntro()).resolves.toBe(false);
+    await markLmsIntroSeen();
+    expect(store[LMS_INTRO_SEEN_KEY]).toBe(true);
+    await expect(hasSeenLmsIntro()).resolves.toBe(true);
+  });
+
+  test('is not part of the companion switches', async () => {
+    await markLmsIntroSeen();
+    expect(store[COMPANION_STORAGE_KEY]).toBeUndefined();
   });
 });
 

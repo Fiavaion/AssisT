@@ -28,6 +28,13 @@ const FEATURE_LOADERS = {
 
 const loadedModules = new Map();
 
+/**
+ * The one-time introduction to the learning-site cards. It is not a feature with a switch of its
+ * own (it speaks for four of them), so it is loaded here, after they start, and cleaned up with them.
+ */
+const INTRO_LOADER = () => import('./lms-intro.js');
+let introModule = null;
+
 async function startFeature(key) {
   try {
     let mod = loadedModules.get(key);
@@ -80,8 +87,19 @@ export async function companion_initialize() {
     if (enabled.length > 0) {
       console.log('[Companion] Started:', enabled.join(', '));
     }
+    await startIntro();
   } catch (error) {
     console.error('[Companion] Initialization failed:', error);
+  }
+}
+
+async function startIntro() {
+  try {
+    introModule = introModule || (await INTRO_LOADER());
+    // "Switch these off" takes the chips off the page there and then, as a toggle does.
+    await introModule.init({ onSwitchedOff: keys => keys.forEach(stopFeature) });
+  } catch (error) {
+    console.error('[Companion] Introduction failed to start:', error);
   }
 }
 
@@ -89,6 +107,11 @@ export async function companion_initialize() {
  * Tear down every started companion feature, leaving nothing of theirs on the page.
  */
 export function companion_cleanup() {
+  try {
+    introModule?.cleanup();
+  } catch {
+    // A failed cleanup must not block the others
+  }
   for (const mod of loadedModules.values()) {
     try {
       mod.cleanup?.();

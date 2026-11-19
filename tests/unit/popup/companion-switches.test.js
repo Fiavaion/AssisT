@@ -42,9 +42,7 @@ describe('bindCompanionSwitches', () => {
     await bindCompanionSwitches(document);
 
     COMPANION_FEATURES.forEach(f => {
-      expect(box(f.key).checked).toBe(
-        !['flashcards', 'lecture'].includes(f.key) && f.defaultOn !== false
-      );
+      expect(box(f.key).checked).toBe(!['flashcards', 'lecture'].includes(f.key));
     });
   });
 
@@ -140,7 +138,9 @@ describe('Start lecture captions', () => {
 
     document
       .getElementById('btn-open-lecture-notes')
-      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      .dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      );
     for (let i = 0; i < 10; i += 1) {
       await Promise.resolve();
     }
@@ -194,7 +194,10 @@ describe('Start lecture captions', () => {
 
   it('says the feature is off, and how to turn it on, when the page reports the switch off', async () => {
     activeTab({ id: 5, url: 'https://canvas.instructure.com/courses/1' });
-    chrome.tabs.sendMessage.mockResolvedValue({ success: false, error: 'Lecture companion is off' });
+    chrome.tabs.sendMessage.mockResolvedValue({
+      success: false,
+      error: 'Lecture companion is off',
+    });
 
     await press();
 

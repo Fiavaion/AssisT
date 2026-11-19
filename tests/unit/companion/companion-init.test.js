@@ -12,9 +12,21 @@ jest.mock('../../../src/features/authorship/authorship-ui.js', () => ({
   cleanup: jest.fn(),
 }));
 
+jest.mock('../../../src/features/companion/my-week-ui.js', () => ({
+  init: jest.fn(async () => {}),
+  cleanup: jest.fn(),
+}));
+
+jest.mock('../../../src/features/companion/lms-intro.js', () => ({
+  init: jest.fn(async () => {}),
+  cleanup: jest.fn(),
+}));
+
 import { COMPANION_STORAGE_KEY } from '../../../src/features/companion/companion-settings.js';
 
 const AUTHORSHIP = '../../../src/features/authorship/authorship-ui.js';
+const MY_WEEK = '../../../src/features/companion/my-week-ui.js';
+const INTRO = '../../../src/features/companion/lms-intro.js';
 const BOOTSTRAPPER = '../../../src/features/companion/companion-init.js';
 
 /** The listeners chrome.storage.onChanged was given, so a test can fire a real change. */
@@ -88,6 +100,46 @@ test('the toggles are watched once, not once per SPA navigation', async () => {
   await mod.companion_reinit();
 
   expect(changeListeners.length).toBe(listenersAfterFirst);
+});
+
+describe('the learning-site introduction', () => {
+  test('is started once the features are, and told how to stop a chip', async () => {
+    const { mod } = await loadBootstrapper();
+    const intro = await import(INTRO);
+    const myWeek = await import(MY_WEEK);
+
+    expect(myWeek.init).toHaveBeenCalled();
+    const [{ onSwitchedOff }] = intro.init.mock.calls[0];
+
+    // "Switch these off" takes the chips away there and then, without waiting for storage.
+    onSwitchedOff(['myWeek']);
+    expect(myWeek.cleanup).toHaveBeenCalledTimes(1);
+
+    mod.companion_cleanup();
+    expect(intro.cleanup).toHaveBeenCalled();
+  });
+
+  test('a page change removes it and asks again, which it answers from its own flag', async () => {
+    const { mod } = await loadBootstrapper();
+    const intro = await import(INTRO);
+    intro.init.mockClear();
+
+    await mod.companion_reinit();
+
+    expect(intro.cleanup).toHaveBeenCalledTimes(1);
+    expect(intro.init).toHaveBeenCalledTimes(1);
+  });
+
+  test('one that fails to start does not stop the features', async () => {
+    const intro = await import(INTRO);
+    intro.init.mockRejectedValue(new Error('no'));
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    const { authorship } = await loadBootstrapper();
+
+    expect(authorship.init).toHaveBeenCalled();
+    spy.mockRestore();
+  });
 });
 
 /**

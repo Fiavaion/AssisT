@@ -1,0 +1,238 @@
+/**
+ * The one-time introduction to the four learning-site cards, on a mocked Canvas page, in real
+ * Chrome.
+ *
+ * A fresh profile has the cards on, so the first Canvas page shows the introduction without the
+ * student having switched anything. It must not take focus, must read nothing from the course, and
+ * both of its answers have to stick. Closing a card opened with the mouse has to leave focus on the
+ * chip that opened it.
+ */
+
+import { test, expect, openReadyPopup } from './extension-fixture.js';
+
+const ORIGIN = 'https://lmsintro.instructure.com';
+const PAGE_URL = `${ORIGIN}/courses/7`;
+
+const PAGE_HTML = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Art History - Canvas</title></head>
+<body><div id="application"><main><h1>Art History</h1><p>Welcome to the course.</p>
+<button id="page-button" type="button">A page button</button></main></div></body></html>`;
+
+const INTRO = '#assist-companion-lms-intro';
+const MY_WEEK_CHIP = '#assist-companion-my-week-toggle';
+
+/** Route the page and record every request the extension makes to the course's API. */
+async function routeCanvas(context) {
+  const apiCalls = [];
+  await context.route(`${ORIGIN}/**`, route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.startsWith('/api/v1/')) {
+      apiCalls.push(url.pathname);
+      return route.fulfill({ status: 404, body: '' });
+    }
+    return route.fulfill({ status: 200, contentType: 'text/html', body: PAGE_HTML });
+  });
+  return apiCalls;
+}
+
+/** What the extension has kept, read from an open extension page. */
+const readLocal = (extensionPage, keys) =>
+  extensionPage.evaluate(wanted => chrome.storage.local.get(wanted), keys);
+
+test.describe('The learning-site introduction', () => {
+  test('a fresh profile sees it once, with the cards on, and it asks for nothing', async ({
+    context,
+    extensionId,
+  }) => {
+    const apiCalls = await routeCanvas(context);
+    const store = await openReadyPopup(context, extensionId);
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+
+    const intro = page.locator(INTRO);
+    await expect(intro).toBeVisible({ timeout: 15000 });
+    await expect(page.locator(MY_WEEK_CHIP)).toBeVisible();
+
+    // A named region that says what the cards do and what they do not read.
+    await expect(page.getByRole('region', { name: /AssisT on this site/ })).toBeVisible();
+    await expect(intro).toContainText('My week');
+    await expect(intro).toContainText('This assignment');
+    await expect(intro).toContainText('My feedback library');
+    await expect(intro).toContainText('reads nothing from your course until you open a card');
+
+    // It took no focus, and nothing was asked of the course.
+    await expect(intro.locator(':focus')).toHaveCount(0);
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    expect(apiCalls).toEqual([]);
+    expect((await readLocal(store, 'companionLmsIntroSeen')).companionLmsIntroSeen).toBeUndefined();
+  });
+
+  test('Got it closes it by keyboard, for good, and keeps the cards on', async ({
+    context,
+    extensionId,
+  }) => {
+    await routeCanvas(context);
+    const store = await openReadyPopup(context, extensionId);
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+    const intro = page.locator(INTRO);
+    await expect(intro).toBeVisible({ timeout: 15000 });
+
+    const gotIt = intro.getByRole('button', { name: 'Got it' });
+    await gotIt.focus();
+    await page.keyboard.press('Enter');
+    await expect(intro).toHaveCount(0);
+    // Focus was inside it, so it moves to the first chip rather than being lost.
+    await expect(page.locator('#assist-companion-dock-chips :focus')).toHaveCount(1);
+    await expect
+      .poll(async () => (await readLocal(store, 'companionLmsIntroSeen')).companionLmsIntroSeen)
+      .toBe(true);
+
+    await page.reload();
+    await expect(page.locator(MY_WEEK_CHIP)).toBeVisible({ timeout: 15000 });
+    await page.waitForTimeout(1500);
+    await expect(page.locator(INTRO)).toHaveCount(0);
+  });
+
+  test('Escape inside it dismisses it', async ({ context, extensionId }) => {
+    await routeCanvas(context);
+    await openReadyPopup(context, extensionId);
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+    const intro = page.locator(INTRO);
+    await expect(intro).toBeVisible({ timeout: 15000 });
+
+    // Escape on the page leaves it alone; inside it, it closes.
+    await page.locator('#page-button').focus();
+    await page.keyboard.press('Escape');
+    await expect(intro).toBeVisible();
+
+    await intro.getByRole('button', { name: 'Got it' }).focus();
+    await page.keyboard.press('Escape');
+    await expect(intro).toHaveCount(0);
+  });
+
+  test('Switch these off takes the chips away, says where to turn them back on, and sticks', async ({
+    context,
+    extensionId,
+  }) => {
+    await routeCanvas(context);
+    const store = await openReadyPopup(context, extensionId);
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+    const intro = page.locator(INTRO);
+    await expect(intro).toBeVisible({ timeout: 15000 });
+    await expect(page.locator(MY_WEEK_CHIP)).toBeVisible();
+
+    const off = intro.getByRole('button', { name: 'Switch these off' });
+    await off.focus();
+    await page.keyboard.press('Space');
+
+    await expect(page.locator(MY_WEEK_CHIP)).toHaveCount(0);
+    await expect(intro).toContainText('AssisT popup');
+    await expect(intro.getByRole('button', { name: 'Got it' })).toBeFocused();
+    await expect
+      .poll(async () => (await readLocal(store, 'companionFeatures')).companionFeatures)
+      .toMatchObject({
+        myWeek: false,
+        thisAssignment: false,
+        thisPage: false,
+        feedbackLibrary: false,
+      });
+
+    await page.keyboard.press('Enter');
+    await expect(intro).toHaveCount(0);
+
+    await page.reload();
+    await page.waitForTimeout(2500);
+    await expect(page.locator(INTRO)).toHaveCount(0);
+    await expect(page.locator(MY_WEEK_CHIP)).toHaveCount(0);
+  });
+
+  test('it does not appear on a page that is no learning site', async ({
+    context,
+    extensionId,
+  }) => {
+    await openReadyPopup(context, extensionId);
+    await context.route('https://example.com/**', route =>
+      route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: '<!doctype html><html lang="en"><body><main><h1>Not a course</h1></main></body></html>',
+      })
+    );
+    const page = await context.newPage();
+    await page.goto('https://example.com/');
+    await page.waitForTimeout(2500);
+    await expect(page.locator(INTRO)).toHaveCount(0);
+  });
+
+  test('at 320px wide it stays on screen and the page does not scroll sideways', async ({
+    context,
+    extensionId,
+  }) => {
+    await routeCanvas(context);
+    await openReadyPopup(context, extensionId);
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(PAGE_URL);
+    const intro = page.locator(INTRO);
+    await expect(intro).toBeVisible({ timeout: 15000 });
+    await page.waitForTimeout(500);
+
+    const box = await intro.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    await expect(intro.getByRole('button', { name: 'Got it' })).toBeVisible();
+    const sideways = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    expect(sideways).toBe(false);
+  });
+});
+
+test.describe('Closing a card returns focus to its chip', () => {
+  test('opened with the mouse, closed with the keyboard', async ({ context, extensionId }) => {
+    await routeCanvas(context);
+    const store = await openReadyPopup(context, extensionId);
+    // The introduction has been answered, so it is not in the way.
+    await store.evaluate(
+      () =>
+        new Promise(resolve => chrome.storage.local.set({ companionLmsIntroSeen: true }, resolve))
+    );
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+
+    const chip = page.locator(MY_WEEK_CHIP);
+    await expect(chip).toBeVisible({ timeout: 15000 });
+    await chip.click();
+    const card = page.locator('#assist-companion-my-week');
+    await expect(card).toBeVisible();
+
+    await card.getByRole('button', { name: /Close/ }).focus();
+    await page.keyboard.press('Enter');
+    await expect(card).toHaveCount(0);
+    await expect(chip).toBeFocused();
+  });
+
+  test('opened and closed with the mouse', async ({ context, extensionId }) => {
+    await routeCanvas(context);
+    const store = await openReadyPopup(context, extensionId);
+    await store.evaluate(
+      () =>
+        new Promise(resolve => chrome.storage.local.set({ companionLmsIntroSeen: true }, resolve))
+    );
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+
+    const chip = page.locator(MY_WEEK_CHIP);
+    await expect(chip).toBeVisible({ timeout: 15000 });
+    await chip.click();
+    const card = page.locator('#assist-companion-my-week');
+    await expect(card).toBeVisible();
+    await card.getByRole('button', { name: /Close/ }).click();
+    await expect(card).toHaveCount(0);
+    await expect(chip).toBeFocused();
+  });
+});

@@ -148,7 +148,7 @@ export const COMPANION_TOOLS = COMPANION_FEATURES.map(feature => ({
   state: {
     store: 'local',
     path: `${COMPANION_STORAGE_KEY}.${feature.key}`,
-    default: feature.defaultOn !== false,
+    default: true,
   },
   controls: CONTROLS[feature.key] || [],
   actions: ACTIONS[feature.key] || [],
