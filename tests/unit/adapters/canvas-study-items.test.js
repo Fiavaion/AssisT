@@ -1,6 +1,8 @@
 import {
   normalisePlannerItem,
   normaliseMissingSubmission,
+  normalisePlannerAnnouncement,
+  recentAnnouncements,
 } from '../../../src/adapters/canvas-study-items.js';
 import { bucketTimeLeft } from '../../../src/features/companion/deadline-companion.js';
 
@@ -231,5 +233,82 @@ describe('normalised items feed the deadline logic', () => {
     );
     expect(bucketTimeLeft(planner.dueAt, NOW).bucket).toBe('this-week');
     expect(bucketTimeLeft(missing.dueAt, NOW).bucket).toBe('past');
+  });
+});
+
+describe('announcements in the planner', () => {
+  const plannerAnnouncement = {
+    plannable_id: 902,
+    plannable_type: 'announcement',
+    plannable_date: '2026-10-20T08:30:00Z',
+    context_type: 'Course',
+    course_id: 301,
+    context_name: 'Drawing Studio 2',
+    html_url: '/courses/301/discussion_topics/902',
+    plannable: {
+      id: 902,
+      title: 'Studio closed on Friday',
+      created_at: '2026-10-20T08:30:00Z',
+      updated_at: '2026-10-20T08:30:00Z',
+      message: '<p>Do not carry this body over</p>',
+    },
+  };
+
+  test('an announcement is not work, so it is not a planner study item', () => {
+    expect(normalisePlannerItem(plannerAnnouncement, ORIGIN)).toBeNull();
+  });
+
+  test('maps an announcement to its course, title, posted time and same-origin link, no body', () => {
+    const item = normalisePlannerAnnouncement(plannerAnnouncement, ORIGIN);
+    expect(item).toEqual({
+      id: 'canvas:announcement:902',
+      courseId: '301',
+      courseName: 'Drawing Studio 2',
+      title: 'Studio closed on Friday',
+      postedAt: Date.parse('2026-10-20T08:30:00Z'),
+      url: `${ORIGIN}/courses/301/discussion_topics/902`,
+    });
+    expect(JSON.stringify(item)).not.toContain('Do not carry');
+  });
+
+  test('refuses anything that is not an announcement, has no title, or links off the origin', () => {
+    expect(normalisePlannerAnnouncement(plannerAssignment, ORIGIN)).toBeNull();
+    expect(
+      normalisePlannerAnnouncement(
+        { ...plannerAnnouncement, plannable: { ...plannerAnnouncement.plannable, title: '' } },
+        ORIGIN
+      )
+    ).toBeNull();
+    expect(normalisePlannerAnnouncement(null, ORIGIN)).toBeNull();
+    const elsewhere = { ...plannerAnnouncement, html_url: 'https://evil.example/x' };
+    expect(normalisePlannerAnnouncement(elsewhere, ORIGIN).url).toBeNull();
+  });
+
+  test('falls back to the planner date, then the created time, for when it was posted', () => {
+    const noPosted = { ...plannerAnnouncement, plannable_date: undefined };
+    expect(normalisePlannerAnnouncement(noPosted, ORIGIN).postedAt).toBe(
+      Date.parse('2026-10-20T08:30:00Z')
+    );
+  });
+
+  test('recentAnnouncements keeps the last 14 days, drops ones not yet posted, newest first, at most 5', () => {
+    const at = days => NOW + days * 24 * 60 * 60 * 1000;
+    const make = (id, days) => ({ id: `a${id}`, postedAt: at(days), title: `T${id}` });
+    const picked = recentAnnouncements(
+      [
+        make(1, -20),
+        make(2, -3),
+        make(3, 2),
+        make(4, -1),
+        make(5, -13),
+        make(6, -0.5),
+        make(7, -2),
+        make(8, -4),
+        make(9, -5),
+      ],
+      NOW
+    );
+    expect(picked.map(a => a.id)).toEqual(['a6', 'a4', 'a7', 'a2', 'a8']);
+    expect(recentAnnouncements([{ id: 'x', postedAt: null }], NOW)).toEqual([]);
   });
 });

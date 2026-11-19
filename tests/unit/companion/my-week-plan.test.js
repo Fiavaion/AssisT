@@ -59,8 +59,7 @@ function planner(id, title, offsetMs, extra = {}) {
 }
 
 const client = {};
-const press = el =>
-  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+const press = el => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 const enter = el =>
   el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
 
@@ -347,5 +346,176 @@ describe('what changed since you last looked', () => {
     expect(store.clearLmsData).toHaveBeenCalledWith('weekSnapshot');
     expect(cardText()).not.toContain('Since you last looked');
     expect(status()).toMatch(/^Forgotten/);
+  });
+});
+
+describe('pick up where you left off', () => {
+  const origin = () => window.location.origin;
+  const entry = (courseId, name, title, extra = {}) => ({
+    courseId,
+    courseName: name,
+    title,
+    url: `${origin()}/courses/${courseId}/pages/${title.toLowerCase().replace(/\W+/g, '-')}`,
+    ...extra,
+  });
+  const keep = entries =>
+    store.readLmsData.mockImplementation(async name =>
+      name === 'lastPages' ? { [origin()]: entries } : null
+    );
+  const lastPagesWrites = () =>
+    store.writeLmsData.mock.calls.filter(([name]) => name === 'lastPages');
+  const group = () =>
+    Array.from(card().querySelectorAll('section')).find(
+      s => s.querySelector('h3')?.textContent === 'Pick up where you left off'
+    );
+
+  afterEach(() => {
+    window.history.pushState({}, '', '/');
+    document.title = '';
+  });
+
+  test('shows the last page per course as a real link, at most three, in order', async () => {
+    keep([
+      entry('7', 'Art History', 'Week 3 reading'),
+      entry('8', 'Studio Practice', 'Brief'),
+      entry('9', 'Biology', 'Cell notes'),
+      entry('10', 'Maths', 'Sets'),
+    ]);
+    await openWith([planner(1, 'Essay one', DAY)]);
+    const links = Array.from(group().querySelectorAll('li a'));
+    expect(links.map(a => a.textContent)).toEqual([
+      'Art History: Week 3 reading',
+      'Studio Practice: Brief',
+      'Biology: Cell notes',
+    ]);
+    expect(links[0].getAttribute('href')).toBe(`${origin()}/courses/7/pages/week-3-reading`);
+    expect(group().querySelector('h3')).not.toBeNull();
+    expect(cardText()).not.toMatch(SHAME);
+  });
+
+  test('a course with no known name shows the title alone', async () => {
+    keep([entry('7', '', 'Week 3 reading')]);
+    await openWith([]);
+    expect(group().querySelector('a').textContent).toBe('Week 3 reading');
+  });
+
+  test('is there even when the week has nothing in it', async () => {
+    keep([entry('7', 'Art History', 'Week 3 reading')]);
+    await openWith([]);
+    expect(group()).toBeDefined();
+  });
+
+  test('a hostile title is text, and a link on another origin is refused', async () => {
+    keep([
+      entry('7', 'Art History', '<img src=x onerror=alert(1)>'),
+      entry('8', 'Biology', 'Elsewhere', { url: 'https://evil.example/x' }),
+    ]);
+    await openWith([]);
+    expect(group().querySelector('img')).toBeNull();
+    expect(group().textContent).toContain('<img src=x onerror=alert(1)>');
+    expect(group().textContent).not.toContain('Elsewhere');
+  });
+
+  test('no line before the device question is answered, and nothing is read or written for it', async () => {
+    store.getDeviceAnswer.mockResolvedValue(null);
+    store.renderDeviceQuestion.mockImplementation(() => jest.fn());
+    keep([entry('7', 'Art History', 'Week 3 reading')]);
+    window.history.pushState({}, '', '/courses/7/pages/week-3-reading');
+    await openWith([planner(1, 'Essay one', DAY)]);
+    expect(group()).toBeUndefined();
+    expect(cardText()).not.toContain('Pick up where you left off');
+    expect(lastPagesWrites()).toHaveLength(0);
+    expect(store.readLmsData).not.toHaveBeenCalledWith('lastPages');
+  });
+
+  test('with the shared answer: no line, and nothing about visited pages is read or written', async () => {
+    store.getDeviceAnswer.mockResolvedValue('shared');
+    keep([entry('7', 'Art History', 'Week 3 reading')]);
+    window.history.pushState({}, '', '/courses/7/pages/week-3-reading');
+    await openWith([planner(1, 'Essay one', DAY)]);
+    expect(group()).toBeUndefined();
+    expect(store.writeLmsData).not.toHaveBeenCalled();
+    expect(store.readLmsData).not.toHaveBeenCalled();
+  });
+
+  test('notes the open course page when the chip goes on, on an own device', async () => {
+    window.history.pushState({}, '', '/courses/7/pages/week-3-reading');
+    document.title = 'Week 3 reading';
+    await myWeek.init();
+    await settle();
+    expect(lastPagesWrites()).toHaveLength(1);
+    const [, value] = lastPagesWrites()[0];
+    expect(value[origin()][0]).toMatchObject({ courseId: '7', title: 'Week 3 reading' });
+  });
+
+  test('does not note it before the answer, and does not ask the question by itself', async () => {
+    store.getDeviceAnswer.mockResolvedValue(null);
+    window.history.pushState({}, '', '/courses/7/pages/week-3-reading');
+    document.title = 'Week 3 reading';
+    await myWeek.init();
+    await settle();
+    expect(lastPagesWrites()).toHaveLength(0);
+    expect(store.renderDeviceQuestion).not.toHaveBeenCalled();
+  });
+
+  test('does not note anything while My week is switched off', async () => {
+    isCompanionEnabled.mockResolvedValue(false);
+    window.history.pushState({}, '', '/courses/7/pages/week-3-reading');
+    document.title = 'Week 3 reading';
+    await myWeek.init();
+    await settle();
+    expect(store.writeLmsData).not.toHaveBeenCalled();
+  });
+
+  test('cleanup() stops a note that has not been written yet', async () => {
+    let release;
+    store.readLmsData.mockImplementation(() => new Promise(resolve => (release = resolve)));
+    window.history.pushState({}, '', '/courses/7/pages/week-3-reading');
+    document.title = 'Week 3 reading';
+    await myWeek.init();
+    await settle();
+    myWeek.cleanup();
+    release(null);
+    await settle();
+    expect(lastPagesWrites()).toHaveLength(0);
+  });
+
+  test('answering own notes the page the student is on straight away', async () => {
+    store.getDeviceAnswer.mockResolvedValue(null);
+    store.renderDeviceQuestion.mockImplementation(() => jest.fn());
+    window.history.pushState({}, '', '/courses/7/pages/week-3-reading');
+    document.title = 'Week 3 reading';
+    await openWith(threeBusy());
+    store.getDeviceAnswer.mockResolvedValue('own');
+    await store.renderDeviceQuestion.mock.calls[0][1].onAnswer('own');
+    await settle();
+    expect(lastPagesWrites()).toHaveLength(1);
+  });
+
+  test('the page the student is on is not offered back to them', async () => {
+    window.history.pushState({}, '', '/courses/7/pages/week-3-reading');
+    keep([entry('7', 'Art History', 'Week 3 reading'), entry('8', 'Biology', 'Cell notes')]);
+    await openWith([]);
+    expect(Array.from(group().querySelectorAll('a')).map(a => a.textContent)).toEqual([
+      'Biology: Cell notes',
+    ]);
+  });
+
+  test('Forget what I have seen clears it too, and says so', async () => {
+    keep([entry('7', 'Art History', 'Week 3 reading')]);
+    await openWith([planner(1, 'Essay one', DAY)]);
+    expect(group()).toBeDefined();
+    enter(buttonNamed("Forget what I've seen"));
+    await settle();
+    expect(store.clearLmsData).toHaveBeenCalledWith('lastPages');
+    expect(group()).toBeUndefined();
+    expect(status()).toMatch(/^Forgotten/);
+  });
+
+  test('opening the card makes no request for it', async () => {
+    keep([entry('7', 'Art History', 'Week 3 reading')]);
+    await openWith([]);
+    expect(client.getPlannerItems).toHaveBeenCalledTimes(1);
+    expect(client.getMissingSubmissions).toHaveBeenCalledTimes(1);
   });
 });

@@ -36,7 +36,12 @@ const CALM_RULES = {
       // app/views/users/dashboard_sidebar.html.erb, and the Coming Up and Recent Feedback
       // wrappers (`events_list coming_up` / `events_list recent_feedback`) in
       // app/views/shared/_event_list.html.erb, inside aside#right-side in the application layout.
+      // The older To Do list, which teachers and accounts without the planner get, is the
+      // `h2.todo-list-header` and `ul.right-side-list.to-do-list` of
+      // app/views/courses/_to_do_list.html.erb (rendered from dashboard_sidebar.html.erb).
       '.Sidebar__TodoListContainer',
+      '#right-side .todo-list-header',
+      '#right-side .to-do-list',
       '.coming_up',
       '.recent_feedback',
       '#right-side .events_list',

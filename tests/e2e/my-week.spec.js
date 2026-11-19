@@ -650,3 +650,106 @@ test.describe('My week planning on Canvas', () => {
       .toBeUndefined();
   });
 });
+
+test.describe('My week: announcements and where you left off', () => {
+  const announcement = {
+    plannable_id: 90,
+    plannable_type: 'announcement',
+    plannable_date: iso(-DAY),
+    course_id: 7,
+    context_name: 'Art History',
+    html_url: '/courses/7/discussion_topics/90',
+    plannable: { id: 90, title: 'Studio closed on Friday', created_at: iso(-DAY) },
+  };
+
+  test('recent announcements are listed from the planner answer, with no extra request', async ({
+    context,
+    extensionId,
+  }) => {
+    const apiCalls = await routeCanvas(context, {
+      planner: () => [...plannerItems(), announcement],
+    });
+    await setMyWeek(context, extensionId, true);
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+    const card = await openMyWeekByKeyboard(page);
+
+    await expect(card.getByRole('heading', { name: 'From your lecturers' })).toBeVisible();
+    await expect(card.getByRole('link', { name: 'Studio closed on Friday' })).toHaveAttribute(
+      'href',
+      `${ORIGIN}/courses/7/discussion_topics/90`
+    );
+    // It is a notice, not work: it is not in the buckets.
+    await expect(card.getByRole('heading', { name: 'No due date' })).toHaveCount(0);
+    expect(await card.innerText()).not.toMatch(SHAME);
+    expect(apiCalls.sort()).toEqual([
+      '/api/v1/planner/items',
+      '/api/v1/users/self/missing_submissions',
+    ]);
+  });
+
+  test("a page is noted only after 'Yes, it's mine', and then offered from another page", async ({
+    context,
+    extensionId,
+  }) => {
+    await routeCanvas(context);
+    await setMyWeek(context, extensionId, true);
+    const store = await openReadyPopup(context, extensionId);
+    const page = await context.newPage();
+    await page.goto(`${ORIGIN}/courses/7/pages/week-3-reading`);
+    let card = await openMyWeekByKeyboard(page);
+
+    // Before the answer: nothing noted, no line.
+    await expect(card.getByRole('heading', { name: 'Today' })).toBeVisible();
+    await expect(card.getByText('Pick up where you left off')).toHaveCount(0);
+    expect((await readLocal(store, 'lmsData_lastPages')).lmsData_lastPages).toBeUndefined();
+
+    const own = card.getByRole('button', { name: "Yes, it's mine" });
+    await own.focus();
+    await page.keyboard.press('Enter');
+    await expect
+      .poll(async () => (await readLocal(store, 'lmsData_lastPages')).lmsData_lastPages)
+      .toBeTruthy();
+    // Link and title only: no page content.
+    const kept = JSON.stringify((await readLocal(store, 'lmsData_lastPages')).lmsData_lastPages);
+    expect(kept).toContain('/courses/7/pages/week-3-reading');
+    expect(kept).not.toContain('Welcome to the course');
+
+    // From the course home, the card offers the page back.
+    await closeByKeyboard(page, card);
+    await page.goto(PAGE_URL);
+    card = await openMyWeekByKeyboard(page);
+    await expect(card.getByRole('heading', { name: 'Pick up where you left off' })).toBeVisible();
+    await expect(card.getByRole('link', { name: 'Art History - Canvas' }).first()).toHaveAttribute(
+      'href',
+      `${ORIGIN}/courses/7/pages/week-3-reading`
+    );
+
+    // Forgetting removes it.
+    const forget = card.getByRole('button', { name: "Forget what I've seen" });
+    await forget.focus();
+    await page.keyboard.press('Enter');
+    await expect(card.getByRole('status')).toContainText('Forgotten');
+    await expect(card.getByText('Pick up where you left off')).toHaveCount(0);
+    await expect
+      .poll(async () => (await readLocal(store, 'lmsData_lastPages')).lmsData_lastPages)
+      .toBeUndefined();
+  });
+
+  test("answering 'No, it's shared' notes no page", async ({ context, extensionId }) => {
+    await routeCanvas(context);
+    await setMyWeek(context, extensionId, true);
+    const store = await openReadyPopup(context, extensionId);
+    const page = await context.newPage();
+    await page.goto(`${ORIGIN}/courses/7/pages/week-3-reading`);
+    const card = await openMyWeekByKeyboard(page);
+    const shared = card.getByRole('button', { name: "No, it's shared" });
+    await shared.focus();
+    await page.keyboard.press('Enter');
+    await expect(card.getByRole('status')).toContainText("won't keep anything");
+    await page.goto(PAGE_URL);
+    await openMyWeekByKeyboard(page);
+    await expect(page.getByText('Pick up where you left off')).toHaveCount(0);
+    expect((await readLocal(store, 'lmsData_lastPages')).lmsData_lastPages).toBeUndefined();
+  });
+});

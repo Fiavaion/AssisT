@@ -27,6 +27,11 @@
  * last looked (week-changes.js). The last needs the student's own-device answer and keeps only
  * ids, dates and states, through lms-data-store.js.
  *
+ * Two more things sit with the week. On Canvas, a short "From your lecturers" group lists recent
+ * course announcements (titles only); they come from the planner items the load already fetches, so
+ * they add no request. And "Pick up where you left off" links to the last course page the student
+ * opened in each of up to three courses (left-off.js), shown only on the student's own device.
+ *
  * @module features/companion/my-week-ui
  */
 
@@ -43,11 +48,14 @@ import { findBusyStretches } from './workload.js';
 import { pickStartItem, firstSmallStep, formatClock, createCountdown } from './start-small.js';
 import { diffAgainstSnapshot, loadSnapshot, saveSnapshot, forgetSnapshot } from './week-changes.js';
 import { getDeviceAnswer, renderDeviceQuestion } from './lms-data-store.js';
+import { pageUrl, loadLastPages, forgetLastPages, startLeftOff, stopLeftOff } from './left-off.js';
 import { detectLms } from '../../adapters/lms-detect.js';
 import { getSharedCanvasClient } from '../../adapters/canvas-api.js';
 import {
   normalisePlannerItem,
   normaliseMissingSubmission,
+  normalisePlannerAnnouncement,
+  recentAnnouncements,
 } from '../../adapters/canvas-study-items.js';
 import { createMoodleClient } from '../../adapters/moodle-api.js';
 import { normaliseActionEvents } from '../../adapters/moodle-study-items.js';
@@ -137,6 +145,12 @@ let planEl = null;
 /** Holds the once-only own-device question, below the list. */
 let questionEl = null;
 let questionCleanup = null;
+/** Holds "Pick up where you left off", above the plan. */
+let leftOffEl = null;
+/** Holds the announcements group, below the list. */
+let announceEl = null;
+/** The recent announcements of the last good load (Canvas only), for the group and Read aloud. */
+let announcements = [];
 /** The items of the last good load, for the plan. */
 let weekItems = [];
 /** What changed since the student last looked, from the first good load of this card; null if none. */
@@ -243,6 +257,43 @@ function renderItem(item, now) {
   return li;
 }
 
+/** One titled group: a heading level 3 and a list, as the buckets have. */
+function groupSection(heading, rows) {
+  const section = document.createElement('section');
+  const h3 = document.createElement('h3');
+  h3.textContent = heading;
+  h3.style.fontSize = '14px';
+  h3.style.margin = '10px 0 2px';
+  section.appendChild(h3);
+  const ul = document.createElement('ul');
+  ul.style.margin = '0';
+  ul.style.paddingLeft = '20px';
+  rows.forEach(row => ul.appendChild(row));
+  section.appendChild(ul);
+  return section;
+}
+
+/** A list row whose title is a link when `url` is on this origin, with a line of detail below. */
+function linkRow(title, url, detail) {
+  const li = document.createElement('li');
+  li.style.margin = '6px 0';
+  const href = url ? sameOriginHref(url) : null;
+  const text = document.createElement(href ? 'a' : 'span');
+  if (href) {
+    text.href = href;
+  }
+  text.textContent = title;
+  text.style.fontWeight = '600';
+  li.appendChild(text);
+  if (detail) {
+    const small = document.createElement('div');
+    small.textContent = detail;
+    small.style.fontSize = '13px';
+    li.appendChild(small);
+  }
+  return li;
+}
+
 function renderGroups(now) {
   listEl.replaceChildren();
   for (const group of groups) {
@@ -261,6 +312,52 @@ function renderGroups(now) {
     section.appendChild(ul);
     listEl.appendChild(section);
   }
+}
+
+const postedText = ms => `Posted ${dayText(ms)}`;
+
+/** The "From your lecturers" group, or nothing when there are no recent announcements. */
+function renderAnnouncements() {
+  if (!announceEl) {
+    return;
+  }
+  announceEl.replaceChildren();
+  if (announcements.length === 0) {
+    return;
+  }
+  announceEl.appendChild(
+    groupSection(
+      'From your lecturers',
+      announcements.map(a =>
+        linkRow(a.title, a.url, [a.courseName, postedText(a.postedAt)].filter(Boolean).join(' · '))
+      )
+    )
+  );
+}
+
+/**
+ * "Pick up where you left off": the last page of up to three courses. Reads the device's store only
+ * on the student's own device, so before the question is answered, or on a shared device, nothing
+ * is read and nothing shows.
+ */
+async function renderLeftOff() {
+  const el = leftOffEl;
+  if (!el || (await getDeviceAnswer()) !== 'own') {
+    return;
+  }
+  const here = pageUrl(pageLms, window.location, document);
+  const pages = await loadLastPages(window.location.origin, here);
+  if (leftOffEl !== el || pages.length === 0) {
+    return;
+  }
+  el.replaceChildren(
+    groupSection(
+      'Pick up where you left off',
+      pages.map(page =>
+        linkRow(page.courseName ? `${page.courseName}: ${page.title}` : page.title, page.url, '')
+      )
+    )
+  );
 }
 
 function setStatus(text) {
@@ -466,6 +563,9 @@ async function recordWeek(controller, items, now) {
             baseline = null;
             await saveSnapshot(origin, weekItems, now, windowFor(now));
           }
+          if (value === 'own') {
+            noteThisPage();
+          }
         },
       });
     }
@@ -484,7 +584,8 @@ async function recordWeek(controller, items, now) {
 
 /** Forget what the student has seen, and say so. */
 async function forgetSeen() {
-  await forgetSnapshot();
+  await Promise.all([forgetSnapshot(), forgetLastPages()]);
+  leftOffEl?.replaceChildren();
   baseline = null;
   changes = null;
   renderPlan(Date.now());
@@ -505,7 +606,8 @@ const withinWindow = (item, now) =>
 
 /**
  * This page's work as study items.
- * @returns {Promise<{ok: true, items: Object[], partial?: boolean, guide?: Object}
+ * @returns {Promise<{ok: true, items: Object[], announcements?: Object[], partial?: boolean,
+ *   guide?: Object}
  *   | {ok: false, reason: string}>}
  */
 async function fetchWeek(lms, signal, now) {
@@ -538,12 +640,18 @@ async function fetchWeek(lms, signal, now) {
         return planned;
       }
       const plannerItems = planned.data.map(raw => normalisePlannerItem(raw, origin));
+      // Announcements ride in the same planner answer, so reading them costs no request.
+      const announced = recentAnnouncements(
+        planned.data.map(raw => normalisePlannerAnnouncement(raw, origin)).filter(Boolean),
+        now
+      );
       const missingItems = missingWork.ok
         ? missingWork.data.map(raw => normaliseMissingSubmission(raw, origin))
         : [];
       return {
         ok: true,
         items: [...plannerItems, ...missingItems].filter(Boolean),
+        announcements: announced,
         partial: !missingWork.ok,
       };
     }
@@ -635,7 +743,9 @@ async function loadWeek() {
   if (!result.ok) {
     groups = [];
     weekItems = [];
+    announcements = [];
     renderGroups(now);
+    renderAnnouncements();
     renderPlan(now);
     setStatus(stateMessage(result.reason, lms));
     return;
@@ -643,7 +753,9 @@ async function loadWeek() {
 
   groups = groupItems(result.items, now);
   weekItems = result.items;
+  announcements = result.announcements || [];
   renderGroups(now);
+  renderAnnouncements();
   renderPlan(now);
 
   if (result.guide) {
@@ -734,11 +846,18 @@ function spokenWeek(now) {
       parts.push(`${item.title}${course}${when}${done}.`);
     }
   }
+  if (announcements.length > 0) {
+    parts.push('From your lecturers.');
+    for (const a of announcements) {
+      const course = a.courseName ? ` for ${a.courseName}` : '';
+      parts.push(`${a.title}${course}, ${postedText(a.postedAt).toLowerCase()}.`);
+    }
+  }
   return parts.join(' ');
 }
 
 async function readAloud() {
-  if (groups.length === 0) {
+  if (groups.length === 0 && announcements.length === 0) {
     setStatus('There is nothing to read yet.');
     return;
   }
@@ -792,6 +911,9 @@ function resetPlan() {
   snapshotLoad = null;
   planEl = null;
   questionEl = null;
+  leftOffEl = null;
+  announceEl = null;
+  announcements = [];
   weekItems = [];
   changes = null;
   baseline = undefined;
@@ -861,16 +983,21 @@ function openCard() {
   statusRegion = companionStatusRegion(body);
   reportEl = document.createElement('div');
   body.appendChild(reportEl);
+  leftOffEl = document.createElement('div');
+  body.appendChild(leftOffEl);
   planEl = document.createElement('div');
   body.appendChild(planEl);
   listEl = document.createElement('div');
   body.appendChild(listEl);
+  announceEl = document.createElement('div');
+  body.appendChild(announceEl);
   questionEl = document.createElement('div');
   body.appendChild(questionEl);
 
   document.body.appendChild(root);
   focusCard();
   loadWeek();
+  renderLeftOff();
 }
 
 function toggleCard() {
@@ -924,6 +1051,12 @@ export async function init() {
     return;
   }
   mountToggleButton();
+  noteThisPage();
+}
+
+/** Note the open course page for "Pick up where you left off". Best effort: a failure is not shown. */
+function noteThisPage() {
+  startLeftOff(pageLms).catch(() => {});
 }
 
 /** Remove the chip and card, and stop any reading this card started. Idempotent. */
@@ -931,6 +1064,7 @@ export function cleanup() {
   // Closing through the card takes its Escape listener off the document.
   closeCardFn?.();
   stopOwnReading();
+  stopLeftOff();
   resetPlan();
   cancelLoad();
   undockChip('my-week-toggle');

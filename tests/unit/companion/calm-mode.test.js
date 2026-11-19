@@ -115,6 +115,8 @@ describe('applyCalmMode() and removeCalmMode()', () => {
         <aside id="right-side-wrapper"><div id="right-side">
           <div id="submission-status">Submitted!</div>
           <div class="Sidebar__TodoListContainer">To Do</div>
+          <h2 class="todo-list-header">To Do</h2>
+          <ul class="right-side-list to-do-list"><li class="todo">Grade essay</li></ul>
           <div class="coming_up">Coming up</div>
           <div class="recent_feedback">Recent feedback</div>
           <ul class="events_list"><li>Event</li></ul>
@@ -126,6 +128,8 @@ describe('applyCalmMode() and removeCalmMode()', () => {
     expect(shown(document.getElementById('right-side-wrapper'))).toBe(true);
     expect(shown(document.getElementById('submission-status'))).toBe(true);
     expect(shown(document.querySelector('.Sidebar__TodoListContainer'))).toBe(false);
+    expect(shown(document.querySelector('#right-side .todo-list-header'))).toBe(false);
+    expect(shown(document.querySelector('#right-side .to-do-list'))).toBe(false);
     expect(shown(document.querySelector('.coming_up'))).toBe(false);
     expect(shown(document.querySelector('.recent_feedback'))).toBe(false);
     expect(shown(document.querySelector('#right-side .events_list'))).toBe(false);

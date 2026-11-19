@@ -14,7 +14,7 @@
 
 import { companionButton } from './companion-ui.js';
 
-export const LMS_DATA_NAMES = ['weekSnapshot', 'feedbackLibrary'];
+export const LMS_DATA_NAMES = ['weekSnapshot', 'feedbackLibrary', 'lastPages'];
 
 const DEVICE_KEY = 'lmsDataDevice';
 const storageKey = name => `lmsData_${name}`;

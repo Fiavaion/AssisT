@@ -7,13 +7,13 @@ what each store holds.
 
 ## Context
 
-Two features of the planning layer need memory between visits, and ADR 0012 lets them keep it on the
-student's own device. A third piece of state, Calm mode's switch, is not LMS data and is listed here
+Three features of the planning layer need memory between visits, and ADR 0012 lets them keep it on
+the student's own device. A further piece of state, Calm mode's switch, is not LMS data and is listed here
 only to say where it lives.
 
 ## Decision
 
-Two stores exist. Each is a key in `chrome.storage.local`, named in `LMS_DATA_NAMES` in
+Three stores exist. Each is a key in `chrome.storage.local`, named in `LMS_DATA_NAMES` in
 `src/features/companion/lms-data-store.js`, and subject to the device question in ADR 0012.
 
 1. **`weekSnapshot`** (`src/features/companion/week-changes.js`). Lets My week say what changed since
@@ -32,7 +32,17 @@ Two stores exist. Each is a key in `chrome.storage.local`, named in `LMS_DATA_NA
    Canvas the library is filled by one button press ("Gather my feedback"); elsewhere it fills as the
    student opens assignments in This assignment. When nothing may be written to the device the entries
    are held in memory for the open page only. "Clear library" deletes them.
-3. **Calm mode** (`src/features/companion/calm-mode.js`) keeps one boolean under
+3. **`lastPages`** (`src/features/companion/left-off.js`). Lets My week link back to the last course
+   page the student opened in each course ("Pick up where you left off"). Per LMS origin it holds,
+   for each course, `{courseId, courseName, title, url}`: one page per course, most recent first, at
+   most 10 courses kept and 3 shown. The page is a Canvas page, module item or assignment, a Moodle
+   activity or resource page, or a Classroom assignment or material. The title is the page's own
+   title, at most 120 characters of plain text; the link is on the LMS's own origin and carries no
+   query or fragment beyond Moodle's `id`. No page content is read or kept, and no request is made
+   to note a page. Nothing is noted until the student has answered the device question with yes, the
+   feature never asks it itself, and it notes pages only while My week is switched on. "Forget what
+   I've seen" in My week deletes it.
+4. **Calm mode** (`src/features/companion/calm-mode.js`) keeps one boolean under
    `companionCalmMode` in `chrome.storage.local`, and removes the key when it is off. It is a setting,
    not LMS data, so it is outside the device question. The on/off switches of the other companion
    features are separate settings under `companionFeatures`

@@ -694,6 +694,8 @@ describe('on Moodle', () => {
     expect(text).toContain('Reflection');
     expect(text).toContain('Ready when you are');
     expect(text).not.toMatch(SHAME);
+    // The timeline carries no announcements, so the group never appears.
+    expect(text).not.toContain('From your lecturers');
     expect(card().querySelector('[role="status"]').textContent).toMatch(/2 items/);
   });
 
@@ -1087,5 +1089,152 @@ describe('cleanup()', () => {
     myWeek.cleanup();
     expect(off.mock.calls.some(([type]) => type === 'keydown')).toBe(true);
     off.mockRestore();
+  });
+});
+
+describe('announcements from lecturers (Canvas)', () => {
+  function announcement(id, title, offsetMs, extra = {}) {
+    return {
+      plannable_id: id,
+      plannable_type: 'announcement',
+      plannable_date: iso(offsetMs),
+      course_id: 7,
+      context_name: 'Art History',
+      html_url: `${window.location.origin}/courses/7/discussion_topics/${id}`,
+      plannable: { id, title, created_at: iso(offsetMs), message: '<p>BODY TEXT</p>' },
+      ...extra,
+    };
+  }
+  const group = () =>
+    Array.from(card().querySelectorAll('section')).find(
+      s => s.querySelector('h3')?.textContent === 'From your lecturers'
+    );
+
+  test('lists recent announcements from the planner items already fetched, adding no request', async () => {
+    client.getPlannerItems.mockResolvedValue({
+      ok: true,
+      data: [planner(1, 'Essay draft', DAY), announcement(50, 'Studio closed on Friday', -2 * DAY)],
+    });
+    await openCard();
+    expect(client.getPlannerItems).toHaveBeenCalledTimes(1);
+    expect(client.getMissingSubmissions).toHaveBeenCalledTimes(1);
+    // Nothing on the client beyond the two reads My week always made.
+    expect(Object.keys(client).filter(k => client[k]?.mock?.calls.length)).toEqual([
+      'getPlannerItems',
+      'getMissingSubmissions',
+      'forgetSignedOut',
+      'observeRequests',
+    ]);
+    const section = group();
+    expect(section).toBeDefined();
+    const link = section.querySelector('a');
+    expect(link.textContent).toBe('Studio closed on Friday');
+    expect(link.getAttribute('href')).toBe(
+      `${window.location.origin}/courses/7/discussion_topics/50`
+    );
+    expect(section.textContent).toContain('Art History');
+    expect(section.textContent).not.toContain('BODY TEXT');
+    expect(section.querySelector('ul')).not.toBeNull();
+  });
+
+  test('an announcement is not listed as work, and is not counted as an item', async () => {
+    client.getPlannerItems.mockResolvedValue({
+      ok: true,
+      data: [planner(1, 'Essay draft', DAY), announcement(50, 'Studio closed on Friday', -2 * DAY)],
+    });
+    await openCard();
+    expect(card().textContent).not.toContain('No due date');
+    expect(card().querySelector('[role="status"]').textContent).toBe('Your week is ready: 1 item.');
+  });
+
+  test('older than two weeks, or not posted yet, is left out; no group when none are left', async () => {
+    client.getPlannerItems.mockResolvedValue({
+      ok: true,
+      data: [announcement(50, 'Old news', -20 * DAY), announcement(51, 'Not out yet', 2 * DAY)],
+    });
+    await openCard();
+    expect(group()).toBeUndefined();
+    expect(card().textContent).not.toContain('From your lecturers');
+  });
+
+  test('shows the newest five at most, newest first', async () => {
+    client.getPlannerItems.mockResolvedValue({
+      ok: true,
+      data: Array.from({ length: 7 }, (_, i) =>
+        announcement(60 + i, `Notice ${i}`, -(i + 1) * DAY)
+      ),
+    });
+    await openCard();
+    const titles = Array.from(group().querySelectorAll('li a')).map(a => a.textContent);
+    expect(titles).toEqual(['Notice 0', 'Notice 1', 'Notice 2', 'Notice 3', 'Notice 4']);
+  });
+
+  test('a hostile title is text, and a link off the origin is not a link', async () => {
+    client.getPlannerItems.mockResolvedValue({
+      ok: true,
+      data: [
+        announcement(50, '<img src=x onerror=alert(1)>', -DAY),
+        announcement(51, 'Elsewhere', -DAY, { html_url: 'https://evil.example/x' }),
+      ],
+    });
+    await openCard();
+    expect(group().querySelector('img')).toBeNull();
+    expect(group().textContent).toContain('<img src=x onerror=alert(1)>');
+    const elsewhere = Array.from(group().querySelectorAll('li')).find(li =>
+      li.textContent.includes('Elsewhere')
+    );
+    expect(elsewhere.querySelector('a')).toBeNull();
+  });
+
+  test('uses the heading level and calm wording of the other groups', async () => {
+    client.getPlannerItems.mockResolvedValue({
+      ok: true,
+      data: [announcement(50, 'Studio closed on Friday', -DAY)],
+    });
+    await openCard();
+    expect(group().querySelector('h3')).not.toBeNull();
+    expect(card().textContent).not.toMatch(SHAME);
+    expect(card().textContent).not.toMatch(/[—–]/);
+    expect(group().getAttribute('style') || '').not.toMatch(/(^|;)\s*(height|width)\s*:/);
+  });
+
+  test('Read aloud includes the group, and works when there is only announcements', async () => {
+    client.getPlannerItems.mockResolvedValue({
+      ok: true,
+      data: [announcement(50, 'Studio closed on Friday', -DAY)],
+    });
+    await openCard();
+    press(buttonNamed('Read aloud'));
+    await settle();
+    const spoken = createSavedUtterance.mock.calls[0][0];
+    expect(spoken).toContain('From your lecturers.');
+    expect(spoken).toContain('Studio closed on Friday');
+    expect(spoken).toContain('Art History');
+    expect(spoken).not.toContain('BODY TEXT');
+  });
+
+  test('Refresh replaces the group with the new answer', async () => {
+    client.getPlannerItems.mockResolvedValueOnce({
+      ok: true,
+      data: [announcement(50, 'First notice', -DAY)],
+    });
+    await openCard();
+    expect(group()).toBeDefined();
+    client.getPlannerItems.mockResolvedValueOnce({ ok: true, data: [] });
+    press(buttonNamed('Refresh'));
+    await settle();
+    expect(group()).toBeUndefined();
+  });
+
+  test('a failed load leaves no stale announcements behind', async () => {
+    client.getPlannerItems.mockResolvedValueOnce({
+      ok: true,
+      data: [announcement(50, 'First notice', -DAY)],
+    });
+    await openCard();
+    client.getPlannerItems.mockResolvedValueOnce({ ok: false, reason: 'offline' });
+    press(buttonNamed('Refresh'));
+    await settle();
+    expect(card().textContent).not.toContain('From your lecturers');
   });
 });

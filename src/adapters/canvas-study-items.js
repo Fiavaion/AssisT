@@ -61,6 +61,10 @@ export function normalisePlannerItem(raw, origin) {
     return null;
   }
   const type = String(raw.plannable_type || '');
+  if (type === 'announcement') {
+    // A notice, not work: it goes to normalisePlannerAnnouncement.
+    return null;
+  }
   const title = plannable.title || plannable.name;
   if (!title) {
     return null;
@@ -78,6 +82,64 @@ export function normalisePlannerItem(raw, origin) {
     state: plannerState(raw.submissions, raw.planner_override),
     points: toPoints(plannable.points_possible),
   };
+}
+
+const ANNOUNCEMENT_DAYS = 14;
+const MAX_ANNOUNCEMENTS = 5;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * @typedef {Object} Announcement
+ * @property {string} id
+ * @property {string} courseId
+ * @property {string} courseName  empty string when unknown
+ * @property {string} title
+ * @property {number|null} postedAt  epoch ms
+ * @property {string|null} url  absolute same-origin URL, or null
+ */
+
+/**
+ * One /api/v1/planner/items entry that is a course announcement. Title only: the message is never
+ * carried over.
+ * @returns {Announcement|null}
+ */
+export function normalisePlannerAnnouncement(raw, origin) {
+  const plannable = raw && raw.plannable;
+  if (!plannable || typeof plannable !== 'object' || raw.plannable_type !== 'announcement') {
+    return null;
+  }
+  const title = typeof plannable.title === 'string' ? plannable.title.trim() : '';
+  if (!title || isNil(raw.plannable_id)) {
+    return null;
+  }
+  return {
+    id: `canvas:announcement:${raw.plannable_id}`,
+    courseId: isNil(raw.course_id) ? '' : String(raw.course_id),
+    courseName: typeof raw.context_name === 'string' ? raw.context_name : '',
+    title,
+    postedAt:
+      toEpochMs(plannable.posted_at) ??
+      toEpochMs(raw.plannable_date) ??
+      toEpochMs(plannable.created_at),
+    url: sameOriginUrl(raw.html_url, origin),
+  };
+}
+
+/**
+ * The announcements worth showing: posted in the last 14 days and not yet in the future (a delayed
+ * post is not out yet), newest first, at most five.
+ * @param {Announcement[]} announcements
+ * @param {number} now  epoch ms
+ * @returns {Announcement[]}
+ */
+export function recentAnnouncements(announcements, now) {
+  return announcements
+    .filter(
+      a =>
+        a.postedAt !== null && a.postedAt <= now && a.postedAt >= now - ANNOUNCEMENT_DAYS * DAY_MS
+    )
+    .sort((x, y) => y.postedAt - x.postedAt)
+    .slice(0, MAX_ANNOUNCEMENTS);
 }
 
 function assignmentToItem(raw, origin, courseName, state) {
