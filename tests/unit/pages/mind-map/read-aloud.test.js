@@ -16,6 +16,7 @@ import {
   stopWatchingBindings,
 } from '../../../../src/pages/mind-map/shortcut-bindings.js';
 import { createSelectionStub, activate, makeHistory, press } from './pane-fixtures.js';
+import { picture } from '../../features/mindMap/core/image-fixtures.js';
 
 /** Let the mount's settings read settle. */
 const settle = async () => {
@@ -53,7 +54,10 @@ function fakeSynth(voices = []) {
       listeners.set(type, [...(listeners.get(type) || []), handler]);
     },
     removeEventListener(type, handler) {
-      listeners.set(type, (listeners.get(type) || []).filter(entry => entry !== handler));
+      listeners.set(
+        type,
+        (listeners.get(type) || []).filter(entry => entry !== handler)
+      );
     },
     /** Fire `voiceschanged` with a voice list the engine only learned about late. */
     loadVoices(list) {
@@ -165,6 +169,19 @@ describe('read aloud', () => {
       await mount();
 
       expect(readToTheEnd()).toEqual(['Argument. 1 sub-point: Evidence.', 'Evidence.']);
+    });
+
+    it('says a picture after the label it belongs to, by its description', async () => {
+      history.apply('setImage', { id: 'ev', image: picture({ alt: 'A bar chart.' }) });
+      history.apply('setImage', { id: 'counter', image: picture({ id: 'p2', alt: '' }) });
+      selection.set('arg', { source: 'outline' });
+      await mount();
+
+      expect(readToTheEnd()).toEqual([
+        'Argument. 2 sub-points: Evidence, Counterpoint.',
+        'Evidence. Picture: A bar chart.',
+        'Counterpoint. Picture, no description.',
+      ]);
     });
 
     // Spoken, not shown: on screen a nameless node reads `(untitled)`, which a voice either
@@ -481,7 +498,6 @@ describe('read aloud', () => {
     });
   });
 });
-
 
 /**
  * A reading of several selected nodes.

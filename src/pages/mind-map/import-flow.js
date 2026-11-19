@@ -34,6 +34,8 @@ import { MAX_XML_LENGTH } from '../../features/mindMap/core/serialisers/xml-scan
 import { fromXMind } from '../../features/mindMap/core/serialisers/xmind.js';
 import { ZipError, readZip } from '../../utils/zip-reader.js';
 
+import { picturesLeftOutOfImportSentence } from './picture-sentences.js';
+
 /** Every extension the import accepts, for the File menu's input and for the library's. */
 export const IMPORT_ACCEPT = '.mm,.xmind,.md,.markdown,.opml,.xml,.json,.txt';
 
@@ -152,14 +154,16 @@ function formatOf(filename, text) {
 /**
  * @param {string} format
  * @param {string} text
- * @param {Object} options - `{title, ids}`, as every importer in `core/` takes them.
+ * @param {Object} options - `{title, ids}`, as every importer in `core/` takes them, and
+ *   `onImagesLeftOut`, which the two formats that can carry a picture call with how many they left
+ *   out (ADR 0015).
  * @returns {Object} a valid map.
  * @throws {MindMapError}
  */
 function parseText(format, text, options) {
   switch (format) {
     case 'json':
-      return fromJSON(text);
+      return fromJSON(text, { onImagesLeftOut: options.onImagesLeftOut });
     case 'opml':
       return fromOPML(text, options);
     case 'freemind':
@@ -215,7 +219,7 @@ async function isArchive(file) {
  * @param {File} file
  * @param {string} title
  * @param {Function} [decompressionStream]
- * @returns {Promise<{format: string, map: Object, sheetCount: number}>}
+ * @returns {Promise<{format: string, map: Object, sheetCount: number, imagesLeftOut: number}>}
  * @throws {ZipError|MindMapError}
  */
 async function readXMind(file, title, decompressionStream) {
@@ -223,11 +227,11 @@ async function readXMind(file, title, decompressionStream) {
     include: name => name === 'content.json' || name === 'content.xml',
     decompressionStream,
   });
-  const { map, sheetCount } = fromXMind(
+  const { map, sheetCount, imagesLeftOut } = fromXMind(
     { contentJson: archive.text('content.json'), contentXml: archive.text('content.xml') },
     { title, ids: freshId }
   );
-  return { format: 'xmind', map, sheetCount };
+  return { format: 'xmind', map, sheetCount, imagesLeftOut };
 }
 
 /**
@@ -238,9 +242,10 @@ async function readXMind(file, title, decompressionStream) {
  * @param {File} file
  * @param {Function} [decompressionStream] - the inflater, defaulting to the platform's. Threaded
  *   through for the suite, which runs in jsdom where there is no `DecompressionStream`.
- * @returns {Promise<{format: string, map: Object, sheetCount: number}>} the map, the format it was
- *   read as, and — for XMind, whose files hold several sheets and give up only the first — how many
- *   there were. One sheet for every other format.
+ * @returns {Promise<{format: string, map: Object, sheetCount: number, imagesLeftOut: number}>} the
+ *   map, the format it was read as, and — for XMind, whose files hold several sheets and give up
+ *   only the first — how many there were. One sheet for every other format. `imagesLeftOut` is how
+ *   many pictures the file held that the map does not.
  * @throws {MindMapError} FILE_TOO_LARGE before the file is read, or whatever the chosen importer
  *   refuses the contents with; {@link ZipError} from an archive that cannot be trusted.
  */
@@ -259,7 +264,12 @@ async function readImport(file, decompressionStream) {
   const asText = async already => {
     const text = already === undefined ? await readBlob(file, 'text') : already;
     const format = formatOf(name, text);
-    return { format, map: parseText(format, text, { title, ids: freshId }), sheetCount: 1 };
+    let imagesLeftOut = 0;
+    const onImagesLeftOut = count => {
+      imagesLeftOut = count;
+    };
+    const map = parseText(format, text, { title, ids: freshId, onImagesLeftOut });
+    return { format, map, sheetCount: 1, imagesLeftOut };
   };
 
   if (await isArchive(file)) {
@@ -286,22 +296,27 @@ async function readImport(file, decompressionStream) {
  * An XMind file holding several sheets says which one arrived and that the others did not, because
  * they are not in the map and nothing else on screen would ever say so.
  *
- * @param {{format: string, map: Object, sheetCount: number}} outcome
+ * Pictures the file held and the map does not are said the same way, and why (ADR 0015): nothing
+ * on screen would show a picture that never arrived.
+ *
+ * @param {{format: string, map: Object, sheetCount: number, imagesLeftOut?: number}} outcome
  * @returns {string}
  */
-function openedSentence({ format, map, sheetCount }) {
+function openedSentence({ format, map, sheetCount, imagesLeftOut = 0 }) {
   const count = nodeCount(map);
   const nodes = `${count} node${count === 1 ? '' : 's'}`;
   const from = FORMAT_NAMES.get(format);
+  const pictures = picturesLeftOutOfImportSentence(imagesLeftOut, format);
+  const after = pictures ? ` ${pictures}` : '';
   if (sheetCount > 1) {
     const others = sheetCount - 1;
     const left =
       others === 1
         ? 'The other sheet was not imported.'
         : `The other ${others} sheets were not imported.`;
-    return `Opened '${map.title}', the first of ${sheetCount} sheets, from ${from}: ${nodes}. ${left}`;
+    return `Opened '${map.title}', the first of ${sheetCount} sheets, from ${from}: ${nodes}. ${left}${after}`;
   }
-  return `Opened '${map.title}' from ${from}: ${nodes}.`;
+  return `Opened '${map.title}' from ${from}: ${nodes}.${after}`;
 }
 
 /**

@@ -45,6 +45,8 @@ import {
 } from './shortcut-bindings.js';
 import { mountCanvasPane } from './canvas-pane.js';
 import { mountInspector } from './inspector.js';
+import { mountPicturePanel } from './picture-panel.js';
+import { withPicture } from './picture-sentences.js';
 import { mountFileMenu } from './file-menu.js';
 import {
   SELECT_A_NODE_FIRST,
@@ -481,6 +483,20 @@ function mountEditorModules({
     branchFocus: view,
   });
 
+  // A node's picture, in the Details panel under the inspector, and on the real history for the
+  // same reason: a picture belongs to the node, whatever branch is on screen (ADR 0015).
+  const pictures = mountPicturePanel(el('assist-mm-picture-host'), {
+    history,
+    selection,
+    announce,
+    notify: showToast,
+    newId,
+    // The description field the keyboard is put in after an add has to be on screen.
+    showPanel: () => editor.dock?.showTab('details'),
+    returnToNode: sendKeyboardTo,
+    dropTargetAt: pictureDropTarget,
+  });
+
   // The File menu's four map commands are dialogs and a write; the menu owns neither, so they are
   // mounted here and handed to it as callbacks. Each one that leaves this map saves it first, and
   // a save that fails keeps the student where they are rather than losing the branch they wrote.
@@ -588,6 +604,7 @@ function mountEditorModules({
     outline,
     canvas,
     inspector,
+    pictures,
     fileMenu,
     newMapDialog,
     openMapDialog,
@@ -596,6 +613,20 @@ function mountEditorModules({
     readAloud,
     study: tools.study,
   };
+}
+
+/**
+ * The node a picture being dragged is over: its group on the canvas or its row in the outline,
+ * which are the two places a picture can be dropped. Anywhere else is not a node.
+ *
+ * @param {EventTarget} target
+ * @returns {{id: string, element: Element}|null}
+ */
+function pictureDropTarget(target) {
+  const element = target?.closest?.(
+    '#assist-mm-canvas-host [data-node-id], #assist-mm-outline-host [role="treeitem"]'
+  );
+  return element ? { id: element.dataset.nodeId || element.dataset.id, element } : null;
 }
 
 /**
@@ -806,7 +837,7 @@ function sayCount(id, meta) {
     }
     if (was > 1 && ids.length === 1) {
       const node = editor.history.current().nodes[ids[0]];
-      announce(`1 node selected: '${nameOf(node && node.text)}'.`);
+      announce(`${withPicture(`1 node selected: '${nameOf(node && node.text)}'`, node)}.`);
     }
   }, COUNT_SETTLE_MS);
 }
@@ -1070,7 +1101,7 @@ function gotoMatch(step) {
 
   selection.set(match.id, { source: 'program' });
   setFindStatus(`Match ${findAt + 1} of ${matches.length}`);
-  announce(`Match ${findAt + 1} of ${matches.length}: ${match.text}`);
+  announce(withPicture(`Match ${findAt + 1} of ${matches.length}: ${match.text}`, match));
   revealOutlineRow(match.id);
 }
 

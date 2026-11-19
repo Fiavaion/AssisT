@@ -23,6 +23,7 @@
  */
 
 import { isBranchView } from '../../features/mindMap/core/branch-view.js';
+import { countImages } from '../../features/mindMap/core/image.js';
 import { layoutMap } from '../../features/mindMap/core/layout.js';
 import { MindMapError } from '../../features/mindMap/core/map-model.js';
 import { walk } from '../../features/mindMap/core/map-ops.js';
@@ -36,6 +37,7 @@ import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { downloadFile } from '../../utils/download-file.js';
 
 import { IMPORT_ACCEPT, createImportFlow } from './import-flow.js';
+import { picturesLeftOutOfExportSentence } from './picture-sentences.js';
 
 import './file-menu.css';
 
@@ -67,6 +69,22 @@ function slugify(title) {
     .slice(0, MAX_NAME)
     .replace(/-+$/, '');
   return slug || 'mind-map';
+}
+
+/**
+ * The SVG as a URL an image element may load on this page.
+ *
+ * The extension pages' CSP is `img-src 'self' data: https:`. A `blob:` URL is not on that list, so
+ * an object URL handed to `new Image()` is refused before it loads, which is why PNG export failed
+ * with "The picture could not be drawn." A data URL is allowed, and needs nothing revoked. Percent
+ * encoded rather than base64, because the SVG is text, and every character a URL could misread
+ * (`#`, `%`, quotes, spaces, newlines) is encoded by `encodeURIComponent`.
+ *
+ * @param {string} svgText - a whole SVG document, as `toSVG` writes it.
+ * @returns {string}
+ */
+export function svgDataUrl(svgText) {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText)}`;
 }
 
 const loadImage = source =>
@@ -206,11 +224,8 @@ export function mountFileMenu(host, options = {}) {
     canvas.width = Math.round(width * scale);
     canvas.height = Math.round(height * scale);
 
-    const url = URL.createObjectURL(
-      new Blob([toSVG(map(), layout)], { type: 'image/svg+xml;charset=utf-8' })
-    );
     try {
-      const image = await loadImage(url);
+      const image = await loadImage(svgDataUrl(toSVG(map(), layout)));
       // A PNG has no transparency story worth telling here: a map dropped into a document on a
       // white page should not come with a checkerboard behind it.
       context.fillStyle = '#ffffff';
@@ -222,8 +237,21 @@ export function mountFileMenu(host, options = {}) {
       announce(`Downloaded ${filename}`);
     } catch (error) {
       reportFailure(`The picture could not be saved: ${error.message}`);
-    } finally {
-      URL.revokeObjectURL(url);
+    }
+  }
+
+  /**
+   * Say, once, that an export which cannot hold pictures left them behind.
+   *
+   * Markdown, OPML and FreeMind write each picture as its description (ADR 0015), so the words go
+   * with the file and the pictures do not. A student who is not told finds out in the other tool.
+   *
+   * @param {string} where - what the map went into, as the sentence names it.
+   */
+  function reportPicturesLeftOut(where) {
+    const sentence = picturesLeftOutOfExportSentence(countImages(map()), where);
+    if (sentence) {
+      notify(sentence, 'info');
     }
   }
 
@@ -258,6 +286,7 @@ export function mountFileMenu(host, options = {}) {
       await navigator.clipboard.writeText(text);
       announce('Copied the map as Markdown');
       reportMarkdownDepth();
+      reportPicturesLeftOut('copied Markdown');
     } catch (error) {
       reportFailure(`The map could not be copied: ${error.message}`);
     }
@@ -308,9 +337,16 @@ export function mountFileMenu(host, options = {}) {
           run: () => {
             saveText(toMarkdown(map()), 'md', 'text/markdown');
             reportMarkdownDepth();
+            reportPicturesLeftOut('Markdown file');
           },
         },
-        { label: 'OPML (.opml)', run: () => saveText(toOPML(map()), 'opml', 'text/x-opml') },
+        {
+          label: 'OPML (.opml)',
+          run: () => {
+            saveText(toOPML(map()), 'opml', 'text/x-opml');
+            reportPicturesLeftOut('OPML file');
+          },
+        },
         {
           label: 'FreeMind (.mm)',
           // What a map loses on the way out has to be said before it leaves, not discovered in the
@@ -319,7 +355,10 @@ export function mountFileMenu(host, options = {}) {
             'Opens in XMind, Coggle, MindMeister and Freeplane. Colour, symbols, ticks and' +
             ' cross-links travel; a captured quote and its source become part of the note, and a' +
             ' citation link is left behind.',
-          run: () => saveText(toFreeMind(map()), 'mm', 'application/x-freemind'),
+          run: () => {
+            saveText(toFreeMind(map()), 'mm', 'application/x-freemind');
+            reportPicturesLeftOut('FreeMind file');
+          },
         },
         { label: 'JSON (.json)', run: () => saveText(toJSON(map()), 'json', 'application/json') },
         {

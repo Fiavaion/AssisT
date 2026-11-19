@@ -26,6 +26,7 @@ import { resolveSpeech, waitForVoices } from '../../utils/speech-voice.js';
 
 import { inThisBranchSuffix } from './focus-sentences.js';
 import { nameOf } from './node-edits.js';
+import { pictureSentence } from './picture-sentences.js';
 import { matchesBinding } from './shortcut-bindings.js';
 import { isTextField } from './text-fields.js';
 
@@ -67,7 +68,10 @@ function readingPlan(map, rootId) {
       children.length === 0
         ? ''
         : ` ${children.length} sub-point${children.length === 1 ? '' : 's'}: ${children.join(', ')}.`;
-    plan.push({ id, text: `${label}.${summary}` });
+    // A picture is said after the label it belongs to, by its description; a description that
+    // ends a sentence of its own is not given a second full stop.
+    const pictured = node.image ? ` ${pictureSentence(node.image).replace(/[.!?]+$/, '')}.` : '';
+    plan.push({ id, text: `${label}.${pictured}${summary}` });
     for (const childId of node.children) {
       visit(childId);
     }

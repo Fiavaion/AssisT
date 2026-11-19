@@ -14,6 +14,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { setImage } from '../../../../src/features/mindMap/core/map-ops.js';
+import { picture } from '../../features/mindMap/core/image-fixtures.js';
 import { ROOT_ID, makeMap } from './pane-fixtures.js';
 
 const PAGE = path.join(__dirname, '../../../../src/pages/mind-map');
@@ -113,6 +115,10 @@ jest.mock('../../../../src/pages/mind-map/canvas-pane.js', () => ({
 jest.mock('../../../../src/pages/mind-map/inspector.js', () => ({
   mountInspector: (host, options) =>
     mockRegistry.mount('inspector', host, options, { focusMoveTo: jest.fn() }),
+}));
+
+jest.mock('../../../../src/pages/mind-map/picture-panel.js', () => ({
+  mountPicturePanel: (host, options) => mockRegistry.mount('pictures', host, options),
 }));
 
 jest.mock('../../../../src/pages/mind-map/file-menu.js', () => ({
@@ -801,6 +807,47 @@ describe('the right dock', () => {
     expect(panel('study').contains(mockRegistry.mounts.study.host)).toBe(true);
   });
 
+  // ADR 0015: a picture belongs to the node, so the panel writes to the real history as the
+  // inspector does, and brings the Details tab forward when the keyboard is about to go into it.
+  it('mounts the picture panel in the Details tab, over the real history', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const options = mockRegistry.options('pictures');
+
+    expect(panel('details').contains(mockRegistry.mounts.pictures.host)).toBe(true);
+    expect(options.history).toBe(mockRegistry.options('inspector').history);
+    expect(options.selection).toBe(mockRegistry.options('outline').selection);
+
+    activate(tab('ai'));
+    expect(visiblePanels()).toEqual(['ai']);
+    options.showPanel();
+    expect(visiblePanels()).toEqual(['details']);
+    // Its handle is one the teardown reaches.
+    window.dispatchEvent(new window.Event('pagehide'));
+    expect(mockRegistry.handles.pictures.destroy).toHaveBeenCalled();
+  });
+
+  it('lets a picture be dropped on a canvas node or an outline row, and nowhere else', async () => {
+    await loadPage({ search: '?map=m1', map: makeMap() });
+    const { dropTargetAt } = mockRegistry.options('pictures');
+
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const group = document.createElementNS(svgNs, 'g');
+    group.dataset.nodeId = 'arg';
+    const box = document.createElementNS(svgNs, 'rect');
+    group.appendChild(box);
+    el('assist-mm-canvas-host').appendChild(group);
+    const row = document.createElement('div');
+    row.setAttribute('role', 'treeitem');
+    row.dataset.id = 'ev';
+    const text = document.createElement('span');
+    row.appendChild(text);
+    el('assist-mm-outline-host').appendChild(row);
+
+    expect(dropTargetAt(box)).toEqual({ id: 'arg', element: group });
+    expect(dropTargetAt(text)).toEqual({ id: 'ev', element: row });
+    expect(dropTargetAt(el('assist-mm-find'))).toBeNull();
+  });
+
   it('shows exactly one panel, whichever tab is chosen', async () => {
     await loadPage({ search: '?map=m1', map: makeMap() });
     expect(visiblePanels()).toEqual(['details']);
@@ -1394,6 +1441,19 @@ describe('the find box', () => {
       'Match 2 of 2: Sources',
       'Match 1 of 2: Evidence',
     ]);
+  });
+
+  it('says a match’s picture after its name', async () => {
+    const map = setImage(makeMap(), { id: 'ev', image: picture({ alt: 'A bar chart' }) });
+    await loadPage({ search: '?map=m1', map });
+    const find = el('assist-mm-find');
+    typeInto(find, 'evi');
+    jest.advanceTimersByTime(300);
+    spoken = [];
+
+    key(find, { key: 'Enter' });
+
+    expect(spoken).toEqual(['Match 1 of 1: Evidence. Picture: A bar chart']);
   });
 
   /*

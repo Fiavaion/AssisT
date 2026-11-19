@@ -54,6 +54,7 @@ import {
   reorderedSetSentence,
   selectedEverythingSentence,
 } from './node-edits.js';
+import { pictureSentence } from './picture-sentences.js';
 import { matchesBinding } from './shortcut-bindings.js';
 
 /** @param {number} count @returns {string} "1 child" / "2 children" */
@@ -161,7 +162,7 @@ export function mountOutlinePane(
   let lent = null;
 
   /**
-   * What is on screen for each node, by id: `{ item, row, group }`.
+   * What is on screen for each node, by id: `{ item, row, group, thumbnail }`.
    *
    * The `item` is the `treeitem` — the focusable element, and so the one thing that must not be
    * replaced while anything is holding or moving to it. `group` holds its children, and is made when
@@ -321,6 +322,23 @@ export function mountOutlinePane(
       );
     }
 
+    if (node.image) {
+      // After the label, so the row is said as its name and then its picture. Named by the
+      // description and not focusable: the row is the one tab stop, and the thumbnail does nothing.
+      // Kept with the row like the row itself, so a keystroke elsewhere does not decode it again.
+      if (!entry.thumbnail) {
+        entry.thumbnail = doc.createElement('img');
+        entry.thumbnail.className = 'assist-mm-row__picture';
+      }
+      if (entry.thumbnail.getAttribute('src') !== node.image.src) {
+        entry.thumbnail.setAttribute('src', node.image.src);
+      }
+      entry.thumbnail.alt = pictureSentence(node.image);
+      row.appendChild(entry.thumbnail);
+    } else {
+      entry.thumbnail = null;
+    }
+
     const colourName = doc.createElement('span');
     colourName.className = 'assist-mm-row__colour-name assist-mm-visually-hidden';
     colourName.textContent = colour.name;
@@ -385,7 +403,8 @@ export function mountOutlinePane(
    * The row for a node, made once and kept for as long as the node is on screen.
    *
    * @param {string} id
-   * @returns {{item: HTMLElement, row: HTMLElement, group: HTMLElement|null}}
+   * @returns {{item: HTMLElement, row: HTMLElement, group: HTMLElement|null,
+   *   thumbnail: HTMLImageElement|null}}
    */
   function itemFor(id) {
     const held = shown.get(id);
@@ -399,7 +418,7 @@ export function mountOutlinePane(
     const row = doc.createElement('span');
     row.className = 'assist-mm-row';
     item.appendChild(row);
-    const entry = { item, row, group: null };
+    const entry = { item, row, group: null, thumbnail: null };
     shown.set(id, entry);
     return entry;
   }

@@ -850,6 +850,20 @@ body {
   font: inherit;
 }
 
+/*
+ * A node's picture, small enough to keep the outline a list of words. In em, so it grows with the
+ * text at 200% instead of crowding it, and never wider than three characters' worth of line.
+ */
+.assist-mm-row__picture {
+  flex: none;
+  max-width: 3em;
+  max-height: 2em;
+  align-self: center;
+  border: 1px solid var(--mm-line-strong);
+  border-radius: 3px;
+  object-fit: contain;
+}
+
 .assist-mm-row__done,
 .assist-mm-row__source,
 .assist-mm-row__count {

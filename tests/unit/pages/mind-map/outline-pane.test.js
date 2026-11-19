@@ -19,6 +19,7 @@ import {
   applySavedBindings,
   stopWatchingBindings,
 } from '../../../../src/pages/mind-map/shortcut-bindings.js';
+import { picture } from '../../features/mindMap/core/image-fixtures.js';
 
 const PAGE = path.join(__dirname, '../../../../src/pages/mind-map');
 
@@ -239,6 +240,57 @@ describe('tree semantics', () => {
     expect(item('arg').getAttribute('aria-expanded')).toBe('false');
     expect(rows()).toEqual(['root', 'intro', 'arg', 'conc']);
     expect(item('arg').querySelector('.assist-mm-row__count').textContent).toContain('2');
+  });
+});
+
+describe('a node with a picture', () => {
+  const thumbnail = id => item(id).querySelector('.assist-mm-row__picture');
+
+  it('shows a thumbnail after the label, named by the description', () => {
+    mount();
+    history.apply('setImage', { id: 'arg', image: picture({ alt: 'A bar chart' }) });
+
+    const thumb = thumbnail('arg');
+    expect(thumb.tagName).toBe('IMG');
+    expect(thumb.getAttribute('src')).toBe(history.current().nodes.arg.image.src);
+    expect(thumb.alt).toBe('Picture: A bar chart');
+    // After the label in the row, so a screen reader says the name first and the picture after it.
+    const parts = [...item('arg').querySelector('.assist-mm-row').children];
+    expect(parts.indexOf(thumb)).toBeGreaterThan(
+      parts.indexOf(item('arg').querySelector('.assist-mm-row__text'))
+    );
+    expect(thumbnail('intro')).toBeNull();
+  });
+
+  it('says a picture with no description is one, rather than saying nothing', () => {
+    mount();
+    history.apply('setImage', { id: 'arg', image: picture({ alt: '' }) });
+    expect(thumbnail('arg').alt).toBe('Picture, no description');
+  });
+
+  it('is not a tab stop of its own, and the row keeps the one tab stop', () => {
+    mount();
+    history.apply('setImage', { id: 'arg', image: picture() });
+    expect(thumbnail('arg').hasAttribute('tabindex')).toBe(false);
+    expect(rows().filter(id => item(id).tabIndex === 0)).toEqual(['root']);
+  });
+
+  it('follows a new description, and goes when the picture is removed', () => {
+    mount();
+    history.apply('setImage', { id: 'arg', image: picture({ alt: 'Old' }) });
+    history.apply('setImageAlt', { id: 'arg', alt: 'New words' });
+    expect(thumbnail('arg').alt).toBe('Picture: New words');
+    history.apply('setImage', { id: 'arg', image: null });
+    expect(thumbnail('arg')).toBeNull();
+  });
+
+  it('sets no fixed height on the row, so text size and spacing still reflow it', () => {
+    const css = fs.readFileSync(path.join(PAGE, 'mindmap.css'), 'utf8');
+    const rule = css.match(/\.assist-mm-row__picture\s*\{([^}]*)\}/);
+    expect(rule).not.toBeNull();
+    // Sized in em, so the thumbnail grows with the text at 200% rather than crowding it.
+    expect(rule[1]).toMatch(/max-height:\s*[\d.]+em/);
+    expect(rule[1]).not.toMatch(/(^|\s)height:\s*\d+px/);
   });
 });
 

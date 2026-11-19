@@ -12,6 +12,7 @@
 
 import { mountAiPanel } from '../../../../src/pages/mind-map/ai-panel.js';
 import { ROOT_ID, createSelectionStub, activate, makeHistory } from './pane-fixtures.js';
+import { picture } from '../../features/mindMap/core/image-fixtures.js';
 
 jest.mock('../../../../src/features/shared/ai-feature-client.js', () => ({
   getAIMode: jest.fn(),
@@ -192,6 +193,31 @@ describe('ai panel', () => {
     });
   });
 
+  // ADR 0015: pictures stay on the device. The AI features read labels, notes and pasted text,
+  // and a picture's data must never be among what is sent — whichever action the student takes.
+  describe('pictures', () => {
+    it.each(['suggest', 'explain', 'questions', 'build-paste'])(
+      'sends no picture data with %s, even when every node on the path has one',
+      async command => {
+        const marked = picture({ id: 'p-root', alt: 'Root picture' });
+        history.apply('setImage', { id: ROOT_ID, image: marked });
+        history.apply('setImage', { id: 'arg', image: picture({ id: 'p-arg', seed: 5 }) });
+        history.apply('setImage', { id: 'ev', image: picture({ id: 'p-ev', seed: 6 }) });
+        mount();
+        await openPanel();
+        find('.mm-ai__paste').value = 'Notes about photosynthesis';
+        activate(action(command));
+        await settle();
+
+        expect(generateWithAI).toHaveBeenCalled();
+        const sent = JSON.stringify(generateWithAI.mock.calls);
+        expect(sent).not.toContain('data:image');
+        expect(sent).not.toContain('base64');
+        expect(sent).not.toContain(marked.src.slice(-40));
+      }
+    );
+  });
+
   describe('building a map', () => {
     it('offers the page button only when the map came from a page', async () => {
       mount();
@@ -278,7 +304,7 @@ describe('ai panel', () => {
 
       const added = history.current().nodes.arg.children.map(id => history.current().nodes[id]);
       const generated = added.find(node => node.text.startsWith('Bad'));
-        expect(generated.text).not.toMatch(/[\u0000-\u001f\u007f]/);
+      expect(generated.text).not.toMatch(/[\u0000-\u001f\u007f]/);
       expect(generated.text.length).toBeLessThanOrEqual(120);
     });
 
@@ -304,7 +330,9 @@ describe('ai panel', () => {
       find('.mm-ai__paste').value = 'text';
       activate(action('build-paste'));
       await settle();
-      const texts = history.current().nodes.arg.children.map(id => history.current().nodes[id].text);
+      const texts = history
+        .current()
+        .nodes.arg.children.map(id => history.current().nodes[id].text);
       expect(texts).toContain('From text');
     });
 
@@ -405,7 +433,10 @@ describe('ai panel', () => {
     it('stops at three levels, however deep the reply nests', async () => {
       const tree = await buildFrom({
         children: [
-          { text: 'L1', children: [{ text: 'L2', children: [{ text: 'L3', children: [{ text: 'L4' }] }] }] },
+          {
+            text: 'L1',
+            children: [{ text: 'L2', children: [{ text: 'L3', children: [{ text: 'L4' }] }] }],
+          },
         ],
       });
 
@@ -449,7 +480,9 @@ describe('ai panel', () => {
       boxes[1].checked = false;
       activate(host.querySelector('[data-command="add-selected"]'));
 
-      const texts = history.current().nodes.arg.children.map(id => history.current().nodes[id].text);
+      const texts = history
+        .current()
+        .nodes.arg.children.map(id => history.current().nodes[id].text);
       expect(texts).toContain('Evidence base');
       expect(texts).not.toContain('Counter-argument');
     });

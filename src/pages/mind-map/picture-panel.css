@@ -1,0 +1,89 @@
+/*
+ * The picture section of the Details panel, and the mark a node wears while a picture is dragged
+ * over it.
+ *
+ * Layout only: the palette, the buttons, the text box and the focus ring are the page's, declared
+ * once in mindmap.css. No height is fixed on anything holding text, so the section reflows at 320px
+ * and holds any text-spacing preference (SC 1.4.10, 1.4.12).
+ */
+
+.mm-picture {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-top: 1px solid var(--mm-line, #d2d7c9);
+  color: var(--mm-body, #33414a);
+}
+
+.mm-picture__title {
+  margin: 0;
+  color: var(--mm-strong, #1f2a30);
+  font-size: 1rem;
+}
+
+.mm-picture__for,
+.mm-picture__hint {
+  margin: 0;
+  color: var(--mm-muted, #5b655c);
+}
+
+/*
+ * The picture at the size the student will recognise it, never wider than the panel. Its own
+ * proportions are kept; a 1px boundary in the page's strong line colour shows where a white picture
+ * ends on a light panel (SC 1.4.11).
+ */
+.mm-picture__preview {
+  display: block;
+  max-width: 100%;
+  max-height: 160px;
+  width: auto;
+  height: auto;
+  align-self: flex-start;
+  border: 1px solid var(--mm-line-strong, #6f7869);
+  border-radius: var(--mm-radius-sm, 6px);
+  object-fit: contain;
+}
+
+.mm-picture__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mm-picture__describe {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mm-picture__describe label {
+  color: var(--mm-strong, #1f2a30);
+  font-weight: 600;
+}
+
+.mm-picture__describe button {
+  align-self: flex-start;
+}
+
+/* A node a picture is being dragged over. A dashed outline, not a colour alone (SC 1.4.1). */
+.mm-picture-drop > .assist-mm-row {
+  outline: 3px dashed var(--mm-strong, #1f2a30);
+  outline-offset: -3px;
+}
+
+.mm-picture-drop .mm-node__box {
+  stroke: var(--mm-strong, #1f2a30);
+  stroke-width: 4;
+  stroke-dasharray: 6 3;
+}
+
+@media (forced-colors: active) {
+  .mm-picture-drop > .assist-mm-row {
+    outline-color: Highlight;
+  }
+
+  .mm-picture-drop .mm-node__box {
+    stroke: Highlight;
+  }
+}

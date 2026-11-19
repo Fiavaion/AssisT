@@ -19,14 +19,18 @@ import { DecompressionStream as NodeDecompressionStream } from 'node:stream/web'
 
 import {
   fromFreeMind,
-  toFreeMind
+  toFreeMind,
 } from '../../../../src/features/mindMap/core/serialisers/freemind.js';
 import { MindMapError } from '../../../../src/features/mindMap/core/map-model.js';
 import { addChild } from '../../../../src/features/mindMap/core/map-ops.js';
 import { MAX_DEPTH } from '../../../../src/features/mindMap/core/serialisers/import-map.js';
 import { toMarkdown } from '../../../../src/features/mindMap/core/serialisers/markdown.js';
 import { attachAccessibleHandler } from '../../../../src/utils/event-handlers.js';
-import { mountFileMenu } from '../../../../src/pages/mind-map/file-menu.js';
+import { mountFileMenu, svgDataUrl } from '../../../../src/pages/mind-map/file-menu.js';
+import { layoutMap } from '../../../../src/features/mindMap/core/layout.js';
+import { toJSON } from '../../../../src/features/mindMap/core/serialisers/json.js';
+import { toSVG } from '../../../../src/features/mindMap/core/serialisers/svg.js';
+import { picture } from '../../features/mindMap/core/image-fixtures.js';
 import { IMPORT_ACCEPT } from '../../../../src/pages/mind-map/import-flow.js';
 import { buildZip } from '../../utils/zip-fixtures.js';
 import { branchView } from '../../../../src/features/mindMap/core/branch-view.js';
@@ -47,7 +51,7 @@ const FREEMIND = [
   '    <node ID="n3" TEXT="Enzymes"><icon BUILTIN="button_ok"/></node>',
   '  </node>',
   '</map>',
-  ''
+  '',
 ].join('\n');
 
 /** An indented outline, which is what Coggle hands over as text. */
@@ -68,8 +72,8 @@ const xmindFile = (name, sheets) =>
     [
       buildZip([
         { name: 'content.json', data: JSON.stringify(sheets), method: 8 },
-        { name: 'attachments/diagram.png', data: 'not really a picture', method: 8, crc: 1 }
-      ])
+        { name: 'attachments/diagram.png', data: 'not really a picture', method: 8, crc: 1 },
+      ]),
     ],
     name,
     { type: 'application/octet-stream' }
@@ -81,20 +85,25 @@ const ONE_SHEET = [
     rootTopic: {
       id: 'r',
       title: 'Biology',
-      children: { attached: [{ id: 'c1', title: 'Cells' }, { id: 'c2', title: 'Enzymes' }] }
-    }
-  }
+      children: {
+        attached: [
+          { id: 'c1', title: 'Cells' },
+          { id: 'c2', title: 'Enzymes' },
+        ],
+      },
+    },
+  },
 ];
 
 const TWO_SHEETS = [
   { id: 's1', title: 'Cells', rootTopic: { id: 'r', title: 'Biology' } },
-  { id: 's2', title: 'Genetics', rootTopic: { id: 'r2', title: 'Genetics' } }
+  { id: 's2', title: 'Genetics', rootTopic: { id: 'r2', title: 'Genetics' } },
 ];
 
 const THREE_SHEETS = [
   { id: 's1', title: 'Cells', rootTopic: { id: 'r', title: 'Biology' } },
   { id: 's2', title: 'Enzymes', rootTopic: { id: 'r2', title: 'Enzymes' } },
-  { id: 's3', title: 'Genetics', rootTopic: { id: 'r3', title: 'Genetics' } }
+  { id: 's3', title: 'Genetics', rootTopic: { id: 'r3', title: 'Genetics' } },
 ];
 
 const BUSY_REFUSAL =
@@ -154,7 +163,7 @@ describe('file menu', () => {
       onNew: jest.fn(),
       onOpen: jest.fn(),
       onSave: jest.fn(),
-      onSaveAs: jest.fn()
+      onSaveAs: jest.fn(),
     };
     menu = mountFileMenu(host, {
       history,
@@ -163,7 +172,7 @@ describe('file menu', () => {
       onImport,
       ...commands,
       decompressionStream: inflater,
-      getSvgElement: () => ({ dataset: { layoutMode: 'map' } })
+      getSvgElement: () => ({ dataset: { layoutMode: 'map' } }),
     });
   });
 
@@ -204,7 +213,7 @@ describe('file menu', () => {
         'JSON (.json)',
         'SVG (.svg)',
         'PNG (.png)',
-        'Copy as Markdown'
+        'Copy as Markdown',
       ]);
     });
 
@@ -214,14 +223,16 @@ describe('file menu', () => {
       const group = panel().querySelector('[role="group"]');
       expect(group.getAttribute('aria-label')).toBe('Export');
       expect(group.querySelector('.mm-file__group-label').textContent).toBe('Export');
-      expect([...group.querySelectorAll('[role="menuitem"]')].map(entry => entry.textContent)).toEqual([
+      expect(
+        [...group.querySelectorAll('[role="menuitem"]')].map(entry => entry.textContent)
+      ).toEqual([
         'Markdown (.md)',
         'OPML (.opml)',
         'FreeMind (.mm)',
         'JSON (.json)',
         'SVG (.svg)',
         'PNG (.png)',
-        'Copy as Markdown'
+        'Copy as Markdown',
       ]);
       // A heading inside a menu is not a menu item, and a screen reader walking the items should
       // not trip over it; the group's own name carries the word.
@@ -350,7 +361,7 @@ describe('file menu', () => {
       ['New map…', 'onNew'],
       ['Open…', 'onOpen'],
       ['Save', 'onSave'],
-      ['Save as…', 'onSaveAs']
+      ['Save as…', 'onSaveAs'],
     ])('%s calls the page and closes the menu', (label, command) => {
       activate(button());
       activate(item(label));
@@ -401,7 +412,7 @@ describe('file menu', () => {
       let serial = 0;
       const returned = fromFreeMind(savedText(), {
         title: 'essay-plan',
-        ids: () => `back-${(serial += 1)}`
+        ids: () => `back-${(serial += 1)}`,
       });
       const shape = map =>
         Object.values(map.nodes)
@@ -491,6 +502,54 @@ describe('file menu', () => {
       getContext.mockRestore();
     });
 
+    // The page's CSP is `img-src 'self' data: https:` — no `blob:` — so an object URL handed to an
+    // image is refused in Chrome and PNG export never worked. The SVG goes in as a data URL.
+    it('loads the SVG from a data: URL the page CSP allows, never from a blob: URL', async () => {
+      const context = { fillStyle: '', fillRect: jest.fn(), drawImage: jest.fn() };
+      const getContext = jest
+        .spyOn(window.HTMLCanvasElement.prototype, 'getContext')
+        .mockReturnValue(context);
+      window.HTMLCanvasElement.prototype.toBlob = function toBlob(callback) {
+        callback(new RecordingBlob(['png-bytes'], { type: 'image/png' }));
+      };
+      const sources = [];
+      const OriginalImage = window.Image;
+      window.Image = class FakeImage {
+        set src(value) {
+          sources.push(value);
+          Promise.resolve().then(() => this.onload());
+        }
+      };
+      global.Image = window.Image;
+      history.apply('setImage', { id: 'arg', image: picture({ alt: 'A chart' }) });
+
+      press(button());
+      press(item('PNG (.png)'));
+      await flush();
+
+      expect(sources).toHaveLength(1);
+      expect(sources[0].startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true);
+      const svg = decodeURIComponent(sources[0].slice('data:image/svg+xml;charset=utf-8,'.length));
+      expect(svg).toBe(toSVG(history.current(), layoutMap(history.current(), { mode: 'map' })));
+      // The node's picture travels inside the SVG, as data.
+      expect(svg).toContain(history.current().nodes.arg.image.src);
+      // The only object URL made is the download's own, which is a link, not an image.
+      expect(window.URL.createObjectURL).toHaveBeenCalledTimes(1);
+      expect(lastDownload().filename).toBe('essay-plan.png');
+
+      window.Image = OriginalImage;
+      global.Image = OriginalImage;
+      getContext.mockRestore();
+    });
+
+    it('builds the data URL so that every character of the SVG survives', () => {
+      const text = '<svg><title>50% & "quotes" # hash</title></svg>\n';
+      const url = svgDataUrl(text);
+      expect(url.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true);
+      expect(url).not.toMatch(/[#\s"<>]/);
+      expect(decodeURIComponent(url.slice(url.indexOf(',') + 1))).toBe(text);
+    });
+
     it('says so rather than failing silently when the canvas refuses a context', async () => {
       const getContext = jest
         .spyOn(window.HTMLCanvasElement.prototype, 'getContext')
@@ -549,7 +608,7 @@ describe('file menu', () => {
       const writeText = jest.fn().mockResolvedValue(undefined);
       Object.defineProperty(window.navigator, 'clipboard', {
         value: { writeText },
-        configurable: true
+        configurable: true,
       });
 
       press(button());
@@ -564,7 +623,7 @@ describe('file menu', () => {
     it('shows a refused clipboard rather than only announcing it', async () => {
       Object.defineProperty(window.navigator, 'clipboard', {
         value: undefined,
-        configurable: true
+        configurable: true,
       });
 
       press(button());
@@ -611,7 +670,7 @@ describe('file menu', () => {
         onImport,
         ...commands,
         decompressionStream: inflater,
-        getSvgElement: () => ({ dataset: { layoutMode: 'map' } })
+        getSvgElement: () => ({ dataset: { layoutMode: 'map' } }),
       });
     };
 
@@ -619,7 +678,7 @@ describe('file menu', () => {
       const writeText = jest.fn().mockResolvedValue(undefined);
       Object.defineProperty(window.navigator, 'clipboard', {
         value: { writeText },
-        configurable: true
+        configurable: true,
       });
       return writeText;
     };
@@ -659,6 +718,51 @@ describe('file menu', () => {
     });
   });
 
+  // ADR 0015: Markdown, OPML and FreeMind write each picture as its description. The student is
+  // told, once, after the file has gone; JSON and SVG keep the pictures, so they say nothing more.
+  describe('a map with pictures', () => {
+    beforeEach(() => {
+      history.apply('setImage', { id: 'arg', image: picture({ id: 'p1', alt: 'A chart' }) });
+      history.apply('setImage', { id: 'ev', image: picture({ id: 'p2', alt: '' }) });
+      press(button());
+    });
+
+    it.each([
+      ['Markdown (.md)', 'Markdown file'],
+      ['OPML (.opml)', 'OPML file'],
+      ['FreeMind (.mm)', 'FreeMind file'],
+    ])('says after %s that only the descriptions went', (label, where) => {
+      press(item(label));
+      expect(notify.mock.calls).toEqual([
+        [
+          `The 2 pictures were left out of the ${where} and their descriptions were kept. JSON keeps pictures.`,
+          'info',
+        ],
+      ]);
+    });
+
+    it('says it after Copy as Markdown too', async () => {
+      Object.defineProperty(window.navigator, 'clipboard', {
+        value: { writeText: jest.fn().mockResolvedValue(undefined) },
+        configurable: true,
+      });
+      press(item('Copy as Markdown'));
+      await flush();
+      expect(notify.mock.calls).toEqual([
+        [
+          'The 2 pictures were left out of the copied Markdown and their descriptions were kept. JSON keeps pictures.',
+          'info',
+        ],
+      ]);
+    });
+
+    it.each(['JSON (.json)', 'SVG (.svg)'])('says nothing more after %s', label => {
+      press(item(label));
+      expect(notify).not.toHaveBeenCalled();
+      expect(savedText()).toContain(history.current().nodes.arg.image.src);
+    });
+  });
+
   describe('import', () => {
     const input = () => host.querySelector('input[type="file"]');
 
@@ -680,8 +784,7 @@ describe('file menu', () => {
       await settle();
     };
 
-    const chooseFile = (name, text) =>
-      pick(new window.File([text], name, { type: 'text/plain' }));
+    const chooseFile = (name, text) => pick(new window.File([text], name, { type: 'text/plain' }));
 
     /** Everything a screen reader would read out, in order. */
     const spoken = () => announce.mock.calls.map(call => call[0]);
@@ -731,6 +834,51 @@ describe('file menu', () => {
       expect(outcome()).toBe("Opened 'Biology' from XMind: 3 nodes.");
     });
 
+    describe('pictures an import could not bring in', () => {
+      it('says how many an AssisT file lost, and why, and keeps the ones that were whole', async () => {
+        history.apply('setImage', { id: 'arg', image: picture({ id: 'good', alt: 'Kept' }) });
+        history.apply('setImage', { id: 'ev', image: picture({ id: 'bad', seed: 3 }) });
+        const json = JSON.parse(toJSON(history.current()));
+        json.nodes.ev.image.src = 'data:image/png;base64,AAAA';
+        await chooseFile('essay.json', JSON.stringify(json));
+
+        expect(imported().nodes.arg.image.alt).toBe('Kept');
+        expect(imported().nodes.ev.image).toBeUndefined();
+        expect(outcome()).toBe(
+          "Opened 'Essay plan' from an AssisT file: 5 nodes." +
+            ' 1 picture was left out because it was damaged or too big for this map.'
+        );
+      });
+
+      it('says how many a FreeMind file held and that they were not brought in', async () => {
+        const withPicture = FREEMIND.replace(
+          '<node ID="n3" TEXT="Enzymes">',
+          '<node ID="n3" TEXT="Enzymes"><hook NAME="ExternalObject" URI="enzymes.png"/>'
+        );
+        await chooseFile('biology.mm', withPicture);
+        expect(outcome()).toBe(
+          "Opened 'Biology' from FreeMind: 3 nodes." +
+            ' 1 picture was left out because AssisT does not bring in pictures from other mind map apps.'
+        );
+      });
+
+      it('says the same for an XMind file', async () => {
+        const sheets = JSON.parse(JSON.stringify(ONE_SHEET));
+        sheets[0].rootTopic.children.attached[0].image = { src: 'xap:resources/a.png' };
+        sheets[0].rootTopic.children.attached[1].image = { src: 'xap:resources/b.png' };
+        await pick(xmindFile('Biology.xmind', sheets));
+        expect(outcome()).toBe(
+          "Opened 'Biology' from XMind: 3 nodes." +
+            ' 2 pictures were left out because AssisT does not bring in pictures from other mind map apps.'
+        );
+      });
+
+      it('says nothing about pictures when none were left out', async () => {
+        await chooseFile('biology.mm', FREEMIND);
+        expect(outcome()).toBe("Opened 'Biology' from FreeMind: 3 nodes.");
+      });
+    });
+
     // The sheets that did not come in are not on screen and nothing else would ever mention them,
     // so the one sentence has to. One verb, said once.
     it('says which sheet came in, and how many did not, for a file of several', async () => {
@@ -767,19 +915,22 @@ describe('file menu', () => {
      * back refused as a broken archive.
      */
     it.each([
-      ['pku.txt', 'PKU revision\n\tGlucose\n', "Opened 'PKU revision' from a text outline: 2 nodes."],
+      [
+        'pku.txt',
+        'PKU revision\n\tGlucose\n',
+        "Opened 'PKU revision' from a text outline: 2 nodes.",
+      ],
       ['unit.txt', 'PK unit revision\n', "Opened 'PK unit revision' from a text outline: 1 node."],
-      ['two-bytes.txt', 'PK', "Opened 'PK' from a text outline: 1 node."]
-    ])('opens %s, which begins PK, rather than calling it a broken archive', async (
-      name,
-      text,
-      sentence
-    ) => {
-      await chooseFile(name, text);
+      ['two-bytes.txt', 'PK', "Opened 'PK' from a text outline: 1 node."],
+    ])(
+      'opens %s, which begins PK, rather than calling it a broken archive',
+      async (name, text, sentence) => {
+        await chooseFile(name, text);
 
-      expect(onImport).toHaveBeenCalledTimes(1);
-      expect(outcome()).toBe(sentence);
-    });
+        expect(onImport).toHaveBeenCalledTimes(1);
+        expect(outcome()).toBe(sentence);
+      }
+    );
 
     // The rule is that a file with the wrong extension still opens. `.xmind` on something whose
     // first bytes are not an archive is a wrong extension like any other.
@@ -915,7 +1066,7 @@ describe('file menu', () => {
         // The outcome sentence is not among them: opening the map replaces this page, so it is
         // carried across the load and said there instead.
         expect(await writes(() => pick(xmindFile('Biology.xmind', ONE_SHEET)))).toEqual([
-          'Opening Biology.xmind…'
+          'Opening Biology.xmind…',
         ]);
         expect(outcome()).toBe("Opened 'Biology' from XMind: 3 nodes.");
       });
@@ -926,7 +1077,7 @@ describe('file menu', () => {
 
         expect(await writes(() => pick(file))).toEqual([
           'Opening huge.md…',
-          'Problem: huge.md is larger than 20 MB, so AssisT did not open it.'
+          'Problem: huge.md is larger than 20 MB, so AssisT did not open it.',
         ]);
       });
 
@@ -936,7 +1087,7 @@ describe('file menu', () => {
         ).toEqual([
           'Opening broken.xmind…',
           'Problem: This file has no zip directory at its end, so it is either not a zip file or' +
-            ' it is truncated.'
+            ' it is truncated.',
         ]);
       });
 
@@ -951,7 +1102,7 @@ describe('file menu', () => {
       it('writes it exactly once for a failure it does not recognise', async () => {
         expect(await writes(() => pick({ name: 'notes.md', size: 12 }))).toEqual([
           'Opening notes.md…',
-          'Problem: That file could not be opened.'
+          'Problem: That file could not be opened.',
         ]);
       });
 
@@ -998,7 +1149,7 @@ describe('file menu — an export is of the whole map', () => {
       history: { ...history, current: () => branch },
       announce,
       notify: jest.fn(),
-      getSvgElement: () => ({ dataset: { layoutMode: 'map' } })
+      getSvgElement: () => ({ dataset: { layoutMode: 'map' } }),
     });
 
     const markdown = [...host.querySelectorAll('[role="menuitem"]')].find(

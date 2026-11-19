@@ -21,6 +21,9 @@ import {
 } from '../../../../src/features/mindMap/core/map-ops.js';
 import { mountBranchFocus } from '../../../../src/pages/mind-map/branch-focus.js';
 import { mountCanvasPane } from '../../../../src/pages/mind-map/canvas-pane.js';
+import { layoutMap } from '../../../../src/features/mindMap/core/layout.js';
+import { toSVG } from '../../../../src/features/mindMap/core/serialisers/svg.js';
+import { picture } from '../../features/mindMap/core/image-fixtures.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -123,6 +126,51 @@ describe('canvas pane — the picture', () => {
     expect(nodeGroup(host, 'ev').querySelector('rect.mm-node__box').getAttribute('fill')).toBe(
       '#087d0c'
     );
+  });
+
+  describe('a node with a picture', () => {
+    beforeEach(() => {
+      history.apply('setImage', { id: 'arg', image: picture({ width: 440, height: 200 }) });
+    });
+
+    /** The `<image>` and `<text>` the SVG export writes for a node, read back out of its markup. */
+    const exported = id => {
+      const map = history.current();
+      const doc = new DOMParser().parseFromString(toSVG(map, layoutMap(map)), 'image/svg+xml');
+      const box = layoutMap(map).nodes.find(node => node.id === id);
+      const group = [...doc.querySelectorAll('g')].find(
+        g =>
+          g.querySelector('rect').getAttribute('x') === String(box.x) &&
+          g.querySelector('rect').getAttribute('y') === String(box.y)
+      );
+      return { image: group.querySelector('image'), text: group.querySelector('text') };
+    };
+
+    it('draws the picture where the layout put it, as the SVG export does', () => {
+      const drawn = nodeGroup(host, 'arg').querySelector('image.mm-node__picture');
+      const { image, text } = exported('arg');
+      for (const name of ['x', 'y', 'width', 'height', 'preserveAspectRatio']) {
+        expect(drawn.getAttribute(name)).toBe(image.getAttribute(name));
+      }
+      expect(drawn.getAttribute('href')).toBe(history.current().nodes.arg.image.src);
+      // The label sits in the band below the picture, on the same baseline the export uses.
+      const label = nodeGroup(host, 'arg').querySelector('text.mm-node__text');
+      expect(label.getAttribute('y')).toBe(text.getAttribute('y'));
+    });
+
+    it('takes the picture away again when it is removed, and centres the label in the box', () => {
+      history.apply('setImage', { id: 'arg', image: null });
+      expect(nodeGroup(host, 'arg').querySelector('image')).toBeNull();
+      expect(nodeGroup(host, 'arg').querySelector('text.mm-node__text').getAttribute('y')).toBe(
+        exported('arg').text.getAttribute('y')
+      );
+    });
+
+    it('selects the node from a press on its picture', () => {
+      press(nodeGroup(host, 'arg').querySelector('image.mm-node__picture'));
+      expect(selection.get()).toBe('arg');
+      expect(nodeGroup(host, 'arg').classList.contains('mm-node--selected')).toBe(true);
+    });
   });
 
   it('prefixes the first line with the symbol when one is set', () => {

@@ -1416,11 +1416,12 @@ export function mountCanvasPane(host, options = {}) {
   function drawLabel(element, node, box) {
     const lines = wrapText(node.text, WRAP_AT);
     const centreX = box.x + box.w / 2;
+    // Centred in the box, or in the band below the picture when there is one — the arithmetic
+    // core/serialisers/svg.js uses, so the export and the screen put the words in the same place.
+    const bandTop = box.image ? box.image.y + box.image.h : box.y;
+    const bandMiddle = (bandTop + box.y + box.h) / 2;
     element.setAttribute('x', String(centreX));
-    element.setAttribute(
-      'y',
-      String(box.y + box.h / 2 - ((lines.length - 1) * LINE_HEIGHT) / 2 + 5)
-    );
+    element.setAttribute('y', String(bandMiddle - ((lines.length - 1) * LINE_HEIGHT) / 2 + 5));
     element.replaceChildren();
     lines.forEach((line, at) => {
       const tspan = svgEl('tspan', { x: centreX, dy: at === 0 ? 0 : LINE_HEIGHT });
@@ -1453,6 +1454,23 @@ export function mountCanvasPane(host, options = {}) {
         fill: colour.fill,
       }),
     ];
+
+    if (box.image) {
+      // In the rectangle the layout made for it, as the SVG export draws it. A data URL the model
+      // has already checked, so nothing is fetched; the picture is part of the one labelled image
+      // and is described through the outline, not here.
+      parts.push(
+        svgEl('image', {
+          class: 'mm-node__picture',
+          x: box.image.x,
+          y: box.image.y,
+          width: box.image.w,
+          height: box.image.h,
+          preserveAspectRatio: 'xMidYMid meet',
+          href: node.image.src,
+        })
+      );
+    }
 
     const text = svgEl('text', {
       class: 'mm-node__text',
