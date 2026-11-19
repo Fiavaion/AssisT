@@ -5408,6 +5408,17 @@ body.dark-mode .your-data-confirm__dialog {
   cursor: pointer;
 }
 
+.your-data__kept {
+  margin: 0 0 10px;
+  padding-left: 20px;
+  font-size: 13px;
+  color: var(--yd-text);
+}
+
+.your-data__section > .your-data__btn {
+  margin-top: 4px;
+}
+
 .your-data__keys {
   list-style: none;
   margin: 0;

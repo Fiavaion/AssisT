@@ -78,18 +78,27 @@ only if you say so". On a shared computer, or before the question is answered, i
 The question is asked once per browser profile. A student who answers "yes" and later moves to a
 shared machine in the same profile keeps their data there until they clear it.
 
-The answer cannot yet be changed from a settings screen. A student can change it only by clearing
-the extension's data, or by clearing each feature's store. A single "Delete all my course data"
-control in the popup's Your data area, backed by `clearAllLmsData()`, is not yet built.
+The answer can be changed, and everything kept deleted, from Your data in the popup (see the
+2026-11-19 amendment).
 
 Because real encryption is not used, the stores hold only what a student could already see on the
 LMS page, minus grades.
 
 ## Open
 
-1. A popup control to delete all kept course data and to change the device answer. The function exists
-   (`clearAllLmsData`); nothing calls it from the interface.
-2. Whether to key stored data by LMS user id and expire it on a timer, if students are found to share
+1. Whether to key stored data by LMS user id and expire it on a timer, if students are found to share
    a browser profile.
-3. Whether the feedback library's text warrants encryption with a non-extractable key, or plain
+2. Whether the feedback library's text warrants encryption with a non-extractable key, or plain
    wording about disk protection is enough.
+
+## Amendment, 2026-11-19
+
+- Open item 1 is closed. Your data, in the popup's Advanced Options, now has a "Course data" part:
+  it lists what is kept (one plain-words label per name in `LMS_DATA_NAMES`, enforced by a test),
+  says the current own-device answer in words, and has one "Delete all my course data" button,
+  confirmed in the popup, backed by `clearAllLmsData()`.
+- The own-device answer can be changed there. Changing to "shared" deletes all kept course data in
+  the same step. Changing to "own" keeps nothing until a course card next runs.
+- The student's released grade is never shown or read aloud unasked. The This assignment card
+  offers "Show my grade" / "Hide my grade"; the choice lives in memory for that card only, so every
+  page starts hidden. A grade is still never stored.

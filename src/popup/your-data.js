@@ -1,10 +1,12 @@
 /**
  * "Your data", a tab of Advanced Options (ADR 0006).
  *
- * Two things a student has a right to see and change, in one place:
+ * Three things a student has a right to see and change, in one place:
  *
  *   - every online service AssisT can send something to, with the answer the student gave (allowed,
  *     not allowed, not asked yet), changeable here with effect from the very next request;
+ *   - what AssisT keeps from the student's courses, the own-device answer, and one button that
+ *     deletes it all (ADR 0012);
  *   - every AI key stored on this computer, each removable, with a confirmation that says what
  *     will stop working. Until this existed a key could not be removed at all: saving an empty key
  *     is refused and there was no remove control, which on a shared computer is a real risk.
@@ -43,6 +45,13 @@ import { attachAccessibleHandler } from '../utils/event-handlers.js';
 import { trapFocus } from '../utils/focus-trap.js';
 import { returnFocusAfterDialog } from '../utils/dialog-return-focus.js';
 import { Z } from '../utils/z-index.js';
+import {
+  LMS_DATA_NAMES,
+  LMS_DATA_LABELS,
+  getDeviceAnswer,
+  setDeviceAnswer,
+  clearAllLmsData,
+} from '../features/companion/lms-data-store.js';
 
 const STATE_WORDS = {
   granted: 'Allowed',
@@ -234,13 +243,16 @@ function createService(entry, status, options) {
 // ---------------------------------------------------------------------------
 
 /**
- * Ask before removing a key, saying what will stop working.
+ * Ask before something is deleted. Keep is the safe answer and where the keyboard starts; Escape
+ * keeps too, and focus goes back to the opener on Keep.
  *
- * @param {{provider: string, name: string, stops: string, inUse: boolean}} key
+ * @param {{title: string, paragraphs: string[], keep: string, confirm: string,
+ *   keepLabel: string, confirmLabel: string}} words - the visible button text, and the names
+ *   passed to the handlers
  * @param {HTMLElement} opener
- * @param {() => Promise<void>} onRemove
+ * @param {() => Promise<void>} onConfirm
  */
-function confirmRemoval(key, opener, onRemove) {
+function confirmDeletion(words, opener, onConfirm) {
   const id = `your-data-confirm-${++idCounter}`;
   const backdrop = element('div', 'your-data-confirm');
   backdrop.style.zIndex = String(Z.MODAL);
@@ -251,30 +263,15 @@ function confirmRemoval(key, opener, onRemove) {
   dialog.setAttribute('aria-labelledby', `${id}-title`);
   dialog.setAttribute('aria-describedby', `${id}-body`);
 
-  const title = element('h2', 'your-data-confirm__title', `Remove your ${key.name} key?`);
+  const title = element('h2', 'your-data-confirm__title', words.title);
   title.id = `${id}-title`;
   const body = element('div');
   body.id = `${id}-body`;
-  body.appendChild(
-    element(
-      'p',
-      '',
-      `AssisT will delete the key from this computer. ${key.stops} will stop working until you add a key again.`
-    )
-  );
-  if (key.inUse) {
-    body.appendChild(
-      element(
-        'p',
-        '',
-        'It is the AI AssisT uses now, so AI help will stop until you add a key or choose another kind of AI.'
-      )
-    );
-  }
+  words.paragraphs.forEach(paragraph => body.appendChild(element('p', '', paragraph)));
 
   const actions = element('div', 'your-data-confirm__actions');
-  const keep = button('Keep key', 'your-data__btn');
-  const remove = button('Remove key', 'your-data__btn your-data__btn--danger');
+  const keep = button(words.keep, 'your-data__btn');
+  const remove = button(words.confirm, 'your-data__btn your-data__btn--danger');
   actions.append(keep, remove);
 
   dialog.append(title, body, actions);
@@ -295,17 +292,46 @@ function confirmRemoval(key, opener, onRemove) {
   };
 
   cleanups.push(
-    attachAccessibleHandler(keep, `Keep ${key.name} key`, close),
-    attachAccessibleHandler(remove, `Remove ${key.name} key`, async () => {
+    attachAccessibleHandler(keep, words.keepLabel, close),
+    attachAccessibleHandler(remove, words.confirmLabel, async () => {
       if (closed) {
         return;
       }
       close();
-      await onRemove();
+      await onConfirm();
     })
   );
-  // Keep is the safe answer, so it is where the keyboard starts.
   const release = trapFocus(dialog, { onEscape: close, initialFocus: keep });
+}
+
+/**
+ * Ask before removing a key, saying what will stop working.
+ *
+ * @param {{provider: string, name: string, stops: string, inUse: boolean}} key
+ * @param {HTMLElement} opener
+ * @param {() => Promise<void>} onRemove
+ */
+function confirmRemoval(key, opener, onRemove) {
+  const paragraphs = [
+    `AssisT will delete the key from this computer. ${key.stops} will stop working until you add a key again.`,
+  ];
+  if (key.inUse) {
+    paragraphs.push(
+      'It is the AI AssisT uses now, so AI help will stop until you add a key or choose another kind of AI.'
+    );
+  }
+  confirmDeletion(
+    {
+      title: `Remove your ${key.name} key?`,
+      paragraphs,
+      keep: 'Keep key',
+      confirm: 'Remove key',
+      keepLabel: `Keep ${key.name} key`,
+      confirmLabel: `Remove ${key.name} key`,
+    },
+    opener,
+    onRemove
+  );
 }
 
 /**
@@ -389,6 +415,112 @@ async function renderKeys(section, status, options) {
 }
 
 // ---------------------------------------------------------------------------
+// Course data kept from the LMS (ADR 0012)
+// ---------------------------------------------------------------------------
+
+const DEVICE_WORDS = {
+  own: 'You said this is your own device, so course data is kept here.',
+  shared: 'You said this is a shared device, so nothing from your course is kept.',
+  none: 'Not asked yet: AssisT keeps nothing from your course until you say this is your own device.',
+};
+
+/**
+ * What AssisT keeps from the student's courses, the own-device answer, and one button that
+ * deletes it all. Every read and write goes through lms-data-store.js.
+ * @param {HTMLElement} section
+ * @param {HTMLElement} status
+ * @returns {Promise<void>}
+ */
+async function renderCourseData(section, status) {
+  section.replaceChildren();
+  const heading = element('h4', 'your-data__heading', 'Course data');
+  heading.id = 'your-data-course-heading';
+  heading.tabIndex = -1;
+  section.appendChild(heading);
+
+  section.appendChild(
+    element(
+      'p',
+      'your-data__intro',
+      'When you say this is your own device, AssisT can keep these on this computer only. They never leave it.'
+    )
+  );
+  const list = element('ul', 'your-data__kept');
+  LMS_DATA_NAMES.forEach(name => list.appendChild(element('li', '', LMS_DATA_LABELS[name])));
+  section.appendChild(list);
+
+  const answer = await getDeviceAnswer();
+  const state = element('p', 'your-data__state', DEVICE_WORDS[answer ?? 'none']);
+  state.id = 'your-data-device-state';
+  section.appendChild(state);
+
+  const fieldset = element('fieldset', 'your-data__service');
+  fieldset.setAttribute('aria-describedby', state.id);
+  fieldset.appendChild(element('legend', 'your-data__service-name', 'Is this your own device?'));
+  const choices = element('div', 'your-data__options');
+  const own = radio('device', 'own', 'This is my own device', answer === 'own');
+  const shared = radio('device', 'shared', 'This is a shared device', answer === 'shared');
+  choices.append(own.wrapper, shared.wrapper);
+  fieldset.appendChild(choices);
+  section.appendChild(fieldset);
+
+  const onChange = async event => {
+    const input = event.target;
+    if (!input.checked) {
+      return;
+    }
+    try {
+      await setDeviceAnswer(input.value);
+      await renderCourseData(section, status);
+      // The redrawn radio takes the keyboard's place, so focus stays on the choice just made.
+      section.querySelector(`#your-data-device-${input.value}`)?.focus();
+      announce(
+        status,
+        input.value === 'shared'
+          ? 'This is a shared device. Everything AssisT kept about your course was deleted, and nothing more will be kept.'
+          : 'This is your own device. Nothing is kept yet: AssisT starts keeping things the next time a course card runs.'
+      );
+    } catch (error) {
+      console.error('[AssisT] Could not record the device answer:', error);
+      announce(status, 'Your answer could not be saved. Try again.');
+    }
+  };
+  own.input.addEventListener('change', onChange);
+  shared.input.addEventListener('change', onChange);
+
+  const remove = button('Delete all my course data', 'your-data__btn your-data__btn--danger');
+  attachAccessibleHandler(remove, 'Delete all my course data', () => {
+    confirmDeletion(
+      {
+        title: 'Delete all your course data?',
+        paragraphs: [
+          'AssisT will delete everything it kept from your courses on this computer: ' +
+            `${LMS_DATA_NAMES.map(name => LMS_DATA_LABELS[name].toLowerCase()).join('; ')}.`,
+          'Your courses themselves are not touched, and your answer about this device stays as it is.',
+        ],
+        keep: 'Keep my course data',
+        confirm: 'Delete all my course data',
+        keepLabel: 'Keep my course data',
+        confirmLabel: 'Delete all my course data',
+      },
+      remove,
+      async () => {
+        try {
+          await clearAllLmsData();
+          await renderCourseData(section, status);
+          section.querySelector('#your-data-course-heading')?.focus();
+          announce(status, 'All your course data was deleted from this computer.');
+        } catch (error) {
+          console.error('[AssisT] Could not delete course data:', error);
+          announce(status, 'Your course data could not be deleted. Try again.');
+        }
+      }
+    );
+  });
+  section.appendChild(remove);
+}
+
+// ---------------------------------------------------------------------------
 // The tab
 // ---------------------------------------------------------------------------
 
@@ -411,7 +543,7 @@ export async function renderYourData(container, options = {}) {
     element(
       'p',
       'tab-description',
-      'What AssisT may send to online services, and the AI keys kept on this computer. Changes here work straight away: you do not need to press Save.'
+      'What AssisT may send to online services, the course data and AI keys kept on this computer. Changes here work straight away: you do not need to press Save.'
     )
   );
 
@@ -437,6 +569,11 @@ export async function renderYourData(container, options = {}) {
     services.appendChild(fieldset);
   });
   container.appendChild(services);
+
+  const course = element('section', 'your-data__section');
+  course.dataset.yourData = 'course';
+  container.appendChild(course);
+  await renderCourseData(course, status);
 
   const keys = element('section', 'your-data__section');
   keys.dataset.yourData = 'keys';

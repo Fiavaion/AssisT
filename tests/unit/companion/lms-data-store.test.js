@@ -3,6 +3,7 @@
  */
 import {
   LMS_DATA_NAMES,
+  LMS_DATA_LABELS,
   readLmsData,
   writeLmsData,
   clearLmsData,
@@ -34,6 +35,13 @@ const press = button => button.dispatchEvent(new MouseEvent('click', { bubbles: 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('lms-data-store', () => {
+  test('every store has a plain-words label, and no label is left over', () => {
+    expect(Object.keys(LMS_DATA_LABELS).sort()).toEqual([...LMS_DATA_NAMES].sort());
+    for (const name of LMS_DATA_NAMES) {
+      expect(LMS_DATA_LABELS[name].trim().length).toBeGreaterThan(0);
+    }
+  });
+
   test('saves nothing until the student says this is their own device', async () => {
     expect(await getDeviceAnswer()).toBeNull();
     expect(await writeLmsData('weekSnapshot', { a: 1 })).toBe(false);

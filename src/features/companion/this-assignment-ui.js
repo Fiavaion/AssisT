@@ -7,7 +7,8 @@
  *    the shared AI client (which applies the student's AI mode and consent) for a plainer version.
  *  - Before you submit, with a plain line once the work is handed in; then Make an outline and
  *    Ask your lecturer (their own sections, brief-outline.js and ask-lecturer.js).
- *  - Feedback: the comments, the rubric results per criterion, and the grade once released, or
+ *  - Feedback: the comments, the rubric results per criterion, and, only when the student presses
+ *    "Show my grade", the released grade (never shown or spoken unasked, never stored), or
  *    "No feedback yet" said kindly.
  *
  * Where it can read from (lms-detect.js and assignmentPage):
@@ -95,6 +96,10 @@ let rubricCount = null;
 /** The plan shown now, so the calendar file matches it exactly. */
 let currentPlan = [];
 let feedbackUnavailable = false;
+/** Whether the student has pressed Show my grade on this card. Never stored. */
+let gradeShown = false;
+/** The marks for each rubric criterion on the page, shown and hidden with the grade. */
+let markParts = [];
 let statusRegion = null;
 let stepsBody = null;
 let feedbackBody = null;
@@ -497,8 +502,53 @@ function renderSubmit(now) {
   submitBody.appendChild(el('p', dueSentence(detail, now), { margin: '6px 0 0' }));
 }
 
+/**
+ * A released grade is never put on the card unasked: seeing a mark by surprise, or hearing it
+ * read out in a library, can be distressing. The student presses Show to see it and Hide to put
+ * it away again. The choice lives in memory for this card only, so every new page starts hidden.
+ * The button changes in place, so keyboard focus stays on it.
+ */
+function paintMarkParts() {
+  for (const part of markParts) {
+    part.node.textContent = gradeShown ? part.text : '';
+  }
+}
+
+function renderGradeToggle(grade, gradeOnly) {
+  const wrap = el('div', undefined, { margin: '4px 0' });
+  if (gradeOnly) {
+    wrap.appendChild(
+      el('p', 'Your lecturer has released a grade. It is yours to see whenever you want to.', {
+        margin: '0 0 4px',
+      })
+    );
+  }
+  const line = el('p', undefined, { fontWeight: '600', margin: '4px 0' });
+  line.id = `${CARD_ID}-grade`;
+  const toggle = companionButton('Show my grade', () => {
+    gradeShown = !gradeShown;
+    paint();
+    paintMarkParts();
+    if (gradeShown) {
+      setStatus(grade ? `Grade: ${grade}.` : 'Your marks are shown.');
+    } else {
+      setStatus('Grade hidden.');
+    }
+  });
+  const paint = () => {
+    toggle.textContent = gradeShown ? 'Hide my grade' : 'Show my grade';
+    toggle.setAttribute('aria-expanded', String(gradeShown));
+    line.textContent = gradeShown && grade ? `Grade: ${grade}` : '';
+  };
+  toggle.setAttribute('aria-controls', line.id);
+  paint();
+  wrap.append(toggle, line);
+  return wrap;
+}
+
 function renderFeedback() {
   feedbackBody.replaceChildren();
+  markParts = [];
   if (!detail) {
     return;
   }
@@ -515,8 +565,9 @@ function renderFeedback() {
     );
     return;
   }
-  if (f.grade) {
-    feedbackBody.appendChild(el('p', `Grade: ${f.grade}`, { fontWeight: '600' }));
+  // A criterion's marks are part of the grade, so one button holds both back.
+  if (f.grade || f.rubric.some(result => result.points)) {
+    feedbackBody.appendChild(renderGradeToggle(f.grade, f.comments.length + f.rubric.length === 0));
   }
   if (f.comments.length > 0) {
     feedbackBody.appendChild(el('h4', 'Comments', SUBHEADING));
@@ -539,9 +590,13 @@ function renderFeedback() {
     for (const result of f.rubric) {
       const li = el('li', undefined, { margin: '6px 0' });
       li.appendChild(el('span', result.title, { fontWeight: '600' }));
-      const line = [result.rating, result.points].filter(Boolean).join(', ');
-      if (line) {
-        li.appendChild(document.createTextNode(`: ${line}`));
+      if (result.rating) {
+        li.appendChild(document.createTextNode(`: ${result.rating}`));
+      }
+      if (result.points) {
+        const marks = el('span');
+        markParts.push({ node: marks, text: `${result.rating ? ',' : ':'} ${result.points}` });
+        li.appendChild(marks);
       }
       if (result.comment) {
         li.appendChild(el('p', result.comment, { margin: '2px 0 0', fontSize: '13px' }));
@@ -550,6 +605,7 @@ function renderFeedback() {
     }
     feedbackBody.appendChild(ul);
   }
+  paintMarkParts();
 }
 
 function renderAll(now) {
@@ -686,14 +742,14 @@ function spokenFeedback() {
     return 'No feedback yet.';
   }
   const parts = ['Your feedback.'];
-  if (f.grade) {
+  if (f.grade && gradeShown) {
     parts.push(`Grade: ${f.grade}.`);
   }
   for (const c of f.comments) {
     parts.push(`${c.author} says: ${c.text.replace(/\n/g, ' ')}`);
   }
   for (const r of f.rubric) {
-    const line = [r.rating, r.points].filter(Boolean).join(', ');
+    const line = [r.rating, gradeShown && r.points].filter(Boolean).join(', ');
     parts.push(`${r.title}${line ? `: ${line}` : ''}.${r.comment ? ` ${r.comment}` : ''}`);
   }
   return parts.join(' ');
@@ -878,6 +934,7 @@ function forgetCard() {
   detail = null;
   canvasCourseName = null;
   feedbackUnavailable = false;
+  gradeShown = false;
   statusRegion = null;
   stepsBody = null;
   feedbackBody = null;

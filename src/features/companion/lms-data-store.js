@@ -16,6 +16,13 @@ import { companionButton } from './companion-ui.js';
 
 export const LMS_DATA_NAMES = ['weekSnapshot', 'feedbackLibrary', 'lastPages'];
 
+/** What each store holds, in the words a student sees in Your data. One label per name. */
+export const LMS_DATA_LABELS = {
+  weekSnapshot: "This week's deadlines, as last seen",
+  feedbackLibrary: 'Your feedback library: comments your lecturers left you',
+  lastPages: 'The last pages you read in your courses',
+};
+
 const DEVICE_KEY = 'lmsDataDevice';
 const storageKey = name => `lmsData_${name}`;
 

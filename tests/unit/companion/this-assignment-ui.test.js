@@ -249,19 +249,125 @@ describe('the card on Canvas', () => {
     expect(section('Steps').querySelectorAll('ul input[type="checkbox"]')[0].checked).toBe(true);
   });
 
-  test('Feedback: comments by author, rubric results and the released grade', async () => {
+  test('Feedback: comments by author and rubric results, with the grade held back until asked', async () => {
     await openCard();
     const feedback = section('Feedback');
     const text = feedback.textContent;
-    expect(text).toContain('72 out of 100');
+    expect(text).not.toContain('72 out of 100');
+    expect(text).not.toMatch(/Grade:/);
     expect(text).toContain('Dr Aoife Byrne');
     expect(text).toContain('A thoughtful start.');
     expect(text).toContain('Your lecturer');
     expect(text).toContain('Argument');
     expect(text).toContain('Developing');
-    expect(text).toContain('20 of 40');
+    // Marks for one criterion are part of the grade, so they wait for the same button.
+    expect(text).not.toContain('20 of 40');
     expect(text).toContain('Hold your position.');
     expect(feedback.querySelectorAll('ul').length).toBeGreaterThan(0);
+  });
+
+  describe('the grade is shown only when asked for', () => {
+    const gradeButton = () => buttonNamed('my grade');
+    const spokenFeedback = async () => {
+      createSavedUtterance.mockClear();
+      press(buttonNamed('Read feedback aloud'));
+      await settle();
+      const text = createSavedUtterance.mock.calls.at(-1)[0];
+      // Finish the reading, so the read button is back for the next press.
+      window.speechSynthesis.speak.mock.calls.at(-1)[0].onend();
+      return text;
+    };
+
+    test('a fresh card shows no grade, offers a button, and speaks none', async () => {
+      await openCard();
+      expect(card().textContent).not.toContain('72 out of 100');
+      expect(gradeButton().textContent).toBe('Show my grade');
+      expect(gradeButton().getAttribute('aria-expanded')).toBe('false');
+      expect(await spokenFeedback()).not.toMatch(/72|grade/i);
+    });
+
+    test('Show reveals it in place and says so; read aloud then includes it; Hide undoes both', async () => {
+      await openCard();
+      press(gradeButton());
+      expect(section('Feedback').textContent).toContain('72 out of 100');
+      expect(gradeButton().textContent).toBe('Hide my grade');
+      expect(gradeButton().getAttribute('aria-expanded')).toBe('true');
+      expect(card().querySelector('[role="status"]').textContent).toContain('72 out of 100');
+      expect(await spokenFeedback()).toContain('Grade: 72 out of 100');
+
+      press(gradeButton());
+      expect(section('Feedback').textContent).not.toContain('72 out of 100');
+      expect(gradeButton().textContent).toBe('Show my grade');
+      expect(gradeButton().getAttribute('aria-expanded')).toBe('false');
+      expect(await spokenFeedback()).not.toMatch(/72/);
+    });
+
+    test('the marks for each criterion are shown and spoken with the grade, not before', async () => {
+      await openCard();
+      expect(await spokenFeedback()).not.toMatch(/20 of 40/);
+
+      press(gradeButton());
+      expect(section('Feedback').textContent).toContain('Developing, 20 of 40');
+      expect(await spokenFeedback()).toContain('Developing, 20 of 40');
+
+      press(gradeButton());
+      expect(section('Feedback').textContent).not.toContain('20 of 40');
+      expect(section('Feedback').textContent).toContain('Developing');
+    });
+
+    test('marks with no overall grade still wait for the button', async () => {
+      client.getOwnSubmission.mockResolvedValue({
+        ok: true,
+        data: { ...submission(), grade: null },
+      });
+      await openCard();
+      expect(section('Feedback').textContent).not.toContain('20 of 40');
+      press(gradeButton());
+      expect(section('Feedback').textContent).toContain('20 of 40');
+      expect(section('Feedback').textContent).not.toMatch(/Grade:/);
+    });
+
+    test('works from the keyboard and keeps focus on the button', async () => {
+      await openCard();
+      gradeButton().focus();
+      gradeButton().dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      );
+      expect(section('Feedback').textContent).toContain('72 out of 100');
+      expect(document.activeElement).toBe(gradeButton());
+    });
+
+    test('is not remembered: a new card starts hidden, and nothing is stored', async () => {
+      await openCard();
+      press(gradeButton());
+      press(card().querySelector('.assist-companion-card__close'));
+      press(document.getElementById(TOGGLE_ID));
+      await settle();
+      expect(section('Feedback').textContent).not.toContain('72 out of 100');
+      expect(gradeButton().textContent).toBe('Show my grade');
+      expect(chrome.storage.local.set).not.toHaveBeenCalled();
+    });
+
+    test('a grade alone still counts as feedback, said without the grade', async () => {
+      client.getOwnSubmission.mockResolvedValue({
+        ok: true,
+        data: { ...emptySubmission(), grade: '72' },
+      });
+      await openCard();
+      expect(section('Feedback').textContent).not.toMatch(/No feedback yet/);
+      expect(section('Feedback').textContent).not.toContain('72');
+      expect(gradeButton()).toBeDefined();
+      expect(await spokenFeedback()).not.toMatch(/72/);
+    });
+
+    test('no grade and no marks released: no button', async () => {
+      client.getOwnSubmission.mockResolvedValue({
+        ok: true,
+        data: { ...submission(), grade: null, rubric_assessment: undefined },
+      });
+      await openCard();
+      expect(gradeButton()).toBeUndefined();
+    });
   });
 
   test('no feedback yet is said kindly', async () => {
@@ -526,6 +632,8 @@ describe('the card on Moodle', () => {
     expect(getSharedCanvasClient).not.toHaveBeenCalled();
     expect(section('Steps').textContent).toContain('Write up the lab.');
     expect(section('Steps').textContent).toContain('Lab report');
+    expect(section('Feedback').textContent).not.toContain('18.00 / 25.00');
+    press(buttonNamed('Show my grade'));
     expect(section('Feedback').textContent).toContain('18.00 / 25.00');
     expect(section('Feedback').textContent).toContain('Your lecturer');
     expect(section('Feedback').textContent).toContain('Good method.');

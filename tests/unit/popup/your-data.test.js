@@ -11,10 +11,8 @@
 
 import { webcrypto } from 'crypto';
 import { renderYourData } from '../../../src/popup/your-data.js';
-import {
-  saveSecureAPIKey,
-  getSecureAPIKey,
-} from '../../../src/core/storage/secure-key-storage.js';
+import { saveSecureAPIKey, getSecureAPIKey } from '../../../src/core/storage/secure-key-storage.js';
+import { LMS_DATA_NAMES, LMS_DATA_LABELS } from '../../../src/features/companion/lms-data-store.js';
 import { consentStorageKey, DESTINATIONS, getConsent } from '../../../src/utils/consent.js';
 
 const SEMANTIC_SCHOLAR = 'https://api.semanticscholar.org/*';
@@ -319,7 +317,128 @@ describe('saved AI keys', () => {
     const panel = await render();
     panel
       .querySelector('button[data-remove-key="openai"]')
-      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      .dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      );
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+});
+
+describe('course data', () => {
+  const section = panel => panel.querySelector('[data-your-data="course"]');
+  const radioFor = (panel, value) =>
+    panel.querySelector(`input[name="your-data-device"][value="${value}"]`);
+  const deleteButton = panel =>
+    [...section(panel).querySelectorAll('button')].find(b =>
+      /Delete all my course data/.test(b.textContent)
+    );
+  const choosePlace = (panel, value) => {
+    const input = radioFor(panel, value);
+    input.checked = true;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const keepSomething = () => {
+    store.lmsDataDevice = 'own';
+    for (const name of LMS_DATA_NAMES) {
+      store[`lmsData_${name}`] = { name };
+    }
+  };
+
+  it('names everything that is kept, from the one list, and says nothing is asked yet', async () => {
+    const panel = await render();
+    const text = section(panel).textContent;
+    for (const name of LMS_DATA_NAMES) {
+      expect(text).toContain(LMS_DATA_LABELS[name]);
+    }
+    expect(text).toMatch(/not asked/i);
+    expect(radioFor(panel, 'own').checked).toBe(false);
+    expect(radioFor(panel, 'shared').checked).toBe(false);
+  });
+
+  it('says the answer in words', async () => {
+    store.lmsDataDevice = 'own';
+    let panel = await render();
+    expect(section(panel).textContent).toContain(
+      'You said this is your own device, so course data is kept here.'
+    );
+    expect(radioFor(panel, 'own').checked).toBe(true);
+
+    store.lmsDataDevice = 'shared';
+    panel = await render();
+    expect(section(panel).textContent).toContain(
+      'You said this is a shared device, so nothing from your course is kept.'
+    );
+    expect(radioFor(panel, 'shared').checked).toBe(true);
+  });
+
+  it('changing to shared deletes everything kept, in the same step, and says so', async () => {
+    keepSomething();
+    const panel = await render();
+    choosePlace(panel, 'shared');
+    await settle();
+    await settle();
+    expect(store.lmsDataDevice).toBe('shared');
+    for (const name of LMS_DATA_NAMES) {
+      expect(store[`lmsData_${name}`]).toBeUndefined();
+    }
+    await announced();
+    expect(panel.querySelector('[role="status"]').textContent).toMatch(/deleted/i);
+    expect(section(panel).textContent).toContain('You said this is a shared device');
+  });
+
+  it('changing to own keeps nothing until the cards next run', async () => {
+    store.lmsDataDevice = 'shared';
+    const panel = await render();
+    choosePlace(panel, 'own');
+    await settle();
+    await settle();
+    expect(store.lmsDataDevice).toBe('own');
+    expect(Object.keys(store).filter(k => k.startsWith('lmsData_'))).toEqual([]);
+    await announced();
+    expect(panel.querySelector('[role="status"]').textContent).toMatch(/next/i);
+  });
+
+  it('asks before deleting, and Keep leaves the data and puts focus back', async () => {
+    keepSomething();
+    const panel = await render();
+    const opener = deleteButton(panel);
+    opener.focus();
+    press(opener);
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    press([...dialog.querySelectorAll('button')].find(b => /Keep/.test(b.textContent)));
+    await settle();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    for (const name of LMS_DATA_NAMES) {
+      expect(store[`lmsData_${name}`]).toEqual({ name });
+    }
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('deletes every store on confirm, announces it, and focus lands on something that exists', async () => {
+    keepSomething();
+    const panel = await render();
+    press(deleteButton(panel));
+    const dialog = document.querySelector('[role="dialog"]');
+    press([...dialog.querySelectorAll('button')].find(b => /Delete/.test(b.textContent)));
+    await settle();
+    await settle();
+    for (const name of LMS_DATA_NAMES) {
+      expect(store[`lmsData_${name}`]).toBeUndefined();
+    }
+    expect(store.lmsDataDevice).toBe('own');
+    await announced();
+    expect(panel.querySelector('[role="status"]').textContent).toMatch(/deleted/i);
+    expect(panel.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('the delete button works from the keyboard', async () => {
+    const panel = await render();
+    deleteButton(panel).dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    );
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   });
 });
