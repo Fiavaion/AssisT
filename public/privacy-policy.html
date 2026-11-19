@@ -348,9 +348,9 @@
         </div>
 
         <div class="meta">
-            <strong>Last Updated:</strong> October 28, 2026<br>
+            <strong>Last Updated:</strong> November 19, 2026<br>
             <strong>Effective Date:</strong> April 12, 2026<br>
-            <strong>Version:</strong> 1.0.0
+            <strong>Version:</strong> 1.1.0
         </div>
 
         <div class="tldr-box">
@@ -359,6 +359,7 @@
                 <li><strong>Nothing leaves your device until you say yes.</strong> AssisT asks about each online service separately, in setup or the first time a feature needs it, and remembers your answer</li>
                 <li><strong>No data collection by us:</strong> we don't track you, and there is no Fiavaion server to send anything to</li>
                 <li><strong>Local-only storage:</strong> your settings, notes, citations, and consent answers stay on your device</li>
+                <li><strong>Your course stays yours:</strong> on a learning site, AssisT reads your own deadlines, assignment and feedback only when you open one of its course cards, keeps them on your device only if you say it is your own device, and never sends them to us</li>
                 <li><strong>Every service named:</strong> the full list of services AssisT can reach, and exactly what each receives, is below, and nothing outside that list is contacted</li>
                 <li><strong>AI privacy options:</strong> local AI (Ollama) and in-browser AI (WebLLM) never send your text anywhere; cloud AI only sends it if you choose a provider and save your own key</li>
                 <li><strong>Change your mind any time:</strong> every consent answer and saved key can be reviewed and revoked in the popup, under Advanced Options &gt; Your data</li>
@@ -553,6 +554,19 @@
         <h3>5.5 Settings export</h3>
         <p>Exporting your settings, to move to a new computer or keep as a backup, never includes an AI key or a consent answer. Only preferences travel; the export is built from a fixed list of setting names, not a copy of everything in storage, so a credential can't be added to it by accident.</p>
 
+        <h3>5.6 Course information from your learning site</h3>
+        <p>On Canvas, Moodle and Google Classroom, AssisT offers four course cards: My week, This assignment, This page and My feedback library. They work from your own course information, and this is exactly how:</p>
+        <ul>
+            <li><strong>Nothing is read until you open a card.</strong> The cards put a small button on the page. No request is made, and nothing is read from your course, until you open one or press a button inside it</li>
+            <li><strong>It is read as you, from your own learning site.</strong> AssisT asks your learning site the same way the page you have open does, using the sign-in you already have. The requests go from your browser to your learning site and nowhere else. There is no Fiavaion server in between, so we never see them</li>
+            <li><strong>What is read.</strong> On Canvas: what is due and what is missing across your courses, the assignment you have open, your own submission with your lecturer's comments and rubric results, and the pages of a course when you ask to listen to it. On Moodle: your timeline of upcoming work, and the assignment or course page you have open. On Google Classroom: only the page you have open. On D2L Brightspace, if you have switched AssisT on for it: your courses and their assignment folders</li>
+            <li><strong>Only your own, and read-only.</strong> AssisT does not read other students' work, class lists or your inbox, and it never submits, changes or deletes anything on your learning site</li>
+            <li><strong>Your grade is shown only when you ask.</strong> If a grade has been released, This assignment shows a "Show my grade" button and nothing more. The grade is never stored and is not read aloud unless you have chosen to show it</li>
+            <li><strong>What is kept, and only on your own device.</strong> The first time something could be kept, AssisT asks "Is this your own device?". If you say yes, it keeps three things in Chrome's storage on this device: which pieces of work it showed you this week (so it can tell you what is new), your feedback library (your lecturers' comments, without grades), and the last few course pages you had open (so it can offer to pick up where you left off). If you say it is a shared device, none of this is kept</li>
+            <li><strong>You can see, change and delete it.</strong> In the popup, under Advanced Options &gt; Your data &gt; Course data, you can see what is kept, change your answer about the device, and delete everything with one button. Changing the answer to a shared device deletes it at once</li>
+            <li><strong>AI help is your choice.</strong> Some steps can use AI: an assignment in plain words, a fuller outline, and the themes in your feedback. With on-device AI the text never leaves your device. With a cloud AI provider, that text is sent to the provider you chose, under the consent described in Section 3 and to the services named in Section 4. Every one of these steps also works without AI</li>
+        </ul>
+
         <hr>
 
         <h2>6. Chrome permissions explained</h2>
@@ -593,6 +607,7 @@
             <li><code>classroom.google.com</code> (Google Classroom)</li>
             <li><code>docs.google.com</code> (Google Docs)</li>
         </ul>
+        <p>If your college runs Canvas or Moodle at its own address, AssisT can recognise the page and offer, in the popup, to switch itself on for that one site. Saying yes asks Chrome for access to that site only, not to all websites, and you can remove it at any time in Chrome Settings &rarr; Extensions &rarr; AssisT &rarr; Site access.</p>
         <p>On these sites, AssisT can read page content to provide accessibility features. This content is processed locally and is never sent to an outside service except the ones named in Section 4, and only once you have said yes to that one.</p>
 
         <h3>6.2 Optional: enable everywhere</h3>
@@ -608,7 +623,8 @@
 
         <h2>7. What AssisT never does</h2>
         <ul>
-            <li>Collect or store personal information</li>
+            <li>Collect personal information, or keep any of your information anywhere but your own device</li>
+            <li>Read other students' information, or change anything on your learning site</li>
             <li>Track your browsing activity</li>
             <li>Use analytics or tracking services</li>
             <li>Share data with advertisers</li>
