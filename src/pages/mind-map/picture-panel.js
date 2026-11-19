@@ -53,6 +53,14 @@ const carriesPicture = transfer =>
   [...(transfer.types || [])].some(type => type === 'Files' || type === 'text/uri-list');
 
 /**
+ * Is this drag the picture panel's to answer? A link dragged into a text box is text for that box,
+ * so it is left alone; a file is taken wherever it is, because the browser would open it.
+ */
+const takesDrag = event =>
+  carriesPicture(event.dataTransfer) &&
+  ([...event.dataTransfer.types].includes('Files') || !isTextField(event.target));
+
+/**
  * Mount the picture section.
  *
  * @param {HTMLElement} host - emptied on mount.
@@ -157,6 +165,8 @@ export function mountPicturePanel(host, options = {}) {
   let boundId = null;
   /** The node the panel last drew, to tell a new node from a redraw of the same one. */
   let shownFor = null;
+  /** The picture the panel last drew, to tell a replaced picture from a redraw of the same one. */
+  let shownPicture = null;
   let busy = false;
 
   // ---- the description -----------------------------------------------------
@@ -220,6 +230,10 @@ export function mountPicturePanel(host, options = {}) {
     const node = id ? nodeAt(history.current(), id) : null;
     const image = node ? node.image : undefined;
     const nodeChanged = id !== shownFor;
+    const pictureId = image ? image.id : null;
+    // What is about to be hidden cannot keep the keyboard; the node it was about is where it goes.
+    const focused = doc.activeElement;
+    const stranded = !image && (describe.contains(focused) || focused === removeButton);
 
     forLine.textContent = node ? `On '${nameOf(node.text)}'` : SELECT_A_NODE_FIRST;
     addButton.textContent = image ? 'Change picture' : 'Add picture';
@@ -236,16 +250,17 @@ export function mountPicturePanel(host, options = {}) {
       preview.alt = '';
     }
 
-    // A field about to be hidden cannot keep the keyboard; the node it described is where it goes.
-    if (!image && describe.contains(doc.activeElement)) {
+    if (stranded) {
       returnToNode(boundId || id);
     }
     describe.hidden = !image;
-    if (nodeChanged || doc.activeElement !== field) {
+    // The field keeps what is being typed, unless it is now about another node or another picture.
+    if (nodeChanged || pictureId !== shownPicture || doc.activeElement !== field) {
       field.value = image ? image.alt : '';
       boundId = image ? id : null;
     }
     shownFor = id;
+    shownPicture = pictureId;
   }
 
   // ---- adding and removing ---------------------------------------------------
@@ -373,10 +388,10 @@ export function mountPicturePanel(host, options = {}) {
    * the page is one the browser opens in place of the student's map.
    */
   const onDragOver = event => {
-    const transfer = event.dataTransfer;
-    if (!carriesPicture(transfer)) {
+    if (!takesDrag(event)) {
       return;
     }
+    const transfer = event.dataTransfer;
     event.preventDefault();
     const target = dropTargetAt(event.target);
     transfer.dropEffect = target ? 'copy' : 'none';
@@ -386,10 +401,10 @@ export function mountPicturePanel(host, options = {}) {
   const onDragEnd = () => mark(null);
 
   const onDrop = event => {
-    const transfer = event.dataTransfer;
-    if (!carriesPicture(transfer)) {
+    if (!takesDrag(event)) {
       return;
     }
+    const transfer = event.dataTransfer;
     event.preventDefault();
     mark(null);
     const target = dropTargetAt(event.target);

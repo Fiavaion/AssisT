@@ -30,7 +30,7 @@ import { fromOPML, toOPML } from '../../../../../../src/features/mindMap/core/se
 import { toSVG } from '../../../../../../src/features/mindMap/core/serialisers/svg.js';
 import { fromXMind } from '../../../../../../src/features/mindMap/core/serialisers/xmind.js';
 import { buildMap, idSource, sampleMap } from '../fixtures.js';
-import { picture, rawDataUrl } from '../image-fixtures.js';
+import { picture, pngBytes, rawDataUrl } from '../image-fixtures.js';
 
 const FIXTURE_1_0 = fs.readFileSync(path.join(__dirname, 'fixtures/assist-1.0.0.json'), 'utf8');
 
@@ -115,6 +115,32 @@ describe('AssisT JSON', () => {
     map = fromJSON(JSON.stringify(parsed), { onImagesLeftOut: count => counts.push(count) });
     expect(countImages(map)).toBe(8);
     expect('image' in map.nodes.n10).toBe(false);
+    expect(counts).toEqual([1]);
+  });
+
+  it('leaves out, and counts, a second picture filed under an id another picture has', () => {
+    const parsed = JSON.parse(
+      toJSON(buildMap({ text: 'Root', children: [{ text: 'A' }, { text: 'B' }] }))
+    );
+    parsed.nodes.n2.image = picture({ id: 'same', seed: 1 });
+    parsed.nodes.n3.image = picture({ id: 'same', seed: 2 });
+    const { map, counts } = leftOutBy(fromJSON, JSON.stringify(parsed));
+    expect(map.nodes.n2.image.id).toBe('same');
+    expect('image' in map.nodes.n3).toBe(false);
+    expect(counts).toEqual([1]);
+  });
+
+  it('leaves out, and counts, a moving picture', () => {
+    const parsed = JSON.parse(toJSON(buildMap({ text: 'Root', children: [{ text: 'A' }] })));
+    parsed.nodes.n2.image = {
+      id: 'img-a',
+      src: rawDataUrl('image/png', pngBytes(40, 40, { animated: true })),
+      width: 40,
+      height: 40,
+      alt: 'Spinner',
+    };
+    const { map, counts } = leftOutBy(fromJSON, JSON.stringify(parsed));
+    expect('image' in map.nodes.n2).toBe(false);
     expect(counts).toEqual([1]);
   });
 

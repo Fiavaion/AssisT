@@ -287,6 +287,31 @@ describe('picture panel', () => {
       history.undo();
       expect(returnToNode).toHaveBeenCalledWith('arg');
     });
+
+    it('does the same when the keyboard was on Remove picture, which goes with the picture', () => {
+      removeButton().focus();
+      history.undo();
+      expect(removeButton().hidden).toBe(true);
+      expect(returnToNode).toHaveBeenCalledWith('arg');
+    });
+
+    it('leaves the keyboard alone on Add picture, which stays', () => {
+      addButton().focus();
+      history.undo();
+      expect(returnToNode).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(addButton());
+    });
+
+    it('empties the field when a picture pasted into it replaces the one it described', async () => {
+      description().focus();
+      description().value = 'The old picture';
+      description().dispatchEvent(new Event('input', { bubbles: true }));
+      transferEvent('paste', description(), { files: [pngFile()], types: ['Files'] });
+      await settle();
+
+      expect(imageOf('arg')).toEqual({ id: 'pic-2', ...ENCODED, alt: '' });
+      expect(description().value).toBe('');
+    });
   });
 
   describe('removing', () => {
@@ -379,6 +404,25 @@ describe('picture panel', () => {
       expect(selection.get()).toBe('ev');
       expect(imageOf('ev').src).toBe(ENCODED.src);
       expect(imageOf('arg')).toBeUndefined();
+    });
+
+    it('leaves a link dragged into a text box to the text box', () => {
+      const field = document.createElement('textarea');
+      zone.appendChild(field);
+      const over = transferEvent('dragover', field, { types: ['text/uri-list', 'text/plain'] });
+      const drop = transferEvent('drop', field, { types: ['text/uri-list', 'text/plain'] });
+
+      expect(over.event.defaultPrevented).toBe(false);
+      expect(drop.event.defaultPrevented).toBe(false);
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it('still keeps a file let fall on a text box from opening in the tab', () => {
+      const field = document.createElement('textarea');
+      zone.appendChild(field);
+      const drop = transferEvent('drop', field, { files: [pngFile()] });
+      expect(drop.event.defaultPrevented).toBe(true);
+      expect(encode).not.toHaveBeenCalled();
     });
 
     it('refuses a picture dragged from a web page as a link, without fetching it', async () => {

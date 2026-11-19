@@ -23,7 +23,7 @@
  * @module pages/mind-map/picture-encode
  */
 
-import { MAX_IMAGE_BYTES, imageBytes } from '../../features/mindMap/core/image.js';
+import { MAX_IMAGE_BYTES, headerSize, imageBytes } from '../../features/mindMap/core/image.js';
 import { MindMapError } from '../../features/mindMap/core/map-model.js';
 
 /** The file types a student may add. The same list is the file picker's `accept`. */
@@ -49,6 +49,18 @@ const QUALITY_STEPS = Object.freeze([0.92, 0.85, 0.75, 0.65, 0.5]);
  * 15 MB; a file several times that is more likely to hurt the tab than to be a picture of a slide.
  */
 const MAX_SOURCE_BYTES = 40 * 1024 * 1024;
+
+/**
+ * A file whose header claims more pixels than this is refused before it is decoded. A flat colour
+ * compresses to almost nothing, so a file of a few kilobytes can claim a size that takes gigabytes
+ * to decode. This is above a 64-megapixel phone photo at full size.
+ */
+const MAX_SOURCE_PIXELS = 80_000_000;
+
+/** Enough of a file to hold a PNG or WebP header, and a JPEG's unless its preamble is very long. */
+const HEADER_BYTES = 65536;
+
+const browserHeader = async file => new Uint8Array(await file.slice(0, HEADER_BYTES).arrayBuffer());
 
 const refuse = code => new MindMapError(code, `Picture refused: ${code}`);
 
@@ -144,19 +156,22 @@ function encodeAt(deps, bitmap, width, height, transparentInput) {
  * Turn a file a student picked, pasted or dropped into a picture the map can hold.
  *
  * @param {File|Blob} file
- * @param {Object} [deps] - the two browser boundaries, replaced in the unit suite.
+ * @param {Object} [deps] - the browser boundaries, replaced in the unit suite.
+ * @param {(file: Blob) => Promise<Uint8Array>} [deps.readHeader] - the first bytes of the file.
  * @param {(file: Blob) => Promise<{width: number, height: number, close?: () => void}>} [deps.decode]
  * @param {() => HTMLCanvasElement} [deps.makeCanvas]
  * @returns {Promise<{src: string, width: number, height: number}>} the re-encoded data URL and its
  *   pixel size; the caller adds an id and a description.
  * @throws {MindMapError} IMAGE_NOT_EMBEDDED for something that is not a file, IMAGE_UNSUPPORTED_TYPE
  *   for anything but PNG, JPEG or WebP, IMAGE_DAMAGED when the browser cannot decode it,
- *   IMAGE_TOO_LARGE when it cannot be brought under the cap, NO_CANVAS when there is no 2D canvas.
+ *   IMAGE_TOO_LARGE when it cannot be brought under the cap, IMAGE_DIMENSIONS when its header
+ *   claims more pixels than a tab should decode, NO_CANVAS when there is no 2D canvas.
  */
 export async function encodePicture(file, deps = {}) {
   const tools = {
     decode: deps.decode || browserDecode,
     makeCanvas: deps.makeCanvas || browserCanvas,
+    readHeader: deps.readHeader || browserHeader,
   };
   if (!(file instanceof Blob)) {
     throw refuse('IMAGE_NOT_EMBEDDED');
@@ -166,6 +181,15 @@ export async function encodePicture(file, deps = {}) {
   }
   if (file.size > MAX_SOURCE_BYTES) {
     throw refuse('IMAGE_TOO_LARGE');
+  }
+
+  // A header that cannot be read, or that does not say, is left for the decoder to judge.
+  const claimed = await tools
+    .readHeader(file)
+    .then(bytes => headerSize(file.type, bytes))
+    .catch(() => null);
+  if (claimed && claimed.width * claimed.height > MAX_SOURCE_PIXELS) {
+    throw refuse('IMAGE_DIMENSIONS');
   }
 
   let bitmap;

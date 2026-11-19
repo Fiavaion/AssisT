@@ -59,6 +59,27 @@ describe('checkImage accepts a re-encoded raster', () => {
   });
 });
 
+describe('checkImage refuses a moving picture, which a file can carry and the editor never writes', () => {
+  it('refuses an animated PNG', () => {
+    const src = dataUrl('png', 64, 64, { animated: true });
+    expect(refusal({ id: 'p1', src, width: 64, height: 64, alt: '' })).toBe(
+      'IMAGE_UNSUPPORTED_TYPE'
+    );
+  });
+
+  it('refuses an animated WebP', () => {
+    const src = dataUrl('webp', 64, 64, { kind: 'VP8X', flags: 0x02 });
+    expect(refusal({ id: 'p1', src, width: 64, height: 64, alt: '' })).toBe(
+      'IMAGE_UNSUPPORTED_TYPE'
+    );
+  });
+
+  it('still takes an extended WebP that is only transparent', () => {
+    const src = dataUrl('webp', 64, 64, { kind: 'VP8X', flags: 0x10 });
+    expect(refusal({ id: 'p1', src, width: 64, height: 64, alt: '' })).toBe('accepted');
+  });
+});
+
 describe('checkImage refuses, with a code, everything that is not one', () => {
   it.each([
     ['an SVG data URL', { src: rawDataUrl('image/svg+xml', svgBytes) }, 'IMAGE_UNSUPPORTED_TYPE'],

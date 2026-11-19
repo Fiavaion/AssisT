@@ -13,7 +13,7 @@
 import { MAX_IMAGE_BYTES, checkImage } from '../../../../src/features/mindMap/core/image.js';
 import { MindMapError } from '../../../../src/features/mindMap/core/map-model.js';
 import { MAX_ENCODED_SIDE, encodePicture } from '../../../../src/pages/mind-map/picture-encode.js';
-import { dataUrl } from '../../features/mindMap/core/image-fixtures.js';
+import { dataUrl, pngBytes } from '../../features/mindMap/core/image-fixtures.js';
 
 /** A file the student picked: the bytes do not matter, the decoder is faked. */
 const file = (type, bytes = 'not really a picture') =>
@@ -179,6 +179,28 @@ describe('encodePicture', () => {
     await expect(refusal).rejects.toBeInstanceOf(MindMapError);
     await expect(refusal).rejects.toMatchObject({ code: 'IMAGE_UNSUPPORTED_TYPE' });
     expect(decode).not.toHaveBeenCalled();
+  });
+
+  it('refuses a file whose header claims a vast picture, before anything decodes it', async () => {
+    const decode = jest.fn();
+    const readHeader = async () => Uint8Array.from(pngBytes(60000, 60000));
+    const { makeCanvas } = fakeCanvasFactory({ bytesFor: () => 100 });
+
+    await expect(
+      encodePicture(file('image/png'), { decode, makeCanvas, readHeader })
+    ).rejects.toMatchObject({ code: 'IMAGE_DIMENSIONS' });
+    expect(decode).not.toHaveBeenCalled();
+  });
+
+  it('lets the decoder decide when the header cannot be read', async () => {
+    const decode = jest.fn().mockResolvedValue({ width: 400, height: 300 });
+    const readHeader = async () => {
+      throw new Error('unreadable');
+    };
+    const { makeCanvas } = fakeCanvasFactory({ bytesFor: () => 100 });
+
+    const out = await encodePicture(file('image/jpeg'), { decode, makeCanvas, readHeader });
+    expect(out).toMatchObject({ width: 400, height: 300 });
   });
 
   it('refuses a file the browser cannot decode as damaged', async () => {

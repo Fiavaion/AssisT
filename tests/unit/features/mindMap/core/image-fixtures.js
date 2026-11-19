@@ -34,8 +34,12 @@ const ascii = text => [...text].map(character => character.charCodeAt(0));
 const filler = (length, seed = 1) =>
   Array.from({ length }, (_value, at) => (at * 31 + seed * 7) & 255);
 
-/** @returns {number[]} a PNG signature and IHDR for this size, then `extra` bytes. */
-export function pngBytes(width, height, { extra = 32, seed = 1 } = {}) {
+/**
+ * @returns {number[]} a PNG signature and IHDR for this size, then `extra` bytes. `animated` puts
+ *   the `acTL` chunk of an animated PNG after the header, where the format requires it.
+ */
+export function pngBytes(width, height, { extra = 32, seed = 1, animated = false } = {}) {
+  const acTL = animated ? [...be32(8), ...ascii('acTL'), ...be32(2), ...be32(0), ...be32(0)] : [];
   return [
     0x89,
     0x50,
@@ -55,6 +59,7 @@ export function pngBytes(width, height, { extra = 32, seed = 1 } = {}) {
     0,
     0,
     ...be32(0),
+    ...acTL,
     ...filler(extra, seed),
   ];
 }
@@ -83,8 +88,11 @@ export function jpegBytes(width, height, { extra = 32, seed = 1 } = {}) {
   return [0xff, 0xd8, ...app0, ...sof0, ...filler(extra, seed), 0xff, 0xd9];
 }
 
-/** @returns {number[]} a WebP in the lossy (`VP8 `), lossless (`VP8L`) or extended (`VP8X`) layout. */
-export function webpBytes(width, height, { kind = 'VP8 ', extra = 32, seed = 1 } = {}) {
+/**
+ * @returns {number[]} a WebP in the lossy (`VP8 `), lossless (`VP8L`) or extended (`VP8X`) layout.
+ *   `flags` is the extended layout's feature byte: 0x10 for transparency, 0x02 for animation.
+ */
+export function webpBytes(width, height, { kind = 'VP8 ', extra = 32, seed = 1, flags = 0 } = {}) {
   let chunk;
   if (kind === 'VP8 ') {
     chunk = [0, 0, 0, 0x9d, 0x01, 0x2a, ...le16(width), ...le16(height)];
@@ -92,7 +100,7 @@ export function webpBytes(width, height, { kind = 'VP8 ', extra = 32, seed = 1 }
     const bits = ((width - 1) & 0x3fff) | (((height - 1) & 0x3fff) << 14);
     chunk = [0x2f, ...le32(bits)];
   } else {
-    chunk = [0, 0, 0, 0, ...le24(width - 1), ...le24(height - 1)];
+    chunk = [flags, 0, 0, 0, ...le24(width - 1), ...le24(height - 1)];
   }
   const body = [...ascii(kind), ...le32(chunk.length), ...chunk, ...filler(extra, seed)];
   return [...ascii('RIFF'), ...le32(body.length + 4), ...ascii('WEBP'), ...body];

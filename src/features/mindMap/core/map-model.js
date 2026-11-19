@@ -121,7 +121,9 @@ export function imageBytes(src) {
   return Math.floor((data.length * 3) / 4) - padding;
 }
 
-const isSide = value => Number.isInteger(value) && value >= 1 && value <= MAX_IMAGE_SIDE;
+/** A whole number of pixels a picture's side may be. */
+export const isImageSide = value =>
+  Number.isInteger(value) && value >= 1 && value <= MAX_IMAGE_SIDE;
 
 /**
  * The quick test `validateMap` runs on every save: the shape of a checked picture, without
@@ -139,8 +141,8 @@ export function isImageShape(value) {
     typeof value.src === 'string' &&
     IMAGE_DATA_URL.test(value.src) &&
     imageBytes(value.src) <= MAX_IMAGE_BYTES &&
-    isSide(value.width) &&
-    isSide(value.height) &&
+    isImageSide(value.width) &&
+    isImageSide(value.height) &&
     typeof value.alt === 'string' &&
     value.alt.length <= MAX_ALT_LENGTH
   );

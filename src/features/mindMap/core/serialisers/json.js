@@ -17,8 +17,8 @@ import { importCaps, namedOr, tooDeep, tooManyNodes } from './import-map.js';
 
 /**
  * The pictures a file may bring in. Each one goes through `checkImage`, as one the editor made
- * does; one that fails, or that would take the map past its share of pictures, is left out and
- * counted rather than failing the file, because a student opening their own map should get the
+ * does; one that fails, that shares its id with a different picture, or that would take the map
+ * past its share of pictures, is left out and counted rather than failing the file, because a student opening their own map should get the
  * words back even when a picture in it has been tampered with or cut short. Kept in the order the
  * file lists its nodes, so which pictures are left out at the cap does not depend on chance.
  *
@@ -27,6 +27,7 @@ import { importCaps, namedOr, tooDeep, tooManyNodes } from './import-map.js';
  */
 function readPictures(entries) {
   const kept = new Map();
+  const srcById = new Map();
   let leftOut = 0;
   let bytes = 0;
   for (const [id, node] of entries) {
@@ -43,11 +44,14 @@ function readPictures(entries) {
       leftOut += 1;
       continue;
     }
-    if (bytes + imageBytes(picture.src) > MAX_MAP_IMAGE_BYTES) {
+    // One id names one picture: a second, different picture under it would fail the whole map.
+    const clashes = srcById.has(picture.id) && srcById.get(picture.id) !== picture.src;
+    if (clashes || bytes + imageBytes(picture.src) > MAX_MAP_IMAGE_BYTES) {
       leftOut += 1;
       continue;
     }
     bytes += imageBytes(picture.src);
+    srcById.set(picture.id, picture.src);
     kept.set(id, picture);
   }
   return { kept, leftOut };

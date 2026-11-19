@@ -42,7 +42,11 @@ has to open again: the importer reads files of up to 20 MB.
    `IMAGE_NOT_EMBEDDED` (a web address, file path or blob), `IMAGE_UNSUPPORTED_TYPE`,
    `IMAGE_DAMAGED`, `IMAGE_TOO_LARGE`, `IMAGE_DIMENSIONS`. The header is read because a small file
    can decode to an enormous picture: a PNG of one colour claiming 100 by 100 can hold 10,000 by
-   10,000 pixels, four hundred megabytes in the tab that draws it.
+   10,000 pixels, four hundred megabytes in the tab that draws it. A file can also carry an
+   animated PNG or WebP, which the re-encode never writes; `checkImage` refuses one
+   (`IMAGE_UNSUPPORTED_TYPE`), so a picture on a map never moves or flashes. For the same reason
+   the editor reads a picked file's header before decoding it and refuses one that claims more
+   than 80 million pixels.
 4. **Caps.** One picture: 1 MB once decoded, at most 2,048 pixels on a side. One map: 8 MB of
    pictures (`MAP_IMAGES_FULL` when a new one would pass it). A 1,600-pixel JPEG of a slide
    re-encodes to 150 to 500 KB, so a map holds two or three dozen ordinary pictures, and a full map
@@ -65,15 +69,15 @@ has to open again: the importer reads files of up to 20 MB.
 
 What each format does with a picture:
 
-| Format                         | Export                                                                                                       | Import                                                                                                                                                  |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| AssisT JSON                    | the picture, whole                                                                                           | each picture checked; one that fails, or passes the map cap, is left out and counted (`onImagesLeftOut`), and the map opens                             |
-| FreeMind / Freeplane `.mm`     | the description as the last line of the node's note: `Picture: <description>`, or `Picture (no description)` | reads that line back as note text; a foreign picture (an `ExternalObject` hook, an `<img>` in a label or note) is counted, never read and never fetched |
-| XMind `.xmind`                 | none (import only, ADR 0003)                                                                                 | pictures on the imported sheet are counted (`imagesLeftOut`); the archive's resources are not unpacked                                                  |
-| Markdown                       | the description as a `> ` note line under the bullet                                                         | reads back as note text                                                                                                                                 |
-| OPML                           | the description as the last line of `_note`                                                                  | reads back as note text                                                                                                                                 |
-| Plain text outline             | none (import only)                                                                                           | carries no pictures                                                                                                                                     |
-| SVG, and the PNG drawn from it | the picture embedded as an `<image>` with an `xlink:href` data URL, where the layout put it                  | none                                                                                                                                                    |
+| Format                         | Export                                                                                                       | Import                                                                                                                                                              |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AssisT JSON                    | the picture, whole                                                                                           | each picture checked; one that fails, shares its id with a different picture, or passes the map cap, is left out and counted (`onImagesLeftOut`), and the map opens |
+| FreeMind / Freeplane `.mm`     | the description as the last line of the node's note: `Picture: <description>`, or `Picture (no description)` | reads that line back as note text; a foreign picture (an `ExternalObject` hook, an `<img>` in a label or note) is counted, never read and never fetched             |
+| XMind `.xmind`                 | none (import only, ADR 0003)                                                                                 | pictures on the imported sheet are counted (`imagesLeftOut`); the archive's resources are not unpacked                                                              |
+| Markdown                       | the description as a `> ` note line under the bullet                                                         | reads back as note text                                                                                                                                             |
+| OPML                           | the description as the last line of `_note`                                                                  | reads back as note text                                                                                                                                             |
+| Plain text outline             | none (import only)                                                                                           | carries no pictures                                                                                                                                                 |
+| SVG, and the PNG drawn from it | the picture embedded as an `<image>` with an `xlink:href` data URL, where the layout put it                  | none                                                                                                                                                                |
 
 `countImages(map)` is the number Markdown, OPML and `.mm` leave out, so the editor can tell the
 student after such an export.

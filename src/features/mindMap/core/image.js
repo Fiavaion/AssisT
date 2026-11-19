@@ -12,8 +12,10 @@
  *
  *   { id, src: 'data:image/png|jpeg|webp;base64,...', width, height, alt }
  *
- * where the base64 is whole, the bytes it decodes to really are the type the URL names, and the
- * pixel size the file's own header gives is the size claimed. Nothing is ever fetched: a picture
+ * where the base64 is whole, the bytes it decodes to really are the type the URL names, the pixel
+ * size the file's own header gives is the size claimed, and the picture is still: a file can carry
+ * an animated PNG or WebP that the re-encode would never write, and a picture that moves or
+ * flashes on a study map is refused. Nothing is ever fetched: a picture
  * that is a link to somewhere (`https:`, `file:`, `blob:`, a relative path) is refused, so a map
  * cannot be made to call out of the device by opening it.
  *
@@ -32,6 +34,7 @@ import {
   MAX_IMAGE_SIDE,
   MindMapError,
   imageBytes,
+  isImageSide,
   isSafeId,
 } from './map-model.js';
 
@@ -55,8 +58,6 @@ export const DISPLAY_MAX_HEIGHT = 160;
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
 const isObject = value => typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const isSide = value => Number.isInteger(value) && value >= 1 && value <= MAX_IMAGE_SIDE;
 
 const isAlt = value => typeof value === 'string' && value.length <= MAX_ALT_LENGTH;
 
@@ -99,6 +100,9 @@ const ascii = text => [...text].map(character => character.charCodeAt(0));
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
+const be32 = (bytes, at) =>
+  ((bytes[at] << 24) | (bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3]) >>> 0;
+
 /** A PNG's size is in its first chunk, which the format requires to be IHDR. */
 function pngSize(bytes) {
   if (
@@ -108,9 +112,25 @@ function pngSize(bytes) {
   ) {
     return null;
   }
-  const be32 = at =>
-    ((bytes[at] << 24) | (bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3]) >>> 0;
-  return { width: be32(16), height: be32(20) };
+  return { width: be32(bytes, 16), height: be32(bytes, 20) };
+}
+
+/**
+ * An animated PNG says so in an `acTL` chunk, which the format puts before the first image data.
+ * The chunks are walked by their lengths up to that data, and no further.
+ */
+function pngMoves(bytes) {
+  let at = PNG_SIGNATURE.length;
+  while (at + 12 <= bytes.length) {
+    if (startsWith(bytes, ascii('acTL'), at + 4)) {
+      return true;
+    }
+    if (startsWith(bytes, ascii('IDAT'), at + 4)) {
+      return false;
+    }
+    at += 12 + be32(bytes, at);
+  }
+  return false;
 }
 
 /**
@@ -183,11 +203,32 @@ function webpSize(bytes) {
   return null;
 }
 
+/** An animated WebP is always in the extended layout, with the animation bit set in its flags. */
+const webpMoves = bytes => startsWith(bytes, ascii('VP8X'), 12) && (bytes[20] & 0x02) !== 0;
+
 const SIZE_READERS = new Map([
   ['png', pngSize],
   ['jpeg', jpegSize],
   ['webp', webpSize],
 ]);
+
+/** The types that can hold an animation. A JPEG cannot. */
+const MOTION_READERS = new Map([
+  ['png', pngMoves],
+  ['webp', webpMoves],
+]);
+
+/**
+ * The pixel size a picture file's own header gives, read from its first bytes without decoding it.
+ *
+ * @param {string} mime - `image/png`, `image/jpeg` or `image/webp`.
+ * @param {Uint8Array} bytes - the start of the file; a JPEG's size can sit past a long preamble.
+ * @returns {{width: number, height: number}|null} null when these bytes do not say.
+ */
+export function headerSize(mime, bytes) {
+  const read = SIZE_READERS.get(String(mime).replace(/^image\//, ''));
+  return read ? read(bytes) : null;
+}
 
 /**
  * Check a picture and return the five fields a node keeps, and nothing else it was given.
@@ -198,7 +239,8 @@ const SIZE_READERS = new Map([
  * - `IMAGE_INVALID` — not a picture object, an id a node could not file it under, or a description
  *   that is not text or is longer than MAX_ALT_LENGTH.
  * - `IMAGE_NOT_EMBEDDED` — the picture is a link (web address, file path, blob) rather than data.
- * - `IMAGE_UNSUPPORTED_TYPE` — data, but not a base64 PNG, JPEG or WebP: SVG, GIF, HTML, anything.
+ * - `IMAGE_UNSUPPORTED_TYPE` — data, but not a base64 PNG, JPEG or WebP: SVG, GIF, HTML, anything;
+ *   or a PNG or WebP that is an animation.
  * - `IMAGE_DAMAGED` — the base64 is cut short or malformed, or its bytes are not the type named.
  * - `IMAGE_TOO_LARGE` — over MAX_IMAGE_BYTES once decoded.
  * - `IMAGE_DIMENSIONS` — the size is not whole pixels, a side is over MAX_IMAGE_SIDE, or the file's
@@ -236,13 +278,14 @@ export function checkImage(image) {
       'This picture is larger than 1 MB, which is more than one node can hold.'
     );
   }
-  if (!isSide(width) || !isSide(height)) {
+  if (!isImageSide(width) || !isImageSide(height)) {
     throw refuse(
       'IMAGE_DIMENSIONS',
       `A picture has to be between 1 and ${MAX_IMAGE_SIDE} pixels on each side.`
     );
   }
-  const size = SIZE_READERS.get(type[1])(decodeBase64(data));
+  const bytes = decodeBase64(data);
+  const size = SIZE_READERS.get(type[1])(bytes);
   if (!size) {
     throw refuse(
       'IMAGE_DAMAGED',
@@ -253,6 +296,12 @@ export function checkImage(image) {
     throw refuse(
       'IMAGE_DIMENSIONS',
       'This picture is not the size it says it is, so it cannot be shown.'
+    );
+  }
+  if (MOTION_READERS.get(type[1])?.(bytes)) {
+    throw refuse(
+      'IMAGE_UNSUPPORTED_TYPE',
+      'A picture on a node has to be still, not an animation.'
     );
   }
   return { id, src, width, height, alt };
