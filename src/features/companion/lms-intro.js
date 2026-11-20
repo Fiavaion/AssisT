@@ -42,6 +42,7 @@ const PRIVACY_LINE =
   'AssisT reads nothing from your course until you open a card. What it reads stays on this ' +
   'device unless you ask an online AI to help.';
 const ANNOUNCEMENT = "A short introduction to AssisT's course cards has appeared.";
+const ARRIVAL_DELAY_MS = 150;
 const SWITCHED_OFF_LINE =
   'Switched off. To turn them back on, open the AssisT popup and search for My week, ' +
   'This assignment, This page or My feedback library.';
@@ -224,7 +225,6 @@ export async function init({ onSwitchedOff } = {}) {
   privacy.textContent = PRIVACY_LINE;
   body.appendChild(privacy);
 
-  // The region is in the page before it has anything to say, so the words are announced.
   const status = companionStatusRegion(body);
   hideVisually(status);
 
@@ -256,12 +256,27 @@ export async function init({ onSwitchedOff } = {}) {
   body.appendChild(actions);
 
   document.body.appendChild(root);
-  countLmsIntroShowing().catch(() => {});
-  setTimeout(() => {
-    if (root.isConnected && status.textContent === '') {
+
+  // It has been shown, and can say so, once it is actually on screen. A dialog of the page's own
+  // (Moodle's first-visit tour) or a card the student opened can hold it back, and a showing
+  // nobody saw must not use up one of the three.
+  let arrived = false;
+  const arrive = () => {
+    if (arrived || !root.isConnected || root.hidden) {
+      return;
+    }
+    arrived = true;
+    arrivalWatcher.disconnect();
+    countLmsIntroShowing().catch(() => {});
+    if (status.textContent === '') {
       status.textContent = ANNOUNCEMENT;
     }
-  }, 150);
+  };
+  // The wait lets the lane decide whether it is held back, and puts the live region in the page
+  // before it has anything to say, so the words are announced.
+  const arrivalWatcher = new MutationObserver(() => setTimeout(arrive, ARRIVAL_DELAY_MS));
+  arrivalWatcher.observe(root, { attributes: true, attributeFilter: ['hidden'] });
+  setTimeout(arrive, ARRIVAL_DELAY_MS);
 }
 
 /** Take the introduction off the page without answering it. Idempotent. */

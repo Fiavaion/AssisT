@@ -176,6 +176,9 @@ describe('when it shows', () => {
       await init();
       await flush();
       expect(intro()).not.toBeNull();
+      // A showing counts once it has been on screen, not when it is made.
+      jest.advanceTimersByTime(500);
+      await flush();
       cleanup();
       await flush();
     }
@@ -386,5 +389,46 @@ describe('a card the student opens', () => {
     expect(intro().isConnected).toBe(true);
     expect(intro().hidden).toBe(false);
     expect(store[LMS_INTRO_SEEN_KEY]).toBeUndefined();
+  });
+});
+
+describe('while the page has a dialog of its own up', () => {
+  test('it waits, uncounted and unannounced, and arrives when the page has finished', async () => {
+    await init();
+    const live = intro().querySelector('[aria-live="polite"]');
+    // What Moodle's tour does to every other child of the body.
+    intro().setAttribute('aria-hidden', 'true');
+    await flush();
+    expect(intro().hidden).toBe(true);
+
+    jest.advanceTimersByTime(500);
+    await flush();
+    expect(live.textContent).toBe('');
+    expect(store.companionLmsIntroShowings).toBeUndefined();
+
+    intro().removeAttribute('aria-hidden');
+    await flush();
+    expect(intro().hidden).toBe(false);
+    jest.advanceTimersByTime(500);
+    await flush();
+
+    expect(live.textContent).toMatch(/introduction/i);
+    expect(store.companionLmsIntroShowings).toBe(1);
+  });
+
+  test('a showing is counted once, however often it steps aside afterwards', async () => {
+    await init();
+    jest.advanceTimersByTime(500);
+    await flush();
+    expect(store.companionLmsIntroShowings).toBe(1);
+
+    intro().setAttribute('aria-hidden', 'true');
+    await flush();
+    intro().removeAttribute('aria-hidden');
+    await flush();
+    jest.advanceTimersByTime(500);
+    await flush();
+
+    expect(store.companionLmsIntroShowings).toBe(1);
   });
 });

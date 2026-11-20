@@ -199,16 +199,21 @@ export function restackFloatingCards() {
   // A first-run hint steps aside while a card the student opened is open, and returns when it
   // closes: the hints arrive first and would otherwise hold the lane, leaving the card that was
   // asked for the minimum height on top of them. Hidden is not dismissed - nothing is recorded.
+  // It also waits while the page has a dialog of its own up. Such a dialog (Moodle's first-visit
+  // tour) marks everything else in the body aria-hidden and takes the mark off when it closes; a
+  // hint left on screen would sit over part of it, unheard.
   const isHint = card => card.classList.contains(HINT_CLASS);
   const askedFor = floating.filter(card => !isHint(card));
   for (const card of floating) {
-    const hide = askedFor.length > 0 && isHint(card);
+    const hide =
+      isHint(card) && (askedFor.length > 0 || card.getAttribute('aria-hidden') === 'true');
     if (card.hidden === hide) {
       continue;
     }
     if (hide && card.contains(document.activeElement)) {
       // Focus cannot stay in a card that is going: it goes to the newest card that was asked for.
-      askedFor[askedFor.length - 1].querySelector('.assist-companion-card__close')?.focus();
+      // Behind a page dialog there is none, and the page has taken focus into its dialog.
+      askedFor[askedFor.length - 1]?.querySelector('.assist-companion-card__close')?.focus();
     }
     card.hidden = hide;
   }
@@ -435,11 +440,19 @@ export function createCompanionCard({
       : null;
   resizeObserver?.observe(root);
 
+  // The page marks and unmarks a hint as hidden without telling anyone (see restackFloatingCards).
+  const pageMarkObserver =
+    hint && floating && typeof MutationObserver === 'function'
+      ? new MutationObserver(restackFloatingCards)
+      : null;
+  pageMarkObserver?.observe(root, { attributes: true, attributeFilter: ['aria-hidden'] });
+
   const close = () => {
     if (escapeCloses) {
       document.removeEventListener('keydown', onKeydown);
     }
     resizeObserver?.disconnect();
+    pageMarkObserver?.disconnect();
     const hadFocus = root.contains(document.activeElement);
     root.remove();
     if (floating) {

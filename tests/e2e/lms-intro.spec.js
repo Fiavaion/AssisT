@@ -191,6 +191,43 @@ test.describe('The learning-site introduction', () => {
     expect(await readLocal(store, ['companionLmsIntroSeen', 'companionStudyTipSeen'])).toEqual({});
   });
 
+  test('it and the study tip wait while the page has a dialog of its own up', async ({
+    context,
+    extensionId,
+  }) => {
+    await routeCanvas(context);
+    const store = await openReadyPopup(context, extensionId);
+    const page = await context.newPage();
+    await page.goto(PAGE_URL);
+    const intro = page.locator(INTRO);
+    const tip = page.locator(STUDY_TIP);
+    await expect(intro).toBeVisible({ timeout: 15000 });
+    await expect(tip).toBeVisible();
+
+    // What a page dialog that hides its siblings does (Moodle's first-visit tour): every other
+    // child of the body is marked hidden from assistive technology until the dialog closes.
+    const markSiblings = hidden =>
+      page.evaluate(mark => {
+        for (const el of document.body.children) {
+          if (mark) {
+            el.setAttribute('aria-hidden', 'true');
+          } else {
+            el.removeAttribute('aria-hidden');
+          }
+        }
+      }, hidden);
+
+    await markSiblings(true);
+    await expect(intro).toBeHidden();
+    await expect(tip).toBeHidden();
+
+    await markSiblings(false);
+    await expect(intro).toBeVisible();
+    await expect(tip).toBeVisible();
+    await expect(page.getByRole('region', { name: /AssisT on this site/ })).toBeVisible();
+    expect(await readLocal(store, ['companionLmsIntroSeen', 'companionStudyTipSeen'])).toEqual({});
+  });
+
   test('it does not appear on a page that is no learning site', async ({
     context,
     extensionId,

@@ -192,7 +192,10 @@ describe('re-fitting a floating card whose content changes after it opens', () =
   afterEach(() => {
     delete global.ResizeObserver;
     delete global.requestAnimationFrame;
-    Object.defineProperty(window, 'innerHeight', { value: originalInnerHeight, configurable: true });
+    Object.defineProperty(window, 'innerHeight', {
+      value: originalInnerHeight,
+      configurable: true,
+    });
   });
 
   const setViewport = height =>
@@ -431,5 +434,84 @@ describe('first-run hints step aside for a card the student opened', () => {
     openHint('hint-a');
     const css = [...document.querySelectorAll('style')].map(s => s.textContent).join('\n');
     expect(css).toMatch(/\.assist-companion-card\[hidden\]\s*\{\s*display:\s*none/);
+  });
+});
+
+/**
+ * A page dialog that hides its siblings (Moodle's first-visit tour does) marks every other child of
+ * the body aria-hidden="true" and takes the mark off when it closes. A hint left on screen then
+ * sits over part of that dialog, unheard. It waits until the page has finished.
+ */
+describe('first-run hints wait while the page has a dialog of its own up', () => {
+  const settle = async () => {
+    for (let i = 0; i < 5; i += 1) {
+      await Promise.resolve();
+    }
+  };
+  const openHint = id => {
+    const hint = createCompanionCard({ id, title: id, floating: true, hint: true });
+    document.body.appendChild(hint.root);
+    restackFloatingCards();
+    return hint;
+  };
+
+  test('a hint the page marks as hidden goes, with nobody asking the lane to look', async () => {
+    const hint = openHint('hint-a');
+    expect(hint.root.hidden).toBe(false);
+
+    hint.root.setAttribute('aria-hidden', 'true');
+    await settle();
+
+    expect(hint.root.hidden).toBe(true);
+  });
+
+  test('it comes back when the page takes the mark off', async () => {
+    const onClose = jest.fn();
+    const hint = createCompanionCard({
+      id: 'hint-a',
+      title: 'a',
+      floating: true,
+      hint: true,
+      onClose,
+    });
+    document.body.appendChild(hint.root);
+    hint.root.setAttribute('aria-hidden', 'true');
+    await settle();
+
+    hint.root.removeAttribute('aria-hidden');
+    await settle();
+
+    expect(hint.root.hidden).toBe(false);
+    expect(hint.root.isConnected).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test('focus inside the hint is left to the page, which has moved it to its dialog', async () => {
+    const hint = openHint('hint-a');
+    hint.root.querySelector('.assist-companion-card__close').focus();
+
+    hint.root.setAttribute('aria-hidden', 'true');
+    await settle();
+
+    expect(hint.root.hidden).toBe(true);
+  });
+
+  test('a card the student opened is never hidden by the mark', async () => {
+    const asked = createCompanionCard({ id: 'asked-a', title: 'a', floating: true });
+    document.body.appendChild(asked.root);
+    asked.root.setAttribute('aria-hidden', 'true');
+    await settle();
+    restackFloatingCards();
+
+    expect(asked.root.hidden).toBe(false);
+  });
+
+  test('a closed hint is no longer watched', async () => {
+    const hint = openHint('hint-a');
+    hint.close();
+    hint.root.setAttribute('aria-hidden', 'true');
+    await settle();
+
+    expect(hint.root.hidden).toBe(false);
   });
 });
