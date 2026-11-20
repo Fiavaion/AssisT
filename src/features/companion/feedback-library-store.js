@@ -12,7 +12,7 @@
 
 import { readLmsData, writeLmsData, clearLmsData } from './lms-data-store.js';
 
-export const LIBRARY_NAME = 'feedbackLibrary';
+const LIBRARY_NAME = 'feedbackLibrary';
 export const MAX_ENTRIES = 200;
 
 /** Entries saved this page that could not be written to the device. */

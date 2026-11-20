@@ -24,6 +24,7 @@
  */
 
 import { isMoodlePage as defaultIsMoodlePage } from './lms-detect.js';
+import { abortableSleep, createSlotQueue } from './request-slots.js';
 
 const METHOD = 'core_calendar_get_action_events_by_timesort';
 const MAX_IN_FLIGHT = 2;
@@ -40,22 +41,6 @@ const ABORTED = { reason: 'aborted' };
 const SIGNED_OUT_CODES = new Set(['servicerequireslogin', 'invalidsesskey', 'requireloginerror']);
 /** Codes that mean the student is logged in but not allowed. */
 const FORBIDDEN_CODES = new Set(['nopermissions', 'accessexception', 'servicenotavailable']);
-
-function defaultSleep(ms, signal) {
-  return new Promise(resolve => {
-    if (signal?.aborted) {
-      resolve();
-      return;
-    }
-    const done = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal?.addEventListener('abort', done, { once: true });
-  });
-}
 
 /** The page's sesskey from the DOM, or ''. */
 export function readSesskey(doc = document) {
@@ -121,39 +106,10 @@ export function createMoodleClient(options = {}) {
   const getSesskey = options.getSesskey || (() => readSesskey());
   const getWwwrootPath = options.getWwwrootPath || (() => readWwwrootPath());
   const now = options.now || (() => Date.now());
-  const sleep = options.sleep || defaultSleep;
+  const sleep = options.sleep || abortableSleep;
   const maxPages = options.maxPages || DEFAULT_MAX_PAGES;
 
-  let inFlight = 0;
-  const waiting = [];
-
-  function acquire(signal) {
-    if (signal?.aborted) {
-      return Promise.resolve(false);
-    }
-    if (inFlight < MAX_IN_FLIGHT) {
-      inFlight += 1;
-      return Promise.resolve(true);
-    }
-    return new Promise(resolve => {
-      const onAbort = () => {
-        waiting.splice(waiting.indexOf(grant), 1);
-        resolve(false);
-      };
-      const grant = () => {
-        signal?.removeEventListener('abort', onAbort);
-        inFlight += 1;
-        resolve(true);
-      };
-      signal?.addEventListener('abort', onAbort, { once: true });
-      waiting.push(grant);
-    });
-  }
-
-  function release() {
-    inFlight -= 1;
-    waiting.shift()?.();
-  }
+  const { acquire, release } = createSlotQueue(MAX_IN_FLIGHT);
 
   /** One throttled POST. Resolves to { response } or { reason }. */
   async function post(url, body, signal, budget) {
@@ -268,7 +224,12 @@ export function createMoodleClient(options = {}) {
         collected.push(...events);
 
         const last = Number(data.lastid);
-        if (events.length < PAGE_SIZE || !Number.isFinite(last) || last <= 0 || last === afterEventId) {
+        if (
+          events.length < PAGE_SIZE ||
+          !Number.isFinite(last) ||
+          last <= 0 ||
+          last === afterEventId
+        ) {
           break;
         }
         afterEventId = last;

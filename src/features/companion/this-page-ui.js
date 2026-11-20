@@ -19,7 +19,12 @@
  */
 
 import { isCompanionEnabled } from './companion-settings.js';
-import { createCompanionCard, companionButton, companionStatusRegion } from './companion-ui.js';
+import {
+  createCompanionCard,
+  companionButton,
+  companionStatusRegion,
+  nextFrame,
+} from './companion-ui.js';
 import { dockChip, undockChip } from './chip-dock.js';
 import { countWords, readingTimeLabel } from './reading-time.js';
 import {
@@ -104,14 +109,6 @@ const pageText = new Map();
 function setStatus(text) {
   if (statusRegion) {
     statusRegion.textContent = text;
-  }
-}
-
-function nextFrame(callback) {
-  if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(callback);
-  } else {
-    setTimeout(callback, 0);
   }
 }
 
@@ -202,7 +199,7 @@ function renderCalmMode(body) {
   input.checked = isCalmModeApplied();
   input.style.marginTop = '4px';
   // A checkbox binds change directly: the shared helper's mousedown preventDefault would cancel
-  // the flip (CLAUDE.md, event handler standard).
+  // the flip (see src/utils/event-handlers.js).
   input.addEventListener('change', onCalmChange);
   const text = document.createElement('span');
   text.textContent = 'Calm mode: hide side panels, badges and banners, and stop motion';

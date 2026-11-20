@@ -27,6 +27,7 @@
  */
 
 import { isCanvasPage as defaultIsCanvasPage } from './lms-detect.js';
+import { abortableSleep, createSlotQueue } from './request-slots.js';
 
 const MAX_IN_FLIGHT = 2;
 const DEFAULT_MAX_PAGES = 10;
@@ -38,23 +39,6 @@ const LOW_QUOTA_THRESHOLD = 50;
 const LOW_QUOTA_PAUSE_MS = 1000;
 
 const ABORTED = { reason: 'aborted' };
-
-/** Wait `ms`, or less if `signal` aborts first. Always resolves. */
-function defaultSleep(ms, signal) {
-  return new Promise(resolve => {
-    if (signal?.aborted) {
-      resolve();
-      return;
-    }
-    const done = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal?.addEventListener('abort', done, { once: true });
-  });
-}
 
 /** Canvas can prefix session-authenticated JSON with `while(1);`. */
 function parseCanvasJson(text) {
@@ -89,12 +73,11 @@ export function createCanvasClient(options = {}) {
   const fetchImpl = options.fetchImpl || ((...args) => fetch(...args));
   const origin = options.origin || window.location.origin;
   const isCanvasPage = options.isCanvasPage || defaultIsCanvasPage;
-  const sleep = options.sleep || defaultSleep;
+  const sleep = options.sleep || abortableSleep;
   const maxPages = options.maxPages || DEFAULT_MAX_PAGES;
 
   let signedOut = false;
-  let inFlight = 0;
-  const waiting = [];
+  const { acquire, release } = createSlotQueue(MAX_IN_FLIGHT);
   let pauseMs = 0;
   const observers = new Set();
 
@@ -109,38 +92,6 @@ export function createCanvasClient(options = {}) {
       }
     }
     return answer;
-  }
-
-  /**
-   * Take one of the in-flight slots. The slot is handed over inside release(), so nothing can slip
-   * in between. Resolves false, holding no slot, when the signal aborts first.
-   */
-  function acquire(signal) {
-    if (signal?.aborted) {
-      return Promise.resolve(false);
-    }
-    if (inFlight < MAX_IN_FLIGHT) {
-      inFlight += 1;
-      return Promise.resolve(true);
-    }
-    return new Promise(resolve => {
-      const onAbort = () => {
-        waiting.splice(waiting.indexOf(grant), 1);
-        resolve(false);
-      };
-      const grant = () => {
-        signal?.removeEventListener('abort', onAbort);
-        inFlight += 1;
-        resolve(true);
-      };
-      signal?.addEventListener('abort', onAbort, { once: true });
-      waiting.push(grant);
-    });
-  }
-
-  function release() {
-    inFlight -= 1;
-    waiting.shift()?.();
   }
 
   /** One throttled GET. Resolves to { response } or { reason }. */

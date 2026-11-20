@@ -180,6 +180,29 @@ export function appendAIBadge(row, info) {
 }
 
 /**
+ * The badge info for the AI mode in use, or null when AI is off or cannot be asked.
+ * @param {{getAIMode: () => Promise<string>, getAIBadgeInfo: () => Promise<Object>}} deps
+ * @returns {Promise<{mode: string, label: string}|null>}
+ */
+export async function aiInfoWhenOn(deps) {
+  let mode;
+  try {
+    mode = await deps.getAIMode();
+  } catch {
+    return null;
+  }
+  if (!mode || mode === 'off') {
+    return null;
+  }
+  try {
+    return await deps.getAIBadgeInfo();
+  } catch {
+    // The badge falls back to a generic label.
+    return { mode, label: '' };
+  }
+}
+
+/**
  * Render the "Make an outline" section into `container`.
  *
  * @param {HTMLElement} container
@@ -300,22 +323,8 @@ export function renderOutlineSection(container, getDetail, deps) {
   container.appendChild(section);
 
   (async () => {
-    let mode = 'off';
-    try {
-      mode = await deps.getAIMode();
-    } catch {
-      return;
-    }
-    if (!alive || !mode || mode === 'off') {
-      return;
-    }
-    let info = { mode, label: '' };
-    try {
-      info = await deps.getAIBadgeInfo();
-    } catch {
-      // The badge falls back to a generic label.
-    }
-    if (!alive) {
+    const info = await aiInfoWhenOn(deps);
+    if (!info || !alive) {
       return;
     }
     row.insertBefore(

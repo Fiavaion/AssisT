@@ -483,6 +483,15 @@ export function companionStatusRegion(parent) {
   return region;
 }
 
+/** Run `callback` on the next frame, or on the next task where the page has no frames. */
+export function nextFrame(callback) {
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(callback);
+  } else {
+    setTimeout(callback, 0);
+  }
+}
+
 // ---- Page detection ----
 
 /**

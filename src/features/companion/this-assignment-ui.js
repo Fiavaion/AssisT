@@ -1,5 +1,5 @@
 /**
- * This assignment companion: the assignment the student has open, in two calm sections.
+ * This assignment companion: the assignment the student has open, in a few calm sections.
  *
  *  - Steps: the brief as short plain-text paragraphs, the due date in calm words, a first small
  *    step, and what it is marked on as a tick-list. The ticks are the student's own working, kept
@@ -35,6 +35,7 @@ import {
   createCompanionCard,
   companionButton,
   companionStatusRegion,
+  nextFrame,
   swapButton,
 } from './companion-ui.js';
 import { bucketTimeLeft } from './deadline-companion.js';
@@ -57,12 +58,12 @@ import { buildIcs } from './ics.js';
 import { extractRequirements } from './brief-requirements.js';
 import { getProfileAddendum } from './profile-addendum.js';
 import { getReadingLevelAddendum } from './reading-level.js';
-import { renderOutlineSection } from './brief-outline.js';
+import { appendAIBadge, renderOutlineSection } from './brief-outline.js';
 import { plainWordsPrompt, answerLines } from './companion-prompts.js';
 import { renderAskSection, readCourseName } from './ask-lecturer.js';
 import { readWwwrootPath } from '../../adapters/moodle-api.js';
 import { saveFeedback, entryFromDetail } from './feedback-library-store.js';
-import { getAIBadgeInfo, injectAIBadgeStyles } from '../../utils/ai-badge.js';
+import { getAIBadgeInfo } from '../../utils/ai-badge.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
 import { Z } from '../../utils/z-index.js';
@@ -99,8 +100,6 @@ const NO_DUE_PLAN =
  */
 const CLASSROOM_RETRY_MS = 500;
 const CLASSROOM_READS = 8;
-
-const BADGE_ICONS = { cloud: '☁️', local: '💻', webllm: '🌐' };
 
 /** Which LMS and which assignment, decided when the chip goes on. */
 let pageLms = null;
@@ -155,14 +154,6 @@ let sectionCleanups = [];
 function setStatus(text) {
   if (statusRegion) {
     statusRegion.textContent = text;
-  }
-}
-
-function nextFrame(callback) {
-  if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(callback);
-  } else {
-    setTimeout(callback, 0);
   }
 }
 
@@ -983,15 +974,11 @@ async function maybeAddSummarise() {
   if (aiRow !== row) {
     return;
   }
-  injectAIBadgeStyles();
-  const mode = BADGE_ICONS[badgeInfo.mode] ? badgeInfo.mode : 'local';
   const label = badgeInfo.mode === 'off' ? modeInfo.displayLabel : badgeInfo.label;
-  const badge = el('span', `${BADGE_ICONS[mode]} ${label}`);
-  badge.className = `assist-ai-badge assist-ai-badge--${mode}`;
   row.appendChild(
     companionButton('✨ Summarise in plain words', () => summarise(modeInfo), { secondary: true })
   );
-  row.appendChild(badge);
+  appendAIBadge(row, { mode: badgeInfo.mode, label });
 }
 
 // ---- The card ----

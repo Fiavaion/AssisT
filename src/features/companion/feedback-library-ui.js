@@ -18,6 +18,7 @@ import {
   createCompanionCard,
   companionButton,
   companionStatusRegion,
+  nextFrame,
   swapButton,
 } from './companion-ui.js';
 import { dockChip, undockChip } from './chip-dock.js';
@@ -29,14 +30,15 @@ import { detectLms } from '../../adapters/lms-detect.js';
 import { getSharedCanvasClient } from '../../adapters/canvas-api.js';
 import { htmlToParagraphs } from '../../adapters/assignment-detail.js';
 import { getAIMode, generateWithAI, getFailureMessage } from '../shared/ai-feature-client.js';
-import { getAIBadgeInfo, injectAIBadgeStyles } from '../../utils/ai-badge.js';
+import { getAIBadgeInfo } from '../../utils/ai-badge.js';
+import { sameOriginUrl } from '../../adapters/study-item.js';
+import { appendAIBadge } from './brief-outline.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
 import { Z } from '../../utils/z-index.js';
 
 const TOGGLE_ID = 'assist-companion-feedback-library-toggle';
 const CARD_ID = 'assist-companion-feedback-library';
-const BADGE_ICONS = { cloud: '☁️', local: '💻', webllm: '🌐' };
 
 /** Reasons that mean the next course would fail the same way: stop asking. */
 const STOP_REASONS = new Set(['rate-limited', 'offline', 'signed-out']);
@@ -65,7 +67,6 @@ let buttonsEl = null;
 let clearButton = null;
 let readButton = null;
 let stopButton = null;
-let gatherButton = null;
 let closeCardFn = null;
 let stopDeviceQuestion = null;
 let pageLms = null;
@@ -83,23 +84,6 @@ let currentSummary = null;
 function setStatus(text) {
   if (statusRegion) {
     statusRegion.textContent = text;
-  }
-}
-
-function nextFrame(callback) {
-  if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(callback);
-  } else {
-    setTimeout(callback, 0);
-  }
-}
-
-function sameOriginHref(url) {
-  try {
-    const parsed = new URL(url, window.location.origin);
-    return parsed.origin === window.location.origin ? parsed.href : null;
-  } catch {
-    return null;
   }
 }
 
@@ -371,7 +355,7 @@ function renderThemes(themes) {
 function renderEntry(entry) {
   const li = document.createElement('li');
   li.style.margin = '6px 0';
-  const href = entry.url ? sameOriginHref(entry.url) : null;
+  const href = entry.url ? sameOriginUrl(entry.url, window.location.origin) : null;
   const title = document.createElement(href ? 'a' : 'span');
   if (href) {
     title.href = href;
@@ -588,16 +572,11 @@ async function maybeAddSummarise() {
   if (aiRow !== row) {
     return;
   }
-  injectAIBadgeStyles();
-  const mode = BADGE_ICONS[badgeInfo.mode] ? badgeInfo.mode : 'local';
   const label = badgeInfo.mode === 'off' ? modeInfo.displayLabel : badgeInfo.label;
-  const badge = document.createElement('span');
-  badge.textContent = `${BADGE_ICONS[mode]} ${label}`;
-  badge.className = `assist-ai-badge assist-ai-badge--${mode}`;
   row.appendChild(
     companionButton('✨ Summarise the themes', () => summarise(modeInfo), { secondary: true })
   );
-  row.appendChild(badge);
+  appendAIBadge(row, { mode: badgeInfo.mode, label });
 }
 
 // ---- Clear library ----
@@ -658,7 +637,6 @@ function resetRefs() {
   clearButton = null;
   readButton = null;
   stopButton = null;
-  gatherButton = null;
   closeCardFn = null;
   currentSummary = null;
   stopDeviceQuestion?.();
@@ -685,8 +663,7 @@ function openCard() {
 
   buttonsEl = document.createElement('div');
   if (pageLms === 'canvas') {
-    gatherButton = companionButton('Gather my feedback', () => gather());
-    buttonsEl.appendChild(gatherButton);
+    buttonsEl.appendChild(companionButton('Gather my feedback', () => gather()));
   }
   readButton = companionButton('Read aloud', () => readAloud(), { secondary: true });
   stopButton = companionButton('Stop', () => stopReading(), { secondary: true });

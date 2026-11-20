@@ -20,6 +20,7 @@
  */
 
 import { htmlToParagraphs } from '../../adapters/assignment-detail.js';
+import { sameOriginUrl } from '../../adapters/study-item.js';
 
 /** Most entries a playlist keeps, so a very large course cannot grow the card without bound. */
 const MAX_ENTRIES = 500;
@@ -59,19 +60,6 @@ const tidy = text =>
   String(text ?? '')
     .replace(/\s+/g, ' ')
     .trim();
-
-/** A same-origin absolute URL, or null. */
-function sameOrigin(url, origin) {
-  if (!url) {
-    return null;
-  }
-  try {
-    const parsed = new URL(url, origin);
-    return parsed.origin === origin ? parsed.href : null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Is this page one a playlist can be made from, and for which course?
@@ -115,7 +103,7 @@ export async function buildCanvasPlaylist({
         kind: 'other',
         title: tidy(module?.name) || 'Module',
         typeLabel: 'module',
-        url: sameOrigin(`/courses/${courseId}/modules#module_${module?.id}`, origin),
+        url: sameOriginUrl(`/courses/${courseId}/modules#module_${module?.id}`, origin),
       });
       continue;
     }
@@ -137,15 +125,15 @@ function canvasEntry(item, courseId, origin) {
       title,
       pageUrl: item.page_url,
       url:
-        sameOrigin(item.html_url, origin) ||
-        sameOrigin(`/courses/${courseId}/pages/${item.page_url}`, origin),
+        sameOriginUrl(item.html_url, origin) ||
+        sameOriginUrl(`/courses/${courseId}/pages/${item.page_url}`, origin),
     };
   }
   return {
     kind: 'other',
     title,
     typeLabel: CANVAS_TYPE_LABELS[item?.type] || 'item',
-    url: sameOrigin(item?.html_url, origin),
+    url: sameOriginUrl(item?.html_url, origin),
   };
 }
 
@@ -201,7 +189,7 @@ export function buildMoodlePlaylist(doc, origin = window.location.origin) {
       }
       continue;
     }
-    const url = sameOrigin(el.getAttribute('href'), origin);
+    const url = sameOriginUrl(el.getAttribute('href'), origin);
     if (!url) {
       continue;
     }
@@ -233,14 +221,14 @@ export async function loadMoodlePage({
   signal,
   origin = window.location.origin,
 }) {
-  const target = sameOrigin(url, origin);
+  const target = sameOriginUrl(url, origin);
   if (!target) {
     return { ok: false, reason: 'error' };
   }
   let html;
   try {
     const response = await fetchImpl(target, { method: 'GET', credentials: 'same-origin', signal });
-    const landed = sameOrigin(response.url || target, origin);
+    const landed = sameOriginUrl(response.url || target, origin);
     if (!landed || (response.redirected && /\/login\//.test(new URL(landed).pathname))) {
       return { ok: false, reason: 'signed-out' };
     }

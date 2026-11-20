@@ -24,6 +24,7 @@
  */
 
 import { isBrightspacePage as defaultIsBrightspacePage } from './lms-detect.js';
+import { abortableSleep, createSlotQueue } from './request-slots.js';
 
 const MAX_IN_FLIGHT = 2;
 const DEFAULT_MAX_PAGES = 5;
@@ -37,23 +38,6 @@ const VERSION_PATTERN = /^\d{1,3}\.\d{1,4}$/;
 
 const ABORTED = { reason: 'aborted' };
 const FATAL_REASONS = ['signed-out', 'rate-limited', 'offline', 'aborted'];
-
-/** Wait `ms`, or less if `signal` aborts first. Always resolves. */
-function defaultSleep(ms, signal) {
-  return new Promise(resolve => {
-    if (signal?.aborted) {
-      resolve();
-      return;
-    }
-    const done = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal?.addEventListener('abort', done, { once: true });
-  });
-}
 
 function defaultXsrfToken() {
   try {
@@ -93,43 +77,13 @@ export function createBrightspaceClient(options = {}) {
   const fetchImpl = options.fetchImpl || ((...args) => fetch(...args));
   const isBrightspacePage = options.isBrightspacePage || defaultIsBrightspacePage;
   const getXsrfToken = options.getXsrfToken || defaultXsrfToken;
-  const sleep = options.sleep || defaultSleep;
+  const sleep = options.sleep || abortableSleep;
   const maxPages = options.maxPages || DEFAULT_MAX_PAGES;
   const maxCourses = options.maxCourses || DEFAULT_MAX_COURSES;
 
   let signedOut = false;
-  let inFlight = 0;
-  const waiting = [];
+  const { acquire, release } = createSlotQueue(MAX_IN_FLIGHT);
   let versions = null;
-
-  /** Take one in-flight slot; resolves false, holding no slot, when the signal aborts first. */
-  function acquire(signal) {
-    if (signal?.aborted) {
-      return Promise.resolve(false);
-    }
-    if (inFlight < MAX_IN_FLIGHT) {
-      inFlight += 1;
-      return Promise.resolve(true);
-    }
-    return new Promise(resolve => {
-      const onAbort = () => {
-        waiting.splice(waiting.indexOf(grant), 1);
-        resolve(false);
-      };
-      const grant = () => {
-        signal?.removeEventListener('abort', onAbort);
-        inFlight += 1;
-        resolve(true);
-      };
-      signal?.addEventListener('abort', onAbort, { once: true });
-      waiting.push(grant);
-    });
-  }
-
-  function release() {
-    inFlight -= 1;
-    waiting.shift()?.();
-  }
 
   /**
    * One throttled GET of a JSON document. Resolves to { data } or { reason }.

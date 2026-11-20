@@ -14,7 +14,7 @@
  */
 
 import { companionButton } from './companion-ui.js';
-import { appendAIBadge } from './brief-outline.js';
+import { aiInfoWhenOn, appendAIBadge } from './brief-outline.js';
 
 const REASONS = [
   ['brief', 'Understand the brief'],
@@ -28,7 +28,7 @@ const INBOX_PATHS = { canvas: '/conversations', moodle: '/message/index.php' };
 let idCounter = 0;
 
 /**
- * @param {{reason: string, detail: Object|null, courseName?: string|null, lms?: string|null}} input
+ * @param {{reason: string, detail: Object|null, courseName?: string|null}} input
  * @returns {{subject: string, body: string}}
  */
 export function draftMessage({ reason, detail, courseName }) {
@@ -241,7 +241,6 @@ export function renderAskSection(container, getDetail, deps) {
       reason: select.value,
       detail: getDetail(),
       courseName: deps.getCourseName?.() ?? null,
-      lms: deps.lms,
     });
     subject.value = draft.subject;
     message.value = draft.body;
@@ -346,22 +345,8 @@ export function renderAskSection(container, getDetail, deps) {
   container.appendChild(section);
 
   (async () => {
-    let mode = 'off';
-    try {
-      mode = await deps.getAIMode();
-    } catch {
-      return;
-    }
-    if (!alive || !mode || mode === 'off') {
-      return;
-    }
-    let info = { mode, label: '' };
-    try {
-      info = await deps.getAIBadgeInfo();
-    } catch {
-      // The badge falls back to a generic label.
-    }
-    if (!alive) {
+    const info = await aiInfoWhenOn(deps);
+    if (!info || !alive) {
       return;
     }
     row.appendChild(companionButton('✨ Make it clearer', clearer, { secondary: true }));

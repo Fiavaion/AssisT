@@ -34,8 +34,8 @@ const RESTART_DELAY_MS = 300;
 const MAX_RESTARTS_WITHOUT_START = 3;
 const MARK_WORDS = 20;
 const MARK_KINDS = {
-  important: { label: 'Important', button: '⭐ Important', code: 'KeyI', keys: 'Alt+I' },
-  lost: { label: 'Lost me', button: '❓ Lost me', code: 'KeyL', keys: 'Alt+L' },
+  important: { label: 'Important', button: '⭐ Important', code: 'KeyI' },
+  lost: { label: 'Lost me', button: '❓ Lost me', code: 'KeyL' },
 };
 
 // What to tell the student when the recogniser stops for a reason a restart cannot fix.

@@ -228,6 +228,9 @@ test.describe('My feedback library on Canvas', () => {
     await pressByKeyboard(page, card.getByRole('button', { name: 'Gather my feedback' }));
     await expect(card).toContainText('Your referencing needs more care.');
     const clear = card.getByRole('button', { name: 'Clear library' });
+    // The card slides in over 160 ms. Measure once it is at rest, or the last fraction of a pixel
+    // of that slide reads as the button moving.
+    await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished)));
     const before = await clear.boundingBox();
 
     await card.getByRole('button', { name: 'Read aloud' }).click();

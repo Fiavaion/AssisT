@@ -40,6 +40,7 @@ import {
   createCompanionCard,
   companionButton,
   companionStatusRegion,
+  nextFrame,
   swapButton,
 } from './companion-ui.js';
 import { bucketTimeLeft } from './deadline-companion.js';
@@ -62,6 +63,7 @@ import { normaliseActionEvents } from '../../adapters/moodle-study-items.js';
 import { createBrightspaceClient } from '../../adapters/brightspace-api.js';
 import { normaliseDropboxFolders } from '../../adapters/brightspace-study-items.js';
 import { classroomTodoView, parseClassroomTodo } from '../../adapters/classroom-study-items.js';
+import { sameOriginUrl } from '../../adapters/study-item.js';
 import { buildReport, createRequestRecorder } from './test-report.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { isDebugLoggingEnabled } from '../../utils/debug-log.js';
@@ -222,20 +224,11 @@ function groupItems(items, now) {
   })).filter(g => g.items.length > 0);
 }
 
-function sameOriginHref(url) {
-  try {
-    const parsed = new URL(url, window.location.origin);
-    return parsed.origin === window.location.origin ? parsed.href : null;
-  } catch {
-    return null;
-  }
-}
-
 function renderItem(item, now) {
   const li = document.createElement('li');
   li.style.margin = '6px 0';
 
-  const href = item.url ? sameOriginHref(item.url) : null;
+  const href = item.url ? sameOriginUrl(item.url, window.location.origin) : null;
   let title;
   if (href) {
     title = document.createElement('a');
@@ -277,7 +270,7 @@ function groupSection(heading, rows) {
 function linkRow(title, url, detail) {
   const li = document.createElement('li');
   li.style.margin = '6px 0';
-  const href = url ? sameOriginHref(url) : null;
+  const href = url ? sameOriginUrl(url, window.location.origin) : null;
   const text = document.createElement(href ? 'a' : 'span');
   if (href) {
     text.href = href;
@@ -363,14 +356,6 @@ async function renderLeftOff() {
 function setStatus(text) {
   if (statusRegion) {
     statusRegion.textContent = text;
-  }
-}
-
-function nextFrame(callback) {
-  if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(callback);
-  } else {
-    setTimeout(callback, 0);
   }
 }
 
@@ -704,7 +689,7 @@ async function fetchWeek(lms, signal, now) {
 
 /** A sentence's worth of way on: a same-origin link to where the student can see their week. */
 function renderGuide(guide) {
-  const href = sameOriginHref(guide.href);
+  const href = sameOriginUrl(guide.href, window.location.origin);
   if (!href) {
     return;
   }

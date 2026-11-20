@@ -15,7 +15,7 @@ export const MAX_SNAPSHOT_ITEMS = 300;
  * My week loads this many days either side of now. A snapshot saved before windows were stored is
  * assumed to have used it, around the time it was saved.
  */
-export const LEGACY_WINDOW_DAYS = 14;
+const LEGACY_WINDOW_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** @typedef {{start: number, end: number}} LoadedWindow  epoch ms, both ends inclusive */

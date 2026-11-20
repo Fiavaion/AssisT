@@ -20,7 +20,7 @@ export const STORE_NAME = 'lastPages';
 /** Courses kept per LMS origin. */
 export const MAX_COURSES = 10;
 /** Courses My week shows. */
-export const SHOWN_COURSES = 3;
+const SHOWN_COURSES = 3;
 const MAX_TITLE = 120;
 const MAX_COURSE_NAME = 80;
 
