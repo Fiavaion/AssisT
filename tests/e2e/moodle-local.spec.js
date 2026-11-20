@@ -1,10 +1,11 @@
 /**
- * The Moodle cards against a real, seeded Moodle 4.5.4 (Boost) running on this machine.
+ * The Moodle cards against a real, seeded Moodle (Boost) running on this machine. Seen passing on
+ * Moodle 4.5.4 and on Moodle 5.3.1.
  *
- * Off by default: it needs the local site (`.scratch/moodle-local`, `docker compose up -d`, then
- * `bash seed.sh`) and runs only with MOODLE_LOCAL=1 and MOODLE_LOCAL_PASSWORD (the seeded
- * student's, from the notes there). Optional: MOODLE_LOCAL_URL (default http://localhost:8085) and
- * MOODLE_LOCAL_USER (student1).
+ * Off by default: it needs the local site (`moodle-assist-testbed`: `./setup.sh`, then its seed,
+ * `specs/seed-assist-cards.php`, run in the container as the web user) and runs only with
+ * MOODLE_LOCAL=1 and MOODLE_LOCAL_PASSWORD (the seeded student's, set at the top of that seed).
+ * Optional: MOODLE_LOCAL_URL (default http://localhost:8080) and MOODLE_LOCAL_USER (student1).
  *
  * The extension only runs on the hosts its manifest lists, and localhost is not one. So the page is
  * served under a host that is (school.moodlecloud.com): every request for it is fetched from the
@@ -20,7 +21,7 @@
 
 import { test, expect, openReadyPopup } from './extension-fixture.js';
 
-const LOCAL = (process.env.MOODLE_LOCAL_URL || 'http://localhost:8085').replace(/\/$/, '');
+const LOCAL = (process.env.MOODLE_LOCAL_URL || 'http://localhost:8080').replace(/\/$/, '');
 const MOCK = 'https://school.moodlecloud.com';
 const USER = process.env.MOODLE_LOCAL_USER || 'student1';
 // The seeded student's password, from the local site's own notes. Never a real account.
@@ -183,7 +184,7 @@ async function hrefOf(locator, what) {
   return asMock(await locator.getAttribute('href'));
 }
 
-test.describe('The Moodle cards on a real Moodle 4.5', () => {
+test.describe('The Moodle cards on a real local Moodle', () => {
   test('My week lists the seeded work in groups and links to each assignment page', async ({
     context,
     extensionId,
