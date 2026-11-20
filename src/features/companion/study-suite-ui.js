@@ -51,6 +51,7 @@ export async function init() {
     title: '✨ Did you know?',
     floating: true,
     compact: true,
+    hint: true,
     escapeCloses: true,
     // However it goes away - "Got it", the close button or Escape - it should not come back.
     onClose: () => {

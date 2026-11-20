@@ -16,7 +16,11 @@ jest.mock('../../../src/features/companion/companion-ui.js', () => ({
 jest.mock('../../../src/content/utils/frame.js', () => ({ isTopFrame: jest.fn(() => true) }));
 
 import { isCompanionEnabled } from '../../../src/features/companion/companion-settings.js';
-import { isLmsHost } from '../../../src/features/companion/companion-ui.js';
+import {
+  createCompanionCard,
+  isLmsHost,
+  restackFloatingCards,
+} from '../../../src/features/companion/companion-ui.js';
 import { isTopFrame } from '../../../src/content/utils/frame.js';
 import { init, cleanup } from '../../../src/features/companion/study-suite-ui.js';
 
@@ -131,4 +135,19 @@ test('an SPA teardown is not a dismissal, so the tip is still owed', async () =>
 
   await init();
   expect(document.getElementById('assist-companion-study-tip')).not.toBeNull();
+});
+
+test('steps aside while a card the student opened is open, and is still owed afterwards', async () => {
+  await init();
+  const tip = document.getElementById('assist-companion-study-tip');
+  const asked = createCompanionCard({ id: 'asked-card', title: 'My week', floating: true });
+  document.body.appendChild(asked.root);
+  restackFloatingCards();
+  expect(tip.hidden).toBe(true);
+
+  asked.close();
+
+  expect(tip.isConnected).toBe(true);
+  expect(tip.hidden).toBe(false);
+  expect(store.companionStudyTipSeen).toBeUndefined();
 });

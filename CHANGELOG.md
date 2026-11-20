@@ -33,7 +33,8 @@ reads your own course information as you, on your device, and only when you open
 - **My feedback library:** your lecturers' comments from across your courses in one place, with
   the themes that come up most. Grades are never stored.
 - **A short introduction** the first time you open a learning site, saying what the cards do and
-  that nothing is read from your course until you open one. One button switches them off.
+  that nothing is read from your course until you open one. One button switches them off. It
+  moves out of the way while a card you opened is open, and comes back when you close it.
 - **Your own college's Canvas or Moodle:** when your college runs its learning site at its own
   address, the popup offers to switch AssisT on for that one site. It asks Chrome for that site
   only.

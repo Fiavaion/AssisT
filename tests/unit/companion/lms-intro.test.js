@@ -17,6 +17,10 @@ import {
   LEARNING_SITE_CARDS,
   LMS_INTRO_SEEN_KEY,
 } from '../../../src/features/companion/companion-settings.js';
+import {
+  createCompanionCard,
+  restackFloatingCards,
+} from '../../../src/features/companion/companion-ui.js';
 import { init, cleanup, introLines } from '../../../src/features/companion/lms-intro.js';
 
 const INTRO_ID = 'assist-companion-lms-intro';
@@ -364,5 +368,23 @@ describe('introLines', () => {
     expect(intro().textContent).toMatch(/This assignment: the brief in plain words/);
     expect(intro().textContent).toMatch(/cannot read your feedback on Classroom/);
     expect(intro().textContent).not.toMatch(/not available/);
+  });
+});
+
+describe('a card the student opens', () => {
+  test('hides the introduction while it is open and leaves it unanswered', async () => {
+    mountChip();
+    await init();
+    await flush();
+    const asked = createCompanionCard({ id: 'asked-card', title: 'My week', floating: true });
+    document.body.appendChild(asked.root);
+    restackFloatingCards();
+    expect(intro().hidden).toBe(true);
+
+    asked.close();
+
+    expect(intro().isConnected).toBe(true);
+    expect(intro().hidden).toBe(false);
+    expect(store[LMS_INTRO_SEEN_KEY]).toBeUndefined();
   });
 });

@@ -35,6 +35,10 @@ const FLOATING_CARD_MAX_VH = 70;
 const FLOATING_CARD_MAX_PX = 560;
 /** The stylesheet's cap on a compact card: max(120px, 25vh). */
 const COMPACT_CARD_MAX_VH = 25;
+/** Marks a card nobody asked for (the introduction, the study tip); see restackFloatingCards. */
+const HINT_CLASS = 'assist-companion-card--hint';
+/** Escape presses that have closed a card the student opened; a hint ignores those. */
+const escapesAlreadyUsed = new WeakSet();
 
 export function injectCompanionStyles() {
   if (document.getElementById(STYLE_ID)) {
@@ -77,6 +81,10 @@ export function injectCompanionStyles() {
       margin: 0;
       box-shadow: 0 8px 28px rgba(31, 41, 51, 0.25);
       z-index: ${Z.CONTROLS};
+    }
+    /* The flex display above would otherwise outrank the browser's own rule for [hidden]. */
+    .assist-companion-card[hidden] {
+      display: none;
     }
     .assist-companion-card--floating .assist-companion-card__header {
       flex: 0 0 auto;
@@ -187,7 +195,24 @@ export function injectCompanionStyles() {
  * it is on screen (see src/utils/corner-slots.js).
  */
 export function restackFloatingCards() {
-  const cards = document.querySelectorAll('.assist-companion-card--floating');
+  const floating = [...document.querySelectorAll('.assist-companion-card--floating')];
+  // A first-run hint steps aside while a card the student opened is open, and returns when it
+  // closes: the hints arrive first and would otherwise hold the lane, leaving the card that was
+  // asked for the minimum height on top of them. Hidden is not dismissed - nothing is recorded.
+  const isHint = card => card.classList.contains(HINT_CLASS);
+  const askedFor = floating.filter(card => !isHint(card));
+  for (const card of floating) {
+    const hide = askedFor.length > 0 && isHint(card);
+    if (card.hidden === hide) {
+      continue;
+    }
+    if (hide && card.contains(document.activeElement)) {
+      // Focus cannot stay in a card that is going: it goes to the newest card that was asked for.
+      askedFor[askedFor.length - 1].querySelector('.assist-companion-card__close')?.focus();
+    }
+    card.hidden = hide;
+  }
+  const cards = floating.filter(card => !card.hidden);
   // Clear both bottom corners: a card is a wide surface and on a narrow viewport it reaches the
   // left edge, where the chip dock is.
   let bottom = Math.max(railExtent(CORNER.BOTTOM_RIGHT), dockExtent());
@@ -327,6 +352,8 @@ const isUsableFocusTarget = el =>
  * @param {string} opts.title - Visible title (include the icon in the string)
  * @param {boolean} [opts.floating=false] - Fixed-position bottom-right instead of in-flow
  * @param {boolean} [opts.compact=false] - Narrow, short card for a hint rather than a panel
+ * @param {boolean} [opts.hint=false] - A floating card the student did not ask for: it is hidden
+ *   while a floating card they opened is open, and comes back, unanswered, when that one closes
  * @param {boolean} [opts.escapeCloses=false] - Escape closes the card as well as the close button
  * @param {(state: {hadFocus: boolean}) => (HTMLElement|null|undefined)} [opts.focusOnClose] -
  *   Chooses where focus goes when the card closes, in place of the opener: given whether focus was
@@ -339,6 +366,7 @@ export function createCompanionCard({
   title,
   floating = false,
   compact = false,
+  hint = false,
   escapeCloses = false,
   focusOnClose,
   onClose,
@@ -353,7 +381,8 @@ export function createCompanionCard({
   root.className =
     'assist-companion-card' +
     (floating ? ' assist-companion-card--floating' : '') +
-    (compact ? ' assist-companion-card--compact' : '');
+    (compact ? ' assist-companion-card--compact' : '') +
+    (hint ? ` ${HINT_CLASS}` : '');
   root.setAttribute('aria-label', title);
 
   const header = document.createElement('div');
@@ -373,9 +402,16 @@ export function createCompanionCard({
   body.className = 'assist-companion-card__body';
 
   const onKeydown = event => {
-    if (event.key === 'Escape') {
-      close();
+    // An Escape that closes a card the student opened was meant for that card. A hint that had
+    // stepped aside is not dismissed by it, whether it is still hidden when this runs or was
+    // brought back a moment ago by that card closing.
+    if (event.key !== 'Escape' || root.hidden || (hint && escapesAlreadyUsed.has(event))) {
+      return;
     }
+    if (!hint) {
+      escapesAlreadyUsed.add(event);
+    }
+    close();
   };
 
   // A floating card is fitted when it opens, but its content can grow afterwards (a list loads, a

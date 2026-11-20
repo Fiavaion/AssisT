@@ -20,6 +20,7 @@ const PAGE_HTML = `<!doctype html>
 
 const INTRO = '#assist-companion-lms-intro';
 const MY_WEEK_CHIP = '#assist-companion-my-week-toggle';
+const STUDY_TIP = '#assist-companion-study-tip';
 
 /** Route the page and record every request the extension makes to the course's API. */
 async function routeCanvas(context) {
@@ -147,6 +148,47 @@ test.describe('The learning-site introduction', () => {
     await page.waitForTimeout(2500);
     await expect(page.locator(INTRO)).toHaveCount(0);
     await expect(page.locator(MY_WEEK_CHIP)).toHaveCount(0);
+  });
+
+  test('it and the study tip step aside while a card the student opened is open', async ({
+    context,
+    extensionId,
+  }) => {
+    await routeCanvas(context);
+    const store = await openReadyPopup(context, extensionId);
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(PAGE_URL);
+    const intro = page.locator(INTRO);
+    const tip = page.locator(STUDY_TIP);
+    await expect(intro).toBeVisible({ timeout: 15000 });
+    await expect(tip).toBeVisible();
+
+    // The student opens a card: the two hints nobody asked for leave the lane to it.
+    await page.locator(MY_WEEK_CHIP).click();
+    const card = page.locator('#assist-companion-my-week');
+    await expect(card).toBeVisible();
+    await expect(intro).toBeHidden();
+    await expect(tip).toBeHidden();
+    await expect(page.getByRole('region', { name: /AssisT on this site/ })).toHaveCount(0);
+    // The card sits at the foot of the lane, where the tip was, not above the hints.
+    await expect
+      .poll(async () => {
+        const box = await card.boundingBox();
+        return box.y + box.height;
+      })
+      .toBeGreaterThan(600);
+
+    // Escape closes the card and only the card: the hints come back, unanswered.
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    await expect(intro).toBeVisible();
+    await expect(tip).toBeVisible();
+    await expect(page.locator(MY_WEEK_CHIP)).toBeFocused();
+    const tipBox = await tip.boundingBox();
+    const introBox = await intro.boundingBox();
+    expect(introBox.y + introBox.height).toBeLessThanOrEqual(tipBox.y);
+    expect(await readLocal(store, ['companionLmsIntroSeen', 'companionStudyTipSeen'])).toEqual({});
   });
 
   test('it does not appear on a page that is no learning site', async ({

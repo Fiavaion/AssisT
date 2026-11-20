@@ -284,3 +284,152 @@ describe('re-fitting a floating card whose content changes after it opens', () =
     }
   });
 });
+
+/**
+ * The introduction and the study tip arrive on a first visit without being asked for, and they
+ * used to hold the lane: at 1280x720 the card a student then opened got the 120px minimum and
+ * overlapped the introduction. A hint steps aside while a card the student opened is open, and
+ * comes back, unanswered, when it closes.
+ */
+describe('first-run hints step aside for a card the student opened', () => {
+  const openHint = (id, opts = {}) => {
+    const hint = createCompanionCard({ id, title: id, floating: true, hint: true, ...opts });
+    document.body.appendChild(hint.root);
+    return hint;
+  };
+  const openAsked = (id, opts = {}) => {
+    const card = createCompanionCard({ id, title: id, floating: true, ...opts });
+    document.body.appendChild(card.root);
+    return card;
+  };
+
+  test('a hint is hidden while a card the student opened is open', () => {
+    const hint = openHint('hint-a');
+    const asked = openAsked('asked-a');
+    restackFloatingCards();
+
+    expect(hint.root.hidden).toBe(true);
+    expect(asked.root.hidden).toBe(false);
+  });
+
+  test('a hidden hint takes no room in the lane', () => {
+    const hint = openHint('hint-a');
+    Object.defineProperty(hint.root, 'offsetHeight', { value: 398, configurable: true });
+    const asked = openAsked('asked-a');
+    restackFloatingCards();
+
+    expect(asked.root.style.bottom).toBe('16px');
+  });
+
+  test('the hint comes back when that card closes, and has not been dismissed', () => {
+    const onClose = jest.fn();
+    const hint = openHint('hint-a', { onClose });
+    const asked = openAsked('asked-a');
+    restackFloatingCards();
+
+    asked.close();
+
+    expect(hint.root.isConnected).toBe(true);
+    expect(hint.root.hidden).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test('a hint stays hidden until the last card the student opened has closed', () => {
+    const hint = openHint('hint-a');
+    const first = openAsked('asked-a');
+    const second = openAsked('asked-b');
+    restackFloatingCards();
+
+    first.close();
+    expect(hint.root.hidden).toBe(true);
+
+    second.close();
+    expect(hint.root.hidden).toBe(false);
+  });
+
+  test('focus inside a hint moves to the card that took its place, not to nowhere', () => {
+    const hint = openHint('hint-a');
+    hint.root.querySelector('.assist-companion-card__close').focus();
+    const asked = openAsked('asked-a');
+    restackFloatingCards();
+
+    expect(asked.root.contains(document.activeElement)).toBe(true);
+  });
+
+  test('focus the opened card has already taken is left where it is', () => {
+    const hint = openHint('hint-a');
+    hint.root.querySelector('.assist-companion-card__close').focus();
+    const asked = openAsked('asked-a');
+    const own = document.createElement('button');
+    asked.body.appendChild(own);
+    own.focus();
+    restackFloatingCards();
+
+    expect(document.activeElement).toBe(own);
+  });
+
+  test('hints do not hide each other', () => {
+    const tip = openHint('hint-a');
+    const intro = openHint('hint-b');
+    restackFloatingCards();
+
+    expect(tip.root.hidden).toBe(false);
+    expect(intro.root.hidden).toBe(false);
+    expect(tip.root.style.bottom).not.toBe(intro.root.style.bottom);
+  });
+
+  test('a card in the page flow does not hide a hint', () => {
+    const hint = openHint('hint-a');
+    const inflow = createCompanionCard({ id: 'card-inflow', title: 'In flow' });
+    document.body.appendChild(inflow.root);
+    restackFloatingCards();
+
+    expect(hint.root.hidden).toBe(false);
+  });
+
+  test('an Escape meant for the open card does not dismiss a hidden hint', () => {
+    const onClose = jest.fn();
+    const hint = openHint('hint-a', { escapeCloses: true, onClose });
+    const asked = openAsked('asked-a', { escapeCloses: true });
+    restackFloatingCards();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    expect(asked.root.isConnected).toBe(false);
+    expect(hint.root.isConnected).toBe(true);
+    expect(hint.root.hidden).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test('nor a hint that arrived after the card was opened', () => {
+    const onClose = jest.fn();
+    const asked = openAsked('asked-a', { escapeCloses: true });
+    const hint = openHint('hint-a', { escapeCloses: true, onClose });
+    restackFloatingCards();
+    expect(hint.root.hidden).toBe(true);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    expect(asked.root.isConnected).toBe(false);
+    expect(hint.root.isConnected).toBe(true);
+    expect(hint.root.hidden).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test('a hint on its own still closes on Escape', () => {
+    const onClose = jest.fn();
+    const hint = openHint('hint-a', { escapeCloses: true, onClose });
+    restackFloatingCards();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    expect(hint.root.isConnected).toBe(false);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test('the stylesheet takes a hidden card out of the layout', () => {
+    openHint('hint-a');
+    const css = [...document.querySelectorAll('style')].map(s => s.textContent).join('\n');
+    expect(css).toMatch(/\.assist-companion-card\[hidden\]\s*\{\s*display:\s*none/);
+  });
+});

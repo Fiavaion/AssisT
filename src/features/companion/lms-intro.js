@@ -185,6 +185,7 @@ export async function init({ onSwitchedOff } = {}) {
     id: INTRO_ID,
     title: '👋 AssisT on this site',
     floating: true,
+    hint: true,
     // Where focus goes is decided here: it returns to a chip only if it was inside the card, and a
     // student who was typing in the page is not moved.
     focusOnClose: ({ hadFocus }) => (hadFocus ? firstChipControl() : null),
