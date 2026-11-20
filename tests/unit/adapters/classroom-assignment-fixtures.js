@@ -2,9 +2,9 @@
  * Synthetic Google Classroom assignment pages (/u/<n>/c/<courseId>/a/<workId>/details).
  *
  * Measured 2026-11-19 on Classroom's TEACHER view of one assignment with no due date, UI language
- * en-GB. The student view is UNMEASURED, and so are: where a due line sits when a due date is set,
- * an attachments block with files in it, and formatted instructions (bold, lists, links). Every
- * name, title and sentence here is invented; class names and jsname attributes are left out on
+ * en-GB, and checked on a student account on 2026-11-20: the same structure, with the due line in
+ * the points row. Still unmeasured: an attachment that is a file, and formatted instructions
+ * (bold, lists, links). Every name, title and sentence here is invented; class names and jsname attributes are left out on
  * purpose, since they are minified on the real page and the reader must not depend on them.
  *
  * The measured structure of the live [role="main"]:
@@ -19,7 +19,7 @@
  *   DIV[data-is-edit-mode …]                attachments (empty in the capture)
  *   DIV[id data-type data-visibility]       class comments: h2 "No class comments", h2 "Class comments"
  * Stale mains from earlier in-place navigation stay in the document, hidden only by an ancestor's
- * CSS. The fixtures put the due line in the points row; that placement is a guess, not measured.
+ * CSS. The fixtures put the due line in the points row, where the student view has it.
  */
 
 export const ORIGIN = 'https://classroom.google.com';

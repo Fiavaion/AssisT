@@ -126,6 +126,15 @@ describe('readClassroomAssignment: the measured page', () => {
     expect(read({ details: [] }).detail.points).toBeNull();
     expect(read({ details: ['1 point'] }).detail.points).toBe(1);
   });
+
+  test('once a mark is returned, the points possible are read and the mark is not', () => {
+    // Measured as a student on 2026-11-20: the row shows "72 /100" (aria-hidden) and says
+    // "72 points out of a possible 100" to a screen reader.
+    const { detail } = read({ details: ['72 points out of a possible 100', 'Due 30 Nov'] });
+    expect(detail.points).toBe(100);
+    expect(detail.feedback.grade).toBeNull();
+    expect(detail.dueText).toBe('30 Nov');
+  });
 });
 
 describe('readClassroomAssignment: which page, and which assignment', () => {
@@ -430,6 +439,13 @@ describe('readClassroomAssignment: due dates', () => {
     expect(due('Due tomorrow, 23:59').dueAt).toBe(new Date(2026, 10, 20, 23, 59).getTime());
     expect(due('Due Today').dueAt).toBe(new Date(2026, 10, 19, 23, 59).getTime());
     expect(due('Due Yesterday, 09:00').dueAt).toBe(new Date(2026, 10, 18, 9, 0).getTime());
+  });
+
+  test('work due today at a set time is given by the time alone', () => {
+    expect(due('Due 08:55')).toEqual({
+      dueAt: new Date(2026, 10, 19, 8, 55).getTime(),
+      dueText: '08:55',
+    });
   });
 
   test('an impossible date or time: no date, only the words', () => {

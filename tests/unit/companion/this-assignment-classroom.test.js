@@ -5,7 +5,7 @@
  * This assignment on a Google Classroom assignment page: the card reads the page the student has
  * open (classroom-assignment.js), makes no request, says plainly that feedback is not read there,
  * follows Classroom's in-place navigation, and waits for a page still rendering. Page fixtures are
- * synthetic (classroom-assignment-fixtures.js: measured on the teacher view, student view unmeasured).
+ * synthetic (classroom-assignment-fixtures.js: measured on the teacher view, checked as a student).
  */
 
 jest.mock('../../../src/features/companion/companion-settings.js', () => ({
@@ -408,6 +408,18 @@ describe('a Classroom page still rendering', () => {
     press(buttonNamed('Refresh'));
     await jest.advanceTimersByTimeAsync(0);
     expect(section('Steps').textContent).toContain('Reflection on a public building');
+    expect(status()).toBe('This assignment is ready.');
+  });
+
+  test('a page that takes nearly three seconds to arrive is still read', async () => {
+    // Measured as a student: opened from the Stream, the page was there 1.2 to 2.5 s later.
+    jest.useFakeTimers();
+    showPage({ title: null });
+    await openCard();
+    await jest.advanceTimersByTimeAsync(2600);
+    showPage();
+    await jest.advanceTimersByTimeAsync(600);
+    expect(section('Steps').textContent).toContain('Write a 1500 word');
     expect(status()).toBe('This assignment is ready.');
   });
 

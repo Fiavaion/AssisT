@@ -6,27 +6,28 @@
  * /a/missing/all. Pure: no fetches, no storage; the caller hands in the Document (or a root
  * element), the page URL and `now`. Output is plain strings and numbers; no markup is carried over.
  *
- * Selector strategy. Classroom's class names are minified and churn, so none are used. Everything
- * hangs off these hooks, each with its fallback:
- *  - Work item: any anchor whose href matches /c/<courseId>/a/<workId> (optional /u/<n> prefix)
- *    and resolves to classroom.google.com. No fallback; an item without such a link is skipped,
- *    because it has no stable id or url.
- *  - Item container: climb from that anchor while the parent still holds exactly one distinct
- *    work id (max 5 levels). Handles list items, role=listitem rows or an anchor wrapping the
- *    whole card alike.
- *  - Title: first text node inside the anchor that is not wholly due, points or status text (a
- *    title such as "Due process essay" or "Late Medieval sources" is still a title); falls back
- *    to the anchor's aria-label, then to the first text node in the container that does not
- *    start like due, points or status text.
- *  - Course: text of a link to /c/<courseId> (no /a/) in the container; falls back to the first
- *    remaining text node that does not start like due, points or status text; else ''.
- *  - Due text: the text node that matches the whole due grammar below.
- *  - Points: a text node like "100 points".
+ * The page, as a student account showed it on 2026-11-20 (English, en-GB). Class names are
+ * minified and change, so none are used:
+ *  - Work item: an anchor whose href matches /c/<courseId>/a/<workId> (optional /u/<n> prefix) and
+ *    resolves to classroom.google.com. The anchor wraps the whole row.
+ *  - Inside the anchor, in order: an icon (aria-hidden), the title, the class name, then the due
+ *    line, then the due line again in two parts for narrow windows. So the first line is the
+ *    title, the second the class name, whatever they say ("Tomorrow" can be a title), and only
+ *    the third can be the due line.
+ *  - Due line: no "Due" in front. "Today, 08:55", "Tomorrow, 17:00", "Wednesday 25 Nov"; work
+ *    with no due date says "Posted Yesterday" instead, as two pieces of text in one paragraph.
+ *    No points are shown.
+ *  - Groups ("No due date", "This week", "Next week", "Later") open one at a time. A closed group
+ *    keeps its rows in the document, undisplayed, and they are read: they are the student's work.
+ *  - Classroom keeps the page the student came from in the document, inside an aria-hidden block.
+ *    Work links in there belong to another view (the Done tab, say) and are left out.
  *  - Page type: decided by the URL path, not the DOM.
  *
- * Assumptions (no live page was read; verify against a real Classroom session): the strings above
- * are English; due text is "Due Today|Tomorrow|Yesterday|<Mon..Sun>|<d Mon>|<Mon d>[ yyyy]" with an
- * optional ", h:mm AM/PM" or ", HH:mm"; a due date with no time means the end of that day.
+ * The assignment page (classroom-assignment.js) shares the grammar and puts "Due" in front:
+ * "Due 30 Nov", "Due Tomorrow, 17:00", and for work due today at a set time just "Due 08:55".
+ * Its points line is "100 points" until a mark is returned, then "72 points out of a possible 100".
+ *
+ * A date with no time means the end of that day. A line the grammar does not know gives no date.
  *
  * @module adapters/classroom-study-items
  */
@@ -35,8 +36,6 @@ import { sameOriginUrl } from './study-item.js';
 
 const ORIGIN = 'https://classroom.google.com';
 const WORK_HREF = /\/c\/([^/?#]+)\/a\/([^/?#]+)/;
-const COURSE_HREF = /\/c\/([^/?#]+)\/?(?:[?#]|$)/;
-const MAX_CLIMB = 5;
 const DAY_MS = 86400000;
 
 const VIEW_PATHS = {
@@ -47,29 +46,28 @@ const VIEW_PATHS = {
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
-const DUE_TEXT = /^due\b/i;
+const DUE_PREFIX = /^due[\s:]+/i;
 const WEEKDAY_WORD =
   'mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?';
 const MONTH_WORD =
   'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|' +
   'sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
-/** The whole of a due line, as the module header describes it; "Due process essay" is not one. */
-const DUE_GRAMMAR = new RegExp(
-  '^due[\\s:]+(?:today|tomorrow|yesterday|(?:' +
-    WEEKDAY_WORD +
-    ')\\.?|\\d{1,2}\\s+(?:' +
-    MONTH_WORD +
-    ')\\.?(?:\\s+\\d{4})?|(?:' +
-    MONTH_WORD +
-    ')\\.?\\s+\\d{1,2}(?:,?\\s+\\d{4})?)(?:,\\s*\\d{1,2}:\\d{2}(?:\\s*[ap]m)?)?$',
-  'i'
-);
-const NO_DUE = /^no due date$/i;
+const TIME_WORD = '\\d{1,2}:\\d{2}(?:\\s*[ap]m)?';
+const CALENDAR_DATE = `\\d{1,2}\\s+(?:${MONTH_WORD})\\.?(?:\\s+\\d{4})?|(?:${MONTH_WORD})\\.?\\s+\\d{1,2}(?:,?\\s+\\d{4})?`;
+/** When work is due, without "Due": a day with an optional time, or a time alone (today). */
+const WHEN =
+  `(?:(?:today|tomorrow|yesterday|(?:${WEEKDAY_WORD})\\.?|` +
+  `(?:(?:${WEEKDAY_WORD})\\.?,?\\s+)?(?:${CALENDAR_DATE}))(?:,\\s*${TIME_WORD})?|${TIME_WORD})`;
+const WHEN_LINE = new RegExp(`^${WHEN}$`, 'i');
+/** The whole of a due line on an assignment page; "Due process essay" is not one. */
+const DUE_LINE = new RegExp(`^due[\\s:]+${WHEN}$`, 'i');
+const TIME_ONLY = new RegExp(`^${TIME_WORD}$`, 'i');
+const WEEKDAY_THEN_DATE = new RegExp(`^(${WEEKDAY_WORD})\\.?,?\\s+(.+)$`);
 const POINTS_TEXT = /^(\d+(?:\.\d+)?)\s+points?$/i;
-const STATUS_WORDS =
-  'assigned|posted|missing|done|done late|turned in|returned|graded|no grade|late';
-const STATUS_TEXT = new RegExp(`^(${STATUS_WORDS})\\b`, 'i');
-const STATUS_ONLY = new RegExp(`^(${STATUS_WORDS})$`, 'i');
+/** With a mark returned the page says "72 points out of a possible 100": only the 100 is read. */
+const POINTS_POSSIBLE = /^\d+(?:\.\d+)?\s+points?\s+out of a possible\s+(\d+(?:\.\d+)?)$/i;
+
+const clean = value => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
 
 /** Local date at 00:00 for the day containing `ms`. */
 function startOfDay(ms) {
@@ -136,39 +134,52 @@ function resolveCalendarDate(word, today, mode) {
   return best;
 }
 
+/** "wednesday 25 nov" to that date, or null when the 25th is not a Wednesday. */
+function resolveNamedDate(word, today, mode) {
+  const named = word.match(WEEKDAY_THEN_DATE);
+  const day = resolveCalendarDate(named ? named[2] : word, today, mode);
+  if (day && named && day.getDay() !== WEEKDAYS.indexOf(named[1].slice(0, 3))) {
+    return null;
+  }
+  return day;
+}
+
 /**
  * Parse Classroom's due text to epoch ms (local time), or null when there is no usable date.
- * Relative words and bare weekdays resolve around `now`: forwards for open work, backwards for
- * the missing view. A date with no year picks the year that lands nearest `now` (nearest past one for missing).
+ * "Due" in front is optional: an assignment page has it, a To-do row does not. Relative words and
+ * bare weekdays resolve around `now`: forwards for open work, backwards for the missing view. A
+ * date with no year picks the year that lands nearest `now` (nearest past one for missing). A time
+ * alone is today.
  *
- * @param {string} text   e.g. "Due Tomorrow", "Due Fri, 11:59 PM", "Due 23 Oct", "No due date"
+ * @param {string} text   e.g. "Due Tomorrow, 17:00", "Wednesday 25 Nov", "Due 08:55"
  * @param {number} now    epoch ms
  * @param {'open'|'missing'} [mode='open']
  * @returns {number|null}
  */
 export function parseClassroomDue(text, now, mode = 'open') {
-  if (typeof text !== 'string' || !DUE_TEXT.test(text.trim()) || !Number.isFinite(now)) {
+  const body = clean(text).replace(DUE_PREFIX, '');
+  if (!WHEN_LINE.test(body) || !Number.isFinite(now)) {
     return null;
   }
-  const body = text
-    .trim()
-    .replace(DUE_TEXT, '')
-    .replace(/^[\s:]+/, '');
-  const datePart = body.split(/,\s*(?=\d{1,2}:\d{2})/)[0];
   const time = timeOfDay(body);
   if (!time) {
     return null;
   }
   const today = startOfDay(now);
-  const word = datePart.trim().toLowerCase();
+  const word = body
+    .split(/,\s*(?=\d{1,2}:\d{2})/)[0]
+    .trim()
+    .toLowerCase();
   const dayOffset = { today: 0, tomorrow: 1, yesterday: -1 }[word];
   let day;
-  if (dayOffset !== undefined) {
+  if (TIME_ONLY.test(word)) {
+    day = today;
+  } else if (dayOffset !== undefined) {
     day = new Date(today.getFullYear(), today.getMonth(), today.getDate() + dayOffset);
   } else if (/^[a-z]+$/.test(word) && WEEKDAYS.includes(word.slice(0, 3))) {
     day = resolveWeekday(today, WEEKDAYS.indexOf(word.slice(0, 3)), mode);
   } else {
-    day = resolveCalendarDate(word, today, mode);
+    day = resolveNamedDate(word, today, mode);
   }
   if (!day) {
     return null;
@@ -180,10 +191,14 @@ export function parseClassroomDue(text, now, mode = 'open') {
  * The due and points grammar above, for the assignment page reader (classroom-assignment.js), so
  * the two readers share one grammar.
  */
-export const isClassroomDueLine = text => DUE_GRAMMAR.test(clean(text));
-/** @returns {number|null} the points in "100 points" / "1 point", or null for anything else */
+export const isClassroomDueLine = text => DUE_LINE.test(clean(text));
+/**
+ * @returns {number|null} the points possible in "100 points", "1 point" or "72 points out of a
+ *   possible 100" (never the 72, which is the student's mark), or null for anything else
+ */
 export function classroomPoints(text) {
-  const m = clean(text).match(POINTS_TEXT);
+  const line = clean(text);
+  const m = line.match(POINTS_POSSIBLE) || line.match(POINTS_TEXT);
   return m ? Number(m[1]) : null;
 }
 
@@ -213,106 +228,56 @@ export function classroomTodoView(url) {
   return null;
 }
 
-const clean = value => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
-
-/** Visible text nodes under `el`, trimmed, in document order, skipping aria-hidden branches. */
-function textLeaves(el) {
-  const leaves = [];
+/**
+ * The lines of text under `el` in document order, skipping aria-hidden branches. A line is the
+ * whole text of the innermost element that holds text of its own, so "Posted Yesterday", which the
+ * page keeps as two pieces of text in one paragraph, is one line and never a "Yesterday".
+ */
+function textLines(el) {
+  const lines = [];
   const walk = node => {
-    for (const child of node.childNodes) {
-      if (child.nodeType === 3) {
-        const text = clean(child.nodeValue);
-        if (text) {
-          leaves.push(text);
-        }
-      } else if (child.nodeType === 1) {
-        const tag = child.tagName.toLowerCase();
-        if (tag !== 'script' && tag !== 'style' && child.getAttribute('aria-hidden') !== 'true') {
-          walk(child);
-        }
+    if ([...node.childNodes].some(child => child.nodeType === 3 && clean(child.nodeValue))) {
+      lines.push(clean(node.textContent));
+      return;
+    }
+    for (const child of node.children) {
+      const tag = child.tagName.toLowerCase();
+      if (tag !== 'script' && tag !== 'style' && child.getAttribute('aria-hidden') !== 'true') {
+        walk(child);
       }
     }
   };
   walk(el);
-  return leaves;
+  return lines;
 }
-
-/** Text that might be due, points or status text: kept out of the course-name fallback. */
-const isMeta = text =>
-  DUE_TEXT.test(text) || NO_DUE.test(text) || POINTS_TEXT.test(text) || STATUS_TEXT.test(text);
-
-/** Text that is nothing but due, points or status text: never a title, whatever it starts with. */
-const isWholeMeta = text =>
-  DUE_GRAMMAR.test(text) || NO_DUE.test(text) || POINTS_TEXT.test(text) || STATUS_ONLY.test(text);
 
 function workIdOf(anchor) {
   const m = (anchor.getAttribute('href') || '').match(WORK_HREF);
   return m ? m[2] : null;
 }
 
-function containerFor(anchor, workId) {
-  let node = anchor;
-  for (let i = 0; i < MAX_CLIMB; i += 1) {
-    const parent = node.parentElement;
-    if (!parent || parent.tagName === 'BODY' || parent.tagName === 'HTML') {
-      break;
-    }
-    const ids = new Set();
-    for (const a of parent.querySelectorAll('a[href]')) {
-      const id = workIdOf(a);
-      if (id) {
-        ids.add(id);
-      }
-    }
-    if (ids.size !== 1 || !ids.has(workId)) {
-      break;
-    }
-    node = parent;
-  }
-  return node;
-}
-
-function readCourseName(container, title, leaves) {
-  for (const link of container.querySelectorAll('a[href]')) {
-    if (COURSE_HREF.test(link.getAttribute('href') || '')) {
-      const name = clean(link.textContent);
-      if (name) {
-        return name;
-      }
-    }
-  }
-  return leaves.find(t => t !== title && !isMeta(t)) || '';
-}
-
 function readItem(anchor, view, now) {
   const [, courseId, workId] = anchor.getAttribute('href').match(WORK_HREF);
-  const container = containerFor(anchor, workId);
-  const leaves = textLeaves(container);
-
-  const title =
-    textLeaves(anchor).find(t => !isWholeMeta(t)) ||
-    clean(anchor.getAttribute('aria-label')) ||
-    leaves.find(t => !isMeta(t)) ||
-    '';
+  // Only the third line can be the due line: the lines after it repeat it in parts, and a time
+  // read on its own from there would say "today".
+  const [title, courseName = '', dueText = ''] = textLines(anchor);
   if (!title) {
     return null;
   }
-
-  const dueText = leaves.find(t => DUE_GRAMMAR.test(t)) || '';
-  const pointsText = leaves.find(t => POINTS_TEXT.test(t));
+  const mode = view === 'missing' ? 'missing' : 'open';
 
   return {
     id: `classroom:assignment:${workId}`,
     source: 'classroom',
     courseId,
-    courseName: readCourseName(container, title, leaves),
+    courseName,
     title,
     kind: 'assignment',
-    dueAt: parseClassroomDue(dueText, now, view === 'missing' ? 'missing' : 'open'),
+    dueAt: parseClassroomDue(dueText, now, mode),
     assignedAt: null,
     url: sameOriginUrl(anchor.getAttribute('href'), ORIGIN),
-    state: view === 'missing' ? 'missing' : 'open',
-    points: pointsText ? Number(pointsText.match(POINTS_TEXT)[1]) : null,
+    state: mode,
+    points: null,
   };
 }
 
@@ -333,7 +298,7 @@ export function parseClassroomTodo(root, { url, now, exclude = null } = {}) {
   const seen = new Set();
   const items = [];
   for (const anchor of root.querySelectorAll('a[href]')) {
-    if (exclude?.contains(anchor)) {
+    if (exclude?.contains(anchor) || anchor.closest('[aria-hidden="true"]')) {
       continue;
     }
     const workId = workIdOf(anchor);

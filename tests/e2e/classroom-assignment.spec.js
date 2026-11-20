@@ -3,8 +3,9 @@
  *
  * The page is built from the structure measured on Classroom's teacher view (2026-11-19, en-GB):
  * the stream item's data-stream-item-id is the URL's workId decoded from base64, the instructions
- * are the item's next sibling, and the class comments block follows. The student view and the due
- * line's position are unmeasured, and every name and sentence here is invented. Classroom is read
+ * are the item's next sibling, and the class comments block follows. A student account showed the
+ * same structure (2026-11-20), with the due line in the points row; every name and sentence here
+ * is invented. Classroom is read
  * from the page alone: the card must show the title, the brief and the plan, work from the
  * keyboard, say plainly that feedback is not read there, ask nothing of any origin beyond the page
  * itself, and follow Classroom's in-place navigation to another assignment. As measured, that
@@ -35,7 +36,7 @@ function dueLine(days) {
   return `Due ${due.getDate()} ${due.toLocaleString('en-GB', { month: 'short' })}, 23:59`;
 }
 
-/** One assignment's [role="main"], as measured; the due line's place in the points row is a guess. */
+/** One assignment's [role="main"], as measured, with the due line in the points row. */
 function mainHtml({ id, title, teacher, due, instructions }) {
   return `<div role="main">
     <div>

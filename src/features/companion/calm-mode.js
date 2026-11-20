@@ -89,8 +89,9 @@ const CALM_RULES = {
       // The tips banner on a class stream, measured on Classroom's teacher view (Nov 2026): a
       // region with a "Dismiss banner" button. Its English name is the only stable hook (class
       // names are minified and rotate), so on a page in another language this matches nothing
-      // and Calm mode hides nothing here. The Upcoming box, the stream, the navigation and the
-      // assignment pages are never hidden.
+      // and Calm mode hides nothing here. A student account's stream (2026-11-20) had the region
+      // with nothing in it, so there Calm mode only stops motion. The Upcoming box, the stream,
+      // the navigation and the assignment pages are never hidden.
       '[role="region"][aria-label="Education cards"]',
     ],
     plain: [],

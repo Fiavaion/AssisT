@@ -5,7 +5,7 @@
  * This page's reading time on Google Classroom: on an assignment page it counts the instructions,
  * not the page around them (icon names, tooltips, the teacher, the class comments); elsewhere it
  * counts the main region without icon names and tooltips. Fixtures are synthetic
- * (classroom-assignment-fixtures.js: measured on the teacher view, student view unmeasured).
+ * (classroom-assignment-fixtures.js: measured on the teacher view, checked as a student).
  */
 
 jest.mock('../../../src/features/companion/companion-settings.js', () => ({

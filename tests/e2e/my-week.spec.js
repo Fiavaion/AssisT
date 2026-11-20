@@ -1,5 +1,5 @@
 /**
- * "My week" on mocked Canvas, Moodle and Brightspace pages, in real Chrome.
+ * "My week" on mocked Canvas, Moodle, Google Classroom and Brightspace pages, in real Chrome.
  *
  * Canvas's API is served from fixture JSON on a mocked instructure origin: the planner items, the
  * missing submissions and the current user, with one response carrying Canvas's `while(1);`
@@ -359,6 +359,131 @@ test.describe('My week on Moodle', () => {
     await page.keyboard.press('Enter');
     await expect(card).toHaveCount(0);
     await expect(chip).toBeFocused();
+  });
+});
+
+/**
+ * Google Classroom's To-do page, built row for row as a student account showed it on 2026-11-20
+ * (en-GB): the work link wraps the title, the class name and the due line, which has no "Due" in
+ * front; work with no due date says "Posted Yesterday" in two pieces of text; a closed group keeps
+ * its rows undisplayed; and the page the student came from (here the Done tab) stays in the
+ * document inside an aria-hidden block. My week reads the page and asks Classroom for nothing.
+ */
+const CLASSROOM_ORIGIN = 'https://classroom.google.com';
+const CLASSROOM_TODO = `${CLASSROOM_ORIGIN}/u/0/a/not-turned-in/all`;
+const CLASS_NAME = 'Typography &amp; Visual Communication';
+
+function classroomRow({ work, title, when = '', parts = [], posted = '' }) {
+  const postedLine = posted ? `<p>Posted <!---->${posted}</p>` : '';
+  const split = parts.length
+    ? `<div style="display:none">${parts.map(part => `<p>${part}</p>`).join('')}</div>`
+    : '';
+  const due = when ? `<div><p>${when}</p>${split}</div>` : '';
+  return `<li><span style="display:none"></span><div><a href="/u/0/c/Q09VUlNF/a/${work}/details"><div>
+    <div><i aria-hidden="true">assignment</i></div>
+    <div><div><div><p>${title}</p><p>${CLASS_NAME}</p>${postedLine}</div><div></div>${due}</div></div>
+  </div></a></div></li>`;
+}
+
+function classroomGroup(name, rows, open) {
+  return `<div><div>
+    <div><h2>${name}</h2><div><div>${rows.length}</div></div>
+      <button type="button" aria-expanded="${open}" aria-label="${name} ${rows.length}"><i aria-hidden="true">keyboard_arrow_down</i></button></div>
+    <div${open ? '' : ' style="display:none"'}><ol>${rows.join('')}</ol></div>
+  </div></div>`;
+}
+
+/** "Wednesday 25 Nov", as the page writes a date further off than tomorrow. */
+function classroomDate(days) {
+  const date = new Date(Date.now() + days * DAY);
+  const weekday = date.toLocaleString('en-GB', { weekday: 'long' });
+  const month = date.toLocaleString('en-GB', { month: 'short' });
+  return {
+    when: `${weekday} ${date.getDate()} ${month}`,
+    parts: [weekday, `${date.getDate()} ${month}`],
+  };
+}
+
+const classroomTodoHtml = () => `<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8"><title>To do - Classroom</title></head>
+<body>
+  <c-wiz aria-hidden="true" style="display:none">${classroomGroup(
+    'Done early',
+    [classroomRow({ work: 'RE9ORQ', title: 'Handed in last week', ...classroomDate(-7) })],
+    true
+  )}</c-wiz>
+  <c-wiz><h1>To do</h1><div>
+    ${classroomGroup('No due date', [classroomRow({ work: 'TE9H', title: 'Reading log — week 1', posted: 'Yesterday' })], false)}
+    ${classroomGroup(
+      'This week',
+      [
+        classroomRow({
+          work: 'U0tFVENI',
+          title: 'Sketchbook check',
+          when: 'Today, 23:59',
+          parts: ['Today', '23:59'],
+        }),
+        classroomRow({
+          work: 'U1BFQw',
+          title: 'Type specimen sheet',
+          when: 'Tomorrow, 17:00',
+          parts: ['Tomorrow', '17:00'],
+        }),
+      ],
+      true
+    )}
+    ${classroomGroup('Later', [classroomRow({ work: 'Q1JJVA', title: 'Crit preparation notes', ...classroomDate(9) })], false)}
+  </div></c-wiz>
+</body></html>`;
+
+/** Serve the To-do page; anything else asked of Classroom is recorded. */
+async function routeClassroomTodo(context) {
+  const other = [];
+  await context.route(`${CLASSROOM_ORIGIN}/**`, route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === new URL(CLASSROOM_TODO).pathname) {
+      return route.fulfill({ status: 200, contentType: 'text/html', body: classroomTodoHtml() });
+    }
+    if (url.pathname !== '/favicon.ico') {
+      other.push(url.href);
+    }
+    return route.fulfill({ status: 404, body: '' });
+  });
+  return other;
+}
+
+test.describe('My week on Google Classroom', () => {
+  test('reads the To-do page as it stands: every group, the right class, no page put away', async ({
+    context,
+    extensionId,
+  }) => {
+    const other = await routeClassroomTodo(context);
+    await setMyWeek(context, extensionId, true);
+    const page = await context.newPage();
+    await page.goto(CLASSROOM_TODO);
+
+    const chip = page.locator('#assist-companion-my-week-toggle');
+    await expect(chip).toBeVisible({ timeout: 15000 });
+    await chip.focus();
+    await page.keyboard.press('Enter');
+    const card = page.locator('#assist-companion-my-week');
+
+    await expect(card.getByRole('heading', { name: 'Today' })).toBeVisible();
+    await expect(card.getByRole('link', { name: 'Sketchbook check' })).toHaveAttribute(
+      'href',
+      `${CLASSROOM_ORIGIN}/u/0/c/Q09VUlNF/a/U0tFVENI/details`
+    );
+    await expect(card.getByRole('link', { name: 'Type specimen sheet' })).toBeVisible();
+    // In a closed group on the page, and still the student's work.
+    await expect(card.getByRole('link', { name: 'Crit preparation notes' })).toBeVisible();
+    // "Posted Yesterday" is not a due date: the work sits under No due date, not under a day.
+    await expect(card.getByRole('heading', { name: 'No due date' })).toBeVisible();
+    await expect(card.getByRole('link', { name: 'Reading log — week 1' })).toBeVisible();
+    await expect(card.getByRole('heading', { name: 'Ready when you are' })).toHaveCount(0);
+    await expect(card.getByRole('link', { name: 'Handed in last week' })).toHaveCount(0);
+    await expect(card).toContainText('Typography & Visual Communication');
+    expect(await card.innerText()).not.toMatch(SHAME);
+    expect(other).toEqual([]);
   });
 });
 

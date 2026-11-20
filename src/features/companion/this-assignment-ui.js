@@ -93,9 +93,12 @@ const CLASSROOM_FEEDBACK =
 const NO_DUE_PLAN =
   "AssisT can't see a due date to plan back from, so there's no plan here. The first small step above is a good place to start.";
 
-/** A Classroom page still rendering is read again this often, this many times in all. */
+/**
+ * A Classroom page still rendering is read again this often, this many times in all: 3.5 s. A
+ * student account's page, opened from the Stream, was there 1.2 to 2.5 s after the click.
+ */
 const CLASSROOM_RETRY_MS = 500;
-const CLASSROOM_READS = 4;
+const CLASSROOM_READS = 8;
 
 const BADGE_ICONS = { cloud: '☁️', local: '💻', webllm: '🌐' };
 

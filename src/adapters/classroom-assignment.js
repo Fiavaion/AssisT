@@ -21,8 +21,16 @@
  *         DIV > DIV > DIV               points row ("100 points")
  *       DIV > SPAN                      the instructions: the item's next sibling, text nodes and <br>
  *     … attachments block, then the class comments block with its h2 headings
- * NOT measured: the student view, where a due line sits when a due date is set, an attachments
- * block with files in it, and formatted instructions.
+ * Checked 2026-11-20 on a STUDENT account, same language. The order is the same, and:
+ *  - the due line shares the points row: "100 points" | "Due 30 Nov". Also "Due Tomorrow, 17:00",
+ *    and "Due 08:55" for work due today. No due date or no points: the page says nothing.
+ *  - once a mark is returned the points text is "72 points out of a possible 100" (the "72 /100"
+ *    on screen is aria-hidden). Only the 100 is read, never the mark.
+ *  - after the instructions come a rubric block, a link attachment, then "Your work" and "Private
+ *    comments" (h2s inside main, outside the item), then the class comments. None is the item's
+ *    next sibling, so none is the brief; with no instructions the item has no next sibling.
+ *  - opened from the Stream or the To-do page, the page was there within 2.5 s of the URL changing.
+ * NOT measured: an attachment that is a file, and formatted instructions.
  *
  * How each field is read (no class names, no jsname):
  *  - Main: a visible [role="main"] or <main> with a visible h1. Visible means checkVisibility()
@@ -34,10 +42,10 @@
  *  - Title: the h1's readable text. Empty: not ready.
  *  - Teacher: the first text of the row after the header, only when that row is the measured meta
  *    row (a direct aria-hidden "•" child) and the name is short.
- *  - Points and due: texts in the header (the h1 left out) and the item's later rows, read only
- *    when a text matches the shared grammar (classroom-study-items.js). Every other text in the
- *    item is ignored: never shown, never the brief. The h1 is never searched, so a title such as
- *    "Due process essay" is never a due date.
+ *  - Points and due: texts in the item's rows after the header, read only when a text matches the
+ *    shared grammar (classroom-study-items.js). Every other text in the item is ignored: never
+ *    shown, never the brief. The header is never searched, so a title such as "Due process
+ *    essay" is never a due date.
  *  - Instructions: only the item's next sibling, and only when it is prose: text nodes, <br>,
  *    inline formatting and lists, at least one text outside a link, and no attribute or element
  *    that marks a panel or a control. Anything else gives an empty brief; nothing further along
@@ -190,8 +198,8 @@ function skipped(el) {
   );
 }
 
-/** Readable text nodes under `el`, trimmed, in document order, leaving out `except`. */
-function leaves(el, except = null) {
+/** Readable text nodes under `el`, trimmed, in document order. */
+function leaves(el) {
   const out = [];
   const walk = node => {
     for (const child of node.childNodes) {
@@ -200,7 +208,7 @@ function leaves(el, except = null) {
         if (text) {
           out.push(text);
         }
-      } else if (child.nodeType === 1 && child !== except && !skipped(child)) {
+      } else if (child.nodeType === 1 && !skipped(child)) {
         walk(child);
       }
     }
@@ -408,17 +416,12 @@ export function readClassroomAssignment(doc, { url, now } = {}) {
   const english = /^en(?:-|$)/i.test(doc.documentElement?.getAttribute('lang') || '');
 
   const children = [...item.children];
-  const headerIndex = children.findIndex(child => child.contains(h1));
-  const header = children[headerIndex];
-  const rows = children.slice(headerIndex + 1);
+  const rows = children.slice(children.findIndex(child => child.contains(h1)) + 1);
   const meta = isMetaRow(rows[0]);
   const lecturer = meta ? teacherOf(rows[0]) : null;
-  // The header's text without the title (the student view may put its due line there), and the
-  // rows after the meta row. Only texts the grammar recognises are used below.
-  const details = [
-    ...(header === h1 ? [] : leaves(header, h1)),
-    ...(meta ? rows.slice(1) : rows).flatMap(row => leaves(row)),
-  ];
+  // The rows after the meta row: the points and the due line share one. Only texts the grammar
+  // recognises are used below.
+  const details = (meta ? rows.slice(1) : rows).flatMap(row => leaves(row));
 
   let dueAt = null;
   let dueText = null;
