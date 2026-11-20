@@ -1,6 +1,23 @@
 /**
- * Google Classroom Adapter
- * Detects Google Classroom pages and extracts content for accessibility features
+ * Google Classroom adapter for the three read buttons (Read Assignment, Read Stream, Read
+ * Classwork): which kind of page is open, and the text on it.
+ *
+ * Measured 2026-11-20 on the student view of a real class, UI en-GB:
+ *  - The page type is in the path: /c/<id> is the stream, /c/<id>/a/<id>/details an assignment,
+ *    /w/<id>/t/all the classwork list, each optionally under /u/<n>. Nothing is in the hash.
+ *  - Stream: each post is a top-level [data-stream-item-id] in the visible main. Its header holds
+ *    an h2 ("Assignment: "…"", "Material: '…'", "Post by <name>"), a line naming who posted it, a
+ *    created or edited line, a visibility tooltip and an options menu (a nested
+ *    [data-stream-item-id]). An announcement's text follows the header; coursework posts have none.
+ *  - Classwork: each row is a top-level li[data-stream-item-id]: a type label ("Assignment"), an
+ *    icon ligature (aria-hidden), the title, the due line (rendered twice) and an options menu.
+ *  - Assignment pages are read by classroom-assignment.js, measured on the same day.
+ * Text is read by structure, never by class name: Google's class names are minified and change.
+ * Not measured: topic views of classwork (/w/<id>/tc/<topic>), formatted announcements.
+ *
+ * Every reader runs when the student presses the button, on the page as it is then: Classroom
+ * renders after its address changes, so text taken when the button was made could be from nothing
+ * or from the page before.
  *
  * @module google-classroom-adapter
  */
@@ -8,266 +25,167 @@
 import { sanitizeHTML } from '../utils/sanitize.js';
 import { attachAccessibleHandler } from '../utils/event-handlers.js';
 import { isGoogleClassroomPage } from './lms-detect.js';
+import {
+  DUE_ON_PAGE,
+  classroomAssignmentItem,
+  classroomAssignmentPage,
+  isVisible,
+  leaves,
+  readClassroomAssignment,
+} from './classroom-assignment.js';
 
 // Detection lives in lms-detect.js because the feature module has to answer it before it
 // loads this adapter; it stays part of the adapter's own surface.
 export { isGoogleClassroomPage };
 
-/**
- * Google Classroom page types
- */
+/** The kinds of Classroom page a read button is offered on, plus the rest. */
 export const GoogleClassroomPageType = {
   UNKNOWN: 'unknown',
   STREAM: 'stream',
   CLASSWORK: 'classwork',
   ASSIGNMENT: 'assignment',
-  PEOPLE: 'people',
-  GRADES: 'grades',
-  ANNOUNCEMENT: 'announcement',
-  MATERIAL: 'material',
   OTHER: 'other',
 };
 
+const STREAM_PATH = /^\/(?:u\/\d+\/)?c\/[^/]+\/?$/;
+const CLASSWORK_PATH = /^\/(?:u\/\d+\/)?w\/[^/]+\/t\/all\/?$/;
+const ITEM = '[data-stream-item-id]';
+
 /**
- * Detect the type of Google Classroom page
- * @returns {string} Page type from GoogleClassroomPageType enum
+ * Which kind of Classroom page a URL is, from its path alone.
+ * @param {string} url
+ * @returns {string} a GoogleClassroomPageType value; UNKNOWN off Classroom
  */
-export function detectGoogleClassroomPageType() {
-  if (!isGoogleClassroomPage()) {
+export function classroomPageType(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
     return GoogleClassroomPageType.UNKNOWN;
   }
-
-  const pathname = window.location.pathname;
-  const hash = window.location.hash;
-
-  // Stream (home) page
-  if (pathname.includes('/c/') && !hash) {
-    return GoogleClassroomPageType.STREAM;
+  if (!isGoogleClassroomPage(parsed)) {
+    return GoogleClassroomPageType.UNKNOWN;
   }
-
-  // Classwork page
-  if (hash.includes('/w/') || hash.includes('/a/')) {
-    return GoogleClassroomPageType.CLASSWORK;
-  }
-
-  // Assignment detail page
-  if (hash.includes('/tc/')) {
+  if (classroomAssignmentPage(parsed.href)) {
     return GoogleClassroomPageType.ASSIGNMENT;
   }
-
-  // People page
-  if (hash.includes('/t/all')) {
-    return GoogleClassroomPageType.PEOPLE;
+  if (STREAM_PATH.test(parsed.pathname)) {
+    return GoogleClassroomPageType.STREAM;
   }
-
-  // Grades page
-  if (hash.includes('/gb/')) {
-    return GoogleClassroomPageType.GRADES;
+  if (CLASSWORK_PATH.test(parsed.pathname)) {
+    return GoogleClassroomPageType.CLASSWORK;
   }
-
-  // Announcement
-  if (document.querySelector('[data-announcement-id]')) {
-    return GoogleClassroomPageType.ANNOUNCEMENT;
-  }
-
-  // Material
-  if (document.querySelector('[data-material-id]')) {
-    return GoogleClassroomPageType.MATERIAL;
-  }
-
   return GoogleClassroomPageType.OTHER;
 }
 
-/**
- * Extract assignment content from Google Classroom assignment page
- * @returns {Object|null} Assignment data or null if not found
- */
-export function extractAssignmentContent() {
-  const pageType = detectGoogleClassroomPageType();
-  if (pageType !== GoogleClassroomPageType.ASSIGNMENT) {
-    return null;
+/** The kind of Classroom page open in this tab. */
+export function detectGoogleClassroomPageType() {
+  return classroomPageType(window.location.href);
+}
+
+/** The items of one kind that are not inside another item, in the visible main, in page order. */
+function topLevelItems(doc, selector) {
+  const main = [...doc.querySelectorAll('[role="main"], main')].find(isVisible);
+  if (!main) {
+    return [];
   }
-
-  // Try multiple selectors for Google Classroom assignment content
-  // Note: Google uses dynamic class names, so we rely on aria-labels and data attributes
-  const selectors = [
-    '[aria-label*="Instructions"]',
-    '[aria-label*="Description"]',
-    '.YVvGBb', // Google class name (may change)
-    'div[data-testid="assignment-description"]',
-    '[role="article"] .VBEdtc-Wvd9Cc', // Google class names (may change)
-  ];
-
-  let contentElement = null;
-  for (const selector of selectors) {
-    contentElement = document.querySelector(selector);
-    if (contentElement) {
-      break;
-    }
-  }
-
-  if (!contentElement) {
-    console.warn('[GoogleClassroomAdapter] Assignment content element not found');
-    return null;
-  }
-
-  // Get assignment title
-  const titleElement = document.querySelector(
-    '[data-item-id] h1, .YVvGBb.z3vRzb, [aria-label*="title"]'
+  return [...main.querySelectorAll(selector)].filter(
+    el => !el.parentElement?.closest(ITEM) && isVisible(el)
   );
-  const title = titleElement?.textContent?.trim() || 'Assignment';
+}
 
-  // Extract text content
-  const text = contentElement.textContent?.trim() || '';
+/** Texts as sentences: a full stop between two, unless the first already ends one. */
+const sentences = parts =>
+  parts
+    .filter(Boolean)
+    .reduce((out, part) => (out ? `${out}${/[.!?:]$/.test(out) ? ' ' : '. '}${part}` : part), '');
 
-  return {
-    title,
-    content: contentElement.innerHTML,
-    text,
-    element: contentElement,
-  };
+/** Readable texts under `el` with repeats dropped, as one spoken line. */
+const spokenLine = el => sentences([...new Set(leaves(el))]);
+
+/**
+ * The assignment the page shows: its title, then the due line in the page's words and the brief,
+ * as one text, with the item element for read aloud. Null until the page has the assignment.
+ * @param {Document} [doc]
+ * @param {{url?: string, now?: number}} [options]
+ * @returns {{title: string, text: string, element: Element}|null}
+ */
+export function extractAssignmentContent(
+  doc = document,
+  { url = window.location.href, now = Date.now() } = {}
+) {
+  const read = readClassroomAssignment(doc, { url, now });
+  const element = read.ok ? classroomAssignmentItem(doc, url) : null;
+  if (!element) {
+    return null;
+  }
+  const { title, dueText, brief } = read.detail;
+  const due = dueText && dueText !== DUE_ON_PAGE ? `Due: ${dueText}` : '';
+  const paragraphs = brief.map(paragraph => paragraph.replace(/\s+/g, ' ').trim());
+  return { title, text: sentences([due, ...paragraphs]), element };
 }
 
 /**
- * Extract stream posts (announcements/assignments) from stream page
- * @returns {Array|null} Array of post objects or null
+ * A post's header: the smallest block round its heading that also holds the post's options menu
+ * (a nested item), else the post's child that holds the heading.
  */
-export function extractStreamPosts() {
-  const pageType = detectGoogleClassroomPageType();
-  if (pageType !== GoogleClassroomPageType.STREAM) {
-    return null;
+function postHeader(post, heading) {
+  let el = heading;
+  while (el.parentElement && el.parentElement !== post && !el.querySelector(ITEM)) {
+    el = el.parentElement;
   }
+  return el;
+}
 
-  const posts = [];
+/** Readable texts under `el`, leaving out every nested item (menus, attachments) and its text. */
+function textOutsideItems(el) {
+  if (el.matches(ITEM)) {
+    return [];
+  }
+  if (!el.querySelector(ITEM)) {
+    return leaves(el);
+  }
+  return [...el.children].flatMap(textOutsideItems);
+}
 
-  // Google Classroom uses dynamic selectors, look for announcement cards
-  const postElements = document.querySelectorAll(
-    '[data-announcement-id], [data-item-id], .Fc1zpc, [role="article"]'
-  );
-
-  postElements.forEach((postEl, index) => {
-    // Get post title
-    const titleEl = postEl.querySelector('h2, .YVvGBb, [aria-label*="title"]');
-    const title = titleEl?.textContent?.trim() || '';
-
-    // Get post content
-    const contentEl = postEl.querySelector('.JYVBee, .gJb0o, .YVvGBb');
-    const content = contentEl?.textContent?.trim() || '';
-
-    // Get timestamp
-    const timeEl = postEl.querySelector('[aria-label*="Posted"], .asQXV');
-    const timestamp = timeEl?.textContent?.trim() || '';
-
-    if (title || content) {
-      posts.push({
-        number: index + 1,
-        title,
-        content,
-        timestamp,
-        element: postEl,
-      });
+/**
+ * The stream's posts: each one's heading and, for an announcement, its text.
+ * @param {Document} [doc]
+ * @returns {{title: string, content: string, element: Element}[]|null} null when there are none
+ */
+export function extractStreamPosts(doc = document) {
+  const posts = topLevelItems(doc, ITEM).flatMap(post => {
+    const heading = [...post.querySelectorAll('h2')].find(h2 => h2.closest(ITEM) === post);
+    if (!heading) {
+      return [];
     }
+    // The text the teacher wrote follows the header, beside it. A block with a heading of its own
+    // (the class comments) is not that text, and neither is a nested item (an attachment).
+    const body = [];
+    for (
+      let next = postHeader(post, heading).nextElementSibling;
+      next;
+      next = next.nextElementSibling
+    ) {
+      if (!next.querySelector('h2')) {
+        body.push(...textOutsideItems(next));
+      }
+    }
+    return [{ title: leaves(heading).join(' '), content: body.join(' '), element: post }];
   });
-
   return posts.length > 0 ? posts : null;
 }
 
 /**
- * Extract classwork items from classwork page
- * @returns {Array|null} Array of classwork objects or null
+ * The classwork list: one spoken line per row (type, title, due line).
+ * @param {Document} [doc]
+ * @returns {{text: string, element: Element}[]|null} null when there are no rows
  */
-export function extractClassworkItems() {
-  const pageType = detectGoogleClassroomPageType();
-  if (pageType !== GoogleClassroomPageType.CLASSWORK) {
-    return null;
-  }
-
-  const items = [];
-
-  // Look for classwork cards
-  const itemElements = document.querySelectorAll('[data-item-id], .WOPwXe, [role="listitem"]');
-
-  itemElements.forEach((itemEl, index) => {
-    // Get item title
-    const titleEl = itemEl.querySelector('.YVvGBb, .onkcGd, [aria-label*="title"]');
-    const title = titleEl?.textContent?.trim() || '';
-
-    // Get item type (Assignment, Material, Quiz, etc.)
-    const typeEl = itemEl.querySelector('[aria-label*="Assignment"], [aria-label*="Material"]');
-    const type = typeEl?.getAttribute('aria-label') || 'Item';
-
-    // Get due date
-    const dueDateEl = itemEl.querySelector('.asQXV, [aria-label*="Due"]');
-    const dueDate = dueDateEl?.textContent?.trim() || '';
-
-    if (title) {
-      items.push({
-        number: index + 1,
-        title,
-        type,
-        dueDate,
-        element: itemEl,
-      });
-    }
-  });
-
-  return items.length > 0 ? items : null;
-}
-
-/**
- * Get clean text from Google Classroom content (remove UI elements)
- * @param {string} html - HTML content
- * @returns {string} Clean text
- */
-export function getCleanText(html) {
-  const tempDiv = document.createElement('div');
-  tempDiv.innerHTML = sanitizeHTML(html);
-
-  // Remove Google Classroom UI elements
-  const uiSelectors = [
-    '.VfPpkd-xl07Ob-XxIAqe', // Material Design buttons
-    'script',
-    'style',
-    'noscript',
-    '[aria-hidden="true"]',
-    '.VfPpkd-rymPhb', // Icons
-  ];
-
-  uiSelectors.forEach(selector => {
-    tempDiv.querySelectorAll(selector).forEach(el => el.remove());
-  });
-
-  return tempDiv.textContent.trim();
-}
-
-/**
- * Check if Google Classroom content is fully loaded
- * @param {number} timeout - Timeout in milliseconds
- * @returns {Promise<boolean>} Resolves when content is loaded
- */
-export function waitForGoogleClassroomContent(timeout = 5000) {
-  return new Promise(resolve => {
-    const startTime = Date.now();
-
-    const checkInterval = setInterval(() => {
-      // Check if main content area is loaded
-      const contentLoaded =
-        document.querySelector(
-          '[data-focus-id="classroom-view"], [data-id="app"], .VBEdtc-Wvd9Cc'
-        ) !== null;
-
-      if (contentLoaded) {
-        clearInterval(checkInterval);
-        resolve(true);
-      }
-
-      if (Date.now() - startTime > timeout) {
-        clearInterval(checkInterval);
-        console.warn('[GoogleClassroomAdapter] Content load timeout');
-        resolve(false);
-      }
-    }, 100);
-  });
+export function extractClassworkItems(doc = document) {
+  const rows = topLevelItems(doc, `li${ITEM}`)
+    .map(row => ({ text: spokenLine(row), element: row }))
+    .filter(row => row.text);
+  return rows.length > 0 ? rows : null;
 }
 
 /**
@@ -327,17 +245,14 @@ export function createGoogleClassroomFAB(options = {}) {
   return fab;
 }
 
-/**
- * Export all functions as default object
- */
+/** Export all functions as default object */
 export default {
   isGoogleClassroomPage,
+  classroomPageType,
   detectGoogleClassroomPageType,
   extractAssignmentContent,
   extractStreamPosts,
   extractClassworkItems,
-  getCleanText,
-  waitForGoogleClassroomContent,
   createGoogleClassroomFAB,
   GoogleClassroomPageType,
 };

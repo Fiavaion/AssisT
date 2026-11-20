@@ -64,25 +64,14 @@ export function isMoodlePage(loc = window.location, doc = document) {
 }
 
 /**
- * Check if current page is Google Classroom
- * @returns {boolean} True if on Google Classroom
+ * Is this page Google Classroom? Its host alone says so: Classroom is served only from
+ * classroom.google.com. Measured 2026-11-20: the live stream and assignment pages carry none of
+ * the app markers an earlier check required, so the check never passed on real Classroom.
+ * @param {Location|URL} [loc]
+ * @returns {boolean}
  */
-export function isGoogleClassroomPage(loc = window.location, doc = document) {
-  const isMockPage = doc.querySelector('[data-assist-mock="google-classroom"]') !== null;
-
-  if (hostEntry(loc.hostname)?.platform !== 'classroom' && !isMockPage) {
-    return false;
-  }
-
-  // Verify Google Classroom app is loaded. Rely on stable semantic attributes only —
-  // a minified class name (e.g. .xSP5Vb) rotates with Google deploys and would silently
-  // make detection fail on a real Classroom page.
-  const hasClassroomApp =
-    doc.querySelector('[data-focus-id="classroom-view"]') !== null ||
-    doc.querySelector('[data-id="app"]') !== null ||
-    doc.querySelector('[aria-label*="Classroom"]') !== null;
-
-  return hasClassroomApp;
+export function isGoogleClassroomPage(loc = window.location) {
+  return hostEntry(loc.hostname)?.platform === 'classroom';
 }
 
 /**

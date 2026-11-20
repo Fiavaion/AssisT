@@ -225,15 +225,18 @@ describe('readMarkers and lmsFromMarkers', () => {
 });
 
 describe('isGoogleClassroomPage', () => {
-  const app = '<div data-id="app"></div>';
-
-  test('yes on classroom.google.com with the app loaded', () => {
-    expect(isGoogleClassroomPage(at('https://classroom.google.com/h'), docWith(app))).toBe(true);
+  // Measured 2026-11-20: the live stream and assignment pages carry none of the app markers the
+  // 1.0 check wanted, so the host is the whole test.
+  test('yes on classroom.google.com, with nothing on the page yet', () => {
+    expect(isGoogleClassroomPage(at('https://classroom.google.com/c/ODY1'))).toBe(true);
   });
 
   test('no on a host that only contains the name', () => {
-    expect(
-      isGoogleClassroomPage(at('https://classroom.google.com.example.test/'), docWith(app))
-    ).toBe(false);
+    expect(isGoogleClassroomPage(at('https://classroom.google.com.example.test/'))).toBe(false);
+  });
+
+  test('no on another host, whatever markup the page carries', () => {
+    const page = '<div data-assist-mock="google-classroom"><div data-id="app"></div></div>';
+    expect(isGoogleClassroomPage(at('https://evil.example/'), docWith(page))).toBe(false);
   });
 });

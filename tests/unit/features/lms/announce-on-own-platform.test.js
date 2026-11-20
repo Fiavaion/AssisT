@@ -37,7 +37,6 @@ jest.mock('../../../../src/adapters/moodle-adapter.js', () => ({
 jest.mock('../../../../src/adapters/google-classroom-adapter.js', () => ({
   GoogleClassroomPageType: { ASSIGNMENT: 'assignment', OTHER: 'other' },
   detectGoogleClassroomPageType: () => 'other',
-  waitForGoogleClassroomContent: async () => {},
 }));
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));

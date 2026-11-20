@@ -56,6 +56,14 @@ reads your own course information as you, on your device, and only when you open
 - Learning sites are matched by their exact address. A page whose address only contains the name
   of a learning site is no longer treated as one.
 
+### Fixed
+
+- **Google Classroom read buttons work again.** Read Stream, Read Classwork and Read Assignment
+  did not appear on today's Classroom. They now appear on the stream, the classwork list and an
+  assignment page, and read what the page shows when you press them: each post's heading and an
+  announcement's text, each classwork item's type, title and due date, and the assignment's due
+  date and instructions. Class comments and menus are not read.
+
 ### Privacy
 
 - Course information is read from your own learning site with the sign-in you already have. It

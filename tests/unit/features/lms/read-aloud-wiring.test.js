@@ -144,7 +144,8 @@ describe('there is nothing readable on the page', () => {
   it('never announces a reading it cannot start when no post carries any words', () => {
     const { classroom, readText } = loadPlatforms({ enabled: true });
 
-    classroom.googleClassroom_readPosts([{ title: 'Notice', content: '', element: null }]);
+    // A heading alone is words: on the real stream, coursework posts are only their heading.
+    classroom.googleClassroom_readPosts([{ title: ' ', content: '', element: null }]);
 
     expect(readText).not.toHaveBeenCalled();
     expect(mockToasts.some(message => message.includes('Reading'))).toBe(false);

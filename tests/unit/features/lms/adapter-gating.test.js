@@ -46,7 +46,6 @@ jest.mock('../../../../src/adapters/google-classroom-adapter.js', () => {
   return {
     GoogleClassroomPageType: { ASSIGNMENT: 'assignment', OTHER: 'other' },
     detectGoogleClassroomPageType: () => 'other',
-    waitForGoogleClassroomContent: async () => {},
   };
 });
 
@@ -119,12 +118,17 @@ describe('a Moodle page', () => {
 
 describe('a Google Classroom page', () => {
   it('imports the Classroom adapter and nothing else', async () => {
-    // The adapter recognises the mock marker the project's own fixtures use, because a real
-    // classroom.google.com page cannot be signed into from a test.
-    document.body.innerHTML =
-      '<div data-assist-mock="google-classroom"><div data-id="app"></div></div>';
-
-    await enableAllIntegrations();
+    // Classroom is known by its host alone, so the test puts the page there.
+    const original = window.location;
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: new URL('https://classroom.google.com/c/ODY1'),
+    });
+    try {
+      await enableAllIntegrations();
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+    }
 
     expect(mockAdapterLoads.classroom).toBe(1);
     expect(mockAdapterLoads.canvas).toBe(0);

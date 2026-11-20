@@ -76,7 +76,7 @@ const ASSIGNMENT_PATH = /^\/(?:u\/\d+\/)?c\/([^/?#]+)\/a\/([^/?#]+)\/details\/?$
 export const MAX_INSTRUCTION_CHARS = 20000;
 
 /** Said in place of a due date that cannot be read on a page in another language. */
-const DUE_ON_PAGE = 'shown on the assignment page';
+export const DUE_ON_PAGE = 'shown on the assignment page';
 
 const SEPARATOR = /^[•·]$/;
 const MAX_TEACHER_CHARS = 100;
@@ -168,7 +168,7 @@ function itemIdFor(workId) {
  * Is `el` shown? The browser's own answer where it has one (a stale main is hidden by an
  * ancestor's stylesheet), and the attributes and inline styles, which jsdom can also express.
  */
-function isVisible(el) {
+export function isVisible(el) {
   if (
     typeof el.checkVisibility === 'function' &&
     !el.checkVisibility({ visibilityProperty: true })
@@ -199,7 +199,7 @@ function skipped(el) {
 }
 
 /** Readable text nodes under `el`, trimmed, in document order. */
-function leaves(el) {
+export function leaves(el) {
   const out = [];
   const walk = node => {
     for (const child of node.childNodes) {
@@ -390,6 +390,19 @@ function itemEnded(main, item) {
   return [...main.querySelectorAll('h2')].some(
     h2 => !item.contains(h2) && item.compareDocumentPosition(h2) & 4
   );
+}
+
+/**
+ * The live item element of the assignment the URL names, tied by its id as readClassroomAssignment
+ * ties it, or null. For read aloud, which needs the element it is reading.
+ * @param {Document} doc
+ * @param {string} url
+ * @returns {Element|null}
+ */
+export function classroomAssignmentItem(doc, url) {
+  const page = classroomAssignmentPage(url);
+  const itemId = page ? itemIdFor(page.workId) : null;
+  return itemId && doc ? (findItem(doc, itemId)?.item ?? null) : null;
 }
 
 /**

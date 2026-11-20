@@ -93,13 +93,11 @@ async function googleClassroom_initialize() {
     return;
   }
 
+  // The address says which reader the page gets. Classroom renders after the address changes, so
+  // nothing is read from the page here: each reader reads it when its button is pressed.
   const pageType = adapter.detectGoogleClassroomPageType();
   console.log('[GoogleClassroom] Page type detected:', pageType);
 
-  // Wait for content to load
-  await adapter.waitForGoogleClassroomContent();
-
-  // Initialize features based on page type
   if (pageType === adapter.GoogleClassroomPageType.ASSIGNMENT) {
     googleClassroom_initializeAssignmentReader();
   } else if (pageType === adapter.GoogleClassroomPageType.STREAM) {
@@ -110,108 +108,61 @@ async function googleClassroom_initialize() {
 }
 
 /**
- * Initializes the Assignment Reader feature
- *
- * Extracts assignment content (title, description, due date) and creates
- * a FAB button to trigger TTS reading of the assignment.
- *
- * @async
- * @returns {Promise<void>}
+ * Put one read button on the page. Its handler reads the page when it is pressed.
+ * @param {Object} adapter
+ * @param {{text: string, icon: string, onClick: Function}} options
  */
+function googleClassroom_showFAB(adapter, { text, icon, onClick }) {
+  // Two re-mounts can overlap (Classroom changes its title and its history together), and each one
+  // awaits the adapter before it gets here: the later one replaces the earlier one's button.
+  googleClassroom_removeFAB();
+  googleClassroom_fabElement = adapter.createGoogleClassroomFAB({
+    text,
+    icon,
+    onClick,
+    position: 'bottom-right',
+  });
+  document.body.appendChild(googleClassroom_fabElement);
+  console.log(`[GoogleClassroom] ${text} ready`);
+}
+
+/** Read Assignment: the title, due line and brief of the assignment open now. */
 async function googleClassroom_initializeAssignmentReader() {
   const adapter = await googleClassroom_loadAdapter();
-  if (!adapter) {
-    return;
+  if (adapter) {
+    googleClassroom_showFAB(adapter, {
+      text: 'Read Assignment',
+      icon: '📖',
+      onClick: () =>
+        googleClassroom_readContent(
+          adapter.extractAssignmentContent() || { title: '', text: '', element: null }
+        ),
+    });
   }
-
-  const assignment = adapter.extractAssignmentContent();
-  if (!assignment) {
-    console.log('[GoogleClassroom] No assignment content found');
-    return;
-  }
-
-  console.log('[GoogleClassroom] Assignment detected');
-
-  // Create FAB button
-  googleClassroom_fabElement = adapter.createGoogleClassroomFAB({
-    text: 'Read Assignment',
-    icon: '📖',
-    onClick: () => googleClassroom_readContent(assignment),
-    position: 'bottom-right',
-  });
-
-  document.body.appendChild(googleClassroom_fabElement);
-  console.log('[GoogleClassroom] Assignment Reader initialized');
 }
 
-/**
- * Initializes the Stream Reader feature
- *
- * Extracts stream posts (announcements, materials) and creates a FAB
- * button to trigger TTS reading of all posts in sequence.
- *
- * @async
- * @returns {Promise<void>}
- */
+/** Read Stream: every post on the stream as it is now. */
 async function googleClassroom_initializeStreamReader() {
   const adapter = await googleClassroom_loadAdapter();
-  if (!adapter) {
-    return;
+  if (adapter) {
+    googleClassroom_showFAB(adapter, {
+      text: 'Read Stream',
+      icon: '📢',
+      onClick: () => googleClassroom_readPosts(adapter.extractStreamPosts()),
+    });
   }
-
-  const posts = adapter.extractStreamPosts();
-  if (!posts || posts.length === 0) {
-    console.log('[GoogleClassroom] No stream posts found');
-    return;
-  }
-
-  console.log('[GoogleClassroom] Stream detected with', posts.length, 'posts');
-
-  // Create FAB button
-  googleClassroom_fabElement = adapter.createGoogleClassroomFAB({
-    text: 'Read Stream',
-    icon: '📢',
-    onClick: () => googleClassroom_readPosts(posts),
-    position: 'bottom-right',
-  });
-
-  document.body.appendChild(googleClassroom_fabElement);
-  console.log('[GoogleClassroom] Stream Reader initialized');
 }
 
-/**
- * Initializes the Classwork Reader feature
- *
- * Extracts classwork items (assignments, quizzes, materials) and creates
- * a FAB button to trigger TTS reading of all items in sequence.
- *
- * @async
- * @returns {Promise<void>}
- */
+/** Read Classwork: every row of the classwork list as it is now. */
 async function googleClassroom_initializeClassworkReader() {
   const adapter = await googleClassroom_loadAdapter();
-  if (!adapter) {
-    return;
+  if (adapter) {
+    googleClassroom_showFAB(adapter, {
+      text: 'Read Classwork',
+      icon: '📚',
+      onClick: () => googleClassroom_readClasswork(adapter.extractClassworkItems()),
+    });
   }
-
-  const items = adapter.extractClassworkItems();
-  if (!items || items.length === 0) {
-    console.log('[GoogleClassroom] No classwork items found');
-    return;
-  }
-
-  console.log('[GoogleClassroom] Classwork detected with', items.length, 'items');
-
-  // Create FAB button
-  googleClassroom_fabElement = adapter.createGoogleClassroomFAB({
-    text: 'Read Classwork',
-    icon: '📚',
-    onClick: () => googleClassroom_readClasswork(items),
-    position: 'bottom-right',
-  });
-
-  document.body.appendChild(googleClassroom_fabElement);
-  console.log('[GoogleClassroom] Classwork Reader initialized');
 }
 
 /**
@@ -237,22 +188,23 @@ function googleClassroom_readContent(content) {
 /**
  * Reads multiple stream posts aloud.
  *
- * Posts with no text of their own are dropped rather than spoken as an empty turn, so a stream of
- * bare attachments reports "nothing to read" instead of reciting separators into silence.
+ * A post is its heading ("Assignment: …", "Post by …") and, for an announcement, its text. A post
+ * with neither is dropped rather than spoken as an empty turn.
  *
- * @param {Array<Object>} posts - Array of post objects from adapter
- * @param {string} posts[].title - Post title (optional)
- * @param {string} posts[].content - Post content
+ * @param {Array<Object>|null} posts - Array of post objects from adapter
+ * @param {string} posts[].title - Post heading
+ * @param {string} posts[].content - An announcement's text, else ''
  * @param {HTMLElement} posts[].element - DOM element for highlighting
  * @returns {boolean} true if reading started
  */
 function googleClassroom_readPosts(posts) {
-  const spoken = (posts || []).filter(post => post && post.content && post.content.trim());
+  const spoken = (posts || [])
+    .map(post => joinForSpeech([post?.title, post?.content]))
+    .map((text, index) => ({ text, element: posts[index]?.element ?? null }))
+    .filter(post => post.text);
 
   return readAloud({
-    text: spoken
-      .map(post => joinForSpeech([post.title || 'Post', post.content]))
-      .join('. Next post. '),
+    text: spoken.map(post => post.text).join('. Next post. '),
     element: spoken.length > 0 ? spoken[0].element : null,
     announcement: `Reading ${spoken.length} ${spoken.length === 1 ? 'post' : 'posts'}`,
   });
@@ -261,20 +213,16 @@ function googleClassroom_readPosts(posts) {
 /**
  * Reads multiple classwork items aloud.
  *
- * @param {Array<Object>} items - Array of classwork objects from adapter
- * @param {string} items[].type - Item type (Assignment, Quiz, Material)
- * @param {string} items[].title - Item title
- * @param {string} items[].dueDate - Due date string (optional)
+ * @param {Array<Object>|null} items - Array of classwork rows from adapter
+ * @param {string} items[].text - The row as one line: type, title, due line
  * @param {HTMLElement} items[].element - DOM element for highlighting
  * @returns {boolean} true if reading started
  */
 function googleClassroom_readClasswork(items) {
-  const spoken = (items || []).filter(item => item && item.title && item.title.trim());
+  const spoken = (items || []).filter(item => item?.text?.trim());
 
   return readAloud({
-    text: spoken
-      .map(item => `${item.type}: ${item.title.trim()}. Due: ${item.dueDate || 'No due date'}.`)
-      .join(' '),
+    text: joinForSpeech(spoken.map(item => item.text)),
     element: spoken.length > 0 ? spoken[0].element : null,
     announcement: `Reading ${spoken.length} classwork ${spoken.length === 1 ? 'item' : 'items'}`,
   });
