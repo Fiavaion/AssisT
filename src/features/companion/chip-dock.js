@@ -34,8 +34,8 @@
  *      second, collapse control used to sit beside it, and the dock re-collapsed itself on every
  *      layout it could not lift clear of, so pressing that control changed nothing on screen.
  *
- * The dock is the one tray for AssisT's general floating controls on every site: the text
- * statistics and Maths tools chips joined the first three, so neither needs a corner of its own.
+ * The dock is the one tray for AssisT's general floating controls on every site, the text
+ * statistics and Maths tools chips included, so none needs a corner of its own.
  *
  * Placement still comes from the shared rail (src/utils/corner-slots.js) so the dock cannot land
  * on AssisT's other corner controls; the rail gives the base offset and this module only ever
@@ -641,16 +641,6 @@ function reorderChips() {
 }
 
 /**
- * Put a chip in the dock, mounting the dock if this is the first one.
- *
- * The chip keeps its own markup, name and role — the dock only decides where it sits — so a
- * feature can be reverted by removing its call without touching anything else.
- *
- * @param {string} id - a CHIP_ORDER key; re-docking the same id replaces it
- * @param {HTMLElement} el
- * @returns {() => void} remove this chip from the dock (safe to call more than once)
- */
-/**
  * The one chip panel open above the tray (text statistics, Maths tools). They open in the same
  * place, so opening one folds the other rather than laying it on top.
  * @type {{id: string, fold: Function}|null}
@@ -678,6 +668,16 @@ export function chipPanelClosed(id) {
   }
 }
 
+/**
+ * Put a chip in the dock, mounting the dock if this is the first one.
+ *
+ * The chip keeps its own markup, name and role — the dock only decides where it sits — so a
+ * feature can be reverted by removing its call without touching anything else.
+ *
+ * @param {string} id - a CHIP_ORDER key; re-docking the same id replaces it
+ * @param {HTMLElement} el
+ * @returns {() => void} remove this chip from the dock (safe to call more than once)
+ */
 export function dockChip(id, el) {
   mountDock();
   const previous = chips.get(id);
@@ -747,6 +747,7 @@ export function unmountDock() {
   handleCleanup = null;
   releaseFromRail('chip-dock');
   chips.clear();
+  openChipPanel = null;
   dock?.remove();
   document.getElementById(STYLE_ID)?.remove();
   dock = null;

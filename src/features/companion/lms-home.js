@@ -2,10 +2,9 @@
  * The AssisT home on a learning site: one button in the bottom-right corner, the page's main action
  * beside it, a disclosure menu, and one panel that holds the learning-site cards as tabs.
  *
- * A Canvas, Moodle or Google Classroom page used to carry up to ten separate AssisT controls: a
- * 56px reader button, a chip per card, the cards themselves. Each was correct on its own; together
- * they were a second toolbar a student had to learn before reading a word. The approved design puts
- * all of it behind one cluster:
+ * Without it a learning-site page would carry up to ten separate AssisT controls (a reader button,
+ * a chip per card, the cards), a second toolbar to learn before reading a word. One cluster holds
+ * them all:
  *
  *   - Quiet (the default): the main action and "AssisT". The main action is the page's reader when
  *     the page has one, else My week, else the first card that registered.
