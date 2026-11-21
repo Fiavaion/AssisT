@@ -191,6 +191,35 @@ test.describe('My week', () => {
     await expect(page.locator(LMS_HOME_TOGGLE)).toBeFocused();
   });
 
+  // Fails if: opened inside a course, another course's work leads the list.
+  test('inside a course, that course comes first; on the Dashboard, one week', async ({
+    context,
+    extensionId,
+  }) => {
+    await routeCanvas(context);
+    await setMyWeek(context, extensionId, true);
+    const page = await context.newPage();
+    const card = page.locator('#assist-companion-my-week');
+    const parts = card.getByRole('heading', { level: 3 });
+
+    await page.goto(`${ORIGIN}/courses/8/assignments`);
+    await expect(page.locator(LMS_HOME_TOGGLE)).toBeVisible({ timeout: 15000 });
+    await openLmsCard(page, 'My week');
+    await expect(parts).toHaveText(['Studio Practice', 'Your other courses']);
+    const here = card
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: 'Studio Practice' }) });
+    await expect(here).toContainText('Portfolio plan');
+    await expect(here).not.toContainText('Essay draft');
+    await expect(card.getByRole('heading', { level: 4, name: 'Today' })).toBeVisible();
+
+    await page.goto(`${ORIGIN}/`);
+    await expect(page.locator(LMS_HOME_TOGGLE)).toBeVisible({ timeout: 15000 });
+    await openLmsCard(page, 'My week');
+    await expect(card.getByRole('heading', { level: 3, name: 'Today' })).toBeVisible();
+    await expect(card.getByRole('heading', { name: 'Your other courses' })).toHaveCount(0);
+  });
+
   test('stays readable with wide text spacing', async ({ context, extensionId }) => {
     await routeCanvas(context);
     await setMyWeek(context, extensionId, true);

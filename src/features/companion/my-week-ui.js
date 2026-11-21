@@ -32,6 +32,10 @@
  * they add no request. And "Pick up where you left off" links to the last course page the student
  * opened in each of up to three courses (left-off.js), shown only on the student's own device.
  *
+ * Opened on a page of one course (left-off.js currentCourse), the list puts that course first,
+ * under its name, with its own work and announcements, then "Your other courses". It is the same
+ * load split in two: the reads are account-wide either way.
+ *
  * @module features/companion/my-week-ui
  */
 
@@ -49,7 +53,14 @@ import { findBusyStretches } from './workload.js';
 import { pickStartItem, firstSmallStep, formatClock, createCountdown } from './start-small.js';
 import { diffAgainstSnapshot, loadSnapshot, saveSnapshot, forgetSnapshot } from './week-changes.js';
 import { getDeviceAnswer, renderDeviceQuestion } from './lms-data-store.js';
-import { pageUrl, loadLastPages, forgetLastPages, startLeftOff, stopLeftOff } from './left-off.js';
+import {
+  pageUrl,
+  currentCourse,
+  loadLastPages,
+  forgetLastPages,
+  startLeftOff,
+  stopLeftOff,
+} from './left-off.js';
 import { detectLms } from '../../adapters/lms-detect.js';
 import { getSharedCanvasClient } from '../../adapters/canvas-api.js';
 import {
@@ -164,6 +175,10 @@ let baseline;
 let session = null;
 /** The LMS this page belongs to, decided when the card registers with the AssisT home. */
 let pageLms = null;
+/** The course this page belongs to ({courseId, courseName}), read when the card opens; or null. */
+let pageCourse = null;
+/** Whether the last load was a good one, so a course part never claims "nothing due" otherwise. */
+let weekLoaded = false;
 /** Takes My week off the AssisT home, or null while it is not on it. */
 let unregister = null;
 /** The Moodle and Brightspace clients, one per content script, each created on first use. */
@@ -253,14 +268,18 @@ function renderItem(item, now) {
   return li;
 }
 
-/** One titled group: a heading level 3 and a list, as the buckets have. */
-function groupSection(heading, rows) {
+function headingEl(level, text) {
+  const heading = document.createElement(level);
+  heading.textContent = text;
+  heading.style.fontSize = '14px';
+  heading.style.margin = '10px 0 2px';
+  return heading;
+}
+
+/** One titled group: a heading (level 3 unless it sits inside a course part) and a list. */
+function groupSection(heading, rows, level = 'h3') {
   const section = document.createElement('section');
-  const h3 = document.createElement('h3');
-  h3.textContent = heading;
-  h3.style.fontSize = '14px';
-  h3.style.margin = '10px 0 2px';
-  section.appendChild(h3);
+  section.appendChild(headingEl(level, heading));
   const ul = document.createElement('ul');
   ul.style.margin = '0';
   ul.style.paddingLeft = '20px';
@@ -290,45 +309,103 @@ function linkRow(title, url, detail) {
   return li;
 }
 
-function renderGroups(now) {
-  listEl.replaceChildren();
-  for (const group of groups) {
-    const section = document.createElement('section');
-    const heading = document.createElement('h3');
-    heading.textContent = group.heading;
-    heading.style.fontSize = '14px';
-    heading.style.margin = '10px 0 2px';
-    section.appendChild(heading);
-    const ul = document.createElement('ul');
-    ul.style.margin = '0';
-    ul.style.paddingLeft = '20px';
-    for (const item of group.items) {
-      ul.appendChild(renderItem(item, now));
-    }
-    section.appendChild(ul);
-    listEl.appendChild(section);
+/** Inside a course, the list has a part for it and a part for the rest. */
+const OTHER_COURSES = 'Your other courses';
+const NOTHING_HERE = 'Nothing due here in the next two weeks, and nothing waiting.';
+const LECTURERS = 'From your lecturers';
+
+/** Inside a course, after a good load that found something: the week is shown in course parts. */
+function splitByCourse() {
+  return Boolean(pageCourse) && weekLoaded && (groups.length > 0 || announcements.length > 0);
+}
+
+/**
+ * The week in parts. Off a course page, one part with no heading. Inside a course, that course
+ * first, always, under the name the page gives it (or its work, or "This course"), then the other
+ * courses when they have anything.
+ * @returns {{heading: string|null, here: boolean, groups: Object[], announcements: Object[]}[]}
+ */
+function weekParts(now) {
+  if (!splitByCourse()) {
+    return [{ heading: null, here: false, groups, announcements }];
   }
+  const isHere = entry => entry.courseId === pageCourse.courseId;
+  const named = [...weekItems, ...announcements].find(entry => isHere(entry) && entry.courseName);
+  const here = {
+    heading: pageCourse.courseName || named?.courseName || 'This course',
+    here: true,
+    groups: groupItems(weekItems.filter(isHere), now),
+    announcements: announcements.filter(isHere),
+  };
+  const others = {
+    heading: OTHER_COURSES,
+    here: false,
+    groups: groupItems(
+      weekItems.filter(item => !isHere(item)),
+      now
+    ),
+    announcements: announcements.filter(a => !isHere(a)),
+  };
+  return others.groups.length > 0 || others.announcements.length > 0 ? [here, others] : [here];
 }
 
 const postedText = ms => `Posted ${dayText(ms)}`;
 
-/** The "From your lecturers" group, or nothing when there are no recent announcements. */
+function lecturersSection(list, level) {
+  return groupSection(
+    LECTURERS,
+    list.map(a =>
+      linkRow(a.title, a.url, [a.courseName, postedText(a.postedAt)].filter(Boolean).join(' · '))
+    ),
+    level
+  );
+}
+
+function renderGroups(now) {
+  listEl.replaceChildren();
+  for (const part of weekParts(now)) {
+    // A course part holds its buckets one heading level down; off a course page they are level 3.
+    const level = part.heading ? 'h4' : 'h3';
+    let holder = listEl;
+    if (part.heading) {
+      holder = document.createElement('section');
+      const heading = headingEl('h3', part.heading);
+      // A size above the buckets inside it, so the two parts read as two.
+      heading.style.fontSize = '16px';
+      holder.appendChild(heading);
+      listEl.appendChild(holder);
+    }
+    if (part.here && part.groups.length === 0) {
+      const p = document.createElement('p');
+      p.textContent = NOTHING_HERE;
+      holder.appendChild(p);
+    }
+    for (const group of part.groups) {
+      holder.appendChild(
+        groupSection(
+          group.heading,
+          group.items.map(item => renderItem(item, now)),
+          level
+        )
+      );
+    }
+    // Inside a course each part carries its own announcements; otherwise they sit below the list.
+    if (part.heading && part.announcements.length > 0) {
+      holder.appendChild(lecturersSection(part.announcements, 'h4'));
+    }
+  }
+}
+
+/** The "From your lecturers" group below the list, or nothing (inside a course, see renderGroups). */
 function renderAnnouncements() {
   if (!announceEl) {
     return;
   }
   announceEl.replaceChildren();
-  if (announcements.length === 0) {
+  if (announcements.length === 0 || splitByCourse()) {
     return;
   }
-  announceEl.appendChild(
-    groupSection(
-      'From your lecturers',
-      announcements.map(a =>
-        linkRow(a.title, a.url, [a.courseName, postedText(a.postedAt)].filter(Boolean).join(' · '))
-      )
-    )
-  );
+  announceEl.appendChild(lecturersSection(announcements, 'h3'));
 }
 
 /**
@@ -734,6 +811,7 @@ async function loadWeek() {
   loadController = null;
   recorder.finishLoad(result.ok ? (result.partial ? 'partial' : 'ok') : result.reason);
 
+  weekLoaded = result.ok;
   if (!result.ok) {
     groups = [];
     weekItems = [];
@@ -829,22 +907,31 @@ async function copyTestReport() {
   }
 }
 
+/** The week as one passage, in the order the list shows it. */
 function spokenWeek(now) {
   const parts = ['Your week.'];
-  for (const group of groups) {
-    parts.push(`${group.heading}.`);
-    for (const item of group.items) {
-      const course = item.courseName ? ` for ${item.courseName}` : '';
-      const when = item.dueAt === null ? '' : `, ${bucketTimeLeft(item.dueAt, now).label}`;
-      const done = stateText(item) ? `, ${stateText(item).toLowerCase()}` : '';
-      parts.push(`${item.title}${course}${when}${done}.`);
+  for (const part of weekParts(now)) {
+    if (part.heading) {
+      parts.push(`${part.heading}.`);
     }
-  }
-  if (announcements.length > 0) {
-    parts.push('From your lecturers.');
-    for (const a of announcements) {
-      const course = a.courseName ? ` for ${a.courseName}` : '';
-      parts.push(`${a.title}${course}, ${postedText(a.postedAt).toLowerCase()}.`);
+    if (part.here && part.groups.length === 0) {
+      parts.push(NOTHING_HERE);
+    }
+    for (const group of part.groups) {
+      parts.push(`${group.heading}.`);
+      for (const item of group.items) {
+        const course = item.courseName ? ` for ${item.courseName}` : '';
+        const when = item.dueAt === null ? '' : `, ${bucketTimeLeft(item.dueAt, now).label}`;
+        const done = stateText(item) ? `, ${stateText(item).toLowerCase()}` : '';
+        parts.push(`${item.title}${course}${when}${done}.`);
+      }
+    }
+    if (part.announcements.length > 0) {
+      parts.push(`${LECTURERS}.`);
+      for (const a of part.announcements) {
+        const course = a.courseName ? ` for ${a.courseName}` : '';
+        parts.push(`${a.title}${course}, ${postedText(a.postedAt).toLowerCase()}.`);
+      }
     }
   }
   return parts.join(' ');
@@ -909,6 +996,8 @@ function resetPlan() {
   announceEl = null;
   announcements = [];
   weekItems = [];
+  weekLoaded = false;
+  pageCourse = null;
   changes = null;
   baseline = undefined;
 }
@@ -917,6 +1006,8 @@ function openCard() {
   cancelLoad();
   resetPlan();
   groups = [];
+  // Read on each opening: a single-page LMS can move to another course without a reload.
+  pageCourse = currentCourse(pageLms, window.location, document);
 
   const { root, body, close } = createCompanionCard({
     id: CARD_ID,

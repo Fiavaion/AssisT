@@ -733,6 +733,29 @@ describe('on Moodle', () => {
     expect(card().querySelector('[role="status"]').textContent).toMatch(/2 items/);
   });
 
+  test('on a course page, that course comes first', async () => {
+    moodle.getActionEvents.mockResolvedValue({
+      ok: true,
+      data: [
+        event(1, 'Lab report', DAY),
+        event(2, 'Titration', DAY, { course: { id: 4, fullname: 'Chemistry' } }),
+      ],
+    });
+    window.history.pushState({}, '', '/course/view.php?id=4');
+    try {
+      await openCard();
+      const h3s = Array.from(card().querySelectorAll('h3')).map(h => h.textContent);
+      expect(h3s).toEqual(['Chemistry', 'Your other courses']);
+      const [here, others] = Array.from(card().querySelectorAll('section')).filter(s =>
+        s.querySelector(':scope > h3')
+      );
+      expect(here.textContent).toContain('Titration');
+      expect(others.textContent).toContain('Lab report');
+    } finally {
+      window.history.pushState({}, '', '/');
+    }
+  });
+
   test('says Moodle, not Canvas, when the student is signed out', async () => {
     moodle.getActionEvents.mockResolvedValue({ ok: false, reason: 'signed-out' });
     await openCard();
@@ -1278,5 +1301,130 @@ describe('announcements from lecturers (Canvas)', () => {
     press(buttonNamed('Refresh'));
     await settle();
     expect(card().textContent).not.toContain('From your lecturers');
+  });
+});
+
+// My week reads the whole account. Opened inside one course, a student expects that course first:
+// its work and its announcements at the top under its name, the other courses below.
+describe('inside a course', () => {
+  const headings = selector =>
+    Array.from(card().querySelectorAll(selector)).map(h => h.textContent);
+  const part = name =>
+    Array.from(card().querySelectorAll('section')).find(
+      s => s.querySelector('h3')?.textContent === name
+    );
+  const status = () => card().querySelector('[role="status"]').textContent;
+  const announcement = (id, title, courseId, courseName) => ({
+    plannable_id: id,
+    plannable_type: 'announcement',
+    plannable_date: iso(-DAY),
+    course_id: courseId,
+    context_name: courseName,
+    html_url: `${window.location.origin}/courses/${courseId}/discussion_topics/${id}`,
+    plannable: { id, title, created_at: iso(-DAY) },
+  });
+
+  afterEach(() => {
+    window.history.pushState({}, '', '/');
+  });
+
+  test('this course comes first under its name, the rest under Your other courses', async () => {
+    window.history.pushState({}, '', '/courses/8/assignments');
+    client.getPlannerItems.mockResolvedValue({ ok: true, data: [planner(1, 'Essay draft', DAY)] });
+    client.getMissingSubmissions.mockResolvedValue({
+      ok: true,
+      data: [missing(2, 'Studio log', -DAY)],
+    });
+    await openCard();
+    expect(headings('h3')).toEqual(['Studio Practice', 'Your other courses']);
+    expect(part('Studio Practice').textContent).toContain('Studio log');
+    expect(part('Studio Practice').textContent).not.toContain('Essay draft');
+    expect(part('Your other courses').textContent).toContain('Essay draft');
+    // The buckets sit one level below the course they belong to.
+    expect(headings('h4')).toEqual(['Ready when you are', 'Tomorrow']);
+    expect(status()).toBe('Your week is ready: 2 items.');
+  });
+
+  test('it is at the top with nothing due, named as the page names it', async () => {
+    window.history.pushState({}, '', '/courses/9/assignments');
+    client.getPlannerItems.mockResolvedValue({ ok: true, data: [planner(1, 'Essay draft', DAY)] });
+    await myWeek.init();
+    document.body.insertAdjacentHTML(
+      'afterbegin',
+      '<nav id="breadcrumbs"><a href="/courses/9">MID Y+ 2027</a></nav>'
+    );
+    openFromHome('My week');
+    await settle();
+    expect(headings('h3')).toEqual(['MID Y+ 2027', 'Your other courses']);
+    expect(part('MID Y+ 2027').textContent).toContain(
+      'Nothing due here in the next two weeks, and nothing waiting.'
+    );
+    expect(card().textContent).not.toMatch(SHAME);
+  });
+
+  test('with no name on the page or in its work, it is This course', async () => {
+    window.history.pushState({}, '', '/courses/9');
+    client.getPlannerItems.mockResolvedValue({ ok: true, data: [planner(1, 'Essay draft', DAY)] });
+    await openCard();
+    expect(headings('h3')).toEqual(['This course', 'Your other courses']);
+  });
+
+  test("each course's announcements go with it", async () => {
+    window.history.pushState({}, '', '/courses/7/pages/week-1');
+    client.getPlannerItems.mockResolvedValue({
+      ok: true,
+      data: [
+        announcement(50, 'Studio closed on Friday', 7, 'Art History'),
+        announcement(51, 'Crit moved', 8, 'Studio Practice'),
+      ],
+    });
+    await openCard();
+    expect(headings('h3')).toEqual(['Art History', 'Your other courses']);
+    const here = part('Art History');
+    expect(Array.from(here.querySelectorAll('h4')).map(h => h.textContent)).toContain(
+      'From your lecturers'
+    );
+    expect(here.textContent).toContain('Studio closed on Friday');
+    expect(here.textContent).not.toContain('Crit moved');
+    expect(part('Your other courses').textContent).toContain('Crit moved');
+  });
+
+  test('Read aloud reads this course first', async () => {
+    window.history.pushState({}, '', '/courses/8');
+    client.getPlannerItems.mockResolvedValue({ ok: true, data: [planner(1, 'Essay draft', DAY)] });
+    client.getMissingSubmissions.mockResolvedValue({
+      ok: true,
+      data: [missing(2, 'Studio log', -DAY)],
+    });
+    await openCard();
+    press(buttonNamed('Read aloud'));
+    await settle();
+    const spoken = createSavedUtterance.mock.calls[0][0];
+    expect(spoken.indexOf('Studio Practice.')).toBeGreaterThan(-1);
+    expect(spoken.indexOf('Studio log')).toBeLessThan(spoken.indexOf('Your other courses.'));
+    expect(spoken.indexOf('Your other courses.')).toBeLessThan(spoken.indexOf('Essay draft'));
+  });
+
+  test('with nothing in any course, only the calm status shows', async () => {
+    window.history.pushState({}, '', '/courses/9');
+    await openCard();
+    expect(headings('h3')).toEqual([]);
+    expect(status()).toBe(
+      'Nothing due in the next two weeks, and nothing waiting. Enjoy the space.'
+    );
+  });
+
+  test('a failed load says so and shows no course part', async () => {
+    window.history.pushState({}, '', '/courses/9');
+    client.getPlannerItems.mockResolvedValue({ ok: false, reason: 'offline' });
+    await openCard();
+    expect(headings('h3')).toEqual([]);
+    expect(card().textContent).not.toContain('Nothing due here');
+  });
+
+  test('off a course page the list is one week, as before', async () => {
+    client.getPlannerItems.mockResolvedValue({ ok: true, data: [planner(1, 'Essay draft', DAY)] });
+    await openCard();
+    expect(headings('h3')).toEqual(['Tomorrow']);
   });
 });

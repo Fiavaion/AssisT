@@ -8,6 +8,7 @@ import {
   STORE_NAME,
   MAX_COURSES,
   pageVisit,
+  currentCourse,
   recordVisit,
   loadLastPages,
   forgetLastPages,
@@ -325,5 +326,79 @@ describe('startLeftOff / stopLeftOff', () => {
     onCanvasPage('/courses/7', 'Art History');
     await startLeftOff('canvas');
     expect(await loadLastPages(window.location.origin)).toEqual([]);
+  });
+});
+
+// My week puts the course a page belongs to at the top; any page of the course counts, not only
+// the pages "Pick up where you left off" keeps.
+describe('currentCourse', () => {
+  const BRIGHTSPACE = 'https://learn.example.edu';
+
+  test('Canvas: any page under /courses/<id>, named by the breadcrumb', () => {
+    const doc = pageDoc(
+      'Assignments',
+      '<nav id="breadcrumbs"><a href="/courses/9">MID Y+ 2027</a><a href="/courses/9/assignments">Assignments</a></nav>'
+    );
+    expect(currentCourse('canvas', at(CANVAS, '/courses/9/assignments'), doc)).toEqual({
+      courseId: '9',
+      courseName: 'MID Y+ 2027',
+    });
+    expect(currentCourse('canvas', at(CANVAS, '/courses/9'), pageDoc('Home'))).toEqual({
+      courseId: '9',
+      courseName: '',
+    });
+  });
+
+  test('Canvas: the Dashboard and the planner belong to no course', () => {
+    expect(currentCourse('canvas', at(CANVAS, '/'), pageDoc('Dashboard'))).toBeNull();
+    expect(currentCourse('canvas', at(CANVAS, '/courses'), pageDoc('Courses'))).toBeNull();
+    expect(currentCourse('canvas', at(CANVAS, '/calendar'), pageDoc('Calendar'))).toBeNull();
+  });
+
+  test('Moodle: the course page by its id, and an activity by the body class', () => {
+    expect(currentCourse('moodle', at(MOODLE, '/course/view.php?id=5'), pageDoc('Course'))).toEqual(
+      { courseId: '5', courseName: '' }
+    );
+    const activity = pageDoc(
+      'Essay',
+      '<ol class="breadcrumb"><a href="/course/view.php?id=5">Studio Practice</a></ol>',
+      'path-mod-assign course-5'
+    );
+    expect(currentCourse('moodle', at(MOODLE, '/mod/assign/view.php?id=40'), activity)).toEqual({
+      courseId: '5',
+      courseName: 'Studio Practice',
+    });
+  });
+
+  test('Moodle: the site home (course 1) and the dashboard belong to no course', () => {
+    expect(
+      currentCourse('moodle', at(MOODLE, '/'), pageDoc('Home', '', 'pagelayout-frontpage course-1'))
+    ).toBeNull();
+    expect(
+      currentCourse(
+        'moodle',
+        at(MOODLE, '/my/'),
+        pageDoc('Dashboard', '', 'pagelayout-mydashboard')
+      )
+    ).toBeNull();
+  });
+
+  test('Brightspace: the course home and a tool page with ?ou=', () => {
+    expect(
+      currentCourse('brightspace', at(BRIGHTSPACE, '/d2l/home/6606'), pageDoc('Home'))
+    ).toEqual({ courseId: '6606', courseName: '' });
+    expect(
+      currentCourse(
+        'brightspace',
+        at(BRIGHTSPACE, '/d2l/lms/dropbox/user/folders_list.d2l?ou=6606'),
+        pageDoc('Assignments')
+      )
+    ).toEqual({ courseId: '6606', courseName: '' });
+    expect(currentCourse('brightspace', at(BRIGHTSPACE, '/d2l/home'), pageDoc('Home'))).toBeNull();
+  });
+
+  test('Classroom and anything unknown belong to no course', () => {
+    expect(currentCourse('classroom', at(CLASSROOM, '/c/MTIz'), pageDoc('Class'))).toBeNull();
+    expect(currentCourse(null, at(CANVAS, '/courses/9'), pageDoc('x'))).toBeNull();
   });
 });

@@ -94,6 +94,63 @@ function classroomVisit(location) {
 
 const MATCHERS = { canvas: canvasVisit, moodle: moodleVisit, classroom: classroomVisit };
 
+/** The course id and name of any Canvas page under /courses/<id>. */
+function canvasCourse(location, doc) {
+  const courseId = location.pathname.match(/^\/courses\/(\d+)(?=\/|$)/)?.[1];
+  if (!courseId) {
+    return null;
+  }
+  const crumb = findLink(location, doc, '#breadcrumbs a', url =>
+    url.pathname.replace(/\/$/, '') === `/courses/${courseId}` ? courseId : null
+  );
+  return { courseId, courseName: crumb?.name || '' };
+}
+
+/** A Moodle course page, or any page whose body names its course. Course 1 is the site home. */
+function moodleCourse(location, doc) {
+  const ownId = location.pathname.endsWith('/course/view.php')
+    ? new URLSearchParams(location.search).get('id')
+    : null;
+  const courseId = ownId || doc.body?.className.match(/(?:^|\s)course-(\d+)(?=\s|$)/)?.[1];
+  if (!/^\d+$/.test(courseId || '') || courseId === '1') {
+    return null;
+  }
+  const crumb = findLink(location, doc, '.breadcrumb a', url =>
+    url.pathname.endsWith('/course/view.php') && url.searchParams.get('id') === courseId
+      ? courseId
+      : null
+  );
+  return { courseId, courseName: crumb?.name || '' };
+}
+
+/** A Brightspace course home (/d2l/home/<ou>) or a course tool page (?ou=<ou>). */
+function brightspaceCourse(location) {
+  const courseId =
+    location.pathname.match(/^\/d2l\/home\/(\d+)(?=\/|$)/)?.[1] ||
+    new URLSearchParams(location.search).get('ou');
+  return /^\d+$/.test(courseId || '') ? { courseId, courseName: '' } : null;
+}
+
+const COURSE_MATCHERS = {
+  canvas: canvasCourse,
+  moodle: moodleCourse,
+  brightspace: brightspaceCourse,
+};
+
+/**
+ * The course this page belongs to, any page of it, for My week to put first: `{courseId,
+ * courseName}` (the name is '' when the page does not show it), or null. Classroom is left out: My
+ * week reads only its To-do page, which belongs to no class.
+ * @param {string|null} lms  from detectLms()
+ * @param {Location|URL} location
+ * @param {Document} doc
+ * @returns {{courseId: string, courseName: string}|null}
+ */
+export function currentCourse(lms, location, doc) {
+  const match = Object.hasOwn(COURSE_MATCHERS, lms ?? '') ? COURSE_MATCHERS[lms] : null;
+  return match ? match(location, doc) : null;
+}
+
 /** Which course page this is, without its title: `{courseId, courseName, url}`, or null. */
 function matchPage(lms, location, doc) {
   const match = Object.hasOwn(MATCHERS, lms ?? '') ? MATCHERS[lms] : null;
