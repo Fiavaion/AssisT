@@ -13,10 +13,34 @@
 import { MAX_IMAGE_BYTES, checkImage } from '../../../../src/features/mindMap/core/image.js';
 import { MindMapError } from '../../../../src/features/mindMap/core/map-model.js';
 import { MAX_ENCODED_SIDE, encodePicture } from '../../../../src/pages/mind-map/picture-encode.js';
-import { dataUrl, pngBytes } from '../../features/mindMap/core/image-fixtures.js';
+import {
+  dataUrl,
+  jpegBytes,
+  pngBytes,
+  webpBytes,
+} from '../../features/mindMap/core/image-fixtures.js';
 
-/** A file the student picked: the bytes do not matter, the decoder is faked. */
-const file = (type, bytes = 'not really a picture') =>
+// jsdom 20's Blob has no arrayBuffer(), which Chrome's has; the encoder reads the header with it.
+if (!Blob.prototype.arrayBuffer) {
+  Blob.prototype.arrayBuffer = function arrayBuffer() {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(this);
+    });
+  };
+}
+
+/** A real header for each type the encoder takes, so the size check has something to read. */
+const HEADERS = {
+  'image/png': () => Uint8Array.from(pngBytes(800, 600)),
+  'image/jpeg': () => Uint8Array.from(jpegBytes(800, 600)),
+  'image/webp': () => Uint8Array.from(webpBytes(800, 600)),
+};
+
+/** A file the student picked: only its header is read here, the decoder is faked. */
+const file = (type, bytes = HEADERS[type]?.() ?? 'not really a picture') =>
   new File([bytes], `picture.${type}`, { type });
 
 /**
@@ -192,15 +216,53 @@ describe('encodePicture', () => {
     expect(decode).not.toHaveBeenCalled();
   });
 
-  it('lets the decoder decide when the header cannot be read', async () => {
-    const decode = jest.fn().mockResolvedValue({ width: 400, height: 300 });
+  it('refuses a file whose header cannot be read, before anything decodes it', async () => {
+    const decode = jest.fn();
     const readHeader = async () => {
       throw new Error('unreadable');
     };
     const { makeCanvas } = fakeCanvasFactory({ bytesFor: () => 100 });
 
+    await expect(
+      encodePicture(file('image/jpeg'), { decode, makeCanvas, readHeader })
+    ).rejects.toMatchObject({ code: 'IMAGE_DAMAGED' });
+    expect(decode).not.toHaveBeenCalled();
+  });
+
+  it('reads further for a JPEG whose size comes late, and still refuses a vast one', async () => {
+    // A long run of metadata before the frame header: the first read holds no size.
+    const late = length => (length > 65536 ? Uint8Array.from(jpegBytes(60000, 60000)) : new Uint8Array(16));
+    const decode = jest.fn();
+    const { makeCanvas } = fakeCanvasFactory({ bytesFor: () => 100 });
+
+    await expect(
+      encodePicture(file('image/jpeg'), {
+        decode,
+        makeCanvas,
+        readHeader: async (_file, length) => late(length),
+      })
+    ).rejects.toMatchObject({ code: 'IMAGE_DIMENSIONS' });
+    expect(decode).not.toHaveBeenCalled();
+  });
+
+  it('takes a JPEG whose ordinary size comes late', async () => {
+    const decode = jest.fn().mockResolvedValue(bitmap(400, 300));
+    const { makeCanvas } = fakeCanvasFactory({ bytesFor: () => 100 });
+    const readHeader = async (_file, length) =>
+      length > 65536 ? Uint8Array.from(jpegBytes(400, 300)) : new Uint8Array(16);
+
     const out = await encodePicture(file('image/jpeg'), { decode, makeCanvas, readHeader });
     expect(out).toMatchObject({ width: 400, height: 300 });
+  });
+
+  it('refuses a file that gives no size even after the longer read', async () => {
+    const decode = jest.fn();
+    const { makeCanvas } = fakeCanvasFactory({ bytesFor: () => 100 });
+
+    await expect(
+      encodePicture(file('image/png', 'no header at all'), { decode, makeCanvas })
+    ).rejects.toMatchObject({ code: 'IMAGE_DAMAGED' });
+    expect(decode).not.toHaveBeenCalled();
   });
 
   it('refuses a file the browser cannot decode as damaged', async () => {

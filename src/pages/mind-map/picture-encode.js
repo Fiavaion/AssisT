@@ -60,7 +60,15 @@ const MAX_SOURCE_PIXELS = 80_000_000;
 /** Enough of a file to hold a PNG or WebP header, and a JPEG's unless its preamble is very long. */
 const HEADER_BYTES = 65536;
 
-const browserHeader = async file => new Uint8Array(await file.slice(0, HEADER_BYTES).arrayBuffer());
+/**
+ * The second, longer read, for a JPEG whose metadata comes before its frame header. Past this the
+ * file is refused: a picture whose size cannot be read is not decoded, because the size check is
+ * what stops a few kilobytes from claiming gigabytes.
+ */
+const LONG_HEADER_BYTES = 1024 * 1024;
+
+const browserHeader = async (file, length) =>
+  new Uint8Array(await file.slice(0, length).arrayBuffer());
 
 const refuse = code => new MindMapError(code, `Picture refused: ${code}`);
 
@@ -157,13 +165,15 @@ function encodeAt(deps, bitmap, width, height, transparentInput) {
  *
  * @param {File|Blob} file
  * @param {Object} [deps] - the browser boundaries, replaced in the unit suite.
- * @param {(file: Blob) => Promise<Uint8Array>} [deps.readHeader] - the first bytes of the file.
+ * @param {(file: Blob, length: number) => Promise<Uint8Array>} [deps.readHeader] - the first
+ *   `length` bytes of the file.
  * @param {(file: Blob) => Promise<{width: number, height: number, close?: () => void}>} [deps.decode]
  * @param {() => HTMLCanvasElement} [deps.makeCanvas]
  * @returns {Promise<{src: string, width: number, height: number}>} the re-encoded data URL and its
  *   pixel size; the caller adds an id and a description.
  * @throws {MindMapError} IMAGE_NOT_EMBEDDED for something that is not a file, IMAGE_UNSUPPORTED_TYPE
- *   for anything but PNG, JPEG or WebP, IMAGE_DAMAGED when the browser cannot decode it,
+ *   for anything but PNG, JPEG or WebP, IMAGE_DAMAGED when its size cannot be read from its
+ *   header or the browser cannot decode it,
  *   IMAGE_TOO_LARGE when it cannot be brought under the cap, IMAGE_DIMENSIONS when its header
  *   claims more pixels than a tab should decode, NO_CANVAS when there is no 2D canvas.
  */
@@ -183,12 +193,16 @@ export async function encodePicture(file, deps = {}) {
     throw refuse('IMAGE_TOO_LARGE');
   }
 
-  // A header that cannot be read, or that does not say, is left for the decoder to judge.
-  const claimed = await tools
-    .readHeader(file)
-    .then(bytes => headerSize(file.type, bytes))
-    .catch(() => null);
-  if (claimed && claimed.width * claimed.height > MAX_SOURCE_PIXELS) {
+  const sizeFrom = length =>
+    tools
+      .readHeader(file, length)
+      .then(bytes => headerSize(file.type, bytes))
+      .catch(() => null);
+  const claimed = (await sizeFrom(HEADER_BYTES)) || (await sizeFrom(LONG_HEADER_BYTES));
+  if (!claimed) {
+    throw refuse('IMAGE_DAMAGED');
+  }
+  if (claimed.width * claimed.height > MAX_SOURCE_PIXELS) {
     throw refuse('IMAGE_DIMENSIONS');
   }
 
