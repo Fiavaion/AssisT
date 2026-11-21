@@ -69,24 +69,28 @@ describe('the values the badge actually renders', () => {
    * The rendered markup is the thing a student sees, so the colours are read back out of it: a
    * palette that passes while the markup keeps a hard-coded blue is no use.
    */
-  const renderBadge = async dark => {
+  const renderChip = async dark => {
     document.body.innerHTML = '';
     document.body.classList.toggle('dark-mode', dark);
     const { TextStatsUI } = await import('../../../src/features/textStats/textStats-ui.js');
     const ui = new TextStatsUI();
-    ui.createBadge();
-    return ui.badge;
+    ui.createChip();
+    return ui;
   };
 
   test.each([
     ['a light host page', false, BADGE_COLORS.light],
     ['a dark host page', true, BADGE_COLORS.dark],
-  ])('on %s the heading and buttons use the graded palette', async (_label, dark, palette) => {
-    const badge = await renderBadge(dark);
+  ])('on %s the chip, heading and buttons use the graded palette', async (_label, dark, palette) => {
+    const ui = await renderChip(dark);
 
-    const heading = badge.querySelector('strong');
-    const details = badge.querySelector('#assist-textstats-details');
-    const speedRead = badge.querySelector('#assist-textstats-speed-read-badge');
+    // The chip carries its figures in ink on the accent, the pair graded above.
+    expect(ui.chip.style.backgroundColor).toBe(parseToStyle(palette.accent));
+    expect(ui.chip.style.color).toBe(parseToStyle(palette.ink));
+
+    const heading = ui.panel.querySelector('strong');
+    const details = ui.panel.querySelector('#assist-textstats-details');
+    const speedRead = ui.panel.querySelector('#assist-textstats-speed-read-badge');
 
     expect(heading.style.color).toBe(parseToStyle(palette.accent));
     expect(details.style.backgroundColor).toBe(parseToStyle(palette.accent));
@@ -94,6 +98,7 @@ describe('the values the badge actually renders', () => {
     for (const stop of BADGE_COLORS.speedReadGradient) {
       expect(speedRead.getAttribute('style')).toContain(stop);
     }
+    ui.destroy();
   });
 });
 

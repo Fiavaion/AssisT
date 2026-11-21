@@ -2,7 +2,7 @@
  * Maths Support — feature orchestration (settings → mounted tools).
  *
  * Maps the `assist_settings.maths` block onto the on-page maths tools for dyscalculic students:
- *   - calculator: the floating calculator + scratchpad FAB (math-calculator.js)
+ *   - calculator: the calculator + scratchpad, opened from a chip in the dock (math-calculator.js)
  *   - numberFormat: grouped, screen-reader-correct large numbers (math-format-dom.js), with an
  *     optional place-value colour aid
  * Both tools are lazy chunks — nothing loads until a student actually switches a tool on, so the

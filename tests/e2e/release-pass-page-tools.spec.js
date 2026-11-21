@@ -474,7 +474,63 @@ test.describe('Release pass: page tools', () => {
     expect(await shape()).toEqual(before);
   });
 
-  test('Escape closes the statistics dialog and leaves the badge usable', async ({
+  test('text statistics and Maths are chips in the one tray, in a fixed order', async ({
+    context,
+    extensionId,
+  }) => {
+    await store(context, extensionId, {
+      features: {
+        citation: { enabled: true },
+        ui_overlay: { show_text_stats_badge: true },
+        maths: { enabled: true },
+      },
+      top: { textStatsBadgeVisible: true, companionFeatures: allCompanions(true) },
+    });
+    await routeLms(context);
+    const { page } = await openLmsPage(context);
+    const chips = page.locator('#assist-companion-dock-chips');
+    const stats = chips.locator('#assist-textstats-chip');
+    const maths = chips.locator('#assist-mathcalc-chip');
+    await expect(stats).toBeVisible({ timeout: 15000 });
+    await expect(maths).toBeVisible();
+    await expect(stats).toContainText(/\d/);
+    // No rail of their own: no floating badge, no round button.
+    await expect(page.locator('.assist-mathcalc__fab')).toHaveCount(0);
+
+    const order = await chips.evaluate(row =>
+      Array.from(row.children).map(el => el.dataset.chipId || el.id)
+    );
+    expect(order.indexOf('assist-textstats-chip')).toBeLessThan(order.indexOf('assist-mathcalc-chip'));
+
+    // Each chip opens its panel above the tray, and the panel does not cover the tray.
+    await stats.focus();
+    await page.keyboard.press('Enter');
+    const panel = page.locator('#assist-textstats-panel');
+    await expect(panel).toBeVisible();
+    await expect(stats).toHaveAttribute('aria-expanded', 'true');
+    const panelBox = await panel.boundingBox();
+    const dockBox = await page.locator('#assist-companion-dock').boundingBox();
+    expect(panelBox.y + panelBox.height).toBeLessThanOrEqual(dockBox.y + 1);
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(stats).toBeFocused();
+
+    await maths.focus();
+    await page.keyboard.press('Enter');
+    const mathsPanel = page.locator('#assist-mathcalc-panel');
+    await expect(mathsPanel).toBeVisible();
+    const mathsBox = await mathsPanel.boundingBox();
+    expect(mathsBox.y + mathsBox.height).toBeLessThanOrEqual(dockBox.y + 1);
+
+    // The two open in the same place, so one folds the other rather than lying on top of it.
+    await stats.focus();
+    await page.keyboard.press('Enter');
+    await expect(panel).toBeVisible();
+    await expect(mathsPanel).toBeHidden();
+    await expect(panel).toBeFocused();
+  });
+
+  test('Escape closes the statistics dialog and leaves the chip usable', async ({
     context,
     extensionId,
   }) => {
@@ -486,6 +542,9 @@ test.describe('Release pass: page tools', () => {
     });
     await routeLms(context);
     const { page } = await openLmsPage(context);
+    const chip = page.locator('#assist-textstats-chip');
+    await expect(chip).toBeVisible();
+    await chip.click();
     const details = page.locator('#assist-textstats-details');
     await expect(details).toBeVisible();
 

@@ -17,6 +17,7 @@ import {
   dockChip,
   undockChip,
   dockExtent,
+  dockInlineEdge,
   liftClearOf,
   unmountDock,
 } from '../../../src/features/companion/chip-dock.js';
@@ -80,6 +81,41 @@ describe('the cluster', () => {
 
     const order = [...document.querySelectorAll(`${CHIPS} > *`)];
     expect(order).toEqual([cite, lecture]);
+  });
+
+  test('the general tray order is citation capture, writing history, lecture, text statistics, Maths', () => {
+    const ids = [
+      'citation-capture-bar',
+      'authorship-indicator',
+      'lecture-toggle',
+      'text-stats',
+      'maths-tools',
+    ];
+    const els = Object.fromEntries(ids.map(id => [id, chip(id, id)]));
+    for (const id of [...ids].reverse()) {
+      dockChip(id, els[id]);
+    }
+
+    expect([...document.querySelectorAll(`${CHIPS} > *`)]).toEqual(ids.map(id => els[id]));
+  });
+
+  test('a learning-site card chip has no place of its own in the order, so it comes last', () => {
+    const card = chip('my-week', 'My week');
+    const maths = chip('maths', '🧮 Maths');
+    dockChip('my-week-toggle', card);
+    dockChip('maths-tools', maths);
+
+    expect([...document.querySelectorAll(`${CHIPS} > *`)]).toEqual([maths, card]);
+  });
+
+  test('dockInlineEdge names the edge the dock is anchored to', () => {
+    expect(dockInlineEdge()).toBe('left');
+    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    expect(dockInlineEdge()).toBe('left');
+    const dock = document.getElementById(DOCK_ID);
+    dock.style.left = '';
+    dock.style.right = `${EDGE_INSET}px`;
+    expect(dockInlineEdge()).toBe('right');
   });
 
   test('the tab order through the dock is the order the dock is read in', () => {
@@ -441,16 +477,16 @@ describe('staying off the page own content', () => {
     expect(el.style.left).toBe('');
   });
 
-  test("it does not swap covering the page for covering AssisT's own badge", () => {
+  test("it does not swap covering the page for covering AssisT's own learning-site button", () => {
     contentsColumn();
-    // The text statistics badge on the bottom-right rail, where the dock is about to move.
-    const badge = document.createElement('div');
-    badge.id = 'assist-text-stats-badge';
-    badge.getBoundingClientRect = () => ({ ...box(1024, 656, 1264, 704) });
-    Object.defineProperty(badge, 'offsetHeight', { configurable: true, value: 48 });
-    Object.defineProperty(badge, 'offsetWidth', { configurable: true, value: 240 });
-    document.body.appendChild(badge);
-    placeInRail(badge, 'text-stats-badge');
+    // The learning-site button on the bottom-right rail, where the dock is about to move.
+    const home = document.createElement('div');
+    home.id = 'assist-lms-home';
+    home.getBoundingClientRect = () => ({ ...box(1024, 656, 1264, 704) });
+    Object.defineProperty(home, 'offsetHeight', { configurable: true, value: 48 });
+    Object.defineProperty(home, 'offsetWidth', { configurable: true, value: 240 });
+    document.body.appendChild(home);
+    placeInRail(home, 'lms-home');
 
     dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
     const el = document.getElementById(DOCK_ID);

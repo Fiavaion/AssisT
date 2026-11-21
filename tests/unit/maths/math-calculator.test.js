@@ -1,7 +1,7 @@
 /**
  * Unit tests (jsdom) for the on-page calculator + scratchpad overlay.
  *
- * Focus: idempotent mount/unmount, FAB open/close, keyboard entry into the live-region display,
+ * Focus: idempotent mount/unmount, chip open/close, keyboard entry into the live-region display,
  * Escape behaviour, roving-tabindex keypad navigation, debounced scratchpad persistence, and copy.
  *
  * Note: interactive buttons are wired with attachAccessibleHandler, which listens on `click`
@@ -46,18 +46,30 @@ afterEach(() => {
 });
 
 describe('mount / unmount lifecycle', () => {
-  it('mounts a FAB and reports mounted', () => {
+  it('mounts a chip in the dock and reports mounted', () => {
     mountMathCalculator();
     expect(isMathCalculatorMounted()).toBe(true);
-    const fab = q('.assist-mathcalc__fab');
-    expect(fab).not.toBeNull();
-    expect(fab.getAttribute('aria-label')).toBe('Maths tools');
+    const chip = q('#assist-mathcalc-chip');
+    expect(chip).not.toBeNull();
+    expect(chip.tagName).toBe('BUTTON');
+    expect(chip.getAttribute('aria-label')).toBe('Maths tools');
+    expect(q('#assist-companion-dock-chips').contains(chip)).toBe(true);
+    // The dock owns placement: the chip places nothing itself.
+    expect(chip.style.position).toBe('');
+  });
+
+  it('shows a visible word label, not an icon alone, inside its accessible name', () => {
+    mountMathCalculator();
+    const chip = q('#assist-mathcalc-chip');
+    expect(chip.textContent).toMatch(/Maths/);
+    // SC 2.5.3: the visible label is part of the name speech users say.
+    expect(chip.getAttribute('aria-label')).toContain('Maths');
   });
 
   it('is idempotent — a second mount does not duplicate DOM', () => {
     mountMathCalculator();
     mountMathCalculator();
-    expect(document.querySelectorAll('.assist-mathcalc__fab').length).toBe(1);
+    expect(document.querySelectorAll('#assist-mathcalc-chip').length).toBe(1);
     expect(document.querySelectorAll('#assist-mathcalc-root').length).toBe(1);
   });
 
@@ -65,11 +77,14 @@ describe('mount / unmount lifecycle', () => {
     mountMathCalculator();
     unmountMathCalculator();
     expect(isMathCalculatorMounted()).toBe(false);
-    expect(q('.assist-mathcalc__fab')).toBeNull();
+    expect(q('#assist-mathcalc-chip')).toBeNull();
+    expect(q('#assist-mathcalc-root')).toBeNull();
+    // The chip was the only one docked, so the dock goes with it.
+    expect(q('#assist-companion-dock')).toBeNull();
     expect(() => unmountMathCalculator()).not.toThrow();
   });
 
-  it('FAB has a ≥44px minimum target and a NON-modal dialog (no aria-modal)', () => {
+  it('opens a NON-modal dialog (no aria-modal)', () => {
     mountMathCalculator();
     const panel = q('.assist-mathcalc__panel');
     expect(panel.getAttribute('role')).toBe('dialog');
@@ -78,25 +93,62 @@ describe('mount / unmount lifecycle', () => {
   });
 });
 
-describe('FAB open / close', () => {
-  it('opens the panel on FAB activation and sets aria-expanded', () => {
+describe('chip open / close', () => {
+  it('opens the panel on chip activation and sets aria-expanded', () => {
     mountMathCalculator();
-    const fab = q('.assist-mathcalc__fab');
+    const chip = q('#assist-mathcalc-chip');
     const panel = q('.assist-mathcalc__panel');
     expect(panel.hidden).toBe(true);
-    press(fab);
+    press(chip);
     expect(panel.hidden).toBe(false);
-    expect(fab.getAttribute('aria-expanded')).toBe('true');
+    expect(chip.getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('toggles closed on a second FAB activation', () => {
+  it('toggles closed on a second chip activation', () => {
     mountMathCalculator();
-    const fab = q('.assist-mathcalc__fab');
+    const chip = q('#assist-mathcalc-chip');
     const panel = q('.assist-mathcalc__panel');
-    press(fab);
-    press(fab);
+    press(chip);
+    press(chip);
     expect(panel.hidden).toBe(true);
-    expect(fab.getAttribute('aria-expanded')).toBe('false');
+    expect(chip.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('opens on the left edge, above the dock, when the dock is on the left', () => {
+    mountMathCalculator();
+    press(q('#assist-mathcalc-chip'));
+    const panel = q('.assist-mathcalc__panel');
+    expect(panel.style.left).toBe('16px');
+    expect(panel.style.right).toBe('');
+  });
+
+  it('follows a dock that has moved to the right edge', () => {
+    mountMathCalculator();
+    const dock = q('#assist-companion-dock');
+    dock.style.left = '';
+    dock.style.right = '16px';
+    press(q('#assist-mathcalc-chip'));
+    const panel = q('.assist-mathcalc__panel');
+    expect(panel.style.right).toBe('16px');
+    expect(panel.style.left).toBe('');
+  });
+
+  it('folds another chip panel when it opens, and folds when another opens', async () => {
+    const { chipPanelOpened } = await import('../../../src/features/companion/chip-dock.js');
+    mountMathCalculator();
+    const foldOther = jest.fn();
+    chipPanelOpened('text-stats', foldOther);
+    const chip = q('#assist-mathcalc-chip');
+    press(chip);
+    expect(foldOther).toHaveBeenCalledTimes(1);
+
+    const elsewhere = document.createElement('button');
+    document.body.appendChild(elsewhere);
+    elsewhere.focus();
+    chipPanelOpened('text-stats', jest.fn());
+    expect(q('.assist-mathcalc__panel').hidden).toBe(true);
+    // Folded for another panel: the keyboard stays where the other one put it.
+    expect(document.activeElement).toBe(elsewhere);
   });
 
   it('display starts at 0 and has a polite live region', () => {
@@ -111,7 +163,7 @@ describe('FAB open / close', () => {
 describe('on-screen keypad', () => {
   it('builds an expression and evaluates it into the display', () => {
     mountMathCalculator();
-    press(q('.assist-mathcalc__fab'));
+    press(q('#assist-mathcalc-chip'));
     press(keyByLabel('2'));
     press(keyByLabel('Plus'));
     press(keyByLabel('3'));
@@ -121,7 +173,7 @@ describe('on-screen keypad', () => {
 
   it('Clear resets the entry', () => {
     mountMathCalculator();
-    press(q('.assist-mathcalc__fab'));
+    press(q('#assist-mathcalc-chip'));
     press(keyByLabel('9'));
     press(keyByLabel('Clear'));
     expect(q('.assist-mathcalc__display').textContent).toBe('0');
@@ -129,7 +181,7 @@ describe('on-screen keypad', () => {
 
   it('shows a friendly error, not a throw, on divide by zero', () => {
     mountMathCalculator();
-    press(q('.assist-mathcalc__fab'));
+    press(q('#assist-mathcalc-chip'));
     press(keyByLabel('5'));
     press(keyByLabel('Divide'));
     press(keyByLabel('0'));
@@ -141,7 +193,7 @@ describe('on-screen keypad', () => {
 describe('roving tabindex keypad', () => {
   it('has exactly one key in the tab order initially', () => {
     mountMathCalculator();
-    press(q('.assist-mathcalc__fab'));
+    press(q('#assist-mathcalc-chip'));
     const inTab = Array.from(document.querySelectorAll('.assist-mathcalc__key')).filter(
       b => b.tabIndex === 0
     );
@@ -150,7 +202,7 @@ describe('roving tabindex keypad', () => {
 
   it('ArrowRight moves the roving focus to the next key', () => {
     mountMathCalculator();
-    press(q('.assist-mathcalc__fab'));
+    press(q('#assist-mathcalc-chip'));
     const first = keyByLabel('Clear'); // index 0
     first.focus();
     keydown(first, 'ArrowRight');
@@ -163,7 +215,7 @@ describe('roving tabindex keypad', () => {
 
   it('ArrowDown moves down a row (Clear → 7)', () => {
     mountMathCalculator();
-    press(q('.assist-mathcalc__fab'));
+    press(q('#assist-mathcalc-chip'));
     const first = keyByLabel('Clear');
     first.focus();
     keydown(first, 'ArrowDown');
@@ -175,7 +227,7 @@ describe('roving tabindex keypad', () => {
 describe('physical keyboard input', () => {
   it('evaluates a typed expression into the display', () => {
     mountMathCalculator();
-    press(q('.assist-mathcalc__fab'));
+    press(q('#assist-mathcalc-chip'));
     const panel = q('.assist-mathcalc__panel');
     keydown(panel, '7');
     keydown(panel, '*');
@@ -186,7 +238,7 @@ describe('physical keyboard input', () => {
 
   it('Backspace removes the last character', () => {
     mountMathCalculator();
-    press(q('.assist-mathcalc__fab'));
+    press(q('#assist-mathcalc-chip'));
     const panel = q('.assist-mathcalc__panel');
     keydown(panel, '1');
     keydown(panel, '2');
@@ -198,7 +250,7 @@ describe('physical keyboard input', () => {
 describe('Escape behaviour', () => {
   it('clears a non-empty entry first, then closes on a second press', () => {
     mountMathCalculator();
-    press(q('.assist-mathcalc__fab'));
+    press(q('#assist-mathcalc-chip'));
     const panel = q('.assist-mathcalc__panel');
     keydown(panel, '5');
     expect(panel.hidden).toBe(false);
@@ -209,21 +261,21 @@ describe('Escape behaviour', () => {
     expect(panel.hidden).toBe(true);
   });
 
-  it('returns focus to the FAB when it closes', () => {
+  it('returns focus to the chip when it closes', () => {
     mountMathCalculator();
-    const fab = q('.assist-mathcalc__fab');
-    press(fab);
+    const chip = q('#assist-mathcalc-chip');
+    press(chip);
     const panel = q('.assist-mathcalc__panel');
     keydown(panel, 'Escape'); // entry empty → closes
     expect(panel.hidden).toBe(true);
-    expect(document.activeElement).toBe(fab);
+    expect(document.activeElement).toBe(chip);
   });
 
   // On the live Canvas login page the page's own Escape handler moved focus to the body as the
   // calculator cleared its entry, so the second Escape never reached the calculator.
   it('keeps an Escape it uses from reaching the page', () => {
     mountMathCalculator();
-    press(q('.assist-mathcalc__fab'));
+    press(q('#assist-mathcalc-chip'));
     const panel = q('.assist-mathcalc__panel');
     const pageHeard = jest.fn();
     document.addEventListener('keydown', pageHeard);
@@ -239,7 +291,7 @@ describe('Escape behaviour', () => {
 
   it('closes from within the scratchpad', () => {
     mountMathCalculator();
-    press(q('.assist-mathcalc__fab'));
+    press(q('#assist-mathcalc-chip'));
     const panel = q('.assist-mathcalc__panel');
     const scratch = q('.assist-mathcalc__scratch');
     keydown(scratch, 'Escape');
@@ -299,7 +351,7 @@ describe('copy result', () => {
     });
     try {
       mountMathCalculator();
-      press(q('.assist-mathcalc__fab'));
+      press(q('#assist-mathcalc-chip'));
       press(keyByLabel('8'));
       const copyBtn = q('.assist-mathcalc__btn');
       press(copyBtn);

@@ -69,24 +69,42 @@ describe('the registry', () => {
   });
 
   test('slotIdsFor lists a corner nearest-first', () => {
-    const ids = slotIdsFor(CORNER.BOTTOM_LEFT);
+    const ids = slotIdsFor(CORNER.BOTTOM_RIGHT);
     const indexes = ids.map(id => SLOTS[id].index);
     expect(indexes).toEqual([...indexes].sort((a, b) => a - b));
-    expect(ids[0]).toBe('maths-fab');
+    expect(ids[0]).toBe('lms-home');
+  });
+
+  test('the text statistics and Maths tools controls live in the chip dock, not on a rail', () => {
+    expect(SLOTS['text-stats-badge']).toBeUndefined();
+    expect(SLOTS['maths-fab']).toBeUndefined();
+    expect(() => slotFor('text-stats-badge')).toThrow(/unknown slot/);
+    expect(() => slotFor('maths-fab')).toThrow(/unknown slot/);
+  });
+
+  test('each corner numbers its slots from 0 with no gaps', () => {
+    expect(slotIdsFor(CORNER.BOTTOM_LEFT)).toEqual(['chip-dock']);
+    expect(SLOTS['chip-dock'].index).toBe(0);
+    expect(slotIdsFor(CORNER.BOTTOM_RIGHT)).toEqual([
+      'lms-home',
+      'grammar-legend',
+      'companion-card-lane',
+    ]);
+    expect(slotIdsFor(CORNER.BOTTOM_RIGHT).map(id => SLOTS[id].index)).toEqual([0, 1, 2]);
   });
 });
 
 describe('rail layout', () => {
   test('the first control sits at the corner inset', () => {
-    const fab = mount('maths-fab');
-    expect(fab.style.position).toBe('fixed');
-    expect(fab.style.left).toBe(`${EDGE_INSET}px`);
-    expect(fab.style.bottom).toBe(`${EDGE_INSET}px`);
+    const dock = mount('chip-dock');
+    expect(dock.style.position).toBe('fixed');
+    expect(dock.style.left).toBe(`${EDGE_INSET}px`);
+    expect(dock.style.bottom).toBe(`${EDGE_INSET}px`);
   });
 
   test('every default-on control on one rail gets a distinct offset', () => {
-    const bottomLeft = slotIdsFor(CORNER.BOTTOM_LEFT);
-    const els = bottomLeft.map(id => mount(id));
+    const bottomRight = slotIdsFor(CORNER.BOTTOM_RIGHT);
+    const els = bottomRight.map(id => mount(id));
     const offsets = els.map(el => parseFloat(el.style.bottom));
 
     expect(new Set(offsets).size).toBe(offsets.length);
@@ -96,117 +114,116 @@ describe('rail layout', () => {
   });
 
   test('a measured control pushes its neighbour clear of its full height', () => {
-    mount('maths-fab', 80);
-    const next = mount('chip-dock', 40);
+    mount('lms-home', 80);
+    const next = mount('grammar-legend', 40);
     expect(next.style.bottom).toBe(`${EDGE_INSET + 80 + SLOT_GAP}px`);
   });
 
   test('the control nearest the corner keeps the corner when a neighbour mounts first', () => {
-    const later = mount('chip-dock');
-    const fab = mount('maths-fab');
-    expect(fab.style.bottom).toBe(`${EDGE_INSET}px`);
+    const later = mount('grammar-legend');
+    const home = mount('lms-home');
+    expect(home.style.bottom).toBe(`${EDGE_INSET}px`);
     expect(parseFloat(later.style.bottom)).toBeGreaterThan(EDGE_INSET);
   });
 
   test('releasing a slot closes the gap it leaves', () => {
-    mount('maths-fab');
-    const dock = mount('chip-dock');
-    expect(parseFloat(dock.style.bottom)).toBeGreaterThan(EDGE_INSET);
+    mount('lms-home');
+    const legend = mount('grammar-legend');
+    expect(parseFloat(legend.style.bottom)).toBeGreaterThan(EDGE_INSET);
 
-    releaseFromRail('maths-fab');
-    expect(dock.style.bottom).toBe(`${EDGE_INSET}px`);
+    releaseFromRail('lms-home');
+    expect(legend.style.bottom).toBe(`${EDGE_INSET}px`);
   });
 
   test('the release function returned by placeInRail does the same', () => {
     const el = document.createElement('div');
     document.body.appendChild(el);
-    const release = placeInRail(el, 'maths-fab');
-    const dock = mount('chip-dock');
+    const release = placeInRail(el, 'lms-home');
+    const legend = mount('grammar-legend');
 
     release();
     release(); // idempotent
-    expect(dock.style.bottom).toBe(`${EDGE_INSET}px`);
+    expect(legend.style.bottom).toBe(`${EDGE_INSET}px`);
   });
 
   test('a control placed before it reaches the page is corrected once its rail moves', () => {
     const bar = document.createElement('div');
     Object.defineProperty(bar, 'offsetHeight', { value: 90, configurable: true });
-    placeInRail(bar, 'maths-fab');
+    placeInRail(bar, 'lms-home');
     expect(bar.style.bottom).toBe(`${EDGE_INSET}px`);
 
     document.body.appendChild(bar);
-    const dock = mount('chip-dock');
-    expect(dock.style.bottom).toBe(`${EDGE_INSET + 90 + SLOT_GAP}px`);
+    const legend = mount('grammar-legend');
+    expect(legend.style.bottom).toBe(`${EDGE_INSET + 90 + SLOT_GAP}px`);
   });
 
   test('a member holds its place until it is released, so a gap is never an overlap', () => {
-    const fab = mount('maths-fab');
-    const dock = mount('chip-dock');
-    const held = dock.style.bottom;
-    fab.remove();
+    const home = mount('lms-home');
+    const legend = mount('grammar-legend');
+    const held = legend.style.bottom;
+    home.remove();
 
-    layoutRail(CORNER.BOTTOM_LEFT);
-    expect(dock.style.bottom).toBe(held);
+    layoutRail(CORNER.BOTTOM_RIGHT);
+    expect(legend.style.bottom).toBe(held);
 
-    releaseFromRail('maths-fab');
-    expect(dock.style.bottom).toBe(`${EDGE_INSET}px`);
+    releaseFromRail('lms-home');
+    expect(legend.style.bottom).toBe(`${EDGE_INSET}px`);
   });
 
   test('a right-hand corner is measured from its own edges', () => {
-    const badge = mount('text-stats-badge');
-    expect(badge.style.right).toBe(`${EDGE_INSET}px`);
-    expect(badge.style.bottom).toBe(`${EDGE_INSET}px`);
-    expect(badge.style.left).toBe('');
+    const home = mount('lms-home');
+    expect(home.style.right).toBe(`${EDGE_INSET}px`);
+    expect(home.style.bottom).toBe(`${EDGE_INSET}px`);
+    expect(home.style.left).toBe('');
   });
 
-  test('the companion-card lane starts above the badge, and at the corner without it', () => {
+  test('the companion-card lane starts above the controls below it, and at the corner without them', () => {
     expect(railExtent(CORNER.BOTTOM_RIGHT)).toBe(EDGE_INSET);
 
-    mount('text-stats-badge', 70);
+    mount('lms-home', 70);
     expect(railExtent(CORNER.BOTTOM_RIGHT)).toBe(EDGE_INSET + 70 + SLOT_GAP);
   });
 
   test('a control the student cannot see takes no space on its rail', () => {
-    const badge = mount('text-stats-badge', 70);
-    badge.style.display = 'none';
+    const home = mount('lms-home', 70);
+    home.style.display = 'none';
     expect(railExtent(CORNER.BOTTOM_RIGHT)).toBe(EDGE_INSET);
 
-    badge.style.display = 'block';
+    home.style.display = 'block';
     expect(railExtent(CORNER.BOTTOM_RIGHT)).toBe(EDGE_INSET + 70 + SLOT_GAP);
   });
 
   test('a hidden control does not push its neighbours up the rail', () => {
-    const fab = mount('maths-fab', 48);
-    const dock = mount('chip-dock', 34);
-    expect(dock.style.bottom).toBe(`${EDGE_INSET + 48 + SLOT_GAP}px`);
+    const home = mount('lms-home', 48);
+    const legend = mount('grammar-legend', 34);
+    expect(legend.style.bottom).toBe(`${EDGE_INSET + 48 + SLOT_GAP}px`);
 
-    fab.hidden = true;
-    layoutRail(CORNER.BOTTOM_LEFT);
-    expect(dock.style.bottom).toBe(`${EDGE_INSET}px`);
+    home.hidden = true;
+    layoutRail(CORNER.BOTTOM_RIGHT);
+    expect(legend.style.bottom).toBe(`${EDGE_INSET}px`);
   });
 
   test('railExtent reports where a panel must start to clear the rail', () => {
     expect(railExtent(CORNER.BOTTOM_LEFT)).toBe(EDGE_INSET);
-    mount('maths-fab', 48);
+    mount('chip-dock', 48);
     expect(railExtent(CORNER.BOTTOM_LEFT)).toBe(EDGE_INSET + 48 + SLOT_GAP);
   });
 
   test('resetRails forgets every placed control', () => {
-    mount('maths-fab', 48);
+    mount('chip-dock', 48);
     resetRails();
     expect(railExtent(CORNER.BOTTOM_LEFT)).toBe(EDGE_INSET);
   });
 });
 
 /**
- * The controls' real measured boxes, from the overnight 320px screenshot where they overlapped:
- * the text statistics badge is the wide one, and the three bottom-left members are the Maths
- * tools button and the chip dock in its two states.
+ * Measured boxes for the default-on controls. The chip dock and the companion cards are the sizes
+ * from the overnight 320px screenshot where the rails overlapped; the learning-site button is the
+ * size of its collapsed cluster.
  */
 const REAL_BOXES = {
-  'maths-fab': { width: 73, height: 57 },
   'chip-dock': { width: 288, height: 57 },
-  'text-stats-badge': { width: 236, height: 179 },
+  'lms-home': { width: 160, height: 48 },
   'companion-card-lane': { width: 300, height: 120 },
 };
 
@@ -249,8 +266,8 @@ describe('placement across both rails on one edge', () => {
 
   test('at 1280px each rail starts at its own corner', () => {
     const placements = planPlacements(everyDefaultControl, { width: 1280, height: 800 });
-    expect(placements['maths-fab'].blockOffset).toBe(EDGE_INSET);
-    expect(placements['text-stats-badge'].blockOffset).toBe(EDGE_INSET);
+    expect(placements['chip-dock'].blockOffset).toBe(EDGE_INSET);
+    expect(placements['lms-home'].blockOffset).toBe(EDGE_INSET);
   });
 
   test('at 320px the facing rails share one stack, in slot order', () => {
@@ -258,8 +275,8 @@ describe('placement across both rails on one edge', () => {
     const offsets = Object.values(placements).map(p => p.blockOffset);
 
     expect(new Set(offsets).size).toBe(offsets.length);
-    expect(placements['maths-fab'].blockOffset).toBe(EDGE_INSET);
-    expect(placements['text-stats-badge'].blockOffset).toBeGreaterThan(
+    expect(placements['chip-dock'].blockOffset).toBe(EDGE_INSET);
+    expect(placements['lms-home'].blockOffset).toBeGreaterThan(
       placements['chip-dock'].blockOffset
     );
   });
@@ -267,10 +284,10 @@ describe('placement across both rails on one edge', () => {
   test('a control keeps the edge it is anchored to on a narrow screen', () => {
     const placements = planPlacements(everyDefaultControl, { width: 320, height: 640 });
     expect(placements['chip-dock'].inline).toBe('left');
-    expect(placements['text-stats-badge'].inline).toBe('right');
+    expect(placements['lms-home'].inline).toBe('right');
   });
 
-  test('the badge and the chip dock get different bands of a narrow screen in the DOM too', () => {
+  test('the learning-site button and the chip dock get different bands of a narrow screen in the DOM too', () => {
     const size = (el, { width, height }) => {
       Object.defineProperty(el, 'offsetWidth', { value: width, configurable: true });
       Object.defineProperty(el, 'offsetHeight', { value: height, configurable: true });
@@ -281,15 +298,15 @@ describe('placement across both rails on one edge', () => {
     const dock = document.createElement('div');
     size(dock, REAL_BOXES['chip-dock']);
     document.body.appendChild(dock);
-    const badge = document.createElement('div');
-    size(badge, REAL_BOXES['text-stats-badge']);
-    document.body.appendChild(badge);
+    const home = document.createElement('div');
+    size(home, REAL_BOXES['lms-home']);
+    document.body.appendChild(home);
 
     placeInRail(dock, 'chip-dock');
-    placeInRail(badge, 'text-stats-badge');
+    placeInRail(home, 'lms-home');
 
     expect(dock.style.bottom).toBe(`${EDGE_INSET}px`);
-    expect(parseFloat(badge.style.bottom)).toBeGreaterThanOrEqual(
+    expect(parseFloat(home.style.bottom)).toBeGreaterThanOrEqual(
       EDGE_INSET + REAL_BOXES['chip-dock'].height + SLOT_GAP
     );
   });
@@ -297,15 +314,15 @@ describe('placement across both rails on one edge', () => {
   test('railExtent clears the whole shared stack, whichever corner is asked', () => {
     window.innerWidth = 320;
     window.innerHeight = 640;
-    const tall = mount('text-stats-badge', 179);
-    Object.defineProperty(tall, 'offsetWidth', { value: 236, configurable: true });
+    const home = mount('lms-home', 48);
+    Object.defineProperty(home, 'offsetWidth', { value: 160, configurable: true });
     const wide = mount('chip-dock', 57);
     Object.defineProperty(wide, 'offsetWidth', { value: 288, configurable: true });
 
     const left = railExtent(CORNER.BOTTOM_LEFT);
     const right = railExtent(CORNER.BOTTOM_RIGHT);
     expect(left).toBe(right);
-    expect(left).toBe(EDGE_INSET + 57 + SLOT_GAP + 179 + SLOT_GAP);
+    expect(left).toBe(EDGE_INSET + 57 + SLOT_GAP + 48 + SLOT_GAP);
   });
 });
 
@@ -340,7 +357,7 @@ describe('a broken rail listener', () => {
     const second = document.createElement('div');
     document.body.appendChild(second);
 
-    expect(() => placeInRail(second, 'maths-fab', { adjust: good })).not.toThrow();
+    expect(() => placeInRail(second, 'lms-home', { adjust: good })).not.toThrow();
 
     expect(good).toHaveBeenCalled();
     const reported = console.error.mock.calls.map(call => call.join(' '));
@@ -448,11 +465,11 @@ describe('finding somewhere clear of the page itself', () => {
 
   test("AssisT's own other floating controls are obstructions too, so it cannot swap one cover for another", () => {
     const contents = rect(0, 0, 400, 720);
-    // The text statistics badge, bottom-right, where the search would otherwise send the pill.
-    const badge = rect(1024, 656, 1264, 704);
+    // The learning-site button, bottom-right, where the search would otherwise send the pill.
+    const home = rect(1024, 656, 1264, 704);
 
-    const spot = findClearSpot(PILL, VIEWPORT, [contents, badge]);
+    const spot = findClearSpot(PILL, VIEWPORT, [contents, home]);
 
-    expect(overlapArea(spot.rect, badge)).toBe(0);
+    expect(overlapArea(spot.rect, home)).toBe(0);
   });
 });

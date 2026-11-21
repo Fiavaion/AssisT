@@ -1,14 +1,16 @@
 /**
  * On-page calculator + scratchpad overlay for the Maths Support feature.
  *
- * A floating action button (FAB) opens a NON-MODAL panel so a neurodivergent / dyscalculic student
- * can do arithmetic and jot working WITHOUT context-switching out of their Canvas page. Because the
- * panel is non-modal, the student keeps full access to the page behind it — so there is deliberately
- * NO focus trap and NO `aria-modal`. Instead the panel is `role="dialog"` with an accessible name,
- * and Escape (when focus is inside) returns focus to the FAB.
+ * A "🧮 Maths" chip in the chip dock (src/features/companion/chip-dock.js) opens a NON-MODAL panel
+ * so a neurodivergent / dyscalculic student can do arithmetic and jot working WITHOUT
+ * context-switching out of their Canvas page. Because the panel is non-modal, the student keeps
+ * full access to the page behind it — so there is deliberately NO focus trap and NO `aria-modal`.
+ * Instead the panel is `role="dialog"` with an accessible name, and Escape (when focus is inside)
+ * returns focus to the chip.
  *
  * Accessibility contract (the release bar):
- *   - FAB is a real <button>, ≥ 44×44px (WCAG 2.5.8), keyboard-operable via attachAccessibleHandler.
+ *   - The chip is a real <button> with a visible word label, at least 32px tall like every dock
+ *     chip (WCAG 2.5.8), keyboard-operable via attachAccessibleHandler.
  *   - Keypad buttons use roving tabindex + arrow-key navigation; on-screen order matches a physical
  *     calculator (7-8-9 / 4-5-6 / 1-2-3 / 0 . =).
  *   - Full physical-keyboard input (digits, + - * / ( ) %, Enter/=, Backspace, Escape).
@@ -23,19 +25,24 @@
  */
 
 import { Z } from '../../utils/z-index.js';
-import {
-  CORNER,
-  EDGE_INSET,
-  placeInRail,
-  railExtent,
-  releaseFromRail,
-} from '../../utils/corner-slots.js';
+import { EDGE_INSET } from '../../utils/corner-slots.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
+import {
+  chipPanelClosed,
+  chipPanelOpened,
+  dockChip,
+  dockExtent,
+  dockInlineEdge,
+  undockChip,
+} from '../companion/chip-dock.js';
 import { evaluateExpression } from './math-expression.js';
 
 const ROOT_ID = 'assist-mathcalc-root';
 const STYLE_ID = 'assist-mathcalc-styles';
 const PANEL_ID = 'assist-mathcalc-panel';
+/** The chip's key in the tray. */
+const DOCK_KEY = 'maths-tools';
+const CHIP_ID = 'assist-mathcalc-chip';
 
 /** chrome.storage.local key the scratchpad persists to. */
 export const SCRATCHPAD_STORAGE_KEY = 'assist_maths_scratchpad';
@@ -127,47 +134,31 @@ const MATHCALC_CSS = `
     white-space: nowrap; border: 0;
   }
 
-  /* ── Floating action button ──────────────────────────────────────────── */
-  /* Placement (position, left, bottom) comes from the shared corner rail - see
-     src/utils/corner-slots.js - so the FAB never lands under another feature's control. */
-  .assist-mathcalc__fab {
-    z-index: ${Z.CONTROLS};
+  /* ── Chip in the dock ────────────────────────────────────────────────── */
+  /* The chip dock owns where the chip sits (src/features/companion/chip-dock.js) and gives
+     every chip its 32px minimum height; this is only how it looks. */
+  .assist-mathcalc__chip {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    min-width: 44px;
-    min-height: 44px;
-    padding: 10px 14px;
-    border: 2px solid var(--mc-accent);
-    border-radius: 28px;
+    gap: 6px;
+    min-width: 32px;
+    padding: 6px 14px;
+    border: 1px solid var(--mc-accent);
+    border-radius: 999px;
     background: var(--mc-accent);
     color: var(--mc-accent-text);
-    font: inherit;
+    font-size: 13px;
     font-weight: 600;
     cursor: pointer;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
-    transition: background 0.15s ease, max-width 0.15s ease;
   }
-  .assist-mathcalc__fab:hover { background: #1e40af; }
-  .assist-mathcalc__fab-icon { font-size: 22px; line-height: 1; }
-  /* Label is available to AT via aria-label; visually it appears on hover/focus. */
-  .assist-mathcalc__fab-label {
-    max-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    transition: max-width 0.15s ease;
-  }
-  .assist-mathcalc__fab:hover .assist-mathcalc__fab-label,
-  .assist-mathcalc__fab:focus-visible .assist-mathcalc__fab-label {
-    max-width: 160px;
-  }
+  .assist-mathcalc__chip:hover { background: #1e40af; }
+  .assist-mathcalc__chip-icon { line-height: 1; }
 
   /* ── Panel ───────────────────────────────────────────────────────────── */
-  /* Opens above every control on the bottom-left rail; its offset and height cap are set
-     on open, once the rail's height is known. */
+  /* Opens above the chip dock; its offset and height cap are set on open, once the dock's
+     height is known. */
   .assist-mathcalc__panel {
     position: fixed;
-    left: ${EDGE_INSET}px;
     z-index: ${Z.FLOATING};
     width: 300px;
     max-width: calc(100% - ${EDGE_INSET * 2}px);
@@ -260,7 +251,6 @@ const MATHCALC_CSS = `
 
   @media (prefers-reduced-motion: reduce) {
     .assist-mathcalc * { transition: none !important; animation: none !important; }
-    .assist-mathcalc__fab-label { max-width: 160px; }
   }
   @media (prefers-contrast: more) {
     .assist-mathcalc__panel,
@@ -269,14 +259,13 @@ const MATHCALC_CSS = `
     .assist-mathcalc__display { border-width: 2px; }
   }
   @media (forced-colors: active) {
-    .assist-mathcalc__fab,
+    .assist-mathcalc__chip,
     .assist-mathcalc__panel,
     .assist-mathcalc__display,
     .assist-mathcalc__key,
     .assist-mathcalc__btn,
     .assist-mathcalc__scratch { border: 1px solid ButtonText; }
-    .assist-mathcalc__key--equals,
-    .assist-mathcalc__fab { border: 1px solid ButtonText; }
+    .assist-mathcalc__key--equals { border: 1px solid ButtonText; }
   }
 `;
 
@@ -295,7 +284,7 @@ function injectStyles(doc) {
 }
 
 /**
- * Mount the calculator FAB + panel. Idempotent: a second call while already mounted returns the
+ * Mount the calculator chip (in the dock) + panel. Idempotent: a second call while already mounted returns the
  * existing handle without creating duplicate DOM.
  *
  * @param {{doc?: Document, container?: HTMLElement}} [opts]
@@ -324,29 +313,31 @@ export function mountMathCalculator(opts = {}) {
     activeKeyIndex: 0, // roving tabindex position on the keypad
   };
 
-  // ── Root container (holds both FAB and panel) ──────────────────────────
+  // ── Root container (holds the panel; the chip lives in the dock) ───────
   const root = doc.createElement('div');
   root.className = 'assist-mathcalc';
   root.id = ROOT_ID;
 
-  // ── FAB ────────────────────────────────────────────────────────────────
-  const fab = doc.createElement('button');
-  fab.type = 'button';
-  fab.className = 'assist-mathcalc__fab';
-  fab.setAttribute('aria-label', 'Maths tools');
-  fab.setAttribute('aria-haspopup', 'dialog');
-  fab.setAttribute('aria-expanded', 'false');
-  fab.setAttribute('aria-controls', PANEL_ID);
+  // ── Chip ───────────────────────────────────────────────────────────────
+  // Carries the scoped class too, so the colour variables and focus ring reach it in the dock.
+  const chip = doc.createElement('button');
+  chip.type = 'button';
+  chip.id = CHIP_ID;
+  chip.className = 'assist-mathcalc assist-mathcalc__chip';
+  // Contains the visible word, so a speech user can say what they see (SC 2.5.3).
+  chip.setAttribute('aria-label', 'Maths tools');
+  chip.setAttribute('aria-haspopup', 'dialog');
+  chip.setAttribute('aria-expanded', 'false');
+  chip.setAttribute('aria-controls', PANEL_ID);
 
-  const fabIcon = doc.createElement('span');
-  fabIcon.className = 'assist-mathcalc__fab-icon';
-  fabIcon.setAttribute('aria-hidden', 'true');
-  fabIcon.textContent = '🧮';
-  const fabLabel = doc.createElement('span');
-  fabLabel.className = 'assist-mathcalc__fab-label';
-  fabLabel.textContent = 'Maths tools';
-  fab.appendChild(fabIcon);
-  fab.appendChild(fabLabel);
+  const chipIcon = doc.createElement('span');
+  chipIcon.className = 'assist-mathcalc__chip-icon';
+  chipIcon.setAttribute('aria-hidden', 'true');
+  chipIcon.textContent = '🧮';
+  const chipLabel = doc.createElement('span');
+  chipLabel.textContent = 'Maths';
+  chip.appendChild(chipIcon);
+  chip.appendChild(chipLabel);
 
   // ── Panel ──────────────────────────────────────────────────────────────
   const panel = doc.createElement('div');
@@ -686,22 +677,25 @@ export function mountMathCalculator(opts = {}) {
   panel.appendChild(scratchLabel);
   panel.appendChild(scratch);
   panel.appendChild(announcer);
-  root.appendChild(fab);
   root.appendChild(panel);
   container.appendChild(root);
-  placeInRail(fab, 'maths-fab');
+  dockChip(DOCK_KEY, chip);
 
   // ── Open / close ───────────────────────────────────────────────────────
   function open() {
     if (!panel.hidden) {
       return;
     }
+    chipPanelOpened(DOCK_KEY, () => close({ returnFocus: false }));
     panel.hidden = false;
-    // Sit above every control on the rail, and never taller than the space that leaves.
-    const railTop = railExtent(CORNER.BOTTOM_LEFT);
-    panel.style.bottom = `${railTop}px`;
-    panel.style.maxHeight = `calc(100vh - ${railTop + EDGE_INSET}px)`;
-    fab.setAttribute('aria-expanded', 'true');
+    // Sit above the dock, on the edge it is anchored to, and never taller than the space that leaves.
+    const dockTop = dockExtent();
+    panel.style.left = '';
+    panel.style.right = '';
+    panel.style[dockInlineEdge()] = `${EDGE_INSET}px`;
+    panel.style.bottom = `${dockTop}px`;
+    panel.style.maxHeight = `calc(100vh - ${dockTop + EDGE_INSET}px)`;
+    chip.setAttribute('aria-expanded', 'true');
     // Prime roving tabindex without stealing focus onto a keypad key, then move focus to the
     // dialog group so keyboard entry lands on the panel handler.
     keyButtons.forEach((b, j) => {
@@ -709,13 +703,17 @@ export function mountMathCalculator(opts = {}) {
     });
     panel.focus();
   }
-  function close() {
+  /** @param {{returnFocus?: boolean}} [options] - false when folding for another tray panel */
+  function close({ returnFocus = true } = {}) {
     if (panel.hidden) {
       return;
     }
     panel.hidden = true;
-    fab.setAttribute('aria-expanded', 'false');
-    fab.focus();
+    chipPanelClosed(DOCK_KEY);
+    chip.setAttribute('aria-expanded', 'false');
+    if (returnFocus) {
+      chip.focus();
+    }
   }
   function toggle() {
     if (panel.hidden) {
@@ -725,7 +723,7 @@ export function mountMathCalculator(opts = {}) {
     }
   }
 
-  cleanups.push(attachAccessibleHandler(fab, 'Maths tools', toggle));
+  cleanups.push(attachAccessibleHandler(chip, 'Maths tools', toggle));
 
   loadScratch();
 
@@ -739,7 +737,8 @@ export function mountMathCalculator(opts = {}) {
     root,
     handle,
     teardown() {
-      releaseFromRail('maths-fab');
+      chipPanelClosed(DOCK_KEY);
+      undockChip(DOCK_KEY);
       if (saveTimer) {
         clearTimeout(saveTimer);
         saveTimer = null;
@@ -765,7 +764,7 @@ export function mountMathCalculator(opts = {}) {
 }
 
 /**
- * Remove the calculator FAB + panel and all its listeners. Idempotent (no-op if not mounted).
+ * Remove the calculator chip + panel and all its listeners. Idempotent (no-op if not mounted).
  */
 export function unmountMathCalculator() {
   if (!instance) {

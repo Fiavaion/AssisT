@@ -105,26 +105,25 @@ test('every small chip on an LMS page sits inside the one dock', async () => {
   expect(order[2]).toBe(document.getElementById('assist-companion-lecture-toggle'));
 });
 
-test('the dock and the Maths tools FAB never share an offset', async () => {
+test('the Maths tools button is a chip in the dock, after lecture, with no rail slot of its own', async () => {
   mountMathCalculator();
   await lectureUi.init();
   await flush();
 
-  const fab = document.querySelector('button[aria-label="Maths tools"]');
+  const maths = document.getElementById('assist-mathcalc-chip');
   const dock = document.getElementById(DOCK_ID);
 
-  expect(SLOTS['maths-fab'].corner).toBe(CORNER.BOTTOM_LEFT);
+  expect(SLOTS['maths-fab']).toBeUndefined();
   expect(SLOTS['chip-dock'].corner).toBe(CORNER.BOTTOM_LEFT);
-  for (const el of [fab, dock]) {
-    expect(el.style.position).toBe('fixed');
-    expect(el.style.left).toBe('16px');
-  }
-  expect(parseFloat(dock.style.bottom) - parseFloat(fab.style.bottom)).toBeGreaterThanOrEqual(
-    MIN_SLOT_SIZE
-  );
+  expect(dock.contains(maths)).toBe(true);
+  expect(maths.style.position).toBe('');
+  expect(dock.style.bottom).toBe('16px');
+
+  const order = [...dock.querySelectorAll('.assist-companion-dock__chips > *')];
+  expect(order).toEqual([document.getElementById('assist-companion-lecture-toggle'), maths]);
 });
 
-test('the Maths panel opens clear of the dock on the rail', async () => {
+test('the Maths panel opens clear of the dock', async () => {
   const handle = mountMathCalculator();
   await lectureUi.init();
   await flush();
@@ -132,20 +131,20 @@ test('the Maths panel opens clear of the dock on the rail', async () => {
   handle.open();
 
   const panel = document.getElementById('assist-mathcalc-panel');
-  const dock = document.getElementById(DOCK_ID);
-  expect(parseFloat(panel.style.bottom)).toBeGreaterThan(parseFloat(dock.style.bottom));
+  expect(parseFloat(panel.style.bottom)).toBeGreaterThanOrEqual(dockExtent());
+  expect(dockExtent()).toBeGreaterThanOrEqual(16 + MIN_SLOT_SIZE);
 });
 
-test('closing a control lets the one above it move down to the corner', async () => {
+test('turning the calculator off takes its chip out of the dock and leaves the others', async () => {
   mountMathCalculator();
   await lectureUi.init();
   await flush();
 
-  const dock = document.getElementById(DOCK_ID);
-  expect(parseFloat(dock.style.bottom)).toBeGreaterThan(16);
-
   unmountMathCalculator();
-  expect(dock.style.bottom).toBe('16px');
+
+  const dock = document.getElementById(DOCK_ID);
+  expect(document.getElementById('assist-mathcalc-chip')).toBeNull();
+  expect(dock.contains(document.getElementById('assist-companion-lecture-toggle'))).toBe(true);
 });
 
 test('a companion card clears the chip dock instead of covering it', async () => {
@@ -160,39 +159,39 @@ test('a companion card clears the chip dock instead of covering it', async () =>
   expect(parseFloat(card.root.style.bottom)).toBeGreaterThanOrEqual(dockExtent());
 });
 
-test('companion cards stack above the text statistics badge, never over it', () => {
-  const badge = document.createElement('div');
-  Object.defineProperty(badge, 'offsetHeight', { value: 70, configurable: true });
-  document.body.appendChild(badge);
-  placeInRail(badge, 'text-stats-badge');
+test('companion cards stack above the learning-site button, never over it', () => {
+  const home = document.createElement('div');
+  Object.defineProperty(home, 'offsetHeight', { value: 70, configurable: true });
+  document.body.appendChild(home);
+  placeInRail(home, 'lms-home');
 
   const card = createCompanionCard({ id: 'assist-test-card', title: 'A card', floating: true });
   document.body.appendChild(card.root);
   restackFloatingCards();
 
-  expect(badge.style.bottom).toBe('16px');
+  expect(home.style.bottom).toBe('16px');
   expect(parseFloat(card.root.style.bottom)).toBeGreaterThanOrEqual(70 + 16);
 });
 
-test('a card follows the badge when the student closes or reopens it', () => {
-  const badge = document.createElement('div');
-  Object.defineProperty(badge, 'offsetHeight', { value: 70, configurable: true });
-  document.body.appendChild(badge);
-  placeInRail(badge, 'text-stats-badge');
+test('a card follows the control below it when that control hides or comes back', () => {
+  const home = document.createElement('div');
+  Object.defineProperty(home, 'offsetHeight', { value: 70, configurable: true });
+  document.body.appendChild(home);
+  placeInRail(home, 'lms-home');
 
   const card = createCompanionCard({ id: 'assist-test-card', title: 'A card', floating: true });
   document.body.appendChild(card.root);
   restackFloatingCards();
   expect(parseFloat(card.root.style.bottom)).toBeGreaterThanOrEqual(86);
 
-  // Closing the badge lets the card drop to the corner...
-  badge.style.display = 'none';
-  placeInRail(badge, 'text-stats-badge');
+  // Hiding it lets the card drop to the corner...
+  home.style.display = 'none';
+  placeInRail(home, 'lms-home');
   expect(card.root.style.bottom).toBe('16px');
 
-  // ...and reopening it pushes the card back up rather than letting the two overlap.
-  badge.style.display = 'block';
-  placeInRail(badge, 'text-stats-badge');
+  // ...and bringing it back pushes the card up rather than letting the two overlap.
+  home.style.display = 'block';
+  placeInRail(home, 'lms-home');
   expect(parseFloat(card.root.style.bottom)).toBeGreaterThanOrEqual(86);
 });
 

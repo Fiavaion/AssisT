@@ -18,10 +18,12 @@
  * corner however many of its neighbours are switched on. Index order is fixed, so a control
  * never swaps places with another between page loads.
  *
- * Small chips share one slot instead of taking three: the citation capture bar, the writing-history
- * indicator and the lecture toggle sit inside the chip dock (see
- * src/features/companion/chip-dock.js), which takes the slot on their behalf and can be collapsed
- * to a single control. Three chips stacked up the left edge covered the page's own Submit button.
+ * Small chips share one slot instead of taking one each: the citation capture bar, the
+ * writing-history indicator, the lecture toggle, the text statistics chip and the Maths tools chip
+ * sit inside the chip dock (see src/features/companion/chip-dock.js), which takes the slot on their
+ * behalf and can be put away to a single handle. Three chips stacked up the left edge covered the
+ * page's own Submit button; the text statistics badge (at least 200px wide) and the Maths button
+ * had slots of their own until they became chips in the same tray.
  *
  * Wide, variable-height surfaces get a lane instead of a slot: they own the rest of their
  * corner and stack themselves inside it (the companion cards, see restackFloatingCards),
@@ -76,23 +78,18 @@ export const MAX_SEARCH_RATIO = 0.5;
  *   lane?: boolean, label: string}>>}
  */
 export const SLOTS = Object.freeze({
-  'maths-fab': {
-    corner: CORNER.BOTTOM_LEFT,
-    index: 0,
-    defaultOn: false,
-    label: 'Maths tools button',
-  },
   'chip-dock': {
     corner: CORNER.BOTTOM_LEFT,
-    index: 1,
+    index: 0,
     defaultOn: true,
-    label: 'AssisT chip dock (citation capture, writing history, lecture)',
+    label:
+      'AssisT chip dock (citation capture, writing history, lecture, text statistics, Maths tools)',
   },
-  'text-stats-badge': {
+  'lms-home': {
     corner: CORNER.BOTTOM_RIGHT,
     index: 0,
     defaultOn: true,
-    label: 'Text statistics badge',
+    label: 'AssisT button on a learning site (src/features/companion/lms-home.js)',
   },
   'grammar-legend': {
     corner: CORNER.BOTTOM_RIGHT,
@@ -153,8 +150,8 @@ let notifying = false;
 
 /**
  * Be told when a rail is laid out again, so a surface that stacks itself above the rail can
- * follow it - the companion cards do this when the text statistics badge below them appears
- * or goes away.
+ * follow it - the companion cards do this when a control below them (the learning-site button,
+ * the grammar colours key) appears or goes away.
  *
  * @param {string} corner - a CORNER value
  * @param {() => void} fn
@@ -222,9 +219,9 @@ function facingCorner(corner) {
  *
  * Two rails on the same edge are laid out together because keeping each corner clear of itself
  * is not enough. A rail knows nothing about the rail facing it, and on a narrow screen the two
- * meet in the middle: overnight release testing at 320px found the text statistics badge (236px
- * wide, bottom-right) sitting on top of the chip dock and the Maths tools button in the
- * bottom-left, hiding the badge's own figures and half of its Speed Read button. Both rails were
+ * meet in the middle: overnight release testing at 320px found the then text statistics badge
+ * (236px wide, bottom-right) sitting on top of the chip dock and the then Maths tools button in
+ * the bottom-left, hiding the badge's own figures and half of its Speed Read button. Both rails were
  * individually correct.
  *
  * So when the widest control on each side cannot fit beside the other, the two rails share one
@@ -569,7 +566,7 @@ export function findClearSpot(size, viewport, obstructions, options = {}) {
  *
  * A control that has to leave its corner (the chip dock, when the page's own content owns that
  * corner) needs to know where the rest of AssisT's furniture is, or it swaps covering the page
- * for covering the text statistics badge. Hidden controls take no space, exactly as they take
+ * for covering the learning-site button. Hidden controls take no space, exactly as they take
  * none on their rail.
  *
  * @param {string} [exceptSlotId] - the control asking; left out of the answer

@@ -65,7 +65,7 @@ export const TEXT_STATS_TOOLS = [
       {
         type: 'switch',
         id: 'show-text-stats-badge',
-        label: 'Floating word-count badge',
+        label: 'Word count in the tray',
         path: 'ui_overlay.show_text_stats_badge',
         // popup.js reads `=== true`.
         default: false,

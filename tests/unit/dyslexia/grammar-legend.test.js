@@ -246,12 +246,12 @@ describe('folding the key away', () => {
 });
 
 describe('where the key sits', () => {
-  test('on the bottom-right rail, above the text statistics badge, from the shared layers', async () => {
+  test('on the bottom-right rail, above the learning-site button, from the shared layers', async () => {
     await enable('grammar');
 
     const slot = corners.SLOTS['grammar-legend'];
     expect(slot.corner).toBe(corners.CORNER.BOTTOM_RIGHT);
-    expect(slot.index).toBeGreaterThan(corners.SLOTS['text-stats-badge'].index);
+    expect(slot.index).toBeGreaterThan(corners.SLOTS['lms-home'].index);
     expect(slot.index).toBeLessThan(corners.SLOTS['companion-card-lane'].index);
 
     expect(legend().style.position).toBe('fixed');
@@ -265,8 +265,8 @@ describe('where the key sits', () => {
 
     const probe = document.createElement('div');
     document.body.appendChild(probe);
-    corners.placeInRail(probe, 'text-stats-badge');
-    // With the key gone, the corner's extent is the badge alone.
+    corners.placeInRail(probe, 'lms-home');
+    // With the key gone, the corner's extent is the learning-site button alone.
     expect(corners.railExtent(corners.CORNER.BOTTOM_RIGHT)).toBe(
       corners.EDGE_INSET + corners.MIN_SLOT_SIZE + corners.SLOT_GAP
     );

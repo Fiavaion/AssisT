@@ -373,17 +373,48 @@ describe('TextStats', () => {
   });
 });
 
-describe('TextStatsUI badge controls', () => {
+describe('the text statistics chip in the dock', () => {
   let TextStatsUI;
+  let textStatsEngine;
   let resetRails;
+  let dockExtent;
+  let unmountDock;
   let ui;
+
+  const CHIPS = '#assist-companion-dock-chips';
+  const chipEl = () => document.getElementById('assist-textstats-chip');
+  const panelEl = () => document.getElementById('assist-textstats-panel');
+
+  /** Enter on a control: the shared helper activates on it, as a browser does for a button. */
+  const enter = el =>
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  const escape = el => {
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    el.dispatchEvent(event);
+    return event;
+  };
+
+  function stats(words, readingTime) {
+    return {
+      words,
+      readingTime,
+      characters: 0,
+      charactersNoSpaces: 0,
+      sentences: 0,
+      paragraphs: 0,
+      uniqueWords: 0,
+      averageWordLength: 0,
+    };
+  }
 
   beforeAll(async () => {
     // The module self-initialises on import; give it storage to read and let it settle so the
-    // auto-created badge does not leak into these cases.
+    // auto-created chip does not leak into these cases.
     chrome.storage.local.get.mockResolvedValue({});
     ({ TextStatsUI } = await import('../../src/features/textStats/textStats-ui.js'));
+    ({ textStatsEngine } = await import('../../src/features/textStats/textStats.js'));
     ({ resetRails } = await import('../../src/utils/corner-slots.js'));
+    ({ dockExtent, unmountDock } = await import('../../src/features/companion/chip-dock.js'));
   });
 
   beforeEach(() => {
@@ -391,46 +422,259 @@ describe('TextStatsUI badge controls', () => {
     resetRails();
     chrome.storage.local.get.mockResolvedValue({});
     chrome.storage.local.set.mockResolvedValue(undefined);
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    // jsdom has no innerText, so the figures come from the engine directly.
+    jest.spyOn(textStatsEngine, 'analyzeText').mockReturnValue(stats(612, 3));
     ui = new TextStatsUI();
-    ui.createBadge();
   });
 
   afterEach(() => {
     ui.destroy();
+    unmountDock();
+    delete window.assistFeatures;
+    delete window.showToast;
   });
 
-  test('the badge sits at the base of the bottom-right rail', () => {
-    expect(ui.badge.style.position).toBe('fixed');
-    expect(ui.badge.style.right).toBe('16px');
-    expect(ui.badge.style.bottom).toBe('16px');
+  async function showChip() {
+    await ui.initialize({ enabled: true, badgeVisible: true, autoUpdate: false });
+  }
+
+  test('with the setting on, it is a chip in the dock that places nothing itself', async () => {
+    await showChip();
+
+    expect(chipEl().tagName).toBe('BUTTON');
+    expect(document.querySelector(CHIPS).contains(chipEl())).toBe(true);
+    expect(chipEl().style.position).toBe('');
   });
 
-  test.each([
-    ['#assist-textstats-close', 'Enter'],
-    ['#assist-textstats-close', ' '],
-  ])('%s answers %s from the keyboard, not the mouse alone', (selector, key) => {
-    const button = ui.badge.querySelector(selector);
-    button.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-    expect(ui.badgeVisible).toBe(false);
-    expect(ui.badge.style.display).toBe('none');
+  test('with the setting off, nothing of it is on the page', async () => {
+    await ui.initialize({ enabled: true, badgeVisible: false, autoUpdate: false });
+
+    expect(chipEl()).toBeNull();
+    expect(document.getElementById('assist-companion-dock')).toBeNull();
   });
 
-  test('View details opens the stats modal from the keyboard', () => {
-    ui.createModal();
-    const details = ui.badge.querySelector('#assist-textstats-details');
-    details.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
-    );
+  test('the setting switches the chip on and off', async () => {
+    await ui.initialize({ enabled: true, badgeVisible: false, autoUpdate: false });
+
+    ui.showChip();
+    expect(document.querySelector(CHIPS).contains(chipEl())).toBe(true);
+
+    ui.hideChip();
+    expect(chipEl()).toBeNull();
+  });
+
+  test('the chip reads the word count and reading time in words', async () => {
+    await showChip();
+
+    expect(chipEl().textContent).toContain('612 words · 3 min');
+    // The visible words are inside the accessible name, which says what the figures are.
+    expect(chipEl().textContent).toMatch(/^Text statistics/);
+  });
+
+  test('one word is a word', async () => {
+    textStatsEngine.analyzeText.mockReturnValue(stats(1, 0.1));
+    await showChip();
+
+    expect(chipEl().textContent).toContain('1 word · 0.1 min');
+  });
+
+  test('the chip follows the figures as they update', async () => {
+    await showChip();
+    textStatsEngine.analyzeText.mockReturnValue(stats(1250, 5.6));
+
+    ui.updateStats();
+
+    expect(chipEl().textContent).toContain('1,250 words · 5.6 min');
+  });
+
+  test('pressing the chip opens the details panel, and pressing it again closes it', async () => {
+    await showChip();
+    expect(chipEl().getAttribute('aria-expanded')).toBe('false');
+    expect(chipEl().getAttribute('aria-controls')).toBe('assist-textstats-panel');
+    expect(panelEl().hidden).toBe(true);
+
+    chipEl().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(panelEl().hidden).toBe(false);
+    expect(chipEl().getAttribute('aria-expanded')).toBe('true');
+
+    enter(chipEl());
+    expect(panelEl().hidden).toBe(true);
+    expect(chipEl().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  test('the open panel shows the figures and the actions the badge had', async () => {
+    await showChip();
+    enter(chipEl());
+
+    // The figures are announced as they change while the panel is open, as the badge's were.
+    expect(panelEl().querySelector('#assist-textstats-content').getAttribute('role')).toBe('status');
+    expect(panelEl().querySelector('#assist-textstats-words').textContent).toBe('612');
+    expect(panelEl().querySelector('#assist-textstats-time').textContent).toBe('3 min');
+    expect(panelEl().querySelector('#assist-textstats-speed-read-badge')).not.toBeNull();
+    expect(panelEl().querySelector('#assist-textstats-details')).not.toBeNull();
+  });
+
+  test('Escape inside the panel closes it and puts the keyboard back on the chip', async () => {
+    await showChip();
+    enter(chipEl());
+    const details = panelEl().querySelector('#assist-textstats-details');
+    details.focus();
+
+    const event = escape(details);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(panelEl().hidden).toBe(true);
+    expect(document.activeElement).toBe(chipEl());
+  });
+
+  test('Escape on the chip closes an open panel', async () => {
+    await showChip();
+    enter(chipEl());
+
+    escape(chipEl());
+
+    expect(panelEl().hidden).toBe(true);
+  });
+
+  test('Escape with the panel closed is left to the page', async () => {
+    await showChip();
+
+    expect(escape(chipEl()).defaultPrevented).toBe(false);
+  });
+
+  test('the close control folds the panel back into the chip, which stays', async () => {
+    await showChip();
+    enter(chipEl());
+    const close = panelEl().querySelector('#assist-textstats-close');
+    expect(close.style.minWidth).toBe('32px');
+    expect(close.style.minHeight).toBe('32px');
+
+    enter(close);
+
+    expect(panelEl().hidden).toBe(true);
+    expect(document.activeElement).toBe(chipEl());
+    expect(document.querySelector(CHIPS).contains(chipEl())).toBe(true);
+    expect(ui.badgeVisible).toBe(true);
+  });
+
+  test('View Details opens the detailed statistics dialog', async () => {
+    await showChip();
+    enter(chipEl());
+
+    enter(panelEl().querySelector('#assist-textstats-details'));
+
     expect(ui.modal.style.display).toBe('flex');
   });
 
-  test('the modal Done button closes it from the keyboard', () => {
-    ui.createModal();
+  test('Speed Read starts the reader on the page text and folds the panel away', async () => {
+    const start = jest.fn();
+    window.assistFeatures = { rsvp: { start } };
+    await showChip();
+    enter(chipEl());
+
+    enter(panelEl().querySelector('#assist-textstats-speed-read-badge'));
+
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(panelEl().hidden).toBe(true);
+  });
+
+  test('Speed Read says so when the reader is not loaded', async () => {
+    window.showToast = jest.fn();
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    await showChip();
+    enter(chipEl());
+
+    enter(panelEl().querySelector('#assist-textstats-speed-read-badge'));
+
+    expect(window.showToast).toHaveBeenCalledWith(expect.stringMatching(/Speed Read/));
+  });
+
+  test('opening the panel takes the keyboard into it (SC 2.4.3)', async () => {
+    await showChip();
+    chipEl().focus();
+    enter(chipEl());
+
+    expect(panelEl().hidden).toBe(false);
+    expect(document.activeElement).toBe(panelEl());
+  });
+
+  test('opening it folds another chip panel above the tray, and another folds it', async () => {
+    const { chipPanelOpened } = await import('../../src/features/companion/chip-dock.js');
+    await showChip();
+    const foldOther = jest.fn();
+    chipPanelOpened('other-tool', foldOther);
+
+    enter(chipEl());
+    expect(foldOther).toHaveBeenCalledTimes(1);
+
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    chipPanelOpened('maths-tools', jest.fn());
+    expect(panelEl().hidden).toBe(true);
+    expect(chipEl().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  test('the panel opens above the dock, on the edge the dock is on', async () => {
+    await showChip();
+    enter(chipEl());
+
+    expect(panelEl().style.position).toBe('fixed');
+    expect(panelEl().style.bottom).toBe(`${dockExtent()}px`);
+    expect(panelEl().style.left).toBe('16px');
+    expect(panelEl().style.right).toBe('');
+  });
+
+  test('the panel follows a dock that has moved to the other edge', async () => {
+    await showChip();
+    const dock = document.getElementById('assist-companion-dock');
+    dock.style.left = '';
+    dock.style.right = '16px';
+
+    enter(chipEl());
+
+    expect(panelEl().style.right).toBe('16px');
+    expect(panelEl().style.left).toBe('');
+  });
+
+  test('putting AssisT away folds the panel with the chips', async () => {
+    await showChip();
+    enter(chipEl());
+
+    enter(document.querySelector('.assist-companion-dock__away'));
+
+    expect(panelEl().hidden).toBe(true);
+    expect(chipEl().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  test('switching the setting off closes the panel with the chip', async () => {
+    await showChip();
+    enter(chipEl());
+
+    ui.hideChip();
+
+    expect(panelEl().hidden).toBe(true);
+    expect(chipEl()).toBeNull();
+  });
+
+  test('the modal Done button closes it from the keyboard', async () => {
+    await showChip();
     ui.showModal();
-    const done = ui.modal.querySelector('#assist-textstats-modal-done');
-    done.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
-    );
+
+    enter(ui.modal.querySelector('#assist-textstats-modal-done'));
+
     expect(ui.modal.style.display).toBe('none');
+  });
+
+  test('destroy leaves nothing of the chip, the panel or the dialog behind', async () => {
+    await showChip();
+    enter(chipEl());
+
+    ui.destroy();
+
+    expect(chipEl()).toBeNull();
+    expect(panelEl()).toBeNull();
+    expect(document.getElementById('assist-textstats-modal')).toBeNull();
+    expect(document.getElementById('assist-companion-dock')).toBeNull();
   });
 });

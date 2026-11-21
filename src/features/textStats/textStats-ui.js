@@ -1,11 +1,13 @@
 /**
  * Text Statistics UI
  *
- * Provides floating badge and full stats modal for real-time text analysis.
+ * Provides a chip in the chip dock and a full stats modal for real-time text analysis.
  * Supports selected text, page content, and document-wide statistics.
  *
  * Features:
- * - Floating badge (bottom-right, toggle visibility)
+ * - A chip in the chip dock ("612 words · 3 min"), switched on and off by the badge setting; it
+ *   opens a small panel with the figures, Speed Read and View Details. It used to be a floating
+ *   badge at least 200px wide with a corner of its own (see src/features/companion/chip-dock.js).
  * - Full stats modal with detailed metrics
  * - Target word count progress bar
  * - Color coding (red/yellow/green)
@@ -18,11 +20,29 @@
 
 import { textStatsEngine } from './textStats.js';
 import { Z } from '../../utils/z-index.js';
-import { placeInRail, releaseFromRail } from '../../utils/corner-slots.js';
+import { CORNER, EDGE_INSET, onRailChange } from '../../utils/corner-slots.js';
 import { sanitizeHTML } from '../../utils/sanitize.js';
 import { attachAccessibleHandler, attachBackdropDismiss } from '../../utils/event-handlers.js';
 import { registerShortcut } from '../../utils/keyboard-shortcuts.js';
 import { trapFocus } from '../../utils/focus-trap.js';
+import {
+  chipPanelClosed,
+  chipPanelOpened,
+  dockChip,
+  dockExtent,
+  dockInlineEdge,
+  undockChip,
+} from '../companion/chip-dock.js';
+
+const CHIP_DOCK_ID = 'text-stats';
+const CHIP_ID = 'assist-textstats-chip';
+const PANEL_ID = 'assist-textstats-panel';
+
+/** "612 words · 3 min": the chip's own words for the figures. */
+function chipSummary(stats) {
+  const unit = stats.words === 1 ? 'word' : 'words';
+  return `${stats.words.toLocaleString()} ${unit} · ${stats.readingTime} min`;
+}
 
 /**
  * The badge's own colours.
@@ -71,10 +91,17 @@ export const BADGE_COLORS = Object.freeze({
  */
 export class TextStatsUI {
   constructor() {
-    this.badge = null;
+    // The chip in the dock and the details panel it opens.
+    this.chip = null;
+    this.panel = null;
     this.modal = null;
     this.enabled = false;
+    // The "badge" setting (textStatsBadgeVisible) now switches the chip on and off.
     this.badgeVisible = true;
+    // Cleanups for every handler this UI attached, called on destroy.
+    this.cleanups = [];
+    // Set while the panel is open: stops it following the dock.
+    this.stopFollowingDock = null;
     this.currentScope = 'page'; // 'selection', 'page', 'document'
     this.autoUpdate = true;
     this.updateDebounceTimer = null;
@@ -93,7 +120,7 @@ export class TextStatsUI {
     this.autoUpdate = settings.autoUpdate !== false;
 
     if (this.enabled) {
-      this.createBadge();
+      this.createChip();
       this.createModal();
       this.attachEventListeners();
       this.registerKeyboardShortcut();
@@ -107,30 +134,65 @@ export class TextStatsUI {
   }
 
   /**
-   * Create floating badge
+   * Create the chip and the details panel it opens. The chip goes into the dock only while the
+   * badge setting is on; off, nothing of it is on the page.
    */
-  createBadge() {
-    if (this.badge) {
+  createChip() {
+    if (this.chip) {
       return;
     }
 
-    this.badge = document.createElement('div');
-    this.badge.id = 'assist-textstats-badge';
-    this.badge.className = 'assist-textstats-badge';
-    this.badge.setAttribute('role', 'status');
-    this.badge.setAttribute('aria-live', 'polite');
-    this.badge.setAttribute('aria-label', 'Text statistics');
     // Detect dark mode from document
     const isDarkMode =
       document.body.classList.contains('dark-mode') ||
       document.documentElement.classList.contains('dark-mode');
-
-    // Placement comes from the shared corner rail below - see src/utils/corner-slots.js.
-    // The badge is the base of the bottom-right rail; the companion cards stack above it
-    // rather than over it, which is what used to happen.
     const palette = isDarkMode ? BADGE_COLORS.dark : BADGE_COLORS.light;
 
-    this.badge.style.cssText = `
+    // ── The chip ──────────────────────────────────────────────────────────
+    // The dock owns where it sits and its 32px minimum height (chip-dock.js); this is its look,
+    // the same pill as the other dock chips, in the badge's graded accent and ink.
+    this.chip = document.createElement('button');
+    this.chip.type = 'button';
+    this.chip.id = CHIP_ID;
+    this.chip.className = 'assist-textstats-chip';
+    this.chip.setAttribute('aria-expanded', 'false');
+    this.chip.setAttribute('aria-controls', PANEL_ID);
+    this.chip.style.cssText = `
+      border: 1px solid ${palette.accent};
+      background: ${palette.accent};
+      color: ${palette.ink};
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    `;
+    // The name is "Text statistics: 612 words · 3 min": what the figures are, then the visible
+    // words themselves, so a speech user can say what they see (SC 2.5.3).
+    const chipName = document.createElement('span');
+    chipName.textContent = 'Text statistics: ';
+    chipName.style.cssText = `
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+    `;
+    this.chipFigures = document.createElement('span');
+    this.chipFigures.id = 'assist-textstats-summary';
+    this.chipFigures.textContent = chipSummary({ words: 0, readingTime: 0 });
+    this.chip.appendChild(chipName);
+    this.chip.appendChild(this.chipFigures);
+
+    // ── The details panel ─────────────────────────────────────────────────
+    // What the floating badge used to show, behind the chip. Placed above the dock on open.
+    this.panel = document.createElement('div');
+    this.panel.id = PANEL_ID;
+    this.panel.className = 'assist-textstats-panel';
+    this.panel.setAttribute('role', 'group');
+    this.panel.setAttribute('aria-label', 'Text statistics');
+    this.panel.tabIndex = -1;
+    this.panel.hidden = true;
+    this.panel.style.cssText = `
+      position: fixed;
       background: ${palette.surface};
       border: 2px solid ${palette.border};
       border-radius: 8px;
@@ -139,11 +201,11 @@ export class TextStatsUI {
       font-size: 14px;
       color: ${palette.text};
       box-shadow: 0 4px 12px rgba(0, 0, 0, ${isDarkMode ? '0.5' : '0.15'});
-      cursor: pointer;
-      z-index: ${Z.CONTROLS};
-      transition: all 0.3s ease;
+      z-index: ${Z.FLOATING};
       min-width: 200px;
-      display: ${this.badgeVisible ? 'block' : 'none'};
+      max-width: calc(100vw - ${EDGE_INSET * 2}px);
+      overflow-y: auto;
+      box-sizing: border-box;
     `;
 
     const titleColor = palette.accent;
@@ -151,80 +213,160 @@ export class TextStatsUI {
     const borderColor = palette.divider;
     const [gradientFrom, gradientTo] = BADGE_COLORS.speedReadGradient;
 
-    this.badge.innerHTML = sanitizeHTML(`
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+    this.panel.innerHTML = sanitizeHTML(`
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
         <strong style="font-size: 13px; color: ${titleColor};">Text Stats</strong>
         <button
           id="assist-textstats-close"
-          aria-label="Close statistics badge"
-          style="background: none; border: none; cursor: pointer; font-size: 18px; color: ${secondaryColor}; padding: 0; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center;"
+          type="button"
+          aria-label="Close text statistics"
+          style="background: none; border: none; cursor: pointer; font-size: 18px; color: ${palette.text}; padding: 0; min-width: 32px; min-height: 32px; display: flex; align-items: center; justify-content: center;"
         >×</button>
       </div>
-      <div id="assist-textstats-content" style="line-height: 1.6;">
+      <div id="assist-textstats-content" role="status" aria-live="polite" style="line-height: 1.6;">
         <div style="margin-bottom: 4px;">
           <span style="color: ${secondaryColor};">Words:</span> <strong id="assist-textstats-words">0</strong>
         </div>
         <div style="margin-bottom: 4px;">
           <span style="color: ${secondaryColor};">Reading:</span> <strong id="assist-textstats-time">0 min</strong>
         </div>
-        <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid ${borderColor}; display: flex; flex-direction: column; gap: 6px;">
-          <button
-            id="assist-textstats-speed-read-badge"
-            aria-label="Speed read this text"
-            style="background: linear-gradient(135deg, ${gradientFrom} 0%, ${gradientTo} 100%); color: ${BADGE_COLORS.speedReadInk}; border: none; border-radius: 4px; padding: 6px 12px; cursor: pointer; font-size: 12px; width: 100%; font-weight: 600;"
-          >⚡ Speed Read</button>
-          <button
-            id="assist-textstats-details"
-            aria-label="View detailed statistics"
-            style="background: ${palette.accent}; color: ${palette.ink}; border: none; border-radius: 4px; padding: 6px 12px; cursor: pointer; font-size: 12px; width: 100%;"
-          >View Details</button>
-        </div>
+      </div>
+      <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid ${borderColor}; display: flex; flex-direction: column; gap: 6px;">
+        <button
+          id="assist-textstats-speed-read-badge"
+          type="button"
+          aria-label="Speed read this text"
+          style="background: linear-gradient(135deg, ${gradientFrom} 0%, ${gradientTo} 100%); color: ${BADGE_COLORS.speedReadInk}; border: none; border-radius: 4px; padding: 6px 12px; min-height: 32px; cursor: pointer; font-size: 12px; width: 100%; font-weight: 600;"
+        >⚡ Speed Read</button>
+        <button
+          id="assist-textstats-details"
+          type="button"
+          aria-label="View detailed statistics"
+          style="background: ${palette.accent}; color: ${palette.ink}; border: none; border-radius: 4px; padding: 6px 12px; min-height: 32px; cursor: pointer; font-size: 12px; width: 100%;"
+        >View Details</button>
       </div>
     `);
 
-    // Add hover effect
-    this.badge.addEventListener('mouseenter', () => {
-      this.badge.style.transform = 'translateY(-2px)';
-      this.badge.style.boxShadow = '0 6px 16px rgba(0, 0, 0, 0.2)';
-    });
-
-    this.badge.addEventListener('mouseleave', () => {
-      this.badge.style.transform = 'translateY(0)';
-      this.badge.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.15)';
-    });
-
-    // Close button
-    const closeBtn = this.badge.querySelector('#assist-textstats-close');
-    attachAccessibleHandler(closeBtn, 'TextStats Badge Close', () => {
-      this.hideBadge();
-    });
-
-    // Speed Read button (on badge) - Calls new modular RSVP API
-    const speedReadBadgeBtn = this.badge.querySelector('#assist-textstats-speed-read-badge');
-    attachAccessibleHandler(speedReadBadgeBtn, 'TextStats Badge Speed Read', () => {
-      const text = document.body.innerText || '';
-
-      if (window.assistFeatures?.rsvp) {
-        this.hideBadge(); // Hide badge before launching to avoid UI clutter
-        window.assistFeatures.rsvp.start(text);
-      } else {
-        console.warn('[TextStats] RSVP feature not loaded');
-        if (window.showToast) {
-          window.showToast('Speed Read feature not available. Please reload the page.');
+    // The chip opens and closes the panel; the panel's close folds it back into the chip.
+    this.cleanups.push(
+      attachAccessibleHandler(this.chip, 'TextStats Chip', () => {
+        if (this.panel.hidden) {
+          this.expandPanel();
         } else {
-          alert('Speed Read feature not available. Please reload the page.');
+          this.collapsePanel();
         }
-      }
-    });
+      })
+    );
+
+    const closeBtn = this.panel.querySelector('#assist-textstats-close');
+    this.cleanups.push(
+      attachAccessibleHandler(closeBtn, 'TextStats Panel Close', () => this.collapsePanel())
+    );
+
+    // Speed Read button - Calls new modular RSVP API
+    const speedReadBadgeBtn = this.panel.querySelector('#assist-textstats-speed-read-badge');
+    this.cleanups.push(
+      attachAccessibleHandler(speedReadBadgeBtn, 'TextStats Badge Speed Read', () => {
+        const text = document.body.innerText || '';
+
+        if (window.assistFeatures?.rsvp) {
+          // Fold the panel away before launching to avoid UI clutter; the reader takes focus.
+          this.collapsePanel({ returnFocus: false });
+          window.assistFeatures.rsvp.start(text);
+        } else {
+          console.warn('[TextStats] RSVP feature not loaded');
+          if (window.showToast) {
+            window.showToast('Speed Read feature not available. Please reload the page.');
+          } else {
+            alert('Speed Read feature not available. Please reload the page.');
+          }
+        }
+      })
+    );
 
     // Details button
-    const detailsBtn = this.badge.querySelector('#assist-textstats-details');
-    attachAccessibleHandler(detailsBtn, 'TextStats View Details', () => {
-      this.showModal();
-    });
+    const detailsBtn = this.panel.querySelector('#assist-textstats-details');
+    this.cleanups.push(
+      attachAccessibleHandler(detailsBtn, 'TextStats View Details', () => {
+        this.showModal();
+      })
+    );
 
-    document.body.appendChild(this.badge);
-    placeInRail(this.badge, 'text-stats-badge');
+    // Escape folds an open panel back into the chip, from the chip or from inside the panel.
+    // An Escape it uses is kept from the page, whose own handlers could move focus away.
+    const onEscape = event => {
+      if (event.key !== 'Escape' || this.panel.hidden) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      this.collapsePanel();
+    };
+    for (const el of [this.chip, this.panel]) {
+      el.addEventListener('keydown', onEscape);
+      this.cleanups.push(() => el.removeEventListener('keydown', onEscape));
+    }
+
+    document.body.appendChild(this.panel);
+    if (this.badgeVisible) {
+      dockChip(CHIP_DOCK_ID, this.chip);
+    }
+  }
+
+  /** Where the open panel sits: above the dock, on the edge the dock is anchored to. */
+  placePanel() {
+    if (!this.panel) {
+      return;
+    }
+    const bottom = dockExtent();
+    const edge = dockInlineEdge();
+    this.panel.style.left = '';
+    this.panel.style.right = '';
+    this.panel.style[edge] = `${EDGE_INSET}px`;
+    this.panel.style.bottom = `${bottom}px`;
+    this.panel.style.maxHeight = `calc(100vh - ${bottom + EDGE_INSET}px)`;
+  }
+
+  /** Open the details panel above the chip. */
+  expandPanel() {
+    if (!this.panel || !this.panel.hidden) {
+      return;
+    }
+    chipPanelOpened(CHIP_DOCK_ID, () => this.collapsePanel({ returnFocus: false }));
+    this.panel.hidden = false;
+    this.chip.setAttribute('aria-expanded', 'true');
+    this.placePanel();
+    // The panel is appended to the body, far from the chip in the tab order: take the keyboard to
+    // it, as the Maths panel does (SC 2.4.3). Escape inside it comes back to the chip.
+    this.panel.focus();
+    // The dock lifts and moves as the page scrolls and resizes; the panel goes with it. When the
+    // student puts AssisT away the chip row hides, and the panel folds with it.
+    this.stopFollowingDock = onRailChange(CORNER.BOTTOM_LEFT, () => {
+      if (this.chip.closest('[hidden]')) {
+        this.collapsePanel({ returnFocus: false });
+      } else {
+        this.placePanel();
+      }
+    });
+  }
+
+  /**
+   * Fold the details panel back into the chip.
+   * @param {{returnFocus?: boolean}} [options] - put the keyboard back on the chip (default), so a
+   *   keyboard student is never left on a control that has just gone (SC 2.4.3)
+   */
+  collapsePanel({ returnFocus = true } = {}) {
+    if (!this.panel || this.panel.hidden) {
+      return;
+    }
+    this.panel.hidden = true;
+    chipPanelClosed(CHIP_DOCK_ID);
+    this.chip.setAttribute('aria-expanded', 'false');
+    this.stopFollowingDock?.();
+    this.stopFollowingDock = null;
+    if (returnFocus && this.chip.isConnected) {
+      this.chip.focus();
+    }
   }
 
   /**
@@ -399,7 +541,7 @@ export class TextStatsUI {
       const text = this.getTextForScope();
 
       if (window.assistFeatures?.rsvp) {
-        // Close first: hideModal hands the keyboard back to the badge, and doing that after the
+        // Close first: hideModal hands the keyboard back to the chip, and doing that after the
         // reader has opened would pull focus straight back out of it.
         this.hideModal();
         window.assistFeatures.rsvp.start(text);
@@ -476,16 +618,12 @@ export class TextStatsUI {
     const stats = textStatsEngine.analyzeText(text);
     this.lastAnalysis = stats;
 
-    // Update badge
-    if (this.badge) {
-      const wordsEl = this.badge.querySelector('#assist-textstats-words');
-      const timeEl = this.badge.querySelector('#assist-textstats-time');
-      if (wordsEl) {
-        wordsEl.textContent = stats.words.toLocaleString();
-      }
-      if (timeEl) {
-        timeEl.textContent = `${stats.readingTime} min`;
-      }
+    // Update the chip and its panel
+    if (this.chip) {
+      this.chipFigures.textContent = chipSummary(stats);
+      this.panel.querySelector('#assist-textstats-words').textContent =
+        stats.words.toLocaleString();
+      this.panel.querySelector('#assist-textstats-time').textContent = `${stats.readingTime} min`;
     }
 
     // Update modal if visible
@@ -552,38 +690,24 @@ export class TextStatsUI {
   }
 
   /**
-   * Show floating badge
+   * Put the chip in the dock (the badge setting switched on).
    */
-  showBadge() {
-    if (this.badge) {
-      this.badge.style.display = 'block';
+  showChip() {
+    if (this.chip) {
       this.badgeVisible = true;
-      // Retake the base of the rail, so anything stacked above it moves up to make room.
-      placeInRail(this.badge, 'text-stats-badge');
+      dockChip(CHIP_DOCK_ID, this.chip);
       this.updateStats();
     }
   }
 
   /**
-   * Hide floating badge
+   * Take the chip out of the dock, its panel with it (the badge setting switched off).
    */
-  hideBadge() {
-    if (this.badge) {
-      this.badge.style.display = 'none';
+  hideChip() {
+    if (this.chip) {
       this.badgeVisible = false;
-      // A hidden control holds no space; the rail closes up behind it.
-      placeInRail(this.badge, 'text-stats-badge');
-    }
-  }
-
-  /**
-   * Toggle badge visibility
-   */
-  toggleBadge() {
-    if (this.badgeVisible) {
-      this.hideBadge();
-    } else {
-      this.showBadge();
+      this.collapsePanel({ returnFocus: false });
+      undockChip(CHIP_DOCK_ID);
     }
   }
 
@@ -630,34 +754,29 @@ export class TextStatsUI {
     this.releaseModalFocus = null;
     if (release) {
       release();
+      this.returnFocusToChip();
     }
-    this.returnFocusToBadge();
   }
 
   /**
-   * Put the keyboard back on the badge's "View Details" button, whichever way the dialog was opened.
+   * Put the keyboard back on "View Details" in the open panel, or on the chip when the panel is
+   * folded (the shortcut opens the dialog from anywhere), whichever way the dialog was opened.
    *
    * trapFocus hands focus back to whatever held it when the dialog opened, and after a mouse press
    * that is nothing: the shared event helper calls preventDefault() on mousedown, which is exactly
    * what cancels the browser's own focus-on-press, so the trigger never held focus and the restore
    * left the keyboard on BODY - the student was returned to the top of the page (SC 2.4.3). Real
    * Chrome showed it; jsdom cannot, because it does not focus on a press in the first place.
-   *
-   * The button is looked up now rather than remembered: the badge rewrites its own markup as the
-   * figures change, so a reference taken when the dialog opened can be a detached node.
    */
-  returnFocusToBadge() {
-    if (!this.badge || this.badge.style.display === 'none') {
-      // The badge went with the dialog - Speed Read hides it - so whatever opens next takes the
-      // keyboard; pulling focus onto something off screen would be worse than leaving it.
+  returnFocusToChip() {
+    if (!this.chip || !this.chip.isConnected) {
+      // The chip went with the dialog - the setting was switched off - so whatever opens next
+      // takes the keyboard; pulling focus onto something off screen would be worse than leaving it.
       return;
     }
-    const target = this.badge.querySelector('#assist-textstats-details') || this.badge;
-    if (target === this.badge && !this.badge.hasAttribute('tabindex')) {
-      // The badge is a status region, not a control: focusable for this hand-back only, never in
-      // the tab order.
-      this.badge.setAttribute('tabindex', '-1');
-    }
+    const target = this.panel.hidden
+      ? this.chip
+      : this.panel.querySelector('#assist-textstats-details');
     target.focus();
   }
 
@@ -709,13 +828,13 @@ export class TextStatsUI {
    */
   enable() {
     this.enabled = true;
-    if (!this.badge) {
-      this.createBadge();
+    if (!this.chip) {
+      this.createChip();
       this.createModal();
       this.attachEventListeners();
       this.registerKeyboardShortcut();
     }
-    this.showBadge();
+    this.showChip();
     console.log('[TextStats UI] Enabled');
   }
 
@@ -724,7 +843,7 @@ export class TextStatsUI {
    */
   disable() {
     this.enabled = false;
-    this.hideBadge();
+    this.hideChip();
     this.hideModal();
     console.log('[TextStats UI] Disabled');
   }
@@ -733,10 +852,15 @@ export class TextStatsUI {
    * Destroy UI (remove from DOM)
    */
   destroy() {
-    if (this.badge) {
-      releaseFromRail('text-stats-badge');
-      this.badge.remove();
-      this.badge = null;
+    if (this.chip) {
+      this.hideChip();
+      this.cleanups.forEach(cleanup => cleanup());
+      this.cleanups = [];
+      this.chip.remove();
+      this.panel.remove();
+      this.chip = null;
+      this.chipFigures = null;
+      this.panel = null;
     }
     if (this.modal) {
       // Release the trap before the node goes: otherwise the keyboard is left on a detached
@@ -807,9 +931,9 @@ export const textStatsUI = new TextStatsUI();
 
       if (changes.textStatsBadgeVisible?.newValue !== undefined) {
         if (changes.textStatsBadgeVisible.newValue) {
-          textStatsUI.showBadge();
+          textStatsUI.showChip();
         } else {
-          textStatsUI.hideBadge();
+          textStatsUI.hideChip();
         }
       }
     });

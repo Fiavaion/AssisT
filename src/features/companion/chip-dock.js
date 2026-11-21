@@ -34,8 +34,12 @@
  *      second, collapse control used to sit beside it, and the dock re-collapsed itself on every
  *      layout it could not lift clear of, so pressing that control changed nothing on screen.
  *
+ * The dock is the one tray for AssisT's general floating controls on every site: the text
+ * statistics and Maths tools chips joined the first three, so neither needs a corner of its own.
+ *
  * Placement still comes from the shared rail (src/utils/corner-slots.js) so the dock cannot land
- * on the Maths tools FAB; the rail gives the base offset and this module only ever lifts from it.
+ * on AssisT's other corner controls; the rail gives the base offset and this module only ever
+ * lifts from it.
  * The lift is registered with the rail (placeInRail's `adjust`) rather than listening for a layout,
  * so every layout of that corner - first paint, a chip arriving, a scroll, a resize, or another
  * control's own re-layout - ends with the dock back off the page's buttons.
@@ -71,10 +75,8 @@ const CHIP_ORDER = [
   'citation-capture-bar',
   'authorship-indicator',
   'lecture-toggle',
-  'my-week-toggle',
-  'this-assignment-toggle',
-  'this-page-toggle',
-  'feedback-library-toggle',
+  'text-stats',
+  'maths-tools',
 ];
 
 /** Page controls the dock must not sit on top of. */
@@ -290,8 +292,11 @@ export function liftClearOf(base, dockHeight, dockBox, obstructions, viewportHei
   return { offset, fits: false };
 }
 
-/** Rectangles of the page's own focusable controls that are on screen right now. */
-function pageControlBoxes() {
+/**
+ * Rectangles of the page's own focusable controls that are on screen right now. The learning-site
+ * AssisT button keeps clear of the same controls (Moodle's "?" footer button), so it is shared.
+ */
+export function pageControlBoxes() {
   const boxes = [];
   const viewportHeight = window.innerHeight || 0;
   const viewportWidth = window.innerWidth || 0;
@@ -437,7 +442,7 @@ function settlePlacement() {
     },
     { width: window.innerWidth || 0, height: viewportHeight },
     // AssisT's own other floating controls count too: the corner the dock moves to is where the
-    // text statistics badge and the companion cards live.
+    // learning-site button and the companion cards live.
     [...obstructions, ...otherControlBoxes('chip-dock')],
     { homeInline: homeInlineEdge(), baseBlockOffset: base }
   );
@@ -645,6 +650,34 @@ function reorderChips() {
  * @param {HTMLElement} el
  * @returns {() => void} remove this chip from the dock (safe to call more than once)
  */
+/**
+ * The one chip panel open above the tray (text statistics, Maths tools). They open in the same
+ * place, so opening one folds the other rather than laying it on top.
+ * @type {{id: string, fold: Function}|null}
+ */
+let openChipPanel = null;
+
+/**
+ * A chip's panel has opened above the tray: fold the one that was open. `fold` must not move the
+ * focus, because the panel opening now is where the student is going.
+ * @param {string} id
+ * @param {Function} fold
+ */
+export function chipPanelOpened(id, fold) {
+  const previous = openChipPanel;
+  openChipPanel = { id, fold };
+  if (previous && previous.id !== id) {
+    previous.fold();
+  }
+}
+
+/** A chip's panel has folded. */
+export function chipPanelClosed(id) {
+  if (openChipPanel?.id === id) {
+    openChipPanel = null;
+  }
+}
+
 export function dockChip(id, el) {
   mountDock();
   const previous = chips.get(id);
@@ -692,6 +725,15 @@ export function dockExtent() {
   // closer to the dock than one target height.
   const height = Math.max(dock.offsetHeight || 0, MIN_SLOT_SIZE);
   return bottom + height + SLOT_GAP;
+}
+
+/**
+ * The edge of the screen the dock is anchored to right now, so a panel a chip opens can sit above
+ * the dock rather than across the page from it. 'left' when no dock is mounted: its home edge.
+ * @returns {'left' | 'right'}
+ */
+export function dockInlineEdge() {
+  return dock && dock.style.right !== '' && dock.style.left === '' ? 'right' : 'left';
 }
 
 /** Remove the dock and everything in it. Idempotent. */
