@@ -19,6 +19,7 @@ import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { isCanvasPage } from '../../adapters/lms-detect.js';
 import { joinForSpeech, readAloud } from './lms-read-aloud.js';
 import { setPageAction } from '../companion/lms-home.js';
+import { watchLearningSites } from '../companion/companion-settings.js';
 
 /**
  * Global state for Canvas integration
@@ -579,12 +580,45 @@ function applySettings(settings, isInit = false) {
 }
 
 /**
+ * The quiz helper is the one Canvas support that reaches the page without the AssisT home, so it
+ * follows the Learning sites switch itself: off, it is off whatever its own switch says.
+ */
+let canvas_learningSitesOn = true;
+/** The canvasIntegration branch as last stored, so a change of that switch can be applied to it. */
+let canvas_storedSettings = null;
+
+function canvas_withLearningSites(settings) {
+  if (canvas_learningSitesOn) {
+    return settings;
+  }
+  const { quizHelper } = StorageManager.withDefaults({
+    canvasIntegration: settings,
+  }).canvasIntegration;
+  return { ...settings, quizHelper: { ...quizHelper, enabled: false } };
+}
+
+function canvas_applyStored(settings, isInit) {
+  canvas_storedSettings = settings;
+  applySettings(canvas_withLearningSites(settings), isInit);
+}
+
+/**
  * Initialize Canvas integration using centralized storage utility.
  * Uses initFeatureSettings for consistent storage access pattern.
  */
 initFeatureSettings(
   'canvasIntegration',
   DEFAULT_SETTINGS,
-  settings => applySettings(settings, true),
-  settings => applySettings(settings, false)
+  settings => canvas_applyStored(settings, true),
+  settings => canvas_applyStored(settings, false)
 );
+
+watchLearningSites(on => {
+  if (on === canvas_learningSitesOn) {
+    return;
+  }
+  canvas_learningSitesOn = on;
+  if (canvas_storedSettings) {
+    applySettings(canvas_withLearningSites(canvas_storedSettings), false);
+  }
+});

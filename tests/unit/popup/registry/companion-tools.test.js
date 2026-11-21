@@ -53,6 +53,23 @@ describe('companion features in the registry', () => {
     });
   });
 
+  it('nests every learning-site support under the Learning sites switch, and nothing else', () => {
+    const parent = toolFor('learningSites');
+    expect(parent.name).toBe('Learning sites');
+    expect(parent.dependsOn).toBeUndefined();
+    const nested = TOOLS.filter(tool => tool.dependsOn === parent.id).map(tool => tool.id);
+    expect(nested).toEqual([
+      'companion-myWeek',
+      'companion-thisAssignment',
+      'companion-thisPage',
+      'companion-feedbackLibrary',
+      'companion-lecture',
+      'canvas',
+      'moodle',
+      'google-classroom',
+    ]);
+  });
+
   it('puts the reading-level dial under the summary reading level switch', () => {
     const dial = toolFor('summaryDial').controls.find(c => c.id === 'companion-reading-level');
     expect(dial).toMatchObject({ type: 'select', store: 'local', path: 'companionReadingLevel' });
@@ -100,6 +117,29 @@ describe('companion switches in Flat', () => {
       expect(flatSwitch).not.toBeNull();
       expect(flatSwitch.checked).toBe(feature.key !== 'flashcards');
     });
+  });
+
+  it('draws the learning-site supports inside the Learning sites row, gone while it is off', () => {
+    const { container, find } = setup();
+    const parent = find('[id="companion-learningSites"]');
+    parent.checked = true;
+    const flat = mountFlat({ container, find, getSettings: () => ({}) });
+    const nestedUnder = () =>
+      container.querySelector('[data-nested-under="companion-learningSites"]');
+    const drawn = id => nestedUnder()?.querySelector(`[data-tool="${id}"]`) || null;
+
+    expect(nestedUnder()).not.toBeNull();
+    for (const id of ['companion-myWeek', 'companion-lecture', 'canvas', 'google-classroom']) {
+      expect(drawn(id)).not.toBeNull();
+    }
+    // Not also drawn loose at the top level.
+    expect(container.querySelectorAll('[data-tool="companion-myWeek"]')).toHaveLength(1);
+
+    parent.checked = false;
+    flat.refresh();
+    expect(nestedUnder()).toBeNull();
+    expect(container.querySelector('[data-tool="companion-myWeek"]')).toBeNull();
+    expect(container.querySelector('[data-tool="canvas"]')).toBeNull();
   });
 
   it('offers Start lecture captions under the lecture switch while it is on, not while it is off', () => {

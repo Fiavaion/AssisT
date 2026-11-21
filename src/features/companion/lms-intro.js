@@ -24,7 +24,7 @@
 
 import {
   LEARNING_SITE_CARDS,
-  getCompanionSettings,
+  getActiveCompanionSettings,
   countLmsIntroShowing,
   hasSeenLmsIntro,
   markLmsIntroSeen,
@@ -162,7 +162,7 @@ export async function init({ onSwitchedOff } = {}) {
   let settings;
   let seen;
   try {
-    [settings, seen] = await Promise.all([getCompanionSettings(), hasSeenLmsIntro()]);
+    [settings, seen] = await Promise.all([getActiveCompanionSettings(), hasSeenLmsIntro()]);
   } catch {
     return;
   }

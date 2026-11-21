@@ -10,13 +10,20 @@
  *
  * A feature added to COMPANION_FEATURES with no entry here has no icon or group, which the
  * registry's own validation rejects, and one with no checkbox in popup.html fails the drift test.
+ *
+ * The learning-site features sit inside the Learning sites row (dependsOn), with the three LMS
+ * readers from school.js: each works on every learning site, so none belongs under one LMS.
  */
 
 import {
   COMPANION_FEATURES,
   COMPANION_STORAGE_KEY,
+  LEARNING_SITES_KEY,
 } from '../../../features/companion/companion-settings.js';
 import { READING_LEVELS } from '../../../features/companion/reading-level.js';
+
+/** The Learning sites row's tool id: what the learning-site supports are drawn inside. */
+export const LEARNING_SITES_TOOL_ID = `companion-${LEARNING_SITES_KEY}`;
 
 /** Where each companion feature sits in Flat, and the words a student might search it by. */
 const PRESENTATION = {
@@ -63,8 +70,9 @@ const PRESENTATION = {
       'too hard to read long words',
   },
   lecture: {
-    icon: '🎓',
+    icon: '🎙️',
     group: 'Study',
+    dependsOn: LEARNING_SITES_TOOL_ID,
     keywords:
       'lecture class captions subtitles notes microphone listen live transcript ' +
       'cant keep up with the teacher',
@@ -76,9 +84,19 @@ const PRESENTATION = {
       'voice commands hands free speak talk control read this page save citation open library ' +
       'cant use the mouse or keyboard',
   },
+  learningSites: {
+    icon: '🏫',
+    group: 'Study',
+    keywords:
+      // Not "brightspace": keywords match by prefix, and a student asking for less glare types
+      // "bright" (see WHOLE_WORD_FIELDS in flat-search.js). "d2l" finds it.
+      'learning sites lms vle canvas moodle d2l google classroom college course ' +
+      'the assist button on my course pages switch it all off',
+  },
   myWeek: {
     icon: '📅',
     group: 'Study',
+    dependsOn: LEARNING_SITES_TOOL_ID,
     keywords:
       'my week due dates deadlines assignments canvas moodle d2l classroom blackboard ' +
       'what is due this week homework ' +
@@ -87,6 +105,7 @@ const PRESENTATION = {
   thisAssignment: {
     icon: '📝',
     group: 'Study',
+    dependsOn: LEARNING_SITES_TOOL_ID,
     keywords:
       'this assignment brief steps rubric checklist marking criteria feedback grade comments ' +
       'canvas moodle classroom plain words what do i have to do how was it marked ' +
@@ -95,6 +114,7 @@ const PRESENTATION = {
   thisPage: {
     icon: '🌿',
     group: 'Reading',
+    dependsOn: LEARNING_SITES_TOOL_ID,
     keywords:
       'calm mode clutter distraction busy lms layout course playlist read my course aloud ' +
       'modules course pages one after another',
@@ -102,6 +122,7 @@ const PRESENTATION = {
   feedbackLibrary: {
     icon: '🗂',
     group: 'Study',
+    dependsOn: LEARNING_SITES_TOOL_ID,
     keywords:
       'feedback library comments lecturer feedback themes what do they keep saying ' +
       'all my feedback in one place',

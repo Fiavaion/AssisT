@@ -11,9 +11,12 @@
  * `setupGoogleClassroomIntegration` each own an independent `<lms>Integration.enabled` switch in
  * storage, and a student on Moodle has no reason to see Canvas's quiz-helper controls. A view may
  * still choose to present them as one row; that is presentation, not what is actually stored.
+ * All three are drawn inside the Learning sites row (companion.js), which takes them off the page
+ * when it is off: their readers only reach the page through the AssisT home it holds.
  */
 
 import { INBOX_ID, TARGET_KEY } from '../../../features/mindMap/mindmap-keys.js';
+import { LEARNING_SITES_TOOL_ID } from './companion.js';
 
 /** @type {Object[]} */
 export const SCHOOL_TOOLS = [
@@ -117,6 +120,7 @@ export const SCHOOL_TOOLS = [
     description: 'Assignment reader, quiz helper',
     section: 'school',
     group: 'Study',
+    dependsOn: LEARNING_SITES_TOOL_ID,
     toggleId: 'canvas-integration-enabled',
     // popup.js reads `canvasIntegration.enabled !== false` — on unless the student turns it off.
     state: { store: 'settings', path: 'canvasIntegration.enabled', default: true },
@@ -213,6 +217,7 @@ export const SCHOOL_TOOLS = [
     description: 'Assignment, forum, page readers',
     section: 'school',
     group: 'Study',
+    dependsOn: LEARNING_SITES_TOOL_ID,
     toggleId: 'moodle-integration-enabled',
     // popup.js reads `moodleIntegration.enabled !== false` — on unless the student turns it off.
     state: { store: 'settings', path: 'moodleIntegration.enabled', default: true },
@@ -267,6 +272,7 @@ export const SCHOOL_TOOLS = [
     description: 'Assignment, stream, classwork readers',
     section: 'school',
     group: 'Study',
+    dependsOn: LEARNING_SITES_TOOL_ID,
     toggleId: 'google-classroom-integration-enabled',
     // popup.js reads `googleClassroomIntegration.enabled !== false` — on unless turned off.
     state: { store: 'settings', path: 'googleClassroomIntegration.enabled', default: true },

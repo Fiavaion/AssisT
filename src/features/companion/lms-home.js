@@ -23,6 +23,10 @@
  * Below 480 CSS px wide the menu and the panel each take the whole viewport as a modal dialog with
  * focus held inside (utils/focus-trap.js): there is no room beside them for the page anyway.
  *
+ * The Learning sites switch (companion-settings.js) holds all of it: while it is off the home is
+ * not on the page, so neither are the readers and cards that reach the page only through it. The
+ * registrations are kept, so switching it back on brings back what the page had.
+ *
  * Nothing here reads the page's text into markup; every string is set through textContent.
  *
  * @module features/companion/lms-home
@@ -45,7 +49,7 @@ import {
 } from '../../utils/keyboard-shortcuts.js';
 import { createCompanionCard, restackFloatingCards } from './companion-ui.js';
 import { liftClearOf, pageControlBoxes } from './chip-dock.js';
-import { LEARNING_SITE_CARDS } from './companion-settings.js';
+import { LEARNING_SITE_FEATURES, watchLearningSites } from './companion-settings.js';
 
 const HOME_ID = 'assist-lms-home';
 const MENU_ID = 'assist-lms-home-menu';
@@ -64,7 +68,7 @@ const DEFAULT_LEVEL = 'quiet';
 
 /** Menu groups: which card keys each one lists, in order. The page's reader leads the first. */
 const ON_THIS_PAGE = ['thisPage'];
-const YOUR_COURSE = ['myWeek', 'thisAssignment', 'feedbackLibrary'];
+const YOUR_COURSE = ['myWeek', 'thisAssignment', 'feedbackLibrary', 'lecture'];
 
 /** key -> { key, label, short, open }, in registration order. */
 const cards = new Map();
@@ -102,6 +106,11 @@ let storageListener = null;
 let frameRequest = null;
 /** Bumped on every teardown, so a storage read that answers after it is ignored. */
 let mountToken = 0;
+
+/** Whether the Learning sites switch lets the home on the page. */
+let allowed = true;
+/** Stops watching that switch; set while anything is registered. */
+let stopWatchingSwitch = null;
 
 function injectStyles() {
   if (document.getElementById(STYLE_ID)) {
@@ -386,7 +395,7 @@ function renderHome() {
   }
 
   if (level === 'full') {
-    for (const key of LEARNING_SITE_CARDS) {
+    for (const key of LEARNING_SITE_FEATURES) {
       const entry = cards.get(key);
       if (!entry || entry.key === main?.key) {
         continue;
@@ -818,10 +827,32 @@ function mountHome() {
   loadLevel(token);
 }
 
+/** Follow the Learning sites switch: off takes the home down, on brings it back. */
+function watchSwitch() {
+  if (stopWatchingSwitch) {
+    return;
+  }
+  stopWatchingSwitch = watchLearningSites(on => {
+    if (on === allowed) {
+      return;
+    }
+    allowed = on;
+    if (on) {
+      refresh();
+    } else {
+      unmountHome();
+    }
+  });
+}
+
 /** Re-render after a registration changes, or take everything down when nothing is left. */
 function refresh() {
   if (cards.size === 0 && !pageAction) {
     cleanupLmsHome();
+    return;
+  }
+  watchSwitch();
+  if (!allowed) {
     return;
   }
   mountHome();
@@ -837,7 +868,7 @@ function refresh() {
 }
 
 function assertCardKey(key) {
-  if (!LEARNING_SITE_CARDS.includes(key)) {
+  if (!LEARNING_SITE_FEATURES.includes(key)) {
     throw new Error(`lms-home: "${key}" is not a learning-site card`);
   }
 }
@@ -1043,7 +1074,7 @@ function onPanelClosed() {
  * action when the page has no reader and it is My week (or the only card).
  *
  * @param {{key: string, label: string, short?: string, open: () => void}} card - key is one of
- *   LEARNING_SITE_CARDS; label is the visible text; short is used on a narrow screen; open()
+ *   LEARNING_SITE_FEATURES; label is the visible text; short is used on a narrow screen; open()
  *   opens the card (usually by building it and calling showInPanel). Registering a key again
  *   replaces it.
  * @returns {() => void} unregister (does nothing once a newer registration has replaced it)
@@ -1093,6 +1124,9 @@ export function setPageAction({ label, short, run }) {
  */
 export function showInPanel({ key, title, root, close }) {
   assertCardKey(key);
+  if (!allowed) {
+    return;
+  }
   closeMenu();
   const current = ensurePanel();
   let entry = current.entries.get(key);
@@ -1152,11 +1186,10 @@ export function closeInPanel(key) {
 }
 
 /**
- * Take the home, the menu, the panel, every listener and the rail slot down, and forget every
- * registration (the cards register again when they start). The adopted cards are removed with the
- * panel but their own close is not called: their modules are being cleaned up too. Idempotent.
+ * Take the home, the menu, the panel, every listener and the rail slot down, keeping the
+ * registrations. The adopted cards are removed with the panel but their own close is not called.
  */
-export function cleanupLmsHome() {
+function unmountHome() {
   tearingDown = true;
   try {
     if (home) {
@@ -1201,13 +1234,25 @@ export function cleanupLmsHome() {
     toggleBtn = null;
     handleBtn = null;
     menuEl = null;
-    cards.clear();
-    pageAction = null;
-    level = DEFAULT_LEVEL;
-    levelChosen = false;
-    shortcut = DEFAULT_SHORTCUTS[SHORTCUT_FEATURE];
     mountToken += 1;
   } finally {
     tearingDown = false;
   }
+}
+
+/**
+ * Take the home down and forget every registration (the cards register again when they start):
+ * the adopted cards go with the panel, their own close not called, as their modules are being
+ * cleaned up too. Idempotent.
+ */
+export function cleanupLmsHome() {
+  unmountHome();
+  stopWatchingSwitch?.();
+  stopWatchingSwitch = null;
+  allowed = true;
+  cards.clear();
+  pageAction = null;
+  level = DEFAULT_LEVEL;
+  levelChosen = false;
+  shortcut = DEFAULT_SHORTCUTS[SHORTCUT_FEATURE];
 }

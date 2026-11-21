@@ -14,6 +14,16 @@ export const COMPANION_STORAGE_KEY = 'companionFeatures';
 export const LEARNING_SITE_CARDS = ['myWeek', 'thisAssignment', 'thisPage', 'feedbackLibrary'];
 
 /**
+ * The switch that holds everything AssisT shows on a learning site. Off, the AssisT home goes, and
+ * with it the page readers; so do the features below. Their own stored switches are kept, so
+ * turning it back on brings back exactly what the student had.
+ */
+export const LEARNING_SITES_KEY = 'learningSites';
+
+/** The features the Learning sites switch holds: the four cards and the lecture companion. */
+export const LEARNING_SITE_FEATURES = [...LEARNING_SITE_CARDS, 'lecture'];
+
+/**
  * Whether the one-time introduction to those cards has been shown and answered. A plain setting on
  * this device: it holds no course data and is read from nothing but this key.
  */
@@ -59,16 +69,18 @@ export const COMPANION_FEATURES = [
     description: 'A reading-level dial for AI summaries and simplification',
   },
   {
-    num: 18,
-    key: 'lecture',
-    label: 'Lecture companion',
-    description: 'Live captions and structured notes from the microphone',
-  },
-  {
     num: 20,
     key: 'voiceCommands',
     label: 'Voice commands',
     description: 'Hands-free control: "read this page", "save citation", "open my library"',
+  },
+  {
+    num: 25,
+    key: LEARNING_SITES_KEY,
+    label: 'Learning sites',
+    description:
+      'AssisT on Canvas, Moodle, D2L Brightspace and Google Classroom: one AssisT button with ' +
+      'your course cards, the page readers and lecture captions',
   },
   {
     num: 21,
@@ -106,6 +118,12 @@ export const COMPANION_FEATURES = [
       'often. Canvas gathers it for you; on Moodle it fills from the assignments you open. ' +
       'Not on other learning sites yet.',
   },
+  {
+    num: 18,
+    key: 'lecture',
+    label: 'Lecture companion',
+    description: 'Live captions and structured notes from the microphone',
+  },
 ];
 // Feature numbering is sparse on purpose: LMS-page-specific companions are developed separately.
 
@@ -120,12 +138,33 @@ function defaults() {
 }
 
 /**
- * Read the merged companion settings (defaults overlaid with stored overrides).
+ * Read the merged companion settings (defaults overlaid with stored overrides): what each switch
+ * says, which is what the popup shows.
  * @returns {Promise<Object<string, boolean>>}
  */
 export async function getCompanionSettings() {
   const result = await chrome.storage.local.get(COMPANION_STORAGE_KEY);
   return { ...defaults(), ...(result[COMPANION_STORAGE_KEY] || {}) };
+}
+
+/** What may run: the switches as stored, with the learning-site features off while their switch is. */
+function active(settings) {
+  if (settings[LEARNING_SITES_KEY] !== false) {
+    return settings;
+  }
+  const out = { ...settings };
+  for (const key of LEARNING_SITE_FEATURES) {
+    out[key] = false;
+  }
+  return out;
+}
+
+/**
+ * The companion settings as the page acts on them (see LEARNING_SITES_KEY).
+ * @returns {Promise<Object<string, boolean>>}
+ */
+export async function getActiveCompanionSettings() {
+  return active(await getCompanionSettings());
 }
 
 /**
@@ -136,7 +175,7 @@ export async function isCompanionEnabled(key) {
   if (!KNOWN_KEYS.has(key)) {
     return false;
   }
-  const settings = await getCompanionSettings();
+  const settings = await getActiveCompanionSettings();
   return settings[key] === true;
 }
 
@@ -148,11 +187,12 @@ export async function isCompanionEnabled(key) {
  * Shield's "history" chip stayed on the page, over the article's own contents list. The
  * bootstrapper (companion-init.js) uses this to start and stop features as the toggles move.
  *
- * @param {(settings: Object<string, boolean>) => void} callback - given the merged settings
+ * @param {(settings: Object<string, boolean>) => void} callback - given the settings as the page
+ *   acts on them (getActiveCompanionSettings)
  * @returns {() => void} unsubscribe
  */
 export function onCompanionSettingsChange(callback) {
-  const onChanged = chrome?.storage?.onChanged;
+  const onChanged = globalThis.chrome?.storage?.onChanged;
   if (!onChanged?.addListener) {
     return () => {};
   }
@@ -160,10 +200,38 @@ export function onCompanionSettingsChange(callback) {
     if (area !== 'local' || !changes[COMPANION_STORAGE_KEY]) {
       return;
     }
-    callback({ ...defaults(), ...(changes[COMPANION_STORAGE_KEY].newValue || {}) });
+    callback(active({ ...defaults(), ...(changes[COMPANION_STORAGE_KEY].newValue || {}) }));
   };
   onChanged.addListener(listener);
   return () => onChanged.removeListener(listener);
+}
+
+/**
+ * Be told whether the Learning sites switch is on: once its stored state is read, and again on
+ * every change. Nothing is said when storage cannot be read.
+ *
+ * @param {(on: boolean) => void} callback
+ * @returns {() => void} stop
+ */
+export function watchLearningSites(callback) {
+  let stopped = false;
+  isCompanionEnabled(LEARNING_SITES_KEY).then(
+    on => {
+      if (!stopped) {
+        callback(on);
+      }
+    },
+    () => {}
+  );
+  const unsubscribe = onCompanionSettingsChange(settings => {
+    if (!stopped) {
+      callback(settings[LEARNING_SITES_KEY] === true);
+    }
+  });
+  return () => {
+    stopped = true;
+    unsubscribe();
+  };
 }
 
 /**

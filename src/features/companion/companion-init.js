@@ -10,7 +10,11 @@
  * @module features/companion/companion-init
  */
 
-import { getCompanionSettings, onCompanionSettingsChange } from './companion-settings.js';
+import {
+  LEARNING_SITES_KEY,
+  getActiveCompanionSettings,
+  onCompanionSettingsChange,
+} from './companion-settings.js';
 
 const FEATURE_LOADERS = {
   // One line per feature. LMS-page-specific companions are developed separately — only
@@ -75,13 +79,17 @@ function watchToggles() {
         stopFeature(key);
       }
     }
+    // The introduction speaks for the learning-site cards, so it goes with their switch.
+    if (settings[LEARNING_SITES_KEY] === false) {
+      stopIntro();
+    }
   });
 }
 
 export async function companion_initialize() {
   watchToggles();
   try {
-    const settings = await getCompanionSettings();
+    const settings = await getActiveCompanionSettings();
     const enabled = Object.keys(FEATURE_LOADERS).filter(key => settings[key] === true);
     await Promise.allSettled(enabled.map(startFeature));
     if (enabled.length > 0) {
@@ -103,15 +111,19 @@ async function startIntro() {
   }
 }
 
-/**
- * Tear down every started companion feature, leaving nothing of theirs on the page.
- */
-export function companion_cleanup() {
+function stopIntro() {
   try {
     introModule?.cleanup();
   } catch {
     // A failed cleanup must not block the others
   }
+}
+
+/**
+ * Tear down every started companion feature, leaving nothing of theirs on the page.
+ */
+export function companion_cleanup() {
+  stopIntro();
   for (const mod of loadedModules.values()) {
     try {
       mod.cleanup?.();

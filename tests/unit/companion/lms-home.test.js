@@ -715,6 +715,76 @@ test("the home lifts clear of the page's own footer button (Moodle's ?)", () => 
   expect(home.style.bottom).toBe('72px');
 });
 
+describe('the Learning sites switch', () => {
+  const COMPANION_KEY = 'companionFeatures';
+
+  function switchLearningSites(on) {
+    const newValue = { ...(stored[COMPANION_KEY] || {}), learningSites: on };
+    stored[COMPANION_KEY] = newValue;
+    storageListeners.forEach(fn => fn({ [COMPANION_KEY]: { newValue } }, 'local'));
+  }
+
+  test('stored off: the home leaves the page once that is read, and nothing can open a panel', async () => {
+    installChrome({ [COMPANION_KEY]: { learningSites: false } });
+    registerLmsCard(card('myWeek', 'My week'));
+    setPageAction({ label: 'Read this page', short: 'Read', run: jest.fn() });
+    await flush();
+
+    expect($(HOME)).toBeNull();
+    expect(railExtent(CORNER.BOTTOM_RIGHT)).toBe(EDGE_INSET);
+    adoptedCard('myWeek', 'My week');
+    expect($(PANEL)).toBeNull();
+  });
+
+  test('switched off on the page: the home, its menu and its panel go; on again, they come back as they were', async () => {
+    registerLmsCard(card('myWeek', 'My week'));
+    setPageAction({ label: 'Read this page', short: 'Read', run: jest.fn() });
+    await flush();
+    adoptedCard('myWeek', 'My week');
+    toggle().click();
+    expect($(PANEL)).not.toBeNull();
+
+    switchLearningSites(false);
+    expect($(HOME)).toBeNull();
+    expect($(MENU)).toBeNull();
+    expect($(PANEL)).toBeNull();
+
+    switchLearningSites(true);
+    expect($(HOME)).not.toBeNull();
+    expect(mainBtn().textContent).toContain('Read this page');
+    toggle().click();
+    expect(menuItem('My week')).toBeDefined();
+  });
+
+  test('cleanup stops listening', async () => {
+    registerLmsCard(card('myWeek', 'My week'));
+    await flush();
+    cleanupLmsHome();
+    expect(storageListeners.size).toBe(0);
+  });
+});
+
+describe('the lecture companion', () => {
+  test('is a card of the home, listed under Your course after the others', () => {
+    registerLmsCard(card('lecture', 'Lecture notes'));
+    registerLmsCard(card('myWeek', 'My week'));
+    registerLmsCard(card('feedbackLibrary', 'My feedback library'));
+    toggle().click();
+    const course = [...menu().querySelectorAll('.assist-lms-home__group')][0];
+    expect([...course.querySelectorAll('button')].map(b => b.textContent)).toEqual([
+      'My week',
+      'My feedback library',
+      'Lecture notes',
+    ]);
+  });
+
+  test('opens as a tab of the panel', () => {
+    registerLmsCard(card('lecture', 'Lecture notes'));
+    adoptedCard('lecture', 'Lecture notes');
+    expect(tabs().map(tab => tab.textContent)).toEqual(['Lecture notes']);
+  });
+});
+
 describe('cleanup', () => {
   test('leaves nothing behind: no element, no listener, the rail released', () => {
     // The shared helper watches each document once, on the first press anywhere, for the life of

@@ -13,6 +13,10 @@ import {
   markLmsIntroSeen,
   LMS_INTRO_SEEN_KEY,
   LEARNING_SITE_CARDS,
+  LEARNING_SITE_FEATURES,
+  getActiveCompanionSettings,
+  onCompanionSettingsChange,
+  watchLearningSites,
 } from '../../../src/features/companion/companion-settings.js';
 
 let store;
@@ -31,11 +35,13 @@ beforeEach(() => {
 describe('COMPANION_FEATURES', () => {
   test('covers the companion features, with unique keys and numbers', () => {
     // The Canvas-specific features are parked on feature/canvas-companion-parked.
-    expect(COMPANION_FEATURES).toHaveLength(12);
+    expect(COMPANION_FEATURES).toHaveLength(13);
     const keys = COMPANION_FEATURES.map(f => f.key);
     const nums = COMPANION_FEATURES.map(f => f.num);
-    expect(new Set(keys).size).toBe(12);
-    expect(new Set(nums).size).toBe(12);
+    expect(new Set(keys).size).toBe(13);
+    expect(new Set(nums).size).toBe(13);
+    // The learning-site switch comes before the features it holds, and they keep the order the
+    // popup lists them in under it.
     expect(keys).toEqual([
       'studySuite',
       'personalisedAi',
@@ -43,12 +49,13 @@ describe('COMPANION_FEATURES', () => {
       'authorship',
       'flashcards',
       'summaryDial',
-      'lecture',
       'voiceCommands',
+      'learningSites',
       'myWeek',
       'thisAssignment',
       'thisPage',
       'feedbackLibrary',
+      'lecture',
     ]);
   });
 
@@ -122,6 +129,100 @@ describe('LEARNING_SITE_CARDS', () => {
     for (const key of LEARNING_SITE_CARDS) {
       expect(keys).toContain(key);
     }
+  });
+});
+
+describe('the Learning sites switch', () => {
+  function installOnChanged() {
+    const listeners = [];
+    chrome.storage.onChanged = {
+      addListener: fn => listeners.push(fn),
+      removeListener: fn => listeners.splice(listeners.indexOf(fn), 1),
+    };
+    return listeners;
+  }
+
+  afterEach(() => {
+    delete chrome.storage.onChanged;
+  });
+
+  test('the features it holds are the four cards and the lecture companion', () => {
+    expect(LEARNING_SITE_FEATURES).toEqual([...LEARNING_SITE_CARDS, 'lecture']);
+  });
+
+  test('on by default, and nothing it holds is held back', async () => {
+    await expect(isCompanionEnabled('learningSites')).resolves.toBe(true);
+    for (const key of LEARNING_SITE_FEATURES) {
+      await expect(isCompanionEnabled(key)).resolves.toBe(true);
+    }
+  });
+
+  test('off, every feature it holds reads as off; the others are untouched', async () => {
+    store[COMPANION_STORAGE_KEY] = { learningSites: false };
+    for (const key of LEARNING_SITE_FEATURES) {
+      await expect(isCompanionEnabled(key)).resolves.toBe(false);
+    }
+    await expect(isCompanionEnabled('flashcards')).resolves.toBe(true);
+    await expect(isCompanionEnabled('authorship')).resolves.toBe(true);
+    const active = await getActiveCompanionSettings();
+    expect(active.myWeek).toBe(false);
+    expect(active.lecture).toBe(false);
+    expect(active.flashcards).toBe(true);
+  });
+
+  test('off, the stored switches of what it holds are kept, so turning it on brings them back', async () => {
+    store[COMPANION_STORAGE_KEY] = { learningSites: false, thisPage: false };
+    const stored = await getCompanionSettings();
+    expect(stored.myWeek).toBe(true);
+    expect(stored.thisPage).toBe(false);
+
+    await setCompanionEnabled('learningSites', true);
+    await expect(isCompanionEnabled('myWeek')).resolves.toBe(true);
+    await expect(isCompanionEnabled('thisPage')).resolves.toBe(false);
+  });
+
+  test('a change is reported with what it holds already held back', () => {
+    const listeners = installOnChanged();
+    const heard = jest.fn();
+    onCompanionSettingsChange(heard);
+
+    listeners.forEach(fn =>
+      fn({ [COMPANION_STORAGE_KEY]: { newValue: { learningSites: false } } }, 'local')
+    );
+
+    expect(heard).toHaveBeenCalledTimes(1);
+    const settings = heard.mock.calls[0][0];
+    expect(settings.learningSites).toBe(false);
+    expect(settings.myWeek).toBe(false);
+    expect(settings.lecture).toBe(false);
+    expect(settings.flashcards).toBe(true);
+  });
+
+  test('watchLearningSites says the stored state, then each change, until stopped', async () => {
+    const listeners = installOnChanged();
+    store[COMPANION_STORAGE_KEY] = { learningSites: false };
+    const heard = jest.fn();
+    const stop = watchLearningSites(heard);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(heard).toHaveBeenLastCalledWith(false);
+
+    listeners.forEach(fn =>
+      fn({ [COMPANION_STORAGE_KEY]: { newValue: { learningSites: true } } }, 'local')
+    );
+    expect(heard).toHaveBeenLastCalledWith(true);
+
+    stop();
+    expect(listeners).toHaveLength(0);
+  });
+
+  test('watchLearningSites says nothing when the stored state cannot be read', async () => {
+    chrome.storage.local.get.mockImplementation(async () => {
+      throw new Error('no storage');
+    });
+    const heard = jest.fn();
+    watchLearningSites(heard);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(heard).not.toHaveBeenCalled();
   });
 });
 

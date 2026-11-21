@@ -237,3 +237,48 @@ describe('a quiz helper setting stored by an older version', () => {
     expect(question.element.style.border).toBe('3px solid #ff6b6b');
   });
 });
+
+describe('the Learning sites switch', () => {
+  const COMPANION_KEY = 'companionFeatures';
+  let listeners;
+
+  beforeEach(() => {
+    listeners = [];
+    chrome.storage.onChanged = {
+      addListener: fn => listeners.push(fn),
+      removeListener: fn => listeners.splice(listeners.indexOf(fn), 1),
+    };
+  });
+
+  afterEach(() => {
+    delete chrome.storage.onChanged;
+  });
+
+  const switchTo = on =>
+    listeners.forEach(fn =>
+      fn({ [COMPANION_KEY]: { newValue: { learningSites: on } } }, 'local')
+    );
+
+  it('stored off: the quiz helper puts nothing on the quiz', async () => {
+    chrome.storage.local.get.mockResolvedValue({ [COMPANION_KEY]: { learningSites: false } });
+    const question = makeQuestion(1, 'Pick one.');
+
+    await mountQuizHelper([question]);
+    await settle();
+
+    expect(question.element.querySelector('.assist-quiz-read-btn')).toBeNull();
+  });
+
+  it('switched off and on again: the buttons go, then come back', async () => {
+    const question = makeQuestion(1, 'Pick one.');
+    await mountQuizHelper([question]);
+    expect(question.element.querySelector('.assist-quiz-read-btn')).not.toBeNull();
+
+    switchTo(false);
+    expect(question.element.querySelector('.assist-quiz-read-btn')).toBeNull();
+
+    switchTo(true);
+    await settle();
+    expect(question.element.querySelector('.assist-quiz-read-btn')).not.toBeNull();
+  });
+});
