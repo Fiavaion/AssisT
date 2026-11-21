@@ -9,6 +9,9 @@ const MENU = '#assist-lms-home-menu';
 export const homeToggle = () => document.querySelector(`${HOME} .assist-lms-home__toggle`);
 export const homePanel = () => document.getElementById('assist-lms-home-panel');
 export const panelTab = key => document.getElementById(`assist-lms-home-panel-tab-${key}`);
+/** The card a tab shows. Focus goes here, not to the tab, while it is the panel's only card. */
+export const panelCard = key =>
+  document.getElementById(`assist-lms-home-panel-tabpanel-${key}`)?.firstElementChild ?? null;
 
 function menuItem(label) {
   return [...(document.querySelector(MENU)?.querySelectorAll('button') || [])].find(

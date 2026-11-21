@@ -177,7 +177,9 @@ function injectStyles() {
     .assist-lms-home__btn[hidden],
     .assist-lms-home__menu[hidden],
     .assist-lms-home__menu-header[hidden],
-    .assist-lms-home__tabpanel[hidden] { display: none; }
+    .assist-lms-home__tabpanel[hidden],
+    .assist-lms-home-panel .assist-lms-home__tablist[hidden],
+    .assist-lms-home-panel > .assist-companion-card__header[hidden] { display: none; }
     .assist-lms-home__btn:focus-visible {
       outline: 3px solid #1f6feb;
       outline-offset: 2px;
@@ -969,8 +971,34 @@ function ensurePanel() {
   observer.observe(card.body, { childList: true, subtree: true });
 
   document.body.appendChild(card.root);
-  panel = { card, tablist, entries: new Map(), observer, trapRelease: null };
+  const header = card.root.querySelector(':scope > .assist-companion-card__header');
+  panel = { card, header, tablist, entries: new Map(), observer, trapRelease: null };
   return panel;
+}
+
+/**
+ * One card needs no tab to choose it, and no second heading and close above its own: while the
+ * panel holds one, the tab strip and the panel's header are hidden, and that card, named by its own
+ * title, is not a tab panel. A second card brings them back.
+ */
+function applyTabMode() {
+  const single = panel.entries.size === 1;
+  panel.tablist.hidden = single;
+  panel.header.hidden = single;
+  for (const entry of panel.entries.values()) {
+    if (single) {
+      entry.tabpanel.removeAttribute('role');
+      entry.tabpanel.removeAttribute('aria-labelledby');
+    } else {
+      entry.tabpanel.setAttribute('role', 'tabpanel');
+      entry.tabpanel.setAttribute('aria-labelledby', entry.tab.id);
+    }
+  }
+}
+
+/** Where focus goes for a card: its tab, or the card itself while it has none to show. */
+function focusTarget(entry) {
+  return panel.entries.size === 1 ? entry.root : entry.tab;
 }
 
 function selectTab(key, { focus = false } = {}) {
@@ -983,8 +1011,9 @@ function selectTab(key, { focus = false } = {}) {
     entry.tab.tabIndex = selected ? 0 : -1;
     entry.tabpanel.hidden = !selected;
   }
-  if (focus) {
-    panel.entries.get(key)?.tab.focus();
+  const entry = panel.entries.get(key);
+  if (focus && entry) {
+    focusTarget(entry).focus();
   }
 }
 
@@ -1009,7 +1038,9 @@ function applyPanelMode() {
     root.setAttribute('aria-modal', 'true');
     root.classList.add('assist-lms-home-panel--modal');
     const current = panel.entries.get(selectedKey());
-    panel.trapRelease ||= trapFocus(root, { initialFocus: inside || current?.tab });
+    panel.trapRelease ||= trapFocus(root, {
+      initialFocus: inside || (current && focusTarget(current)),
+    });
     return;
   }
   root.removeAttribute('role');
@@ -1057,6 +1088,7 @@ function reconcileTabs() {
     return;
   }
   const keep = panel.entries.has(wasSelected) ? wasSelected : neighbour.key;
+  applyTabMode();
   selectTab(keep, { focus: moveFocus });
 }
 
@@ -1151,6 +1183,8 @@ export function showInPanel({ key, title, root, close }) {
   }
   closeMenu();
   const current = ensurePanel();
+  // Focus goes to the card itself while it is the only one (applyTabMode), never by Tab.
+  root.tabIndex = -1;
   let entry = current.entries.get(key);
   if (entry) {
     entry.close = close;
@@ -1183,6 +1217,7 @@ export function showInPanel({ key, title, root, close }) {
     current.card.body.appendChild(tabpanel);
     current.entries.set(key, entry);
   }
+  applyTabMode();
   selectTab(key, { focus: true });
   applyPanelMode();
 }

@@ -425,37 +425,55 @@ describe('the panel', () => {
     registerLmsCard(card('feedbackLibrary', 'Feedback library'));
   });
 
-  test('is one floating companion card that adopts a card as a selected tab', () => {
+  const panelHeader = () => $(PANEL).querySelector(':scope > .assist-companion-card__header');
+  const tablist = () => $(PANEL).querySelector('.assist-lms-home__tablist');
+
+  test('with one card it shows only that card: one heading, one close, no tab, focus on the card', () => {
     const week = adoptedCard('myWeek', 'My week');
     const panel = $(PANEL);
 
     expect(panel.classList.contains('assist-companion-card--floating')).toBe(true);
-    expect(panel.querySelector('.assist-companion-card__title').textContent).toBe('AssisT');
-    expect(
-      panel.querySelector(':scope > .assist-companion-card__header .assist-companion-card__close')
-        .getAttribute('aria-label')
-    ).toBe('Close the AssisT panel');
-    expect(panel.querySelector('[role="tablist"]')).not.toBeNull();
-    expect(tabs()).toHaveLength(1);
-    expect(tabs()[0].textContent).toBe('My week');
-    expect(tabs()[0].getAttribute('aria-selected')).toBe('true');
     expect(panel.contains(week.root)).toBe(true);
-    const tabpanel = week.root.closest('[role="tabpanel"]');
-    expect(tabpanel.getAttribute('aria-labelledby')).toBe(tabs()[0].id);
-    expect(tabs()[0].getAttribute('aria-controls')).toBe(tabpanel.id);
+    expect(isShown(tablist())).toBe(false);
+    expect(isShown(panelHeader())).toBe(false);
+    const shownTitles = [...panel.querySelectorAll('.assist-companion-card__title')].filter(isShown);
+    expect(shownTitles.map(t => t.textContent)).toEqual(['My week']);
+    const shownCloses = [...panel.querySelectorAll('.assist-companion-card__close')].filter(isShown);
+    expect(shownCloses).toEqual([week.root.querySelector('.assist-companion-card__close')]);
+    // No tab to label it, so it is not a tab panel; the card is named by its own title.
+    expect(panel.querySelector('[role="tabpanel"]')).toBeNull();
+    expect(document.activeElement).toBe(week.root);
     expect(isInPanel('myWeek')).toBe(true);
     expect(isInPanel('thisPage')).toBe(false);
   });
 
-  test('a second card becomes a second tab and is selected; the first is hidden', () => {
+  test('a second card brings the tabs and the panel header back, and is selected', () => {
     const week = adoptedCard('myWeek', 'My week');
     const page = adoptedCard('thisPage', 'This page');
+    const panel = $(PANEL);
 
     expect(document.querySelectorAll(PANEL)).toHaveLength(1);
+    expect(isShown(tablist())).toBe(true);
+    expect(tablist().getAttribute('role')).toBe('tablist');
+    expect(isShown(panelHeader())).toBe(true);
+    expect(panelHeader().querySelector('.assist-companion-card__title').textContent).toBe('AssisT');
+    expect(
+      panelHeader().querySelector('.assist-companion-card__close').getAttribute('aria-label')
+    ).toBe('Close the AssisT panel');
+    expect(tabs().map(t => t.textContent)).toEqual(['My week', 'This page']);
     expect(tabs().map(t => t.getAttribute('aria-selected'))).toEqual(['false', 'true']);
     expect(isShown(week.root)).toBe(false);
     expect(isShown(page.root)).toBe(true);
     expect(tabs().map(t => t.tabIndex)).toEqual([-1, 0]);
+    for (const [tab, root] of [
+      [tabs()[0], week.root],
+      [tabs()[1], page.root],
+    ]) {
+      const tabpanel = root.closest('[role="tabpanel"]');
+      expect(panel.contains(tabpanel)).toBe(true);
+      expect(tabpanel.getAttribute('aria-labelledby')).toBe(tab.id);
+      expect(tab.getAttribute('aria-controls')).toBe(tabpanel.id);
+    }
   });
 
   test('showing a card that is already in the panel selects its tab', () => {
@@ -499,13 +517,28 @@ describe('the panel', () => {
 
   test("a card's own close drops its tab and focuses the neighbour", async () => {
     adoptedCard('myWeek', 'My week');
+    adoptedCard('thisPage', 'This page');
+    const library = adoptedCard('feedbackLibrary', 'Feedback library');
+    library.root.querySelector('.assist-companion-card__close').click();
+    await flush();
+
+    expect(tabs().map(t => t.textContent)).toEqual(['My week', 'This page']);
+    expect(document.activeElement).toBe(tabs()[1]);
+    expect(tabs()[1].getAttribute('aria-selected')).toBe('true');
+    expect(isInPanel('feedbackLibrary')).toBe(false);
+  });
+
+  test('closing back down to one card hides the tabs again and focuses that card', async () => {
+    const week = adoptedCard('myWeek', 'My week');
     const page = adoptedCard('thisPage', 'This page');
     page.root.querySelector('.assist-companion-card__close').click();
     await flush();
 
-    expect(tabs().map(t => t.textContent)).toEqual(['My week']);
-    expect(document.activeElement).toBe(tabs()[0]);
-    expect(tabs()[0].getAttribute('aria-selected')).toBe('true');
+    expect(isShown(tablist())).toBe(false);
+    expect(isShown(panelHeader())).toBe(false);
+    expect(isShown(week.root)).toBe(true);
+    expect($(PANEL).querySelector('[role="tabpanel"]')).toBeNull();
+    expect(document.activeElement).toBe(week.root);
     expect(isInPanel('thisPage')).toBe(false);
   });
 
@@ -530,13 +563,22 @@ describe('the panel', () => {
     expect(document.activeElement).toBe(toggle());
   });
 
-  test("the panel's own close button does the same", () => {
+  test('Escape with one card closes it and the panel', () => {
     const week = adoptedCard('myWeek', 'My week');
-    $(PANEL)
-      .querySelector(':scope > .assist-companion-card__header .assist-companion-card__close')
-      .click();
+    key(document.activeElement, 'Escape');
 
     expect(week.close).toHaveBeenCalled();
+    expect($(PANEL)).toBeNull();
+    expect(document.activeElement).toBe(toggle());
+  });
+
+  test("the panel's own close button does the same", () => {
+    const week = adoptedCard('myWeek', 'My week');
+    const page = adoptedCard('thisPage', 'This page');
+    panelHeader().querySelector('.assist-companion-card__close').click();
+
+    expect(week.close).toHaveBeenCalled();
+    expect(page.close).toHaveBeenCalled();
     expect($(PANEL)).toBeNull();
     expect(document.activeElement).toBe(toggle());
     expect(isInPanel('myWeek')).toBe(false);
@@ -552,11 +594,13 @@ describe('the panel', () => {
     expect(tabs()).toHaveLength(1);
   });
 
-  test('a card shown in the panel takes focus on its tab', () => {
-    adoptedCard('myWeek', 'My week');
-    expect(document.activeElement).toBe(tabs()[0]);
+  test('a card shown in the panel takes focus: on the card while it is alone, then on its tab', () => {
+    const week = adoptedCard('myWeek', 'My week');
+    expect(document.activeElement).toBe(week.root);
     adoptedCard('thisPage', 'This page');
     expect(document.activeElement).toBe(tabs()[1]);
+    showInPanel({ key: 'myWeek', title: 'My week', root: week.root, close: week.close });
+    expect(document.activeElement).toBe(tabs()[0]);
   });
 });
 

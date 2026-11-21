@@ -176,9 +176,16 @@ test.describe('The AssisT button on a learning site', () => {
 
     await openLmsCard(page, 'This assignment');
     await expect(panel).toBeVisible();
-    await openLmsCard(page, 'This page');
+    // One card: no tab strip, and one heading and one close, the card's own.
     const tabs = panel.getByRole('tab');
+    await expect(tabs).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: /^Close/ })).toHaveCount(1);
+    await expect(panel.getByText('AssisT', { exact: true })).toBeHidden();
+    await expect(page.locator('#assist-companion-this-assignment')).toBeFocused();
+
+    await openLmsCard(page, 'This page');
     await expect(tabs).toHaveCount(2);
+    await expect(panel.getByText('AssisT', { exact: true })).toBeVisible();
     const thisPageTab = panel.getByRole('tab', { name: /This page/ });
     await expect(thisPageTab).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#assist-companion-this-page')).toBeVisible();

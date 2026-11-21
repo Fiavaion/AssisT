@@ -420,7 +420,8 @@ test.describe('Release pass: page tools', () => {
     await expect(menu.getByRole('button', { name: 'Lecture notes' })).toBeVisible();
     await menu.getByRole('button', { name: 'Citations' }).click();
     const panel = page.locator('#assist-lms-home-panel');
-    await expect(panel.getByRole('tab', { name: 'Citations' })).toBeFocused();
+    await expect(panel.getByRole('tab')).toHaveCount(0);
+    await expect(panel.getByRole('region', { name: /Citations/ })).toBeFocused();
     await expect(panel.getByRole('button', { name: 'Cite this source' })).toBeVisible();
 
     await toggle.click();

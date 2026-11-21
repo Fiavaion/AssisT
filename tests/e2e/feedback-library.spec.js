@@ -139,7 +139,7 @@ test.describe('My feedback library on Canvas', () => {
     const card = await openLibrary(page);
 
     await expect(card.getByText(/Nothing here yet/)).toBeVisible();
-    await expect(page.locator('#assist-lms-home-panel-tab-feedbackLibrary')).toBeFocused();
+    await expect(page.locator('#assist-lms-home-panel-tabpanel-feedbackLibrary > .assist-companion-card')).toBeFocused();
     await page.waitForTimeout(1000);
     expect(apiCalls).toEqual([]);
 

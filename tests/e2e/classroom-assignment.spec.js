@@ -163,7 +163,7 @@ test.describe('This assignment on Google Classroom', () => {
     await page.goto(PAGE_URL);
 
     const { home, card } = await openCardByKeyboard(page);
-    await expect(page.locator('#assist-lms-home-panel-tab-thisAssignment')).toBeFocused();
+    await expect(page.locator('#assist-lms-home-panel-tabpanel-thisAssignment > .assist-companion-card')).toBeFocused();
 
     await expect(card.getByRole('heading', { name: 'Steps' })).toBeVisible();
     await expect(card).toContainText('Reflection on a public building');

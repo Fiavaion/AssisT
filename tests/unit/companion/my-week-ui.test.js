@@ -54,6 +54,7 @@ const {
   homeOffers,
   homePanel,
   openFromHome,
+  panelCard,
   panelTab,
 } = require('./lms-home-helpers.js');
 
@@ -174,7 +175,7 @@ describe('init()', () => {
 });
 
 describe('opening the card', () => {
-  test('fetches only when opened, a two-week window each way, and moves focus to its tab', async () => {
+  test('fetches only when opened, a two-week window each way, and moves focus to the card', async () => {
     await myWeek.init();
     expect(client.getPlannerItems).not.toHaveBeenCalled();
     openFromHome('My week');
@@ -187,7 +188,7 @@ describe('opening the card', () => {
     expect(Date.parse(end) - Date.parse(start)).toBeLessThan(29 * DAY);
     expect(homePanel().contains(card())).toBe(true);
     expect(card().classList.contains('assist-companion-card--floating')).toBe(false);
-    expect(document.activeElement).toBe(panelTab('myWeek'));
+    expect(document.activeElement).toBe(panelCard('myWeek'));
   });
 
   test('opens from the keyboard (Enter on the menu item)', async () => {
@@ -202,13 +203,13 @@ describe('opening the card', () => {
   test('opening it again selects its tab and keeps the card as it is', async () => {
     await openCard();
     const first = card();
-    panelTab('myWeek').blur();
+    panelCard('myWeek').blur();
     openFromHome('My week');
     await settle();
     expect(card()).toBe(first);
     expect(client.getPlannerItems).toHaveBeenCalledTimes(1);
     expect(panelTab('myWeek').getAttribute('aria-selected')).toBe('true');
-    expect(document.activeElement).toBe(panelTab('myWeek'));
+    expect(document.activeElement).toBe(panelCard('myWeek'));
   });
 
   test('its own close removes the card and returns focus to the AssisT button', async () => {
@@ -964,10 +965,10 @@ describe('on Blackboard Ultra', () => {
     }
   });
 
-  test('offers no Refresh, since there is nothing to fetch, and still moves focus to its tab', async () => {
+  test('offers no Refresh, since there is nothing to fetch, and still moves focus to the card', async () => {
     await openCard();
     expect(buttonNamed('Refresh')).toBeUndefined();
-    expect(document.activeElement).toBe(panelTab('myWeek'));
+    expect(document.activeElement).toBe(panelCard('myWeek'));
   });
 });
 

@@ -127,7 +127,7 @@ test.describe('This assignment on Canvas', () => {
     await openLmsCard(page, 'This assignment');
     const card = page.locator('#assist-companion-this-assignment');
     await expect(card).toBeVisible();
-    await expect(page.locator('#assist-lms-home-panel-tab-thisAssignment')).toBeFocused();
+    await expect(card).toBeFocused();
 
     await expect(card.getByRole('heading', { name: 'Steps' })).toBeVisible();
     await expect(card).toContainText('Write 1500 words on a designer you admire.');

@@ -125,8 +125,8 @@ test.describe('This page on Canvas', () => {
     await expect(card.getByRole('heading', { name: 'Calm mode' })).toBeVisible();
     await expect(card.getByRole('heading', { name: 'Listen to the course' })).toBeVisible();
     await expect(card.getByRole('button', { name: 'Start' })).toBeVisible();
-    // The card opens as a tab of the AssisT panel, and focus goes to its tab.
-    await expect(page.locator('#assist-lms-home-panel-tab-thisPage')).toBeFocused();
+    // The card opens in the AssisT panel, the only card there, and focus goes to it.
+    await expect(card).toBeFocused();
 
     await page.waitForTimeout(1000);
     expect(apiCalls).toEqual([]);

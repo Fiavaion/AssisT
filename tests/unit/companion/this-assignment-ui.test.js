@@ -68,6 +68,7 @@ const {
   homeOffers,
   homePanel,
   openFromHome,
+  panelCard,
   panelTab,
 } = require('./lms-home-helpers.js');
 
@@ -202,12 +203,12 @@ describe('init()', () => {
 });
 
 describe('the card on Canvas', () => {
-  test('reads the assignment and own submission once opened, in the AssisT panel, focus on its tab', async () => {
+  test('reads the assignment and own submission once opened, in the AssisT panel, focus on the card', async () => {
     await openCard();
     expect(card()).not.toBeNull();
     expect(homePanel().contains(card())).toBe(true);
     expect(card().classList.contains('assist-companion-card--floating')).toBe(false);
-    expect(document.activeElement).toBe(panelTab('thisAssignment'));
+    expect(document.activeElement).toBe(panelCard('thisAssignment'));
     expect(client.getAssignment).toHaveBeenCalledWith(
       expect.objectContaining({ courseId: '7', assignmentId: '22', signal: expect.any(Object) })
     );

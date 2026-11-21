@@ -37,6 +37,7 @@ const {
   homeToggle,
   homeOffers,
   homePanel,
+  panelCard,
   panelTab,
   openFromHome,
 } = require('./lms-home-helpers.js');
@@ -467,7 +468,7 @@ describe('openLectureNotes() — the way in from the popup', () => {
     expect(document.getElementById(TOGGLE_ID)).toBeNull();
   });
 
-  test('on a learning site, opens it as the panel tab and moves focus to that tab', async () => {
+  test('on a learning site, opens it as the panel tab and moves focus to the card', async () => {
     isLmsHost.mockReturnValue(true);
     await lectureUi.init();
 
@@ -475,7 +476,7 @@ describe('openLectureNotes() — the way in from the popup', () => {
 
     const card = document.getElementById(CARD_ID);
     expect(homePanel().contains(card)).toBe(true);
-    expect(document.activeElement).toBe(panelTab('lecture'));
+    expect(document.activeElement).toBe(panelCard('lecture'));
   });
 
   test('on a learning site, a second press keeps what it has heard', async () => {
@@ -536,9 +537,9 @@ describe('openLectureNotes() — the way in from the popup', () => {
 });
 
 describe('in the AssisT panel', () => {
-  test('opening it from the menu moves focus to its tab, as the other cards do', async () => {
+  test('opening it from the menu moves focus to the card, as the other cards do', async () => {
     await openCardViaHome();
-    expect(document.activeElement).toBe(panelTab('lecture'));
+    expect(document.activeElement).toBe(panelCard('lecture'));
   });
 
   test('closing the panel stops listening', async () => {

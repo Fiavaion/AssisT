@@ -177,8 +177,8 @@ test.describe('My week', () => {
     expect(apiCalls).toContain('/api/v1/planner/items');
     expect(apiCalls).toContain('/api/v1/users/self/missing_submissions');
 
-    // Focus is on the card's tab, and Refresh works from the keyboard.
-    await expect(page.locator('#assist-lms-home-panel-tab-myWeek')).toBeFocused();
+    // Focus is on the card, and Refresh works from the keyboard.
+    await expect(card).toBeFocused();
     const before = apiCalls.length;
     await card.getByRole('button', { name: /Refresh/ }).focus();
     await page.keyboard.press('Space');
@@ -384,7 +384,7 @@ test.describe('My week on Moodle', () => {
       info: 'core_calendar_get_action_events_by_timesort',
       sesskey: 'abc123XYZ',
     });
-    await expect(page.locator('#assist-lms-home-panel-tab-myWeek')).toBeFocused();
+    await expect(card).toBeFocused();
 
     await card.getByRole('button', { name: /Close/ }).focus();
     await page.keyboard.press('Enter');

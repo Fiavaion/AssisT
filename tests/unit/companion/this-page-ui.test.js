@@ -36,6 +36,7 @@ const {
   homeOffers,
   homePanel,
   openFromHome,
+  panelCard,
   panelTab,
 } = require('./lms-home-helpers.js');
 const CARD_ID = 'assist-companion-this-page';
@@ -172,12 +173,12 @@ describe('init()', () => {
 });
 
 describe('the card', () => {
-  test('opens in the AssisT panel with focus on its tab, makes no request, and Escape closes it', async () => {
+  test('opens in the AssisT panel with focus on the card, makes no request, and Escape closes it', async () => {
     await openCard();
     expect(card()).not.toBeNull();
     expect(homePanel().contains(card())).toBe(true);
     expect(card().classList.contains('assist-companion-card--floating')).toBe(false);
-    expect(document.activeElement).toBe(panelTab('thisPage'));
+    expect(document.activeElement).toBe(panelCard('thisPage'));
     expect(client.getCourseModules).not.toHaveBeenCalled();
     document.activeElement.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })

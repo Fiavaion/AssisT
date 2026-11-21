@@ -195,7 +195,7 @@ test.describe('The learning-site introduction', () => {
       .toBeGreaterThan(600);
 
     // Escape closes the panel and only the panel: the hints come back, unanswered.
-    await page.locator('#assist-lms-home-panel-tab-myWeek').focus();
+    await expect(card).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(card).toHaveCount(0);
     await expect(intro).toBeVisible();

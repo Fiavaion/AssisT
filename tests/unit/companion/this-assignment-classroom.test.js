@@ -66,7 +66,7 @@ const {
   assignmentDoc,
 } = require('../adapters/classroom-assignment-fixtures.js');
 
-const { homeMenuItem, homeOffers, openFromHome, panelTab } = require('./lms-home-helpers.js');
+const { homeMenuItem, homeOffers, openFromHome, panelCard, panelTab } = require('./lms-home-helpers.js');
 const CARD_ID = 'assist-companion-this-assignment';
 const PATH_A = `/u/1/c/${COURSE_ID}/a/${WORK_ID}/details`;
 const PATH_B = `/u/1/c/${COURSE_ID}/a/${OTHER_WORK_ID}/details`;
@@ -174,7 +174,7 @@ describe('This assignment on the AssisT home, on Google Classroom', () => {
     );
     await settle();
     expect(card()).not.toBeNull();
-    expect(document.activeElement).toBe(panelTab('thisAssignment'));
+    expect(document.activeElement).toBe(panelCard('thisAssignment'));
   });
 });
 

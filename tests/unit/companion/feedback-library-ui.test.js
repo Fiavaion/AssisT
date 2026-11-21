@@ -41,7 +41,7 @@ const { getAIBadgeInfo } = require('../../../src/utils/ai-badge.js');
 const { clearFeedback } = require('../../../src/features/companion/feedback-library-store.js');
 const ui = require('../../../src/features/companion/feedback-library-ui.js');
 
-const { homeToggle, homePanel, openFromHome, panelTab } = require('./lms-home-helpers.js');
+const { homeToggle, homePanel, openFromHome, panelCard, panelTab } = require('./lms-home-helpers.js');
 
 const CARD_ID = 'assist-companion-feedback-library';
 const SHAME = /overdue|\blate\b|missed|failed|\bfail\b|urgent|alarm|poor|weak/i;
@@ -157,11 +157,11 @@ describe('on the AssisT home', () => {
     expect(homeToggle()).toBeNull();
   });
 
-  it('opens in the AssisT panel with focus on its tab', async () => {
+  it('opens in the AssisT panel with focus on the card', async () => {
     await openCard();
     expect(homePanel().contains(card())).toBe(true);
     expect(card().classList.contains('assist-companion-card--floating')).toBe(false);
-    expect(document.activeElement).toBe(panelTab('feedbackLibrary'));
+    expect(document.activeElement).toBe(panelCard('feedbackLibrary'));
   });
 
   it('opening it again selects its tab and keeps the card as it is', async () => {

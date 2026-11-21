@@ -10,6 +10,7 @@ import {
   homeOffers,
   homePanel,
   openFromHome,
+  panelCard,
   panelTab,
 } from '../../companion/lms-home-helpers.js';
 
@@ -107,7 +108,7 @@ describe('in the AssisT home', () => {
 
     expect(homePanel().contains(api.el)).toBe(true);
     expect(panelTab('citations').textContent).toBe('Citations');
-    expect(document.activeElement).toBe(panelTab('citations'));
+    expect(document.activeElement).toBe(panelCard('citations'));
     fireClick(api.el.querySelector('button'));
     expect(onCiteSource).toHaveBeenCalledTimes(1);
     api.destroy();
