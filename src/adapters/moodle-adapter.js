@@ -6,7 +6,6 @@
  */
 
 import { sanitizeHTML } from '../utils/sanitize.js';
-import { attachAccessibleHandler } from '../utils/event-handlers.js';
 import { isMoodlePage } from './lms-detect.js';
 
 // Detection lives in lms-detect.js because the feature module has to answer it before it
@@ -345,63 +344,6 @@ export function waitForMoodleContent(timeout = 5000) {
 }
 
 /**
- * Create floating action button for Moodle features
- * @param {Object} options - Button options
- * @returns {HTMLElement} FAB element
- */
-export function createMoodleFAB(options = {}) {
-  const { text = 'Read', icon = '▶️', onClick = () => {}, position = 'bottom-right' } = options;
-
-  const fab = document.createElement('button');
-  fab.className = 'assist-moodle-fab';
-  fab.setAttribute('aria-label', text);
-
-  // Position styles
-  const positions = {
-    'bottom-right': 'bottom: 20px; right: 20px;',
-    'bottom-left': 'bottom: 20px; left: 20px;',
-    'top-right': 'top: 80px; right: 20px;',
-    'top-left': 'top: 80px; left: 20px;',
-  };
-
-  fab.style.cssText = `
-    position: fixed;
-    ${positions[position] || positions['bottom-right']}
-    width: 56px;
-    height: 56px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, #f7971e 0%, #ffd200 100%);
-    color: white;
-    border: none;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-    cursor: pointer;
-    z-index: 9999;
-    font-size: 24px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: all 0.3s ease;
-  `;
-
-  fab.innerHTML = sanitizeHTML(icon);
-
-  // Hover effect
-  fab.addEventListener('mouseenter', () => {
-    fab.style.transform = 'scale(1.1)';
-    fab.style.boxShadow = '0 6px 16px rgba(0, 0, 0, 0.4)';
-  });
-
-  fab.addEventListener('mouseleave', () => {
-    fab.style.transform = 'scale(1)';
-    fab.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.3)';
-  });
-
-  attachAccessibleHandler(fab, 'Moodle FAB', onClick, { enableVisualFeedback: false });
-
-  return fab;
-}
-
-/**
  * Export all functions as default object
  */
 export default {
@@ -413,6 +355,5 @@ export default {
   extractPageContent,
   getCleanText,
   waitForMoodleContent,
-  createMoodleFAB,
   MoodlePageType,
 };

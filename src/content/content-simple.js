@@ -90,7 +90,7 @@ import '../features/customCursor/custom-cursor.js'; // Self-initializing custom 
 import '../features/magnifyingLens/magnifying-lens.js'; // Self-initializing magnifying lens for content magnification
 import '../features/stt/stt.js'; // Self-initializing module with Chrome storage listeners
 import { ocr_cleanup } from '../features/ocr/ocr.js'; // Self-initializing OCR module with Tesseract.js lazy loading
-import '../features/maths/maths-feature.js'; // Self-initializing maths tools (calculator FAB + number formatting), lazy chunks
+import '../features/maths/maths-feature.js'; // Self-initializing maths tools (calculator chip in the tray + number formatting), lazy chunks
 import '../features/highlightMenu/highlightMenu.js'; // Self-initializing highlight menu with text selection actions
 import '../features/readingMode/readingMode.js'; // Self-initializing reading mode with Mozilla Readability
 import { dictionary_cleanup } from '../features/dictionary/dictionary.js'; // Self-initializing dictionary lookup with Free Dictionary API
@@ -106,7 +106,7 @@ import '../features/mediaControl/mediaControl.js'; // Self-initializing auto-pla
 import '../features/simplify/simplify.js'; // Self-initializing simplified interface mode for reducing visual clutter
 import '../features/readingProgress/readingProgress.js'; // Self-initializing reading progress bar for document navigation
 import '../features/pomodoro/pomodoro.js'; // Self-initializing Pomodoro timer for structured work/break intervals
-import '../features/textStats/textStats-ui.js'; // Self-initializing text statistics with floating badge and modal
+import '../features/textStats/textStats-ui.js'; // Self-initializing text statistics: a chip in the tray, its details and a modal
 import { initCitation } from '../features/citations/citation-integration.js'; // Citation system with metadata extraction and storage
 import '../features/summarization/summarization.js'; // Self-initializing AI summarization with LLM integration
 import '../features/textSimplification/textSimplification.js'; // Self-initializing AI text simplification with LLM integration
@@ -133,7 +133,7 @@ import { assistOverlayIsOpen } from '../utils/assist-overlay-state.js';
 
 /**
  * Re-detect the page and re-mount the LMS integrations after an SPA navigation.
- * Each reinit cleans up its own stale FAB/listeners first and no-ops off its LMS,
+ * Each reinit cleans up its own stale read action and listeners first and no-ops off its LMS,
  * so calling all three on every route change is safe.
  */
 function reinitLmsModules() {
@@ -607,6 +607,19 @@ function isElementOnScreen(element) {
 }
 
 /**
+ * Is focus on the AssisT button of a learning site with its menu shut? Its main action starts a
+ * read, so focus is often there while one runs, and with the menu shut the button has no use for
+ * Escape: the key must still stop the read.
+ *
+ * @param {HTMLElement} element
+ * @returns {boolean}
+ */
+function isOnShutLmsHome(element) {
+  const home = element.closest('#assist-lms-home');
+  return Boolean(home) && !home.querySelector('[aria-expanded="true"]');
+}
+
+/**
  * Does something other than read-aloud own Escape right now — an open AssisT dialog or overlay,
  * an AssisT panel the student is focused inside (the annotation sidebar and the calculator handle
  * Escape on themselves), or a page dialog holding focus? A page dialog that is merely in the DOM,
@@ -620,7 +633,8 @@ function escapeBelongsToOtherUI() {
     focused &&
     focused !== document.body &&
     typeof focused.closest === 'function' &&
-    focused.closest(ESCAPE_OWNING_FOCUS)
+    focused.closest(ESCAPE_OWNING_FOCUS) &&
+    !isOnShutLmsHome(focused)
   ) {
     return true;
   }

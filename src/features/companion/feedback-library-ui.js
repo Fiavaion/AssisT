@@ -21,7 +21,7 @@ import {
   nextFrame,
   swapButton,
 } from './companion-ui.js';
-import { dockChip, undockChip } from './chip-dock.js';
+import { registerLmsCard, showInPanel, isInPanel, closeInPanel } from './lms-home.js';
 import { saveFeedback, listFeedback, clearFeedback } from './feedback-library-store.js';
 import { findThemes } from './feedback-themes.js';
 import { themesPrompt, answerLines } from './companion-prompts.js';
@@ -33,12 +33,13 @@ import { getAIMode, generateWithAI, getFailureMessage } from '../shared/ai-featu
 import { getAIBadgeInfo } from '../../utils/ai-badge.js';
 import { sameOriginUrl } from '../../adapters/study-item.js';
 import { appendAIBadge } from './brief-outline.js';
-import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
-import { Z } from '../../utils/z-index.js';
 
-const TOGGLE_ID = 'assist-companion-feedback-library-toggle';
+const CARD_KEY = 'feedbackLibrary';
 const CARD_ID = 'assist-companion-feedback-library';
+const CARD_TITLE = '🗂 My feedback library';
+/** Its name on the AssisT home: the menu item and the panel tab. */
+const CARD_LABEL = 'Feedback library';
 
 /** Reasons that mean the next course would fail the same way: stop asking. */
 const STOP_REASONS = new Set(['rate-limited', 'offline', 'signed-out']);
@@ -70,6 +71,8 @@ let stopButton = null;
 let closeCardFn = null;
 let stopDeviceQuestion = null;
 let pageLms = null;
+/** Takes the library off the AssisT home, or null while it is not on it. */
+let unregister = null;
 /** The gather in flight, or null. */
 let gatherController = null;
 /** The reading this card started, or null. */
@@ -650,9 +653,10 @@ function openCard() {
 
   const { root, body, close } = createCompanionCard({
     id: CARD_ID,
-    title: '🗂 My feedback library',
-    floating: true,
-    escapeCloses: true,
+    title: CARD_TITLE,
+    escapeCloses: false,
+    // The AssisT home moves focus when the card leaves its panel.
+    focusOnClose: () => null,
     onClose: () => {
       cancelGather();
       stopOwnReading();
@@ -683,46 +687,27 @@ function openCard() {
   listEl = document.createElement('div');
   body.appendChild(listEl);
 
-  document.body.appendChild(root);
-  focusFirstAction();
+  // The home selects the new tab and moves focus to it, as the ARIA tabs pattern does.
+  showInPanel({ key: CARD_KEY, title: CARD_LABEL, root, close });
   showLibrary();
   noteSharedDevice();
   askAboutDeviceOnce();
   maybeAddSummarise();
 }
 
-function toggleCard() {
-  if (document.getElementById(CARD_ID)) {
-    closeCardFn?.();
-    document.getElementById(CARD_ID)?.remove();
+/** From the AssisT home: select the card's tab when it is open, else open it. */
+function showCard() {
+  const root = document.getElementById(CARD_ID);
+  if (root && isInPanel(CARD_KEY)) {
+    showInPanel({ key: CARD_KEY, title: CARD_LABEL, root, close: closeCardFn });
     return;
   }
   openCard();
 }
 
-function mountToggleButton() {
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.id = TOGGLE_ID;
-  btn.textContent = '🗂 my feedback';
-  btn.setAttribute('aria-label', 'My feedback library: your lecturers’ comments in one place');
-  btn.style.zIndex = String(Z.CONTROLS);
-  btn.style.border = '1px solid #4e6f78';
-  btn.style.background = '#4e6f78';
-  btn.style.color = '#ffffff';
-  btn.style.borderRadius = '999px';
-  btn.style.padding = '8px 14px';
-  btn.style.fontSize = '13px';
-  btn.style.fontWeight = '600';
-  btn.style.cursor = 'pointer';
-
-  attachAccessibleHandler(btn, 'My feedback library toggle', toggleCard);
-  dockChip('feedback-library-toggle', btn);
-}
-
 /**
- * Mount the "my feedback" chip on any page lms-detect.js recognises when the feature is switched
- * on. Makes no request. Idempotent.
+ * Put the feedback library on the AssisT home on any page lms-detect.js recognises when the
+ * feature is switched on. Makes no request. Idempotent.
  * @returns {Promise<void>}
  */
 export async function init() {
@@ -737,20 +722,22 @@ export async function init() {
     return;
   }
   pageLms = lms;
-  if (document.getElementById(TOGGLE_ID)) {
-    return;
-  }
-  mountToggleButton();
+  // Registering again replaces the earlier entry, so a second init leaves one.
+  unregister = registerLmsCard({
+    key: CARD_KEY,
+    label: CARD_LABEL,
+    short: 'Feedback',
+    open: showCard,
+  });
 }
 
-/** Remove the chip and card, stop any reading and cancel any gather. Idempotent. */
+/** Close the card, take it off the AssisT home, stop any reading and cancel any gather. Idempotent. */
 export function cleanup() {
-  closeCardFn?.();
+  closeInPanel(CARD_KEY);
+  unregister?.();
+  unregister = null;
   stopOwnReading();
   cancelGather();
-  undockChip('feedback-library-toggle');
-  document.getElementById(TOGGLE_ID)?.remove();
-  document.getElementById(CARD_ID)?.remove();
   resetRefs();
   shown = { entries: [], themes: [] };
   lastGathered = [];

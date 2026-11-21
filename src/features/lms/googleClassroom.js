@@ -7,7 +7,7 @@
  * Features:
  * - Dynamic adapter loading for Google Classroom DOM interaction
  * - Page type detection (Assignment, Stream, Classwork)
- * - Floating Action Button (FAB) creation for TTS activation
+ * - Each reader is the AssisT home's page action
  * - Content extraction and reading via TTS
  * - Settings persistence via Chrome Storage API
  * - Real-time settings updates via storage change listener
@@ -23,6 +23,7 @@ import { showToast } from '../../core/ui/toast.js';
 import { initFeatureSettings } from '../../content/utils/storage-utils.js';
 import { isGoogleClassroomPage } from '../../adapters/lms-detect.js';
 import { joinForSpeech, readAloud } from './lms-read-aloud.js';
+import { setPageAction } from '../companion/lms-home.js';
 
 /**
  * Flag indicating whether Google Classroom integration is enabled
@@ -31,10 +32,10 @@ import { joinForSpeech, readAloud } from './lms-read-aloud.js';
 let googleClassroom_enabled = false;
 
 /**
- * Reference to the currently displayed Floating Action Button element
- * @type {HTMLElement|null}
+ * Takes this page's reader off the AssisT home; null while none is set
+ * @type {(() => void)|null}
  */
-let googleClassroom_fabElement = null;
+let googleClassroom_clearReadAction = null;
 
 /**
  * Dynamically loaded Google Classroom Adapter module
@@ -94,7 +95,7 @@ async function googleClassroom_initialize() {
   }
 
   // The address says which reader the page gets. Classroom renders after the address changes, so
-  // nothing is read from the page here: each reader reads it when its button is pressed.
+  // nothing is read from the page here: each reader reads it when the student presses it.
   const pageType = adapter.detectGoogleClassroomPageType();
   console.log('[GoogleClassroom] Page type detected:', pageType);
 
@@ -108,60 +109,47 @@ async function googleClassroom_initialize() {
 }
 
 /**
- * Put one read button on the page. Its handler reads the page when it is pressed.
- * @param {Object} adapter
- * @param {{text: string, icon: string, onClick: Function}} options
+ * Make one reader the AssisT home's page action. It reads the page when it is pressed.
+ * @param {string} label
+ * @param {() => void} run
  */
-function googleClassroom_showFAB(adapter, { text, icon, onClick }) {
+function googleClassroom_setReadAction(label, run) {
   // Two re-mounts can overlap (Classroom changes its title and its history together), and each one
-  // awaits the adapter before it gets here: the later one replaces the earlier one's button.
-  googleClassroom_removeFAB();
-  googleClassroom_fabElement = adapter.createGoogleClassroomFAB({
-    text,
-    icon,
-    onClick,
-    position: 'bottom-right',
-  });
-  document.body.appendChild(googleClassroom_fabElement);
-  console.log(`[GoogleClassroom] ${text} ready`);
+  // awaits the adapter before it gets here: the later one replaces the earlier one's action.
+  googleClassroom_removeReadAction();
+  googleClassroom_clearReadAction = setPageAction({ label, short: 'Read', run });
+  console.log(`[GoogleClassroom] ${label} ready`);
 }
 
-/** Read Assignment: the title, due line and brief of the assignment open now. */
+/** Read this assignment: the title, due line and brief of the assignment open now. */
 async function googleClassroom_initializeAssignmentReader() {
   const adapter = await googleClassroom_loadAdapter();
   if (adapter) {
-    googleClassroom_showFAB(adapter, {
-      text: 'Read Assignment',
-      icon: '📖',
-      onClick: () =>
-        googleClassroom_readContent(
-          adapter.extractAssignmentContent() || { title: '', text: '', element: null }
-        ),
-    });
+    googleClassroom_setReadAction('Read this assignment', () =>
+      googleClassroom_readContent(
+        adapter.extractAssignmentContent() || { title: '', text: '', element: null }
+      )
+    );
   }
 }
 
-/** Read Stream: every post on the stream as it is now. */
+/** Read the stream: every post on the stream as it is now. */
 async function googleClassroom_initializeStreamReader() {
   const adapter = await googleClassroom_loadAdapter();
   if (adapter) {
-    googleClassroom_showFAB(adapter, {
-      text: 'Read Stream',
-      icon: '📢',
-      onClick: () => googleClassroom_readPosts(adapter.extractStreamPosts()),
-    });
+    googleClassroom_setReadAction('Read the stream', () =>
+      googleClassroom_readPosts(adapter.extractStreamPosts())
+    );
   }
 }
 
-/** Read Classwork: every row of the classwork list as it is now. */
+/** Read the classwork: every row of the classwork list as it is now. */
 async function googleClassroom_initializeClassworkReader() {
   const adapter = await googleClassroom_loadAdapter();
   if (adapter) {
-    googleClassroom_showFAB(adapter, {
-      text: 'Read Classwork',
-      icon: '📚',
-      onClick: () => googleClassroom_readClasswork(adapter.extractClassworkItems()),
-    });
+    googleClassroom_setReadAction('Read the classwork', () =>
+      googleClassroom_readClasswork(adapter.extractClassworkItems())
+    );
   }
 }
 
@@ -229,25 +217,23 @@ function googleClassroom_readClasswork(items) {
 }
 
 /**
- * Removes the Google Classroom FAB from the DOM
+ * Takes this page's reader off the AssisT home, if this module set one.
  *
  * Called when integration is disabled via settings or when page
  * navigation occurs.
  *
  * @returns {void}
  */
-function googleClassroom_removeFAB() {
-  if (googleClassroom_fabElement) {
-    googleClassroom_fabElement.remove();
-    googleClassroom_fabElement = null;
-  }
+function googleClassroom_removeReadAction() {
+  googleClassroom_clearReadAction?.();
+  googleClassroom_clearReadAction = null;
 }
 
 /**
- * Tear down what this module injected (the FAB). Safe to call on any page.
+ * Tear down what this module put on the page (the reader action). Safe to call on any page.
  */
 function googleClassroom_cleanup() {
-  googleClassroom_removeFAB();
+  googleClassroom_removeReadAction();
 }
 
 /**
@@ -298,7 +284,7 @@ function applySettings(settings, isInit = false) {
     }
   } else if (!newEnabled && wasEnabled) {
     googleClassroom_enabled = false;
-    googleClassroom_removeFAB();
+    googleClassroom_removeReadAction();
     if (!isInit && isGoogleClassroomPage()) {
       showToast('Google Classroom Integration disabled');
     }
@@ -333,7 +319,6 @@ export {
   googleClassroom_readContent,
   googleClassroom_readPosts,
   googleClassroom_readClasswork,
-  googleClassroom_removeFAB,
   googleClassroom_cleanup,
   googleClassroom_reinit,
 };

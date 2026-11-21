@@ -63,7 +63,14 @@ const { getProfileAddendum } = require('../../../src/features/companion/profile-
 const { getReadingLevelAddendum } = require('../../../src/features/companion/reading-level.js');
 const thisAssignment = require('../../../src/features/companion/this-assignment-ui.js');
 
-const TOGGLE_ID = 'assist-companion-this-assignment-toggle';
+const {
+  homeToggle,
+  homeOffers,
+  homePanel,
+  openFromHome,
+  panelTab,
+} = require('./lms-home-helpers.js');
+
 const CARD_ID = 'assist-companion-this-assignment';
 const DAY = 24 * 60 * 60 * 1000;
 const SHAME = /overdue|\blate\b|missed|failed|\bfail\b|urgent|penalt|lost marks/i;
@@ -124,7 +131,7 @@ const section = name =>
 
 async function openCard() {
   await thisAssignment.init();
-  press(document.getElementById(TOGGLE_ID));
+  openFromHome('This assignment');
   await settle();
 }
 
@@ -155,46 +162,52 @@ afterEach(() => {
 });
 
 describe('init()', () => {
-  test('puts a chip on a Canvas assignment page and makes no request', async () => {
+  test('puts This assignment on the AssisT home of a Canvas assignment page, with no chip, and makes no request', async () => {
     await thisAssignment.init();
-    const chip = document.getElementById(TOGGLE_ID);
-    expect(chip).not.toBeNull();
-    expect(chip.tagName).toBe('BUTTON');
+    expect(homeOffers('This assignment')).toBe(true);
+    expect(document.getElementById('assist-companion-this-assignment-toggle')).toBeNull();
+    expect(document.getElementById('assist-companion-dock')).toBeNull();
     expect(getSharedCanvasClient).not.toHaveBeenCalled();
     expect(client.getAssignment).not.toHaveBeenCalled();
   });
 
-  test('switched off: no chip', async () => {
+  test('switched off: not on the home', async () => {
     isCompanionEnabled.mockResolvedValue(false);
     await thisAssignment.init();
-    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+    expect(homeToggle()).toBeNull();
   });
 
-  test('a Canvas page that is not an assignment: no chip', async () => {
+  test('a Canvas page that is not an assignment: not on the home', async () => {
     window.history.pushState({}, '', '/courses/7');
     await thisAssignment.init();
-    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+    expect(homeToggle()).toBeNull();
   });
 
   // Google Classroom has its own suite (this-assignment-classroom.test.js), on its own origin.
-  test.each(['brightspace', 'blackboard', null])('%p: no chip', async lms => {
+  test.each(['brightspace', 'blackboard', null])('%p: not on the home', async lms => {
     detectLms.mockReturnValue(lms);
     await thisAssignment.init();
-    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+    expect(homeToggle()).toBeNull();
   });
 
   test('is idempotent', async () => {
     await thisAssignment.init();
     await thisAssignment.init();
-    expect(document.querySelectorAll(`#${TOGGLE_ID}`)).toHaveLength(1);
+    homeToggle().click();
+    const items = [...document.querySelectorAll('#assist-lms-home-menu button')].filter(
+      btn => btn.textContent === 'This assignment'
+    );
+    expect(items).toHaveLength(1);
   });
 });
 
 describe('the card on Canvas', () => {
-  test('reads the assignment and own submission once opened, and focus goes into the card', async () => {
+  test('reads the assignment and own submission once opened, in the AssisT panel, focus on its tab', async () => {
     await openCard();
     expect(card()).not.toBeNull();
-    expect(card().contains(document.activeElement)).toBe(true);
+    expect(homePanel().contains(card())).toBe(true);
+    expect(card().classList.contains('assist-companion-card--floating')).toBe(false);
+    expect(document.activeElement).toBe(panelTab('thisAssignment'));
     expect(client.getAssignment).toHaveBeenCalledWith(
       expect.objectContaining({ courseId: '7', assignmentId: '22', signal: expect.any(Object) })
     );
@@ -245,7 +258,7 @@ describe('the card on Canvas', () => {
 
     // Closing and opening again on the same page keeps the ticks.
     press(card().querySelector('.assist-companion-card__close'));
-    press(document.getElementById(TOGGLE_ID));
+    openFromHome('This assignment');
     await settle();
     expect(section('Steps').querySelectorAll('ul input[type="checkbox"]')[0].checked).toBe(true);
   });
@@ -345,7 +358,7 @@ describe('the card on Canvas', () => {
       await openCard();
       press(gradeButton());
       press(card().querySelector('.assist-companion-card__close'));
-      press(document.getElementById(TOGGLE_ID));
+      openFromHome('This assignment');
       await settle();
       expect(section('Feedback').textContent).not.toContain('72 out of 100');
       expect(gradeButton().textContent).toBe('Show my grade');
@@ -394,33 +407,38 @@ describe('the card on Canvas', () => {
     expect(card().querySelector('[role="status"]').textContent).toMatch(/signed out of Canvas/);
   });
 
-  test('closing cancels the load and puts focus back on the chip', async () => {
+  test('closing cancels the load and puts focus back on the AssisT button', async () => {
     let seenSignal = null;
     client.getAssignment.mockImplementation(({ signal }) => {
       seenSignal = signal;
       return new Promise(() => {});
     });
-    await thisAssignment.init();
-    const chip = document.getElementById(TOGGLE_ID);
-    chip.focus();
-    press(chip);
-    await settle();
+    await openCard();
     press(card().querySelector('.assist-companion-card__close'));
+    await settle();
     expect(card()).toBeNull();
     expect(seenSignal.aborted).toBe(true);
-    expect(document.activeElement).toBe(chip);
+    expect(document.activeElement).toBe(homeToggle());
   });
 
-  test('Escape closes the card and puts focus back on the chip', async () => {
-    await thisAssignment.init();
-    const chip = document.getElementById(TOGGLE_ID);
-    chip.focus();
-    press(chip);
-    await settle();
+  test('Escape in the panel closes the card and puts focus back on the AssisT button', async () => {
+    await openCard();
     expect(card()).not.toBeNull();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    document.activeElement.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    );
     expect(card()).toBeNull();
-    expect(document.activeElement).toBe(chip);
+    expect(document.activeElement).toBe(homeToggle());
+  });
+
+  test('opening it again selects its tab and keeps the card as it is', async () => {
+    await openCard();
+    const first = card();
+    openFromHome('This assignment');
+    await settle();
+    expect(card()).toBe(first);
+    expect(client.getAssignment).toHaveBeenCalledTimes(1);
+    expect(panelTab('thisAssignment').getAttribute('aria-selected')).toBe('true');
   });
 
   test('opening and Refresh each forget an earlier signed-out answer before asking', async () => {
@@ -631,7 +649,7 @@ describe('the card on Moodle', () => {
   test('reads the page it is on, with no request', async () => {
     await thisAssignment.init();
     document.body.insertAdjacentHTML('afterbegin', MOODLE_PAGE);
-    press(document.getElementById(TOGGLE_ID));
+    openFromHome('This assignment');
     await settle();
     expect(getSharedCanvasClient).not.toHaveBeenCalled();
     expect(section('Steps').textContent).toContain('Write up the lab.');
@@ -643,31 +661,31 @@ describe('the card on Moodle', () => {
     expect(section('Feedback').textContent).toContain('Good method.');
   });
 
-  test('a Moodle page that is not an assignment: no chip', async () => {
+  test('a Moodle page that is not an assignment: not on the home', async () => {
     window.history.pushState({}, '', '/course/view.php?id=3');
     await thisAssignment.init();
-    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+    expect(homeToggle()).toBeNull();
   });
 });
 
 describe('cleanup()', () => {
-  test('removes the chip and card and stops its own reading', async () => {
+  test('closes the card, takes it off the AssisT home and stops its own reading', async () => {
     await openCard();
     press(buttonNamed('Read steps aloud'));
     await settle();
     window.speechSynthesis.cancel.mockClear();
     thisAssignment.cleanup();
-    expect(document.getElementById(TOGGLE_ID)).toBeNull();
     expect(card()).toBeNull();
+    expect(panelTab('thisAssignment')).toBeNull();
+    expect(homeToggle()).toBeNull();
     expect(window.speechSynthesis.cancel).toHaveBeenCalled();
   });
 
-  test('takes its Escape listener off the page with the card', async () => {
+  test('adds no Escape listener of its own to the page', async () => {
+    const on = jest.spyOn(document, 'addEventListener');
     await openCard();
-    const off = jest.spyOn(document, 'removeEventListener');
-    thisAssignment.cleanup();
-    expect(off.mock.calls.some(([type]) => type === 'keydown')).toBe(true);
-    off.mockRestore();
+    expect(on.mock.calls.some(([type, , capture]) => type === 'keydown' && !capture)).toBe(false);
+    on.mockRestore();
   });
 });
 

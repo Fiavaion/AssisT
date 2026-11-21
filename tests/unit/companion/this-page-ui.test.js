@@ -31,7 +31,13 @@ const { createSavedUtterance } = require('../../../src/utils/speech-voice.js');
 const { CALM_MODE_KEY, CALM_STYLE_ID } = require('../../../src/features/companion/calm-mode.js');
 const thisPage = require('../../../src/features/companion/this-page-ui.js');
 
-const TOGGLE_ID = 'assist-companion-this-page-toggle';
+const {
+  homeToggle,
+  homeOffers,
+  homePanel,
+  openFromHome,
+  panelTab,
+} = require('./lms-home-helpers.js');
 const CARD_ID = 'assist-companion-this-page';
 const ORIGIN = window.location.origin;
 
@@ -74,7 +80,7 @@ const lastUtterance = () => window.speechSynthesis.speak.mock.calls.at(-1)[0];
 
 async function openCard() {
   await thisPage.init();
-  press(document.getElementById(TOGGLE_ID));
+  openFromHome('This page');
   await settle();
 }
 
@@ -108,25 +114,27 @@ afterEach(() => {
 });
 
 describe('init()', () => {
-  test('puts a chip on an LMS page and makes no request', async () => {
+  test('puts This page on the AssisT home of an LMS page and makes no request', async () => {
     await thisPage.init();
     expect(isCompanionEnabled).toHaveBeenCalledWith('thisPage');
-    expect(document.getElementById(TOGGLE_ID)).not.toBeNull();
+    expect(homeOffers('This page')).toBe(true);
+    expect(document.getElementById('assist-companion-this-page-toggle')).toBeNull();
+    expect(document.getElementById('assist-companion-dock')).toBeNull();
     expect(client.getCourseModules).not.toHaveBeenCalled();
     expect(client.getCoursePage).not.toHaveBeenCalled();
   });
 
-  test('switched off, or not an LMS page: no chip and no calm mode', async () => {
+  test('switched off, or not an LMS page: not on the home and no calm mode', async () => {
     chrome.storage.local.get.mockResolvedValue({ [CALM_MODE_KEY]: true });
     isCompanionEnabled.mockResolvedValue(false);
     await thisPage.init();
-    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+    expect(homeToggle()).toBeNull();
     expect(document.getElementById(CALM_STYLE_ID)).toBeNull();
 
     isCompanionEnabled.mockResolvedValue(true);
     detectLms.mockReturnValue(null);
     await thisPage.init();
-    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+    expect(homeToggle()).toBeNull();
   });
 
   test('applies saved calm mode on page load, and cleanup takes it off', async () => {
@@ -135,7 +143,7 @@ describe('init()', () => {
     expect(document.getElementById(CALM_STYLE_ID)).not.toBeNull();
     thisPage.cleanup();
     expect(document.getElementById(CALM_STYLE_ID)).toBeNull();
-    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+    expect(homeToggle()).toBeNull();
   });
 
   test('calm mode stays off when it was not turned on', async () => {
@@ -149,24 +157,59 @@ describe('init()', () => {
     thisPage.cleanup();
     await pending;
     expect(document.getElementById(CALM_STYLE_ID)).toBeNull();
-    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+    expect(homeToggle()).toBeNull();
   });
 
-  test('idempotent: one chip however often it runs', async () => {
+  test('idempotent: one menu item however often it runs', async () => {
     await thisPage.init();
     await thisPage.init();
-    expect(document.querySelectorAll(`#${TOGGLE_ID}`)).toHaveLength(1);
+    homeToggle().click();
+    const items = [...document.querySelectorAll('#assist-lms-home-menu button')].filter(
+      btn => btn.textContent === 'This page'
+    );
+    expect(items).toHaveLength(1);
   });
 });
 
 describe('the card', () => {
-  test('opens with focus on its first control, makes no request, and Escape closes it', async () => {
+  test('opens in the AssisT panel with focus on its tab, makes no request, and Escape closes it', async () => {
     await openCard();
     expect(card()).not.toBeNull();
-    expect(document.activeElement).toBe(calmSwitch());
+    expect(homePanel().contains(card())).toBe(true);
+    expect(card().classList.contains('assist-companion-card--floating')).toBe(false);
+    expect(document.activeElement).toBe(panelTab('thisPage'));
     expect(client.getCourseModules).not.toHaveBeenCalled();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    document.activeElement.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    );
     expect(card()).toBeNull();
+    expect(document.activeElement).toBe(homeToggle());
+  });
+
+  test('opening it again selects its tab and keeps the card as it is', async () => {
+    await openCard();
+    const first = card();
+    openFromHome('This page');
+    await settle();
+    expect(card()).toBe(first);
+    expect(panelTab('thisPage').getAttribute('aria-selected')).toBe('true');
+  });
+
+  test('its own close drops the card and returns focus to the AssisT button', async () => {
+    await openCard();
+    press(card().querySelector('.assist-companion-card__close'));
+    await settle();
+    expect(card()).toBeNull();
+    expect(homePanel()).toBeNull();
+    expect(document.activeElement).toBe(homeToggle());
+  });
+
+  test('cleanup closes the card and takes This page off the home', async () => {
+    await openCard();
+    thisPage.cleanup();
+    expect(card()).toBeNull();
+    expect(panelTab('thisPage')).toBeNull();
+    expect(homeToggle()).toBeNull();
   });
 
   test("shows the reading time of the page's main content only", async () => {

@@ -177,6 +177,8 @@ export const SHORTCUT_PRESETS = {
     // Kept: for a student who cannot type comfortably this is the way in, not an extra.
     stt_dictate: 'Alt+Shift+V',
     action_tray_focus: 'Alt+Shift+U',
+    // Kept: the AssisT button sits at the end of the page's tab order, so this is the quick way in.
+    lms_home_menu: 'Alt+Shift+H',
     focus_mode_toggle: 'Alt+F',
     reading_guide_toggle: 'Alt+G',
   },
@@ -199,6 +201,7 @@ export const SHORTCUT_PRESETS = {
     stt_dictate: 'Alt+Shift+V',
     open_mind_map: 'Alt+T',
     action_tray_focus: 'Alt+Shift+A',
+    lms_home_menu: 'Alt+Shift+S',
     focus_mode_toggle: 'Alt+V',
     reading_guide_toggle: 'Alt+R',
     screen_overlay_toggle: 'Alt+B',
@@ -3011,7 +3014,7 @@ export class PopupController {
                       <input type="checkbox" id="show-text-stats-badge" checked>
                       <span class="toggle-slider-small"></span>
                     </label>
-                    <span class="option-desc">Show floating word count badge</span>
+                    <span class="option-desc">Show the word count in the tray</span>
                   </div>
                 </div>
 

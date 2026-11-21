@@ -189,6 +189,51 @@ export async function waitForPopupReady(page) {
   });
 }
 
+/** The AssisT button a learning site shows at the Quiet and Full levels (it opens the menu). */
+export const LMS_HOME_TOGGLE = '#assist-lms-home .assist-lms-home__toggle';
+
+/**
+ * Open one learning-site card the way a keyboard user does: the AssisT button, then the card's
+ * item in its menu. `label` is the card's name in the menu ('My week', 'This assignment',
+ * 'This page', 'Feedback library'). The card opens as a tab of the AssisT panel.
+ */
+export async function openLmsCard(page, label, { timeout = 15000 } = {}) {
+  const toggle = page.locator(LMS_HOME_TOGGLE);
+  await toggle.waitFor({ state: 'visible', timeout });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+  }
+  const item = page
+    .locator('#assist-lms-home-menu')
+    .getByRole('button', { name: label, exact: true });
+  await item.waitFor({ state: 'visible' });
+  await item.focus();
+  await page.keyboard.press('Enter');
+}
+
+/**
+ * A switched-off card is nowhere: not in the AssisT menu, not on the page. With every card off
+ * there may be no AssisT button at all, which is also right.
+ */
+export async function expectNoLmsCard(page, label, cardId) {
+  await page.waitForTimeout(2500);
+  const toggle = page.locator(LMS_HOME_TOGGLE);
+  if ((await toggle.count()) > 0) {
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    const menu = page.locator('#assist-lms-home-menu');
+    await menu.waitFor({ state: 'visible' });
+    if ((await menu.getByRole('button', { name: label, exact: true }).count()) !== 0) {
+      throw new Error(`"${label}" is in the AssisT menu although it is switched off`);
+    }
+    await page.keyboard.press('Escape');
+  }
+  if ((await page.locator(`#${cardId}`).count()) !== 0) {
+    throw new Error(`#${cardId} is on the page although it is switched off`);
+  }
+}
+
 /**
  * Helper: Wait for storage to be initialized
  */

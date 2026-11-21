@@ -8,7 +8,14 @@
  * operable from the keyboard alone.
  */
 
-import { test, expect, openReadyPopup } from './extension-fixture.js';
+import {
+  test,
+  expect,
+  openReadyPopup,
+  openLmsCard,
+  expectNoLmsCard,
+  LMS_HOME_TOGGLE,
+} from './extension-fixture.js';
 
 const ORIGIN = 'https://myweek.instructure.com';
 const PAGE_URL = `${ORIGIN}/courses/7`;
@@ -131,13 +138,12 @@ async function routeCanvas(context, { planner = plannerItems } = {}) {
 }
 
 test.describe('My week', () => {
-  test('switched off: no chip and no request to Canvas', async ({ context, extensionId }) => {
+  test('switched off: no card and no request to Canvas', async ({ context, extensionId }) => {
     const apiCalls = await routeCanvas(context);
     await setMyWeek(context, extensionId, false);
     const page = await context.newPage();
     await page.goto(PAGE_URL);
-    await page.waitForTimeout(2500);
-    await expect(page.locator('#assist-companion-my-week-toggle')).toHaveCount(0);
+    await expectNoLmsCard(page, 'My week', 'assist-companion-my-week');
     expect(apiCalls).toEqual([]);
   });
 
@@ -150,12 +156,10 @@ test.describe('My week', () => {
     const page = await context.newPage();
     await page.goto(PAGE_URL);
 
-    const chip = page.locator('#assist-companion-my-week-toggle');
-    await expect(chip).toBeVisible({ timeout: 15000 });
+    await expect(page.locator(LMS_HOME_TOGGLE)).toBeVisible({ timeout: 15000 });
     expect(apiCalls).toEqual([]);
 
-    await chip.focus();
-    await page.keyboard.press('Enter');
+    await openLmsCard(page, 'My week');
 
     const card = page.locator('#assist-companion-my-week');
     await expect(card).toBeVisible();
@@ -173,18 +177,18 @@ test.describe('My week', () => {
     expect(apiCalls).toContain('/api/v1/planner/items');
     expect(apiCalls).toContain('/api/v1/users/self/missing_submissions');
 
-    // Focus is inside the card, and Refresh works from the keyboard.
-    await expect(card.locator(':focus')).toHaveCount(1);
+    // Focus is on the card's tab, and Refresh works from the keyboard.
+    await expect(page.locator('#assist-lms-home-panel-tab-myWeek')).toBeFocused();
     const before = apiCalls.length;
     await card.getByRole('button', { name: /Refresh/ }).focus();
     await page.keyboard.press('Space');
     await expect.poll(() => apiCalls.length).toBeGreaterThan(before);
 
-    // Closing with the keyboard puts focus back on the chip.
+    // Closing the only card with the keyboard puts focus back on the AssisT button.
     await card.getByRole('button', { name: /Close/ }).focus();
     await page.keyboard.press('Enter');
     await expect(card).toHaveCount(0);
-    await expect(chip).toBeFocused();
+    await expect(page.locator(LMS_HOME_TOGGLE)).toBeFocused();
   });
 
   test('stays readable with wide text spacing', async ({ context, extensionId }) => {
@@ -192,7 +196,7 @@ test.describe('My week', () => {
     await setMyWeek(context, extensionId, true);
     const page = await context.newPage();
     await page.goto(PAGE_URL);
-    await page.locator('#assist-companion-my-week-toggle').click();
+    await openLmsCard(page, 'My week');
     const card = page.locator('#assist-companion-my-week');
     await expect(card.getByRole('heading', { name: 'Today' })).toBeVisible();
     await page.addStyleTag({
@@ -216,7 +220,7 @@ test.describe('My week', () => {
     await setMyWeek(context, extensionId, true);
     const page = await context.newPage();
     await page.goto(PAGE_URL);
-    await page.locator('#assist-companion-my-week-toggle').click();
+    await openLmsCard(page, 'My week');
     const card = page.locator('#assist-companion-my-week');
     await expect(card).toContainText('Task 30');
     // Let the resize observer's re-fit run after the list lands.
@@ -236,7 +240,7 @@ test.describe('My week', () => {
     await setMyWeek(context, extensionId, true);
     const page = await context.newPage();
     await page.goto(PAGE_URL);
-    await page.locator('#assist-companion-my-week-toggle').click();
+    await openLmsCard(page, 'My week');
     const card = page.locator('#assist-companion-my-week');
     await expect(card).toContainText('Essay draft');
     await expect(card.getByRole('button', { name: 'Copy test report' })).toHaveCount(0);
@@ -252,7 +256,7 @@ test.describe('My week', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
     const page = await context.newPage();
     await page.goto(PAGE_URL);
-    await page.locator('#assist-companion-my-week-toggle').click();
+    await openLmsCard(page, 'My week');
     const card = page.locator('#assist-companion-my-week');
     await expect(card).toContainText('Essay draft');
 
@@ -334,12 +338,10 @@ test.describe('My week on Moodle', () => {
     const page = await context.newPage();
     await page.goto(`${MOODLE_ORIGIN}/my/`);
 
-    const chip = page.locator('#assist-companion-my-week-toggle');
-    await expect(chip).toBeVisible({ timeout: 15000 });
+    await expect(page.locator(LMS_HOME_TOGGLE)).toBeVisible({ timeout: 15000 });
     expect(calls).toEqual([]);
 
-    await chip.focus();
-    await page.keyboard.press('Enter');
+    await openLmsCard(page, 'My week');
     const card = page.locator('#assist-companion-my-week');
     await expect(card.getByRole('heading', { name: 'Today' })).toBeVisible();
     await expect(card.getByRole('heading', { name: 'Ready when you are' })).toBeVisible();
@@ -353,12 +355,12 @@ test.describe('My week on Moodle', () => {
       info: 'core_calendar_get_action_events_by_timesort',
       sesskey: 'abc123XYZ',
     });
-    await expect(card.locator(':focus')).toHaveCount(1);
+    await expect(page.locator('#assist-lms-home-panel-tab-myWeek')).toBeFocused();
 
     await card.getByRole('button', { name: /Close/ }).focus();
     await page.keyboard.press('Enter');
     await expect(card).toHaveCount(0);
-    await expect(chip).toBeFocused();
+    await expect(page.locator(LMS_HOME_TOGGLE)).toBeFocused();
   });
 });
 
@@ -462,10 +464,7 @@ test.describe('My week on Google Classroom', () => {
     const page = await context.newPage();
     await page.goto(CLASSROOM_TODO);
 
-    const chip = page.locator('#assist-companion-my-week-toggle');
-    await expect(chip).toBeVisible({ timeout: 15000 });
-    await chip.focus();
-    await page.keyboard.press('Enter');
+    await openLmsCard(page, 'My week');
     const card = page.locator('#assist-companion-my-week');
 
     await expect(card.getByRole('heading', { name: 'Today' })).toBeVisible();
@@ -548,12 +547,10 @@ test.describe('My week on Brightspace (all sites allowed)', () => {
     const page = await context.newPage();
     await page.goto(`${BRIGHTSPACE_ORIGIN}/d2l/home`);
 
-    const chip = page.locator('#assist-companion-my-week-toggle');
-    await expect(chip).toBeVisible({ timeout: 15000 });
+    await expect(page.locator(LMS_HOME_TOGGLE)).toBeVisible({ timeout: 15000 });
     expect(apiCalls).toEqual([]);
 
-    await chip.focus();
-    await page.keyboard.press('Enter');
+    await openLmsCard(page, 'My week');
     const card = page.locator('#assist-companion-my-week');
     await expect(card.getByRole('heading', { name: 'Today' })).toBeVisible();
     await expect(card.getByRole('link', { name: 'Titration write-up' })).toBeVisible();
@@ -602,10 +599,7 @@ const readLocal = (extensionPage, keys) =>
   extensionPage.evaluate(wanted => chrome.storage.local.get(wanted), keys);
 
 async function openMyWeekByKeyboard(page) {
-  const chip = page.locator('#assist-companion-my-week-toggle');
-  await expect(chip).toBeVisible({ timeout: 15000 });
-  await chip.focus();
-  await page.keyboard.press('Enter');
+  await openLmsCard(page, 'My week');
   const card = page.locator('#assist-companion-my-week');
   await expect(card).toBeVisible();
   return card;
@@ -681,8 +675,7 @@ test.describe('My week planning on Canvas', () => {
     // Closing the card ends the timer: reopened, there is a Start button and no clock.
     await closeByKeyboard(page, card);
     await expect(page.getByRole('timer')).toHaveCount(0);
-    await page.locator('#assist-companion-my-week-toggle').focus();
-    await page.keyboard.press('Enter');
+    await openLmsCard(page, 'My week');
     await expect(card.getByRole('button', { name: 'Start in ten minutes' })).toBeVisible();
     await expect(card.getByRole('timer')).toHaveCount(0);
   });
@@ -757,8 +750,7 @@ test.describe('My week planning on Canvas', () => {
     // The next visit has one more piece of work.
     await closeByKeyboard(page, card);
     extra = true;
-    await page.locator('#assist-companion-my-week-toggle').focus();
-    await page.keyboard.press('Enter');
+    await openLmsCard(page, 'My week');
     card = page.locator('#assist-companion-my-week');
     await expect(card).toContainText('Since you last looked: 1 new');
     await expect(card.getByText('Extra reading', { exact: true }).first()).toBeVisible();

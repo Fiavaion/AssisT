@@ -242,19 +242,20 @@ export function restackFloatingCards() {
 /**
  * The height a card's content asks for, whether or not it is capped. Fitting on the capped height
  * would undo itself: a capped card always "fits", so the cap would come off, the card would grow
- * back, and the two would alternate. The body is the only part that scrolls, so the hidden part of
- * the content is the body's scroll height beyond what it shows.
+ * back, and the two would alternate. Only a body scrolls, so the hidden part of the content is
+ * what each body holds beyond what it shows. A card can hold cards (the AssisT panel on a learning
+ * site holds one per tab, and there the inner card's body is the one that scrolls), so every body
+ * counts; a body that is not displayed measures zero.
  *
  * @param {HTMLElement} card
  * @returns {number} in px
  */
 function naturalCardHeight(card) {
-  const rendered = card.offsetHeight || 0;
-  const body = card.querySelector('.assist-companion-card__body');
-  if (!body) {
-    return rendered;
+  let hidden = 0;
+  for (const body of card.querySelectorAll('.assist-companion-card__body')) {
+    hidden += Math.max(0, (body.scrollHeight || 0) - (body.clientHeight || 0));
   }
-  return rendered + Math.max(0, (body.scrollHeight || 0) - (body.clientHeight || 0));
+  return (card.offsetHeight || 0) + hidden;
 }
 
 /**

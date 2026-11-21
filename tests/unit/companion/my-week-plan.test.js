@@ -37,7 +37,7 @@ const { getSharedCanvasClient } = require('../../../src/adapters/canvas-api.js')
 const store = require('../../../src/features/companion/lms-data-store.js');
 const myWeek = require('../../../src/features/companion/my-week-ui.js');
 
-const TOGGLE_ID = 'assist-companion-my-week-toggle';
+const { openFromHome } = require('./lms-home-helpers.js');
 const CARD_ID = 'assist-companion-my-week';
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -59,7 +59,6 @@ function planner(id, title, offsetMs, extra = {}) {
 }
 
 const client = {};
-const press = el => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 const enter = el =>
   el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
 
@@ -78,7 +77,7 @@ const cardText = () => card().textContent;
 async function openWith(planned) {
   client.getPlannerItems.mockResolvedValue({ ok: true, data: planned });
   await myWeek.init();
-  press(document.getElementById(TOGGLE_ID));
+  openFromHome('My week');
   await settle();
 }
 
@@ -191,6 +190,8 @@ describe('Start in ten minutes', () => {
     jest.advanceTimersByTime(50);
     expect(jest.getTimerCount()).toBeGreaterThan(0);
     enter(card().querySelector('.assist-companion-card__close'));
+    // The AssisT panel notes the press for one task (a zero timer); the countdown must be gone.
+    jest.advanceTimersByTime(1);
     expect(jest.getTimerCount()).toBe(0);
   });
 
@@ -332,7 +333,7 @@ describe('what changed since you last looked', () => {
   test('a failed load keeps nothing', async () => {
     client.getPlannerItems.mockResolvedValue({ ok: false, reason: 'offline' });
     await myWeek.init();
-    press(document.getElementById(TOGGLE_ID));
+    openFromHome('My week');
     await settle();
     expect(store.writeLmsData).not.toHaveBeenCalled();
   });

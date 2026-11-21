@@ -22,7 +22,8 @@ const {
   assignmentDoc,
 } = require('../adapters/classroom-assignment-fixtures.js');
 
-const TOGGLE_ID = 'assist-companion-this-page-toggle';
+const { openFromHome } = require('./lms-home-helpers.js');
+
 const CARD_ID = 'assist-companion-this-page';
 
 const words = (word, n) => Array.from({ length: n }, () => word).join(' ');
@@ -34,9 +35,7 @@ function showDoc(doc) {
 
 async function readingTime() {
   await thisPage.init();
-  document
-    .getElementById(TOGGLE_ID)
-    .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  openFromHome('This page');
   for (let i = 0; i < 12; i += 1) {
     await Promise.resolve();
   }

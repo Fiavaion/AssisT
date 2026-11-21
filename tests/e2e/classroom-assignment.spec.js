@@ -13,7 +13,13 @@
  * the new page is drawn.
  */
 
-import { test, expect, openReadyPopup } from './extension-fixture.js';
+import {
+  test,
+  expect,
+  openReadyPopup,
+  openLmsCard,
+  LMS_HOME_TOGGLE,
+} from './extension-fixture.js';
 
 const ORIGIN = 'https://classroom.google.com';
 const COURSE = 'NzY1NDMyMTA5ODc2';
@@ -138,14 +144,11 @@ function watchRequests(page) {
 }
 
 async function openCardByKeyboard(page) {
-  const chip = page.locator('#assist-companion-this-assignment-toggle');
-  await expect(chip).toBeVisible({ timeout: 15000 });
-  await chip.focus();
-  await page.keyboard.press('Enter');
+  await openLmsCard(page, 'This assignment');
   const card = page.locator('#assist-companion-this-assignment');
   await expect(card).toBeVisible();
   await expect(card.getByRole('status')).toContainText('This assignment is ready.');
-  return { chip, card };
+  return { home: page.locator(LMS_HOME_TOGGLE), card };
 }
 
 test.describe('This assignment on Google Classroom', () => {
@@ -159,8 +162,8 @@ test.describe('This assignment on Google Classroom', () => {
     const requests = watchRequests(page);
     await page.goto(PAGE_URL);
 
-    const { chip, card } = await openCardByKeyboard(page);
-    await expect(card.locator(':focus')).toHaveCount(1);
+    const { home, card } = await openCardByKeyboard(page);
+    await expect(page.locator('#assist-lms-home-panel-tab-thisAssignment')).toBeFocused();
 
     await expect(card.getByRole('heading', { name: 'Steps' })).toBeVisible();
     await expect(card).toContainText('Reflection on a public building');
@@ -192,11 +195,11 @@ test.describe('This assignment on Google Classroom', () => {
       /^Hello Orla Kinsella,/
     );
 
-    // Closing with the keyboard puts focus back on the chip.
+    // Closing the only card with the keyboard puts focus back on the AssisT button.
     await card.getByRole('button', { name: /Close/ }).focus();
     await page.keyboard.press('Enter');
     await expect(card).toHaveCount(0);
-    await expect(chip).toBeFocused();
+    await expect(home).toBeFocused();
 
     expect(other).toEqual([]);
     expect(requests).toEqual([]);

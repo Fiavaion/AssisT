@@ -41,7 +41,8 @@ const { getAIBadgeInfo } = require('../../../src/utils/ai-badge.js');
 const { clearFeedback } = require('../../../src/features/companion/feedback-library-store.js');
 const ui = require('../../../src/features/companion/feedback-library-ui.js');
 
-const TOGGLE_ID = 'assist-companion-feedback-library-toggle';
+const { homeToggle, homePanel, openFromHome, panelTab } = require('./lms-home-helpers.js');
+
 const CARD_ID = 'assist-companion-feedback-library';
 const SHAME = /overdue|\blate\b|missed|failed|\bfail\b|urgent|alarm|poor|weak/i;
 const client = {};
@@ -86,7 +87,7 @@ const comment = (authorId, text) => ({
 
 async function openCard() {
   await ui.init();
-  press(document.getElementById(TOGGLE_ID));
+  openFromHome('Feedback library');
   await settle();
 }
 
@@ -132,30 +133,66 @@ afterEach(async () => {
   await settle();
 });
 
-describe('chip', () => {
-  it('appears on a detected LMS when enabled, once', async () => {
+describe('on the AssisT home', () => {
+  it('is offered on a detected LMS when enabled, once, with no chip', async () => {
     await ui.init();
     await ui.init();
-    expect(document.querySelectorAll(`#${TOGGLE_ID}`)).toHaveLength(1);
+    homeToggle().click();
+    const items = [...document.querySelectorAll('#assist-lms-home-menu button')].filter(
+      btn => btn.textContent === 'Feedback library'
+    );
+    expect(items).toHaveLength(1);
+    expect(document.getElementById('assist-companion-feedback-library-toggle')).toBeNull();
+    expect(document.getElementById('assist-companion-dock')).toBeNull();
     expect(isCompanionEnabled).toHaveBeenCalledWith('feedbackLibrary');
   });
 
-  it('does not appear when off or on an unknown site', async () => {
+  it('is not offered when off or on an unknown site', async () => {
     isCompanionEnabled.mockResolvedValue(false);
     await ui.init();
-    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+    expect(homeToggle()).toBeNull();
     isCompanionEnabled.mockResolvedValue(true);
     detectLms.mockReturnValue(null);
     await ui.init();
-    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+    expect(homeToggle()).toBeNull();
   });
 
-  it('cleanup removes chip and card and is idempotent', async () => {
+  it('opens in the AssisT panel with focus on its tab', async () => {
+    await openCard();
+    expect(homePanel().contains(card())).toBe(true);
+    expect(card().classList.contains('assist-companion-card--floating')).toBe(false);
+    expect(document.activeElement).toBe(panelTab('feedbackLibrary'));
+  });
+
+  it('opening it again selects its tab and keeps the card as it is', async () => {
+    await openCard();
+    const first = card();
+    openFromHome('Feedback library');
+    await settle();
+    expect(card()).toBe(first);
+    expect(panelTab('feedbackLibrary').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('its own close cancels a gather and returns focus to the AssisT button', async () => {
+    client.getCourses.mockImplementation(() => new Promise(() => {}));
+    await openCard();
+    press(button('Gather my feedback'));
+    await settle();
+    const { signal } = client.getCourses.mock.calls[0][0];
+    press(card().querySelector('.assist-companion-card__close'));
+    await settle();
+    expect(signal.aborted).toBe(true);
+    expect(card()).toBeNull();
+    expect(document.activeElement).toBe(homeToggle());
+  });
+
+  it('cleanup closes the card, takes it off the home and is idempotent', async () => {
     await openCard();
     ui.cleanup();
     ui.cleanup();
-    expect(document.getElementById(TOGGLE_ID)).toBeNull();
     expect(card()).toBeNull();
+    expect(panelTab('feedbackLibrary')).toBeNull();
+    expect(homeToggle()).toBeNull();
   });
 });
 

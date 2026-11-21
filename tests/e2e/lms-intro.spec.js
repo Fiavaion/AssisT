@@ -4,11 +4,11 @@
  *
  * A fresh profile has the cards on, so the first Canvas page shows the introduction without the
  * student having switched anything. It must not take focus, must read nothing from the course, and
- * both of its answers have to stick. Closing a card opened with the mouse has to leave focus on the
- * chip that opened it.
+ * both of its answers have to stick. It points to the AssisT button, where the cards are. Closing a
+ * card opened with the mouse has to leave focus on the AssisT button.
  */
 
-import { test, expect, openReadyPopup } from './extension-fixture.js';
+import { test, expect, openReadyPopup, LMS_HOME_TOGGLE } from './extension-fixture.js';
 
 const ORIGIN = 'https://lmsintro.instructure.com';
 const PAGE_URL = `${ORIGIN}/courses/7`;
@@ -19,7 +19,6 @@ const PAGE_HTML = `<!doctype html>
 <button id="page-button" type="button">A page button</button></main></div></body></html>`;
 
 const INTRO = '#assist-companion-lms-intro';
-const MY_WEEK_CHIP = '#assist-companion-my-week-toggle';
 const STUDY_TIP = '#assist-companion-study-tip';
 
 /** Route the page and record every request the extension makes to the course's API. */
@@ -52,7 +51,7 @@ test.describe('The learning-site introduction', () => {
 
     const intro = page.locator(INTRO);
     await expect(intro).toBeVisible({ timeout: 15000 });
-    await expect(page.locator(MY_WEEK_CHIP)).toBeVisible();
+    await expect(page.locator(LMS_HOME_TOGGLE)).toBeVisible();
 
     // A named region that says what the cards do and what they do not read.
     await expect(page.getByRole('region', { name: /AssisT on this site/ })).toBeVisible();
@@ -60,6 +59,7 @@ test.describe('The learning-site introduction', () => {
     await expect(intro).toContainText('This assignment');
     await expect(intro).toContainText('My feedback library');
     await expect(intro).toContainText('reads nothing from your course until you open a card');
+    await expect(intro).toContainText('AssisT button at the bottom right');
 
     // It took no focus, and nothing was asked of the course.
     await expect(intro.locator(':focus')).toHaveCount(0);
@@ -83,14 +83,14 @@ test.describe('The learning-site introduction', () => {
     await gotIt.focus();
     await page.keyboard.press('Enter');
     await expect(intro).toHaveCount(0);
-    // Focus was inside it, so it moves to the first chip rather than being lost.
-    await expect(page.locator('#assist-companion-dock-chips :focus')).toHaveCount(1);
+    // Focus was inside it, so it moves to the AssisT button it spoke of rather than being lost.
+    await expect(page.locator(LMS_HOME_TOGGLE)).toBeFocused();
     await expect
       .poll(async () => (await readLocal(store, 'companionLmsIntroSeen')).companionLmsIntroSeen)
       .toBe(true);
 
     await page.reload();
-    await expect(page.locator(MY_WEEK_CHIP)).toBeVisible({ timeout: 15000 });
+    await expect(page.locator(LMS_HOME_TOGGLE)).toBeVisible({ timeout: 15000 });
     await page.waitForTimeout(1500);
     await expect(page.locator(INTRO)).toHaveCount(0);
   });
@@ -113,7 +113,7 @@ test.describe('The learning-site introduction', () => {
     await expect(intro).toHaveCount(0);
   });
 
-  test('Switch these off takes the chips away, says where to turn them back on, and sticks', async ({
+  test('Switch these off takes the AssisT button away, says where to turn them back on, and sticks', async ({
     context,
     extensionId,
   }) => {
@@ -123,13 +123,13 @@ test.describe('The learning-site introduction', () => {
     await page.goto(PAGE_URL);
     const intro = page.locator(INTRO);
     await expect(intro).toBeVisible({ timeout: 15000 });
-    await expect(page.locator(MY_WEEK_CHIP)).toBeVisible();
+    await expect(page.locator(LMS_HOME_TOGGLE)).toBeVisible();
 
     const off = intro.getByRole('button', { name: 'Switch these off' });
     await off.focus();
     await page.keyboard.press('Space');
 
-    await expect(page.locator(MY_WEEK_CHIP)).toHaveCount(0);
+    await expect(page.locator('#assist-lms-home')).toHaveCount(0);
     await expect(intro).toContainText('AssisT popup');
     await expect(intro.getByRole('button', { name: 'Got it' })).toBeFocused();
     await expect
@@ -147,7 +147,7 @@ test.describe('The learning-site introduction', () => {
     await page.reload();
     await page.waitForTimeout(2500);
     await expect(page.locator(INTRO)).toHaveCount(0);
-    await expect(page.locator(MY_WEEK_CHIP)).toHaveCount(0);
+    await expect(page.locator('#assist-lms-home')).toHaveCount(0);
   });
 
   test('it and the study tip step aside while a card the student opened is open', async ({
@@ -165,26 +165,29 @@ test.describe('The learning-site introduction', () => {
     await expect(tip).toBeVisible();
 
     // The student opens a card: the two hints nobody asked for leave the lane to it.
-    await page.locator(MY_WEEK_CHIP).click();
+    await page.locator(LMS_HOME_TOGGLE).click();
+    await page.locator('#assist-lms-home-menu').getByRole('button', { name: 'My week', exact: true }).click();
     const card = page.locator('#assist-companion-my-week');
+    const panel = page.locator('#assist-lms-home-panel');
     await expect(card).toBeVisible();
     await expect(intro).toBeHidden();
     await expect(tip).toBeHidden();
     await expect(page.getByRole('region', { name: /AssisT on this site/ })).toHaveCount(0);
-    // The card sits at the foot of the lane, where the tip was, not above the hints.
+    // The panel sits at the foot of the lane, where the tip was, not above the hints.
     await expect
       .poll(async () => {
-        const box = await card.boundingBox();
+        const box = await panel.boundingBox();
         return box.y + box.height;
       })
       .toBeGreaterThan(600);
 
-    // Escape closes the card and only the card: the hints come back, unanswered.
+    // Escape closes the panel and only the panel: the hints come back, unanswered.
+    await page.locator('#assist-lms-home-panel-tab-myWeek').focus();
     await page.keyboard.press('Escape');
     await expect(card).toHaveCount(0);
     await expect(intro).toBeVisible();
     await expect(tip).toBeVisible();
-    await expect(page.locator(MY_WEEK_CHIP)).toBeFocused();
+    await expect(page.locator(LMS_HOME_TOGGLE)).toBeFocused();
     const tipBox = await tip.boundingBox();
     const introBox = await intro.boundingBox();
     expect(introBox.y + introBox.height).toBeLessThanOrEqual(tipBox.y);
@@ -271,7 +274,7 @@ test.describe('The learning-site introduction', () => {
   });
 });
 
-test.describe('Closing a card returns focus to its chip', () => {
+test.describe('Closing a card returns focus to the AssisT button', () => {
   test('opened with the mouse, closed with the keyboard', async ({ context, extensionId }) => {
     await routeCanvas(context);
     const store = await openReadyPopup(context, extensionId);
@@ -283,16 +286,17 @@ test.describe('Closing a card returns focus to its chip', () => {
     const page = await context.newPage();
     await page.goto(PAGE_URL);
 
-    const chip = page.locator(MY_WEEK_CHIP);
-    await expect(chip).toBeVisible({ timeout: 15000 });
-    await chip.click();
+    const home = page.locator(LMS_HOME_TOGGLE);
+    await expect(home).toBeVisible({ timeout: 15000 });
+    await home.click();
+    await page.locator('#assist-lms-home-menu').getByRole('button', { name: 'My week', exact: true }).click();
     const card = page.locator('#assist-companion-my-week');
     await expect(card).toBeVisible();
 
     await card.getByRole('button', { name: /Close/ }).focus();
     await page.keyboard.press('Enter');
     await expect(card).toHaveCount(0);
-    await expect(chip).toBeFocused();
+    await expect(home).toBeFocused();
   });
 
   test('opened and closed with the mouse', async ({ context, extensionId }) => {
@@ -305,13 +309,14 @@ test.describe('Closing a card returns focus to its chip', () => {
     const page = await context.newPage();
     await page.goto(PAGE_URL);
 
-    const chip = page.locator(MY_WEEK_CHIP);
-    await expect(chip).toBeVisible({ timeout: 15000 });
-    await chip.click();
+    const home = page.locator(LMS_HOME_TOGGLE);
+    await expect(home).toBeVisible({ timeout: 15000 });
+    await home.click();
+    await page.locator('#assist-lms-home-menu').getByRole('button', { name: 'My week', exact: true }).click();
     const card = page.locator('#assist-companion-my-week');
     await expect(card).toBeVisible();
     await card.getByRole('button', { name: /Close/ }).click();
     await expect(card).toHaveCount(0);
-    await expect(chip).toBeFocused();
+    await expect(home).toBeFocused();
   });
 });

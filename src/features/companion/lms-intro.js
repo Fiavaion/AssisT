@@ -35,8 +35,9 @@ import { detectLms } from '../../adapters/lms-detect.js';
 import { isTopFrame } from '../../content/utils/frame.js';
 
 const INTRO_ID = 'assist-companion-lms-intro';
-/** The row the dock keeps its chips in (chip-dock.js), where focus goes after a dismissal. */
-const CHIP_ROW_ID = 'assist-companion-dock-chips';
+/** The AssisT home's two stand-ins for itself (lms-home.js): one is shown, by the level. */
+const HOME_BUTTONS =
+  '#assist-lms-home .assist-lms-home__toggle, #assist-lms-home .assist-lms-home__handle';
 
 const PRIVACY_LINE =
   'AssisT reads nothing from your course until you open a card. What it reads stays on this ' +
@@ -130,20 +131,9 @@ function hideVisually(el) {
   });
 }
 
-/** The first control of the first docked chip on the page, or null when there is none. */
-function firstChipControl() {
-  const row = document.getElementById(CHIP_ROW_ID);
-  if (!row) {
-    return null;
-  }
-  for (const control of row.querySelectorAll(
-    'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
-  )) {
-    if (!control.closest('[hidden]')) {
-      return control;
-    }
-  }
-  return null;
+/** The AssisT button, or its handle when AssisT is put away; null when the home is not there. */
+function homeButton() {
+  return [...document.querySelectorAll(HOME_BUTTONS)].find(btn => !btn.hidden) || null;
 }
 
 /**
@@ -152,7 +142,7 @@ function firstChipControl() {
  *
  * @param {Object} [opts]
  * @param {(keys: string[]) => void} [opts.onSwitchedOff] - told which cards were switched off, so
- *   the bootstrapper can take their chips off the page there and then
+ *   the bootstrapper can take them off the AssisT home there and then
  * @returns {Promise<void>}
  */
 export async function init({ onSwitchedOff } = {}) {
@@ -187,9 +177,9 @@ export async function init({ onSwitchedOff } = {}) {
     title: '👋 AssisT on this site',
     floating: true,
     hint: true,
-    // Where focus goes is decided here: it returns to a chip only if it was inside the card, and a
-    // student who was typing in the page is not moved.
-    focusOnClose: ({ hadFocus }) => (hadFocus ? firstChipControl() : null),
+    // Where focus goes is decided here: it goes to the AssisT button only if it was inside the
+    // card, and a student who was typing in the page is not moved.
+    focusOnClose: ({ hadFocus }) => (hadFocus ? homeButton() : null),
     onClose: () => {
       closeCard = null;
       if (closeCountsAsAnswer) {
@@ -207,7 +197,8 @@ export async function init({ onSwitchedOff } = {}) {
 
   const lead = document.createElement('p');
   lead.style.margin = '0 0 6px';
-  lead.textContent = 'Small cards you can open when you want them:';
+  lead.textContent =
+    'Small cards you can open when you want them, from the AssisT button at the bottom right of the page:';
   body.appendChild(lead);
 
   const list = document.createElement('ul');

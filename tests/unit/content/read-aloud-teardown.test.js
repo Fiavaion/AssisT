@@ -277,6 +277,44 @@ describe('Escape stops read-aloud', () => {
     expect(synth.cancelCount).toBe(0);
   });
 
+  test("stops a read started from the AssisT button, with focus still on that button", async () => {
+    // On a learning site the reader is the AssisT button's main action, so after a keyboard press
+    // focus is on it. With its menu shut the button has no use for Escape; it must still stop.
+    const paragraph = givenParagraph('Working memory holds only a little at a time.');
+    await readAloud(paragraph);
+    const home = document.createElement('div');
+    home.id = 'assist-lms-home';
+    const main = document.createElement('button');
+    const toggle = document.createElement('button');
+    toggle.setAttribute('aria-expanded', 'false');
+    home.append(main, toggle);
+    document.body.appendChild(home);
+    main.focus();
+
+    const event = pressKey('Escape', main);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(synth.cancelCount).toBe(1);
+  });
+
+  test('leaves Escape to the AssisT menu while it is open', async () => {
+    const paragraph = givenParagraph('Working memory holds only a little at a time.');
+    await readAloud(paragraph);
+    const home = document.createElement('div');
+    home.id = 'assist-lms-home';
+    const toggle = document.createElement('button');
+    toggle.setAttribute('aria-expanded', 'true');
+    const item = document.createElement('button');
+    home.append(toggle, item);
+    document.body.appendChild(home);
+    item.focus();
+
+    const event = pressKey('Escape', item);
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(synth.cancelCount).toBe(0);
+  });
+
   test('is never taken from a student who is typing', async () => {
     const paragraph = givenParagraph('Working memory holds only a little at a time.');
     await readAloud(paragraph);

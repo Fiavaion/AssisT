@@ -25,7 +25,7 @@ import {
   companionStatusRegion,
   nextFrame,
 } from './companion-ui.js';
-import { dockChip, undockChip } from './chip-dock.js';
+import { registerLmsCard, showInPanel, isInPanel, closeInPanel } from './lms-home.js';
 import { countWords, readingTimeLabel } from './reading-time.js';
 import {
   applyCalmMode,
@@ -45,15 +45,15 @@ import {
 import { detectLms } from '../../adapters/lms-detect.js';
 import { getSharedCanvasClient } from '../../adapters/canvas-api.js';
 import { readClassroomAssignment } from '../../adapters/classroom-assignment.js';
-import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
-import { Z } from '../../utils/z-index.js';
 
-const TOGGLE_ID = 'assist-companion-this-page-toggle';
+const CARD_KEY = 'thisPage';
 const CARD_ID = 'assist-companion-this-page';
+const CARD_TITLE = '📄 This page';
+/** Its name on the AssisT home: the menu item and the panel tab. */
+const CARD_LABEL = 'This page';
 const CALM_SWITCH_ID = 'assist-this-page-calm';
 const CALM_NOTE_ID = 'assist-this-page-calm-note';
-const DOCK_KEY = 'this-page-toggle';
 
 const LMS_NAMES = {
   canvas: 'Canvas',
@@ -94,6 +94,8 @@ let statusRegion = null;
 let playlistEl = null;
 /** Bumped by cleanup, so an init still waiting on storage does nothing afterwards. */
 let generation = 0;
+/** Takes This page off the AssisT home, or null while it is not on it. */
+let unregister = null;
 
 /** The course playlist for this card: entries, and the playable ones among them. */
 let playlist = null;
@@ -492,9 +494,10 @@ function openCard() {
   resetCardState();
   const { root, body, close } = createCompanionCard({
     id: CARD_ID,
-    title: '📄 This page',
-    floating: true,
-    escapeCloses: true,
+    title: CARD_TITLE,
+    escapeCloses: false,
+    // The AssisT home moves focus when the card leaves its panel.
+    focusOnClose: () => null,
     onClose: resetCardState,
   });
   closeCardFn = close;
@@ -506,43 +509,23 @@ function openCard() {
   playlistEl = document.createElement('div');
   body.appendChild(playlistEl);
 
-  document.body.appendChild(root);
-  (
-    body.querySelector('input, button') || root.querySelector('.assist-companion-card__close')
-  )?.focus();
+  // The home selects the new tab and moves focus to it, as the ARIA tabs pattern does.
+  showInPanel({ key: CARD_KEY, title: CARD_LABEL, root, close });
 }
 
-function toggleCard() {
-  if (document.getElementById(CARD_ID)) {
-    closeCardFn?.();
-    document.getElementById(CARD_ID)?.remove();
+/** From the AssisT home: select the card's tab when it is open, else open it. */
+function showCard() {
+  const root = document.getElementById(CARD_ID);
+  if (root && isInPanel(CARD_KEY)) {
+    showInPanel({ key: CARD_KEY, title: CARD_LABEL, root, close: closeCardFn });
     return;
   }
   openCard();
 }
 
-function mountToggleButton() {
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.id = TOGGLE_ID;
-  btn.textContent = '📄 this page';
-  btn.setAttribute('aria-label', 'This page: reading time, calm mode and listening to the course');
-  btn.style.zIndex = String(Z.CONTROLS);
-  btn.style.border = '1px solid #4e6f78';
-  btn.style.background = '#4e6f78';
-  btn.style.color = '#ffffff';
-  btn.style.borderRadius = '999px';
-  btn.style.padding = '8px 14px';
-  btn.style.fontSize = '13px';
-  btn.style.fontWeight = '600';
-  btn.style.cursor = 'pointer';
-  attachAccessibleHandler(btn, 'This page toggle', toggleCard);
-  dockChip(DOCK_KEY, btn);
-}
-
 /**
- * Mount the "this page" chip on any page lms-detect.js recognises when the feature is switched
- * on, and apply calm mode if the student turned it on. Makes no request. Idempotent.
+ * Put This page on the AssisT home on any page lms-detect.js recognises when the feature is
+ * switched on, and apply calm mode if the student turned it on. Makes no request. Idempotent.
  * @returns {Promise<void>}
  */
 export async function init() {
@@ -558,24 +541,24 @@ export async function init() {
     return;
   }
   pageLms = lms;
-  if (!document.getElementById(TOGGLE_ID)) {
-    mountToggleButton();
-  }
+  // Registering again replaces the earlier entry, so a second init leaves one.
+  unregister = registerLmsCard({ key: CARD_KEY, label: CARD_LABEL, short: 'Page', open: showCard });
   const calm = await getCalmMode();
   if (run === generation && calm) {
     applyCalmMode(lms);
   }
 }
 
-/** Remove the chip, the card and calm mode, and stop any reading this card started. Idempotent. */
+/**
+ * Close the card, take This page off the AssisT home, remove calm mode, and stop any reading this
+ * card started. Idempotent.
+ */
 export function cleanup() {
   generation += 1;
-  // Closing through the card takes its Escape listener off the document.
-  closeCardFn?.();
+  closeInPanel(CARD_KEY);
+  unregister?.();
+  unregister = null;
   resetCardState();
-  undockChip(DOCK_KEY);
-  document.getElementById(TOGGLE_ID)?.remove();
-  document.getElementById(CARD_ID)?.remove();
   removeCalmMode();
   pageLms = null;
 }

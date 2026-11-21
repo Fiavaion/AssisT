@@ -1,6 +1,6 @@
 /**
- * Google Classroom adapter for the three read buttons (Read Assignment, Read Stream, Read
- * Classwork): which kind of page is open, and the text on it.
+ * Google Classroom adapter for the three readers (Read this assignment, Read the stream, Read the
+ * classwork): which kind of page is open, and the text on it.
  *
  * Measured 2026-11-20 on the student view of a real class, UI en-GB:
  *  - The page type is in the path: /c/<id> is the stream, /c/<id>/a/<id>/details an assignment,
@@ -15,15 +15,13 @@
  * Text is read by structure, never by class name: Google's class names are minified and change.
  * Not measured: topic views of classwork (/w/<id>/tc/<topic>), formatted announcements.
  *
- * Every reader runs when the student presses the button, on the page as it is then: Classroom
- * renders after its address changes, so text taken when the button was made could be from nothing
- * or from the page before.
+ * Every reader runs when the student presses it, on the page as it is then: Classroom renders
+ * after its address changes, so text taken when the reader was set up could be from nothing or
+ * from the page before.
  *
  * @module google-classroom-adapter
  */
 
-import { sanitizeHTML } from '../utils/sanitize.js';
-import { attachAccessibleHandler } from '../utils/event-handlers.js';
 import { isGoogleClassroomPage } from './lms-detect.js';
 import {
   DUE_ON_PAGE,
@@ -188,63 +186,6 @@ export function extractClassworkItems(doc = document) {
   return rows.length > 0 ? rows : null;
 }
 
-/**
- * Create floating action button for Google Classroom features
- * @param {Object} options - Button options
- * @returns {HTMLElement} FAB element
- */
-export function createGoogleClassroomFAB(options = {}) {
-  const { text = 'Read', icon = '▶️', onClick = () => {}, position = 'bottom-right' } = options;
-
-  const fab = document.createElement('button');
-  fab.className = 'assist-google-classroom-fab';
-  fab.setAttribute('aria-label', text);
-
-  // Position styles
-  const positions = {
-    'bottom-right': 'bottom: 20px; right: 20px;',
-    'bottom-left': 'bottom: 20px; left: 20px;',
-    'top-right': 'top: 80px; right: 20px;',
-    'top-left': 'top: 80px; left: 20px;',
-  };
-
-  fab.style.cssText = `
-    position: fixed;
-    ${positions[position] || positions['bottom-right']}
-    width: 56px;
-    height: 56px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, #4285f4 0%, #34a853 100%);
-    color: white;
-    border: none;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-    cursor: pointer;
-    z-index: 9999;
-    font-size: 24px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: all 0.3s ease;
-  `;
-
-  fab.innerHTML = sanitizeHTML(icon);
-
-  // Hover effect
-  fab.addEventListener('mouseenter', () => {
-    fab.style.transform = 'scale(1.1)';
-    fab.style.boxShadow = '0 6px 16px rgba(0, 0, 0, 0.4)';
-  });
-
-  fab.addEventListener('mouseleave', () => {
-    fab.style.transform = 'scale(1)';
-    fab.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.3)';
-  });
-
-  attachAccessibleHandler(fab, 'Google Classroom FAB', onClick, { enableVisualFeedback: false });
-
-  return fab;
-}
-
 /** Export all functions as default object */
 export default {
   isGoogleClassroomPage,
@@ -253,6 +194,5 @@ export default {
   extractAssignmentContent,
   extractStreamPosts,
   extractClassworkItems,
-  createGoogleClassroomFAB,
   GoogleClassroomPageType,
 };

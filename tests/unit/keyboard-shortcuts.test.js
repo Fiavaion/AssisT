@@ -84,6 +84,7 @@ describe('Keyboard Shortcuts', () => {
       expect(DEFAULT_SHORTCUTS).toHaveProperty('open_mind_map');
       expect(DEFAULT_SHORTCUTS.stt_dictate).toBe('Alt+Shift+V');
       expect(DEFAULT_SHORTCUTS.action_tray_focus).toBe('Alt+Shift+U');
+      expect(DEFAULT_SHORTCUTS.lms_home_menu).toBe('Alt+Shift+H');
     });
 
     test.each([PAGE_SCOPE, MIND_MAP_SCOPE])(

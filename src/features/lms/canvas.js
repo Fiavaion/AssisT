@@ -1,8 +1,8 @@
 /**
  * @fileoverview Canvas LMS Integration Module
  * @description Provides seamless integration with Canvas LMS, enabling
- * TTS functionality for assignment content with floating action button (FAB)
- * interface. Dynamically loads Canvas adapter and initializes features based
+ * TTS functionality for assignment content as the AssisT home's page action.
+ * Dynamically loads Canvas adapter and initializes features based
  * on detected page type.
  *
  * @module features/lms/canvas
@@ -18,6 +18,7 @@ import { StorageManager } from '../../utils/storage-manager.js';
 import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { isCanvasPage } from '../../adapters/lms-detect.js';
 import { joinForSpeech, readAloud } from './lms-read-aloud.js';
+import { setPageAction } from '../companion/lms-home.js';
 
 /**
  * Global state for Canvas integration
@@ -30,10 +31,10 @@ import { joinForSpeech, readAloud } from './lms-read-aloud.js';
 export let canvas_enabled = false;
 
 /**
- * Reference to the floating action button (FAB) element on Canvas pages
- * @type {HTMLElement|null}
+ * Takes this page's reader off the AssisT home; null while none is set
+ * @type {(() => void)|null}
  */
-export let canvas_fabElement = null;
+let canvas_clearReadAction = null;
 
 /**
  * Dynamically loaded Canvas adapter module
@@ -107,13 +108,12 @@ export async function canvas_initialize() {
 }
 
 /**
- * Initializes the Assignment Reader feature with FAB interface
+ * Initializes the Assignment Reader feature as the AssisT home's page action
  * @async
  * @function canvas_initializeAssignmentReader
  * @returns {Promise<void>}
- * @description Creates a floating action button (FAB) on Canvas assignment pages
- * that allows students to trigger TTS reading of the assignment content.
- * The FAB is positioned in the bottom-right corner and displays "Read Assignment".
+ * @description On a Canvas assignment page, makes "Read this assignment" the home's main action,
+ * which reads the assignment content aloud.
  */
 export async function canvas_initializeAssignmentReader() {
   const adapter = await canvas_loadAdapter();
@@ -130,15 +130,12 @@ export async function canvas_initializeAssignmentReader() {
 
   console.log('[Canvas] Assignment detected');
 
-  // Create FAB button
-  canvas_fabElement = adapter.createCanvasFAB({
-    text: 'Read Assignment',
-    icon: '📖',
-    onClick: () => canvas_readAssignment(assignment),
-    position: 'bottom-right',
+  canvas_removeReadAction();
+  canvas_clearReadAction = setPageAction({
+    label: 'Read this assignment',
+    short: 'Read',
+    run: () => canvas_readAssignment(assignment),
   });
-
-  document.body.appendChild(canvas_fabElement);
   console.log('[Canvas] Assignment Reader initialized');
 }
 
@@ -161,27 +158,19 @@ export function canvas_readAssignment(assignment) {
   });
 }
 
-/**
- * Removes the Canvas FAB from the page
- * @function canvas_removeFAB
- * @returns {void}
- * @description Cleanup function that removes the floating action button
- * from the DOM when Canvas integration is disabled.
- */
-export function canvas_removeFAB() {
-  if (canvas_fabElement) {
-    canvas_fabElement.remove();
-    canvas_fabElement = null;
-  }
+/** Take this page's reader off the AssisT home, if this module set one. */
+function canvas_removeReadAction() {
+  canvas_clearReadAction?.();
+  canvas_clearReadAction = null;
 }
 
 /**
- * Tear down everything this module injected into the page (FAB + quiz-helper
+ * Tear down everything this module put on the page (the reader action + quiz-helper
  * listeners). Safe to call on any page. Used by the SPA-navigation handler so
  * stale controls from the previous route don't linger.
  */
 export function canvas_cleanup() {
-  canvas_removeFAB();
+  canvas_removeReadAction();
   quizHelper_cleanup();
 }
 
@@ -552,7 +541,7 @@ function applySettings(settings, isInit = false) {
     }
   } else if (!newEnabled && wasEnabled) {
     canvas_enabled = false;
-    canvas_removeFAB();
+    canvas_removeReadAction();
     quizHelper_cleanup();
     if (!isInit && isCanvasPage()) {
       showToast('Canvas Integration disabled');

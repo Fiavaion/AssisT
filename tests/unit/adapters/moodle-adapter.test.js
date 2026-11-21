@@ -7,8 +7,6 @@
  * extractAssignmentContent, extractQuizQuestions, extractForumPosts,
  * extractPageContent, getCleanText.
  *
- * Does NOT test createMoodleFAB (excluded per task brief).
- *
  * LOCATION CONTROL:
  *   window.location is overridden per-describe block using
  *   Object.defineProperty so the hostname/pathname used by the adapter

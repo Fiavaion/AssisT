@@ -7,7 +7,7 @@
  * comments and never a grade or a score, and the library clears only after a second, explicit yes.
  */
 
-import { test, expect, openReadyPopup } from './extension-fixture.js';
+import { test, expect, openReadyPopup, openLmsCard } from './extension-fixture.js';
 
 const ORIGIN = 'https://feedback.instructure.com';
 const PAGE_URL = `${ORIGIN}/courses/7`;
@@ -116,10 +116,7 @@ async function routeCanvas(context) {
 }
 
 async function openLibrary(page) {
-  const chip = page.locator('#assist-companion-feedback-library-toggle');
-  await expect(chip).toBeVisible({ timeout: 15000 });
-  await chip.focus();
-  await page.keyboard.press('Enter');
+  await openLmsCard(page, 'Feedback library');
   const card = page.locator('#assist-companion-feedback-library');
   await expect(card).toBeVisible();
   return card;
@@ -142,12 +139,13 @@ test.describe('My feedback library on Canvas', () => {
     const card = await openLibrary(page);
 
     await expect(card.getByText(/Nothing here yet/)).toBeVisible();
-    await expect(card.locator(':focus')).toHaveCount(1);
+    await expect(page.locator('#assist-lms-home-panel-tab-feedbackLibrary')).toBeFocused();
     await page.waitForTimeout(1000);
     expect(apiCalls).toEqual([]);
 
     await page.keyboard.press('Escape');
     await expect(card).toHaveCount(0);
+    await expect(page.locator('#assist-lms-home .assist-lms-home__toggle')).toBeFocused();
   });
 
   test('gathering reads the course list once and each course once, and shows only the lecturers', async ({

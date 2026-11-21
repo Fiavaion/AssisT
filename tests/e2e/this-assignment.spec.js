@@ -4,13 +4,21 @@
  * Canvas's assignment and own-submission reads are served from fixture JSON on a mocked
  * instructure origin, one with Canvas's `while(1);` prefix. Moodle has nothing to fetch: the card
  * reads the assignment page itself, served on a mocked moodlecloud origin (which the manifest
- * lists). With the switch off there is no chip and no request; with it on, nothing is fetched
+ * lists). With the switch off the menu has no card and there is no request; with it on, nothing is fetched
  * until the card opens, the rubric ticks by keyboard, feedback shows, and wide text spacing keeps
  * the card on screen.
  */
 
 import fs from 'fs';
-import { test, expect, openReadyPopup } from './extension-fixture.js';
+import {
+  test,
+  expect,
+  openReadyPopup,
+  openLmsCard,
+  expectNoLmsCard,
+  LMS_HOME_TOGGLE,
+} from './extension-fixture.js';
+
 
 const ORIGIN = 'https://assignment.instructure.com';
 const PAGE_URL = `${ORIGIN}/courses/7/assignments/22`;
@@ -94,13 +102,13 @@ async function routeCanvas(context) {
 }
 
 test.describe('This assignment on Canvas', () => {
-  test('switched off: no chip and no request to Canvas', async ({ context, extensionId }) => {
+  test('switched off: no card in the menu and no request to Canvas', async ({ context, extensionId }) => {
     const apiCalls = await routeCanvas(context);
     await setThisAssignment(context, extensionId, false);
     const page = await context.newPage();
     await page.goto(PAGE_URL);
-    await page.waitForTimeout(2500);
-    await expect(page.locator('#assist-companion-this-assignment-toggle')).toHaveCount(0);
+    await expectNoLmsCard(page, 'This assignment', 'assist-companion-this-assignment');
+    await page.waitForTimeout(1000);
     expect(apiCalls).toEqual([]);
   });
 
@@ -113,15 +121,13 @@ test.describe('This assignment on Canvas', () => {
     const page = await context.newPage();
     await page.goto(PAGE_URL);
 
-    const chip = page.locator('#assist-companion-this-assignment-toggle');
-    await expect(chip).toBeVisible({ timeout: 15000 });
+    await expect(page.locator(LMS_HOME_TOGGLE)).toBeVisible({ timeout: 15000 });
     expect(apiCalls).toEqual([]);
 
-    await chip.focus();
-    await page.keyboard.press('Enter');
+    await openLmsCard(page, 'This assignment');
     const card = page.locator('#assist-companion-this-assignment');
     await expect(card).toBeVisible();
-    await expect(card.locator(':focus')).toHaveCount(1);
+    await expect(page.locator('#assist-lms-home-panel-tab-thisAssignment')).toBeFocused();
 
     await expect(card.getByRole('heading', { name: 'Steps' })).toBeVisible();
     await expect(card).toContainText('Write 1500 words on a designer you admire.');
@@ -160,11 +166,11 @@ test.describe('This assignment on Canvas', () => {
     expect(await card.innerText()).not.toMatch(SHAME);
     expect(await card.innerText()).not.toContain('—');
 
-    // Closing with the keyboard puts focus back on the chip.
+    // Closing the only card with the keyboard puts focus back on the AssisT button.
     await card.getByRole('button', { name: /Close/ }).focus();
     await page.keyboard.press('Enter');
     await expect(card).toHaveCount(0);
-    await expect(chip).toBeFocused();
+    await expect(page.locator(LMS_HOME_TOGGLE)).toBeFocused();
   });
 
   test('stays on screen with wide text spacing', async ({ context, extensionId }) => {
@@ -172,7 +178,7 @@ test.describe('This assignment on Canvas', () => {
     await setThisAssignment(context, extensionId, true);
     const page = await context.newPage();
     await page.goto(PAGE_URL);
-    await page.locator('#assist-companion-this-assignment-toggle').click();
+    await openLmsCard(page, 'This assignment');
     const card = page.locator('#assist-companion-this-assignment');
     await expect(card.getByRole('heading', { name: 'Feedback' })).toBeVisible();
     await page.addStyleTag({
@@ -236,13 +242,12 @@ async function routeMoodle(context) {
 }
 
 test.describe('This assignment on Moodle', () => {
-  test('switched off: no chip', async ({ context, extensionId }) => {
+  test('switched off: no card in the menu', async ({ context, extensionId }) => {
     await routeMoodle(context);
     await setThisAssignment(context, extensionId, false);
     const page = await context.newPage();
     await page.goto(MOODLE_URL);
-    await page.waitForTimeout(2500);
-    await expect(page.locator('#assist-companion-this-assignment-toggle')).toHaveCount(0);
+    await expectNoLmsCard(page, 'This assignment', 'assist-companion-this-assignment');
   });
 
   test('reads the page it is on: steps, rubric ticks by keyboard, feedback', async ({
@@ -254,10 +259,7 @@ test.describe('This assignment on Moodle', () => {
     const page = await context.newPage();
     await page.goto(MOODLE_URL);
 
-    const chip = page.locator('#assist-companion-this-assignment-toggle');
-    await expect(chip).toBeVisible({ timeout: 15000 });
-    await chip.focus();
-    await page.keyboard.press('Enter');
+    await openLmsCard(page, 'This assignment');
     const card = page.locator('#assist-companion-this-assignment');
 
     await expect(card.getByRole('heading', { name: 'Steps' })).toBeVisible();
@@ -354,10 +356,7 @@ function watchRequests(page) {
 }
 
 async function openPlanningCard(page) {
-  const chip = page.locator('#assist-companion-this-assignment-toggle');
-  await expect(chip).toBeVisible({ timeout: 15000 });
-  await chip.focus();
-  await page.keyboard.press('Enter');
+  await openLmsCard(page, 'This assignment');
   const card = page.locator('#assist-companion-this-assignment');
   await expect(card).toBeVisible();
   await expect(card.getByRole('status')).toContainText('This assignment is ready.');

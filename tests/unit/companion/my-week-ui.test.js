@@ -48,8 +48,15 @@ const {
 } = require('../../../src/adapters/classroom-study-items.js');
 const { createSavedUtterance } = require('../../../src/utils/speech-voice.js');
 const myWeek = require('../../../src/features/companion/my-week-ui.js');
+const {
+  homeToggle,
+  homeMenuItem,
+  homeOffers,
+  homePanel,
+  openFromHome,
+  panelTab,
+} = require('./lms-home-helpers.js');
 
-const TOGGLE_ID = 'assist-companion-my-week-toggle';
 const CARD_ID = 'assist-companion-my-week';
 const DAY = 24 * 60 * 60 * 1000;
 const SHAME = /overdue|\blate\b|missed|failed|\bfail\b|urgent|alarm/i;
@@ -98,9 +105,11 @@ const card = () => document.getElementById(CARD_ID);
 const buttonNamed = text =>
   Array.from(card().querySelectorAll('button')).find(b => b.textContent.includes(text));
 
+const closeButton = () => card().querySelector('.assist-companion-card__close');
+
 async function openCard() {
   await myWeek.init();
-  press(document.getElementById(TOGGLE_ID));
+  openFromHome('My week');
   await settle();
 }
 
@@ -123,9 +132,11 @@ afterEach(() => {
 });
 
 describe('init()', () => {
-  test('puts a chip on a Canvas page and makes no request', async () => {
+  test('puts My week on the AssisT home of a Canvas page, with no chip, and makes no request', async () => {
     await myWeek.init();
-    expect(document.getElementById(TOGGLE_ID)).not.toBeNull();
+    expect(homeOffers('My week')).toBe(true);
+    expect(document.getElementById('assist-companion-my-week-toggle')).toBeNull();
+    expect(document.getElementById('assist-companion-dock')).toBeNull();
     expect(getSharedCanvasClient).not.toHaveBeenCalled();
     expect(client.getPlannerItems).not.toHaveBeenCalled();
     expect(client.getMissingSubmissions).not.toHaveBeenCalled();
@@ -134,36 +145,39 @@ describe('init()', () => {
   test('switched off: nothing on the page, no request', async () => {
     isCompanionEnabled.mockResolvedValue(false);
     await myWeek.init();
-    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+    expect(homeToggle()).toBeNull();
     expect(client.getPlannerItems).not.toHaveBeenCalled();
   });
 
   test('not an LMS page: nothing on the page', async () => {
     detectLms.mockReturnValue(null);
     await myWeek.init();
-    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+    expect(homeToggle()).toBeNull();
   });
 
-  test('the chip and the card carry no long dashes in what they say', async () => {
+  test('the menu item and the card carry no long dashes in what they say', async () => {
     await openCard();
-    const chip = document.getElementById(TOGGLE_ID);
-    expect(chip.getAttribute('aria-label')).not.toMatch(/[—–]/);
-    expect(chip.getAttribute('aria-label')).toMatch(/^my week/i);
+    expect(panelTab('myWeek').textContent).not.toMatch(/[—–]/);
     expect(card().getAttribute('aria-label')).not.toMatch(/[—–]/);
+    expect(card().getAttribute('aria-label')).toMatch(/my week/i);
   });
 
   test('is idempotent', async () => {
     await myWeek.init();
     await myWeek.init();
-    expect(document.querySelectorAll(`#${TOGGLE_ID}`)).toHaveLength(1);
+    homeMenuItem('My week');
+    const items = [...document.querySelectorAll('#assist-lms-home-menu button')].filter(
+      btn => btn.textContent === 'My week'
+    );
+    expect(items).toHaveLength(1);
   });
 });
 
 describe('opening the card', () => {
-  test('fetches only when opened, a two-week window each way, and moves focus in', async () => {
+  test('fetches only when opened, a two-week window each way, and moves focus to its tab', async () => {
     await myWeek.init();
     expect(client.getPlannerItems).not.toHaveBeenCalled();
-    press(document.getElementById(TOGGLE_ID));
+    openFromHome('My week');
     await settle();
 
     expect(client.getPlannerItems).toHaveBeenCalledTimes(1);
@@ -171,43 +185,57 @@ describe('opening the card', () => {
     const { start, end } = client.getPlannerItems.mock.calls[0][0];
     expect(Date.parse(end) - Date.parse(start)).toBeGreaterThan(27 * DAY);
     expect(Date.parse(end) - Date.parse(start)).toBeLessThan(29 * DAY);
-    expect(card().contains(document.activeElement)).toBe(true);
+    expect(homePanel().contains(card())).toBe(true);
+    expect(card().classList.contains('assist-companion-card--floating')).toBe(false);
+    expect(document.activeElement).toBe(panelTab('myWeek'));
   });
 
-  test('opens from the keyboard (Enter on the chip)', async () => {
+  test('opens from the keyboard (Enter on the menu item)', async () => {
     await myWeek.init();
-    const chip = document.getElementById(TOGGLE_ID);
-    chip.dispatchEvent(
+    homeMenuItem('My week').dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
     );
     await settle();
     expect(card()).not.toBeNull();
   });
 
-  test('closing returns focus to the chip', async () => {
-    await myWeek.init();
-    const chip = document.getElementById(TOGGLE_ID);
-    chip.focus();
-    press(chip);
+  test('opening it again selects its tab and keeps the card as it is', async () => {
+    await openCard();
+    const first = card();
+    panelTab('myWeek').blur();
+    openFromHome('My week');
     await settle();
-    const close = card().querySelector('.assist-companion-card__close');
-    close.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
-    );
-    expect(card()).toBeNull();
-    expect(document.activeElement).toBe(chip);
+    expect(card()).toBe(first);
+    expect(client.getPlannerItems).toHaveBeenCalledTimes(1);
+    expect(panelTab('myWeek').getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(panelTab('myWeek'));
   });
 
-  test('Escape closes the card and returns focus to the chip', async () => {
-    await myWeek.init();
-    const chip = document.getElementById(TOGGLE_ID);
-    chip.focus();
-    press(chip);
+  test('its own close removes the card and returns focus to the AssisT button', async () => {
+    await openCard();
+    closeButton().dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    );
     await settle();
-    expect(card()).not.toBeNull();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(card()).toBeNull();
-    expect(document.activeElement).toBe(chip);
+    expect(homePanel()).toBeNull();
+    expect(document.activeElement).toBe(homeToggle());
+  });
+
+  test('Escape in the panel closes the card and returns focus to the AssisT button', async () => {
+    await openCard();
+    expect(card()).not.toBeNull();
+    document.activeElement.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    );
+    expect(card()).toBeNull();
+    expect(document.activeElement).toBe(homeToggle());
+  });
+
+  test('Escape outside the panel leaves the card open', async () => {
+    await openCard();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(card()).not.toBeNull();
   });
 
   test('Refresh fetches again, by keyboard', async () => {
@@ -295,7 +323,14 @@ describe('load on Canvas', () => {
   });
 
   test.each([
-    ['closing the card', () => press(document.getElementById(TOGGLE_ID))],
+    ['closing the card', () => press(closeButton())],
+    [
+      'closing the AssisT panel',
+      () =>
+        panelTab('myWeek').dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+        ),
+    ],
     ['cleanup (switch-off or navigation)', () => myWeek.cleanup()],
   ])('%s cancels the load in flight', async (_name, close) => {
     client.getPlannerItems.mockImplementation(never);
@@ -313,10 +348,9 @@ describe('load on Canvas', () => {
   test('reopening after a cancelled load starts a fresh one', async () => {
     client.getPlannerItems.mockImplementation(never);
     await openCard();
-    const chip = document.getElementById(TOGGLE_ID);
-    press(chip);
+    press(closeButton());
     client.getPlannerItems.mockResolvedValue({ ok: true, data: [planner(1, 'Essay', DAY)] });
-    press(chip);
+    openFromHome('My week');
     await settle();
     expect(client.getPlannerItems).toHaveBeenCalledTimes(2);
     expect(card().textContent).toContain('Essay');
@@ -607,7 +641,7 @@ describe('read aloud', () => {
     await openCard();
     press(buttonNamed('Read aloud'));
     await settle();
-    press(document.getElementById(TOGGLE_ID));
+    press(closeButton());
     ready({});
     await settle();
     expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
@@ -711,7 +745,7 @@ describe('on Moodle', () => {
     moodle.getActionEvents.mockImplementation(() => new Promise(() => {}));
     await openCard();
     const { signal } = moodle.getActionEvents.mock.calls[0][0];
-    press(document.getElementById(TOGGLE_ID));
+    press(closeButton());
     expect(signal.aborted).toBe(true);
   });
 });
@@ -907,10 +941,10 @@ describe('on Blackboard Ultra', () => {
     }
   });
 
-  test('offers no Refresh, since there is nothing to fetch, and still moves focus in', async () => {
+  test('offers no Refresh, since there is nothing to fetch, and still moves focus to its tab', async () => {
     await openCard();
     expect(buttonNamed('Refresh')).toBeUndefined();
-    expect(card().contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(panelTab('myWeek'));
   });
 });
 
@@ -936,7 +970,7 @@ describe('Copy test report (Debug mode on)', () => {
 
   async function openFresh() {
     await fresh.init();
-    press(document.getElementById(TOGGLE_ID));
+    openFromHome('My week');
     await settle();
   }
 
@@ -1076,19 +1110,27 @@ describe('Copy test report (Debug mode on)', () => {
 });
 
 describe('cleanup()', () => {
-  test('removes the chip and the card', async () => {
+  test('closes the card, drops its tab and takes My week off the AssisT home', async () => {
     await openCard();
     myWeek.cleanup();
-    expect(document.getElementById(TOGGLE_ID)).toBeNull();
     expect(card()).toBeNull();
+    expect(panelTab('myWeek')).toBeNull();
+    // My week was the only card, so the home has nothing left to offer and goes.
+    expect(homeToggle()).toBeNull();
   });
 
-  test('takes its Escape listener off the page with the card', async () => {
-    await openCard();
-    const off = jest.spyOn(document, 'removeEventListener');
+  test('a card that was never opened is still taken off the home', async () => {
+    await myWeek.init();
+    expect(homeOffers('My week')).toBe(true);
     myWeek.cleanup();
-    expect(off.mock.calls.some(([type]) => type === 'keydown')).toBe(true);
-    off.mockRestore();
+    expect(homeToggle()).toBeNull();
+  });
+
+  test('adds no Escape listener of its own to the page', async () => {
+    const on = jest.spyOn(document, 'addEventListener');
+    await openCard();
+    expect(on.mock.calls.some(([type, , capture]) => type === 'keydown' && !capture)).toBe(false);
+    on.mockRestore();
   });
 });
 

@@ -22,7 +22,7 @@
  *    student's feedback is not read there, and the Feedback section says so in one sentence.
  *    Classroom renders after its URL changes, so a page the reader cannot accept yet, or a title
  *    but no instructions yet, is read again a few times before the card says it cannot read it.
- *  - Brightspace and Blackboard: no chip.
+ *  - Brightspace and Blackboard: not offered.
  *
  * Nothing is fetched until the student opens the card. Wording follows deadline-companion.js: no
  * shame states, and a date that has passed reads as "ready when you are".
@@ -39,7 +39,7 @@ import {
   swapButton,
 } from './companion-ui.js';
 import { bucketTimeLeft } from './deadline-companion.js';
-import { dockChip, undockChip } from './chip-dock.js';
+import { registerLmsCard, showInPanel, isInPanel, closeInPanel } from './lms-home.js';
 import { detectLms } from '../../adapters/lms-detect.js';
 import { getSharedCanvasClient } from '../../adapters/canvas-api.js';
 import {
@@ -64,13 +64,13 @@ import { renderAskSection, readCourseName } from './ask-lecturer.js';
 import { readWwwrootPath } from '../../adapters/moodle-api.js';
 import { saveFeedback, entryFromDetail } from './feedback-library-store.js';
 import { getAIBadgeInfo } from '../../utils/ai-badge.js';
-import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
-import { Z } from '../../utils/z-index.js';
 
-const TOGGLE_ID = 'assist-companion-this-assignment-toggle';
+const CARD_KEY = 'thisAssignment';
 const CARD_ID = 'assist-companion-this-assignment';
-const CHIP_KEY = 'this-assignment-toggle';
+const CARD_TITLE = '📝 This assignment';
+/** Its name on the AssisT home: the menu item and the panel tab. */
+const CARD_LABEL = 'This assignment';
 
 const LOAD_MESSAGES = {
   loading: 'Getting this assignment…',
@@ -101,9 +101,11 @@ const NO_DUE_PLAN =
 const CLASSROOM_RETRY_MS = 500;
 const CLASSROOM_READS = 8;
 
-/** Which LMS and which assignment, decided when the chip goes on. */
+/** Which LMS and which assignment, decided when the card registers with the AssisT home. */
 let pageLms = null;
 let pageIds = null;
+/** Takes This assignment off the AssisT home, or null while it is not on it. */
+let unregister = null;
 /** Ticked criteria ids: this page only, in memory only. */
 const ticked = new Set();
 /** The course's name: Canvas's own when it was read, else what the page shows. */
@@ -233,7 +235,7 @@ function pause(ms, signal) {
 
 /**
  * Read the Classroom page, again a few times while it is still rendering. Only ever the page the
- * chip was put on: Classroom changes the URL and the page in place, and the card is taken down on
+ * card was registered on: Classroom changes the URL and the page in place, and the card is taken down on
  * every navigation (companion_reinit), so a URL that no longer matches stops the read.
  */
 async function readClassroomPage(signal) {
@@ -1048,9 +1050,10 @@ function openCard() {
   forgetCard();
   const { root, body, close } = createCompanionCard({
     id: CARD_ID,
-    title: '📝 This assignment',
-    floating: true,
-    escapeCloses: true,
+    title: CARD_TITLE,
+    escapeCloses: false,
+    // The AssisT home moves focus when the card leaves its panel.
+    focusOnClose: () => null,
     onClose: forgetCard,
   });
   closeCardFn = close;
@@ -1096,44 +1099,25 @@ function openCard() {
   feedbackBody = document.createElement('div');
   feedback.section.appendChild(feedbackBody);
 
-  document.body.appendChild(root);
-  root.querySelector('button.assist-companion-btn')?.focus();
+  // The home selects the new tab and moves focus to it, as the ARIA tabs pattern does.
+  showInPanel({ key: CARD_KEY, title: CARD_LABEL, root, close });
   loadDetail();
   maybeAddSummarise();
 }
 
-function toggleCard() {
-  if (document.getElementById(CARD_ID)) {
-    closeCardFn?.();
-    document.getElementById(CARD_ID)?.remove();
+/** From the AssisT home: select the card's tab when it is open, else open it. */
+function showCard() {
+  const root = document.getElementById(CARD_ID);
+  if (root && isInPanel(CARD_KEY)) {
+    showInPanel({ key: CARD_KEY, title: CARD_LABEL, root, close: closeCardFn });
     return;
   }
   openCard();
 }
 
-function mountToggleButton() {
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.id = TOGGLE_ID;
-  btn.textContent = '📝 this assignment';
-  btn.setAttribute('aria-label', 'This assignment: the steps and your feedback');
-  btn.style.zIndex = String(Z.CONTROLS);
-  btn.style.border = '1px solid #4e6f78';
-  btn.style.background = '#4e6f78';
-  btn.style.color = '#ffffff';
-  btn.style.borderRadius = '999px';
-  btn.style.padding = '8px 14px';
-  btn.style.fontSize = '13px';
-  btn.style.fontWeight = '600';
-  btn.style.cursor = 'pointer';
-
-  attachAccessibleHandler(btn, 'This assignment toggle', toggleCard);
-  dockChip(CHIP_KEY, btn);
-}
-
 /**
- * Mount the chip on a Canvas, Moodle or Google Classroom assignment page when the feature is
- * switched on. Makes no request. Idempotent.
+ * Put This assignment on the AssisT home on a Canvas, Moodle or Google Classroom assignment page
+ * when the feature is switched on. Makes no request. Idempotent.
  * @returns {Promise<void>}
  */
 export async function init() {
@@ -1156,20 +1140,21 @@ export async function init() {
   }
   pageLms = lms;
   pageIds = ids;
-  if (document.getElementById(TOGGLE_ID)) {
-    return;
-  }
-  mountToggleButton();
+  // Registering again replaces the earlier entry, so a second init leaves one.
+  unregister = registerLmsCard({
+    key: CARD_KEY,
+    label: CARD_LABEL,
+    short: 'Assignment',
+    open: showCard,
+  });
 }
 
-/** Remove the chip and card, stop this card's reading, and forget the ticks. Idempotent. */
+/** Close the card, take it off the AssisT home, stop its reading, and forget the ticks. Idempotent. */
 export function cleanup() {
-  // Closing through the card takes its Escape listener off the document.
-  closeCardFn?.();
+  closeInPanel(CARD_KEY);
+  unregister?.();
+  unregister = null;
   forgetCard();
-  undockChip(CHIP_KEY);
-  document.getElementById(TOGGLE_ID)?.remove();
-  document.getElementById(CARD_ID)?.remove();
   ticked.clear();
   requirementsTicked.clear();
   pageLms = null;

@@ -44,7 +44,7 @@ import {
   swapButton,
 } from './companion-ui.js';
 import { bucketTimeLeft } from './deadline-companion.js';
-import { dockChip, undockChip } from './chip-dock.js';
+import { registerLmsCard, showInPanel, isInPanel, closeInPanel } from './lms-home.js';
 import { findBusyStretches } from './workload.js';
 import { pickStartItem, firstSmallStep, formatClock, createCountdown } from './start-small.js';
 import { diffAgainstSnapshot, loadSnapshot, saveSnapshot, forgetSnapshot } from './week-changes.js';
@@ -65,13 +65,14 @@ import { normaliseDropboxFolders } from '../../adapters/brightspace-study-items.
 import { classroomTodoView, parseClassroomTodo } from '../../adapters/classroom-study-items.js';
 import { sameOriginUrl } from '../../adapters/study-item.js';
 import { buildReport, createRequestRecorder } from './test-report.js';
-import { attachAccessibleHandler } from '../../utils/event-handlers.js';
 import { isDebugLoggingEnabled } from '../../utils/debug-log.js';
 import { createSavedUtterance } from '../../utils/speech-voice.js';
-import { Z } from '../../utils/z-index.js';
 
-const TOGGLE_ID = 'assist-companion-my-week-toggle';
+const CARD_KEY = 'myWeek';
 const CARD_ID = 'assist-companion-my-week';
+const CARD_TITLE = '📅 My week';
+/** Its name on the AssisT home: the menu item and the panel tab. */
+const CARD_LABEL = 'My week';
 const WINDOW_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -161,8 +162,10 @@ let changes = null;
 let baseline;
 /** The running Start in ten minutes, or null: {item, countdown, clockEl, toggleEl}. */
 let session = null;
-/** The LMS this page belongs to, decided when the chip goes on. */
+/** The LMS this page belongs to, decided when the card registers with the AssisT home. */
 let pageLms = null;
+/** Takes My week off the AssisT home, or null while it is not on it. */
+let unregister = null;
 /** The Moodle and Brightspace clients, one per content script, each created on first use. */
 const clients = {};
 /** What the clients asked and were told during the last load, for the test report. */
@@ -904,15 +907,6 @@ function resetPlan() {
   baseline = undefined;
 }
 
-/** Focus the card's first action, or its close button when it has none (Blackboard). */
-function focusCard() {
-  const cardEl = document.getElementById(CARD_ID);
-  (
-    cardEl?.querySelector('button.assist-companion-btn') ||
-    cardEl?.querySelector('.assist-companion-card__close')
-  )?.focus();
-}
-
 function openCard() {
   cancelLoad();
   resetPlan();
@@ -920,9 +914,10 @@ function openCard() {
 
   const { root, body, close } = createCompanionCard({
     id: CARD_ID,
-    title: '📅 My week',
-    floating: true,
-    escapeCloses: true,
+    title: CARD_TITLE,
+    escapeCloses: false,
+    // The AssisT home moves focus when the card leaves its panel.
+    focusOnClose: () => null,
     onClose: () => {
       cancelLoad();
       stopOwnReading();
@@ -979,44 +974,25 @@ function openCard() {
   questionEl = document.createElement('div');
   body.appendChild(questionEl);
 
-  document.body.appendChild(root);
-  focusCard();
+  // The home selects the new tab and moves focus to it, as the ARIA tabs pattern does.
+  showInPanel({ key: CARD_KEY, title: CARD_LABEL, root, close });
   loadWeek();
   renderLeftOff();
 }
 
-function toggleCard() {
-  if (document.getElementById(CARD_ID)) {
-    closeCardFn?.();
-    document.getElementById(CARD_ID)?.remove();
+/** From the AssisT home: select the card's tab when it is open, else open it. */
+function showCard() {
+  const root = document.getElementById(CARD_ID);
+  if (root && isInPanel(CARD_KEY)) {
+    showInPanel({ key: CARD_KEY, title: CARD_LABEL, root, close: closeCardFn });
     return;
   }
   openCard();
 }
 
-function mountToggleButton() {
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.id = TOGGLE_ID;
-  btn.textContent = '📅 my week';
-  btn.setAttribute('aria-label', 'My week: what is due across your courses');
-  btn.style.zIndex = String(Z.CONTROLS);
-  btn.style.border = '1px solid #4e6f78';
-  btn.style.background = '#4e6f78';
-  btn.style.color = '#ffffff';
-  btn.style.borderRadius = '999px';
-  btn.style.padding = '8px 14px';
-  btn.style.fontSize = '13px';
-  btn.style.fontWeight = '600';
-  btn.style.cursor = 'pointer';
-
-  attachAccessibleHandler(btn, 'My week toggle', toggleCard);
-  dockChip('my-week-toggle', btn);
-}
-
 /**
- * Mount the "my week" chip on any page lms-detect.js recognises when the feature is switched on.
- * The content script only runs on a host the manifest lists, or anywhere once the student has
+ * Put My week on the AssisT home on any page lms-detect.js recognises when the feature is switched
+ * on. The content script only runs on a host the manifest lists, or anywhere once the student has
  * allowed all sites, so a self-hosted LMS is reached that way. Makes no request. Idempotent.
  * @returns {Promise<void>}
  */
@@ -1032,10 +1008,8 @@ export async function init() {
     return;
   }
   pageLms = lms;
-  if (document.getElementById(TOGGLE_ID)) {
-    return;
-  }
-  mountToggleButton();
+  // Registering again replaces the earlier entry, so a second init leaves one.
+  unregister = registerLmsCard({ key: CARD_KEY, label: CARD_LABEL, short: 'Week', open: showCard });
   noteThisPage();
 }
 
@@ -1044,17 +1018,15 @@ function noteThisPage() {
   startLeftOff(pageLms).catch(() => {});
 }
 
-/** Remove the chip and card, and stop any reading this card started. Idempotent. */
+/** Close the card, take My week off the AssisT home, and stop any reading it started. Idempotent. */
 export function cleanup() {
-  // Closing through the card takes its Escape listener off the document.
-  closeCardFn?.();
+  closeInPanel(CARD_KEY);
+  unregister?.();
+  unregister = null;
   stopOwnReading();
   stopLeftOff();
   resetPlan();
   cancelLoad();
-  undockChip('my-week-toggle');
-  document.getElementById(TOGGLE_ID)?.remove();
-  document.getElementById(CARD_ID)?.remove();
   closeCardFn = null;
   listEl = null;
   statusRegion = null;

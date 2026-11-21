@@ -19,7 +19,7 @@
  *   MOODLE_LOCAL=1 MOODLE_LOCAL_PASSWORD=... npx playwright test tests/e2e/moodle-local.spec.js
  */
 
-import { test, expect, openReadyPopup } from './extension-fixture.js';
+import { test, expect, openReadyPopup, openLmsCard } from './extension-fixture.js';
 
 const LOCAL = (process.env.MOODLE_LOCAL_URL || 'http://localhost:8080').replace(/\/$/, '');
 const MOCK = 'https://school.moodlecloud.com';
@@ -82,7 +82,7 @@ async function serveLocalMoodle(context) {
       });
     } catch (error) {
       // A page that closes or moves on drops its requests in flight; that is not a failure. A site
-      // that is down shows up as the chip never appearing, and the message there says where to look.
+      // that is down shows up as the AssisT button never appearing, and the message there says where to look.
       unreached.push(`${request.url()}: ${error.message}`);
       return route.abort().catch(() => {});
     }
@@ -147,21 +147,20 @@ async function studentPage(context, extensionId, features) {
   return context.newPage();
 }
 
-async function openCard(page, chipId, cardId) {
-  const chip = page.locator(`#${chipId}`);
+/** Open a card from the AssisT menu; `label` is its name there ('My week', 'This page'...). */
+async function openCard(page, label, cardId) {
   await expect(
-    chip,
-    `the ${chipId} chip never appeared on ${page.url()}; unreached: ${unreached.slice(-3).join(' | ') || 'none'}`
+    page.locator('#assist-lms-home'),
+    `the AssisT button never appeared on ${page.url()}; unreached: ${unreached.slice(-3).join(' | ') || 'none'}`
   ).toBeVisible({ timeout: 30000 });
-  await chip.focus();
-  await page.keyboard.press('Enter');
+  await openLmsCard(page, label);
   const card = page.locator(`#${cardId}`);
   await expect(card).toBeVisible();
   return card;
 }
 
 const openMyWeek = page =>
-  openCard(page, 'assist-companion-my-week-toggle', 'assist-companion-my-week');
+  openCard(page, 'My week', 'assist-companion-my-week');
 
 /** The My week card on the dashboard, once its timeline has loaded. */
 async function myWeekCard(page) {
@@ -231,6 +230,42 @@ test.describe('The Moodle cards on a real local Moodle', () => {
     }
   });
 
+  test("the AssisT button and its panel keep clear of Moodle's own footer button", async ({
+    context,
+    extensionId,
+  }) => {
+    const page = await studentPage(context, extensionId, ['myWeek']);
+    await myWeekCard(page);
+    // Moodle's own fixed controls at the bottom right: small, pressable, not AssisT's.
+    const moodleControls = await page.evaluate(() => {
+      const out = [];
+      for (const el of document.querySelectorAll('body *')) {
+        if (el.closest('[id^="assist-"]')) {
+          continue;
+        }
+        const style = getComputedStyle(el);
+        if (style.position !== 'fixed' || style.visibility === 'hidden') {
+          continue;
+        }
+        const r = el.getBoundingClientRect();
+        const small = r.width > 0 && r.height > 0 && r.width < 200 && r.height < 200;
+        const bottomRight = r.bottom > innerHeight - 150 && r.left > innerWidth / 2;
+        if (small && bottomRight && el.matches('button, a, [role="button"], :has(button)')) {
+          out.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom, what: el.className });
+        }
+      }
+      return out;
+    });
+    expect(moodleControls.length, "Moodle 5 shows its '?' footer button at the bottom right").toBeGreaterThan(0);
+    for (const selector of ['#assist-lms-home', '#assist-lms-home-panel']) {
+      const a = await page.locator(selector).boundingBox();
+      for (const b of moodleControls) {
+        const overlaps = a.x < b.right && a.x + a.width > b.left && a.y < b.bottom && a.y + a.height > b.top;
+        expect(overlaps, `${selector} covers Moodle's ${b.what}`).toBe(false);
+      }
+    }
+  });
+
   test('This assignment on the long brief shows the due date and the brief', async ({
     context,
     extensionId,
@@ -245,7 +280,7 @@ test.describe('The Moodle cards on a real local Moodle', () => {
     await page.goto(href);
     const card = await openCard(
       page,
-      'assist-companion-this-assignment-toggle',
+      'This assignment',
       'assist-companion-this-assignment'
     );
     await expect(card.getByRole('heading', { name: 'Steps' })).toBeVisible({ timeout: 15000 });
@@ -282,7 +317,7 @@ test.describe('The Moodle cards on a real local Moodle', () => {
     await page.goto(graded);
     const card = await openCard(
       page,
-      'assist-companion-this-assignment-toggle',
+      'This assignment',
       'assist-companion-this-assignment'
     );
     await expect(card.getByRole('heading', { name: 'Steps' })).toBeVisible({ timeout: 15000 });
@@ -315,7 +350,7 @@ test.describe('The Moodle cards on a real local Moodle', () => {
     await page.goto(course);
     const card = await openCard(
       page,
-      'assist-companion-this-page-toggle',
+      'This page',
       'assist-companion-this-page'
     );
     await expect(card.getByRole('heading', { name: 'Listen to the course' })).toBeVisible();

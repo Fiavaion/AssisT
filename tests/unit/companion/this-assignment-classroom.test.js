@@ -66,7 +66,7 @@ const {
   assignmentDoc,
 } = require('../adapters/classroom-assignment-fixtures.js');
 
-const TOGGLE_ID = 'assist-companion-this-assignment-toggle';
+const { homeMenuItem, homeOffers, openFromHome, panelTab } = require('./lms-home-helpers.js');
 const CARD_ID = 'assist-companion-this-assignment';
 const PATH_A = `/u/1/c/${COURSE_ID}/a/${WORK_ID}/details`;
 const PATH_B = `/u/1/c/${COURSE_ID}/a/${OTHER_WORK_ID}/details`;
@@ -79,7 +79,6 @@ const CANT_READ = "AssisT can't read this assignment page just now. Press Refres
 const NO_INSTRUCTIONS = "AssisT can't see the instructions on this page.";
 
 const card = () => document.getElementById(CARD_ID);
-const chip = () => document.getElementById(TOGGLE_ID);
 const status = () => card().querySelector('[role="status"]').textContent;
 const buttonNamed = text =>
   Array.from(card().querySelectorAll('button')).find(b => b.textContent.includes(text));
@@ -122,7 +121,7 @@ async function navigate(path, options) {
 
 async function openCard() {
   await thisAssignment.init();
-  press(chip());
+  openFromHome('This assignment');
   await settle();
 }
 
@@ -149,10 +148,10 @@ afterEach(() => {
   delete global.fetch;
 });
 
-describe('the chip on Google Classroom', () => {
+describe('This assignment on the AssisT home, on Google Classroom', () => {
   test('goes on an assignment page and makes no request', async () => {
     await thisAssignment.init();
-    expect(chip()).not.toBeNull();
+    expect(homeOffers('This assignment')).toBe(true);
     expect(global.fetch).not.toHaveBeenCalled();
     expect(getSharedCanvasClient).not.toHaveBeenCalled();
   });
@@ -165,17 +164,17 @@ describe('the chip on Google Classroom', () => {
   ])('not on %s', async path => {
     window.history.pushState({}, '', path);
     await thisAssignment.init();
-    expect(chip()).toBeNull();
+    expect(homeOffers('This assignment')).toBe(false);
   });
 
   test('opens from the keyboard', async () => {
     await thisAssignment.init();
-    chip().dispatchEvent(
+    homeMenuItem('This assignment').dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
     );
     await settle();
     expect(card()).not.toBeNull();
-    expect(card().contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(panelTab('thisAssignment'));
   });
 });
 
@@ -319,9 +318,9 @@ describe('Classroom changes page in place', () => {
       instructions: 'Make six glazed tiles.',
     });
     expect(card()).toBeNull();
-    expect(chip()).not.toBeNull();
+    expect(homeOffers('This assignment')).toBe(true);
 
-    press(chip());
+    openFromHome('This assignment');
     await settle();
     expect(card().textContent).toContain('Clay tile series');
     expect(card().textContent).toContain('Make six glazed tiles.');
@@ -336,7 +335,7 @@ describe('Classroom changes page in place', () => {
 
     // Classroom has changed the URL, and has not yet replaced the page.
     await navigate(PATH_B);
-    press(chip());
+    openFromHome('This assignment');
     await jest.advanceTimersByTimeAsync(5000);
     expect(status()).toBe(CANT_READ);
     expect(card().textContent).not.toContain('Reflection on a public building');
@@ -358,7 +357,7 @@ describe('Classroom changes page in place', () => {
   test('B arriving while the card waits is read, and A never shown', async () => {
     jest.useFakeTimers();
     await navigate(PATH_B);
-    press(chip());
+    openFromHome('This assignment');
     await settle();
     expect(card().textContent).not.toContain('Reflection on a public building');
     showPage({
@@ -371,11 +370,11 @@ describe('Classroom changes page in place', () => {
     expect(card().textContent).not.toContain('Reflection on a public building');
   });
 
-  test('navigating away from an assignment takes the chip and the card off', async () => {
+  test('navigating away from an assignment takes the card and its place on the home off', async () => {
     await openCard();
     await navigate(`/u/1/c/${COURSE_ID}`);
     expect(card()).toBeNull();
-    expect(chip()).toBeNull();
+    expect(homeOffers('This assignment')).toBe(false);
   });
 
   test('a read still waiting for the first page never lands on the next one', async () => {

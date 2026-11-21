@@ -5,7 +5,6 @@
  *
  * Covers: isCanvasPage, detectCanvasPageType, CanvasPageType enum,
  * extractAssignmentContent, extractQuizQuestions, getCleanText.
- * FAB creation (createCanvasFAB) is intentionally excluded — UI injection only.
  */
 
 // Mock imported utilities so tests are isolated from their implementations.

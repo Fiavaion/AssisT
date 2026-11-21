@@ -264,6 +264,47 @@ describe('re-fitting a floating card whose content changes after it opens', () =
     expect(writes).toHaveLength(0);
   });
 
+  test('a card that holds a card scrolling in its own body stays capped and settles', async () => {
+    // The AssisT panel on a learning site: its own body does not scroll, the card inside it does,
+    // so the hidden part of the content is in the inner body. Measuring the outer body alone made
+    // the cap come off on the next pass, the card grow back, and the two alternate.
+    openCard('card-below', 100);
+    const outer = createCompanionCard({ id: 'panel', title: 'panel', floating: true });
+    const inner = createCompanionCard({ id: 'inner', title: 'inner' });
+    outer.body.appendChild(inner.root);
+    const layout = { content: 600 };
+    const INNER_CHROME = 40;
+    const rendered = () => {
+      const inline = parseFloat(outer.root.style.maxHeight);
+      const vh = window.innerHeight;
+      const cap = Number.isNaN(inline) ? Math.min(0.7 * vh, vh - 32, 560) : inline;
+      return Math.min(CHROME + INNER_CHROME + layout.content, cap);
+    };
+    Object.defineProperty(outer.root, 'offsetHeight', { get: rendered, configurable: true });
+    for (const prop of ['clientHeight', 'scrollHeight']) {
+      Object.defineProperty(outer.body, prop, { get: () => rendered() - CHROME, configurable: true });
+    }
+    Object.defineProperty(inner.body, 'clientHeight', {
+      get: () => rendered() - CHROME - INNER_CHROME,
+      configurable: true,
+    });
+    Object.defineProperty(inner.body, 'scrollHeight', {
+      get: () => Math.max(layout.content, rendered() - CHROME - INNER_CHROME),
+      configurable: true,
+    });
+    document.body.appendChild(outer.root);
+    restackFloatingCards();
+    resized(outer);
+    const capped = outer.root.style.maxHeight;
+    expect(capped).not.toBe('');
+    expect(topOf(outer)).toBeGreaterThanOrEqual(0);
+
+    resized(outer);
+    resized(outer);
+    await Promise.resolve();
+    expect(outer.root.style.maxHeight).toBe(capped);
+  });
+
   test('a capped card is released when its content shrinks again', () => {
     openCard('card-below', 100);
     const { card, layout } = openCard('card-shrinks', 600);

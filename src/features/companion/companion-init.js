@@ -96,7 +96,7 @@ export async function companion_initialize() {
 async function startIntro() {
   try {
     introModule = introModule || (await INTRO_LOADER());
-    // "Switch these off" takes the chips off the page there and then, as a toggle does.
+    // "Switch these off" takes the cards off the page there and then, as a toggle does.
     await introModule.init({ onSwitchedOff: keys => keys.forEach(stopFeature) });
   } catch (error) {
     console.error('[Companion] Introduction failed to start:', error);

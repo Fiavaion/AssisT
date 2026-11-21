@@ -8,7 +8,13 @@
  * off again when the switch is unticked.
  */
 
-import { test, expect, openReadyPopup } from './extension-fixture.js';
+import {
+  test,
+  expect,
+  openReadyPopup,
+  openLmsCard,
+  LMS_HOME_TOGGLE,
+} from './extension-fixture.js';
 
 const ORIGIN = 'https://thispage.instructure.com';
 const PAGE_URL = `${ORIGIN}/courses/7/pages/welcome`;
@@ -94,10 +100,7 @@ async function routeCanvas(context) {
 }
 
 async function openThisPage(page) {
-  const chip = page.locator('#assist-companion-this-page-toggle');
-  await expect(chip).toBeVisible({ timeout: 15000 });
-  await chip.focus();
-  await page.keyboard.press('Enter');
+  await openLmsCard(page, 'This page');
   const card = page.locator('#assist-companion-this-page');
   await expect(card).toBeVisible();
   return card;
@@ -122,7 +125,8 @@ test.describe('This page on Canvas', () => {
     await expect(card.getByRole('heading', { name: 'Calm mode' })).toBeVisible();
     await expect(card.getByRole('heading', { name: 'Listen to the course' })).toBeVisible();
     await expect(card.getByRole('button', { name: 'Start' })).toBeVisible();
-    await expect(card.locator(':focus')).toHaveCount(1);
+    // The card opens as a tab of the AssisT panel, and focus goes to its tab.
+    await expect(page.locator('#assist-lms-home-panel-tab-thisPage')).toBeFocused();
 
     await page.waitForTimeout(1000);
     expect(apiCalls).toEqual([]);
@@ -165,7 +169,7 @@ test.describe('This page on Canvas', () => {
 
     // A reload comes back calm, before the card is opened.
     await page.reload();
-    await expect(page.locator('#assist-companion-this-page-toggle')).toBeVisible({
+    await expect(page.locator(LMS_HOME_TOGGLE)).toBeVisible({
       timeout: 15000,
     });
     await expect(styles).toHaveCount(1);

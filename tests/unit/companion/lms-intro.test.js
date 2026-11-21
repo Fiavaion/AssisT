@@ -22,6 +22,7 @@ import {
   restackFloatingCards,
 } from '../../../src/features/companion/companion-ui.js';
 import { init, cleanup, introLines } from '../../../src/features/companion/lms-intro.js';
+import { registerLmsCard, cleanupLmsHome } from '../../../src/features/companion/lms-home.js';
 
 const INTRO_ID = 'assist-companion-lms-intro';
 
@@ -40,16 +41,10 @@ const press = el => el.dispatchEvent(new MouseEvent('click', { bubbles: true, ca
 const key = (el, k) =>
   el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
 
-/** A dock with one chip in it, as the learning-site cards leave it. */
-function mountChip() {
-  const row = document.createElement('div');
-  row.id = 'assist-companion-dock-chips';
-  const chip = document.createElement('button');
-  chip.type = 'button';
-  chip.textContent = 'my week';
-  row.appendChild(chip);
-  document.body.appendChild(row);
-  return chip;
+/** The AssisT home with one card on it, as the learning-site cards leave it. */
+function mountHome() {
+  registerLmsCard({ key: 'myWeek', label: 'My week', short: 'Week', open: jest.fn() });
+  return document.querySelector('#assist-lms-home .assist-lms-home__toggle');
 }
 
 beforeEach(() => {
@@ -71,6 +66,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  cleanupLmsHome();
   jest.useRealTimers();
   delete global.fetch;
 });
@@ -189,6 +185,12 @@ describe('when it shows', () => {
     expect(store[LMS_INTRO_SEEN_KEY]).toBe(true);
   });
 
+  test('says the cards are in the AssisT button at the bottom right of the page', async () => {
+    await init();
+
+    expect(intro().textContent).toMatch(/AssisT button at the bottom right of the page/);
+  });
+
   test('says that an online AI is the one way anything leaves the device', async () => {
     await init();
 
@@ -221,14 +223,14 @@ describe('Got it', () => {
     expect(store[LMS_INTRO_SEEN_KEY]).toBe(true);
   });
 
-  test('puts focus on the first chip when it was inside, and leaves it alone when it was not', async () => {
-    const chip = mountChip();
+  test('puts focus on the AssisT button when it was inside, and leaves it alone when it was not', async () => {
+    const toggle = mountHome();
     await init();
     button('Got it').focus();
 
     press(button('Got it'));
     await flush();
-    expect(document.activeElement).toBe(chip);
+    expect(document.activeElement).toBe(toggle);
 
     cleanup();
     store = {};
@@ -239,6 +241,34 @@ describe('Got it', () => {
     press(button('Got it'));
     await flush();
     expect(document.activeElement).toBe(field);
+  });
+
+  test('puts focus on the handle when AssisT is put away on this site', async () => {
+    const toggle = mountHome();
+    toggle.click();
+    press(
+      [...document.querySelectorAll('#assist-lms-home-menu button')].find(
+        b => b.textContent === 'Away'
+      )
+    );
+    const handle = document.querySelector('#assist-lms-home .assist-lms-home__handle');
+    expect(handle.hidden).toBe(false);
+    await init();
+    button('Got it').focus();
+
+    press(button('Got it'));
+    await flush();
+    expect(document.activeElement).toBe(handle);
+  });
+
+  test('with no AssisT button on the page, focus is left to the browser', async () => {
+    await init();
+    button('Got it').focus();
+
+    press(button('Got it'));
+    await flush();
+    expect(intro()).toBeNull();
+    expect(document.activeElement).toBe(document.body);
   });
 });
 
@@ -376,7 +406,7 @@ describe('introLines', () => {
 
 describe('a card the student opens', () => {
   test('hides the introduction while it is open and leaves it unanswered', async () => {
-    mountChip();
+    mountHome();
     await init();
     await flush();
     const asked = createCompanionCard({ id: 'asked-card', title: 'My week', floating: true });

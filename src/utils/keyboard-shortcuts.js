@@ -54,6 +54,9 @@ export const DEFAULT_SHORTCUTS = {
   // Confirmation tray (Saved … Undo)
   action_tray_focus: 'Alt+Shift+U',
 
+  // The AssisT button on a learning site (src/features/companion/lms-home.js)
+  lms_home_menu: 'Alt+Shift+H',
+
   // Display Modes
   focus_mode_toggle: 'Alt+F',
   reading_guide_toggle: 'Alt+G',
@@ -108,6 +111,9 @@ export const SHORTCUT_LABELS = {
 
   // Confirmation tray (Saved … Undo)
   action_tray_focus: 'Saved tray: Move focus to Undo',
+
+  // The AssisT button on a learning site
+  lms_home_menu: 'AssisT button: Open or close the menu on a learning site',
 
   // Display Modes
   focus_mode_toggle: 'Focus Mode: Toggle',

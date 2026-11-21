@@ -3,14 +3,14 @@
  * @module features/lms/moodle
  * @version 1.1.0
  * @description Provides integration with Moodle LMS including assignment, forum, and page readers
- * with floating action button (FAB) UI for content accessibility.
+ * offered as the AssisT home's page action for content accessibility.
  *
  * @features
  * - Dynamic adapter loading for Moodle-specific DOM selectors
  * - Assignment content reader with TTS support
  * - Forum post reader with multi-post handling
  * - Page resource reader for text content
- * - FAB (Floating Action Button) UI for triggering read actions
+ * - Each reader is the AssisT home's main action on its page
  * - Chrome storage integration for settings persistence
  * - Auto-initialization based on page detection
  *
@@ -35,6 +35,7 @@ import { showToast } from '../../core/ui/toast.js';
 import { initFeatureSettings } from '../../content/utils/storage-utils.js';
 import { isMoodlePage } from '../../adapters/lms-detect.js';
 import { joinForSpeech, readAloud } from './lms-read-aloud.js';
+import { setPageAction } from '../companion/lms-home.js';
 
 // === MODULE STATE ===
 
@@ -46,11 +47,11 @@ import { joinForSpeech, readAloud } from './lms-read-aloud.js';
 let moodle_enabled = false;
 
 /**
- * Reference to the current Moodle FAB element
- * @type {HTMLElement|null}
+ * Takes this page's reader off the AssisT home; null while none is set
+ * @type {(() => void)|null}
  * @private
  */
-let moodle_fabElement = null;
+let moodle_clearReadAction = null;
 
 /**
  * Dynamically imported Moodle Adapter module
@@ -98,7 +99,7 @@ export async function moodle_loadAdapter() {
  * - Checks if Moodle integration is enabled
  * - Loads the Moodle adapter, which no-ops off Moodle
  * - Detects the current Moodle page type (assignment, forum, page)
- * - Initializes appropriate reader features with FAB buttons
+ * - Initializes the reader for the page as the AssisT home's page action
  * @fires moodle_initializeAssignmentReader
  * @fires moodle_initializeForumReader
  * @fires moodle_initializePageReader
@@ -138,9 +139,7 @@ export async function moodle_initialize() {
  * @function moodle_initializeAssignmentReader
  * @description
  * - Extracts assignment content (title, description, instructions)
- * - Creates a FAB button with "Read Assignment" text
- * - Appends FAB to DOM for user interaction
- * @listens click - Triggers moodle_readContent with assignment data
+ * - Sets "Read this assignment" as the page action, which calls moodle_readContent
  */
 export async function moodle_initializeAssignmentReader() {
   const adapter = await moodle_loadAdapter();
@@ -156,15 +155,7 @@ export async function moodle_initializeAssignmentReader() {
 
   console.log('[Moodle] Assignment detected');
 
-  // Create FAB button
-  moodle_fabElement = adapter.createMoodleFAB({
-    text: 'Read Assignment',
-    icon: '📖',
-    onClick: () => moodle_readContent(assignment),
-    position: 'bottom-right',
-  });
-
-  document.body.appendChild(moodle_fabElement);
+  moodle_setReadAction('Read this assignment', () => moodle_readContent(assignment));
   console.log('[Moodle] Assignment Reader initialized');
 }
 
@@ -174,9 +165,7 @@ export async function moodle_initializeAssignmentReader() {
  * @function moodle_initializeForumReader
  * @description
  * - Extracts all forum posts (author, content, metadata)
- * - Creates a FAB button with "Read Forum" text and post count
- * - Appends FAB to DOM for user interaction
- * @listens click - Triggers moodle_readPosts with all forum posts
+ * - Sets "Read this discussion" as the page action, which calls moodle_readPosts
  */
 export async function moodle_initializeForumReader() {
   const adapter = await moodle_loadAdapter();
@@ -192,15 +181,7 @@ export async function moodle_initializeForumReader() {
 
   console.log('[Moodle] Forum detected with', posts.length, 'posts');
 
-  // Create FAB button to read all posts
-  moodle_fabElement = adapter.createMoodleFAB({
-    text: 'Read Forum',
-    icon: '💬',
-    onClick: () => moodle_readPosts(posts),
-    position: 'bottom-right',
-  });
-
-  document.body.appendChild(moodle_fabElement);
+  moodle_setReadAction('Read this discussion', () => moodle_readPosts(posts));
   console.log('[Moodle] Forum Reader initialized');
 }
 
@@ -210,9 +191,7 @@ export async function moodle_initializeForumReader() {
  * @function moodle_initializePageReader
  * @description
  * - Extracts page resource content (title, body text)
- * - Creates a FAB button with "Read Page" text
- * - Appends FAB to DOM for user interaction
- * @listens click - Triggers moodle_readContent with page data
+ * - Sets "Read this page" as the page action, which calls moodle_readContent
  */
 export async function moodle_initializePageReader() {
   const adapter = await moodle_loadAdapter();
@@ -228,15 +207,7 @@ export async function moodle_initializePageReader() {
 
   console.log('[Moodle] Page resource detected');
 
-  // Create FAB button
-  moodle_fabElement = adapter.createMoodleFAB({
-    text: 'Read Page',
-    icon: '📄',
-    onClick: () => moodle_readContent(page),
-    position: 'bottom-right',
-  });
-
-  document.body.appendChild(moodle_fabElement);
+  moodle_setReadAction('Read this page', () => moodle_readContent(page));
   console.log('[Moodle] Page Reader initialized');
 }
 
@@ -284,23 +255,23 @@ export function moodle_readPosts(posts) {
 
 // === CLEANUP ===
 
-/**
- * Remove Moodle FAB from DOM
- * @function moodle_removeFAB
- * @description Safely removes the FAB element and clears the reference
- */
-export function moodle_removeFAB() {
-  if (moodle_fabElement) {
-    moodle_fabElement.remove();
-    moodle_fabElement = null;
-  }
+/** Make one reader the AssisT home's page action, replacing any this module set before. */
+function moodle_setReadAction(label, run) {
+  moodle_removeReadAction();
+  moodle_clearReadAction = setPageAction({ label, short: 'Read', run });
+}
+
+/** Take this page's reader off the AssisT home, if this module set one. */
+function moodle_removeReadAction() {
+  moodle_clearReadAction?.();
+  moodle_clearReadAction = null;
 }
 
 /**
- * Tear down what this module injected (the FAB). Safe to call on any page.
+ * Tear down what this module put on the page (the reader action). Safe to call on any page.
  */
 export function moodle_cleanup() {
-  moodle_removeFAB();
+  moodle_removeReadAction();
 }
 
 /**
@@ -338,7 +309,7 @@ function applySettings(settings, isInit = false) {
     }
   } else if (!newEnabled && wasEnabled) {
     moodle_enabled = false;
-    moodle_removeFAB();
+    moodle_removeReadAction();
     if (!isInit && isMoodlePage()) {
       showToast('Moodle Integration disabled');
     }

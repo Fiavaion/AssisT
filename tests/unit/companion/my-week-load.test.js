@@ -30,8 +30,8 @@ const { detectLms } = require('../../../src/adapters/lms-detect.js');
 const myWeek = require('../../../src/features/companion/my-week-ui.js');
 const thisAssignment = require('../../../src/features/companion/this-assignment-ui.js');
 const { setDebugLoggingForTests } = require('../../../src/utils/debug-log.js');
+const { openFromHome } = require('./lms-home-helpers.js');
 
-const TOGGLE_ID = 'assist-companion-my-week-toggle';
 const CARD_ID = 'assist-companion-my-week';
 
 let net;
@@ -57,7 +57,10 @@ const settle = async () => {
 };
 const enter = el =>
   el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-const chip = () => document.getElementById(TOGGLE_ID);
+const card = () => document.getElementById(CARD_ID);
+const closeCard = () => enter(card().querySelector('.assist-companion-card__close'));
+/** What the old chip did: open My week from the AssisT home, or close it when it is open. */
+const toggle = () => (card() ? closeCard() : openFromHome('My week'));
 const refresh = () =>
   Array.from(document.querySelectorAll(`#${CARD_ID} button`)).find(b =>
     b.textContent.includes('Refresh')
@@ -79,7 +82,7 @@ afterEach(() => {
 
 test('opening and closing eleven times never has more than two requests out', async () => {
   for (let i = 0; i < 11; i += 1) {
-    enter(chip());
+    toggle();
     await settle();
   }
   expect(document.getElementById(CARD_ID)).not.toBeNull();
@@ -88,7 +91,7 @@ test('opening and closing eleven times never has more than two requests out', as
 });
 
 test('Refresh pressed again and again while loading sends nothing more', async () => {
-  enter(chip());
+  openFromHome('My week');
   await settle();
   const sent = net.calls;
   for (let i = 0; i < 5; i += 1) {
@@ -100,17 +103,17 @@ test('Refresh pressed again and again while loading sends nothing more', async (
 });
 
 test('closing the card leaves nothing in flight', async () => {
-  enter(chip());
+  openFromHome('My week');
   await settle();
   expect(net.inFlight).toBeGreaterThan(0);
-  enter(chip());
+  closeCard();
   await settle();
   expect(document.getElementById(CARD_ID)).toBeNull();
   expect(net.inFlight).toBe(0);
 });
 
 test('switching the feature off leaves nothing in flight', async () => {
-  enter(chip());
+  openFromHome('My week');
   await settle();
   myWeek.cleanup();
   await settle();
@@ -128,10 +131,10 @@ test('a closed card fetches no further pages', async () => {
       );
     });
   });
-  enter(chip());
+  openFromHome('My week');
   await settle();
   const sent = net.calls;
-  enter(chip());
+  closeCard();
   answer({
     status: 200,
     ok: true,
@@ -160,13 +163,13 @@ describe.each([
 
   test('never more than two requests out, and none once the card closes', async () => {
     for (let i = 0; i < 5; i += 1) {
-      enter(chip());
+      toggle();
       await settle();
     }
     expect(net.calls).toBeGreaterThan(0);
     expect(net.peak).toBeLessThanOrEqual(2);
-    if (document.getElementById(CARD_ID)) {
-      enter(chip());
+    if (card()) {
+      closeCard();
       await settle();
     }
     expect(net.inFlight).toBe(0);
@@ -174,8 +177,6 @@ describe.each([
 });
 
 describe('My week and This assignment together on one Canvas page', () => {
-  const ASSIGNMENT_CHIP = 'assist-companion-this-assignment-toggle';
-
   beforeEach(async () => {
     getAIMode.mockResolvedValue({ isOff: true });
     window.history.pushState({}, '', '/courses/7/assignments/22');
@@ -188,14 +189,14 @@ describe('My week and This assignment together on one Canvas page', () => {
   });
 
   test('share one limit: never more than two requests out in total', async () => {
-    enter(chip());
-    enter(document.getElementById(ASSIGNMENT_CHIP));
+    openFromHome('My week');
+    openFromHome('This assignment');
     await settle();
     expect(document.getElementById(CARD_ID)).not.toBeNull();
     expect(document.getElementById('assist-companion-this-assignment')).not.toBeNull();
     expect(net.calls).toBe(2);
     expect(net.peak).toBeLessThanOrEqual(2);
-    enter(chip());
+    closeCard();
     await settle();
     // My week's two slots went to the assignment card's queued reads, not to anything new.
     expect(net.inFlight).toBeLessThanOrEqual(2);
@@ -219,8 +220,8 @@ describe('My week and This assignment together on one Canvas page', () => {
       runtime: { getManifest: () => ({ version: '1' }) },
     };
     try {
-      enter(document.getElementById(ASSIGNMENT_CHIP));
-      enter(chip());
+      openFromHome('This assignment');
+      openFromHome('My week');
       await settle();
       const copy = Array.from(document.querySelectorAll(`#${CARD_ID} button`)).find(b =>
         b.textContent.includes('Copy test report')
