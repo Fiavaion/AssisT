@@ -10,7 +10,8 @@
  * Then, once each control had a slot of its own, the three small chips stacked up the left edge
  * and covered the page's Submit button — `elementFromPoint` over it returned
  * `assist-companion-lecture-toggle` and a real click never reached the page. The chips now share
- * one collapsible dock, which takes a single slot on the rail.
+ * one collapsible dock, which takes a single slot on the rail. The lecture companion has since moved
+ * into the AssisT home on a learning site, so it is in neither.
  */
 
 jest.mock('../../../src/features/companion/companion-settings.js', () => ({
@@ -42,6 +43,7 @@ import {
   unmountMathCalculator,
 } from '../../../src/features/maths/math-calculator.js';
 import * as lectureUi from '../../../src/features/companion/lecture-ui.js';
+import { cleanupLmsHome } from '../../../src/features/companion/lms-home.js';
 import * as authorshipUi from '../../../src/features/authorship/authorship-ui.js';
 import { createCaptureButtons } from '../../../src/features/citations/capture/citation-capture-buttons.js';
 
@@ -68,6 +70,7 @@ beforeEach(() => {
 afterEach(() => {
   unmountMathCalculator();
   lectureUi.cleanup();
+  cleanupLmsHome();
   authorshipUi.cleanup();
   unmountDock();
 });
@@ -86,11 +89,7 @@ test('every small chip on an LMS page sits inside the one dock', async () => {
   const dock = document.getElementById(DOCK_ID);
   expect(dock).not.toBeNull();
 
-  const chips = [
-    capture.el,
-    document.getElementById('assist-companion-lecture-toggle'),
-    document.querySelector('.assist-authorship-indicator'),
-  ];
+  const chips = [capture.el, document.querySelector('.assist-authorship-indicator')];
   for (const chip of chips) {
     expect(chip).not.toBeNull();
     expect(dock.contains(chip)).toBe(true);
@@ -100,14 +99,15 @@ test('every small chip on an LMS page sits inside the one dock', async () => {
 
   // Fixed order, whatever order the features started in.
   const order = [...dock.querySelectorAll('.assist-companion-dock__chips > *')];
-  expect(order[0]).toBe(capture.el);
-  expect(order[1]).toBe(document.querySelector('.assist-authorship-indicator'));
-  expect(order[2]).toBe(document.getElementById('assist-companion-lecture-toggle'));
+  expect(order).toEqual([capture.el, document.querySelector('.assist-authorship-indicator')]);
+  // The lecture companion is in the AssisT home now, not a chip.
+  expect(document.getElementById('assist-companion-lecture-toggle')).toBeNull();
+  expect(document.getElementById('assist-lms-home')).not.toBeNull();
 });
 
-test('the Maths tools button is a chip in the dock, after lecture, with no rail slot of its own', async () => {
+test('the Maths tools button is a chip in the dock, after citation capture, with no rail slot of its own', async () => {
   mountMathCalculator();
-  await lectureUi.init();
+  const capture = createCaptureButtons();
   await flush();
 
   const maths = document.getElementById('assist-mathcalc-chip');
@@ -120,12 +120,12 @@ test('the Maths tools button is a chip in the dock, after lecture, with no rail 
   expect(dock.style.bottom).toBe('16px');
 
   const order = [...dock.querySelectorAll('.assist-companion-dock__chips > *')];
-  expect(order).toEqual([document.getElementById('assist-companion-lecture-toggle'), maths]);
+  expect(order).toEqual([capture.el, maths]);
 });
 
 test('the Maths panel opens clear of the dock', async () => {
   const handle = mountMathCalculator();
-  await lectureUi.init();
+  createCaptureButtons();
   await flush();
 
   handle.open();
@@ -137,18 +137,18 @@ test('the Maths panel opens clear of the dock', async () => {
 
 test('turning the calculator off takes its chip out of the dock and leaves the others', async () => {
   mountMathCalculator();
-  await lectureUi.init();
+  const capture = createCaptureButtons();
   await flush();
 
   unmountMathCalculator();
 
   const dock = document.getElementById(DOCK_ID);
   expect(document.getElementById('assist-mathcalc-chip')).toBeNull();
-  expect(dock.contains(document.getElementById('assist-companion-lecture-toggle'))).toBe(true);
+  expect(dock.contains(capture.el)).toBe(true);
 });
 
 test('a companion card clears the chip dock instead of covering it', async () => {
-  await lectureUi.init();
+  createCaptureButtons();
   await flush();
 
   const card = createCompanionCard({ id: 'assist-test-card', title: 'A card', floating: true });

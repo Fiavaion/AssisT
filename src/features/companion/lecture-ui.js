@@ -8,6 +8,10 @@
  * triggered only when the student presses Start. Tab-audio capture is deliberately out of
  * scope here (it would need a manifest permission change).
  *
+ * On a learning site the card is a tab of the AssisT panel, opened from the AssisT menu
+ * (lms-home.js), so it puts nothing of its own on the page. Elsewhere the popup's "Start lecture
+ * captions" opens it as a floating card.
+ *
  * @module features/companion/lecture-ui
  */
 
@@ -18,15 +22,14 @@ import {
   companionStatusRegion,
   isLmsHost,
 } from './companion-ui.js';
-import { attachAccessibleHandler } from '../../utils/event-handlers.js';
-import { Z } from '../../utils/z-index.js';
 import { downloadFile } from '../../utils/download-file.js';
-import { dockChip, undockChip } from './chip-dock.js';
+import { registerLmsCard, showInPanel, isInPanel, closeInPanel } from './lms-home.js';
 import { getAIMode, generateWithAI } from '../shared/ai-feature-client.js';
 import { allowDictation, onDictationWithdrawn } from '../../utils/dictation-consent.js';
 
-const TOGGLE_ID = 'assist-companion-lecture-toggle';
 const CARD_ID = 'assist-companion-lecture';
+const CARD_KEY = 'lecture';
+const CARD_LABEL = 'Lecture notes';
 const STORAGE_KEY = 'companionLectureNotes';
 const MAX_SESSIONS = 20;
 const MAX_TRANSCRIPT_CHARS = 8000;
@@ -58,6 +61,8 @@ let statusRegion = null;
 let transcriptEl = null;
 let closeCardFn = null;
 let releaseWithdrawal = () => {};
+/** Takes the card off the AssisT home; set while it is registered there. */
+let unregister = null;
 let partialEl = null;
 let restartTimer = null;
 let restartsWithoutStart = 0;
@@ -508,9 +513,11 @@ function focusCard() {
 }
 
 /**
- * Build (or replace) the floating lecture-notes card.
+ * Build (or replace) the lecture-notes card: a tab of the AssisT panel on a learning site, a
+ * floating card elsewhere.
  */
 function openCard() {
+  const inPanel = unregister !== null;
   transcriptLines = [];
   markers = [];
   interimText = '';
@@ -525,7 +532,14 @@ function openCard() {
   const { root, body, close } = createCompanionCard({
     id: CARD_ID,
     title: '🎙️ Lecture notes',
-    floating: true,
+    floating: !inPanel,
+    ...(inPanel
+      ? {
+          escapeCloses: false,
+          // The AssisT home moves focus when the card leaves its panel.
+          focusOnClose: () => null,
+        }
+      : {}),
     onClose: () => {
       stopRecognition();
       closeCardFn = null;
@@ -533,10 +547,19 @@ function openCard() {
   });
   closeCardFn = close;
 
-  if (!getSpeechRecognitionCtor()) {
-    body.appendChild(buildNotSupportedMessage());
+  /** Put the built card on the page: its own panel tab (which takes focus), or floating. */
+  const place = () => {
+    if (inPanel) {
+      showInPanel({ key: CARD_KEY, title: CARD_LABEL, root, close });
+      return;
+    }
     document.body.appendChild(root);
     focusCard();
+  };
+
+  if (!getSpeechRecognitionCtor()) {
+    body.appendChild(buildNotSupportedMessage());
+    place();
     return;
   }
 
@@ -601,59 +624,34 @@ function openCard() {
   statusRegion = companionStatusRegion(body);
   statusRegion.textContent = 'Paused';
 
-  document.body.appendChild(root);
-  focusCard();
+  place();
 
   // Additive AI action — fire-and-forget; internally guarded against every failure mode.
   maybeAddStructureButton(buttonsRow, body);
 }
 
 /**
- * Toggle the lecture-notes card: opens it when closed, closes it (stopping any active
- * recognition) when already open.
+ * Show the card: select its tab when it is already in the panel, focus it when it is already
+ * floating, else open it. What it has heard so far stays.
  */
-function toggleCard() {
-  if (document.getElementById(CARD_ID)) {
-    if (closeCardFn) {
-      closeCardFn();
-    } else {
-      document.getElementById(CARD_ID)?.remove();
-    }
+function showCard() {
+  const root = document.getElementById(CARD_ID);
+  if (root && isInPanel(CARD_KEY)) {
+    showInPanel({ key: CARD_KEY, title: CARD_LABEL, root, close: closeCardFn });
+    return;
+  }
+  if (root) {
+    focusCard();
     return;
   }
   openCard();
 }
 
-function mountToggleButton() {
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.id = TOGGLE_ID;
-  btn.textContent = '🎙️ lecture';
-  btn.setAttribute('aria-label', 'Lecture companion — live captions from your microphone');
-  btn.style.zIndex = String(Z.CONTROLS);
-  btn.style.border = '1px solid #4e6f78';
-  btn.style.background = '#4e6f78';
-  btn.style.color = '#ffffff';
-  btn.style.borderRadius = '999px';
-  btn.style.padding = '8px 14px';
-  btn.style.fontSize = '13px';
-  btn.style.fontWeight = '600';
-  btn.style.cursor = 'pointer';
-
-  attachAccessibleHandler(btn, 'Lecture companion toggle', toggleCard);
-
-  // The chip dock owns where the small chips sit: one cluster that lifts clear of
-  // the page's own controls (see src/features/companion/chip-dock.js).
-  dockChip('lecture-toggle', btn);
-}
-
 /**
- * Mount the floating "🎙️ lecture" toggle button when the 'lecture' companion feature is
- * enabled on an LMS page. Idempotent — a repeat call is a no-op once mounted.
- *
- * The chip stays on LMS hosts: on a video player or a meeting page a pill of ours over someone
- * else's controls gets in the way more often than it helps. The popup's "Start lecture captions"
- * button opens the card on any page instead (openLectureNotes).
+ * Put Lecture notes in the AssisT menu when the lecture companion is on and this is a learning
+ * site. Elsewhere it puts nothing on the page: on a video player or a meeting page a control of
+ * ours over someone else's gets in the way more often than it helps, and the popup's "Start lecture
+ * captions" opens the card there instead (openLectureNotes). Idempotent.
  * @returns {Promise<void>}
  */
 export async function init() {
@@ -666,16 +664,19 @@ export async function init() {
   if (!enabled || !isLmsHost()) {
     return;
   }
-  if (document.getElementById(TOGGLE_ID)) {
-    return;
-  }
-  mountToggleButton();
+  // Registering again replaces the earlier entry, so a second init leaves one.
+  unregister = registerLmsCard({
+    key: CARD_KEY,
+    label: CARD_LABEL,
+    short: 'Lecture',
+    open: showCard,
+  });
 }
 
 /**
  * Open the lecture-notes card for the popup's "Start lecture captions" button, on any page the
- * content script runs on, chip or no chip. A card already open stays open with what it has heard
- * so far, and takes focus again.
+ * content script runs on: in the AssisT panel on a learning site, floating elsewhere. A card
+ * already open stays open with what it has heard so far, and takes focus again.
  * @returns {Promise<boolean>} whether the card is open; false while the feature is switched off
  */
 export async function openLectureNotes() {
@@ -688,11 +689,7 @@ export async function openLectureNotes() {
   if (!enabled) {
     return false;
   }
-  if (document.getElementById(CARD_ID)) {
-    focusCard();
-  } else {
-    openCard();
-  }
+  showCard();
   return true;
 }
 
@@ -701,8 +698,9 @@ export async function openLectureNotes() {
  */
 export function cleanup() {
   stopRecognition();
-  undockChip('lecture-toggle');
-  document.getElementById(TOGGLE_ID)?.remove();
+  closeInPanel(CARD_KEY);
+  unregister?.();
+  unregister = null;
   document.getElementById(CARD_ID)?.remove();
   closeCardFn = null;
   transcriptLines = [];

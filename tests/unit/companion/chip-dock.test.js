@@ -74,20 +74,19 @@ describe('the cluster', () => {
   });
 
   test('chips keep a fixed order however they arrive', () => {
-    const lecture = chip('lecture', '🎙️ lecture');
+    const stats = chip('stats', '📊 stats');
     const cite = chip('cite', 'Cite this source');
-    dockChip('lecture-toggle', lecture);
+    dockChip('text-stats', stats);
     dockChip('citation-capture-bar', cite);
 
     const order = [...document.querySelectorAll(`${CHIPS} > *`)];
-    expect(order).toEqual([cite, lecture]);
+    expect(order).toEqual([cite, stats]);
   });
 
-  test('the general tray order is citation capture, writing history, lecture, text statistics, Maths', () => {
+  test('the general tray order is citation capture, writing history, text statistics, Maths', () => {
     const ids = [
       'citation-capture-bar',
       'authorship-indicator',
-      'lecture-toggle',
       'text-stats',
       'maths-tools',
     ];
@@ -110,7 +109,7 @@ describe('the cluster', () => {
 
   test('dockInlineEdge names the edge the dock is anchored to', () => {
     expect(dockInlineEdge()).toBe('left');
-    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    dockChip('text-stats', chip('stats', '📊 stats'));
     expect(dockInlineEdge()).toBe('left');
     const dock = document.getElementById(DOCK_ID);
     dock.style.left = '';
@@ -123,10 +122,10 @@ describe('the cluster', () => {
     // so the document order has to be that order - the chips used to be three separate elements
     // mounted in whatever order their features happened to start in, and Tab visited them in that
     // order rather than the one on screen (SC 2.4.3).
-    const lecture = chip('lecture', '🎙️ lecture');
+    const stats = chip('stats', '📊 stats');
     const history = chip('history', '✍️ history');
     const cite = chip('cite', 'Cite this source');
-    dockChip('lecture-toggle', lecture);
+    dockChip('text-stats', stats);
     dockChip('authorship-indicator', history);
     dockChip('citation-capture-bar', cite);
 
@@ -136,16 +135,16 @@ describe('the cluster', () => {
     expect(focusable).toEqual([
       cite,
       history,
-      lecture,
+      stats,
       document.querySelector(AWAY),
     ]);
   });
 
   test('the dock goes away with the last chip, leaving the corner to the page', () => {
-    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    dockChip('text-stats', chip('stats', '📊 stats'));
     dockChip('citation-capture-bar', chip('cite', 'Cite'));
 
-    undockChip('lecture-toggle');
+    undockChip('text-stats');
     expect(document.getElementById(DOCK_ID)).not.toBeNull();
 
     undockChip('citation-capture-bar');
@@ -153,27 +152,27 @@ describe('the cluster', () => {
   });
 
   test('re-docking a chip id replaces the old element rather than leaving it behind', () => {
-    const first = chip('lecture', '🎙️ lecture');
-    const second = chip('lecture-2', '🎙️ lecture');
-    dockChip('lecture-toggle', first);
-    dockChip('lecture-toggle', second);
+    const first = chip('stats', '📊 stats');
+    const second = chip('stats-2', '📊 stats');
+    dockChip('text-stats', first);
+    dockChip('text-stats', second);
 
     expect([...document.querySelectorAll(`${CHIPS} > *`)]).toEqual([second]);
     expect(first.isConnected).toBe(false);
   });
 
   test('re-docking the same element keeps it in the dock', () => {
-    const lecture = chip('lecture', '🎙️ lecture');
-    dockChip('lecture-toggle', lecture);
-    dockChip('lecture-toggle', lecture);
+    const stats = chip('stats', '📊 stats');
+    dockChip('text-stats', stats);
+    dockChip('text-stats', stats);
 
-    expect([...document.querySelectorAll(`${CHIPS} > *`)]).toEqual([lecture]);
+    expect([...document.querySelectorAll(`${CHIPS} > *`)]).toEqual([stats]);
   });
 
   test('there is no collapse control: put away and the handle are the only ways to shrink it', () => {
     // Two controls for shrinking one corner confused the student who reported it, and the
     // collapse one looked broken: pressing it changed nothing on screen.
-    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    dockChip('text-stats', chip('stats', '📊 stats'));
     const dock = document.getElementById(DOCK_ID);
 
     expect(dock.querySelector('.assist-companion-dock__toggle')).toBeNull();
@@ -185,7 +184,7 @@ describe('the cluster', () => {
 
   test('a collapsed state remembered by an older version is ignored', async () => {
     chrome.storage.local.get.mockResolvedValue({ companionDockCollapsed: true });
-    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    dockChip('text-stats', chip('stats', '📊 stats'));
     for (let i = 0; i < 4; i++) {
       await Promise.resolve();
     }
@@ -197,7 +196,7 @@ describe('the cluster', () => {
     const width = window.innerWidth;
     window.innerWidth = 320;
     try {
-      dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+      dockChip('text-stats', chip('stats', '📊 stats'));
       for (let i = 0; i < 4; i++) {
         await Promise.resolve();
       }
@@ -212,9 +211,9 @@ describe('on screen only while a chip is', () => {
   const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
   test('a dock holding only a hidden chip leaves the corner to the page', () => {
-    const lecture = chip('lecture', '🎙️ lecture');
-    lecture.hidden = true;
-    dockChip('lecture-toggle', lecture);
+    const stats = chip('stats', '📊 stats');
+    stats.hidden = true;
+    dockChip('text-stats', stats);
 
     const dock = document.getElementById(DOCK_ID);
     expect(dock.hidden).toBe(true);
@@ -232,16 +231,16 @@ describe('on screen only while a chip is', () => {
   });
 
   test('a chip that hides itself with display:none takes the dock with it', async () => {
-    const lecture = chip('lecture', '🎙️ lecture');
-    dockChip('lecture-toggle', lecture);
+    const stats = chip('stats', '📊 stats');
+    dockChip('text-stats', stats);
     const dock = document.getElementById(DOCK_ID);
     expect(dock.hidden).toBe(false);
 
-    lecture.style.display = 'none';
+    stats.style.display = 'none';
     await settle();
     expect(dock.hidden).toBe(true);
 
-    lecture.style.display = '';
+    stats.style.display = '';
     await settle();
     expect(dock.hidden).toBe(false);
   });
@@ -259,9 +258,9 @@ describe('on screen only while a chip is', () => {
   });
 
   test('one shown chip is enough, whatever the others are doing', () => {
-    const hiddenChip = chip('lecture', '🎙️ lecture');
+    const hiddenChip = chip('stats', '📊 stats');
     hiddenChip.hidden = true;
-    dockChip('lecture-toggle', hiddenChip);
+    dockChip('text-stats', hiddenChip);
     dockChip('citation-capture-bar', chip('cite', 'Cite this source'));
 
     expect(document.getElementById(DOCK_ID).hidden).toBe(false);
@@ -271,14 +270,14 @@ describe('on screen only while a chip is', () => {
     chrome.storage.local.get.mockResolvedValue({
       companionDockAwaySites: { [location.origin]: true },
     });
-    const lecture = chip('lecture', '🎙️ lecture');
-    dockChip('lecture-toggle', lecture);
+    const stats = chip('stats', '📊 stats');
+    dockChip('text-stats', stats);
     for (let i = 0; i < 4; i++) {
       await Promise.resolve();
     }
     expect(document.querySelector(HANDLE).hidden).toBe(false);
 
-    lecture.hidden = true;
+    stats.hidden = true;
     await settle();
 
     expect(document.getElementById(DOCK_ID).hidden).toBe(true);
@@ -364,7 +363,7 @@ describe('staying off them once the dock is on a page', () => {
   /** A dock mounted on a page whose Submit button is directly underneath it. */
   function dockOverSubmit() {
     pageSubmitButton();
-    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    dockChip('text-stats', chip('stats', '📊 stats'));
     const el = document.getElementById(DOCK_ID);
     measureDockAs(el, DOCK_BOX);
     return el;
@@ -414,7 +413,7 @@ describe('staying off them once the dock is on a page', () => {
 
 test('dockExtent reports 0 with no dock, and a clearance once one is mounted', () => {
   expect(dockExtent()).toBe(0);
-  dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+  dockChip('text-stats', chip('stats', '📊 stats'));
   expect(dockExtent()).toBeGreaterThan(EDGE_INSET);
 });
 
@@ -466,7 +465,7 @@ describe('staying off the page own content', () => {
 
   test('it leaves an edge it cannot clear and takes the one that is free', () => {
     contentsColumn();
-    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    dockChip('text-stats', chip('stats', '📊 stats'));
     const el = document.getElementById(DOCK_ID);
     measureDockAs(el, PILL);
 
@@ -488,7 +487,7 @@ describe('staying off the page own content', () => {
     document.body.appendChild(home);
     placeInRail(home, 'lms-home');
 
-    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    dockChip('text-stats', chip('stats', '📊 stats'));
     const el = document.getElementById(DOCK_ID);
     measureDockAs(el, PILL);
     layoutRail(CORNER.BOTTOM_LEFT);
@@ -506,7 +505,7 @@ describe('staying off the page own content', () => {
     // layout - so on a page with a full-height column, pressing the old collapse control to show
     // them changed nothing on screen.
     contentsColumn();
-    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    dockChip('text-stats', chip('stats', '📊 stats'));
     const el = document.getElementById(DOCK_ID);
     measureDockAs(el, PILL);
 
@@ -520,7 +519,7 @@ describe('staying off the page own content', () => {
 
 describe('putting AssisT away', () => {
   test('the put-away control is a named, keyboard-operable button with a 24px target', () => {
-    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    dockChip('text-stats', chip('stats', '📊 stats'));
     const awayBtn = document.querySelector(AWAY);
 
     expect(awayBtn.tagName).toBe('BUTTON');
@@ -534,7 +533,7 @@ describe('putting AssisT away', () => {
   });
 
   test('Enter on it leaves only the way back, and moves focus to it', () => {
-    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    dockChip('text-stats', chip('stats', '📊 stats'));
 
     document
       .querySelector(AWAY)
@@ -550,7 +549,7 @@ describe('putting AssisT away', () => {
 
   test('the choice is remembered against this site, not every site', async () => {
     chrome.storage.local.get.mockResolvedValue({});
-    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    dockChip('text-stats', chip('stats', '📊 stats'));
 
     document
       .querySelector(AWAY)
@@ -565,8 +564,8 @@ describe('putting AssisT away', () => {
   });
 
   test('the way back brings it all back, and forgets the choice', async () => {
-    const lecture = chip('lecture', '🎙️ lecture');
-    dockChip('lecture-toggle', lecture);
+    const stats = chip('stats', '📊 stats');
+    dockChip('text-stats', stats);
     document
       .querySelector(AWAY)
       .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
@@ -586,7 +585,7 @@ describe('putting AssisT away', () => {
     expect(document.querySelector(AWAY).hidden).toBe(false);
     // Focus moves to the first control that replaced the handle, so a keyboard student is never
     // left on a button that has gone (SC 3.2.2).
-    expect(document.activeElement).toBe(lecture);
+    expect(document.activeElement).toBe(stats);
     expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
       companionDockAwaySites: { 'https://elsewhere.example': true },
     });
@@ -596,7 +595,7 @@ describe('putting AssisT away', () => {
     chrome.storage.local.get.mockResolvedValue({
       companionDockAwaySites: { [location.origin]: true },
     });
-    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    dockChip('text-stats', chip('stats', '📊 stats'));
 
     for (let i = 0; i < 4; i++) {
       await Promise.resolve();
@@ -610,7 +609,7 @@ describe('putting AssisT away', () => {
     chrome.storage.local.get.mockResolvedValue({
       companionDockAwaySites: { 'https://elsewhere.example': true },
     });
-    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    dockChip('text-stats', chip('stats', '📊 stats'));
 
     for (let i = 0; i < 4; i++) {
       await Promise.resolve();
@@ -627,7 +626,7 @@ describe('putting AssisT away', () => {
     bar.appendChild(cite);
     bar.appendChild(chip('voice', 'Voice capture'));
     dockChip('citation-capture-bar', bar);
-    dockChip('lecture-toggle', chip('lecture', '🎙️ lecture'));
+    dockChip('text-stats', chip('stats', '📊 stats'));
 
     document
       .querySelector(AWAY)

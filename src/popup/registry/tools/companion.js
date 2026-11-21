@@ -146,8 +146,8 @@ const CONTROLS = {
 };
 
 /**
- * The lecture companion's way in. Its on-page chip is drawn on LMS hosts only and can be put away
- * per site, so the popup opens the card on whatever page is in front of the student
+ * The lecture companion's way in. On a learning site it is also in the AssisT menu; anywhere else
+ * this is the only way in, so the popup opens the card on whatever page is in front of the student
  * (companion-switches.js), and says why when it cannot.
  */
 const ACTIONS = {

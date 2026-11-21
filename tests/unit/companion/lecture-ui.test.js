@@ -3,8 +3,11 @@
  *
  * Unit tests for lecture-ui.js — the mic-based live captions/notes companion card.
  *
+ * On a learning site the card is a tab of the AssisT panel, opened from the AssisT menu; elsewhere
+ * the popup's Start lecture captions opens it floating. There is no pill of its own on any page.
+ *
  * EVENT DISPATCH NOTE:
- *   companionButton()/the toggle button use attachAccessibleHandler(), which wires click
+ *   companionButton() and the AssisT home use attachAccessibleHandler(), which wires click
  *   (the up-event) and keydown. Trigger handlers by dispatching a click MouseEvent (bubbles +
  *   cancelable).
  */
@@ -29,9 +32,19 @@ const { isCompanionEnabled } = require('../../../src/features/companion/companio
 const { isLmsHost } = require('../../../src/features/companion/companion-ui.js');
 const lectureUi = require('../../../src/features/companion/lecture-ui.js');
 const { allowDictation, onDictationWithdrawn } = require('../../../src/utils/dictation-consent.js');
+const { cleanupLmsHome } = require('../../../src/features/companion/lms-home.js');
+const {
+  homeToggle,
+  homeOffers,
+  homePanel,
+  panelTab,
+  openFromHome,
+} = require('./lms-home-helpers.js');
 
+/** The pill the lecture companion used to put beside the AssisT button. */
 const TOGGLE_ID = 'assist-companion-lecture-toggle';
 const CARD_ID = 'assist-companion-lecture';
+const MENU_LABEL = 'Lecture notes';
 
 function fireClick(el) {
   el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
@@ -73,7 +86,7 @@ function fakeInterimEvent(transcript) {
 }
 
 async function startListening() {
-  await openCardViaToggle();
+  await openCardViaHome();
   const card = document.getElementById(CARD_ID);
   const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
     b.textContent.includes('Start listening')
@@ -83,9 +96,9 @@ async function startListening() {
   return { card, instance: FakeSpeechRecognition.instances.at(-1) };
 }
 
-async function openCardViaToggle() {
+async function openCardViaHome() {
   await lectureUi.init();
-  fireClick(document.getElementById(TOGGLE_ID));
+  openFromHome(MENU_LABEL);
 }
 
 beforeEach(() => {
@@ -105,40 +118,52 @@ beforeEach(() => {
 
 afterEach(() => {
   lectureUi.cleanup();
+  cleanupLmsHome();
   delete window.SpeechRecognition;
   delete window.webkitSpeechRecognition;
 });
 
 describe('init()', () => {
-  test('renders only the small floating toggle button — no card', async () => {
+  test('on a learning site, it is an entry in the AssisT menu, with no pill and no card', async () => {
     await lectureUi.init();
-    const btn = document.getElementById(TOGGLE_ID);
-    expect(btn).not.toBeNull();
-    expect(btn.textContent).toBe('🎙️ lecture');
-    expect(btn.getAttribute('aria-label')).toBe(
-      'Lecture companion — live captions from your microphone'
-    );
+    expect(homeOffers(MENU_LABEL)).toBe(true);
+    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+    expect(document.getElementById('assist-companion-dock')).toBeNull();
     expect(document.getElementById(CARD_ID)).toBeNull();
   });
 
   test('disabled feature renders nothing', async () => {
     isCompanionEnabled.mockResolvedValue(false);
     await lectureUi.init();
+    expect(homeToggle()).toBeNull();
     expect(document.getElementById(TOGGLE_ID)).toBeNull();
   });
 
-  test('is idempotent — a second call does not duplicate the button', async () => {
+  test('is idempotent — a second call lists it once', async () => {
     await lectureUi.init();
     await lectureUi.init();
-    expect(document.querySelectorAll(`#${TOGGLE_ID}`).length).toBe(1);
+    homeToggle().click();
+    const items = [...document.querySelectorAll('#assist-lms-home-menu button')].filter(
+      btn => btn.textContent === MENU_LABEL
+    );
+    expect(items).toHaveLength(1);
+  });
+
+  test('elsewhere, init puts nothing on the page', async () => {
+    isLmsHost.mockReturnValue(false);
+    await lectureUi.init();
+    expect(homeToggle()).toBeNull();
+    expect(document.getElementById(TOGGLE_ID)).toBeNull();
   });
 });
 
 describe('opening the card', () => {
-  test('clicking the toggle opens the lecture-notes card with a Start button', async () => {
-    await openCardViaToggle();
+  test('Lecture notes in the AssisT menu opens the card as a tab of the panel, with a Start button', async () => {
+    await openCardViaHome();
     const card = document.getElementById(CARD_ID);
     expect(card).not.toBeNull();
+    expect(homePanel().contains(card)).toBe(true);
+    expect(panelTab('lecture').textContent).toBe(MENU_LABEL);
     const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
       b.textContent.includes('Start listening')
     );
@@ -148,7 +173,7 @@ describe('opening the card', () => {
   test('no SpeechRecognition support shows an honest message instead of Start', async () => {
     delete window.SpeechRecognition;
     delete window.webkitSpeechRecognition;
-    await openCardViaToggle();
+    await openCardViaHome();
     const card = document.getElementById(CARD_ID);
     expect(card.textContent).toMatch(/not supported in this browser/i);
     const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
@@ -160,7 +185,7 @@ describe('opening the card', () => {
 
 describe('recording flow', () => {
   test('Start begins recognition', async () => {
-    await openCardViaToggle();
+    await openCardViaHome();
     const card = document.getElementById(CARD_ID);
     const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
       b.textContent.includes('Start listening')
@@ -172,7 +197,7 @@ describe('recording flow', () => {
   });
 
   test('a final recognition result appends a timestamped transcript line', async () => {
-    await openCardViaToggle();
+    await openCardViaHome();
     const card = document.getElementById(CARD_ID);
     const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
       b.textContent.includes('Start listening')
@@ -189,7 +214,7 @@ describe('recording flow', () => {
   });
 
   test('Stop stops the active recognition instance', async () => {
-    await openCardViaToggle();
+    await openCardViaHome();
     const card = document.getElementById(CARD_ID);
     const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
       b.textContent.includes('Start listening')
@@ -323,7 +348,7 @@ describe('what the student is told while the microphone starts, fails and pauses
 describe('asking before any audio is sent', () => {
   test('a no to the dictation question starts nothing and says nothing was sent', async () => {
     allowDictation.mockResolvedValue(false);
-    await openCardViaToggle();
+    await openCardViaHome();
     const card = document.getElementById(CARD_ID);
     const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
       b.textContent.includes('Start listening')
@@ -344,7 +369,7 @@ describe('asking before any audio is sent', () => {
       stopOnWithdrawal = stop;
       return () => {};
     });
-    await openCardViaToggle();
+    await openCardViaHome();
     const card = document.getElementById(CARD_ID);
     const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
       b.textContent.includes('Start listening')
@@ -373,7 +398,7 @@ describe('save notes', () => {
       stored = { ...stored, ...update };
     });
 
-    await openCardViaToggle();
+    await openCardViaHome();
     const card = document.getElementById(CARD_ID);
     const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
       b.textContent.includes('Start listening')
@@ -400,8 +425,8 @@ describe('save notes', () => {
 });
 
 describe('cleanup()', () => {
-  test('removes the toggle button and the card, and stops recognition', async () => {
-    await openCardViaToggle();
+  test('removes its menu entry and the card, and stops recognition', async () => {
+    await openCardViaHome();
     const card = document.getElementById(CARD_ID);
     const startBtn = Array.from(card.querySelectorAll('button')).find(b =>
       b.textContent.includes('Start listening')
@@ -412,16 +437,15 @@ describe('cleanup()', () => {
 
     lectureUi.cleanup();
 
-    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+    expect(homeToggle()).toBeNull();
     expect(document.getElementById(CARD_ID)).toBeNull();
     expect(instance.stop).toHaveBeenCalled();
   });
 });
 
 /**
- * The popup's "Start lecture captions" button. The chip is only drawn on LMS hosts and can be put
- * away per site, so the popup's way in has to work without it: on any page the content script runs
- * on, chip or no chip.
+ * The popup's "Start lecture captions" button: the way in on a page that is not a learning site,
+ * where the card floats, and a second way in on one, where it opens in the AssisT panel.
  */
 describe('openLectureNotes() — the way in from the popup', () => {
   const startButton = () =>
@@ -429,20 +453,43 @@ describe('openLectureNotes() — the way in from the popup', () => {
       b.textContent.includes('Start listening')
     );
 
-  test('opens the card on a page that is not an LMS, where no chip is drawn', async () => {
+  beforeEach(() => {
     isLmsHost.mockReturnValue(false);
+  });
+
+  test('opens the card on a page that is not an LMS, floating, with no AssisT home', async () => {
     await lectureUi.init();
-    expect(document.getElementById(TOGGLE_ID)).toBeNull();
 
     await expect(lectureUi.openLectureNotes()).resolves.toBe(true);
 
     expect(document.getElementById(CARD_ID)).not.toBeNull();
+    expect(homePanel()).toBeNull();
     expect(document.getElementById(TOGGLE_ID)).toBeNull();
   });
 
-  test('opens the card when the chip is not on the page (put away, or never mounted)', async () => {
+  test('on a learning site, opens it as the panel tab and moves focus to that tab', async () => {
+    isLmsHost.mockReturnValue(true);
+    await lectureUi.init();
+
     await expect(lectureUi.openLectureNotes()).resolves.toBe(true);
-    expect(document.getElementById(CARD_ID)).not.toBeNull();
+
+    const card = document.getElementById(CARD_ID);
+    expect(homePanel().contains(card)).toBe(true);
+    expect(document.activeElement).toBe(panelTab('lecture'));
+  });
+
+  test('on a learning site, a second press keeps what it has heard', async () => {
+    isLmsHost.mockReturnValue(true);
+    await lectureUi.init();
+    await lectureUi.openLectureNotes();
+    fireClick(startButton());
+    await flush();
+    FakeSpeechRecognition.instances[0].onresult(fakeFinalEvent('first point'));
+
+    await lectureUi.openLectureNotes();
+
+    expect(document.getElementById(CARD_ID).textContent).toContain('first point');
+    expect(FakeSpeechRecognition.instances[0].stop).not.toHaveBeenCalled();
   });
 
   test('moves focus to Start listening', async () => {
@@ -478,7 +525,7 @@ describe('openLectureNotes() — the way in from the popup', () => {
     expect(document.getElementById(CARD_ID).contains(document.activeElement)).toBe(true);
   });
 
-  test('Start asks the same consent question as the chip-opened card', async () => {
+  test('Start asks the same consent question as the card opened from the AssisT menu', async () => {
     allowDictation.mockResolvedValue(false);
     await lectureUi.openLectureNotes();
     fireClick(startButton());
@@ -488,16 +535,17 @@ describe('openLectureNotes() — the way in from the popup', () => {
   });
 });
 
-describe('the chip', () => {
-  test('stays on LMS hosts only', async () => {
-    isLmsHost.mockReturnValue(false);
-    await lectureUi.init();
-    expect(document.getElementById(TOGGLE_ID)).toBeNull();
+describe('in the AssisT panel', () => {
+  test('opening it from the menu moves focus to its tab, as the other cards do', async () => {
+    await openCardViaHome();
+    expect(document.activeElement).toBe(panelTab('lecture'));
   });
 
-  test('moves focus into the card it opens', async () => {
-    await openCardViaToggle();
-    expect(document.getElementById(CARD_ID).contains(document.activeElement)).toBe(true);
+  test('closing the panel stops listening', async () => {
+    const { instance } = await startListening();
+    homePanel().querySelector('.assist-companion-card__close').click();
+    expect(instance.stop).toHaveBeenCalled();
+    expect(document.getElementById(CARD_ID)).toBeNull();
   });
 });
 
@@ -507,7 +555,7 @@ describe('marking moments while listening', () => {
   const status = card => card.querySelector('[role="status"]').textContent;
 
   test('both mark buttons exist and are disabled until captions run', async () => {
-    await openCardViaToggle();
+    await openCardViaHome();
     const card = document.getElementById(CARD_ID);
     expect(btn(card, 'Important').getAttribute('aria-disabled')).toBe('true');
     expect(btn(card, 'Lost me').getAttribute('aria-disabled')).toBe('true');
