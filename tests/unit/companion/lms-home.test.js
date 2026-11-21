@@ -205,6 +205,24 @@ describe('the main action', () => {
     expect(mainBtn().textContent).toContain('Read');
     expect(mainBtn().textContent).not.toContain('this assignment');
   });
+
+  // Fails if: every registration rebuilds the buttons, so the one a student is on is replaced.
+  test('a card that registers later leaves the main button in place', () => {
+    setPageAction({ label: 'Read this assignment', short: 'Read', run: jest.fn() });
+    const before = mainBtn();
+    registerLmsCard(card('citations', 'Citations'));
+    expect(mainBtn()).toBe(before);
+  });
+
+  test('a page action set again with the same label runs the new one', () => {
+    const first = jest.fn();
+    const second = jest.fn();
+    setPageAction({ label: 'Read this page', short: 'Read', run: first });
+    setPageAction({ label: 'Read this page', short: 'Read', run: second });
+    mainBtn().click();
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('how much AssisT shows', () => {

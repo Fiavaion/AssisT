@@ -372,15 +372,13 @@ function focusHomeButton() {
   homeButton()?.focus();
 }
 
+/** What the action buttons show; when it has not changed, they are left as they are. */
+let renderedActions = null;
+
 function renderHome() {
   if (!home) {
     return;
   }
-  const hadFocus = actionsEl.contains(document.activeElement);
-  runAll(actionCleanups);
-  actionCleanups = [];
-  actionsEl.replaceChildren();
-
   const narrow = isNarrow();
   wasNarrow = narrow;
   const away = level === 'away';
@@ -389,6 +387,28 @@ function renderHome() {
   handleBtn.hidden = !away;
 
   const main = away ? null : mainAction();
+  const extra =
+    level === 'full'
+      ? HOME_CARDS.filter(key => cards.has(key) && key !== main?.key).map(key => cards.get(key))
+      : [];
+  // A tool that registers later (citations, after its settings load) must not rebuild buttons
+  // the student may be on: a replaced control loses a screen reader's place.
+  const shown = JSON.stringify([
+    main && [main.kind, main.key, labelFor(main, narrow)],
+    extra.map(entry => [entry.key, labelFor(entry, narrow)]),
+  ]);
+  if (shown === renderedActions) {
+    layoutRail(CORNER.BOTTOM_RIGHT);
+    return;
+  }
+  renderedActions = shown;
+
+  const hadFocus = actionsEl.contains(document.activeElement);
+  runAll(actionCleanups);
+  actionCleanups = [];
+  actionsEl.replaceChildren();
+
+  // The handlers look the action up when pressed, so a re-registration is always the one run.
   if (main) {
     const btn = button('assist-lms-home__main', '');
     if (main.kind === 'page') {
@@ -396,22 +416,18 @@ function renderHome() {
     } else {
       btn.textContent = labelFor(main, narrow);
     }
-    actionCleanups.push(attachAccessibleHandler(btn, `AssisT: ${main.label}`, () => main.run()));
+    actionCleanups.push(
+      attachAccessibleHandler(btn, `AssisT: ${main.label}`, () => mainAction()?.run())
+    );
     actionsEl.appendChild(btn);
   }
 
-  if (level === 'full') {
-    for (const key of HOME_CARDS) {
-      const entry = cards.get(key);
-      if (!entry || entry.key === main?.key) {
-        continue;
-      }
-      const btn = button('assist-lms-home__card', labelFor(entry, narrow));
-      actionCleanups.push(
-        attachAccessibleHandler(btn, `AssisT: ${entry.label}`, () => entry.open())
-      );
-      actionsEl.appendChild(btn);
-    }
+  for (const entry of extra) {
+    const btn = button('assist-lms-home__card', labelFor(entry, narrow));
+    actionCleanups.push(
+      attachAccessibleHandler(btn, `AssisT: ${entry.label}`, () => cards.get(entry.key)?.open())
+    );
+    actionsEl.appendChild(btn);
   }
 
   if (hadFocus) {
@@ -1237,6 +1253,7 @@ function unmountHome() {
     document.getElementById(STYLE_ID)?.remove();
     home = null;
     actionsEl = null;
+    renderedActions = null;
     toggleBtn = null;
     handleBtn = null;
     menuEl = null;
