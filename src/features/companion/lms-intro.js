@@ -47,6 +47,10 @@ const ARRIVAL_DELAY_MS = 150;
 const SWITCHED_OFF_LINE =
   'Switched off. To turn them back on, open the AssisT popup and search for My week, ' +
   'This assignment, This page or My feedback library.';
+const NOT_KEPT_LINE =
+  'Switched off on this page. AssisT could not save that, so they may be back on the next page. ' +
+  'You can switch them off in the AssisT popup: search for My week, This assignment, This page ' +
+  'or My feedback library.';
 
 const FULL_LINES = {
   myWeek: 'My week: what is due across your courses, in calm groups.',
@@ -224,9 +228,16 @@ export async function init({ onSwitchedOff } = {}) {
   const switchOff = companionButton(
     'Switch these off',
     async () => {
-      // The answer counts however the writes go: the student asked for them off.
+      // The answer counts however the writes go: the student asked for them off. A write that
+      // fails (the extension was just updated, say) still switches them off on this page, and the
+      // student is told it was not kept.
+      let kept = true;
       for (const key of LEARNING_SITE_CARDS) {
-        await setCompanionEnabled(key, false);
+        kept =
+          (await setCompanionEnabled(key, false).then(
+            () => true,
+            () => false
+          )) && kept;
       }
       onSwitchedOff?.(LEARNING_SITE_CARDS);
       markLmsIntroSeen().catch(() => {});
@@ -236,7 +247,7 @@ export async function init({ onSwitchedOff } = {}) {
       privacy.remove();
       switchOff.remove();
       status.removeAttribute('style');
-      status.textContent = SWITCHED_OFF_LINE;
+      status.textContent = kept ? SWITCHED_OFF_LINE : NOT_KEPT_LINE;
       // The button that was pressed has gone; focus follows to the one that is left.
       gotIt.focus();
     },

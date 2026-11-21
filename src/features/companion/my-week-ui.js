@@ -721,7 +721,13 @@ async function loadWeek() {
 
   const now = Date.now();
   const lms = pageLms;
-  const result = await fetchWeek(lms, controller.signal, now);
+  let result;
+  try {
+    result = await fetchWeek(lms, controller.signal, now);
+  } catch {
+    // Anything unexpected still ends the load, or Refresh would wait on it for good.
+    result = { ok: false, reason: 'error' };
+  }
   if (loadController !== controller) {
     return;
   }

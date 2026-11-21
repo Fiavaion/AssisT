@@ -232,7 +232,13 @@ async function gather() {
     }
   });
 
-  const result = await fetchFeedback(controller.signal);
+  let result;
+  try {
+    result = await fetchFeedback(controller.signal);
+  } catch {
+    // Anything unexpected still ends the gather, or the button would wait on it for good.
+    result = { ok: false, reason: 'error' };
+  }
   if (gatherController !== controller || result === null) {
     return;
   }

@@ -218,6 +218,20 @@ describe('Gather my feedback', () => {
     expect(device[0]).not.toHaveProperty('grade');
   });
 
+  it('a gather that throws says so, and the button still works', async () => {
+    client.getCourses.mockRejectedValueOnce(new TypeError('boom'));
+    await openCard();
+    press(button('Gather my feedback'));
+    await settle();
+    expect(card().querySelector('[role="status"]').textContent).toBe(
+      'Something went wrong gathering your feedback. Try again in a moment.'
+    );
+    press(button('Gather my feedback'));
+    await settle();
+    expect(client.getCourses).toHaveBeenCalledTimes(2);
+    expect(card().textContent).toContain('Check your referencing.');
+  });
+
   it('reads only the courses the student takes as a student, not ones they teach', async () => {
     client.getCourses.mockResolvedValue({
       ok: true,

@@ -90,6 +90,20 @@ test('opening and closing eleven times never has more than two requests out', as
   expect(net.inFlight).toBeLessThanOrEqual(2);
 });
 
+test('a load that throws says so, and Refresh still sends', async () => {
+  // A response with no headers makes the client throw outside its own error handling.
+  global.fetch = jest.fn(async () => ({ status: 200, ok: true }));
+  openFromHome('My week');
+  await settle();
+  expect(card().querySelector('[role="status"]').textContent).toBe(
+    'Something went wrong getting your week. Press Refresh to try again.'
+  );
+  const sent = global.fetch.mock.calls.length;
+  enter(refresh());
+  await settle();
+  expect(global.fetch.mock.calls.length).toBeGreaterThan(sent);
+});
+
 test('Refresh pressed again and again while loading sends nothing more', async () => {
   openFromHome('My week');
   await settle();

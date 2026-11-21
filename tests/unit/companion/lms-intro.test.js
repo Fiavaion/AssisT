@@ -293,6 +293,19 @@ describe('Switch these off', () => {
     expect(onSwitchedOff).toHaveBeenCalledWith(LEARNING_SITE_CARDS);
   });
 
+  test('a write that fails still switches them off here, and says it could not be saved', async () => {
+    const onSwitchedOff = jest.fn();
+    await init({ onSwitchedOff });
+    chrome.storage.local.set.mockRejectedValue(new Error('Extension context invalidated.'));
+
+    press(button('Switch these off'));
+    await flush();
+
+    expect(onSwitchedOff).toHaveBeenCalledWith(LEARNING_SITE_CARDS);
+    expect(button('Switch these off')).toBeUndefined();
+    expect(intro().querySelector('[aria-live="polite"]').textContent).toMatch(/could not save/);
+  });
+
   test('says where to switch them back on, and moves focus to the one button left', async () => {
     await init();
     button('Switch these off').focus();

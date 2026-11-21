@@ -758,7 +758,13 @@ async function loadDetail() {
     }
   });
 
-  const result = await fetchDetail(controller.signal);
+  let result;
+  try {
+    result = await fetchDetail(controller.signal);
+  } catch {
+    // Anything unexpected still ends the load, or Refresh would wait on it for good.
+    result = { ok: false, reason: 'error' };
+  }
   if (loadController !== controller) {
     return;
   }

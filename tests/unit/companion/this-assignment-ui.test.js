@@ -454,6 +454,18 @@ describe('the card on Canvas', () => {
     expect(card().querySelector('[role="status"]').textContent).toBe('This assignment is ready.');
   });
 
+  test('a load that throws says so, and Refresh still works', async () => {
+    client.getAssignment.mockRejectedValueOnce(new TypeError('boom'));
+    await openCard();
+    expect(card().querySelector('[role="status"]').textContent).toBe(
+      'Something went wrong getting this assignment. Press Refresh to try again.'
+    );
+    press(buttonNamed('Refresh'));
+    await settle();
+    expect(client.getAssignment).toHaveBeenCalledTimes(2);
+    expect(card().querySelector('[role="status"]').textContent).toBe('This assignment is ready.');
+  });
+
   test('no em dashes and no shame words anywhere in the card', async () => {
     await openCard();
     expect(card().textContent).not.toMatch(/—/);
