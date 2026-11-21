@@ -701,6 +701,7 @@ describe('marking moments while listening', () => {
       generateWithAI,
     }));
     jest.doMock('../../../src/features/companion/companion-settings.js', () => ({
+      ...jest.requireActual('../../../src/features/companion/companion-settings.js'),
       isCompanionEnabled: jest.fn().mockResolvedValue(true),
     }));
     jest.doMock('../../../src/utils/dictation-consent.js', () => ({

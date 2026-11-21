@@ -764,6 +764,28 @@ describe('the Learning sites switch', () => {
   });
 });
 
+describe('citations', () => {
+  test('is listed under On this page, after This page', () => {
+    registerLmsCard(card('citations', 'Citations'));
+    registerLmsCard(card('thisPage', 'This page'));
+    toggle().click();
+    const onPage = [...menu().querySelectorAll('.assist-lms-home__group')][0];
+    expect(onPage.querySelector('.assist-lms-home__group-title').textContent).toBe('On this page');
+    expect([...onPage.querySelectorAll('button')].map(b => b.textContent)).toEqual([
+      'This page',
+      'Citations',
+    ]);
+  });
+
+  test('shows as its own button at Full', () => {
+    registerLmsCard(card('myWeek', 'My week'));
+    registerLmsCard(card('citations', 'Citations'));
+    toggle().click();
+    menuItem('Full').click();
+    expect(homeButtons().map(b => b.textContent)).toContain('Citations');
+  });
+});
+
 describe('the lecture companion', () => {
   test('is a card of the home, listed under Your course after the others', () => {
     registerLmsCard(card('lecture', 'Lecture notes'));

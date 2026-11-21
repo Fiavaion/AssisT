@@ -7,11 +7,12 @@
  * with the shared z-index scale.
  *
  * This component is presentational + wiring only — it holds no capture logic itself; it calls the
- * callbacks it is given. The voice toggle reflects an external "armed" state via aria-pressed, and
+ * callbacks it is given. It puts itself on the page: a chip in the tray, or, on a learning site,
+ * "Citations" in the AssisT menu, which opens it as a tab of the AssisT panel (lms-home.js). The voice toggle reflects an external "armed" state via aria-pressed, and
  * a polite status line under the buttons says what voice capture is doing (shown and announced).
  *
  * Public API:
- *   createCaptureButtons({ onCiteSource, onToggleVoice, voiceActive })
+ *   createCaptureButtons({ onCiteSource, onToggleVoice, voiceActive, inHome, onHide })
  *     -> { el, setVoiceActive(bool), setVoiceStatus(text), destroy() }
  */
 
@@ -21,16 +22,25 @@ let statusIds = 0;
 import { injectCitationStyles } from '../ui/citation-styles.js';
 import { attachAccessibleHandler } from '../../../utils/event-handlers.js';
 import { dockChip, undockChip } from '../../companion/chip-dock.js';
+import { createCompanionCard } from '../../companion/companion-ui.js';
+import { registerLmsCard, showInPanel, isInPanel, closeInPanel } from '../../companion/lms-home.js';
+
+const HOME_KEY = 'citations';
+const HOME_LABEL = 'Citations';
+const HOME_CARD_ID = 'assist-cite-home-card';
 
 /**
  * @param {Object} [options]
  * @param {Function} [options.onCiteSource] - called when "Cite this source" is activated
  * @param {Function} [options.onToggleVoice] - called when the voice-capture toggle is activated
  * @param {boolean} [options.voiceActive=false] - initial armed state of the voice toggle
+ * @param {boolean} [options.inHome=false] - a tool of the AssisT home rather than a tray chip
+ * @param {Function} [options.onHide] - called when the AssisT panel closes over the bar, which
+ *   takes it off the screen: whatever it was doing out of sight should stop
  * @returns {{ el: HTMLElement, setVoiceActive: Function, destroy: Function }}
  */
 export function createCaptureButtons(options = {}) {
-  const { onCiteSource, onToggleVoice } = options;
+  const { onCiteSource, onToggleVoice, inHome = false, onHide } = options;
   let voiceActive = Boolean(options.voiceActive);
 
   injectCitationStyles();
@@ -75,9 +85,45 @@ export function createCaptureButtons(options = {}) {
   el.appendChild(voiceBtn);
   el.appendChild(status);
 
-  // The chip dock decides where the bar sits: one cluster for all the small chips,
-  // lifted clear of the page's own controls (see src/features/companion/chip-dock.js).
-  dockChip('citation-capture-bar', el);
+  let unregister = null;
+  let closeCard = null;
+
+  /** Open the bar in its panel tab, or select that tab when it is open already. */
+  function showInHome() {
+    const open = document.getElementById(HOME_CARD_ID);
+    if (open && isInPanel(HOME_KEY)) {
+      showInPanel({ key: HOME_KEY, title: HOME_LABEL, root: open, close: closeCard });
+      return;
+    }
+    const card = createCompanionCard({
+      id: HOME_CARD_ID,
+      title: '📚 Citations',
+      escapeCloses: false,
+      // The AssisT home moves focus when the card leaves its panel.
+      focusOnClose: () => null,
+      onClose: () => {
+        closeCard = null;
+        el.remove();
+        onHide?.();
+      },
+    });
+    card.body.appendChild(el);
+    closeCard = card.close;
+    showInPanel({ key: HOME_KEY, title: HOME_LABEL, root: card.root, close: card.close });
+  }
+
+  if (inHome) {
+    unregister = registerLmsCard({
+      key: HOME_KEY,
+      label: HOME_LABEL,
+      short: 'Cite',
+      open: showInHome,
+    });
+  } else {
+    // The chip dock decides where the bar sits: one cluster for all the small chips,
+    // lifted clear of the page's own controls (see src/features/companion/chip-dock.js).
+    dockChip('citation-capture-bar', el);
+  }
 
   const citeCleanup = attachAccessibleHandler(citeBtn, 'Cite this source', () => {
     if (typeof onCiteSource === 'function') {
@@ -110,7 +156,13 @@ export function createCaptureButtons(options = {}) {
   function destroy() {
     citeCleanup();
     voiceCleanup();
-    undockChip('citation-capture-bar');
+    if (inHome) {
+      closeInPanel(HOME_KEY);
+      unregister?.();
+      unregister = null;
+    } else {
+      undockChip('citation-capture-bar');
+    }
     el.remove();
   }
 

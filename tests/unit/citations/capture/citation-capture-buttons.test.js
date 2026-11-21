@@ -5,6 +5,13 @@
  */
 
 import { createCaptureButtons } from '../../../../src/features/citations/capture/citation-capture-buttons.js';
+import { cleanupLmsHome } from '../../../../src/features/companion/lms-home.js';
+import {
+  homeOffers,
+  homePanel,
+  openFromHome,
+  panelTab,
+} from '../../companion/lms-home-helpers.js';
 
 function fireClick(el) {
   el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
@@ -75,5 +82,56 @@ describe('createCaptureButtons()', () => {
     expect(api.el.parentNode).toBeNull();
     fireClick(btn);
     expect(onCiteSource).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * On a learning site the bar is not a chip in the tray: it is Citations in the AssisT menu, and
+ * opens as a tab of the AssisT panel, like the other learning-site tools.
+ */
+describe('in the AssisT home', () => {
+  afterEach(() => cleanupLmsHome());
+
+  test('puts nothing in the tray: it is Citations in the AssisT menu', () => {
+    const api = createCaptureButtons({ inHome: true });
+    expect(document.getElementById('assist-companion-dock')).toBeNull();
+    expect(homeOffers('Citations')).toBe(true);
+    expect(api.el.isConnected).toBe(false);
+    api.destroy();
+  });
+
+  test('Citations opens the bar as a tab of the panel, focused, with its buttons working', () => {
+    const onCiteSource = jest.fn();
+    const api = createCaptureButtons({ inHome: true, onCiteSource });
+    openFromHome('Citations');
+
+    expect(homePanel().contains(api.el)).toBe(true);
+    expect(panelTab('citations').textContent).toBe('Citations');
+    expect(document.activeElement).toBe(panelTab('citations'));
+    fireClick(api.el.querySelector('button'));
+    expect(onCiteSource).toHaveBeenCalledTimes(1);
+    api.destroy();
+  });
+
+  test('closing the panel says so, so voice capture can stop, and Citations opens it again', () => {
+    const onHide = jest.fn();
+    const api = createCaptureButtons({ inHome: true, onHide });
+    openFromHome('Citations');
+
+    homePanel().querySelector('.assist-companion-card__close').click();
+    expect(onHide).toHaveBeenCalledTimes(1);
+    expect(api.el.isConnected).toBe(false);
+
+    openFromHome('Citations');
+    expect(homePanel().contains(api.el)).toBe(true);
+    api.destroy();
+  });
+
+  test('destroy() takes it off the home and closes its tab', () => {
+    const api = createCaptureButtons({ inHome: true });
+    openFromHome('Citations');
+    api.destroy();
+    expect(document.getElementById('assist-lms-home')).toBeNull();
+    expect(api.el.isConnected).toBe(false);
   });
 });

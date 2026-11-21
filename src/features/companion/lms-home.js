@@ -66,8 +66,14 @@ const LEVELS = ['full', 'quiet', 'away'];
 const LEVEL_LABELS = { full: 'Full', quiet: 'Quiet', away: 'Away' };
 const DEFAULT_LEVEL = 'quiet';
 
+/**
+ * Everything that can be a card of the home: the learning-site features, and citation capture,
+ * which works on every page but on a learning site lives here rather than in the tray.
+ */
+const HOME_CARDS = [...LEARNING_SITE_FEATURES, 'citations'];
+
 /** Menu groups: which card keys each one lists, in order. The page's reader leads the first. */
-const ON_THIS_PAGE = ['thisPage'];
+const ON_THIS_PAGE = ['thisPage', 'citations'];
 const YOUR_COURSE = ['myWeek', 'thisAssignment', 'feedbackLibrary', 'lecture'];
 
 /** key -> { key, label, short, open }, in registration order. */
@@ -395,7 +401,7 @@ function renderHome() {
   }
 
   if (level === 'full') {
-    for (const key of LEARNING_SITE_FEATURES) {
+    for (const key of HOME_CARDS) {
       const entry = cards.get(key);
       if (!entry || entry.key === main?.key) {
         continue;
@@ -868,7 +874,7 @@ function refresh() {
 }
 
 function assertCardKey(key) {
-  if (!LEARNING_SITE_FEATURES.includes(key)) {
+  if (!HOME_CARDS.includes(key)) {
     throw new Error(`lms-home: "${key}" is not a learning-site card`);
   }
 }
@@ -1074,7 +1080,7 @@ function onPanelClosed() {
  * action when the page has no reader and it is My week (or the only card).
  *
  * @param {{key: string, label: string, short?: string, open: () => void}} card - key is one of
- *   LEARNING_SITE_FEATURES; label is the visible text; short is used on a narrow screen; open()
+ *   HOME_CARDS; label is the visible text; short is used on a narrow screen; open()
  *   opens the card (usually by building it and calling showInPanel). Registering a key again
  *   replaces it.
  * @returns {() => void} unregister (does nothing once a newer registration has replaced it)

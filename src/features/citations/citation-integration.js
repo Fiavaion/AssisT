@@ -24,6 +24,8 @@ import { createCitationVoiceTrigger } from './capture/citation-voice-trigger.js'
 import { createCaptureButtons } from './capture/citation-capture-buttons.js';
 import { createVoiceCaptureSession } from './capture/voice-capture-session.js';
 import { assessCitation, FIELDS } from './reassurance-engine.js';
+import { isLmsHost } from '../companion/companion-ui.js';
+import { watchLearningSites } from '../companion/companion-settings.js';
 
 /** Maps a flagged reassurance field to the wizard step that fixes it (for the tray's "Fix" link). */
 const FIELD_STEP = {
@@ -428,6 +430,17 @@ let _captureButtons = null;
 /** The bar's Voice capture session (null when the bar is not mounted). */
 let _voiceSession = null;
 
+/** Whether the Learning sites switch is on, which decides if a learning site has an AssisT home. */
+let _learningSitesOn = true;
+
+/** Whether the mounted bar is a tool of the AssisT home (null when the bar is not mounted). */
+let _barInHome = null;
+
+/** On a learning site the bar lives in the AssisT home, unless the home is switched off. */
+function barBelongsInHome() {
+  return _learningSitesOn && isLmsHost();
+}
+
 /** The page's voice-typing feature, when the STT module has published it. */
 function dictationFeature() {
   return (window.assistFeatures && window.assistFeatures.stt) || null;
@@ -461,11 +474,15 @@ function mountCaptureBar() {
   if (_captureButtons) {
     return; // idempotent
   }
-  // createCaptureButtons() docks the bar itself — the chip dock is its parent, so there is no
-  // host wrapper of our own to append (see src/features/companion/chip-dock.js).
+  // createCaptureButtons() puts the bar on the page itself, in the tray or the AssisT home, so
+  // there is no host wrapper of our own to append.
+  _barInHome = barBelongsInHome();
   _captureButtons = createCaptureButtons({
     onCiteSource: () => captureFromSelection(),
     onToggleVoice: () => _voiceSession.toggle(),
+    inHome: _barInHome,
+    // Closing the AssisT panel takes the bar out of sight; listening on out of sight is not on.
+    onHide: () => _voiceSession?.stop(),
   });
   const buttons = _captureButtons;
   _voiceSession = createVoiceCaptureSession({
@@ -489,6 +506,16 @@ function unmountCaptureBar() {
   if (_captureButtons) {
     _captureButtons.destroy();
     _captureButtons = null;
+  }
+  _barInHome = null;
+}
+
+/** The Learning sites switch moved: move a mounted bar if its place has changed. */
+function followLearningSites(on) {
+  _learningSitesOn = on;
+  if (_captureButtons && _barInHome !== barBelongsInHome()) {
+    unmountCaptureBar();
+    mountCaptureBar();
   }
 }
 
@@ -568,6 +595,7 @@ export function initCitation() {
   // The capture bar is only shown when the citation manager is enabled in Settings, and it follows
   // the toggle live — turning the feature off in the popup removes the bar immediately.
   if (chrome && chrome.storage && chrome.storage.local && chrome.storage.local.get) {
+    watchLearningSites(followLearningSites);
     chrome.storage.local.get(SETTINGS_KEY, result => {
       applyCitationEnabled(citationEnabledFrom(result && result[SETTINGS_KEY]));
     });
