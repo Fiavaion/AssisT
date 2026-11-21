@@ -32,6 +32,7 @@ const { CALM_MODE_KEY, CALM_STYLE_ID } = require('../../../src/features/companio
 const thisPage = require('../../../src/features/companion/this-page-ui.js');
 
 const {
+  homeAbsent,
   homeToggle,
   homeOffers,
   homePanel,
@@ -81,7 +82,7 @@ const lastUtterance = () => window.speechSynthesis.speak.mock.calls.at(-1)[0];
 
 async function openCard() {
   await thisPage.init();
-  openFromHome('This page');
+  await openFromHome('This page');
   await settle();
 }
 
@@ -118,7 +119,7 @@ describe('init()', () => {
   test('puts This page on the AssisT home of an LMS page and makes no request', async () => {
     await thisPage.init();
     expect(isCompanionEnabled).toHaveBeenCalledWith('thisPage');
-    expect(homeOffers('This page')).toBe(true);
+    expect(await homeOffers('This page')).toBe(true);
     expect(document.getElementById('assist-companion-this-page-toggle')).toBeNull();
     expect(document.getElementById('assist-companion-dock')).toBeNull();
     expect(client.getCourseModules).not.toHaveBeenCalled();
@@ -129,13 +130,13 @@ describe('init()', () => {
     chrome.storage.local.get.mockResolvedValue({ [CALM_MODE_KEY]: true });
     isCompanionEnabled.mockResolvedValue(false);
     await thisPage.init();
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
     expect(document.getElementById(CALM_STYLE_ID)).toBeNull();
 
     isCompanionEnabled.mockResolvedValue(true);
     detectLms.mockReturnValue(null);
     await thisPage.init();
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
   });
 
   test('applies saved calm mode on page load, and cleanup takes it off', async () => {
@@ -144,7 +145,7 @@ describe('init()', () => {
     expect(document.getElementById(CALM_STYLE_ID)).not.toBeNull();
     thisPage.cleanup();
     expect(document.getElementById(CALM_STYLE_ID)).toBeNull();
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
   });
 
   test('calm mode stays off when it was not turned on', async () => {
@@ -158,7 +159,7 @@ describe('init()', () => {
     thisPage.cleanup();
     await pending;
     expect(document.getElementById(CALM_STYLE_ID)).toBeNull();
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
   });
 
   test('idempotent: one menu item however often it runs', async () => {
@@ -190,7 +191,7 @@ describe('the card', () => {
   test('opening it again selects its tab and keeps the card as it is', async () => {
     await openCard();
     const first = card();
-    openFromHome('This page');
+    await openFromHome('This page');
     await settle();
     expect(card()).toBe(first);
     expect(panelTab('thisPage').getAttribute('aria-selected')).toBe('true');
@@ -210,7 +211,7 @@ describe('the card', () => {
     thisPage.cleanup();
     expect(card()).toBeNull();
     expect(panelTab('thisPage')).toBeNull();
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
   });
 
   test("shows the reading time of the page's main content only", async () => {

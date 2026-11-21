@@ -34,9 +34,11 @@ const lectureUi = require('../../../src/features/companion/lecture-ui.js');
 const { allowDictation, onDictationWithdrawn } = require('../../../src/utils/dictation-consent.js');
 const { cleanupLmsHome } = require('../../../src/features/companion/lms-home.js');
 const {
+  homeAbsent,
   homeToggle,
   homeOffers,
   homePanel,
+  homeReady,
   panelCard,
   panelTab,
   openFromHome,
@@ -99,7 +101,7 @@ async function startListening() {
 
 async function openCardViaHome() {
   await lectureUi.init();
-  openFromHome(MENU_LABEL);
+  await openFromHome(MENU_LABEL);
 }
 
 beforeEach(() => {
@@ -127,7 +129,7 @@ afterEach(() => {
 describe('init()', () => {
   test('on a learning site, it is an entry in the AssisT menu, with no pill and no card', async () => {
     await lectureUi.init();
-    expect(homeOffers(MENU_LABEL)).toBe(true);
+    expect(await homeOffers(MENU_LABEL)).toBe(true);
     expect(document.getElementById(TOGGLE_ID)).toBeNull();
     expect(document.getElementById('assist-companion-dock')).toBeNull();
     expect(document.getElementById(CARD_ID)).toBeNull();
@@ -136,13 +138,14 @@ describe('init()', () => {
   test('disabled feature renders nothing', async () => {
     isCompanionEnabled.mockResolvedValue(false);
     await lectureUi.init();
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
     expect(document.getElementById(TOGGLE_ID)).toBeNull();
   });
 
   test('is idempotent — a second call lists it once', async () => {
     await lectureUi.init();
     await lectureUi.init();
+    await homeReady();
     homeToggle().click();
     const items = [...document.querySelectorAll('#assist-lms-home-menu button')].filter(
       btn => btn.textContent === MENU_LABEL
@@ -153,7 +156,7 @@ describe('init()', () => {
   test('elsewhere, init puts nothing on the page', async () => {
     isLmsHost.mockReturnValue(false);
     await lectureUi.init();
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
     expect(document.getElementById(TOGGLE_ID)).toBeNull();
   });
 });
@@ -438,7 +441,7 @@ describe('cleanup()', () => {
 
     lectureUi.cleanup();
 
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
     expect(document.getElementById(CARD_ID)).toBeNull();
     expect(instance.stop).toHaveBeenCalled();
   });
@@ -471,6 +474,7 @@ describe('openLectureNotes() — the way in from the popup', () => {
   test('on a learning site, opens it as the panel tab and moves focus to the card', async () => {
     isLmsHost.mockReturnValue(true);
     await lectureUi.init();
+    await homeReady();
 
     await expect(lectureUi.openLectureNotes()).resolves.toBe(true);
 
@@ -482,6 +486,7 @@ describe('openLectureNotes() — the way in from the popup', () => {
   test('on a learning site, a second press keeps what it has heard', async () => {
     isLmsHost.mockReturnValue(true);
     await lectureUi.init();
+    await homeReady();
     await lectureUi.openLectureNotes();
     fireClick(startButton());
     await flush();

@@ -23,6 +23,7 @@ import {
 } from '../../../src/features/companion/companion-ui.js';
 import { init, cleanup, introLines } from '../../../src/features/companion/lms-intro.js';
 import { registerLmsCard, cleanupLmsHome } from '../../../src/features/companion/lms-home.js';
+import { homeReady } from './lms-home-helpers.js';
 
 const INTRO_ID = 'assist-companion-lms-intro';
 
@@ -42,8 +43,9 @@ const key = (el, k) =>
   el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
 
 /** The AssisT home with one card on it, as the learning-site cards leave it. */
-function mountHome() {
+async function mountHome() {
   registerLmsCard({ key: 'myWeek', label: 'My week', short: 'Week', open: jest.fn() });
+  await homeReady();
   return document.querySelector('#assist-lms-home .assist-lms-home__toggle');
 }
 
@@ -224,7 +226,7 @@ describe('Got it', () => {
   });
 
   test('puts focus on the AssisT button when it was inside, and leaves it alone when it was not', async () => {
-    const toggle = mountHome();
+    const toggle = await mountHome();
     await init();
     button('Got it').focus();
 
@@ -244,7 +246,7 @@ describe('Got it', () => {
   });
 
   test('puts focus on the handle when AssisT is put away on this site', async () => {
-    const toggle = mountHome();
+    const toggle = await mountHome();
     toggle.click();
     press(
       [...document.querySelectorAll('#assist-lms-home-menu button')].find(
@@ -419,7 +421,7 @@ describe('introLines', () => {
 
 describe('a card the student opens', () => {
   test('hides the introduction while it is open and leaves it unanswered', async () => {
-    mountHome();
+    await mountHome();
     await init();
     await flush();
     const asked = createCompanionCard({ id: 'asked-card', title: 'My week', floating: true });

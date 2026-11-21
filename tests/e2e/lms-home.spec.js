@@ -313,6 +313,50 @@ test.describe('The AssisT button on a learning site', () => {
   });
 });
 
+test.describe('With Learning sites switched off', () => {
+  test('the AssisT button never reaches the page, not even for a moment while the page loads', async ({
+    context,
+    extensionId,
+  }) => {
+    await routeCanvas(context);
+    const store = await seed(context, extensionId, { companionFeatures: { learningSites: false } });
+    // With Read aloud on, the reader would be the first thing to put the AssisT button up.
+    await store.evaluate(
+      () =>
+        new Promise(resolve =>
+          chrome.storage.local.get('assist_settings', ({ assist_settings: s }) => {
+            const settings = { ...s, tts: { ...s.tts, enabled: true } };
+            chrome.storage.local.set({ assist_settings: settings }, resolve);
+          })
+        )
+    );
+    const page = await context.newPage();
+    // Watches the page from before the content script runs, so a home added and taken away again
+    // within one frame is still seen.
+    await page.addInitScript(() => {
+      window.__assistHomeSeen = false;
+      new MutationObserver(records => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (node.id === 'assist-lms-home') {
+              window.__assistHomeSeen = true;
+            }
+          }
+        }
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await page.goto(PAGE_URL);
+
+    // Citations goes to the tray while Learning sites is off: the content script has run.
+    await expect(page.locator('#assist-companion-dock .assist-cite-capture-bar')).toHaveCount(1, {
+      timeout: 15000,
+    });
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(() => window.__assistHomeSeen)).toBe(false);
+    await expect(page.locator(HOME)).toHaveCount(0);
+  });
+});
+
 test.describe('The introduction points to the AssisT button', () => {
   test('it names the button and hands focus to it when answered', async ({ context, extensionId }) => {
     await routeCanvas(context);

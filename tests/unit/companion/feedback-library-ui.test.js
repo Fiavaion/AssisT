@@ -41,7 +41,15 @@ const { getAIBadgeInfo } = require('../../../src/utils/ai-badge.js');
 const { clearFeedback } = require('../../../src/features/companion/feedback-library-store.js');
 const ui = require('../../../src/features/companion/feedback-library-ui.js');
 
-const { homeToggle, homePanel, openFromHome, panelCard, panelTab } = require('./lms-home-helpers.js');
+const {
+  homeReady,
+  homeAbsent,
+  homeToggle,
+  homePanel,
+  openFromHome,
+  panelCard,
+  panelTab,
+} = require('./lms-home-helpers.js');
 
 const CARD_ID = 'assist-companion-feedback-library';
 const SHAME = /overdue|\blate\b|missed|failed|\bfail\b|urgent|alarm|poor|weak/i;
@@ -87,7 +95,7 @@ const comment = (authorId, text) => ({
 
 async function openCard() {
   await ui.init();
-  openFromHome('Feedback library');
+  await openFromHome('Feedback library');
   await settle();
 }
 
@@ -137,6 +145,7 @@ describe('on the AssisT home', () => {
   it('is offered on a detected LMS when enabled, once, with no chip', async () => {
     await ui.init();
     await ui.init();
+    await homeReady();
     homeToggle().click();
     const items = [...document.querySelectorAll('#assist-lms-home-menu button')].filter(
       btn => btn.textContent === 'Feedback library'
@@ -150,11 +159,11 @@ describe('on the AssisT home', () => {
   it('is not offered when off or on an unknown site', async () => {
     isCompanionEnabled.mockResolvedValue(false);
     await ui.init();
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
     isCompanionEnabled.mockResolvedValue(true);
     detectLms.mockReturnValue(null);
     await ui.init();
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
   });
 
   it('opens in the AssisT panel with focus on the card', async () => {
@@ -167,7 +176,7 @@ describe('on the AssisT home', () => {
   it('opening it again selects its tab and keeps the card as it is', async () => {
     await openCard();
     const first = card();
-    openFromHome('Feedback library');
+    await openFromHome('Feedback library');
     await settle();
     expect(card()).toBe(first);
     expect(panelTab('feedbackLibrary').getAttribute('aria-selected')).toBe('true');
@@ -192,7 +201,7 @@ describe('on the AssisT home', () => {
     ui.cleanup();
     expect(card()).toBeNull();
     expect(panelTab('feedbackLibrary')).toBeNull();
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
   });
 });
 

@@ -124,9 +124,10 @@ describe('mounting', () => {
     expect($(HOME)).toBeNull();
   });
 
-  test('the first card mounts one home in the bottom-right rail slot', () => {
+  test('the first card mounts one home in the bottom-right rail slot', async () => {
     registerLmsCard(card('myWeek', 'My week'));
     registerLmsCard(card('thisPage', 'This page'));
+    await flush();
 
     expect(document.querySelectorAll(HOME)).toHaveLength(1);
     expect($(HOME).style.position).toBe('fixed');
@@ -134,8 +135,9 @@ describe('mounting', () => {
     expect(railExtent(CORNER.BOTTOM_RIGHT)).toBeGreaterThan(EDGE_INSET);
   });
 
-  test('a page action on its own mounts the home, and clearing it unmounts it', () => {
+  test('a page action on its own mounts the home, and clearing it unmounts it', async () => {
     const clear = setPageAction({ label: 'Read this page', short: 'Read', run: jest.fn() });
+    await flush();
     expect($(HOME)).not.toBeNull();
 
     clear();
@@ -143,9 +145,10 @@ describe('mounting', () => {
     expect(railExtent(CORNER.BOTTOM_RIGHT)).toBe(EDGE_INSET);
   });
 
-  test('unregistering the last card leaves the corner to the page', () => {
+  test('unregistering the last card leaves the corner to the page', async () => {
     const offA = registerLmsCard(card('myWeek', 'My week'));
     const offB = registerLmsCard(card('thisPage', 'This page'));
+    await flush();
     offA();
     expect($(HOME)).not.toBeNull();
     offB();
@@ -159,66 +162,75 @@ describe('mounting', () => {
 });
 
 describe('the main action', () => {
-  test('the page action wins, shown with its label, and pressing it runs it', () => {
+  test('the page action wins, shown with its label, and pressing it runs it', async () => {
     const run = jest.fn();
     registerLmsCard(card('myWeek', 'My week'));
     setPageAction({ label: 'Read this assignment', short: 'Read', run });
+    await flush();
 
     expect(mainBtn().textContent).toContain('Read this assignment');
     mainBtn().click();
     expect(run).toHaveBeenCalledTimes(1);
   });
 
-  test('without a page action My week is the main action, wherever it registered', () => {
+  test('without a page action My week is the main action, wherever it registered', async () => {
     const myWeek = card('myWeek', 'My week');
     registerLmsCard(card('thisPage', 'This page'));
     registerLmsCard(myWeek);
+    await flush();
 
     expect(mainBtn().textContent).toBe('My week');
     mainBtn().click();
     expect(myWeek.open).toHaveBeenCalledTimes(1);
   });
 
-  test('without My week the first registered card is the main action', () => {
+  test('without My week the first registered card is the main action', async () => {
     registerLmsCard(card('thisPage', 'This page'));
     registerLmsCard(card('feedbackLibrary', 'Feedback library'));
+    await flush();
     expect(mainBtn().textContent).toBe('This page');
   });
 
-  test('the latest page action wins, and a stale clear leaves the newer one alone', () => {
+  test('the latest page action wins, and a stale clear leaves the newer one alone', async () => {
     const clearFirst = setPageAction({ label: 'Read the stream', short: 'Read', run: jest.fn() });
     setPageAction({ label: 'Read the classwork', short: 'Read', run: jest.fn() });
+    await flush();
     clearFirst();
     expect(mainBtn().textContent).toContain('Read the classwork');
   });
 
-  test('clearing the page action falls back to My week', () => {
+  test('clearing the page action falls back to My week', async () => {
     registerLmsCard(card('myWeek', 'My week'));
     const clear = setPageAction({ label: 'Read this page', short: 'Read', run: jest.fn() });
+    await flush();
     clear();
     expect(mainBtn().textContent).toBe('My week');
   });
 
-  test('on a narrow screen the main button shows its short label', () => {
+  test('on a narrow screen the main button shows its short label', async () => {
     setViewport(400);
     setPageAction({ label: 'Read this assignment', short: 'Read', run: jest.fn() });
+    await flush();
     expect(mainBtn().textContent).toContain('Read');
     expect(mainBtn().textContent).not.toContain('this assignment');
   });
 
   // Fails if: every registration rebuilds the buttons, so the one a student is on is replaced.
-  test('a card that registers later leaves the main button in place', () => {
+  test('a card that registers later leaves the main button in place', async () => {
     setPageAction({ label: 'Read this assignment', short: 'Read', run: jest.fn() });
+    await flush();
     const before = mainBtn();
     registerLmsCard(card('citations', 'Citations'));
+    await flush();
     expect(mainBtn()).toBe(before);
   });
 
-  test('a page action set again with the same label runs the new one', () => {
+  test('a page action set again with the same label runs the new one', async () => {
     const first = jest.fn();
     const second = jest.fn();
     setPageAction({ label: 'Read this page', short: 'Read', run: first });
     setPageAction({ label: 'Read this page', short: 'Read', run: second });
+    await flush();
     mainBtn().click();
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledTimes(1);
@@ -323,9 +335,10 @@ describe('the menu', () => {
     expect(menuItem('Full').getAttribute('aria-pressed')).toBe('false');
   });
 
-  test('a group with nothing in it is left out', () => {
+  test('a group with nothing in it is left out', async () => {
     cleanupLmsHome();
     registerLmsCard(card('myWeek', 'My week'));
+    await flush();
     toggle().click();
     const headings = [...menu().querySelectorAll('.assist-lms-home__group-title')].map(
       h => h.textContent
@@ -343,8 +356,9 @@ describe('the menu', () => {
     expect(document.activeElement).toBe(toggle());
   });
 
-  test('opened with the mouse, Escape from the page closes it', () => {
+  test('opened with the mouse, Escape from the page closes it', async () => {
     registerLmsCard(card('myWeek', 'My week'));
+    await flush();
     // A mouse press through the shared helper never focuses the button: focus stays on the body.
     toggle().click();
     document.body.focus();
@@ -356,8 +370,9 @@ describe('the menu', () => {
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
   });
 
-  test('opened with the mouse over the panel, Escape closes the menu and leaves the panel', () => {
+  test('opened with the mouse over the panel, Escape closes the menu and leaves the panel', async () => {
     registerLmsCard(card('myWeek', 'My week'));
+    await flush();
     adoptedCard('myWeek', 'My week');
     tabs()[0].focus();
     toggle().click();
@@ -369,8 +384,9 @@ describe('the menu', () => {
     expect($(PANEL)).not.toBeNull();
   });
 
-  test('while it is open the AssisT button stacks above the panel it would open under', () => {
+  test('while it is open the AssisT button stacks above the panel it would open under', async () => {
     registerLmsCard(card('myWeek', 'My week'));
+    await flush();
     toggle().click();
     expect($(HOME).classList.contains('assist-lms-home--menu-open')).toBe(true);
     key(menu(), 'Escape');
@@ -397,11 +413,12 @@ describe('the menu', () => {
     expect(isShown(menu())).toBe(false);
   });
 
-  test('choosing an item opens it and closes the menu', () => {
+  test('choosing an item opens it and closes the menu', async () => {
     cleanupLmsHome();
     const thisPage = card('thisPage', 'This page');
     registerLmsCard(card('myWeek', 'My week'));
     registerLmsCard(thisPage);
+    await flush();
     toggle().click();
     menuItem('This page').click();
 
@@ -697,10 +714,11 @@ describe('on a narrow screen', () => {
     expect(menu().contains(document.activeElement)).toBe(true);
   });
 
-  test('on a wide screen neither is a dialog', () => {
+  test('on a wide screen neither is a dialog', async () => {
     cleanupLmsHome();
     setViewport(1200);
     registerLmsCard(card('myWeek', 'My week'));
+    await flush();
     toggle().click();
     expect(menu().getAttribute('role')).not.toBe('dialog');
     adoptedCard('myWeek', 'My week');
@@ -710,8 +728,9 @@ describe('on a narrow screen', () => {
 });
 
 describe('the shortcut', () => {
-  test('Alt+Shift+H opens the menu with focus inside, and closes it again', () => {
+  test('Alt+Shift+H opens the menu with focus inside, and closes it again', async () => {
     registerLmsCard(card('myWeek', 'My week'));
+    await flush();
     document.body.focus();
 
     altShift('h');
@@ -755,7 +774,7 @@ describe('the shortcut', () => {
   });
 });
 
-test("the home lifts clear of the page's own footer button (Moodle's ?)", () => {
+test("the home lifts clear of the page's own footer button (Moodle's ?)", async () => {
   setViewport(1200, 800);
   const footer = document.createElement('button');
   footer.textContent = '?';
@@ -765,6 +784,7 @@ test("the home lifts clear of the page's own footer button (Moodle's ?)", () => 
   document.body.appendChild(footer);
 
   registerLmsCard(card('myWeek', 'My week'));
+  await flush();
   const home = $(HOME);
   Object.defineProperty(home, 'offsetHeight', { value: 44, configurable: true });
   Object.defineProperty(home, 'offsetWidth', { value: 200, configurable: true });
@@ -786,16 +806,59 @@ describe('the Learning sites switch', () => {
     storageListeners.forEach(fn => fn({ [COMPANION_KEY]: { newValue } }, 'local'));
   }
 
-  test('stored off: the home leaves the page once that is read, and nothing can open a panel', async () => {
+  test('stored off: the home never reaches the page, not even before the switch is read', async () => {
     installChrome({ [COMPANION_KEY]: { learningSites: false } });
+    const added = [];
+    const observer = new MutationObserver(records =>
+      records.forEach(record => added.push(...record.addedNodes))
+    );
+    observer.observe(document.body, { childList: true });
     registerLmsCard(card('myWeek', 'My week'));
     setPageAction({ label: 'Read this page', short: 'Read', run: jest.fn() });
+    expect($(HOME)).toBeNull();
     await flush();
+    observer.disconnect();
 
+    expect(added.some(node => node.id === 'assist-lms-home')).toBe(false);
     expect($(HOME)).toBeNull();
     expect(railExtent(CORNER.BOTTOM_RIGHT)).toBe(EDGE_INSET);
     adoptedCard('myWeek', 'My week');
     expect($(PANEL)).toBeNull();
+  });
+
+  test('stored on: the home arrives as soon as the switch is read', async () => {
+    registerLmsCard(card('myWeek', 'My week'));
+    expect($(HOME)).toBeNull();
+    await flush();
+    expect($(HOME)).not.toBeNull();
+  });
+
+  test('a page change that swaps the last reader for the next keeps the home, with no wait', async () => {
+    const clear = setPageAction({ label: 'Read the stream', short: 'Read', run: jest.fn() });
+    await flush();
+    clear();
+    setPageAction({ label: 'Read the classwork', short: 'Read', run: jest.fn() });
+    expect(mainBtn().textContent).toContain('Read the classwork');
+  });
+
+  test('switched off while nothing is registered, the next reader stays off the page', async () => {
+    const clear = setPageAction({ label: 'Read the stream', short: 'Read', run: jest.fn() });
+    await flush();
+    clear();
+    switchLearningSites(false);
+    setPageAction({ label: 'Read the classwork', short: 'Read', run: jest.fn() });
+    await flush();
+    expect($(HOME)).toBeNull();
+  });
+
+  test('after a cleanup the switch is read again before the home comes back', async () => {
+    registerLmsCard(card('myWeek', 'My week'));
+    await flush();
+    cleanupLmsHome();
+    stored[COMPANION_KEY] = { learningSites: false };
+    registerLmsCard(card('myWeek', 'My week'));
+    await flush();
+    expect($(HOME)).toBeNull();
   });
 
   test('switched off on the page: the home, its menu and its panel go; on again, they come back as they were', async () => {
@@ -827,9 +890,10 @@ describe('the Learning sites switch', () => {
 });
 
 describe('citations', () => {
-  test('is listed under On this page, after This page', () => {
+  test('is listed under On this page, after This page', async () => {
     registerLmsCard(card('citations', 'Citations'));
     registerLmsCard(card('thisPage', 'This page'));
+    await flush();
     toggle().click();
     const onPage = [...menu().querySelectorAll('.assist-lms-home__group')][0];
     expect(onPage.querySelector('.assist-lms-home__group-title').textContent).toBe('On this page');
@@ -839,9 +903,10 @@ describe('citations', () => {
     ]);
   });
 
-  test('shows as its own button at Full', () => {
+  test('shows as its own button at Full', async () => {
     registerLmsCard(card('myWeek', 'My week'));
     registerLmsCard(card('citations', 'Citations'));
+    await flush();
     toggle().click();
     menuItem('Full').click();
     expect(homeButtons().map(b => b.textContent)).toContain('Citations');
@@ -849,10 +914,11 @@ describe('citations', () => {
 });
 
 describe('the lecture companion', () => {
-  test('is a card of the home, listed under Your course after the others', () => {
+  test('is a card of the home, listed under Your course after the others', async () => {
     registerLmsCard(card('lecture', 'Lecture notes'));
     registerLmsCard(card('myWeek', 'My week'));
     registerLmsCard(card('feedbackLibrary', 'My feedback library'));
+    await flush();
     toggle().click();
     const course = [...menu().querySelectorAll('.assist-lms-home__group')][0];
     expect([...course.querySelectorAll('button')].map(b => b.textContent)).toEqual([
@@ -862,15 +928,16 @@ describe('the lecture companion', () => {
     ]);
   });
 
-  test('opens as a tab of the panel', () => {
+  test('opens as a tab of the panel', async () => {
     registerLmsCard(card('lecture', 'Lecture notes'));
+    await flush();
     adoptedCard('lecture', 'Lecture notes');
     expect(tabs().map(tab => tab.textContent)).toEqual(['Lecture notes']);
   });
 });
 
 describe('cleanup', () => {
-  test('leaves nothing behind: no element, no listener, the rail released', () => {
+  test('leaves nothing behind: no element, no listener, the rail released', async () => {
     // The shared helper watches each document once, on the first press anywhere, for the life of
     // the page. Make that first press here, before counting, so this test does not depend on
     // whether an earlier test pressed something.
@@ -899,6 +966,7 @@ describe('cleanup', () => {
 
     registerLmsCard(card('myWeek', 'My week'));
     setPageAction({ label: 'Read this page', short: 'Read', run: jest.fn() });
+    await flush();
     toggle().click();
     adoptedCard('myWeek', 'My week');
 
@@ -919,13 +987,15 @@ describe('cleanup', () => {
     jest.restoreAllMocks();
   });
 
-  test('after cleanup the shortcut does nothing and a new registration starts fresh', () => {
+  test('after cleanup the shortcut does nothing and a new registration starts fresh', async () => {
     registerLmsCard(card('myWeek', 'My week'));
+    await flush();
     cleanupLmsHome();
     altShift('h');
     expect($(HOME)).toBeNull();
 
     registerLmsCard(card('thisPage', 'This page'));
+    await flush();
     expect(mainBtn().textContent).toBe('This page');
   });
 });

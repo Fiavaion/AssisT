@@ -35,7 +35,7 @@ function showDoc(doc) {
 
 async function readingTime() {
   await thisPage.init();
-  openFromHome('This page');
+  await openFromHome('This page');
   for (let i = 0; i < 12; i += 1) {
     await Promise.resolve();
   }

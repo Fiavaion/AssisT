@@ -77,7 +77,7 @@ const cardText = () => card().textContent;
 async function openWith(planned) {
   client.getPlannerItems.mockResolvedValue({ ok: true, data: planned });
   await myWeek.init();
-  openFromHome('My week');
+  await openFromHome('My week');
   await settle();
 }
 
@@ -333,7 +333,7 @@ describe('what changed since you last looked', () => {
   test('a failed load keeps nothing', async () => {
     client.getPlannerItems.mockResolvedValue({ ok: false, reason: 'offline' });
     await myWeek.init();
-    openFromHome('My week');
+    await openFromHome('My week');
     await settle();
     expect(store.writeLmsData).not.toHaveBeenCalled();
   });

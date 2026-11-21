@@ -93,18 +93,18 @@ describe('createCaptureButtons()', () => {
 describe('in the AssisT home', () => {
   afterEach(() => cleanupLmsHome());
 
-  test('puts nothing in the tray: it is Citations in the AssisT menu', () => {
+  test('puts nothing in the tray: it is Citations in the AssisT menu', async () => {
     const api = createCaptureButtons({ inHome: true });
     expect(document.getElementById('assist-companion-dock')).toBeNull();
-    expect(homeOffers('Citations')).toBe(true);
+    expect(await homeOffers('Citations')).toBe(true);
     expect(api.el.isConnected).toBe(false);
     api.destroy();
   });
 
-  test('Citations opens the bar as a tab of the panel, focused, with its buttons working', () => {
+  test('Citations opens the bar as a tab of the panel, focused, with its buttons working', async () => {
     const onCiteSource = jest.fn();
     const api = createCaptureButtons({ inHome: true, onCiteSource });
-    openFromHome('Citations');
+    await openFromHome('Citations');
 
     expect(homePanel().contains(api.el)).toBe(true);
     expect(panelTab('citations').textContent).toBe('Citations');
@@ -114,23 +114,23 @@ describe('in the AssisT home', () => {
     api.destroy();
   });
 
-  test('closing the panel says so, so voice capture can stop, and Citations opens it again', () => {
+  test('closing the panel says so, so voice capture can stop, and Citations opens it again', async () => {
     const onHide = jest.fn();
     const api = createCaptureButtons({ inHome: true, onHide });
-    openFromHome('Citations');
+    await openFromHome('Citations');
 
     homePanel().querySelector('.assist-companion-card__close').click();
     expect(onHide).toHaveBeenCalledTimes(1);
     expect(api.el.isConnected).toBe(false);
 
-    openFromHome('Citations');
+    await openFromHome('Citations');
     expect(homePanel().contains(api.el)).toBe(true);
     api.destroy();
   });
 
-  test('destroy() takes it off the home and closes its tab', () => {
+  test('destroy() takes it off the home and closes its tab', async () => {
     const api = createCaptureButtons({ inHome: true });
-    openFromHome('Citations');
+    await openFromHome('Citations');
     api.destroy();
     expect(document.getElementById('assist-lms-home')).toBeNull();
     expect(api.el.isConnected).toBe(false);

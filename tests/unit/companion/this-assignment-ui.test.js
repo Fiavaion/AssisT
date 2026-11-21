@@ -64,6 +64,7 @@ const { getReadingLevelAddendum } = require('../../../src/features/companion/rea
 const thisAssignment = require('../../../src/features/companion/this-assignment-ui.js');
 
 const {
+  homeAbsent,
   homeToggle,
   homeOffers,
   homePanel,
@@ -132,7 +133,7 @@ const section = name =>
 
 async function openCard() {
   await thisAssignment.init();
-  openFromHome('This assignment');
+  await openFromHome('This assignment');
   await settle();
 }
 
@@ -165,7 +166,7 @@ afterEach(() => {
 describe('init()', () => {
   test('puts This assignment on the AssisT home of a Canvas assignment page, with no chip, and makes no request', async () => {
     await thisAssignment.init();
-    expect(homeOffers('This assignment')).toBe(true);
+    expect(await homeOffers('This assignment')).toBe(true);
     expect(document.getElementById('assist-companion-this-assignment-toggle')).toBeNull();
     expect(document.getElementById('assist-companion-dock')).toBeNull();
     expect(getSharedCanvasClient).not.toHaveBeenCalled();
@@ -175,20 +176,20 @@ describe('init()', () => {
   test('switched off: not on the home', async () => {
     isCompanionEnabled.mockResolvedValue(false);
     await thisAssignment.init();
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
   });
 
   test('a Canvas page that is not an assignment: not on the home', async () => {
     window.history.pushState({}, '', '/courses/7');
     await thisAssignment.init();
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
   });
 
   // Google Classroom has its own suite (this-assignment-classroom.test.js), on its own origin.
   test.each(['brightspace', 'blackboard', null])('%p: not on the home', async lms => {
     detectLms.mockReturnValue(lms);
     await thisAssignment.init();
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
   });
 
   test('is idempotent', async () => {
@@ -259,7 +260,7 @@ describe('the card on Canvas', () => {
 
     // Closing and opening again on the same page keeps the ticks.
     press(card().querySelector('.assist-companion-card__close'));
-    openFromHome('This assignment');
+    await openFromHome('This assignment');
     await settle();
     expect(section('Steps').querySelectorAll('ul input[type="checkbox"]')[0].checked).toBe(true);
   });
@@ -359,7 +360,7 @@ describe('the card on Canvas', () => {
       await openCard();
       press(gradeButton());
       press(card().querySelector('.assist-companion-card__close'));
-      openFromHome('This assignment');
+      await openFromHome('This assignment');
       await settle();
       expect(section('Feedback').textContent).not.toContain('72 out of 100');
       expect(gradeButton().textContent).toBe('Show my grade');
@@ -435,7 +436,7 @@ describe('the card on Canvas', () => {
   test('opening it again selects its tab and keeps the card as it is', async () => {
     await openCard();
     const first = card();
-    openFromHome('This assignment');
+    await openFromHome('This assignment');
     await settle();
     expect(card()).toBe(first);
     expect(client.getAssignment).toHaveBeenCalledTimes(1);
@@ -672,7 +673,7 @@ describe('the card on Moodle', () => {
   test('reads the page it is on, with no request', async () => {
     await thisAssignment.init();
     document.body.insertAdjacentHTML('afterbegin', MOODLE_PAGE);
-    openFromHome('This assignment');
+    await openFromHome('This assignment');
     await settle();
     expect(getSharedCanvasClient).not.toHaveBeenCalled();
     expect(section('Steps').textContent).toContain('Write up the lab.');
@@ -687,7 +688,7 @@ describe('the card on Moodle', () => {
   test('a Moodle page that is not an assignment: not on the home', async () => {
     window.history.pushState({}, '', '/course/view.php?id=3');
     await thisAssignment.init();
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
   });
 });
 
@@ -700,7 +701,7 @@ describe('cleanup()', () => {
     thisAssignment.cleanup();
     expect(card()).toBeNull();
     expect(panelTab('thisAssignment')).toBeNull();
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
     expect(window.speechSynthesis.cancel).toHaveBeenCalled();
   });
 

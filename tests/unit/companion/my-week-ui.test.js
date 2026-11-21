@@ -49,6 +49,7 @@ const {
 const { createSavedUtterance } = require('../../../src/utils/speech-voice.js');
 const myWeek = require('../../../src/features/companion/my-week-ui.js');
 const {
+  homeAbsent,
   homeToggle,
   homeMenuItem,
   homeOffers,
@@ -110,7 +111,7 @@ const closeButton = () => card().querySelector('.assist-companion-card__close');
 
 async function openCard() {
   await myWeek.init();
-  openFromHome('My week');
+  await openFromHome('My week');
   await settle();
 }
 
@@ -135,7 +136,7 @@ afterEach(() => {
 describe('init()', () => {
   test('puts My week on the AssisT home of a Canvas page, with no chip, and makes no request', async () => {
     await myWeek.init();
-    expect(homeOffers('My week')).toBe(true);
+    expect(await homeOffers('My week')).toBe(true);
     expect(document.getElementById('assist-companion-my-week-toggle')).toBeNull();
     expect(document.getElementById('assist-companion-dock')).toBeNull();
     expect(getSharedCanvasClient).not.toHaveBeenCalled();
@@ -146,14 +147,14 @@ describe('init()', () => {
   test('switched off: nothing on the page, no request', async () => {
     isCompanionEnabled.mockResolvedValue(false);
     await myWeek.init();
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
     expect(client.getPlannerItems).not.toHaveBeenCalled();
   });
 
   test('not an LMS page: nothing on the page', async () => {
     detectLms.mockReturnValue(null);
     await myWeek.init();
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
   });
 
   test('the menu item and the card carry no long dashes in what they say', async () => {
@@ -166,7 +167,7 @@ describe('init()', () => {
   test('is idempotent', async () => {
     await myWeek.init();
     await myWeek.init();
-    homeMenuItem('My week');
+    await homeMenuItem('My week');
     const items = [...document.querySelectorAll('#assist-lms-home-menu button')].filter(
       btn => btn.textContent === 'My week'
     );
@@ -178,7 +179,7 @@ describe('opening the card', () => {
   test('fetches only when opened, a two-week window each way, and moves focus to the card', async () => {
     await myWeek.init();
     expect(client.getPlannerItems).not.toHaveBeenCalled();
-    openFromHome('My week');
+    await openFromHome('My week');
     await settle();
 
     expect(client.getPlannerItems).toHaveBeenCalledTimes(1);
@@ -193,7 +194,7 @@ describe('opening the card', () => {
 
   test('opens from the keyboard (Enter on the menu item)', async () => {
     await myWeek.init();
-    homeMenuItem('My week').dispatchEvent(
+    (await homeMenuItem('My week')).dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
     );
     await settle();
@@ -204,7 +205,7 @@ describe('opening the card', () => {
     await openCard();
     const first = card();
     panelCard('myWeek').blur();
-    openFromHome('My week');
+    await openFromHome('My week');
     await settle();
     expect(card()).toBe(first);
     expect(client.getPlannerItems).toHaveBeenCalledTimes(1);
@@ -351,7 +352,7 @@ describe('load on Canvas', () => {
     await openCard();
     press(closeButton());
     client.getPlannerItems.mockResolvedValue({ ok: true, data: [planner(1, 'Essay', DAY)] });
-    openFromHome('My week');
+    await openFromHome('My week');
     await settle();
     expect(client.getPlannerItems).toHaveBeenCalledTimes(2);
     expect(card().textContent).toContain('Essay');
@@ -994,7 +995,7 @@ describe('Copy test report (Debug mode on)', () => {
 
   async function openFresh() {
     await fresh.init();
-    openFromHome('My week');
+    await openFromHome('My week');
     await settle();
   }
 
@@ -1140,14 +1141,14 @@ describe('cleanup()', () => {
     expect(card()).toBeNull();
     expect(panelTab('myWeek')).toBeNull();
     // My week was the only card, so the home has nothing left to offer and goes.
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
   });
 
   test('a card that was never opened is still taken off the home', async () => {
     await myWeek.init();
-    expect(homeOffers('My week')).toBe(true);
+    expect(await homeOffers('My week')).toBe(true);
     myWeek.cleanup();
-    expect(homeToggle()).toBeNull();
+    expect(await homeAbsent()).toBe(true);
   });
 
   test('adds no Escape listener of its own to the page', async () => {
@@ -1354,7 +1355,7 @@ describe('inside a course', () => {
       'afterbegin',
       '<nav id="breadcrumbs"><a href="/courses/9">MID Y+ 2027</a></nav>'
     );
-    openFromHome('My week');
+    await openFromHome('My week');
     await settle();
     expect(headings('h3')).toEqual(['MID Y+ 2027', 'Your other courses']);
     expect(part('MID Y+ 2027').textContent).toContain(

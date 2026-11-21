@@ -82,7 +82,7 @@ afterEach(() => {
 
 test('opening and closing eleven times never has more than two requests out', async () => {
   for (let i = 0; i < 11; i += 1) {
-    toggle();
+    await toggle();
     await settle();
   }
   expect(document.getElementById(CARD_ID)).not.toBeNull();
@@ -93,7 +93,7 @@ test('opening and closing eleven times never has more than two requests out', as
 test('a load that throws says so, and Refresh still sends', async () => {
   // A response with no headers makes the client throw outside its own error handling.
   global.fetch = jest.fn(async () => ({ status: 200, ok: true }));
-  openFromHome('My week');
+  await openFromHome('My week');
   await settle();
   expect(card().querySelector('[role="status"]').textContent).toBe(
     'Something went wrong getting your week. Press Refresh to try again.'
@@ -105,7 +105,7 @@ test('a load that throws says so, and Refresh still sends', async () => {
 });
 
 test('Refresh pressed again and again while loading sends nothing more', async () => {
-  openFromHome('My week');
+  await openFromHome('My week');
   await settle();
   const sent = net.calls;
   for (let i = 0; i < 5; i += 1) {
@@ -117,7 +117,7 @@ test('Refresh pressed again and again while loading sends nothing more', async (
 });
 
 test('closing the card leaves nothing in flight', async () => {
-  openFromHome('My week');
+  await openFromHome('My week');
   await settle();
   expect(net.inFlight).toBeGreaterThan(0);
   closeCard();
@@ -127,7 +127,7 @@ test('closing the card leaves nothing in flight', async () => {
 });
 
 test('switching the feature off leaves nothing in flight', async () => {
-  openFromHome('My week');
+  await openFromHome('My week');
   await settle();
   myWeek.cleanup();
   await settle();
@@ -145,7 +145,7 @@ test('a closed card fetches no further pages', async () => {
       );
     });
   });
-  openFromHome('My week');
+  await openFromHome('My week');
   await settle();
   const sent = net.calls;
   closeCard();
@@ -177,7 +177,7 @@ describe.each([
 
   test('never more than two requests out, and none once the card closes', async () => {
     for (let i = 0; i < 5; i += 1) {
-      toggle();
+      await toggle();
       await settle();
     }
     expect(net.calls).toBeGreaterThan(0);
@@ -203,8 +203,8 @@ describe('My week and This assignment together on one Canvas page', () => {
   });
 
   test('share one limit: never more than two requests out in total', async () => {
-    openFromHome('My week');
-    openFromHome('This assignment');
+    await openFromHome('My week');
+    await openFromHome('This assignment');
     await settle();
     expect(document.getElementById(CARD_ID)).not.toBeNull();
     expect(document.getElementById('assist-companion-this-assignment')).not.toBeNull();
@@ -234,8 +234,8 @@ describe('My week and This assignment together on one Canvas page', () => {
       runtime: { getManifest: () => ({ version: '1' }) },
     };
     try {
-      openFromHome('This assignment');
-      openFromHome('My week');
+      await openFromHome('This assignment');
+      await openFromHome('My week');
       await settle();
       const copy = Array.from(document.querySelectorAll(`#${CARD_ID} button`)).find(b =>
         b.textContent.includes('Copy test report')

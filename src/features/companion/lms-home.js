@@ -104,7 +104,7 @@ let panelCloseFocuses = true;
 /** A press inside the panel is being handled right now (see trackPress). */
 let pressedInPanel = false;
 let pressTimer = null;
-/** True while cleanupLmsHome runs, so nothing reacts to its own teardown. */
+/** True while the home is being taken down, so nothing reacts to its own teardown. */
 let tearingDown = false;
 
 let shortcut = DEFAULT_SHORTCUTS[SHORTCUT_FEATURE];
@@ -113,9 +113,12 @@ let frameRequest = null;
 /** Bumped on every teardown, so a storage read that answers after it is ignored. */
 let mountToken = 0;
 
-/** Whether the Learning sites switch lets the home on the page. */
-let allowed = true;
-/** Stops watching that switch; set while anything is registered. */
+/**
+ * Whether the Learning sites switch lets the home on the page: null until its stored value is read,
+ * so a student who switched it off never sees the home appear and vanish while that read is pending.
+ */
+let allowed = null;
+/** Stops watching that switch; set from the first registration until cleanupLmsHome. */
 let stopWatchingSwitch = null;
 
 function injectStyles() {
@@ -872,11 +875,11 @@ function watchSwitch() {
 /** Re-render after a registration changes, or take everything down when nothing is left. */
 function refresh() {
   if (cards.size === 0 && !pageAction) {
-    cleanupLmsHome();
+    resetHome();
     return;
   }
   watchSwitch();
-  if (!allowed) {
+  if (allowed !== true) {
     return;
   }
   mountHome();
@@ -1178,7 +1181,7 @@ export function setPageAction({ label, short, run }) {
  */
 export function showInPanel({ key, title, root, close }) {
   assertCardKey(key);
-  if (!allowed) {
+  if (allowed !== true) {
     return;
   }
   closeMenu();
@@ -1301,16 +1304,22 @@ function unmountHome() {
 /**
  * Take the home down and forget every registration (the cards register again when they start):
  * the adopted cards go with the panel, their own close not called, as their modules are being
- * cleaned up too. Idempotent.
+ * cleaned up too. The Learning sites switch is still watched, so a page change that swaps the last
+ * reader for the next one does not wait on a fresh read with the corner empty.
  */
-export function cleanupLmsHome() {
+function resetHome() {
   unmountHome();
-  stopWatchingSwitch?.();
-  stopWatchingSwitch = null;
-  allowed = true;
   cards.clear();
   pageAction = null;
   level = DEFAULT_LEVEL;
   levelChosen = false;
   shortcut = DEFAULT_SHORTCUTS[SHORTCUT_FEATURE];
+}
+
+/** Take the home down, forget every registration and stop watching the switch. Idempotent. */
+export function cleanupLmsHome() {
+  resetHome();
+  stopWatchingSwitch?.();
+  stopWatchingSwitch = null;
+  allowed = null;
 }
