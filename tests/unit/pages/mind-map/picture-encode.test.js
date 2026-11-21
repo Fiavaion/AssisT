@@ -236,7 +236,7 @@ describe('encodePicture', () => {
     const { makeCanvas } = fakeCanvasFactory({ bytesFor: () => 100 });
 
     await expect(
-      encodePicture(file('image/jpeg'), {
+      encodePicture(file('image/jpeg', new Uint8Array(200000)), {
         decode,
         makeCanvas,
         readHeader: async (_file, length) => late(length),
@@ -251,8 +251,38 @@ describe('encodePicture', () => {
     const readHeader = async (_file, length) =>
       length > 65536 ? Uint8Array.from(jpegBytes(400, 300)) : new Uint8Array(16);
 
-    const out = await encodePicture(file('image/jpeg'), { decode, makeCanvas, readHeader });
+    const out = await encodePicture(file('image/jpeg', new Uint8Array(200000)), {
+      decode,
+      makeCanvas,
+      readHeader,
+    });
     expect(out).toMatchObject({ width: 400, height: 300 });
+  });
+
+  it('reads the size by what the file is, not by its name', async () => {
+    // A WebP saved with a .jpg name: the browser calls it image/jpeg from the extension.
+    const decode = jest.fn().mockResolvedValue(bitmap(800, 600));
+    const { makeCanvas } = fakeCanvasFactory({ bytesFor: () => 100 });
+
+    const out = await encodePicture(file('image/jpeg', HEADERS['image/webp']()), {
+      decode,
+      makeCanvas,
+    });
+    expect(out).toMatchObject({ width: 800, height: 600 });
+  });
+
+  it('reads as far as the whole file for a JPEG with megabytes of metadata first', async () => {
+    const lengths = [];
+    const decode = jest.fn().mockResolvedValue(bitmap(400, 300));
+    const { makeCanvas } = fakeCanvasFactory({ bytesFor: () => 100 });
+    const picked = file('image/jpeg', new Uint8Array(3 * 1024 * 1024));
+    const readHeader = async (_file, length) => {
+      lengths.push(length);
+      return length >= picked.size ? Uint8Array.from(jpegBytes(400, 300)) : new Uint8Array(16);
+    };
+
+    await encodePicture(picked, { decode, makeCanvas, readHeader });
+    expect(lengths[lengths.length - 1]).toBeGreaterThanOrEqual(picked.size);
   });
 
   it('refuses a file that gives no size even after the longer read', async () => {

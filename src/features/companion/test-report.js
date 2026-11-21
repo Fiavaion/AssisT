@@ -211,7 +211,11 @@ export function createRequestRecorder() {
       response = await answer;
     } catch {
       entry.ms = Date.now() - started;
-      entry.reason = init && init.signal && init.signal.aborted ? 'aborted' : 'offline';
+      // A request the clients' time limit stopped is aborted too, but it is a site that did not
+      // answer, not a load the student cancelled.
+      const signal = init && init.signal;
+      const cancelled = signal && signal.aborted && signal.reason?.name !== 'TimeoutError';
+      entry.reason = cancelled ? 'aborted' : 'offline';
       return;
     }
     entry.ms = Date.now() - started;

@@ -60,13 +60,6 @@ const MAX_SOURCE_PIXELS = 80_000_000;
 /** Enough of a file to hold a PNG or WebP header, and a JPEG's unless its preamble is very long. */
 const HEADER_BYTES = 65536;
 
-/**
- * The second, longer read, for a JPEG whose metadata comes before its frame header. Past this the
- * file is refused: a picture whose size cannot be read is not decoded, because the size check is
- * what stops a few kilobytes from claiming gigabytes.
- */
-const LONG_HEADER_BYTES = 1024 * 1024;
-
 const browserHeader = async (file, length) =>
   new Uint8Array(await file.slice(0, length).arrayBuffer());
 
@@ -193,12 +186,18 @@ export async function encodePicture(file, deps = {}) {
     throw refuse('IMAGE_TOO_LARGE');
   }
 
+  // The size is read by what the bytes are, its named type first: the browser names a file by its
+  // extension, and a WebP saved as .jpg is still a WebP. A JPEG can carry megabytes of metadata
+  // before its frame header (a phone's depth map), so the second read is the whole file, which is
+  // already capped. A picture whose size still cannot be read is not decoded, because the size
+  // check is what stops a few kilobytes from claiming gigabytes.
+  const readers = [file.type, ...PICTURE_TYPES.filter(type => type !== file.type)];
   const sizeFrom = length =>
     tools
       .readHeader(file, length)
-      .then(bytes => headerSize(file.type, bytes))
+      .then(bytes => readers.map(type => headerSize(type, bytes)).find(Boolean) || null)
       .catch(() => null);
-  const claimed = (await sizeFrom(HEADER_BYTES)) || (await sizeFrom(LONG_HEADER_BYTES));
+  const claimed = (await sizeFrom(HEADER_BYTES)) || (await sizeFrom(file.size));
   if (!claimed) {
     throw refuse('IMAGE_DAMAGED');
   }

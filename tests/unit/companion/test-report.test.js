@@ -104,6 +104,17 @@ describe('recorder', () => {
     expect(snap.requests.map(r => r.reason)).toEqual(['offline', 'aborted']);
   });
 
+  test('a request that ran out of time is offline, not cancelled', async () => {
+    global.fetch = jest.fn().mockRejectedValue(new DOMException('', 'TimeoutError'));
+    const recorder = createRequestRecorder();
+    recorder.startLoad();
+    const timedOut = new AbortController();
+    timedOut.abort(new DOMException('The request took too long.', 'TimeoutError'));
+    await expect(recorder.fetch('/a', { signal: timedOut.signal })).rejects.toThrow();
+    const snap = await recorder.snapshot();
+    expect(snap.requests.map(r => r.reason)).toEqual(['offline']);
+  });
+
   test('startLoad forgets the earlier load', async () => {
     global.fetch = jest.fn().mockResolvedValue(response(200, '[]'));
     const recorder = createRequestRecorder();
