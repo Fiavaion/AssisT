@@ -637,6 +637,16 @@ describe('Summarise in plain words', () => {
     expect(card().querySelector('[role="status"]').textContent).toMatch(/did not finish/);
     expect(section('Steps').textContent).toContain('Write 1500 words on a designer.');
   });
+
+  test('a reading level that cannot be read says so, and asks nothing', async () => {
+    getAIMode.mockResolvedValue(AI_LOCAL);
+    getReadingLevelAddendum.mockRejectedValue(new Error('storage'));
+    await openCard();
+    press(buttonNamed('Summarise in plain words'));
+    await settle();
+    expect(card().querySelector('[role="status"]').textContent).toMatch(/did not finish/);
+    expect(generateWithAI).not.toHaveBeenCalled();
+  });
 });
 
 describe('the card on Moodle', () => {

@@ -937,11 +937,11 @@ async function summarise(modeInfo) {
   const run = {};
   currentSummary = run;
   setStatus('Making a plain-words version of the brief…');
-  const addenda = `${await getProfileAddendum()}${await getReadingLevelAddendum('summary')}`;
-  if (currentSummary !== run) {
-    return;
-  }
   try {
+    const addenda = `${await getProfileAddendum()}${await getReadingLevelAddendum('summary')}`;
+    if (currentSummary !== run) {
+      return;
+    }
     const { text } = await generateWithAI(plainWordsPrompt(detail, addenda), modeInfo, {
       feature: 'thisAssignment',
       maxTokens: 500,

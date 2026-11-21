@@ -387,7 +387,19 @@ async function playAt(index) {
 }
 
 async function speakFrom(token, paragraphs, i) {
-  const utterance = await createSavedUtterance(paragraphs[i]);
+  const stopped = () => {
+    if (playback === token) {
+      playback = null;
+      setStatus('Reading stopped.');
+    }
+  };
+  let utterance;
+  try {
+    utterance = await createSavedUtterance(paragraphs[i]);
+  } catch {
+    stopped();
+    return;
+  }
   if (playback !== token) {
     return;
   }
@@ -405,12 +417,7 @@ async function speakFrom(token, paragraphs, i) {
       setStatus("That's the end of the course pages.");
     }
   };
-  utterance.onerror = () => {
-    if (playback === token) {
-      playback = null;
-      setStatus('Reading stopped.');
-    }
-  };
+  utterance.onerror = stopped;
   window.speechSynthesis.speak(utterance);
 }
 

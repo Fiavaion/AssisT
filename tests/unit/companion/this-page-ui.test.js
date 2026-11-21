@@ -433,6 +433,15 @@ describe('listen to the course on Canvas', () => {
     expect(spoken()).toEqual(['Colour has three parts.']);
   });
 
+  test('a voice that cannot be set up stops the reading and says so', async () => {
+    createSavedUtterance.mockRejectedValueOnce(new Error('storage'));
+    await openCard();
+    press(buttonNamed('Start'));
+    await settle();
+    expect(status().textContent).toBe('Reading stopped.');
+    expect(window.speechSynthesis.speak).not.toHaveBeenCalled();
+  });
+
   test('closing the card stops reading and cancels the modules read in flight', async () => {
     let signal;
     client.getCourseModules.mockImplementation(options => {
