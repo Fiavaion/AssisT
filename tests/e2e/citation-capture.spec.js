@@ -13,6 +13,7 @@ import {
   routeCrossref,
   openExtensionPage,
   setConsent,
+  assistButton,
 } from './fixtures/citation-harness.js';
 
 const ORIGIN = 'https://citation-capture.instructure.com';
@@ -72,9 +73,8 @@ test('Alt+C on a page with academic metadata files a journal record in the libra
 
   const page = await context.newPage();
   await page.goto(PAGE, { waitUntil: 'domcontentloaded' });
-  await page
-    .getByRole('button', { name: 'Cite this source' })
-    .waitFor({ state: 'attached', timeout: 30000 });
+  // On a learning site the capture bar is in the AssisT home; the shortcut needs no bar on screen.
+  await assistButton(page);
 
   await page.keyboard.press('Alt+C');
   await expect(page.locator('.assist-action-tray')).toContainText(/saved|added/i, {

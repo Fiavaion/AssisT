@@ -113,7 +113,9 @@ test.describe('The learning-site introduction', () => {
     await expect(intro).toHaveCount(0);
   });
 
-  test('Switch these off takes the AssisT button away, says where to turn them back on, and sticks', async ({
+  // Citation capture is on by default and is a tool of the AssisT home on a learning site, so the
+  // AssisT button stays for it; the four cards the introduction is about are what go.
+  test('Switch these off takes the four cards away, says where to turn them back on, and sticks', async ({
     context,
     extensionId,
   }) => {
@@ -129,7 +131,16 @@ test.describe('The learning-site introduction', () => {
     await off.focus();
     await page.keyboard.press('Space');
 
-    await expect(page.locator('#assist-lms-home')).toHaveCount(0);
+    const menu = page.locator('#assist-lms-home-menu');
+    const fourCards = menu.getByRole('button', {
+      name: /^(My week|This assignment|This page|My feedback library)$/,
+    });
+    const assertOnlyCitations = async () => {
+      await page.locator(LMS_HOME_TOGGLE).click();
+      await expect(menu.getByRole('button', { name: 'Citations' })).toBeVisible();
+      await expect(fourCards).toHaveCount(0);
+      await page.keyboard.press('Escape');
+    };
     await expect(intro).toContainText('AssisT popup');
     await expect(intro.getByRole('button', { name: 'Got it' })).toBeFocused();
     await expect
@@ -143,11 +154,13 @@ test.describe('The learning-site introduction', () => {
 
     await page.keyboard.press('Enter');
     await expect(intro).toHaveCount(0);
+    await assertOnlyCitations();
 
     await page.reload();
-    await page.waitForTimeout(2500);
+    await expect(page.locator(LMS_HOME_TOGGLE)).toBeVisible({ timeout: 15000 });
+    await page.waitForTimeout(1000);
     await expect(page.locator(INTRO)).toHaveCount(0);
-    await expect(page.locator('#assist-lms-home')).toHaveCount(0);
+    await assertOnlyCitations();
   });
 
   test('it and the study tip step aside while a card the student opened is open', async ({

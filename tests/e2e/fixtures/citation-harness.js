@@ -331,11 +331,25 @@ export async function contentWorld(page) {
 }
 
 /**
- * Wait until the content script has mounted the capture bar.
+ * The article is served at an instructure.com address, a learning site, so the capture bar is a
+ * tool of the AssisT home: AssisT, then Citations, opens it as a tab of the AssisT panel.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<import('@playwright/test').Locator>} the AssisT button
+ */
+export async function assistButton(page) {
+  const toggle = page.locator('#assist-lms-home .assist-lms-home__toggle');
+  await toggle.waitFor({ state: 'visible', timeout: 30000 });
+  return toggle;
+}
+
+/**
+ * Open Citations from the AssisT home with the mouse and wait for the capture bar in its tab.
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<import('@playwright/test').Locator>} the "Cite this source" button
  */
 export async function captureButton(page) {
+  await (await assistButton(page)).click();
+  await page.locator('#assist-lms-home-menu').getByRole('button', { name: 'Citations' }).click();
   const bar = page.getByRole('group', { name: 'Capture a citation' });
   await bar.waitFor({ state: 'attached', timeout: 30000 });
   const cite = bar.getByRole('button', { name: 'Cite this source' });

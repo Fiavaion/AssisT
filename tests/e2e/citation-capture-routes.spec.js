@@ -112,17 +112,28 @@ test.describe('capturing a citation from a course page', () => {
     await expect(library.getByText(SOURCE.journal).first()).toBeVisible();
   });
 
-  // Fails if: the button cannot be reached with Tab, Enter does not activate it, or the tray takes
-  // focus away from the button (it must never steal focus).
+  // Fails if: AssisT, Citations or the button cannot be reached with Tab, Enter does not activate
+  // them, or the tray takes focus away from the button (it must never steal focus).
   test('Cite this source by keyboard alone files the same record', async ({
     context,
     extensionId,
   }) => {
     const { page, ext, cite } = await openArticle(context, extensionId);
+    // openArticle opened the panel with the mouse; close it and go the whole way by keyboard.
+    await page.keyboard.press('Escape');
+    await expect(cite).toBeHidden();
 
     // Start from the top of the page, as a student arriving by keyboard does.
     await page.evaluate(() => document.activeElement && document.activeElement.blur());
-    await tabTo(page, cite, 60);
+    await tabTo(page, page.locator('#assist-lms-home .assist-lms-home__toggle'), 80);
+    await page.keyboard.press('Enter');
+    await tabTo(
+      page,
+      page.locator('#assist-lms-home-menu').getByRole('button', { name: 'Citations' }),
+      20
+    );
+    await page.keyboard.press('Enter');
+    await tabTo(page, cite, 10);
     await page.keyboard.press('Enter');
     await expect(tray(page)).toContainText('Saved to Library', { timeout: 15000 });
     expect(await cite.evaluate(el => el === document.activeElement)).toBe(true);

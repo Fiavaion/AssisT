@@ -398,13 +398,47 @@ test.describe('Release pass: page tools', () => {
     expect((await editor.locator('body').textContent()).trim()).toBe('Typed OK.');
   });
 
-  test('the chip dock keeps off the page’s own buttons and reads in visual order', async ({
+  test('on a learning site, the lecture companion and citation capture are in the AssisT home', async ({
     context,
     extensionId,
   }) => {
     await store(context, extensionId, {
       features: { citation: { enabled: true } },
-      top: { companionFeatures: allCompanions(true) },
+      top: { companionFeatures: allCompanions(true), companionLmsIntroSeen: true },
+    });
+    await routeLms(context);
+    const { page } = await openLmsPage(context);
+    const toggle = page.locator('#assist-lms-home .assist-lms-home__toggle');
+    await expect(toggle).toBeVisible({ timeout: 20000 });
+
+    // Nothing of theirs beside the AssisT button.
+    await expect(page.locator('#assist-companion-lecture-toggle')).toHaveCount(0);
+    await expect(page.locator('#assist-companion-dock .assist-cite-capture-bar')).toHaveCount(0);
+
+    await toggle.click();
+    const menu = page.locator('#assist-lms-home-menu');
+    await expect(menu.getByRole('button', { name: 'Lecture notes' })).toBeVisible();
+    await menu.getByRole('button', { name: 'Citations' }).click();
+    const panel = page.locator('#assist-lms-home-panel');
+    await expect(panel.getByRole('tab', { name: 'Citations' })).toBeFocused();
+    await expect(panel.getByRole('button', { name: 'Cite this source' })).toBeVisible();
+
+    await toggle.click();
+    await menu.getByRole('button', { name: 'Lecture notes' }).click();
+    await expect(panel.getByRole('tab', { name: 'Lecture notes' })).toBeFocused();
+    await expect(panel.getByRole('button', { name: /Start listening/ })).toBeVisible();
+    await expect(panel.getByRole('tab')).toHaveCount(2);
+  });
+
+  test('the chip dock keeps off the page’s own buttons and reads in visual order', async ({
+    context,
+    extensionId,
+  }) => {
+    // The citation bar and the lecture companion are in the AssisT home on a learning site, so
+    // the text statistics chip is what puts the dock on this page.
+    await store(context, extensionId, {
+      features: { citation: { enabled: true }, ui_overlay: { show_text_stats_badge: true } },
+      top: { companionFeatures: allCompanions(true), textStatsBadgeVisible: true },
     });
     await routeLms(context);
     const { page } = await openLmsPage(context);
