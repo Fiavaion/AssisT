@@ -126,6 +126,11 @@ export async function getAIBadgeInfo() {
       return { mode: 'webllm', label: `Browser: ${modelDisplayName}` };
     }
 
+    // Chrome's built-in model runs in the browser too, so it wears the browser badge.
+    if (aiMode === 'gemini') {
+      return { mode: 'webllm', label: 'Browser: Gemini Nano' };
+    }
+
     // AI is off or unknown
     return { mode: 'off', label: 'AI Off' };
   } catch (error) {

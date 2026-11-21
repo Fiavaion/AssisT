@@ -85,6 +85,9 @@ const SKIPPED_TAGS = new Set([
 
 const clean = text => (text || '').replace(/\s+/g, ' ').trim();
 
+/** An LMS list can hold a null or a stray value where a record should be; those are passed over. */
+const isRecord = value => value !== null && typeof value === 'object';
+
 /**
  * The lines of text in a node, one per block element or line break.
  * @param {Node|null} node
@@ -249,7 +252,7 @@ function canvasGrade(grade, points) {
 export function canvasAssignmentDetail(assignment, submission) {
   const a = assignment || {};
   const points = finiteOrNull(a.points_possible);
-  const rubric = Array.isArray(a.rubric) ? a.rubric : [];
+  const rubric = Array.isArray(a.rubric) ? a.rubric.filter(isRecord) : [];
 
   const criteria = rubric.map(c => ({
     id: String(c.id),
@@ -262,8 +265,9 @@ export function canvasAssignmentDetail(assignment, submission) {
   const s = submission || {};
   feedback.grade = canvasGrade(s.grade, points);
 
-  for (const comment of Array.isArray(s.submission_comments) ? s.submission_comments : []) {
-    const text = (comment.comment || '').trim();
+  const comments = Array.isArray(s.submission_comments) ? s.submission_comments : [];
+  for (const comment of comments.filter(isRecord)) {
+    const text = typeof comment.comment === 'string' ? comment.comment.trim() : '';
     if (!text) {
       continue;
     }
@@ -281,7 +285,8 @@ export function canvasAssignmentDetail(assignment, submission) {
     if (!result) {
       continue;
     }
-    const rating = (c.ratings || []).find(r => r.id === result.rating_id);
+    const ratings = Array.isArray(c.ratings) ? c.ratings.filter(isRecord) : [];
+    const rating = ratings.find(r => r.id === result.rating_id);
     const scored = Number.isFinite(result.points);
     feedback.rubric.push({
       title: clean(c.description),

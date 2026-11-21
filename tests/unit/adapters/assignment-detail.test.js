@@ -185,6 +185,20 @@ describe('canvasAssignmentDetail', () => {
     ]);
   });
 
+  test('a null rubric row, a null comment or ratings that are not a list are passed over', () => {
+    const assignment = canvasAssignment();
+    assignment.rubric = [null, { ...assignment.rubric[0], ratings: 'not a list' }];
+    const submission = canvasSubmission();
+    submission.submission_comments = [null, 7, ...submission.submission_comments];
+    let detail;
+    expect(() => {
+      detail = canvasAssignmentDetail(assignment, submission);
+    }).not.toThrow();
+    expect(detail.criteria.map(c => c.title)).toEqual(['Argument']);
+    expect(detail.feedback.comments).toHaveLength(3);
+    expect(detail.feedback.rubric[0]).toMatchObject({ title: 'Argument', rating: '' });
+  });
+
   test('a letter or pass grade is shown as Canvas gives it', () => {
     const submission = { ...canvasSubmission(), grade: 'B+', score: 78 };
     expect(canvasAssignmentDetail(canvasAssignment(), submission).feedback.grade).toBe('B+');

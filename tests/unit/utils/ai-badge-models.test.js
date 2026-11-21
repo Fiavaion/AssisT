@@ -28,3 +28,10 @@ describe('getAIBadgeInfo for cloud AI', () => {
     expect((await getAIBadgeInfo()).label).toBe('Google: gemini-3.8-flash');
   });
 });
+
+describe('getAIBadgeInfo for on-device AI', () => {
+  test("Chrome's built-in Gemini Nano reads as browser AI, not as AI off", async () => {
+    store({ aiMode: 'gemini' });
+    expect(await getAIBadgeInfo()).toEqual({ mode: 'webllm', label: 'Browser: Gemini Nano' });
+  });
+});
