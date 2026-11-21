@@ -203,7 +203,7 @@ export class TextStatsUI {
       box-shadow: 0 4px 12px rgba(0, 0, 0, ${isDarkMode ? '0.5' : '0.15'});
       z-index: ${Z.FLOATING};
       min-width: 200px;
-      max-width: calc(100vw - ${EDGE_INSET * 2}px);
+      max-width: calc(100% - ${EDGE_INSET * 2}px);
       overflow-y: auto;
       box-sizing: border-box;
     `;

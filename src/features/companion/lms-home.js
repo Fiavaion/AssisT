@@ -173,7 +173,9 @@ function injectStyles() {
       right: 0;
       bottom: calc(100% + 8px);
       box-sizing: border-box;
-      width: min(320px, calc(100vw - ${EDGE_INSET * 2}px));
+      /* Below the narrow line (480 px) the menu takes the whole viewport, so as a box it always
+         has room for 320 px beside the edge inset. 100vw is not used: it includes the scrollbar. */
+      width: 320px;
       max-height: min(70vh, 560px);
       overflow: auto;
       padding: 12px;
