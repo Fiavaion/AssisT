@@ -32,8 +32,15 @@ reads your own course information as you, on your device, and only when you open
   Listen to the course, which reads a course's pages aloud one after another.
 - **My feedback library:** your lecturers' comments from across your courses in one place, with
   the themes that come up most. Grades are never stored.
-- **A short introduction** the first time you open a learning site, saying what the cards do and
-  that nothing is read from your course until you open one. One button switches them off. It
+- **One AssisT button on a learning site.** At the bottom right of a Canvas, Moodle or Google
+  Classroom page, one button holds the page's reader ("Read this assignment", "Read this
+  discussion", "Read the stream" and so on) and opens a short menu of the four cards. The cards
+  you open share one panel, one tab each, and Escape closes it. Choose how much shows on each
+  site: Quiet (the reader and the AssisT button), Full (a button for every card) or Away (one
+  small handle). On a narrow screen or at high zoom the menu and panel take the whole screen.
+  Alt+Shift+H opens the menu; it can be changed in the shortcut settings.
+- **A short introduction** the first time you open a learning site, saying what the cards do,
+  where the AssisT button is, and that nothing is read from your course until you open one. One button switches them off. It
   moves out of the way while a card you opened is open, or while the site is showing a dialog of
   its own such as Moodle's first-visit tour, and comes back afterwards.
 - **Your own college's Canvas or Moodle:** when your college runs its learning site at its own
@@ -49,6 +56,13 @@ reads your own course information as you, on your device, and only when you open
 
 ### Changed
 
+- **One tidy tray on every page.** The text statistics badge and the Maths tools button are now
+  chips in the tray at the bottom left, beside citation capture, writing history and the lecture
+  companion, so they no longer take a corner of their own. The text statistics chip shows the
+  word count and reading time; press it for the details. The tray still folds to one handle on
+  any site you choose.
+- The round read buttons on Canvas, Moodle and Google Classroom pages are replaced by the
+  AssisT button's main action.
 - **Grades are shown only when you ask.** This assignment shows a "Show my grade" button and does
   not display or read aloud a grade, or the marks for each criterion, until you press it.
 - AI summaries of an assignment and of your feedback speak to you directly, in UK spelling, and
@@ -58,7 +72,7 @@ reads your own course information as you, on your device, and only when you open
 
 ### Fixed
 
-- **Google Classroom read buttons work again.** Read Stream, Read Classwork and Read Assignment
+- **Reading Google Classroom aloud works again.** The stream, classwork and assignment readers
   did not appear on today's Classroom. They now appear on the stream, the classwork list and an
   assignment page, and read what the page shows when you press them: each post's heading and an
   announcement's text, each classwork item's type, title and due date, and the assignment's due
