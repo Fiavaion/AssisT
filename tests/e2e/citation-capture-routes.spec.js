@@ -155,6 +155,9 @@ test.describe('capturing a citation from a course page', () => {
                 showFlashcard: true,
                 autoHideDelay: 0,
               },
+              // The first-visit introduction sits where the drag below ends; see
+              // tests/e2e/highlight-menu.spec.js.
+              companionLmsIntroSeen: true,
             },
             resolve
           );

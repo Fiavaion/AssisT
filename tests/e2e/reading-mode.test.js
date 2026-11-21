@@ -234,7 +234,13 @@ test.describe('Reading Mode - on a Canvas page', () => {
     extensionId,
   }) => {
     const { page } = await openLmsPage(context);
+    // A first visit to a learning site shows the AssisT introduction at the top right, where the
+    // Exit button is. It is a hint about the page underneath, so it steps aside while reading mode
+    // is open (it covered Exit until it did) and comes back, undismissed, when reading mode closes.
+    const intro = page.locator('#assist-companion-lms-intro');
+    await expect(intro).toBeVisible();
     await toggleFromPopupPath(context, extensionId);
+    await expect(intro).toBeHidden();
 
     await page.locator(CLOSE).click();
 
@@ -243,6 +249,7 @@ test.describe('Reading Mode - on a Canvas page', () => {
     // The page underneath is the student's page again.
     await expect(page.locator('#heading')).toBeVisible();
     await expect(page.locator('#footer')).toBeVisible();
+    await expect(intro).toBeVisible();
   });
 
   test('Escape leaves reading mode from anywhere on the page', async ({ context, extensionId }) => {

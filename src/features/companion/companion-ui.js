@@ -106,6 +106,12 @@ export function injectCompanionStyles() {
     .assist-companion-card--compact .assist-companion-card__title {
       font-size: 14px;
     }
+    /* Reading mode replaces the page, so a hint about the page has nothing to point at, and it
+       would sit over the reading view's own Exit button at the top right. It returns, undismissed,
+       when reading mode closes. AssisT's other tools stay on top of the reading view on purpose. */
+    body:has(> #assist-reading-mode-overlay) .assist-companion-card--hint {
+      display: none;
+    }
     .assist-companion-card__header {
       display: flex;
       align-items: center;

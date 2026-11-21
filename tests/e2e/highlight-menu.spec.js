@@ -47,6 +47,10 @@ async function routeLms(context) {
  * Write `highlightMenuSettings` the way the popup's save does — a flat object in
  * chrome.storage.local, not under assist_settings (src/popup/popup.js:1684-1695).
  *
+ * The AssisT introduction is marked as seen too. On a first visit to a learning site it sits at the
+ * top right, which is where each drag below ends, and a release on AssisT's own card is not a
+ * selection of page text. This file is about the menu, not the first visit.
+ *
  * @param {import('@playwright/test').BrowserContext} context - The extension context.
  * @param {string} extensionId - The loaded extension's id.
  * @param {Object} settings - The settings object to store.
@@ -56,7 +60,10 @@ async function storeMenuSettings(context, extensionId, settings) {
   await page.evaluate(
     settings =>
       new Promise(resolve => {
-        chrome.storage.local.set({ highlightMenuSettings: settings }, () => resolve());
+        chrome.storage.local.set(
+          { highlightMenuSettings: settings, companionLmsIntroSeen: true },
+          () => resolve()
+        );
       }),
     settings
   );
