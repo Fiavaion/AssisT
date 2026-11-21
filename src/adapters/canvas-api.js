@@ -27,7 +27,12 @@
  */
 
 import { isCanvasPage as defaultIsCanvasPage } from './lms-detect.js';
-import { abortableSleep, createSlotQueue } from './request-slots.js';
+import {
+  abortableSleep,
+  createSlotQueue,
+  requestSignal,
+  REQUEST_TIMEOUT_MS,
+} from './request-slots.js';
 
 const MAX_IN_FLIGHT = 2;
 const DEFAULT_MAX_PAGES = 10;
@@ -75,18 +80,24 @@ export function createCanvasClient(options = {}) {
   const isCanvasPage = options.isCanvasPage || defaultIsCanvasPage;
   const sleep = options.sleep || abortableSleep;
   const maxPages = options.maxPages || DEFAULT_MAX_PAGES;
+  const requestTimeoutMs = options.requestTimeoutMs || REQUEST_TIMEOUT_MS;
 
   let signedOut = false;
   const { acquire, release } = createSlotQueue(MAX_IN_FLIGHT);
   let pauseMs = 0;
   const observers = new Set();
 
-  /** The fetch, with every observer told of it. An observer that throws changes nothing. */
-  function observedFetch(url, init) {
+  /**
+   * The fetch, with every observer told of it. An observer that throws changes nothing. Observers
+   * see the request as the caller made it, with the caller's signal rather than the fetch's
+   * time-limited one, so they can tell whose request it is and whether the caller cancelled it.
+   */
+  function observedFetch(url, init, callerSignal) {
     const answer = fetchImpl(url, init);
+    const asMade = { ...init, signal: callerSignal };
     for (const observer of observers) {
       try {
-        observer(url, init, answer);
+        observer(url, asMade, answer);
       } catch {
         // Observing is best effort; the request goes on regardless.
       }
@@ -112,12 +123,16 @@ export function createCanvasClient(options = {}) {
 
         let response;
         try {
-          response = await observedFetch(pathAndQuery, {
-            method: 'GET',
-            credentials: 'same-origin',
-            headers: { Accept: 'application/json' },
-            signal,
-          });
+          response = await observedFetch(
+            pathAndQuery,
+            {
+              method: 'GET',
+              credentials: 'same-origin',
+              headers: { Accept: 'application/json' },
+              signal: requestSignal(signal, requestTimeoutMs),
+            },
+            signal
+          );
         } catch {
           return signal?.aborted ? ABORTED : { reason: 'offline' };
         }

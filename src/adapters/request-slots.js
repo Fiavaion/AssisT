@@ -7,6 +7,39 @@
  * @module adapters/request-slots
  */
 
+/** How long one request may take, answer and body together, before it counts as offline. */
+export const REQUEST_TIMEOUT_MS = 20000;
+
+/**
+ * The signal for one fetch: the caller's, plus a time limit. A server that takes the request and
+ * never answers would otherwise leave a card loading and hold one of the in-flight slots for good.
+ * The caller's own abort still reads as an abort, because the clients check the caller's signal.
+ * Combined by hand: AbortSignal.any arrived in Chrome 116 and the manifest allows 109.
+ *
+ * @param {AbortSignal} [signal] the caller's signal
+ * @param {number} ms the time limit
+ * @returns {AbortSignal}
+ */
+export function requestSignal(signal, ms) {
+  const controller = new AbortController();
+  const stop = reason => {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onCallerAbort);
+    controller.abort(reason);
+  };
+  const onCallerAbort = () => stop(signal.reason);
+  const timer = setTimeout(
+    () => stop(new DOMException('The request took too long.', 'TimeoutError')),
+    ms
+  );
+  if (signal?.aborted) {
+    onCallerAbort();
+  } else {
+    signal?.addEventListener('abort', onCallerAbort, { once: true });
+  }
+  return controller.signal;
+}
+
 /** Wait `ms`, or less if `signal` aborts first. Always resolves. */
 export function abortableSleep(ms, signal) {
   return new Promise(resolve => {

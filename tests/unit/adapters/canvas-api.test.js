@@ -40,6 +40,16 @@ function stalledFetch(tracker) {
   });
 }
 
+/**
+ * A fetch gets the caller's signal plus a time limit, so it is not the caller's object; what
+ * matters is that cancelling the caller's request cancels the fetch.
+ */
+function expectFollowsCaller(fetchSignal, controller) {
+  expect(fetchSignal.aborted).toBe(false);
+  controller.abort();
+  expect(fetchSignal.aborted).toBe(true);
+}
+
 const flush = async () => {
   for (let i = 0; i < 20; i += 1) {
     await Promise.resolve();
@@ -272,6 +282,7 @@ describe('observeRequests', () => {
     await client.getMissingSubmissions({ signal: controller.signal });
     expect(seen).toHaveLength(1);
     expect(seen[0].url.startsWith('/api/v1/users/self/missing_submissions?')).toBe(true);
+    // Observers are told of the request as the caller made it, with the caller's own signal.
     expect(seen[0].init.signal).toBe(controller.signal);
     expect((await seen[0].answer).status).toBe(200);
   });
@@ -304,6 +315,25 @@ describe('observeRequests', () => {
     });
     expect(await client.getMissingSubmissions()).toEqual({ ok: false, reason: 'offline' });
     await expect(answer).rejects.toThrow('Failed to fetch');
+  });
+
+  test('a request Canvas never answers ends as offline and gives its slot back', async () => {
+    const tracker = { calls: 0, inFlight: 0, peak: 0 };
+    const client = createCanvasClient({
+      fetchImpl: stalledFetch(tracker),
+      origin: ORIGIN,
+      isCanvasPage: () => true,
+      requestTimeoutMs: 20,
+    });
+    const results = await Promise.all([
+      client.getMissingSubmissions(),
+      client.getMissingSubmissions(),
+      client.getMissingSubmissions(),
+    ]);
+    expect(results).toEqual(Array(3).fill({ ok: false, reason: 'offline' }));
+    // The third waited for a slot and still got one: a stalled request does not hold it for good.
+    expect(tracker.calls).toBe(3);
+    expect(tracker.inFlight).toBe(0);
   });
 });
 
@@ -381,7 +411,7 @@ describe('cancelling', () => {
     const { client, fetchImpl } = makeClient(async () => res());
     const controller = new AbortController();
     await client.getMissingSubmissions({ signal: controller.signal });
-    expect(fetchImpl.mock.calls[0][1].signal).toBe(controller.signal);
+    expectFollowsCaller(fetchImpl.mock.calls[0][1].signal, controller);
   });
 });
 
@@ -445,7 +475,7 @@ describe('canvas-api: one assignment and the student’s own submission', () => 
     expect(
       await client.getAssignment({ courseId: 7, assignmentId: 22, signal: controller.signal })
     ).toEqual({ ok: false, reason: 'signed-out' });
-    expect(fetchImpl.mock.calls[0][1].signal).toBe(controller.signal);
+    expectFollowsCaller(fetchImpl.mock.calls[0][1].signal, controller);
   });
 
   test('not a Canvas page: no request', async () => {
@@ -512,7 +542,7 @@ describe('canvas-api: courses, feedback across a course, modules and pages', () 
     });
     expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/courses/7');
     expect(fetchImpl.mock.calls[0][1].method).toBe('GET');
-    expect(fetchImpl.mock.calls[0][1].signal).toBe(controller.signal);
+    expectFollowsCaller(fetchImpl.mock.calls[0][1].signal, controller);
   });
 
   test('refuses a course id that is not a plain number without fetching', async () => {

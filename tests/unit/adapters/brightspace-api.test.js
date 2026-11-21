@@ -375,6 +375,19 @@ describe('brightspace-api client', () => {
       expect(await client.getDropboxFolders('101')).toEqual({ ok: false, reason: 'offline' });
     });
 
+    test('a request Brightspace never answers ends as offline after the timeout', async () => {
+      const { client } = makeClient(
+        (_url, init) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () =>
+              reject(new DOMException('', 'TimeoutError'))
+            );
+          }),
+        { requestTimeoutMs: 20 }
+      );
+      expect(await client.getDropboxFolders('101')).toEqual({ ok: false, reason: 'offline' });
+    });
+
     test('a redirected answer (login page) is signed-out, and later calls make no request', async () => {
       const { client, fetchImpl } = makeClient({
         '/d2l/api/versions/': res({ raw: '<html>login</html>', redirected: true }),

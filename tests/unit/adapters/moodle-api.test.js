@@ -167,6 +167,22 @@ describe('moodle-api client', () => {
     expect(await client.getActionEvents()).toEqual({ ok: false, reason: 'offline' });
   });
 
+  test('a request Moodle never answers ends as offline after the timeout', async () => {
+    const seen = [];
+    const { client } = makeClient(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          seen.push(init.signal);
+          init.signal?.addEventListener('abort', () =>
+            reject(new DOMException('', 'TimeoutError'))
+          );
+        }),
+      { requestTimeoutMs: 20 }
+    );
+    expect(await client.getActionEvents()).toEqual({ ok: false, reason: 'offline' });
+    expect(seen).toHaveLength(1);
+  });
+
   test('429 backs off with Retry-After then succeeds; persistent 429 is rate-limited', async () => {
     const queue = [res({ status: 429, headers: { 'Retry-After': '3' } }), ok([])];
     const first = makeClient(async () => queue.shift());

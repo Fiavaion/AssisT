@@ -24,7 +24,12 @@
  */
 
 import { isBrightspacePage as defaultIsBrightspacePage } from './lms-detect.js';
-import { abortableSleep, createSlotQueue } from './request-slots.js';
+import {
+  abortableSleep,
+  createSlotQueue,
+  requestSignal,
+  REQUEST_TIMEOUT_MS,
+} from './request-slots.js';
 
 const MAX_IN_FLIGHT = 2;
 const DEFAULT_MAX_PAGES = 5;
@@ -78,6 +83,7 @@ export function createBrightspaceClient(options = {}) {
   const isBrightspacePage = options.isBrightspacePage || defaultIsBrightspacePage;
   const getXsrfToken = options.getXsrfToken || defaultXsrfToken;
   const sleep = options.sleep || abortableSleep;
+  const requestTimeoutMs = options.requestTimeoutMs || REQUEST_TIMEOUT_MS;
   const maxPages = options.maxPages || DEFAULT_MAX_PAGES;
   const maxCourses = options.maxCourses || DEFAULT_MAX_COURSES;
 
@@ -123,7 +129,7 @@ export function createBrightspaceClient(options = {}) {
           method: 'GET',
           credentials: 'same-origin',
           headers,
-          signal,
+          signal: requestSignal(signal, requestTimeoutMs),
         });
       } catch {
         return signal?.aborted ? ABORTED : { reason: 'offline' };

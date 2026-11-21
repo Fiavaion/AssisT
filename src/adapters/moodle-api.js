@@ -24,7 +24,12 @@
  */
 
 import { isMoodlePage as defaultIsMoodlePage } from './lms-detect.js';
-import { abortableSleep, createSlotQueue } from './request-slots.js';
+import {
+  abortableSleep,
+  createSlotQueue,
+  requestSignal,
+  REQUEST_TIMEOUT_MS,
+} from './request-slots.js';
 
 const METHOD = 'core_calendar_get_action_events_by_timesort';
 const MAX_IN_FLIGHT = 2;
@@ -107,6 +112,7 @@ export function createMoodleClient(options = {}) {
   const getWwwrootPath = options.getWwwrootPath || (() => readWwwrootPath());
   const now = options.now || (() => Date.now());
   const sleep = options.sleep || abortableSleep;
+  const requestTimeoutMs = options.requestTimeoutMs || REQUEST_TIMEOUT_MS;
   const maxPages = options.maxPages || DEFAULT_MAX_PAGES;
 
   const { acquire, release } = createSlotQueue(MAX_IN_FLIGHT);
@@ -128,7 +134,7 @@ export function createMoodleClient(options = {}) {
             credentials: 'same-origin',
             headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
             body,
-            signal,
+            signal: requestSignal(signal, requestTimeoutMs),
           });
         } catch {
           return signal?.aborted ? ABORTED : { reason: 'offline' };
