@@ -23,6 +23,8 @@ reads your own course information as you, on your device, and only when you open
 - **My week:** what is due across your courses, in calm groups, with what is new since last time,
   announcements from your lecturers, the last pages you had open, a ten-minute start timer and a
   calendar file. Full on Canvas and Moodle; on Google Classroom it reads your To-do page.
+  Opened on a course page, that course comes first, under its name, and your other courses
+  follow.
 - **This assignment:** the brief in plain words, a plan back from the due date, a checklist from
   the rubric or marking guide, an outline, a draft message to your lecturer, and your feedback.
   On Canvas and Moodle. On Google Classroom it reads the assignment page you have open and
@@ -38,10 +40,17 @@ reads your own course information as you, on your device, and only when you open
   you open share one panel, one tab each, and Escape closes it. Choose how much shows on each
   site: Quiet (the reader and the AssisT button), Full (a button for every card) or Away (one
   small handle). On a narrow screen or at high zoom the menu and panel take the whole screen.
-  Alt+Shift+H opens the menu; it can be changed in the shortcut settings.
+  Alt+Shift+H opens the menu; it can be changed in the shortcut settings. On a learning site
+  the lecture companion and citation capture are in the same menu and panel; on other sites
+  they stay in the tray.
+- **One Learning sites switch in the popup.** Canvas, Moodle, Google Classroom, the four cards
+  and the lecture companion sit under it. Switched off, the AssisT button, the cards, the
+  introduction, the lecture companion and the Canvas quiz helper leave learning sites, and
+  citation capture goes back to the tray. Each support keeps its own setting for when you
+  switch it back on.
 - **A short introduction** the first time you open a learning site, saying what the cards do,
-  where the AssisT button is, and that nothing is read from your course until you open one. One button switches them off. It
-  moves out of the way while a card you opened is open, or while the site is showing a dialog of
+  where the AssisT button is, and that nothing is read from your course until you open one. One
+  button switches them off. It moves out of the way while a card you opened is open, or while the site is showing a dialog of
   its own such as Moodle's first-visit tour, and comes back afterwards.
 - **Your own college's Canvas or Moodle:** when your college runs its learning site at its own
   address, the popup offers to switch AssisT on for that one site. It asks Chrome for that site
