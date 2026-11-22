@@ -241,7 +241,6 @@ export class TextStatsUI {
         <button
           id="assist-textstats-details"
           type="button"
-          aria-label="View detailed statistics"
           style="background: ${palette.accent}; color: ${palette.ink}; border: none; border-radius: 4px; padding: 6px 12px; min-height: 32px; cursor: pointer; font-size: 12px; width: 100%;"
         >View Details</button>
       </div>

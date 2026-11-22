@@ -515,6 +515,17 @@ describe('the text statistics chip in the dock', () => {
     expect(panelEl().querySelector('#assist-textstats-details')).not.toBeNull();
   });
 
+  test('each panel button is named with the words it shows (SC 2.5.3)', async () => {
+    await showChip();
+    enter(chipEl());
+    for (const id of ['assist-textstats-speed-read-badge', 'assist-textstats-details']) {
+      const button = panelEl().querySelector(`#${id}`);
+      const visible = button.textContent.replace(/[^\p{L}\p{N} ]/gu, '').trim().toLowerCase();
+      const name = (button.getAttribute('aria-label') || button.textContent).toLowerCase();
+      expect(name).toContain(visible);
+    }
+  });
+
   test('Escape inside the panel closes it and puts the keyboard back on the chip', async () => {
     await showChip();
     enter(chipEl());
