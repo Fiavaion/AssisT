@@ -322,4 +322,27 @@ describe('loadMoodlePage()', () => {
       })
     ).resolves.toEqual({ ok: false, reason: 'aborted' });
   });
+
+  test('a server that never answers counts as offline after the time limit', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetchImpl = jest.fn(
+        (_url, { signal }) =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener('abort', () => reject(signal.reason));
+          })
+      );
+      let settled = null;
+      loadMoodlePage({ url: `${ORIGIN}/mod/page/view.php?id=11`, fetchImpl }).then(result => {
+        settled = result;
+      });
+      jest.advanceTimersByTime(20000);
+      for (let i = 0; i < 5; i += 1) {
+        await Promise.resolve();
+      }
+      expect(settled).toEqual({ ok: false, reason: 'offline' });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

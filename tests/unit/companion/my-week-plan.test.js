@@ -225,6 +225,22 @@ describe('what changed since you last looked', () => {
     expect(value[origin()].items).toHaveLength(3);
   });
 
+  test('storage that cannot be read leaves the week shown and raises nothing', async () => {
+    const unhandled = [];
+    const onUnhandled = reason => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      store.getDeviceAnswer.mockRejectedValue(new Error('Extension context invalidated.'));
+      await openWith(threeBusy());
+      await new Promise(resolve => setTimeout(resolve, 0));
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(cardText()).toContain('Essay one');
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
   test('the loaded window is kept with the snapshot', async () => {
     const before = Date.now();
     await openWith(threeBusy());

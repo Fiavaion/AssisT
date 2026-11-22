@@ -21,6 +21,7 @@
 
 import { htmlToParagraphs } from '../../adapters/assignment-detail.js';
 import { sameOriginUrl } from '../../adapters/study-item.js';
+import { REQUEST_TIMEOUT_MS, requestSignal } from '../../adapters/request-slots.js';
 
 /** Most entries a playlist keeps, so a very large course cannot grow the card without bound. */
 const MAX_ENTRIES = 500;
@@ -227,7 +228,11 @@ export async function loadMoodlePage({
   }
   let html;
   try {
-    const response = await fetchImpl(target, { method: 'GET', credentials: 'same-origin', signal });
+    const response = await fetchImpl(target, {
+      method: 'GET',
+      credentials: 'same-origin',
+      signal: requestSignal(signal, REQUEST_TIMEOUT_MS),
+    });
     const landed = sameOriginUrl(response.url || target, origin);
     if (!landed || (response.redirected && /\/login\//.test(new URL(landed).pathname))) {
       return { ok: false, reason: 'signed-out' };
@@ -236,11 +241,9 @@ export async function loadMoodlePage({
       return { ok: false, reason: 'error' };
     }
     html = await response.text();
-  } catch (error) {
-    if (signal?.aborted || error?.name === 'AbortError') {
-      return { ok: false, reason: 'aborted' };
-    }
-    return { ok: false, reason: 'offline' };
+  } catch {
+    // Only the student's own cancel is an abort; the time limit running out reads as offline.
+    return { ok: false, reason: signal?.aborted ? 'aborted' : 'offline' };
   }
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const region =

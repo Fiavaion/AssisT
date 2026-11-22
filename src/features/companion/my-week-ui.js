@@ -626,7 +626,9 @@ async function recordWeek(controller, items, now) {
         onAnswer: async value => {
           if (value === 'own' && listEl) {
             baseline = null;
-            await saveSnapshot(origin, weekItems, now, windowFor(now));
+            await saveSnapshot(origin, weekItems, now, windowFor(now)).catch(error =>
+              console.warn('[My week] Could not keep this week:', error)
+            );
           }
           if (value === 'own') {
             noteThisPage();
@@ -843,7 +845,12 @@ async function loadWeek() {
   }
 
   if (!result.partial && !result.guide && result.items.length > 0) {
-    await recordWeek(controller, result.items, now);
+    try {
+      await recordWeek(controller, result.items, now);
+    } catch (error) {
+      // Best effort: the week is already on screen; only "what changed" is lost this time.
+      console.warn('[My week] Could not keep this week:', error);
+    }
   }
 }
 
@@ -1074,7 +1081,8 @@ function openCard() {
   // The home selects the new tab and moves focus to it, as the ARIA tabs pattern does.
   showInPanel({ key: CARD_KEY, title: CARD_LABEL, root, close });
   loadWeek();
-  renderLeftOff();
+  // Best effort, like noteThisPage: storage that cannot be read just leaves the line out.
+  renderLeftOff().catch(() => {});
 }
 
 /** From the AssisT home: select the card's tab when it is open, else open it. */
