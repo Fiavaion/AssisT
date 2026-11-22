@@ -41,13 +41,13 @@ reads your own course information as you, on your device, and only when you open
   site: Quiet (the reader and the AssisT button), Full (a button for every card) or Away (one
   small handle). On a narrow screen or at high zoom the menu and panel take the whole screen.
   Alt+Shift+H opens the menu; it can be changed in the shortcut settings. On a learning site
-  the lecture companion and citation capture are in the same menu and panel; on other sites
-  they stay in the tray.
+  the lecture companion and citation capture are in the same menu and panel. On other sites
+  citation capture stays in the tray and the lecture companion opens from the popup.
 - **One Learning sites switch in the popup.** Canvas, Moodle, Google Classroom, the four cards
-  and the lecture companion sit under it. Switched off, the AssisT button, the cards, the
-  introduction, the lecture companion and the Canvas quiz helper leave learning sites, and
-  citation capture goes back to the tray. Each support keeps its own setting for when you
-  switch it back on.
+  and the lecture companion sit under it. Switched off, the AssisT button with its reader, the
+  cards, the introduction and the Canvas quiz helper leave learning sites, citation capture goes
+  back to the tray, and the lecture companion is off on every site. Each support keeps its own
+  setting for when you switch it back on.
 - **A short introduction** the first time you open a learning site, saying what the cards do,
   where the AssisT button is, and that nothing is read from your course until you open one. One
   button switches them off. It moves out of the way while a card you opened is open, or while the site is showing a dialog of
