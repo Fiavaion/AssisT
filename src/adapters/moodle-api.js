@@ -63,6 +63,13 @@ export function readSesskey(doc = document) {
 }
 
 /**
+ * An install path is '' or plain path segments ('/moodle', '/lms/moodle'). Anything else, such as
+ * '//evil.example/x' from a same-origin link a user wrote into a forum post, would turn the
+ * request URL protocol-relative and send the sesskey to another host.
+ */
+const SAFE_ROOT_PATH = /^(?:\/[A-Za-z0-9._~%-]+)*$/;
+
+/**
  * The path Moodle is installed under on this origin ('/moodle' for example.ac.uk/moodle/, '' at the
  * root), read from a same-origin link to `<wwwroot>/login/logout.php`, the link that also carries
  * the sesskey. No such link means the root.
@@ -76,7 +83,7 @@ export function readWwwrootPath(doc = document) {
       continue;
     }
     const match = url.pathname.match(/^(.*)\/login\/logout\.php$/);
-    if (url.origin === window.location.origin && match) {
+    if (url.origin === window.location.origin && match && SAFE_ROOT_PATH.test(match[1])) {
       return match[1];
     }
   }
@@ -187,8 +194,12 @@ export function createMoodleClient(options = {}) {
         return { ok: false, reason: 'signed-out' };
       }
 
+      const root = getWwwrootPath();
+      if (!SAFE_ROOT_PATH.test(root)) {
+        return { ok: false, reason: 'error' };
+      }
       const query = new URLSearchParams({ sesskey, info: METHOD });
-      const url = `${getWwwrootPath()}/lib/ajax/service.php?${query}`;
+      const url = `${root}/lib/ajax/service.php?${query}`;
       const nowSec = Math.floor(now() / 1000);
       const budget = { ms: MAX_BACKOFF_MS };
       const collected = [];

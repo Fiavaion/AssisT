@@ -57,9 +57,22 @@ describe('moodle-api readWwwrootPath', () => {
     ['a root install', '/login/logout.php?sesskey=a1', ''],
     ['a logout link on another origin', 'https://evil.example/x/login/logout.php', ''],
     ['a page with no logout link', '/my/', ''],
+    [
+      'a same-origin link whose path names another host',
+      `${window.location.origin}//evil.example/x/login/logout.php`,
+      '',
+    ],
+    ['a path with an empty segment', '/lms//moodle/login/logout.php', ''],
   ])('%s', (_name, href, expected) => {
     document.body.innerHTML = `<a href="${href}">Log out</a>`;
     expect(readWwwrootPath(document)).toBe(expected);
+  });
+
+  test('a hostile link written into the page before the real logout link is passed over', () => {
+    document.body.innerHTML =
+      `<a href="${window.location.origin}//evil.example/x/login/logout.php">a forum link</a>` +
+      '<a href="/moodle/login/logout.php?sesskey=a1">Log out</a>';
+    expect(readWwwrootPath(document)).toBe('/moodle');
   });
 });
 
@@ -105,6 +118,14 @@ describe('moodle-api client', () => {
     expect(fetchImpl.mock.calls[0][0]).toBe(
       '/moodle/lib/ajax/service.php?sesskey=abc123XY&info=core_calendar_get_action_events_by_timesort'
     );
+  });
+
+  test('an install path that would leave the origin sends nothing', async () => {
+    const { client, fetchImpl } = makeClient(async () => ok([]), {
+      getWwwrootPath: () => '//evil.example/x',
+    });
+    expect(await client.getActionEvents()).toEqual({ ok: false, reason: 'error' });
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   test('paginates with aftereventid until a short page', async () => {
