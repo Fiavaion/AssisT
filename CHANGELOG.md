@@ -86,6 +86,17 @@ reads your own course information as you, on your device, and only when you open
   assignment page, and read what the page shows when you press them: each post's heading and an
   announcement's text, each classwork item's type, title and due date, and the assignment's due
   date and instructions. Class comments and menus are not read.
+- **A reader from the page you just left no longer appears.** Moving to another page of Canvas,
+  Moodle or Google Classroom while the first was still loading could leave its "Read this
+  assignment" on the new page. Switching the integration off while a page loaded could too.
+- **Read this assignment on Canvas reads the assignment as it is when you press it**, not as it
+  was when the page first loaded.
+- **An AssisT card opened again no longer leaves the old one listening**, so Escape closes only
+  the card on screen.
+- **If your answer to "Is this your own device?" cannot be saved, AssisT says so** and keeps the
+  question, so you can answer again.
+- **Recently opened course pages are kept for your five most recent learning sites**, not for
+  every site you have visited.
 
 ### Privacy
 
