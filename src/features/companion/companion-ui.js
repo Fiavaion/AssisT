@@ -355,6 +355,14 @@ const isUsableFocusTarget = el =>
   Boolean(el) && el.isConnected && el !== document.body && typeof el.focus === 'function';
 
 /**
+ * Each open card's listeners and observers, keyed by its root. A card replaced by one with the same
+ * id is not closed (its onClose and focus return belong to a close the student made), but what it
+ * was listening with goes with it.
+ * @type {WeakMap<HTMLElement, () => void>}
+ */
+const cardReleases = new WeakMap();
+
+/**
  * Build a companion card. Word+icon in the title (never colour alone); the close button is
  * keyboard-accessible and returns focus to the control that opened the card: the one just pressed,
  * or else the element focused before the card appeared.
@@ -384,7 +392,11 @@ export function createCompanionCard({
   onClose,
 }) {
   injectCompanionStyles();
-  document.getElementById(id)?.remove();
+  const replaced = document.getElementById(id);
+  if (replaced) {
+    cardReleases.get(replaced)?.();
+    replaced.remove();
+  }
 
   const previousFocus = document.activeElement;
   const opener = recentActivator;
@@ -454,12 +466,17 @@ export function createCompanionCard({
       : null;
   pageMarkObserver?.observe(root, { attributes: true, attributeFilter: ['aria-hidden'] });
 
-  const close = () => {
+  const release = () => {
     if (escapeCloses) {
       document.removeEventListener('keydown', onKeydown);
     }
     resizeObserver?.disconnect();
     pageMarkObserver?.disconnect();
+  };
+  cardReleases.set(root, release);
+
+  const close = () => {
+    release();
     const hadFocus = root.contains(document.activeElement);
     root.remove();
     if (floating) {

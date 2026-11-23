@@ -37,6 +37,34 @@ test('closing a card restacks the remainder back toward the base offset', () => 
   expect(b.root.style.bottom).toBe('16px');
 });
 
+test('a card replaced by one with the same id stops listening, and only the new one closes', () => {
+  const firstClosed = jest.fn();
+  const secondClosed = jest.fn();
+  const first = createCompanionCard({
+    id: 'card-a',
+    title: 'A',
+    floating: true,
+    escapeCloses: true,
+    onClose: firstClosed,
+  });
+  document.body.appendChild(first.root);
+  const second = createCompanionCard({
+    id: 'card-a',
+    title: 'A',
+    floating: true,
+    escapeCloses: true,
+    onClose: secondClosed,
+  });
+  document.body.appendChild(second.root);
+  expect(first.root.isConnected).toBe(false);
+
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+  expect(second.root.isConnected).toBe(false);
+  expect(secondClosed).toHaveBeenCalledTimes(1);
+  expect(firstClosed).not.toHaveBeenCalled();
+});
+
 test('in-flow cards are untouched by restacking', () => {
   const inflow = createCompanionCard({ id: 'card-inflow', title: 'In flow' });
   document.body.appendChild(inflow.root);
