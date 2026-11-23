@@ -54,6 +54,15 @@ let moodle_enabled = false;
 let moodle_clearReadAction = null;
 
 /**
+ * Counts cleanups. Initialisation waits for the adapter and for the page's content, and the
+ * student can move on or switch the integration off meanwhile: a run that finds the count changed
+ * when it wakes belongs to a page that is gone, and sets nothing.
+ * @type {number}
+ * @private
+ */
+let moodle_generation = 0;
+
+/**
  * Dynamically imported Moodle Adapter module
  * @type {Object|null}
  * @private
@@ -108,10 +117,11 @@ export async function moodle_initialize() {
   if (!moodle_enabled) {
     return;
   }
+  const generation = moodle_generation;
 
   // Off Moodle, loadAdapter returns null without importing anything.
   const adapter = await moodle_loadAdapter();
-  if (!adapter) {
+  if (!adapter || generation !== moodle_generation) {
     return;
   }
 
@@ -120,6 +130,9 @@ export async function moodle_initialize() {
 
   // Wait for content to load
   await adapter.waitForMoodleContent();
+  if (generation !== moodle_generation) {
+    return;
+  }
 
   // Initialize features based on page type
   if (pageType === adapter.MoodlePageType.ASSIGNMENT) {
@@ -271,6 +284,7 @@ function moodle_removeReadAction() {
  * Tear down what this module put on the page (the reader action). Safe to call on any page.
  */
 export function moodle_cleanup() {
+  moodle_generation += 1;
   moodle_removeReadAction();
 }
 
@@ -309,7 +323,7 @@ function applySettings(settings, isInit = false) {
     }
   } else if (!newEnabled && wasEnabled) {
     moodle_enabled = false;
-    moodle_removeReadAction();
+    moodle_cleanup();
     if (!isInit && isMoodlePage()) {
       showToast('Moodle Integration disabled');
     }

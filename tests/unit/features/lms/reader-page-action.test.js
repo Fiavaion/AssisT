@@ -12,6 +12,8 @@
 
 const mockPage = { canvas: 'assignment', moodle: 'assignment' };
 const mockContent = {};
+/** What the adapters' wait-for-content resolves on; a test swaps in a held promise. */
+const mockWait = { content: () => Promise.resolve(true) };
 const mockInits = {};
 const mockChanges = {};
 
@@ -27,7 +29,7 @@ jest.mock('../../../../src/content/utils/storage-utils.js', () => ({
 jest.mock('../../../../src/adapters/canvas-adapter.js', () => ({
   CanvasPageType: { ASSIGNMENT: 'assignment', QUIZ: 'quiz', OTHER: 'other' },
   detectCanvasPageType: () => mockPage.canvas,
-  waitForCanvasContent: async () => true,
+  waitForCanvasContent: () => mockWait.content(),
   extractAssignmentContent: () => mockContent.assignment ?? null,
   extractQuizQuestions: () => [],
 }));
@@ -35,7 +37,7 @@ jest.mock('../../../../src/adapters/canvas-adapter.js', () => ({
 jest.mock('../../../../src/adapters/moodle-adapter.js', () => ({
   MoodlePageType: { ASSIGNMENT: 'assignment', FORUM: 'forum', PAGE: 'page', OTHER: 'other' },
   detectMoodlePageType: () => mockPage.moodle,
-  waitForMoodleContent: async () => true,
+  waitForMoodleContent: () => mockWait.content(),
   extractAssignmentContent: () => mockContent.assignment ?? null,
   extractForumPosts: () => mockContent.posts ?? null,
   extractPageContent: () => mockContent.page ?? null,
@@ -69,11 +71,22 @@ async function start(platform) {
   return { module, readText };
 }
 
+/** Hold every wait-for-content until the returned function is called. */
+function holdContent() {
+  let release;
+  const held = new Promise(resolve => {
+    release = () => resolve(true);
+  });
+  mockWait.content = () => held;
+  return release;
+}
+
 beforeEach(() => {
   document.body.innerHTML = '';
   for (const key of Object.keys(mockContent)) {
     delete mockContent[key];
   }
+  mockWait.content = () => Promise.resolve(true);
 });
 
 describe('Canvas', () => {
@@ -116,6 +129,51 @@ describe('Canvas', () => {
     expect(mainBtn()).not.toBeNull();
     mockChanges.canvasIntegration({ enabled: false });
     expect(mainBtn()).toBeNull();
+  });
+
+  it('leaves no reader from the old page when the page changes while the assignment loads', async () => {
+    mockContent.assignment = { title: 'Essay one', text: 'Body', element: null };
+    const release = holdContent();
+    const { module } = await start('canvas');
+
+    mockPage.canvas = 'other';
+    const reinit = module.canvas_reinit();
+    release();
+    await reinit;
+    await settle();
+    expect(mainBtn()).toBeNull();
+  });
+
+  it('sets no reader when Canvas integration is switched off while the assignment loads', async () => {
+    mockContent.assignment = { title: 'Essay one', text: 'Body', element: null };
+    const release = holdContent();
+    await start('canvas');
+
+    mockChanges.canvasIntegration({ enabled: false });
+    release();
+    await settle();
+    expect(mainBtn()).toBeNull();
+  });
+
+  it('reads the assignment as the page shows it when pressed, not as it was at load', async () => {
+    mockContent.assignment = { title: 'Essay one', text: 'Draft brief.', element: null };
+    const { readText } = await start('canvas');
+
+    // Canvas re-renders the description in place: new text, a new element.
+    const element = document.createElement('section');
+    mockContent.assignment = { title: 'Essay one', text: 'Final brief.', element };
+    mainBtn().click();
+    expect(readText.mock.calls[0][0]).toBe('Essay one. Final brief.');
+    expect(readText.mock.calls[0][1]).toBe(element);
+  });
+
+  it('reads what it found at load when the assignment cannot be found at the press', async () => {
+    mockContent.assignment = { title: 'Essay one', text: 'Draft brief.', element: null };
+    const { readText } = await start('canvas');
+
+    delete mockContent.assignment;
+    mainBtn().click();
+    expect(readText.mock.calls[0][0]).toBe('Essay one. Draft brief.');
   });
 
   it('sets no action while Canvas integration is off', async () => {
@@ -192,6 +250,32 @@ describe('Moodle', () => {
     await settle();
     expect(mainBtn()).not.toBeNull();
     mockChanges.moodleIntegration({ enabled: false });
+    expect(mainBtn()).toBeNull();
+  });
+
+  it('leaves no reader from the old page when the page changes while the content loads', async () => {
+    mockPage.moodle = 'page';
+    mockContent.page = { title: 'Week one', text: 'Welcome.', element: null };
+    const release = holdContent();
+    const { module } = await start('moodle');
+
+    mockPage.moodle = 'other';
+    const reinit = module.moodle_reinit();
+    release();
+    await reinit;
+    await settle();
+    expect(mainBtn()).toBeNull();
+  });
+
+  it('sets no reader when Moodle integration is switched off while the content loads', async () => {
+    mockPage.moodle = 'page';
+    mockContent.page = { title: 'Week one', text: 'Welcome.', element: null };
+    const release = holdContent();
+    await start('moodle');
+
+    mockChanges.moodleIntegration({ enabled: false });
+    release();
+    await settle();
     expect(mainBtn()).toBeNull();
   });
 

@@ -38,6 +38,14 @@ export let canvas_enabled = false;
 let canvas_clearReadAction = null;
 
 /**
+ * Counts cleanups. Initialisation waits for the adapter and for Canvas to render, and the student
+ * can move to another page or switch the integration off meanwhile: a run that finds the count
+ * changed when it wakes belongs to a page that is gone, and sets nothing.
+ * @type {number}
+ */
+let canvas_generation = 0;
+
+/**
  * Dynamically loaded Canvas adapter module
  * @type {Object|null}
  */
@@ -87,10 +95,11 @@ export async function canvas_initialize() {
   if (!canvas_enabled) {
     return;
   }
+  const generation = canvas_generation;
 
   // Off Canvas, loadAdapter returns null without importing anything.
   const adapter = await canvas_loadAdapter();
-  if (!adapter) {
+  if (!adapter || generation !== canvas_generation) {
     return;
   }
 
@@ -99,6 +108,9 @@ export async function canvas_initialize() {
 
   // Wait for content to load
   await adapter.waitForCanvasContent();
+  if (generation !== canvas_generation) {
+    return;
+  }
 
   // Initialize features based on page type
   if (pageType === adapter.CanvasPageType.ASSIGNMENT) {
@@ -114,7 +126,8 @@ export async function canvas_initialize() {
  * @function canvas_initializeAssignmentReader
  * @returns {Promise<void>}
  * @description On a Canvas assignment page, makes "Read this assignment" the home's main action,
- * which reads the assignment content aloud.
+ * which reads the assignment content aloud. Canvas re-renders the description in place, so the
+ * press reads the page as it is then, and falls back to what was found here.
  */
 export async function canvas_initializeAssignmentReader() {
   const adapter = await canvas_loadAdapter();
@@ -135,7 +148,7 @@ export async function canvas_initializeAssignmentReader() {
   canvas_clearReadAction = setPageAction({
     label: 'Read this assignment',
     short: 'Read',
-    run: () => canvas_readAssignment(assignment),
+    run: () => canvas_readAssignment(adapter.extractAssignmentContent() || assignment),
   });
   console.log('[Canvas] Assignment Reader initialized');
 }
@@ -171,6 +184,7 @@ function canvas_removeReadAction() {
  * stale controls from the previous route don't linger.
  */
 export function canvas_cleanup() {
+  canvas_generation += 1;
   canvas_removeReadAction();
   quizHelper_cleanup();
 }
@@ -542,8 +556,7 @@ function applySettings(settings, isInit = false) {
     }
   } else if (!newEnabled && wasEnabled) {
     canvas_enabled = false;
-    canvas_removeReadAction();
-    quizHelper_cleanup();
+    canvas_cleanup();
     if (!isInit && isCanvasPage()) {
       showToast('Canvas Integration disabled');
     }

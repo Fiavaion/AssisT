@@ -181,4 +181,16 @@ describe('the integration switched off', () => {
     await settle();
     expect(mainBtn()).toBeNull();
   });
+
+  it('sets no reader when switched off before the reader is ready', async () => {
+    jest.resetModules();
+    goTo(`https://classroom.google.com/c/${COURSE}`);
+    require('../../../../src/features/lms/googleClassroom.js');
+    mockInits.googleClassroomIntegration({ enabled: true });
+    // The adapter is still loading: the switch goes off before the reader can be set.
+    mockChanges.googleClassroomIntegration({ enabled: false });
+    await settle();
+    await settle();
+    expect(mainBtn()).toBeNull();
+  });
 });

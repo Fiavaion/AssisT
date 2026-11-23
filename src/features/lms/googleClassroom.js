@@ -38,6 +38,13 @@ let googleClassroom_enabled = false;
 let googleClassroom_clearReadAction = null;
 
 /**
+ * Counts cleanups. Initialisation waits for the adapter, and the student can move on or switch the
+ * integration off meanwhile: a run that finds the count changed when it wakes sets nothing.
+ * @type {number}
+ */
+let googleClassroom_generation = 0;
+
+/**
  * Dynamically loaded Google Classroom Adapter module
  * @type {Object|null}
  */
@@ -87,10 +94,11 @@ async function googleClassroom_initialize() {
   if (!googleClassroom_enabled) {
     return;
   }
+  const generation = googleClassroom_generation;
 
   // Off Classroom, loadAdapter returns null without importing anything.
   const adapter = await googleClassroom_loadAdapter();
-  if (!adapter) {
+  if (!adapter || generation !== googleClassroom_generation) {
     return;
   }
 
@@ -114,8 +122,6 @@ async function googleClassroom_initialize() {
  * @param {() => void} run
  */
 function googleClassroom_setReadAction(label, run) {
-  // Two re-mounts can overlap (Classroom changes its title and its history together), and each one
-  // awaits the adapter before it gets here: the later one replaces the earlier one's action.
   googleClassroom_removeReadAction();
   googleClassroom_clearReadAction = setPageAction({ label, short: 'Read', run });
   console.log(`[GoogleClassroom] ${label} ready`);
@@ -233,6 +239,7 @@ function googleClassroom_removeReadAction() {
  * Tear down what this module put on the page (the reader action). Safe to call on any page.
  */
 function googleClassroom_cleanup() {
+  googleClassroom_generation += 1;
   googleClassroom_removeReadAction();
 }
 
@@ -284,7 +291,7 @@ function applySettings(settings, isInit = false) {
     }
   } else if (!newEnabled && wasEnabled) {
     googleClassroom_enabled = false;
-    googleClassroom_removeReadAction();
+    googleClassroom_cleanup();
     if (!isInit && isGoogleClassroomPage()) {
       showToast('Google Classroom Integration disabled');
     }
