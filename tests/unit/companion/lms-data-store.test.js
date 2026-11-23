@@ -123,6 +123,26 @@ describe('lms-data-store', () => {
     cleanup();
   });
 
+  test('an answer storage refuses keeps the question up and says so', async () => {
+    chrome.storage.local.set.mockImplementation(async () => {
+      throw new Error('QUOTA_BYTES quota exceeded');
+    });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const onAnswer = jest.fn();
+    const setStatus = jest.fn();
+    renderDeviceQuestion(container, { onAnswer, setStatus });
+
+    press(container.querySelector('button'));
+    await settle();
+
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(setStatus).toHaveBeenCalledWith(expect.stringMatching(/could not be saved/i));
+    expect(container.querySelectorAll('button')).toHaveLength(2);
+    warn.mockRestore();
+  });
+
   test('Enter on the yes button answers too', async () => {
     const container = document.createElement('div');
     document.body.appendChild(container);

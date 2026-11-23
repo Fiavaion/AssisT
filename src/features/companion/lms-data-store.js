@@ -128,7 +128,14 @@ export function renderDeviceQuestion(container, { onAnswer, setStatus, focusAfte
   box.appendChild(question);
 
   const answer = async value => {
-    await setDeviceAnswer(value);
+    try {
+      await setDeviceAnswer(value);
+    } catch (error) {
+      // The question stays, so the student can answer again.
+      console.warn('[AssisT] Could not record the device answer:', error);
+      setStatus('Your answer could not be saved. Try again.');
+      return;
+    }
     box.remove();
     moveFocus(container, focusAfter);
     setStatus(
