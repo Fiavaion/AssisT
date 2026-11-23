@@ -7,6 +7,7 @@
 import {
   STORE_NAME,
   MAX_COURSES,
+  MAX_SITES,
   pageVisit,
   currentCourse,
   recordVisit,
@@ -226,6 +227,23 @@ describe('what is kept, and when', () => {
     });
     expect((await loadLastPages(CANVAS)).map(p => p.title)).toEqual(['Week 3']);
     expect((await loadLastPages(MOODLE)).map(p => p.title)).toEqual(['Moodle page']);
+  });
+
+  test('keeps the most recently used learning sites only, oldest dropped first', async () => {
+    await setDeviceAnswer('own');
+    const site = i => `https://lms${i}.example.edu`;
+    for (let i = 1; i <= MAX_SITES + 2; i += 1) {
+      await recordVisit(site(i), { ...visit('7', 'Week 3'), url: `${site(i)}/courses/7/pages/x` });
+    }
+    // Going back to a site makes it the most recent again.
+    await recordVisit(site(3), { ...visit('8', 'Brief'), url: `${site(3)}/courses/8/pages/y` });
+
+    const kept = Object.keys(stored[`lmsData_${STORE_NAME}`]);
+    expect(kept).toHaveLength(MAX_SITES);
+    expect(kept[0]).toBe(site(3));
+    expect(kept).not.toContain(site(1));
+    expect(kept).not.toContain(site(2));
+    expect((await loadLastPages(site(3))).map(p => p.title)).toEqual(['Brief', 'Week 3']);
   });
 
   test('the page the student is on is left out of the list', async () => {

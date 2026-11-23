@@ -19,6 +19,8 @@ import { sameOriginUrl } from '../../adapters/study-item.js';
 export const STORE_NAME = 'lastPages';
 /** Courses kept per LMS origin. */
 export const MAX_COURSES = 10;
+/** Learning sites kept, most recently used first; a student has one or two. */
+export const MAX_SITES = 5;
 /** Courses My week shows. */
 const SHOWN_COURSES = 3;
 const MAX_TITLE = 120;
@@ -204,7 +206,8 @@ function entriesOf(all, origin) {
 }
 
 /**
- * Keep `visit` as its course's last page, most recent first, leaving other LMS origins alone.
+ * Keep `visit` as its course's last page, most recent first. Other LMS origins are left alone,
+ * except that only the MAX_SITES used most recently are kept.
  * @param {string} origin
  * @param {{courseId: string, courseName: string, title: string, url: string}} visit
  * @param {() => boolean} [isCurrent]  asked just before the write; false drops it
@@ -217,9 +220,13 @@ export async function recordVisit(origin, visit, isCurrent = () => true) {
     return false;
   }
   const all = await readLmsData(STORE_NAME);
-  const next = all && typeof all === 'object' ? { ...all } : {};
   const others = entriesOf(all, origin).filter(e => e.courseId !== entry.courseId);
-  next[origin] = [entry, ...others].slice(0, MAX_COURSES);
+  // This origin goes first, so the object's key order is most recently used first.
+  const next = { [origin]: [entry, ...others].slice(0, MAX_COURSES) };
+  const otherSites = all && typeof all === 'object' ? Object.keys(all) : [];
+  for (const site of otherSites.filter(key => key !== origin).slice(0, MAX_SITES - 1)) {
+    next[site] = all[site];
+  }
   return isCurrent() ? writeLmsData(STORE_NAME, next) : false;
 }
 
