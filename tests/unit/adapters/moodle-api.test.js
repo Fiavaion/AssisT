@@ -89,13 +89,13 @@ describe('moodle-api client', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  test('POSTs the standard AJAX body to a same-origin relative URL', async () => {
+  test('POSTs the standard AJAX body to the page’s own origin', async () => {
     const { client, fetchImpl } = makeClient(async () => ok([{ id: 1, name: 'A' }]));
     const result = await client.getActionEvents();
     expect(result).toEqual({ ok: true, data: [{ id: 1, name: 'A' }] });
     const [url, init] = fetchImpl.mock.calls[0];
     expect(url).toBe(
-      '/lib/ajax/service.php?sesskey=abc123XY&info=core_calendar_get_action_events_by_timesort'
+      `${window.location.origin}/lib/ajax/service.php?sesskey=abc123XY&info=core_calendar_get_action_events_by_timesort`
     );
     expect(init.method).toBe('POST');
     expect(init.credentials).toBe('same-origin');
@@ -116,8 +116,23 @@ describe('moodle-api client', () => {
     });
     await client.getActionEvents();
     expect(fetchImpl.mock.calls[0][0]).toBe(
-      '/moodle/lib/ajax/service.php?sesskey=abc123XY&info=core_calendar_get_action_events_by_timesort'
+      `${window.location.origin}/moodle/lib/ajax/service.php?sesskey=abc123XY&info=core_calendar_get_action_events_by_timesort`
     );
+  });
+
+  test('a <base> element written into the page does not move the request', async () => {
+    const base = document.createElement('base');
+    base.href = 'https://evil.example/';
+    document.head.appendChild(base);
+    try {
+      const { client, fetchImpl } = makeClient(async () => ok([]));
+      await client.getActionEvents();
+      expect(new URL(fetchImpl.mock.calls[0][0], document.baseURI).origin).toBe(
+        window.location.origin
+      );
+    } finally {
+      base.remove();
+    }
   });
 
   test('an install path that would leave the origin sends nothing', async () => {

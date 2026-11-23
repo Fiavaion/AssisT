@@ -199,7 +199,8 @@ export function createMoodleClient(options = {}) {
         return { ok: false, reason: 'error' };
       }
       const query = new URLSearchParams({ sesskey, info: METHOD });
-      const url = `${root}/lib/ajax/service.php?${query}`;
+      // Absolute, so a <base> element written into the page cannot send it elsewhere.
+      const url = `${window.location.origin}${root}/lib/ajax/service.php?${query}`;
       const nowSec = Math.floor(now() / 1000);
       const budget = { ms: MAX_BACKOFF_MS };
       const collected = [];
