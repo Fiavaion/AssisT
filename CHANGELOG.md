@@ -18,6 +18,8 @@ AssisT now works with your course, not only the page: on Canvas, Moodle and Goog
 can show what is due, explain an assignment, read your course aloud and gather your feedback. It
 reads your own course information as you, on your device, and only when you open a card.
 
+1.1.0 also includes every fix listed under 1.0.1 below, which was not released on its own.
+
 ### Added
 
 - **My week:** what is due across your courses, in calm groups, with what is new since last time,
@@ -105,9 +107,10 @@ reads your own course information as you, on your device, and only when you open
 - Deadlines, feedback and recently opened pages are kept only if you say the device is your own.
 - No new Chrome permission is requested at install.
 
-## [1.0.1] - Unreleased
+## [1.0.1] - Not released
 
-Accessibility and reliability fixes to 1.0.0.
+Accessibility and reliability fixes to 1.0.0. They were not released on their own and ship in
+1.1.0.
 
 ### Fixed
 
