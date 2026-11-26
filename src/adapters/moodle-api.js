@@ -108,6 +108,7 @@ function reasonForException(entry) {
  * @param {Function} [options.isMoodlePage] page predicate
  * @param {() => string} [options.getSesskey] sesskey source (defaults to reading the page DOM)
  * @param {() => string} [options.getWwwrootPath] install path (defaults to readWwwrootPath)
+ * @param {() => string} [options.getPageUrl] the page's address (defaults to location.href)
  * @param {() => number} [options.now] epoch ms clock
  * @param {(ms: number, signal?: AbortSignal) => Promise<void>} [options.sleep]
  * @param {number} [options.maxPages] page cap per call
@@ -117,6 +118,7 @@ export function createMoodleClient(options = {}) {
   const isMoodlePage = options.isMoodlePage || defaultIsMoodlePage;
   const getSesskey = options.getSesskey || (() => readSesskey());
   const getWwwrootPath = options.getWwwrootPath || (() => readWwwrootPath());
+  const getPageUrl = options.getPageUrl || (() => window.location.href);
   const now = options.now || (() => Date.now());
   const sleep = options.sleep || abortableSleep;
   const requestTimeoutMs = options.requestTimeoutMs || REQUEST_TIMEOUT_MS;
@@ -199,8 +201,9 @@ export function createMoodleClient(options = {}) {
         return { ok: false, reason: 'error' };
       }
       const query = new URLSearchParams({ sesskey, info: METHOD });
-      // Absolute, so a <base> element written into the page cannot send it elsewhere.
-      const url = `${window.location.origin}${root}/lib/ajax/service.php?${query}`;
+      // Resolved against the page's own address, never its <base> element or its origin (a
+      // sandboxed frame's origin is "null"), so the request stays on this Moodle.
+      const url = new URL(`${root}/lib/ajax/service.php?${query}`, getPageUrl()).href;
       const nowSec = Math.floor(now() / 1000);
       const budget = { ms: MAX_BACKOFF_MS };
       const collected = [];

@@ -135,6 +135,18 @@ describe('moodle-api client', () => {
     }
   });
 
+  test('the request goes to the page address, even where the frame origin is "null"', async () => {
+    // A sandboxed frame reports its origin as "null"; its address is still the Moodle page.
+    const { client, fetchImpl } = makeClient(async () => ok([]), {
+      getPageUrl: () => 'https://moodle.example.ac.uk/moodle/my/',
+      getWwwrootPath: () => '/moodle',
+    });
+    await client.getActionEvents();
+    expect(fetchImpl.mock.calls[0][0]).toBe(
+      'https://moodle.example.ac.uk/moodle/lib/ajax/service.php?sesskey=abc123XY&info=core_calendar_get_action_events_by_timesort'
+    );
+  });
+
   test('an install path that would leave the origin sends nothing', async () => {
     const { client, fetchImpl } = makeClient(async () => ok([]), {
       getWwwrootPath: () => '//evil.example/x',
