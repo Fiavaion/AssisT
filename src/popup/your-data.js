@@ -470,16 +470,18 @@ async function renderCourseData(section, status) {
       return;
     }
     try {
-      await setDeviceAnswer(input.value);
+      const cleared = await setDeviceAnswer(input.value);
       await renderCourseData(section, status);
       // The redrawn radio takes the keyboard's place, so focus stays on the choice just made.
       section.querySelector(`#your-data-device-${input.value}`)?.focus();
-      announce(
-        status,
-        input.value === 'shared'
+      let message =
+        'This is your own device. Nothing is kept yet: AssisT starts keeping things the next time a course card runs.';
+      if (input.value === 'shared') {
+        message = cleared
           ? 'This is a shared device. Everything AssisT kept about your course was deleted, and nothing more will be kept.'
-          : 'This is your own device. Nothing is kept yet: AssisT starts keeping things the next time a course card runs.'
-      );
+          : 'This is a shared device. Nothing more will be kept, but what AssisT kept before could not be deleted. Use Delete all my course data to try again.';
+      }
+      announce(status, message);
     } catch (error) {
       console.error('[AssisT] Could not record the device answer:', error);
       announce(status, 'Your answer could not be saved. Try again.');

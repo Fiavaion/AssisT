@@ -386,6 +386,24 @@ describe('course data', () => {
     expect(section(panel).textContent).toContain('You said this is a shared device');
   });
 
+  it('changing to shared says so when what was kept could not be deleted', async () => {
+    keepSomething();
+    chrome.storage.local.remove = jest.fn(async () => {
+      throw new Error('IO error');
+    });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const panel = await render();
+    choosePlace(panel, 'shared');
+    await settle();
+    await settle();
+    expect(store.lmsDataDevice).toBe('shared');
+    await announced();
+    const status = panel.querySelector('[role="status"]').textContent;
+    expect(status).toMatch(/could not be deleted/i);
+    expect(status).not.toMatch(/could not be saved/i);
+    warn.mockRestore();
+  });
+
   it('changing to own keeps nothing until the cards next run', async () => {
     store.lmsDataDevice = 'shared';
     const panel = await render();

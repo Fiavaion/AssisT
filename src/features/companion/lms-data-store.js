@@ -12,7 +12,7 @@
  * @module features/companion/lms-data-store
  */
 
-import { companionButton } from './companion-ui.js';
+import { companionButton, nextFrame } from './companion-ui.js';
 
 export const LMS_DATA_NAMES = ['weekSnapshot', 'feedbackLibrary', 'lastPages'];
 
@@ -39,15 +39,26 @@ export async function getDeviceAnswer() {
   return answer === 'own' || answer === 'shared' ? answer : null;
 }
 
-/** Record the answer. 'shared' also drops everything kept so far. */
+/**
+ * Record the answer. 'shared' also drops everything kept so far. Rejects when the answer itself
+ * could not be stored. Resolves false when 'shared' was stored but what was kept before could not
+ * be deleted: it can no longer be read (every read asks for 'own'), and deleting it again clears it.
+ * @returns {Promise<boolean>}
+ */
 export async function setDeviceAnswer(answer) {
   if (answer !== 'own' && answer !== 'shared') {
-    return;
+    return false;
   }
   await chrome.storage.local.set({ [DEVICE_KEY]: answer });
   if (answer === 'shared') {
-    await clearAllLmsData();
+    try {
+      await clearAllLmsData();
+    } catch (error) {
+      console.warn('[AssisT] Could not delete course data kept before:', error);
+      return false;
+    }
   }
+  return true;
 }
 
 /** The stored value, or null. */
@@ -128,21 +139,30 @@ export function renderDeviceQuestion(container, { onAnswer, setStatus, focusAfte
   box.appendChild(question);
 
   const answer = async value => {
+    let cleared;
     try {
-      await setDeviceAnswer(value);
+      cleared = await setDeviceAnswer(value);
     } catch (error) {
-      // The question stays, so the student can answer again.
+      // The question stays, so the student can answer again. Emptied first and written on the next
+      // frame, so a second failure is read out again and not taken for the same, unchanged text.
       console.warn('[AssisT] Could not record the device answer:', error);
-      setStatus('Your answer could not be saved. Try again.');
+      setStatus('');
+      nextFrame(() => setStatus('Your answer could not be saved. Try again.'));
       return;
     }
     box.remove();
     moveFocus(container, focusAfter);
-    setStatus(
-      value === 'own'
-        ? 'Thanks. AssisT will remember things on this device only.'
-        : "Thanks. AssisT won't keep anything on this device."
-    );
+    if (value === 'own') {
+      setStatus('Thanks. AssisT will remember things on this device only.');
+    } else if (cleared) {
+      setStatus("Thanks. AssisT won't keep anything on this device.");
+    } else {
+      setStatus(
+        "Thanks. AssisT won't keep anything more on this device, but what it kept before could " +
+          'not be deleted. In the AssisT popup, open Advanced options (the gear button), then Your ' +
+          'data, and use Delete all my course data.'
+      );
+    }
     onAnswer(value);
   };
   box.appendChild(companionButton("Yes, it's mine", () => answer('own')));

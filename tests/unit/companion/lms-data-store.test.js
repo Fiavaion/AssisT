@@ -12,6 +12,7 @@ import {
   setDeviceAnswer,
   renderDeviceQuestion,
 } from '../../../src/features/companion/lms-data-store.js';
+import { nextFrame } from '../../../src/features/companion/companion-ui.js';
 
 let stored;
 
@@ -33,6 +34,8 @@ beforeEach(() => {
 
 const press = button => button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+/** The status is written a frame after it is emptied. */
+const afterFrame = () => new Promise(resolve => nextFrame(resolve));
 
 describe('lms-data-store', () => {
   test('a write that crosses a change to a shared device is taken back', async () => {
@@ -136,10 +139,71 @@ describe('lms-data-store', () => {
 
     press(container.querySelector('button'));
     await settle();
+    await afterFrame();
 
     expect(onAnswer).not.toHaveBeenCalled();
     expect(setStatus).toHaveBeenCalledWith(expect.stringMatching(/could not be saved/i));
     expect(container.querySelectorAll('button')).toHaveLength(2);
+    warn.mockRestore();
+  });
+
+  test('a second failed answer is announced again, not left as the same text', async () => {
+    chrome.storage.local.set.mockImplementation(async () => {
+      throw new Error('QUOTA_BYTES quota exceeded');
+    });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const setStatus = jest.fn();
+    renderDeviceQuestion(container, { onAnswer: jest.fn(), setStatus });
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      press(container.querySelector('button'));
+      await settle();
+      await afterFrame();
+    }
+
+    const calls = setStatus.mock.calls.map(([text]) => text);
+    expect(calls).toHaveLength(4);
+    expect(calls[0]).toBe('');
+    expect(calls[2]).toBe('');
+    expect(calls[1]).toMatch(/could not be saved/i);
+    expect(calls[3]).toBe(calls[1]);
+    warn.mockRestore();
+  });
+
+  test('"shared" resolves true once kept data is gone, false when it could not be deleted', async () => {
+    await expect(setDeviceAnswer('shared')).resolves.toBe(true);
+
+    chrome.storage.local.remove.mockImplementation(async () => {
+      throw new Error('IO error');
+    });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    await expect(setDeviceAnswer('shared')).resolves.toBe(false);
+    expect(stored.lmsDataDevice).toBe('shared');
+    warn.mockRestore();
+  });
+
+  test('"shared" saved but old data not deleted: the question goes, and the student is told', async () => {
+    chrome.storage.local.remove.mockImplementation(async () => {
+      throw new Error('IO error');
+    });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const onAnswer = jest.fn();
+    const setStatus = jest.fn();
+    renderDeviceQuestion(container, { onAnswer, setStatus });
+
+    press(container.querySelectorAll('button')[1]);
+    await settle();
+    await settle();
+
+    expect(onAnswer).toHaveBeenCalledWith('shared');
+    expect(container.querySelectorAll('button')).toHaveLength(0);
+    const said = setStatus.mock.calls.map(([text]) => text).join(' ');
+    expect(said).toMatch(/could not be deleted/i);
+    expect(said).not.toMatch(/could not be saved/i);
     warn.mockRestore();
   });
 
