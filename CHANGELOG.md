@@ -96,7 +96,12 @@ reads your own course information as you, on your device, and only when you open
 - **An AssisT card opened again no longer leaves the old one listening**, so Escape closes only
   the card on screen.
 - **If your answer to "Is this your own device?" cannot be saved, AssisT says so** and keeps the
-  question, so you can answer again.
+  question, so you can answer again. A second failure is read out again by screen readers.
+- **If you say a device is shared and what AssisT kept before cannot be deleted, AssisT says
+  so** and points you to Delete all my course data, instead of saying your answer was not saved.
+  What is left can no longer be read.
+- **My week on Moodle always asks your own Moodle site**, also when Moodle is shown inside a
+  sandboxed frame.
 - **Recently opened course pages are kept for your five most recent learning sites**, not for
   every site you have visited.
 
