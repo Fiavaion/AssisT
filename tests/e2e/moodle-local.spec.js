@@ -74,12 +74,16 @@ async function serveLocalMoodle(context) {
       }
     }
     let response;
+    let text = null;
     try {
       response = await route.fetch({
         url: asLocal(request.url()),
         headers,
         maxRedirects: 0,
       });
+      if (/text|json|javascript|xml/i.test(response.headers()['content-type'] || '')) {
+        text = await response.text();
+      }
     } catch (error) {
       // A page that closes or moves on drops its requests in flight; that is not a failure. A site
       // that is down shows up as the AssisT button never appearing, and the message there says where to look.
@@ -93,12 +97,8 @@ async function serveLocalMoodle(context) {
     if (out.location) {
       out.location = asMock(out.location);
     }
-    if (/text|json|javascript|xml/i.test(out['content-type'] || '')) {
-      return route.fulfill({
-        status: response.status(),
-        headers: out,
-        body: asMock(await response.text()),
-      });
+    if (text !== null) {
+      return route.fulfill({ status: response.status(), headers: out, body: asMock(text) });
     }
     return route.fulfill({ response, headers: out });
   });
