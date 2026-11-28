@@ -188,11 +188,11 @@ export function getModeInfo(mode) {
     'gemini-nano': {
       icon: '💎',
       title: 'Gemini Nano',
-      subtitle: 'Chrome built-in AI (experimental)',
-      pros: ['Built into Chrome — no download', 'Completely private and offline', 'Zero setup'],
+      subtitle: "Chrome's built-in AI, on your own computer",
+      pros: ['Built into Chrome', 'Private and offline once downloaded', 'No account or key'],
       cons: [
-        'Requires Chrome Dev/Canary with flags',
-        'Experimental feature',
+        'One-time download of a few gigabytes',
+        'Only on computers where Chrome offers it',
         'Less capable than other options',
       ],
     },

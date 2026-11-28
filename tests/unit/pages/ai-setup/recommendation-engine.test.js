@@ -8,7 +8,7 @@
  * cannot see: WebGPU does not report graphics memory.
  */
 
-import { recommend } from '../../../../src/pages/ai-setup/recommendation-engine.js';
+import { recommend, getModeInfo } from '../../../../src/pages/ai-setup/recommendation-engine.js';
 import { deviceTier, WEBLLM_MIN_MEMORY_GB } from '../../../../src/ai/device-probe.js';
 import {
   RECOMMENDED_PULL_MODEL,
@@ -161,5 +161,21 @@ describe('Gemini Nano', () => {
 
   test('an unavailable model falls through to cloud', () => {
     expect(recommend(base('not-supported')).recommended).toBe('cloud');
+  });
+});
+
+describe('the Gemini Nano card', () => {
+  // The card said the model needs no download and only runs in Chrome Dev or Canary with flags,
+  // beside a Download Gemini Nano button on the same page.
+  const info = getModeInfo('gemini-nano');
+  const text = [info.subtitle, ...info.pros, ...info.cons].join(' ');
+
+  test('says the model is a one-time download', () => {
+    expect(text).not.toMatch(/no download/i);
+    expect(info.cons.join(' ')).toMatch(/download/i);
+  });
+
+  test('does not send the student to Chrome Dev, Canary or flags', () => {
+    expect(text).not.toMatch(/canary|\bdev\b|flags/i);
   });
 });
