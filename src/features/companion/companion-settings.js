@@ -79,7 +79,7 @@ export const COMPANION_FEATURES = [
     key: LEARNING_SITES_KEY,
     label: 'Learning sites',
     description:
-      'AssisT on Canvas, Moodle, D2L Brightspace and Google Classroom: one AssisT button with ' +
+      'AssisT on Canvas, Moodle and Google Classroom: one AssisT button with ' +
       'your course cards, the page readers and lecture captions',
   },
   {

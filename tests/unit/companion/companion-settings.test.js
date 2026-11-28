@@ -261,3 +261,19 @@ describe('isCompanionEnabled / setCompanionEnabled', () => {
     await expect(setCompanionEnabled('nope', true)).rejects.toThrow(/unknown/i);
   });
 });
+
+describe('the Learning sites description', () => {
+  // The popup named D2L Brightspace as a headline site. Brightspace has only My week, on a
+  // student-granted site, and is not advertised; its limits stay in the My week description.
+  const describeKey = key => COMPANION_FEATURES.find(f => f.key === key).description;
+
+  test('names the three sites the cards run on, and not Brightspace', () => {
+    const text = describeKey('learningSites');
+    expect(text).toMatch(/Canvas, Moodle and Google Classroom/);
+    expect(text).not.toMatch(/brightspace|d2l/i);
+  });
+
+  test('My week still says what it cannot see on Brightspace', () => {
+    expect(describeKey('myWeek')).toMatch(/Brightspace it can't see what you've handed in/);
+  });
+});
