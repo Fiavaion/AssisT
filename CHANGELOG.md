@@ -63,7 +63,8 @@ reads your own course information as you, on your device, and only when you open
   Details panel, by pasting, or by dropping a file on a node. Pictures are re-encoded when added,
   so location data from a camera is removed, and they stay on your device. The description is
   read aloud and is kept in Markdown, OPML and FreeMind files, which cannot hold the picture
-  itself; the JSON file keeps the picture. A map with pictures cannot be opened by AssisT 1.0.
+  itself; the JSON file keeps the picture. AssisT 1.0 opens a map with pictures but leaves the
+  pictures out, so save it again in 1.1 or later to keep them.
 
 ### Changed
 

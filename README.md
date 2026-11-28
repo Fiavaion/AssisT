@@ -38,7 +38,7 @@ Built by Mark Jones, a former assistive technology technician, as an independent
 - **Screen Overlays** and True Dark Mode
 - **Pomodoro Timer** for focus support
 - **12 built-in profiles** — Default, Reading Mode, Quiz Mode, Low Vision, ADHD Focus, Autism Comfort, Dyslexia Support, Sensory Sensitive, Night Study, Anxiety Calm, Motor Impairment and Low Vision STT
-- **Customizable keyboard shortcuts** — 18 page shortcuts plus 13 in the mind map editor
+- **Customizable keyboard shortcuts** — 19 page shortcuts plus 13 in the mind map editor
 - **Local AI** via Ollama or WebLLM (in-browser, no cloud required)
 
 ---
