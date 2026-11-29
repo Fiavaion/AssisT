@@ -12,7 +12,7 @@ For download links and full release notes see the
 
 ## [Unreleased]
 
-## [1.1.0] - Unreleased
+## [1.1.0] - 2026-11-28
 
 AssisT now works with your course, not only the page: on Canvas, Moodle and Google Classroom it
 can show what is due, explain an assignment, read your course aloud and gather your feedback. It
@@ -967,8 +967,9 @@ history and rollback reference.
 
 ---
 
-[Unreleased]: https://github.com/fiavaion/AssisT/compare/v1.0.1...HEAD
-[1.0.1]: https://github.com/fiavaion/AssisT/compare/v1.0.0...v1.0.1
+[Unreleased]: https://github.com/fiavaion/AssisT/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/fiavaion/AssisT/compare/v1.0.0...v1.1.0
+[1.0.1]: https://github.com/fiavaion/AssisT/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/fiavaion/AssisT/compare/v0.9.3...v1.0.0
 [0.9.3]: https://github.com/fiavaion/AssisT/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/fiavaion/AssisT/compare/v0.9.1...v0.9.2
