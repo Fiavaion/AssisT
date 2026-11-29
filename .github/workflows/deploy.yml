@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to deploy (e.g., 0.1.0)'
+        description: 'Released version to package and attach to its release (e.g. 1.1.0; the tag v<version> must exist)'
         required: true
         type: string
 
@@ -14,10 +14,16 @@ jobs:
   deploy:
     name: Build & Deploy Extension
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # attach the ZIP to the release
 
     steps:
+      # A release builds its own tag. A manual run builds the tag of the version it is given, so a
+      # release whose ZIP is missing can be packaged again from exactly what was released.
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('v{0}', github.event.inputs.version) || github.ref }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -28,24 +34,23 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run all tests
-        run: |
-          npm test
-          npm run test:e2e || echo "E2E tests failed, continuing..."
-
+      # The build comes first: the bundle tests (tests/unit/bundle) check what it emits into .vite.
       - name: Build extension
         run: npm run build
+
+      - name: Run tests
+        run: npm test
 
       - name: Get version from manifest
         id: get_version
         run: |
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            VERSION="${{ github.event.inputs.version }}"
-          else
-            VERSION=$(node -p "require('./manifest.json').version")
+          VERSION=$(node -p "require('./manifest.json').version")
+          if [ -n "${{ github.event.inputs.version }}" ] && [ "${{ github.event.inputs.version }}" != "$VERSION" ]; then
+            echo "The manifest at v${{ github.event.inputs.version }} says $VERSION." >&2
+            exit 1
           fi
           echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "Deploying version: $VERSION"
+          echo "Packaging version: $VERSION"
 
       - name: Create ZIP for Chrome Web Store
         run: |
@@ -59,16 +64,12 @@ jobs:
           echo "ZIP Contents:"
           unzip -l AssisT-v${{ steps.get_version.outputs.version }}.zip | head -20
 
-      - name: Upload ZIP to Release
-        if: github.event_name == 'release'
-        uses: actions/upload-release-asset@v1
+      - name: Attach ZIP to the release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ github.event.release.upload_url }}
-          asset_path: ./AssisT-v${{ steps.get_version.outputs.version }}.zip
-          asset_name: AssisT-v${{ steps.get_version.outputs.version }}.zip
-          asset_content_type: application/zip
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >
+          gh release upload "v${{ steps.get_version.outputs.version }}"
+          "AssisT-v${{ steps.get_version.outputs.version }}.zip" --clobber
 
       - name: Upload as artifact (for manual deployment)
         uses: actions/upload-artifact@v4
