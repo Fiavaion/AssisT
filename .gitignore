@@ -59,3 +59,9 @@ docs/*
 # WebLLM model libraries, downloaded and checked at build time (scripts/webllm-model-libs.js,
 # ADR 0010). Third-party compiled code, 45 MB per library version, never committed.
 .cache/webllm-libs/
+
+# Environment files, OS files, logs and build output (repository audit, 5 December 2026)
+__pycache__/
+*.py[cod]
+.venv/
+.claude/settings.local.json
